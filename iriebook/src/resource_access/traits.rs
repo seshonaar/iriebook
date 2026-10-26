@@ -207,7 +207,9 @@ pub trait GitAccess: Send + Sync {
     /// * `Err(IrieBookError)` if commit fails
     fn commit(&self, repo_path: &Path, message: &str) -> Result<String, IrieBookError>;
 
-    /// Pull with rebase, auto-resolve conflicts with --ours
+    /// Pull with rebase without auto-resolving conflicts.
+    /// The legacy method name is retained for adapter compatibility; neither side wins silently.
+    /// Local changes block the operation. Conflicts/recovery state are preserved for external resolution.
     ///
     /// # Arguments
     /// * `repo_path` - Path to the git repository
@@ -291,8 +293,8 @@ pub trait GitAccess: Send + Sync {
     /// * `Err(IrieBookError)` if operation fails
     fn discard_local_changes(&self, repo_path: &Path) -> Result<(), IrieBookError>;
 
-    /// Prepare working directory for rebase (discard uncommitted changes + clean untracked)
-    /// This is gentler than discard_local_changes - it preserves commits, only cleans working dir
+    /// Verify the working directory is safe for rebase, without changing any files.
+    /// Refuse unsaved tracked/staged/untracked changes, locks, or unfinished Git operations.
     ///
     /// # Arguments
     /// * `repo_path` - Path to the git repository

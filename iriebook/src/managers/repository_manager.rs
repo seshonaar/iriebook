@@ -101,10 +101,10 @@ impl RepositoryManager {
         Ok(())
     }
 
-    /// Sync workspace: clean working dir + rebase local commits + retry pending push
+    /// Sync workspace: verify clean working dir + rebase local commits + retry pending push
     ///
-    /// Preserves local commits via rebase while discarding uncommitted changes.
-    /// Rebase is the core operation for merging local and remote work.
+    /// Unsaved work must first be saved explicitly; syncing never discards it.
+    /// Genuine conflicts remain available for external resolution.
     ///
     /// # Arguments
     /// * `workspace_path` - Path to the workspace repository
@@ -121,8 +121,7 @@ impl RepositoryManager {
     ) -> Result<SyncResult, IrieBookError> {
         info!("Starting workspace sync");
 
-        // Prepare for rebase: discard uncommitted changes + clean untracked files
-        // This ensures rebase can proceed without conflicts
+        // Validate only: never reset, clean, or silently stash local editorial work.
         self.git_access.prepare_for_rebase(workspace_path)?;
         debug!("Prepared for rebase");
 
@@ -282,14 +281,43 @@ impl RepositoryManager {
     /// * `Ok(())` if .gitignore created/updated successfully
     /// * `Err(IrieBookError)` if operation fails
     fn ensure_gitignore(&self, workspace_path: &Path) -> Result<(), IrieBookError> {
-        let gitignore_path = workspace_path.join(".gitignore");
-        let content = format!("irie/\n{}/\n", OUTPUT_DIR_NAME);
+        use std::io::Write;
 
-        // Always create/overwrite (remote clone has priority)
-        std::fs::write(&gitignore_path, content).map_err(|e| IrieBookError::FileWrite {
-            path: gitignore_path.display().to_string(),
-            source: e,
-        })?;
+        let gitignore_path = workspace_path.join(".gitignore");
+        let existing = match std::fs::read_to_string(&gitignore_path) {
+            Ok(content) => content,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            Err(source) => {
+                return Err(IrieBookError::FileRead {
+                    path: gitignore_path.display().to_string(),
+                    source,
+                });
+            }
+        };
+        let mut additions = String::new();
+        for rule in ["irie/".to_string(), format!("{}/", OUTPUT_DIR_NAME)] {
+            if !existing.lines().any(|line| line.trim() == rule) {
+                additions.push_str(&rule);
+                additions.push('\n');
+            }
+        }
+        if additions.is_empty() {
+            return Ok(());
+        }
+        if !existing.is_empty() && !existing.ends_with('\n') {
+            additions.insert(0, '\n');
+        }
+
+        // Preserve repository-specific exclusions (especially credentials and local settings).
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&gitignore_path)
+            .and_then(|mut file| file.write_all(additions.as_bytes()))
+            .map_err(|source| IrieBookError::FileWrite {
+                path: gitignore_path.display().to_string(),
+                source,
+            })?;
 
         Ok(())
     }
