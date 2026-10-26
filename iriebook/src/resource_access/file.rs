@@ -892,6 +892,8 @@ pub fn delete_book_folder(book_path: &Path) -> Result<()> {
         anyhow::bail!("Cannot delete empty parent path");
     }
 
+    super::edition_deletion::validate(book_path)?;
+
     fs::remove_dir_all(parent_dir)
         .with_context(|| format!("Failed to delete book folder: {}", parent_dir.display()))?;
 

@@ -12,4 +12,5 @@
 
 pub mod diff_trimmer;
 pub mod error;
+pub mod translation;
 pub mod types;

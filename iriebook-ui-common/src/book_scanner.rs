@@ -130,6 +130,10 @@ pub fn scan_for_books(root_dir: &Path) -> Result<Vec<BookInfo>> {
             _ => continue,
         }
 
+        if !crate::edition_discovery::is_manuscript(path, root_dir)? {
+            continue;
+        }
+
         // Get the filename for exclusion checks
         let filename = match path.file_name().and_then(|f| f.to_str()) {
             Some(name) => name.to_lowercase(),

@@ -3578,6 +3578,7 @@ dependencies = [
  "ts-rs",
  "url",
  "urlencoding",
+ "uuid",
  "zip 7.0.0",
 ]
 
