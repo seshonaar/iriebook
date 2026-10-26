@@ -11,6 +11,7 @@
 
 use crate::resource_access::file;
 use crate::resource_access::traits::{DocumentSyncer, GoogleDocsAccess};
+use crate::resource_access::translation_store::TranslationStore;
 use crate::utilities::error::IrieBookError;
 use crate::utilities::types::GoogleDocsSyncInfo;
 use std::path::Path;
@@ -47,6 +48,7 @@ impl GoogleDocsSyncManager {
         book_path: &Path,
         token: &str,
     ) -> Result<SyncResult, IrieBookError> {
+        ensure_original(book_path)?;
         // Load sync info - first get the Option result
         let sync_info_option = file::load_google_docs_sync_info(book_path).map_err(|e| {
             IrieBookError::GoogleDocsApi(format!("Failed to load sync info: {}", e))
@@ -85,6 +87,7 @@ impl GoogleDocsSyncManager {
     /// * `Ok(())` if link successful
     /// * `Err(IrieBookError)` if link fails
     pub fn link_document(&self, book_path: &Path, doc_id: String) -> Result<(), IrieBookError> {
+        ensure_original(book_path)?;
         // Create new sync info
         let sync_info = GoogleDocsSyncInfo::new(doc_id);
 
@@ -112,6 +115,31 @@ impl GoogleDocsSyncManager {
 
         Ok(())
     }
+}
+
+fn ensure_original(book_path: &Path) -> Result<(), IrieBookError> {
+    let parent = book_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    for folder in parent.ancestors() {
+        if folder.as_os_str().is_empty() {
+            break;
+        }
+        let edition = TranslationStore::load_edition(folder).map_err(|e| {
+            IrieBookError::GoogleDocsApi(format!("Cannot validate edition state: {e:#}"))
+        })?;
+        let pending = folder
+            .join(".iriebook/translation/pending.json")
+            .try_exists()
+            .map_err(|e| {
+                IrieBookError::GoogleDocsApi(format!("Cannot validate pending edition: {e}"))
+            })?;
+        if edition.is_some() || pending {
+            return Err(IrieBookError::GoogleDocsApi("Translation editions cannot link to or sync from Google Docs; sync the original instead".into()));
+        }
+    }
+    Ok(())
 }
 
 #[async_trait::async_trait]

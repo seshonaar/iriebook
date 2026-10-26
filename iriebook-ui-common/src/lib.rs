@@ -14,6 +14,7 @@ pub mod book_viewing;
 pub mod collection_management;
 pub mod default_paths;
 pub mod diff_commands;
+mod edition_discovery;
 pub mod git_operations;
 pub mod git_state;
 pub mod google_auth_operations;
