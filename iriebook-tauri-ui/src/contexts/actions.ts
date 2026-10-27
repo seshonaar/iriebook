@@ -7,6 +7,7 @@ import type {
   DeviceFlowInfo,
   DiffComparison,
   CoverStatus,
+  ReconciledBooks,
 } from "../bindings";
 import type { LogEntryType } from "../bindings/LogEntryType";
 import type { ProcessingProgress } from "../bindings/ProcessingProgress";
@@ -24,6 +25,16 @@ export const setSession = (session: SessionData | null) => ({
 export const setBooks = (books: BookInfo[]) => ({
   type: "SET_BOOKS" as const,
   payload: books,
+});
+
+export const restoreBooks = (books: BookInfo[], selectedPaths: string[]) => ({
+  type: "RESTORE_BOOKS" as const,
+  payload: { books, selectedPaths },
+});
+
+export const applyBookCollection = (collection: ReconciledBooks) => ({
+  type: "APPLY_BOOK_COLLECTION" as const,
+  payload: collection,
 });
 
 export const setFolder = (folder: string | null) => ({
@@ -191,6 +202,8 @@ export const clearCoverStatus = () => ({
 export type AppAction =
   | ReturnType<typeof setSession>
   | ReturnType<typeof setBooks>
+  | ReturnType<typeof restoreBooks>
+  | ReturnType<typeof applyBookCollection>
   | ReturnType<typeof setFolder>
   | ReturnType<typeof setViewedBook>
   | ReturnType<typeof toggleBook>

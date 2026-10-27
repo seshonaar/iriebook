@@ -201,6 +201,7 @@ pub fn scan_for_books(root_dir: &Path) -> Result<Vec<BookInfo>> {
     }
 
     // Sort by display name for consistent ordering
+    crate::book_catalog::classify(&mut books)?;
     books.sort_by(|a, b| a.display_name.cmp(&b.display_name));
 
     Ok(books)

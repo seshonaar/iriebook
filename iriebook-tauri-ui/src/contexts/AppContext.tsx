@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, ReactNode } from "react";
+import { createContext, useContext, useRef, useState, ReactNode } from "react";
 import type {
   SessionData,
   BookInfo,
@@ -12,7 +12,7 @@ import type {
 import type { LogEntryType } from "../bindings/LogEntryType";
 import type { ProcessingProgress } from "../bindings/ProcessingProgress";
 import type { GitAuthStatus } from "../bindings/GitAuthStatus";
-import { sortBooks } from "../lib/utils";
+import { createCollectionDispatch } from "./collectionDispatch";
 import type { AppAction } from "./actions";
 
 export type { AppAction } from "./actions";
@@ -119,8 +119,8 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         selectedFolder: action.payload?.folder_path || null,
       };
 
-    case "SET_BOOKS":
-      return { ...state, books: sortBooks(action.payload) };
+    case "APPLY_BOOK_COLLECTION":
+      return { ...state, books: action.payload.books, viewedBookIndex: action.payload.viewed_book_index };
 
     case "SET_FOLDER":
       return { ...state, selectedFolder: action.payload };
@@ -299,14 +299,23 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 // Context
 interface AppContextValue {
   state: AppState;
-  dispatch: React.Dispatch<AppAction>;
+  dispatch: (action: AppAction) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 // Provider
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(appReducer, initialState);
+  const [state, setState] = useState(initialState);
+  const current = useRef(state);
+  const adapter = useRef<ReturnType<typeof createCollectionDispatch> | null>(null);
+  if (!adapter.current) {
+    adapter.current = createCollectionDispatch(() => current.current, action => {
+      current.current = appReducer(current.current, action);
+      setState(current.current);
+    });
+  }
+  const dispatch = adapter.current;
 
   return (
     <AppContext.Provider value={{ state, dispatch }}>

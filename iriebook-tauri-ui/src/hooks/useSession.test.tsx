@@ -139,7 +139,7 @@ describe("useSession", () => {
     unmount();
   });
 
-  it("should restore book selection state from session", async () => {
+  it("delegates session selection restoration and renders the Rust result", async () => {
     const mockSession: SessionData = {
       folder_path: "/test/folder" as any,
       selected_book_paths: ["/test/folder/book1" as any],
@@ -172,6 +172,11 @@ describe("useSession", () => {
       data: mockBooks,
     });
 
+    mockedCommands.restoreBookCollection.mockResolvedValueOnce({
+      books: [{ ...mockBooks[0], selected: true }, mockBooks[1]],
+      viewed_book_index: 0,
+    });
+
     const { result, unmount } = renderHook(
       () => {
         useSession();
@@ -192,6 +197,7 @@ describe("useSession", () => {
       (b) => b.path === "/test/folder/book2"
     );
     expect(book2?.selected).toBe(false);
+    expect(mockedCommands.restoreBookCollection).toHaveBeenCalledWith(mockBooks, mockSession.selected_book_paths);
 
     unmount();
   });

@@ -246,6 +246,7 @@ mod tests {
     /// Helper to create a test book
     fn create_test_book(name: &str, path: &str, linked: bool) -> BookInfo {
         BookInfo {
+            identity: Default::default(),
             path: BookPath::new(PathBuf::from(path)),
             display_name: name.to_string(),
             selected: true,

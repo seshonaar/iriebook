@@ -43,6 +43,12 @@ impl AppStateHolder {
 
     pub fn initialize(&self, workspace_path: PathBuf) {
         let mut state = self.app_state.write().unwrap();
+        if state
+            .as_ref()
+            .is_some_and(|current| current.workspace_path() == workspace_path)
+        {
+            return;
+        }
         *state = Some(Arc::new(AppState::new(workspace_path)));
     }
 
@@ -82,3 +88,7 @@ impl Default for AppStateHolder {
         Self::new()
     }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;

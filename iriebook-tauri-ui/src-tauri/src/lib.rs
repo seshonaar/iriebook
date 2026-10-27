@@ -10,6 +10,7 @@ mod external_open;
 mod git;
 mod infrastructure;
 mod state;
+mod translations;
 mod updater;
 
 use std::path::PathBuf;
@@ -61,12 +62,8 @@ use iriebook_ui_common::{
 };
 use state::{AppStateHolder, GoogleAuthState};
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
-pub fn run() {
-    // Initialize logging first
-    init_tracing();
-
-    let builder = tauri_specta::Builder::<tauri::Wry>::new()
+fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
+    tauri_specta::Builder::<tauri::Wry>::new()
         .commands(tauri_specta::collect_commands![
             // Infrastructure: session, dialogs, utilities
             infrastructure::load_session,
@@ -102,6 +99,10 @@ pub fn run() {
             books::delete_book,
             books::change_book_file,
             books::get_book_analysis,
+            translations::get_book_list_view,
+            translations::reconcile_book_collection,
+            translations::restore_book_collection,
+            translations::create_translation_edition,
             // Cloud: GitHub auth
             cloud::github_device_flow_start,
             cloud::github_device_flow_poll,
@@ -144,15 +145,16 @@ pub fn run() {
             BookListChangedEvent,
             CoverReloadEvent,
             updater::UpdateProgressEvent
-        ]);
+        ])
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    init_tracing();
+    let builder = bindings_builder();
 
     #[cfg(debug_assertions)]
-    builder
-        .export(
-            specta_typescript::Typescript::default(),
-            "../src/bindings.ts",
-        )
-        .expect("Failed to export typescript bindings");
+    export_typescript_bindings(&builder);
 
     tauri::Builder::default()
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -167,3 +169,24 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
+
+#[cfg(any(debug_assertions, test))]
+fn export_typescript_bindings(builder: &tauri_specta::Builder<tauri::Wry>) {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/bindings.ts");
+    builder
+        .export(specta_typescript::Typescript::default(), &path)
+        .expect("Failed to export TypeScript bindings");
+    // Normalize the exporter's trailing whitespace; never hand-maintain generated types.
+    let generated = std::fs::read_to_string(&path).expect("Failed to read generated bindings");
+    let formatted = generated
+        .lines()
+        .map(str::trim_end)
+        .collect::<Vec<_>>()
+        .join("\n")
+        + "\n";
+    std::fs::write(path, formatted).expect("Failed to normalize generated bindings");
+}
+
+#[cfg(test)]
+#[path = "bindings_tests.rs"]
+mod bindings_tests;

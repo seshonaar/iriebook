@@ -6,12 +6,10 @@ import {
   setSession,
   setCurrentBookMode,
   setPublicationOptions,
-  setBooks,
-  setViewedBook,
+  restoreBooks,
   setError,
 } from "../contexts/actions";
 import { commands, type SessionData, type BookPath } from "../bindings";
-import { sortBooks } from "../lib/utils";
 
 // Default debounce delay for session save (can be overridden for testing)
 export const SESSION_SAVE_DEBOUNCE_MS = 500;
@@ -62,23 +60,7 @@ export function useSession() {
               throw new Error(booksResult.error);
             }
 
-            // Restore selection state
-            let books = booksResult.data.map((book) => ({
-              ...book,
-              selected: session.selected_book_paths.includes(book.path),
-            }));
-
-            // Sort locally to determine correct index
-            books = sortBooks(books);
-
-            dispatch(setBooks(books));
-
-            // Auto-view logic: Prefer first selected book, otherwise first book
-            if (books.length > 0) {
-              const firstSelectedIndex = books.findIndex((b) => b.selected);
-              const targetIndex = firstSelectedIndex >= 0 ? firstSelectedIndex : 0;
-              dispatch(setViewedBook(targetIndex));
-            }
+            await dispatch(restoreBooks(booksResult.data, session.selected_book_paths));
           }
         }
       } catch (error) {

@@ -180,6 +180,8 @@ impl From<String> for FolderPath {
 /// Information about a book file
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct BookInfo {
+    #[serde(default)]
+    pub identity: crate::book_catalog::BookIdentity,
     pub path: BookPath,
     pub display_name: String,
     pub selected: bool,
@@ -193,6 +195,7 @@ pub struct BookInfo {
 impl BookInfo {
     pub fn new(path: BookPath, display_name: String) -> Self {
         Self {
+            identity: Default::default(),
             path,
             display_name,
             selected: false,

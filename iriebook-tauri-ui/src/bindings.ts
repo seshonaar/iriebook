@@ -261,6 +261,28 @@ async getBookAnalysis(bookPath: string, forceRefresh: boolean) : Promise<Result<
     else return { status: "error", error: e  as any };
 }
 },
+async getBookListView(books: BookInfo[], filter: string) : Promise<Result<BookListView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_book_list_view", { books, filter }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async reconcileBookCollection(previous: BookInfo[], incoming: BookInfo[], viewedIndex: number | null) : Promise<ReconciledBooks> {
+    return await TAURI_INVOKE("reconcile_book_collection", { previous, incoming, viewedIndex });
+},
+async restoreBookCollection(books: BookInfo[], selectedPaths: string[]) : Promise<ReconciledBooks> {
+    return await TAURI_INVOKE("restore_book_collection", { books, selectedPaths });
+},
+async createTranslationEdition(sourcePath: string, request: EditionCreationRequest) : Promise<Result<EditionCreationResult, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("create_translation_edition", { sourcePath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async githubDeviceFlowStart() : Promise<Result<DeviceFlowInfo, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("github_device_flow_start") };
@@ -516,15 +538,15 @@ export type AddBookResult = { book_path: string; is_duplicate: boolean; books: B
 /**
  * Response from get_or_compute_analysis
  */
-export type AnalysisResponse = { 
+export type AnalysisResponse = {
 /**
  * The word analysis statistics
  */
-stats: WordAnalysisStats; 
+stats: WordAnalysisStats;
 /**
  * Whether the result was loaded from cache (true) or freshly computed (false)
  */
-was_cached: boolean; 
+was_cached: boolean;
 /**
  * Unix timestamp when the analysis was performed/cached (as f64 for JS compatibility)
  */
@@ -533,10 +555,11 @@ cache_timestamp: number }
  * Book-local operational settings stored in config.json.
  */
 export type BookConfig = { "replace-pairs"?: ReplacePair[] | null; pdf?: BookPdfConfig }
+export type BookIdentity = { type: "original"; source_id: string | null; issues: LineageIssue[] } | { type: "translation"; edition_id: string; source_id: string; name: string; source_language: string; target_language: string; source_path: string | null; issues: LineageIssue[] }
 /**
  * Information about a book file
  */
-export type BookInfo = { path: BookPath; display_name: string; selected: boolean; cover_image_path: string | null; metadata: BookMetadata | null; google_docs_sync_info: GoogleDocsSyncInfo | null; 
+export type BookInfo = { identity?: BookIdentity; path: BookPath; display_name: string; selected: boolean; cover_image_path: string | null; metadata: BookMetadata | null; google_docs_sync_info: GoogleDocsSyncInfo | null;
 /**
  * List of changed files (relative to book folder) with uncommitted git changes
  */
@@ -546,6 +569,7 @@ git_changed_files: string[] }
  * Emitted after git operations that could modify the book list (clone, sync, save)
  */
 export type BookListChangedEvent = Record<string, never>
+export type BookListView = { indices: number[]; languages: string[] }
 /**
  * Book metadata from YAML frontmatter
  */
@@ -570,19 +594,19 @@ export type CoverReloadEvent = { book_path: string }
 /**
  * Status of cover loading operation
  */
-export type CoverStatus = 
+export type CoverStatus =
 /**
  * Not started loading yet
  */
-{ type: "not_started" } | 
+{ type: "not_started" } |
 /**
  * Currently loading thumbnail
  */
-{ type: "loading" } | 
+{ type: "loading" } |
 /**
  * Thumbnail ready with data URL
  */
-{ type: "ready"; data_url: string; width: number; height: number } | 
+{ type: "ready"; data_url: string; width: number; height: number } |
 /**
  * Error during loading
  */
@@ -590,19 +614,19 @@ export type CoverStatus =
 /**
  * GitHub Device Flow information for UI display
  */
-export type DeviceFlowInfo = { 
+export type DeviceFlowInfo = {
 /**
  * Device code (internal, not shown to user)
  */
-deviceCode: string; 
+deviceCode: string;
 /**
  * User code to enter in browser
  */
-userCode: string; 
+userCode: string;
 /**
  * URL where user should authorize
  */
-verificationUri: string; 
+verificationUri: string;
 /**
  * Seconds until code expires
  */
@@ -610,15 +634,15 @@ expiresIn: number }
 /**
  * Complete diff comparison result (manager output to UI)
  */
-export type DiffComparison = { 
+export type DiffComparison = {
 /**
  * Left display name for UI header
  */
-left_display_name: DisplayName; 
+left_display_name: DisplayName;
 /**
  * Right display name for UI header
  */
-right_display_name: DisplayName; 
+right_display_name: DisplayName;
 /**
  * Diff result with segments and statistics
  */
@@ -626,11 +650,11 @@ diff: DiffResult }
 /**
  * Core diff result from engine (segments + statistics)
  */
-export type DiffResult = { 
+export type DiffResult = {
 /**
  * List of diff segments with change types
  */
-segments: DiffSegment[]; 
+segments: DiffSegment[];
 /**
  * Summary statistics of changes
  */
@@ -638,15 +662,15 @@ stats: WordChangeStats }
 /**
  * Single segment in a word-level diff
  */
-export type DiffSegment = { 
+export type DiffSegment = {
 /**
  * Type of change (added/removed/unchanged)
  */
-segment_type: SegmentType; 
+segment_type: SegmentType;
 /**
  * The text content of this segment
  */
-text: string; 
+text: string;
 /**
  * Context header (nearest preceding header) for this segment
  */
@@ -655,6 +679,8 @@ context_header: string | null }
  * Display name for UI presentation (user-friendly label)
  */
 export type DisplayName = string
+export type EditionCreationRequest = { folder_name: string; name: string; source_language: string; target_language: string }
+export type EditionCreationResult = { books: BookInfo[]; created_path: string }
 /**
  * NewType wrapper for folder path in session
  */
@@ -670,23 +696,23 @@ export type GitOperationProgressEvent = string
 /**
  * Git synchronization status for UI display
  */
-export type GitSyncStatus = 
+export type GitSyncStatus =
 /**
  * Repository not initialized (.git not present)
  */
-{ status: "Uninitialized" } | 
+{ status: "Uninitialized" } |
 /**
  * Working directory clean, in sync with remote
  */
-{ status: "Clean" } | 
+{ status: "Clean" } |
 /**
  * Has commits that need to be pushed
  */
-{ status: "NeedsPush" } | 
+{ status: "NeedsPush" } |
 /**
  * Remote has commits that need to be pulled
  */
-{ status: "NeedsPull" } | 
+{ status: "NeedsPull" } |
 /**
  * Has uncommitted changes
  */
@@ -698,19 +724,19 @@ export type GoogleDocInfo = { id: string; name: string; modified_time: string }
 /**
  * Events emitted during batch Google Docs sync
  */
-export type GoogleDocsBatchSyncEvent = 
+export type GoogleDocsBatchSyncEvent =
 /**
  * Sync started for a book
  */
-{ type: "started"; book_index: number; book_name: string } | 
+{ type: "started"; book_index: number; book_name: string } |
 /**
  * Progress update for a book
  */
-{ type: "progress"; book_index: number; book_name: string; message: string } | 
+{ type: "progress"; book_index: number; book_name: string; message: string } |
 /**
  * Book sync completed
  */
-{ type: "completed"; book_index: number; book_name: string; success: boolean; message: string } | 
+{ type: "completed"; book_index: number; book_name: string; success: boolean; message: string } |
 /**
  * All books synced
  */
@@ -732,14 +758,15 @@ export type GoogleDocsSyncInfo = { "google-doc-id": string; "sync-status": strin
  */
 export type Identifier = { scheme?: string | null; text?: string | null }
 export type IdentifierDisplayMode = "simple" | "biblioteca_nationala_romaniei"
+export type LineageIssue = "missing_source" | "ambiguous_source" | "duplicate_edition_id" | "duplicate_source_id"
 /**
  * Read-only PDF output profiles exposed in the UI.
  */
-export type PdfPageProfile = 
+export type PdfPageProfile =
 /**
  * Draft2Digital-compatible 5.5in x 8.5in output.
  */
-"draft_2_digital" | 
+"draft_2_digital" |
 /**
  * Bookbite-compatible A5 output for Romanian print workflows.
  */
@@ -750,15 +777,15 @@ export type PdfProfileState = { active_profile: PdfPageProfile; available_profil
 /**
  * Events emitted during book processing (serializable for Tauri events)
  */
-export type ProcessingEvent = 
+export type ProcessingEvent =
 /**
  * Processing started for a book
  */
-{ type: "started"; book_index: number; book_name: string } | 
+{ type: "started"; book_index: number; book_name: string } |
 /**
  * Book processing completed
  */
-{ type: "completed"; book_index: number; book_name: string; success: boolean; message: string; word_stats?: WordAnalysisStats | null; output_path?: string | null } | 
+{ type: "completed"; book_index: number; book_name: string; success: boolean; message: string; word_stats?: WordAnalysisStats | null; output_path?: string | null } |
 /**
  * All books processed
  */
@@ -771,6 +798,7 @@ export type ProcessingUpdateEvent = ProcessingEvent
  * Publication output options shared across UI and core processing flows.
  */
 export type PublicationOptions = { embed_cover: boolean; epub: boolean; pdf: boolean; azw3: boolean }
+export type ReconciledBooks = { books: BookInfo[]; viewed_book_index: number | null }
 /**
  * A single word replacement pair (case-sensitive, whole-word)
  */
@@ -778,11 +806,11 @@ export type ReplacePair = { source: string; target: string }
 /**
  * Single file diff result from a git revision
  */
-export type RevisionDiff = { 
+export type RevisionDiff = {
 /**
  * Relative file path in the repository
  */
-file_path: string; 
+file_path: string;
 /**
  * Complete diff comparison for this file
  */
@@ -790,15 +818,15 @@ comparison: DiffComparison }
 /**
  * Type of diff segment for UI rendering
  */
-export type SegmentType = 
+export type SegmentType =
 /**
  * Text was added (green in UI)
  */
-"added" | 
+"added" |
 /**
  * Text was removed (red in UI)
  */
-"removed" | 
+"removed" |
 /**
  * Text is unchanged (no highlighting)
  */
@@ -806,20 +834,20 @@ export type SegmentType =
 /**
  * Session data to persist between application runs
  */
-export type SessionData = { 
+export type SessionData = {
 /**
  * Last selected folder path
  */
-folder_path: FolderPath; 
+folder_path: FolderPath;
 /**
  * Paths of books that were selected
  */
-selected_book_paths: BookPath[]; 
+selected_book_paths: BookPath[];
 /**
  * Whether "Current Book" mode is enabled (actions apply to viewed book only)
  * Defaults to true for backward compatibility with existing session files
  */
-current_book_mode?: boolean; 
+current_book_mode?: boolean;
 /**
  * Persisted publication preferences.
  */
@@ -835,19 +863,19 @@ export type UpdateProgressEvent = UpdateProgress
 /**
  * Word analysis statistics for UI display
  */
-export type WordAnalysisStats = { 
+export type WordAnalysisStats = {
 /**
  * Total words in document
  */
-total_words: number; 
+total_words: number;
 /**
  * Unique words after filtering
  */
-unique_words: number; 
+unique_words: number;
 /**
  * Number of stopwords excluded
  */
-excluded_count: number; 
+excluded_count: number;
 /**
  * Top words with their counts (up to 100)
  */
@@ -855,15 +883,15 @@ top_words: ([string, number])[] }
 /**
  * Word-level change statistics
  */
-export type WordChangeStats = { 
+export type WordChangeStats = {
 /**
  * Number of words added
  */
-added: number; 
+added: number;
 /**
  * Number of words removed
  */
-removed: number; 
+removed: number;
 /**
  * Number of words unchanged
  */

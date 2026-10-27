@@ -12,7 +12,8 @@ use iriebook::engines::traits::{
 use iriebook::engines::validation::validator::Validator;
 use iriebook::managers::{
     diff_manager::DiffManager, ebook_publication::EbookPublicationManager,
-    google_docs_sync::GoogleDocsSyncManager, repository_manager::RepositoryManager,
+    edition_manager::EditionManager, google_docs_sync::GoogleDocsSyncManager,
+    repository_manager::RepositoryManager,
 };
 use iriebook::resource_access::diff_source::DiffSourceAccess;
 use iriebook::resource_access::traits::{
@@ -43,6 +44,7 @@ use std::sync::{Arc, Mutex};
 /// - All manager access goes through AppState getters
 /// - This makes UI layer thin and replaceable
 pub struct AppState {
+    edition_manager: Arc<EditionManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
     google_docs_manager: Arc<GoogleDocsSyncManager>,
@@ -363,6 +365,7 @@ impl AppStateBuilder {
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
 
         AppState {
+            edition_manager: Arc::new(EditionManager),
             workspace_path,
             repository_manager,
             google_docs_manager,
@@ -379,6 +382,10 @@ impl AppStateBuilder {
 }
 
 impl AppState {
+    pub fn edition_manager(&self) -> Arc<EditionManager> {
+        self.edition_manager.clone()
+    }
+
     /// Create new AppState with all managers initialized using production implementations
     ///
     /// This is the ONLY place where managers should be constructed in production.

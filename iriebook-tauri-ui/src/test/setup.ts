@@ -18,6 +18,10 @@ vi.mock("@tauri-apps/api/event", () => ({
 // Mock bindings commands and events
 vi.mock("../bindings", () => ({
   commands: {
+    reconcileBookCollection: vi.fn((_previous, incoming) => Promise.resolve({ books: incoming, viewed_book_index: null })),
+    restoreBookCollection: vi.fn(books => Promise.resolve({ books, viewed_book_index: books.length ? 0 : null })),
+    getBookListView: vi.fn((books: unknown[]) => Promise.resolve({ status: "ok" as const, data: { indices: books.map((_, i) => i), languages: [] } })),
+    createTranslationEdition: vi.fn(),
     loadSession: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: null })
     ),
