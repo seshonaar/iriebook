@@ -121,7 +121,7 @@ This ensures:
 ## System Requirements
 
 ### Linux (tested)
-- `webkit2gtk-driver` package (provides WebKitWebDriver)
+- A `WebKitWebDriver` binary: `webkit2gtk-driver` package on Debian/Ubuntu, `webkitgtk-6.0` package on Arch/CachyOS (Arch does not ship the driver in `webkit2gtk-4.1`, and the AUR `webkit2gtk-driver` package was removed)
 - `tauri-driver` (install with `cargo install tauri-driver`)
 
 ### macOS / Windows
