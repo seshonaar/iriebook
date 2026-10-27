@@ -20,6 +20,10 @@ pub struct CreatedEdition {
 pub struct EditionManager;
 
 impl EditionManager {
+    pub fn create(&self, source: &Path, request: CreateEditionRequest) -> Result<CreatedEdition> {
+        Self::create_edition(source, request)
+    }
+
     pub fn create_edition(source: &Path, request: CreateEditionRequest) -> Result<CreatedEdition> {
         // Validate/capture publication inputs before allocating destination files.
         let language = LanguageTag::parse(&request.target_language)?;

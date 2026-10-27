@@ -18,11 +18,16 @@ import { commands, type BookInfo, type AddBookResult } from "../bindings";
 import { RefreshCw } from "lucide-react";
 import { Button } from "./ui/button";
 import { useActionTarget } from "../hooks/useActionTarget";
+import { useBookListView } from "../hooks/useBookListView";
+import { CreateEditionForm } from "./CreateEditionForm";
+import { toast } from "sonner";
 
 export function BookList() {
   const { t } = useTranslation();
   const { state, dispatch } = useAppContext();
   const { isCurrentBookMode } = useActionTarget();
+  const { filter, setFilter, view, languages, error } = useBookListView(state.books);
+  const currentBook = state.viewedBookIndex === null ? null : state.books[state.viewedBookIndex];
 
   // Calculate if all books are selected
   const allSelected = useMemo(() => {
@@ -70,22 +75,10 @@ export function BookList() {
 
     // Rescan books to pick up changes (e.g., Google Docs sync info)
     if (state.selectedFolder) {
-      // Capture currently selected paths to preserve selection
-      const selectedPaths = new Set(
-        state.books
-          .filter((b) => b.selected)
-          .map((b) => b.path)
-      );
-
       try {
         const result = await commands.scanBooks(state.selectedFolder);
         if (result.status === "ok") {
-          // Restore selection
-          const mergedBooks = result.data.map((book) => ({
-            ...book,
-            selected: selectedPaths.has(book.path),
-          }));
-          dispatch(setBooks(mergedBooks));
+          dispatch(setBooks(result.data));
         }
       } catch (err) {
         console.error("Failed to rescan books:", err);
@@ -157,11 +150,28 @@ export function BookList() {
         </div>
       </div>
 
+      <div className="mb-3 space-y-2">
+        <label htmlFor="edition-filter">{t("books.filters.label")}</label>{" "}
+        <select id="edition-filter" className="border rounded p-1 bg-background" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">{t("books.filters.all")}</option>
+          <option value="originals">{t("books.filters.originals")}</option>
+          <option value="translations">{t("books.filters.translations")}</option>
+          {languages.map(language => <option key={language} value={`language:${language}`}>{t("books.filters.language", { language })}</option>)}
+        </select>
+        <p className="text-xs text-muted-foreground">{t("books.filters.selectionNote")}</p>
+        {error && <p role="alert" className="text-destructive">{error}</p>}
+        {view && view.indices.length === 0 && <p>{t("books.filters.empty")}</p>}
+        {currentBook && <CreateEditionForm key={currentBook.path} source={currentBook} disabled={state.isProcessing || state.gitOperationInProgress} onCreated={result => {
+          dispatch(setBooks(result.books));
+          toast.success(t("books.edition.created"));
+        }} />}
+      </div>
+
       <ul className="space-y-2">
-        {state.books.map((book, index) => (
+        {view?.indices.map(index => (
           <BookItem
-            key={book.path}
-            book={book}
+            key={state.books[index].path}
+            book={state.books[index]}
             index={index}
             workspaceRoot={state.selectedFolder}
             isViewed={state.viewedBookIndex === index}

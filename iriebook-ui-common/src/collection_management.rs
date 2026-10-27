@@ -144,19 +144,17 @@ pub fn change_book_with_rescan(
 /// 3. Rescans the workspace to get updated book list
 /// 4. Returns the updated book list
 pub fn delete_book_with_rescan(book_path: &Path, workspace_root: &Path) -> Result<Vec<BookInfo>> {
-    // 1. Safety check: book_path must be within workspace_root
-    // We check if the parent of book_path (the book folder) is a child of workspace_root
-    // e.g. workspace/book_folder/book.md -> parent is workspace/book_folder -> parent is workspace
-    let book_folder = book_path
+    // Resolve actual filesystem boundaries; a lexical prefix accepts ../ traversal.
+    anyhow::ensure!(
+        std::fs::symlink_metadata(book_path)?.file_type().is_file(),
+        "Book must be a regular manuscript file, not a symlink"
+    );
+    let canonical_book = book_path.canonicalize()?;
+    let canonical_workspace = workspace_root.canonicalize()?;
+    let book_folder = canonical_book
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Book path has no parent: {}", book_path.display()))?;
-
-    // Canonicalize paths for safer comparison if possible, but fallback to direct check
-    // since temp paths might be complex.
-    // For now, simple starts_with check on absolute paths or relative matching.
-
-    // We assume both are absolute or relative in the same way.
-    if !book_folder.starts_with(workspace_root) {
+    if !book_folder.starts_with(&canonical_workspace) {
         anyhow::bail!(
             "Security Error: Cannot delete book outside workspace. Book: {}, Workspace: {}",
             book_folder.display(),
@@ -165,12 +163,12 @@ pub fn delete_book_with_rescan(book_path: &Path, workspace_root: &Path) -> Resul
     }
 
     // Double check that we are not deleting the workspace root itself
-    if book_folder == workspace_root {
+    if book_folder == canonical_workspace {
         anyhow::bail!("Security Error: Cannot delete workspace root");
     }
 
     // 2. Delete the book folder
-    file::delete_book_folder(book_path)?;
+    file::delete_book_folder(&canonical_book)?;
 
     // 3. Rescan workspace
     let books = scan_for_books(workspace_root)

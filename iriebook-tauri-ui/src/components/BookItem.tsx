@@ -20,6 +20,7 @@ import {
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useAppContext } from "../contexts/AppContext";
 import { openDiffTab } from "../contexts/actions";
+import { toast } from "sonner";
 
 interface BookItemProps {
   book: BookInfo;
@@ -68,6 +69,7 @@ export function BookItem({
       onBookDeleted(result.data);
     } catch (error) {
       console.error("Failed to delete book:", error);
+      toast.error(t("books.delete.error"), { description: String(error) });
     } finally {
       setIsDeleting(false);
     }
@@ -182,13 +184,15 @@ export function BookItem({
             {book.metadata.title} by {book.metadata.author}
           </div>
         )}
+        {book.identity?.type === "translation" && <div className="text-sm text-muted-foreground">{t("books.edition.label", { name: book.identity.name, language: book.identity.target_language })}</div>}
+        {book.identity?.issues.map(issue => <p key={issue} role="status" className="text-sm text-amber-600">{t(`books.lineage.${issue}`)}</p>)}
       </div>
       <div className="flex-shrink-0 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-        <GoogleDocsSyncButton
+        {book.identity?.type !== "translation" && <GoogleDocsSyncButton
           book={book}
           onBookUpdated={onBookUpdated}
           hideUnlink={true}
-        />
+        />}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

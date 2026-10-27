@@ -20,6 +20,35 @@
     "modifiedFilesNoDiff": "Modified files (no manuscript diff available):",
     "noManuscriptChanges": "No manuscript files changed"
   },
+  "filters": {
+    "label": "Show books",
+    "all": "All books",
+    "originals": "Originals",
+    "translations": "All translations",
+    "language": "Translations: {{language}}",
+    "selectionNote": "Filters do not change the current book or processing checkboxes. Select All includes hidden books.",
+    "empty": "No books match this filter."
+  },
+  "edition": {
+    "create": "Create translation edition",
+    "description": "Create an independent edition of {{name}}. Its manuscript starts empty; no AI call is made.",
+    "name": "Edition name",
+    "folder": "Edition folder",
+    "sourceLanguage": "Source language tag (e.g. ro)",
+    "targetLanguage": "Target language tag (e.g. en or de)",
+    "confirm": "Create edition",
+    "cancel": "Cancel",
+    "creating": "Creating edition...",
+    "error": "Could not create edition",
+    "created": "Edition created. Choose All translations to find it; your current book and processing selections are unchanged.",
+    "label": "{{name}} · {{language}} translation"
+  },
+  "lineage": {
+    "missing_source": "Source not found in this library. Edition files are preserved.",
+    "ambiguous_source": "Multiple originals share this source ID. Resolve the duplicate before continuing.",
+    "duplicate_edition_id": "Duplicate edition ID found. Resolve the duplicate before continuing.",
+    "duplicate_source_id": "Duplicate source ID found. Resolve the duplicate before continuing."
+  },
   "viewer": {
     "loading": "Loading book details...",
     "editMetadata": "Edit Metadata",
