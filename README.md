@@ -133,8 +133,8 @@ Before the Irie can work its magic, certain spirits must be present in your real
 **CachyOS / Arch Linux installer** - One command for the full local setup
 
 - Run `scripts/install-arch-deps.sh` to install the core runtime, build, PDF, Calibre, Node, Rust, and Tauri Linux dependencies
-- Run `scripts/install-arch-deps.sh --with-e2e` if you also want UI E2E test dependencies and `tauri-driver`
-- The script detects `paru` or `yay` for optional AUR packages, and can be previewed with `--dry-run`
+- Run `scripts/install-arch-deps.sh --with-e2e` if you also want UI E2E test dependencies (`webkitgtk-6.0` provides the WebKitWebDriver binary) and `tauri-driver`
+- The script uses only official pacman repositories and can be previewed with `--dry-run`
 
 **macOS Homebrew installer** - Groundwork for future DMG builds
 
