@@ -64,6 +64,23 @@ impl EditorialStore {
         Ok(state)
     }
 
+    /// Explicit inspection tolerates a changed canonical manuscript, but never
+    /// invalid manifests, missing snapshots, or an unfinished write transaction.
+    pub fn inspect(edition: &Path) -> Result<(EditorialState, String)> {
+        let folder = folder(edition)?;
+        let _lock = lock(folder.parent().unwrap())?;
+        Self::inspect_locked(edition)
+    }
+
+    pub(super) fn inspect_locked(edition: &Path) -> Result<(EditorialState, String)> {
+        let manifest = edition_manifest(edition)?;
+        ensure_no_pending(&folder(edition)?)?;
+        let state = read_manifest(&folder(edition)?.join(STATE))?
+            .context("Editorial workspace has not been initialized")?;
+        validate_state(edition, &manifest, &state)?;
+        Ok((state, read_text(&edition.join(&manifest.manuscript))?))
+    }
+
     pub fn read_snapshot(edition: &Path, id: &SnapshotId) -> Result<String> {
         let snapshots = state_folder(edition, &[".iriebook", "translation", "snapshots"], false)?
             .context("Editorial snapshots are missing")?;
@@ -85,7 +102,7 @@ impl EditorialStore {
     ) -> Result<()> {
         let folder = folder(edition)?;
         let _lock = lock(folder.parent().unwrap())?;
-        Self::prepare_locked(edition, &folder, expected, next, snapshots)
+        Self::prepare_locked(edition, &folder, expected, next, snapshots, None)
     }
 
     /// Normal writes hold one lock through both publication phases. The separate
@@ -98,17 +115,18 @@ impl EditorialStore {
     ) -> Result<()> {
         let folder = folder(edition)?;
         let _lock = lock(folder.parent().unwrap())?;
-        Self::prepare_locked(edition, &folder, expected, next, snapshots)?;
+        Self::prepare_locked(edition, &folder, expected, next, snapshots, None)?;
         Self::finish_locked(edition, &folder)?;
         Ok(())
     }
 
-    fn prepare_locked(
+    pub(super) fn prepare_locked(
         edition: &Path,
         folder: &Path,
         expected: Option<&EditorialState>,
         next: &EditorialState,
         snapshots: &[Snapshot],
+        observed_manuscript: Option<&SnapshotId>,
     ) -> Result<()> {
         let manifest = edition_manifest(edition)?;
         ensure_no_pending(folder)?;
@@ -120,35 +138,22 @@ impl EditorialStore {
         if let Some(current) = &current {
             validate_state(edition, &manifest, current)?;
         }
-        let previous_manuscript = expected
-            .map(|s| s.manuscript.clone())
+        let previous_manuscript = observed_manuscript
+            .cloned()
+            .or_else(|| expected.map(|s| s.manuscript.clone()))
             .unwrap_or_else(|| SnapshotId::for_text(""));
+        if let Some(observed) = observed_manuscript {
+            Self::read_snapshot(edition, observed)?;
+        }
         ensure_manuscript(edition, &manifest, &previous_manuscript)?;
         validate_transition(expected, next)?;
-        let snapshot_folder =
-            state_folder(edition, &[".iriebook", "translation", "snapshots"], true)?.unwrap();
-        for snapshot in snapshots {
-            ensure!(
-                snapshot.id == SnapshotId::for_text(&snapshot.text),
-                "Snapshot payload does not match its reference"
-            );
-            let path = snapshot_folder.join(format!("{}.md", snapshot.id.as_str()));
-            match fs::symlink_metadata(&path) {
-                Ok(_) => ensure!(
-                    Self::read_snapshot(edition, &snapshot.id)? == snapshot.text,
-                    "Immutable snapshot cannot be replaced"
-                ),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    atomic_write_bytes(&path, snapshot.text.as_bytes(), false)?
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
+        Self::write_snapshots_locked(edition, snapshots)?;
         validate_state(edition, &manifest, next)?;
         let intent = PendingEditorialWrite {
             format_version: TRANSLATION_FORMAT_VERSION,
             previous: expected.cloned(),
             next: next.clone(),
+            observed_manuscript: observed_manuscript.cloned(),
         };
         atomic_write(&folder.join(PENDING), &intent, false)
     }
@@ -161,13 +166,16 @@ impl EditorialStore {
         Self::finish_locked(edition, &folder)
     }
 
-    fn finish_locked(edition: &Path, folder: &Path) -> Result<EditorialState> {
+    pub(super) fn finish_locked(edition: &Path, folder: &Path) -> Result<EditorialState> {
         let manifest = edition_manifest(edition)?;
         let intent: PendingEditorialWrite = read_manifest(&folder.join(PENDING))?
             .context("No interrupted editorial save is available")?;
         validate_version(intent.format_version)?;
         validate_transition(intent.previous.as_ref(), &intent.next)?;
         validate_state(edition, &manifest, &intent.next)?;
+        if let Some(observed) = &intent.observed_manuscript {
+            Self::read_snapshot(edition, observed)?;
+        }
         let current: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
         if let Some(current) = &current {
             validate_state(edition, &manifest, current)?;
@@ -185,9 +193,9 @@ impl EditorialStore {
                 "Editorial manifest changed during interrupted save; preserve files and reconcile"
             );
             let prior_id = intent
-                .previous
-                .as_ref()
-                .map(|s| s.manuscript.clone())
+                .observed_manuscript
+                .clone()
+                .or_else(|| intent.previous.as_ref().map(|s| s.manuscript.clone()))
                 .unwrap_or_else(|| SnapshotId::for_text(""));
             ensure!(
                 manuscript_id == prior_id || manuscript_id == intent.next.manuscript,
@@ -204,9 +212,32 @@ impl EditorialStore {
         fs::File::open(folder)?.sync_all()?;
         Ok(intent.next)
     }
+
+    pub(super) fn write_snapshots_locked(edition: &Path, snapshots: &[Snapshot]) -> Result<()> {
+        let folder =
+            state_folder(edition, &[".iriebook", "translation", "snapshots"], true)?.unwrap();
+        for snapshot in snapshots {
+            ensure!(
+                snapshot.id == SnapshotId::for_text(&snapshot.text),
+                "Snapshot payload does not match its reference"
+            );
+            let path = folder.join(format!("{}.md", snapshot.id.as_str()));
+            match fs::symlink_metadata(&path) {
+                Ok(_) => ensure!(
+                    Self::read_snapshot(edition, &snapshot.id)? == snapshot.text,
+                    "Immutable snapshot cannot be replaced"
+                ),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    atomic_write_bytes(&path, snapshot.text.as_bytes(), false)?
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
 }
 
-fn edition_manifest(edition: &Path) -> Result<EditionManifest> {
+pub(super) fn edition_manifest(edition: &Path) -> Result<EditionManifest> {
     ensure!(
         TranslationStore::load_source(edition)?.is_none(),
         "Conflicting source and edition roles"
@@ -246,7 +277,7 @@ fn ensure_manuscript(
     Ok(())
 }
 
-fn validate_state(
+pub(super) fn validate_state(
     edition: &Path,
     manifest: &EditionManifest,
     state: &EditorialState,

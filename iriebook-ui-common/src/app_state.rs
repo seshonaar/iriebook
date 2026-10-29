@@ -44,6 +44,7 @@ use std::sync::{Arc, Mutex};
 /// - All manager access goes through AppState getters
 /// - This makes UI layer thin and replaceable
 pub struct AppState {
+    editorial_sessions: Arc<crate::editorial_sessions::EditorialSessions>,
     edition_manager: Arc<EditionManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
@@ -365,6 +366,9 @@ impl AppStateBuilder {
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
 
         AppState {
+            editorial_sessions: Arc::new(crate::editorial_sessions::EditorialSessions::new(
+                workspace_path.clone(),
+            )),
             edition_manager: Arc::new(EditionManager),
             workspace_path,
             repository_manager,
@@ -382,6 +386,10 @@ impl AppStateBuilder {
 }
 
 impl AppState {
+    pub fn editorial_sessions(&self) -> Arc<crate::editorial_sessions::EditorialSessions> {
+        self.editorial_sessions.clone()
+    }
+
     pub fn edition_manager(&self) -> Arc<EditionManager> {
         self.edition_manager.clone()
     }
