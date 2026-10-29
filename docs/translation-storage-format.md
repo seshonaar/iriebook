@@ -1,8 +1,8 @@
 # Translation manifest format, version 1
 
-This is the initial M1 identity/persistence schema, not the complete editorial-state
-schema. Core creation and manuscript selection use it; lineage diagnostics and the UI
-are still separate work.
+This documents the M1 identity schema and the initial M2 editorial-state schema.
+Assessment, knowledge, source-update coverage, and generation operations remain
+future work; these formats do not imply those features are implemented.
 
 ## Files
 
@@ -68,9 +68,76 @@ Noncooperating external editors do not acquire the advisory lock. M2 must reconc
 explicit Refresh against editor baselines; this adapter does not promise to prevent
 an arbitrary external edit occurring between its comparison and atomic replacement.
 
-Snapshots, knowledge, assessments, acceptance, and operation/checkpoint schemas are
-not implemented here. Their later multi-file transactions must publish referenced
-immutable outputs before their authoritative manifest/checkpoint.
+Editorial snapshots and acceptance now use the transaction contract below. Knowledge,
+assessments, and generation operation/checkpoint schemas are not implemented yet.
+
+## Editorial state and immutable snapshots (M2)
+
+Additional files inside an edition's `.iriebook/translation/`:
+
+- `chapters.json`: format version, edition/source IDs, unique revision UUID, full
+  captured source and publication-manuscript snapshot references, and ordered chapters.
+- `snapshots/<sha256>.md`: exact UTF-8 content, without newline normalization or
+  Markdown reserialization. References are strictly lowercase 64-digit SHA-256 hashes,
+  not arbitrary relative paths. Identical source/draft/acceptance content is deduplicated.
+- `pending-editorial.json`: a durable prepared transaction containing `format_version`,
+  `previous` (null for initialization), and `next` chapter states. It is normally removed
+  after commit. It is not the M1 edition-creation `pending.json` marker.
+
+Each chapter records its stable UUID, section kind, display heading, captured source
+snapshot, working-text snapshot, and ordered acceptance records. Each acceptance has
+its own UUID and UTC timestamp plus the exact full-source, chapter-source, and whole
+translation snapshots it approved. Acceptance records are retained after later edits
+and reacceptance; editing never silently replaces the accepted baseline. Acceptance
+does not make a Git commit or claim that subsequently changed external source text
+has been covered. `edited_since_acceptance` compares the current working text with
+the last acceptance, independently of saved-to-disk status.
+
+The publication manuscript is the exact concatenation of the ordered working chapter
+texts. It remains an ordinary editable Markdown file, not a generated-only artifact.
+Empty working chapters contribute no source-language fallback. Initialization refuses
+a nonempty pre-existing translation until an explicit import/reconciliation workflow
+can assign it safely. Initialization captures even uncommitted source text by content;
+no Git commit is required to recover that baseline.
+
+### Editorial write transaction
+
+`EditorialManager` orchestrates chapter editing/acceptance; `EditorialStore` handles
+the filesystem. Pure transition rules live in the translation engine. A normal save
+holds the existing per-book OS lock through all phases:
+
+1. Compare the complete loaded chapter state and canonical manuscript with their
+   expected baselines. Refuse stale writers, external edits, or an existing pending
+   intent. Validate edition lineage and reject malformed/unsupported state.
+2. Publish every missing immutable snapshot atomically and sync it. Never replace an
+   existing snapshot; verify its content hash instead. Validate full source partition,
+   working-text concatenation, and every referenced acceptance snapshot.
+3. Atomically publish the prepared transaction intent.
+4. Atomically replace the ordinary manuscript with the prepared manuscript snapshot.
+5. Atomically publish `chapters.json` last, then remove the completed intent and sync
+   the directory. Old immutable outputs are never automatically pruned.
+
+The separate `prepare`/`finish_prepared` APIs expose the real interruption boundaries,
+not testing-only production mocks. On restart, a pending intent blocks ordinary opens,
+edits, and acceptance until **explicit** recovery. Recovery validates all outputs and
+requires the manifest to match the recorded previous or next state. Before the new
+manifest has committed, the manuscript must exactly match the previous or prepared
+text. After manifest commit, only the prepared text permits intent cleanup. A third
+revision, missing output, invalid hash, or conflicting manifest stops recovery without
+overwriting external work. Snapshots and intent remain available for inspection.
+
+An arbitrary simultaneous noncooperating filesystem edit between the final comparison
+and atomic replacement remains outside the advisory-lock guarantee. Explicit Refresh
+and in-app competing-revision resolution are still required; this slice only blocks
+detected external changes. Pending newer text in a failed caller must remain in its
+editor session until that reconciliation is implemented. Do not treat the core save API
+as a completed desktop autosave/Refresh workflow.
+
+All committed state and snapshots travel through Git. A pending intent is also durable
+and portable when an interrupted operation is shared. Locks/temp files stay excluded.
+The UI must flush and settle saves before invoking the existing Save to GitHub action;
+that UI orchestration is not wired by this storage slice. No credentials, connection
+configuration, absolute book paths, or AI request payloads are stored here.
 
 ## Evidence
 

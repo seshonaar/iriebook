@@ -3569,6 +3569,7 @@ dependencies = [
  "serde_json",
  "serde_yaml",
  "serial_test",
+ "sha2",
  "similar",
  "specta",
  "tempfile",
