@@ -2,6 +2,7 @@
 //! chapter IDs, so importing it requires explicit complete chapter assignments.
 
 use crate::{
+    engines::translation::editorial_state::plan_chapter_edits,
     managers::editorial_manager::EditorialManager,
     resource_access::{editorial_drafts::EditorialDraftStore, editorial_store::EditorialStore},
     utilities::{
@@ -19,6 +20,15 @@ use std::path::Path;
 pub struct EditorialDraftManager;
 
 impl EditorialDraftManager {
+    pub fn list_checkpoints(edition: &Path) -> Result<Vec<DraftCheckpoint>> {
+        EditorialDraftStore::list(edition)
+    }
+
+    /// Loading a named branch does not replay it or select a latest checkpoint.
+    pub fn resume_checkpoint(edition: &Path, id: EditorialToken) -> Result<DraftCheckpoint> {
+        EditorialDraftStore::load(edition, id)
+    }
+
     pub fn start(edition: &Path) -> Result<DraftCheckpoint> {
         let baseline = EditorialManager::open(edition)?.state;
         let checkpoint = checkpoint_from_state(EditorialToken::new_v4(), baseline);
@@ -60,7 +70,8 @@ impl EditorialDraftManager {
 
     pub fn flush(edition: &Path, expected: &DraftCheckpoint) -> Result<DraftCheckpoint> {
         let edits = Self::texts(edition, expected)?;
-        let (state, snapshots) = plan(&expected.baseline, &edits)?;
+        let (state, snapshots) =
+            plan_chapter_edits(&expected.baseline, &edits, EditorialToken::new_v4())?;
         let updated = checkpoint_from_state(expected.id, state);
         EditorialDraftStore::publish(edition, expected, &updated, &snapshots)?;
         Ok(updated)
@@ -82,7 +93,8 @@ impl EditorialDraftManager {
             "An untranslated empty chapter cannot be accepted"
         );
         crate::engines::translation::chapters::detect_sections(text)?;
-        let (mut state, snapshots) = plan(&expected.baseline, &edits)?;
+        let (mut state, snapshots) =
+            plan_chapter_edits(&expected.baseline, &edits, EditorialToken::new_v4())?;
         let chapter = state
             .chapters
             .iter_mut()
@@ -143,7 +155,8 @@ impl EditorialDraftManager {
         edits: &[ChapterEdit],
     ) -> Result<DraftCheckpoint> {
         let review = EditorialDraftStore::load_review(edition, review_id)?;
-        let (state, snapshots) = plan(&review.observed, edits)?;
+        let (state, snapshots) =
+            plan_chapter_edits(&review.observed, edits, EditorialToken::new_v4())?;
         let updated = checkpoint_from_state(expected.id, state);
         EditorialDraftStore::resolve(edition, expected, review_id, &updated, &snapshots)?;
         Ok(updated)
@@ -165,33 +178,4 @@ fn checkpoint_from_state(id: EditorialToken, baseline: EditorialState) -> DraftC
             .collect(),
         baseline,
     }
-}
-
-fn plan(
-    expected: &EditorialState,
-    edits: &[ChapterEdit],
-) -> Result<(EditorialState, Vec<Snapshot>)> {
-    ensure!(
-        expected.chapters.len() == edits.len()
-            && expected
-                .chapters
-                .iter()
-                .zip(edits)
-                .all(|(chapter, edit)| chapter.id == edit.id),
-        "Explicit assignment must include every chapter once in source order"
-    );
-    let mut state = expected.clone();
-    state.revision = EditorialToken::new_v4();
-    let mut snapshots = Vec::new();
-    let mut manuscript = String::new();
-    for (chapter, edit) in state.chapters.iter_mut().zip(edits) {
-        let snapshot = Snapshot::new(edit.text.clone());
-        chapter.working = snapshot.id.clone();
-        manuscript.push_str(&snapshot.text);
-        snapshots.push(snapshot);
-    }
-    let manuscript = Snapshot::new(manuscript);
-    state.manuscript = manuscript.id.clone();
-    snapshots.push(manuscript);
-    Ok((state, snapshots))
 }

@@ -1,7 +1,48 @@
 //! Pure editorial transition rules shared by normal writes and crash recovery.
 
-use crate::utilities::editorial::EditorialState;
+use crate::utilities::{
+    editorial::{EditorialState, Snapshot},
+    editorial_drafts::ChapterEdit,
+};
 use anyhow::{Context, Result, ensure};
+use uuid::Uuid;
+
+/// Construct both canonical and checkpoint publication with the same lossless
+/// composition rule. The caller supplies revision identity; no clock, I/O, or
+/// random allocation occurs in this algorithm.
+pub fn plan_chapter_edits(
+    expected: &EditorialState,
+    edits: &[ChapterEdit],
+    revision: Uuid,
+) -> Result<(EditorialState, Vec<Snapshot>)> {
+    ensure!(
+        !revision.is_nil() && revision != expected.revision,
+        "A save requires a new non-nil editorial revision identity"
+    );
+    ensure!(
+        expected.chapters.len() == edits.len()
+            && expected
+                .chapters
+                .iter()
+                .zip(edits)
+                .all(|(chapter, edit)| chapter.id == edit.id),
+        "Explicit assignment must include every chapter once in source order"
+    );
+    let mut state = expected.clone();
+    state.revision = revision;
+    let mut snapshots = Vec::new();
+    let mut manuscript = String::new();
+    for (chapter, edit) in state.chapters.iter_mut().zip(edits) {
+        let snapshot = Snapshot::new(edit.text.clone());
+        chapter.working = snapshot.id.clone();
+        manuscript.push_str(&snapshot.text);
+        snapshots.push(snapshot);
+    }
+    let manuscript = Snapshot::new(manuscript);
+    state.manuscript = manuscript.id.clone();
+    snapshots.push(manuscript);
+    Ok((state, snapshots))
+}
 
 pub fn validate_transition(previous: Option<&EditorialState>, next: &EditorialState) -> Result<()> {
     if let Some(previous) = previous {
