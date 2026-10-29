@@ -7,6 +7,96 @@ use iriebook_ui_common::{AppState, editorial_sessions::EditorialSessions};
 use std::{fs, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 
+#[test]
+fn source_structure_review_requires_active_refresh_and_preserves_session_facts() {
+    let f = Fixture::new();
+    let sessions = f.sessions();
+    let opened = sessions.open(&f.edition).unwrap();
+    let id = opened.checkpoint.baseline.edition_id;
+    let revision = opened.checkpoint.revision;
+    let random_review = iriebook::utilities::editorial_drafts::EditorialToken::new_v4();
+    assert!(
+        sessions
+            .review_source_structure(id, revision, random_review)
+            .is_err()
+    );
+    fs::write(
+        &f.source,
+        "## Two renamed\nSource two\n## One\nSource one\n\n",
+    )
+    .unwrap();
+    let refreshed = sessions.refresh(id, revision).unwrap();
+    let review_id = refreshed.review.as_ref().unwrap().id;
+    let preview = sessions
+        .review_source_structure(id, revision, review_id)
+        .unwrap();
+    assert_eq!(preview.alignment.matches[0].id, opened.chapters[1].id);
+    let assignments = vec![
+        iriebook::utilities::source_structure::SourceSectionAssignment {
+            section_index: 0,
+            previous: Some(opened.chapters[1].id),
+        },
+        iriebook::utilities::source_structure::SourceSectionAssignment {
+            section_index: 1,
+            previous: Some(opened.chapters[0].id),
+        },
+    ];
+    let plan = sessions
+        .plan_source_structure(id, revision, review_id, &assignments)
+        .unwrap();
+    assert!(plan.correspondence.retained_previous.is_empty());
+    let after = sessions.open(&f.edition).unwrap();
+    assert_eq!(after.checkpoint, refreshed.checkpoint);
+    assert_eq!(after.review, refreshed.review);
+    assert_eq!(after.source_matches_at_last_refresh, Some(false));
+    assert_eq!(
+        fs::read_to_string(f.edition.join("manuscript.md")).unwrap(),
+        ""
+    );
+    let edited = sessions
+        .edit(id, revision, opened.chapters[0].id, "New wording")
+        .unwrap();
+    assert!(
+        sessions
+            .review_source_structure(id, revision, review_id)
+            .is_err()
+    );
+    assert!(
+        sessions
+            .review_source_structure(id, edited.checkpoint.revision, review_id)
+            .is_err()
+    );
+}
+
+#[test]
+fn resumed_checkpoint_can_explicitly_refresh_and_rebuild_source_review() {
+    let f = Fixture::new();
+    let sessions = f.sessions();
+    let opened = sessions.open(&f.edition).unwrap();
+    let id = opened.checkpoint.baseline.edition_id;
+    fs::write(&f.source, "## Changed\nChanged body\n").unwrap();
+    let first = sessions.refresh(id, opened.checkpoint.revision).unwrap();
+    let old_review = first.review.unwrap().id;
+    drop(sessions);
+    let restarted = f.sessions();
+    let resumed = restarted.resume(&f.edition, first.checkpoint.id).unwrap();
+    assert!(
+        restarted
+            .review_source_structure(id, resumed.checkpoint.revision, old_review)
+            .is_err()
+    );
+    let refreshed = restarted.refresh(id, resumed.checkpoint.revision).unwrap();
+    let preview = restarted
+        .review_source_structure(
+            id,
+            refreshed.checkpoint.revision,
+            refreshed.review.unwrap().id,
+        )
+        .unwrap();
+    assert_eq!(preview.alignment.unresolved_previous.len(), 2);
+    assert_eq!(preview.previous.len(), 2);
+}
+
 struct Fixture {
     root: TempDir,
     source: PathBuf,
