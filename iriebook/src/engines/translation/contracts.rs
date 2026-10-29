@@ -1,0 +1,98 @@
+//! Default, stateless strategies. Managers depend on the traits, not these types.
+
+use super::{chapters, editorial_state, editorial_validation, source_structure};
+use crate::{
+    engines::traits::{EditorialTransitionEngine, SourceStructureEngine, TranslationChapterEngine},
+    utilities::{
+        editorial::{EditorialState, Snapshot, SnapshotContents},
+        editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
+        source_structure::{SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment},
+        translation_chapters::{ChapterId, ChapterReconciliation, ChapterRecord, DetectedSection},
+    },
+};
+use anyhow::Result;
+use chrono::{DateTime, Utc};
+use uuid::Uuid;
+
+pub struct TranslationChapters;
+
+impl TranslationChapterEngine for TranslationChapters {
+    fn detect(&self, source: &str) -> Result<Vec<DetectedSection>> {
+        chapters::detect_sections(source)
+    }
+    fn reconcile(&self, previous: &[ChapterRecord], source: &str) -> Result<ChapterReconciliation> {
+        chapters::reconcile_sections(previous, source)
+    }
+}
+
+pub struct EditorialTransitions;
+
+impl EditorialTransitionEngine for EditorialTransitions {
+    fn plan_edits(
+        &self,
+        expected: &EditorialState,
+        edits: &[ChapterEdit],
+        revision: Uuid,
+    ) -> Result<(EditorialState, Vec<Snapshot>)> {
+        editorial_state::plan_chapter_edits(expected, edits, revision)
+    }
+    fn validate_transition(
+        &self,
+        previous: Option<&EditorialState>,
+        next: &EditorialState,
+    ) -> Result<()> {
+        editorial_state::validate_transition(previous, next)
+    }
+    fn validate_state(
+        &self,
+        state: &EditorialState,
+        contents: &SnapshotContents,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> Result<()> {
+        editorial_validation::validate_state(state, contents, chapters)
+    }
+    fn validate_checkpoint(&self, checkpoint: &DraftCheckpoint) -> Result<()> {
+        editorial_validation::validate_checkpoint(checkpoint)
+    }
+    fn validate_successor(&self, previous: &DraftCheckpoint, next: &DraftCheckpoint) -> Result<()> {
+        editorial_validation::validate_successor(previous, next)
+    }
+    fn validate_resolution(
+        &self,
+        previous: &DraftCheckpoint,
+        review: &RefreshReview,
+        next: &DraftCheckpoint,
+    ) -> Result<()> {
+        editorial_validation::validate_resolution(previous, review, next)
+    }
+    fn append_acceptance(
+        &self,
+        state: &mut EditorialState,
+        chapter: ChapterId,
+        acceptance: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<()> {
+        editorial_state::append_acceptance(state, chapter, acceptance, at)
+    }
+}
+
+pub struct SourceStructures;
+
+impl SourceStructureEngine for SourceStructures {
+    fn preview(
+        &self,
+        previous: &[ChapterRecord],
+        source: &str,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> Result<SourceAlignment> {
+        source_structure::preview_with(previous, source, chapters)
+    }
+    fn plan(
+        &self,
+        previous: &[ChapterId],
+        section_count: usize,
+        assignments: &[SourceSectionAssignment],
+    ) -> Result<SourceCorrespondencePlan> {
+        source_structure::plan_correspondence(previous, section_count, assignments)
+    }
+}

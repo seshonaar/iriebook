@@ -38,6 +38,8 @@ pub mod comparison {
 
 pub mod translation {
     pub mod chapters;
+    pub mod contracts;
     pub mod editorial_state;
+    pub mod editorial_validation;
     pub mod source_structure;
 }

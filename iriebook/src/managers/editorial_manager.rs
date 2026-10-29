@@ -2,12 +2,14 @@
 //! commit is implicit. External changes block writes pending explicit Refresh.
 
 use crate::{
-    engines::translation::{chapters::detect_sections, editorial_state::plan_chapter_edits},
-    resource_access::{editorial_store::EditorialStore, translation_store::TranslationStore},
+    engines::traits::{EditorialTransitionEngine, TranslationChapterEngine},
+    resource_access::{
+        editorial_store::{EditorialLease, EditorialStore},
+        translation_store::TranslationStore,
+    },
     utilities::{
         editorial::{
-            ChapterAcceptance, EditorialChapter, EditorialChapterText, EditorialState,
-            EditorialWorkspace, Snapshot,
+            EditorialChapter, EditorialChapterText, EditorialState, EditorialWorkspace, Snapshot,
         },
         editorial_drafts::ChapterEdit,
         translation::TRANSLATION_FORMAT_VERSION,
@@ -16,20 +18,45 @@ use crate::{
 };
 use anyhow::{Context, Result, ensure};
 use chrono::Utc;
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 use uuid::Uuid;
 
-pub struct EditorialManager;
+pub struct EditorialManager {
+    pub(super) chapters: Arc<dyn TranslationChapterEngine>,
+    pub(super) transitions: Arc<dyn EditorialTransitionEngine>,
+}
+
+impl Default for EditorialManager {
+    fn default() -> Self {
+        use crate::engines::translation::contracts::{EditorialTransitions, TranslationChapters};
+        Self::new(
+            Arc::new(TranslationChapters),
+            Arc::new(EditorialTransitions),
+        )
+    }
+}
 
 impl EditorialManager {
-    pub fn initialize(source: &Path, edition: &Path) -> Result<EditorialWorkspace> {
+    pub fn new(
+        chapters: Arc<dyn TranslationChapterEngine>,
+        transitions: Arc<dyn EditorialTransitionEngine>,
+    ) -> Self {
+        Self {
+            chapters,
+            transitions,
+        }
+    }
+
+    pub fn initialize(&self, source: &Path, edition: &Path) -> Result<EditorialWorkspace> {
         let text = EditorialStore::initial_source(source, edition)?;
-        if let Some(state) = EditorialStore::load(edition)? {
+        let lease = EditorialStore::lease(edition)?;
+        if let Some(state) = lease.load()? {
+            self.validate_captured(&lease, &state)?;
             return workspace(edition, state);
         }
         let manifest =
             TranslationStore::load_edition(edition)?.context("Edition manifest missing")?;
-        let sections = detect_sections(&text)?;
+        let sections = self.chapters.detect(&text)?;
         let source_snapshot = Snapshot::new(text.clone());
         let empty = Snapshot::new(String::new());
         let mut snapshots = vec![source_snapshot.clone(), empty.clone()];
@@ -58,22 +85,28 @@ impl EditorialManager {
             manuscript: empty.id,
             chapters,
         };
-        EditorialStore::commit(edition, None, &state, &snapshots)?;
+        self.prepare(&lease, None, &state, &snapshots, None)?;
+        lease.finish()?;
         workspace(edition, state)
     }
 
-    pub fn open(edition: &Path) -> Result<EditorialWorkspace> {
-        let state = EditorialStore::load(edition)?
+    pub fn open(&self, edition: &Path) -> Result<EditorialWorkspace> {
+        let lease = EditorialStore::lease(edition)?;
+        let state = lease
+            .load()?
             .context("Editorial workspace has not been initialized")?;
+        self.validate_captured(&lease, &state)?;
         workspace(edition, state)
     }
 
     pub fn save_chapter(
+        &self,
         edition: &Path,
         expected: &EditorialState,
         id: ChapterId,
         text: &str,
     ) -> Result<EditorialWorkspace> {
+        let lease = EditorialStore::lease(edition)?;
         ensure!(
             expected.chapters.iter().any(|chapter| chapter.id == id),
             "Chapter does not belong to this edition"
@@ -92,16 +125,21 @@ impl EditorialManager {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let (updated, snapshots) = plan_chapter_edits(expected, &edits, Uuid::new_v4())?;
-        EditorialStore::commit(edition, Some(expected), &updated, &snapshots)?;
+        let (updated, snapshots) = self
+            .transitions
+            .plan_edits(expected, &edits, Uuid::new_v4())?;
+        self.prepare(&lease, Some(expected), &updated, &snapshots, None)?;
+        lease.finish()?;
         workspace(edition, updated)
     }
 
     pub fn accept_chapter(
+        &self,
         edition: &Path,
         expected: &EditorialState,
         id: ChapterId,
     ) -> Result<EditorialWorkspace> {
+        let lease = EditorialStore::lease(edition)?;
         let mut updated = expected.clone();
         let chapter = updated
             .chapters
@@ -113,22 +151,65 @@ impl EditorialManager {
             !text.trim().is_empty(),
             "An untranslated empty chapter cannot be accepted"
         );
-        detect_sections(&text)?;
-        chapter.acceptances.push(ChapterAcceptance {
-            acceptance_id: Uuid::new_v4(),
-            accepted_at: Utc::now(),
-            source_manuscript: updated.source.clone(),
-            source: chapter.source.clone(),
-            translation: chapter.working.clone(),
-        });
+        self.chapters.detect(&text)?;
+        self.transitions
+            .append_acceptance(&mut updated, id, Uuid::new_v4(), Utc::now())?;
         updated.revision = Uuid::new_v4();
-        EditorialStore::commit(edition, Some(expected), &updated, &[])?;
+        self.prepare(&lease, Some(expected), &updated, &[], None)?;
+        lease.finish()?;
         workspace(edition, updated)
     }
 
-    pub fn recover_interrupted_save(edition: &Path) -> Result<EditorialWorkspace> {
-        let state = EditorialStore::finish_prepared(edition)?;
+    pub fn recover_interrupted_save(&self, edition: &Path) -> Result<EditorialWorkspace> {
+        let lease = EditorialStore::lease(edition)?;
+        let intent = lease.pending()?;
+        self.transitions
+            .validate_transition(intent.previous.as_ref(), &intent.next)?;
+        self.validate_captured(&lease, &intent.next)?;
+        if let Some(current) = lease.stored_state()? {
+            self.validate_captured(&lease, &current)?;
+        }
+        let state = lease.finish()?;
         workspace(edition, state)
+    }
+
+    /// Explicit first phase for interrupted-write recovery. Policy checks and
+    /// intent publication share a lease, just as they do for ordinary saves.
+    pub fn prepare_save(
+        &self,
+        edition: &Path,
+        expected: Option<&EditorialState>,
+        next: &EditorialState,
+        snapshots: &[Snapshot],
+    ) -> Result<()> {
+        let lease = EditorialStore::lease(edition)?;
+        self.prepare(&lease, expected, next, snapshots, None)
+    }
+    pub(super) fn validate_captured(
+        &self,
+        lease: &EditorialLease<'_>,
+        state: &EditorialState,
+    ) -> Result<()> {
+        self.transitions
+            .validate_state(state, &lease.snapshots(state)?, self.chapters.as_ref())
+    }
+
+    pub(super) fn prepare(
+        &self,
+        lease: &EditorialLease<'_>,
+        expected: Option<&EditorialState>,
+        next: &EditorialState,
+        snapshots: &[Snapshot],
+        observed: Option<&crate::utilities::editorial::SnapshotId>,
+    ) -> Result<()> {
+        lease.check_baseline(expected, observed)?;
+        if let Some(current) = lease.stored_state()? {
+            self.validate_captured(lease, &current)?;
+        }
+        self.transitions.validate_transition(expected, next)?;
+        lease.stage(snapshots)?;
+        self.validate_captured(lease, next)?;
+        lease.prepare(expected, next, observed)
     }
 }
 

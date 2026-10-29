@@ -9,6 +9,127 @@ use iriebook::{
 };
 use uuid::Uuid;
 
+#[test]
+fn captured_structure_and_acceptance_rules_run_without_a_store() {
+    use iriebook::engines::{
+        traits::EditorialTransitionEngine,
+        translation::contracts::{EditorialTransitions, TranslationChapters},
+    };
+    let state = baseline();
+    let contents = [
+        "## One\nSource\n\n## Two\nOther\n",
+        "## One\nSource\n\n",
+        "## Two\nOther\n",
+        "Old wording\n",
+        "",
+    ]
+    .into_iter()
+    .map(|text| (SnapshotId::for_text(text), text.to_owned()))
+    .collect();
+    let validate = |state: &EditorialState| {
+        EditorialTransitions.validate_state(state, &contents, &TranslationChapters)
+    };
+    validate(&state).unwrap();
+    let mut wrong = state.clone();
+    wrong.chapters[0].heading = Some("Different".into());
+    assert!(validate(&wrong).is_err());
+    wrong = state.clone();
+    wrong.chapters[0].source = wrong.source.clone();
+    assert!(validate(&wrong).is_err());
+    wrong = state.clone();
+    wrong.manuscript = SnapshotId::for_text("");
+    assert!(validate(&wrong).is_err());
+    wrong = state.clone();
+    wrong.chapters[0].acceptances[0].source = wrong.source.clone();
+    assert!(validate(&wrong).is_err());
+    wrong = state.clone();
+    wrong.chapters[0].acceptances[0].translation = SnapshotId::for_text("");
+    assert!(validate(&wrong).is_err());
+}
+
+#[test]
+fn acceptance_construction_uses_explicit_identity_time_and_current_captured_wording() {
+    use iriebook::engines::{
+        traits::EditorialTransitionEngine, translation::contracts::EditorialTransitions,
+    };
+    let previous = baseline();
+    let id = previous.chapters[0].id;
+    let acceptance_id = Uuid::new_v4();
+    let time = chrono::DateTime::from_timestamp(1234, 0).unwrap();
+    let mut first = previous.clone();
+    let mut second = previous.clone();
+    EditorialTransitions
+        .append_acceptance(&mut first, id, acceptance_id, time)
+        .unwrap();
+    EditorialTransitions
+        .append_acceptance(&mut second, id, acceptance_id, time)
+        .unwrap();
+    assert_eq!(first, second);
+    assert_eq!(
+        first.chapters[0].acceptances[..1],
+        previous.chapters[0].acceptances
+    );
+    let accepted = first.chapters[0].acceptances.last().unwrap();
+    assert_eq!(accepted.acceptance_id, acceptance_id);
+    assert_eq!(accepted.accepted_at, time);
+    assert_eq!(accepted.source_manuscript, first.source);
+    assert_eq!(accepted.source, first.chapters[0].source);
+    assert_eq!(accepted.translation, first.chapters[0].working);
+    assert!(
+        EditorialTransitions
+            .append_acceptance(&mut first, ChapterId::new(), Uuid::new_v4(), time)
+            .is_err()
+    );
+}
+
+#[test]
+fn checkpoint_publication_rules_are_pure_and_reject_implicit_source_adoption() {
+    use iriebook::{
+        engines::{
+            traits::EditorialTransitionEngine, translation::contracts::EditorialTransitions,
+        },
+        utilities::editorial_drafts::{DraftChapter, DraftCheckpoint},
+    };
+    let baseline = baseline();
+    let previous = DraftCheckpoint {
+        format_version: 1,
+        id: Uuid::new_v4(),
+        revision: Uuid::new_v4(),
+        chapters: baseline
+            .chapters
+            .iter()
+            .map(|chapter| DraftChapter {
+                id: chapter.id,
+                text: chapter.working.clone(),
+            })
+            .collect(),
+        baseline,
+    };
+    EditorialTransitions.validate_checkpoint(&previous).unwrap();
+    let mut updated = previous.clone();
+    updated.revision = Uuid::new_v4();
+    updated.baseline.revision = Uuid::new_v4();
+    EditorialTransitions
+        .validate_successor(&previous, &updated)
+        .unwrap();
+    updated.baseline.source = SnapshotId::for_text("Changed source");
+    assert!(
+        EditorialTransitions
+            .validate_successor(&previous, &updated)
+            .is_err()
+    );
+    updated = previous.clone();
+    updated.chapters.reverse();
+    assert!(EditorialTransitions.validate_checkpoint(&updated).is_err());
+    updated = previous.clone();
+    updated.chapters[0].text = SnapshotId::for_text("Still pending");
+    assert!(
+        EditorialTransitions
+            .validate_successor(&previous, &updated)
+            .is_err()
+    );
+}
+
 fn baseline() -> EditorialState {
     let mut state = EditorialState {
         format_version: 1,

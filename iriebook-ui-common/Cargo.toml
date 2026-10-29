@@ -33,6 +33,7 @@ tauri-specta = { version = "=2.0.0-rc.21", features = ["derive"] }
 tracing = { workspace = true }
 
 [dev-dependencies]
+chrono = "0.4"        # Explicit timestamps in injected editorial-engine tests
 tempfile = "3.14"     # For tests in book_scanner, session, image_loading
 tokio = { workspace = true }  # For async tests in batch_processing
 async-trait = "0.1"   # For mocking async traits in tests

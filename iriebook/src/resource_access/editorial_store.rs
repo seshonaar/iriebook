@@ -6,15 +6,12 @@
 //! replaced unless they still exactly match the transaction's recorded baseline.
 
 use super::translation_store::{
-    TranslationStore, atomic_write, atomic_write_bytes, ensure_regular_file, lock, read_manifest,
-    state_folder,
+    TranslationStore, TranslationWriteLock, atomic_write, atomic_write_bytes, ensure_regular_file,
+    lock, read_manifest, state_folder,
 };
-use crate::{
-    engines::translation::{chapters::detect_sections, editorial_state::validate_transition},
-    utilities::{
-        editorial::{EditorialState, PendingEditorialWrite, Snapshot, SnapshotId},
-        translation::{EditionManifest, TRANSLATION_FORMAT_VERSION, validate_version},
-    },
+use crate::utilities::{
+    editorial::{EditorialState, PendingEditorialWrite, Snapshot, SnapshotContents, SnapshotId},
+    translation::{EditionManifest, TRANSLATION_FORMAT_VERSION, validate_version},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -29,7 +26,24 @@ const PENDING: &str = "pending-editorial.json";
 
 pub struct EditorialStore;
 
+/// Owns one book's writer lock. All reads, staging, intent publication and
+/// recovery remain under this guard while the manager invokes pure algorithms.
+/// This adapter knows file legality, never editorial transition policy.
+pub struct EditorialLease<'a> {
+    pub(super) edition: &'a Path,
+    _lock: TranslationWriteLock,
+}
+
 impl EditorialStore {
+    pub fn lease(edition: &Path) -> Result<EditorialLease<'_>> {
+        let folder = folder(edition)?;
+        let guard = lock(folder.parent().unwrap())?;
+        edition_manifest(edition)?;
+        Ok(EditorialLease {
+            edition,
+            _lock: guard,
+        })
+    }
     /// Validate registered source/edition lineage; no source refresh is implicit.
     pub fn initial_source(source: &Path, edition: &Path) -> Result<String> {
         let source_folder = source.parent().context("Source has no parent")?;
@@ -52,24 +66,13 @@ impl EditorialStore {
     }
 
     pub fn load(edition: &Path) -> Result<Option<EditorialState>> {
-        let folder = folder(edition)?;
-        let _lock = lock(folder.parent().unwrap())?;
-        let manifest = edition_manifest(edition)?;
-        ensure_no_pending(&folder)?;
-        let state: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
-        if let Some(state) = &state {
-            validate_state(edition, &manifest, state)?;
-            ensure_manuscript(edition, &manifest, &state.manuscript)?;
-        }
-        Ok(state)
+        Self::lease(edition)?.load()
     }
 
     /// Explicit inspection tolerates a changed canonical manuscript, but never
     /// invalid manifests, missing snapshots, or an unfinished write transaction.
     pub fn inspect(edition: &Path) -> Result<(EditorialState, String)> {
-        let folder = folder(edition)?;
-        let _lock = lock(folder.parent().unwrap())?;
-        Self::inspect_locked(edition)
+        Self::lease(edition)?.inspect()
     }
 
     pub(super) fn inspect_locked(edition: &Path) -> Result<(EditorialState, String)> {
@@ -92,62 +95,14 @@ impl EditorialStore {
         Ok(text)
     }
 
-    /// First phase of a save, also the crash/restart seam. No manuscript change
-    /// occurs here. Snapshot leftovers from a failed preparation remain recoverable.
-    pub fn prepare(
-        edition: &Path,
-        expected: Option<&EditorialState>,
-        next: &EditorialState,
-        snapshots: &[Snapshot],
-    ) -> Result<()> {
-        let folder = folder(edition)?;
-        let _lock = lock(folder.parent().unwrap())?;
-        Self::prepare_locked(edition, &folder, expected, next, snapshots, None)
-    }
-
-    /// Normal writes hold one lock through both publication phases. The separate
-    /// prepare/finish APIs remain the explicit interrupted-write recovery seam.
-    pub fn commit(
-        edition: &Path,
-        expected: Option<&EditorialState>,
-        next: &EditorialState,
-        snapshots: &[Snapshot],
-    ) -> Result<()> {
-        let folder = folder(edition)?;
-        let _lock = lock(folder.parent().unwrap())?;
-        Self::prepare_locked(edition, &folder, expected, next, snapshots, None)?;
-        Self::finish_locked(edition, &folder)?;
-        Ok(())
-    }
-
     pub(super) fn prepare_locked(
         edition: &Path,
         folder: &Path,
         expected: Option<&EditorialState>,
         next: &EditorialState,
-        snapshots: &[Snapshot],
         observed_manuscript: Option<&SnapshotId>,
     ) -> Result<()> {
-        let manifest = edition_manifest(edition)?;
-        ensure_no_pending(folder)?;
-        let current: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
-        ensure!(
-            current.as_ref() == expected,
-            "Editorial state changed since it was loaded; Refresh and reconcile before saving"
-        );
-        if let Some(current) = &current {
-            validate_state(edition, &manifest, current)?;
-        }
-        let previous_manuscript = observed_manuscript
-            .cloned()
-            .or_else(|| expected.map(|s| s.manuscript.clone()))
-            .unwrap_or_else(|| SnapshotId::for_text(""));
-        if let Some(observed) = observed_manuscript {
-            Self::read_snapshot(edition, observed)?;
-        }
-        ensure_manuscript(edition, &manifest, &previous_manuscript)?;
-        validate_transition(expected, next)?;
-        Self::write_snapshots_locked(edition, snapshots)?;
+        let manifest = check_baseline(edition, expected, observed_manuscript)?;
         validate_state(edition, &manifest, next)?;
         let intent = PendingEditorialWrite {
             format_version: TRANSLATION_FORMAT_VERSION,
@@ -158,20 +113,11 @@ impl EditorialStore {
         atomic_write(&folder.join(PENDING), &intent, false)
     }
 
-    /// Finish immediately after prepare, or by explicit recovery after restart.
-    /// Reject any third manuscript/manifest revision rather than picking a side.
-    pub fn finish_prepared(edition: &Path) -> Result<EditorialState> {
-        let folder = folder(edition)?;
-        let _lock = lock(folder.parent().unwrap())?;
-        Self::finish_locked(edition, &folder)
-    }
-
     pub(super) fn finish_locked(edition: &Path, folder: &Path) -> Result<EditorialState> {
         let manifest = edition_manifest(edition)?;
         let intent: PendingEditorialWrite = read_manifest(&folder.join(PENDING))?
             .context("No interrupted editorial save is available")?;
         validate_version(intent.format_version)?;
-        validate_transition(intent.previous.as_ref(), &intent.next)?;
         validate_state(edition, &manifest, &intent.next)?;
         if let Some(observed) = &intent.observed_manuscript {
             Self::read_snapshot(edition, observed)?;
@@ -237,6 +183,82 @@ impl EditorialStore {
     }
 }
 
+impl EditorialLease<'_> {
+    pub fn load(&self) -> Result<Option<EditorialState>> {
+        let manifest = edition_manifest(self.edition)?;
+        let folder = folder(self.edition)?;
+        ensure_no_pending(&folder)?;
+        let state: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
+        if let Some(state) = &state {
+            validate_state(self.edition, &manifest, state)?;
+            ensure_manuscript(self.edition, &manifest, &state.manuscript)?;
+        }
+        Ok(state)
+    }
+
+    pub fn inspect(&self) -> Result<(EditorialState, String)> {
+        EditorialStore::inspect_locked(self.edition)
+    }
+
+    pub fn snapshots(&self, state: &EditorialState) -> Result<SnapshotContents> {
+        read_state_snapshots(self.edition, state)
+    }
+
+    pub fn stage(&self, snapshots: &[Snapshot]) -> Result<()> {
+        EditorialStore::write_snapshots_locked(self.edition, snapshots)
+    }
+
+    pub fn check_baseline(
+        &self,
+        expected: Option<&EditorialState>,
+        observed: Option<&SnapshotId>,
+    ) -> Result<()> {
+        check_baseline(self.edition, expected, observed).map(|_| ())
+    }
+
+    /// Persist an intent only. The manager has checked policy while holding this
+    /// lease; compare disk baselines again here before publishing file changes.
+    pub fn prepare(
+        &self,
+        expected: Option<&EditorialState>,
+        next: &EditorialState,
+        observed: Option<&SnapshotId>,
+    ) -> Result<()> {
+        EditorialStore::prepare_locked(
+            self.edition,
+            &folder(self.edition)?,
+            expected,
+            next,
+            observed,
+        )
+    }
+
+    pub fn pending(&self) -> Result<PendingEditorialWrite> {
+        let intent: PendingEditorialWrite = read_manifest(&folder(self.edition)?.join(PENDING))?
+            .context("No interrupted editorial save is available")?;
+        validate_version(intent.format_version)?;
+        let manifest = edition_manifest(self.edition)?;
+        validate_state(self.edition, &manifest, &intent.next)?;
+        if let Some(observed) = &intent.observed_manuscript {
+            EditorialStore::read_snapshot(self.edition, observed)?;
+        }
+        Ok(intent)
+    }
+
+    /// Read the on-disk manifest during recovery, when a pending intent is legal.
+    pub fn stored_state(&self) -> Result<Option<EditorialState>> {
+        let state: Option<EditorialState> = read_manifest(&folder(self.edition)?.join(STATE))?;
+        if let Some(state) = &state {
+            validate_state(self.edition, &edition_manifest(self.edition)?, state)?;
+        }
+        Ok(state)
+    }
+
+    pub fn finish(&self) -> Result<EditorialState> {
+        EditorialStore::finish_locked(self.edition, &folder(self.edition)?)
+    }
+}
+
 pub(super) fn edition_manifest(edition: &Path) -> Result<EditionManifest> {
     ensure!(
         TranslationStore::load_source(edition)?.is_none(),
@@ -277,6 +299,33 @@ fn ensure_manuscript(
     Ok(())
 }
 
+fn check_baseline(
+    edition: &Path,
+    expected: Option<&EditorialState>,
+    observed: Option<&SnapshotId>,
+) -> Result<EditionManifest> {
+    let manifest = edition_manifest(edition)?;
+    let folder = folder(edition)?;
+    ensure_no_pending(&folder)?;
+    let current: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
+    ensure!(
+        current.as_ref() == expected,
+        "Editorial state changed since it was loaded; Refresh and reconcile before saving"
+    );
+    if let Some(current) = &current {
+        validate_state(edition, &manifest, current)?;
+    }
+    let previous = observed
+        .cloned()
+        .or_else(|| expected.map(|state| state.manuscript.clone()))
+        .unwrap_or_else(|| SnapshotId::for_text(""));
+    if let Some(observed) = observed {
+        EditorialStore::read_snapshot(edition, observed)?;
+    }
+    ensure_manuscript(edition, &manifest, &previous)?;
+    Ok(manifest)
+}
+
 pub(super) fn validate_state(
     edition: &Path,
     manifest: &EditionManifest,
@@ -291,56 +340,42 @@ pub(super) fn validate_state(
         !state.revision.is_nil(),
         "Editorial revision identity must not be nil"
     );
-    let source = EditorialStore::read_snapshot(edition, &state.source)?;
-    let sections = detect_sections(&source)?;
-    ensure!(
-        sections.len() == state.chapters.len(),
-        "Stored chapter structure does not cover the captured source"
-    );
     let mut ids = HashSet::new();
     let mut acceptances = HashSet::new();
-    let mut manuscript = String::new();
-    for (chapter, section) in state.chapters.iter().zip(&sections) {
+    for chapter in &state.chapters {
         ensure!(
             !chapter.id.is_nil() && ids.insert(chapter.id),
             "Chapter identities must be non-nil and unique"
         );
-        ensure!(
-            chapter.kind == section.kind && chapter.heading == section.heading,
-            "Stored chapter structure does not match its source"
-        );
-        let text = EditorialStore::read_snapshot(edition, &chapter.source)?;
-        ensure!(
-            text == source[section.range.clone()],
-            "Stored chapter source does not match its captured manuscript"
-        );
-        manuscript.push_str(&EditorialStore::read_snapshot(edition, &chapter.working)?);
         for accepted in &chapter.acceptances {
             ensure!(
                 !accepted.acceptance_id.is_nil() && acceptances.insert(accepted.acceptance_id),
                 "Acceptance identities must be non-nil and unique"
             );
-            let accepted_manuscript =
-                EditorialStore::read_snapshot(edition, &accepted.source_manuscript)?;
-            let accepted_source = EditorialStore::read_snapshot(edition, &accepted.source)?;
-            let accepted_sections = detect_sections(&accepted_manuscript)?;
-            ensure!(
-                accepted_sections
-                    .iter()
-                    .any(|section| accepted_manuscript[section.range.clone()] == accepted_source),
-                "Acceptance source must be a whole section of its captured manuscript"
-            );
-            let translation = EditorialStore::read_snapshot(edition, &accepted.translation)?;
-            ensure!(
-                !translation.trim().is_empty(),
-                "An empty untranslated chapter cannot be accepted"
-            );
-            detect_sections(&translation)?;
         }
     }
-    ensure!(
-        EditorialStore::read_snapshot(edition, &state.manuscript)? == manuscript,
-        "Working chapter text does not match the publication manuscript snapshot"
-    );
+    read_state_snapshots(edition, state)?;
     Ok(())
+}
+
+fn read_state_snapshots(edition: &Path, state: &EditorialState) -> Result<SnapshotContents> {
+    let mut contents = SnapshotContents::new();
+    let mut read = |id: &SnapshotId| -> Result<()> {
+        if !contents.contains_key(id) {
+            contents.insert(id.clone(), EditorialStore::read_snapshot(edition, id)?);
+        }
+        Ok(())
+    };
+    read(&state.source)?;
+    read(&state.manuscript)?;
+    for chapter in &state.chapters {
+        read(&chapter.source)?;
+        read(&chapter.working)?;
+        for accepted in &chapter.acceptances {
+            read(&accepted.source_manuscript)?;
+            read(&accepted.source)?;
+            read(&accepted.translation)?;
+        }
+    }
+    Ok(contents)
 }

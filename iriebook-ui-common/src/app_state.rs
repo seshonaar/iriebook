@@ -6,14 +6,19 @@ use iriebook::engines::text_processing::quote_fixer::QuoteFixer;
 use iriebook::engines::text_processing::whitespace_trimmer::WhitespaceTrimmer;
 use iriebook::engines::text_processing::word_replacement::WordReplacer;
 use iriebook::engines::traits::{
-    DifferEngine, MarkdownTransformEngine, QuoteFixerEngine, ValidatorEngine,
-    WhitespaceTrimmerEngine, WordAnalyzerEngine,
+    DifferEngine, EditorialTransitionEngine, MarkdownTransformEngine, QuoteFixerEngine,
+    SourceStructureEngine, TranslationChapterEngine, ValidatorEngine, WhitespaceTrimmerEngine,
+    WordAnalyzerEngine,
+};
+use iriebook::engines::translation::contracts::{
+    EditorialTransitions, SourceStructures, TranslationChapters,
 };
 use iriebook::engines::validation::validator::Validator;
 use iriebook::managers::{
     diff_manager::DiffManager, ebook_publication::EbookPublicationManager,
-    edition_manager::EditionManager, google_docs_sync::GoogleDocsSyncManager,
-    repository_manager::RepositoryManager,
+    edition_manager::EditionManager, editorial_drafts::EditorialDraftManager,
+    editorial_manager::EditorialManager, google_docs_sync::GoogleDocsSyncManager,
+    repository_manager::RepositoryManager, source_structure::SourceStructureManager,
 };
 use iriebook::resource_access::diff_source::DiffSourceAccess;
 use iriebook::resource_access::traits::{
@@ -75,6 +80,9 @@ pub struct AppState {
 ///     .build();
 /// ```
 pub struct AppStateBuilder {
+    translation_chapters: Option<Arc<dyn TranslationChapterEngine>>,
+    editorial_transitions: Option<Arc<dyn EditorialTransitionEngine>>,
+    source_structures: Option<Arc<dyn SourceStructureEngine>>,
     workspace_path: Option<PathBuf>,
     // Resource Access traits
     git_access: Option<Arc<dyn GitAccess>>,
@@ -108,6 +116,9 @@ impl AppStateBuilder {
     /// Create a new builder with no dependencies set
     pub fn new() -> Self {
         Self {
+            translation_chapters: None,
+            editorial_transitions: None,
+            source_structures: None,
             workspace_path: None,
             git_access: None,
             google_docs_access: None,
@@ -183,6 +194,24 @@ impl AppStateBuilder {
 
     // --- Engine trait setters ---
 
+    pub fn with_translation_chapters(mut self, engine: Arc<dyn TranslationChapterEngine>) -> Self {
+        self.translation_chapters = Some(engine);
+        self
+    }
+
+    pub fn with_editorial_transitions(
+        mut self,
+        engine: Arc<dyn EditorialTransitionEngine>,
+    ) -> Self {
+        self.editorial_transitions = Some(engine);
+        self
+    }
+
+    pub fn with_source_structures(mut self, engine: Arc<dyn SourceStructureEngine>) -> Self {
+        self.source_structures = Some(engine);
+        self
+    }
+
     /// Inject a custom ValidatorEngine implementation
     pub fn with_validator(mut self, validator: Arc<dyn ValidatorEngine>) -> Self {
         self.validator = Some(validator);
@@ -247,6 +276,12 @@ impl AppStateBuilder {
     /// Call this after setting your mock dependencies to fill in the rest
     /// with production implementations.
     pub fn with_defaults_for_remaining(mut self) -> Self {
+        self.translation_chapters
+            .get_or_insert_with(|| Arc::new(TranslationChapters));
+        self.editorial_transitions
+            .get_or_insert_with(|| Arc::new(EditorialTransitions));
+        self.source_structures
+            .get_or_insert_with(|| Arc::new(SourceStructures));
         let workspace = self
             .workspace_path
             .clone()
@@ -347,6 +382,18 @@ impl AppStateBuilder {
             .expect("google_authenticator is required");
 
         // Build managers with injected dependencies
+        let editorial = Arc::new(EditorialManager::new(
+            self.translation_chapters
+                .expect("translation_chapters is required"),
+            self.editorial_transitions
+                .expect("editorial_transitions is required"),
+        ));
+        let drafts = Arc::new(EditorialDraftManager::new(editorial.clone()));
+        let structures = Arc::new(SourceStructureManager::new(
+            drafts.clone(),
+            self.source_structures
+                .expect("source_structures is required"),
+        ));
         let repository_manager = Arc::new(RepositoryManager::new(git_access.clone()));
         let google_docs_manager = Arc::new(GoogleDocsSyncManager::new(google_docs_access.clone()));
         let diff_manager = Arc::new(DiffManager::new(diff_source, differ));
@@ -366,9 +413,14 @@ impl AppStateBuilder {
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
 
         AppState {
-            editorial_sessions: Arc::new(crate::editorial_sessions::EditorialSessions::new(
-                workspace_path.clone(),
-            )),
+            editorial_sessions: Arc::new(
+                crate::editorial_sessions::EditorialSessions::with_managers(
+                    workspace_path.clone(),
+                    editorial,
+                    drafts,
+                    structures,
+                ),
+            ),
             edition_manager: Arc::new(EditionManager),
             workspace_path,
             repository_manager,

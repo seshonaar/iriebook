@@ -40,23 +40,29 @@ fn accepted_snapshots_and_later_drafts_survive_real_git_save_and_clone() {
         &EditionManifest::new(project.source_id, "English", "ro", "en").unwrap(),
     )
     .unwrap();
-    let initial = EditorialManager::initialize(&source, &edition).unwrap();
+    let initial = EditorialManager::default()
+        .initialize(&source, &edition)
+        .unwrap();
     let chapter = initial.state.chapters[0].id;
-    let saved = EditorialManager::save_chapter(
-        &edition,
-        &initial.state,
-        chapter,
-        "## Translation\nAccepted wording\n",
-    )
-    .unwrap();
-    let accepted = EditorialManager::accept_chapter(&edition, &saved.state, chapter).unwrap();
-    let edited = EditorialManager::save_chapter(
-        &edition,
-        &accepted.state,
-        chapter,
-        "## Translation\nLater unaccepted edit\n",
-    )
-    .unwrap();
+    let saved = EditorialManager::default()
+        .save_chapter(
+            &edition,
+            &initial.state,
+            chapter,
+            "## Translation\nAccepted wording\n",
+        )
+        .unwrap();
+    let accepted = EditorialManager::default()
+        .accept_chapter(&edition, &saved.state, chapter)
+        .unwrap();
+    let edited = EditorialManager::default()
+        .save_chapter(
+            &edition,
+            &accepted.state,
+            chapter,
+            "## Translation\nLater unaccepted edit\n",
+        )
+        .unwrap();
     assert!(edited.chapters[0].edited_since_acceptance);
     git(&repo, &["add", "."]);
     git(
@@ -83,7 +89,9 @@ fn accepted_snapshots_and_later_drafts_survive_real_git_save_and_clone() {
             clone.to_str().unwrap(),
         ],
     );
-    let reopened = EditorialManager::open(&clone.join("novel/translations/english")).unwrap();
+    let reopened = EditorialManager::default()
+        .open(&clone.join("novel/translations/english"))
+        .unwrap();
     assert_eq!(reopened.state, edited.state);
     assert!(reopened.chapters[0].edited_since_acceptance);
     assert_eq!(

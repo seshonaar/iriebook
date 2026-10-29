@@ -28,7 +28,9 @@ impl Fixture {
             &EditionManifest::new(project.source_id, "English", "ro", "en").unwrap(),
         )
         .unwrap();
-        EditorialManager::initialize(&source, &edition).unwrap();
+        EditorialManager::default()
+            .initialize(&source, &edition)
+            .unwrap();
         Self {
             _root: root,
             source,
@@ -44,21 +46,25 @@ impl Fixture {
 #[test]
 fn local_checkpoint_survives_restart_without_replacing_canonical_text() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
-    let staged = EditorialDraftManager::edit(
-        &f.edition,
-        &draft,
-        draft.chapters[0].id,
-        "Pending local wording\n",
-    )
-    .unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+    let staged = EditorialDraftManager::default()
+        .edit(
+            &f.edition,
+            &draft,
+            draft.chapters[0].id,
+            "Pending local wording\n",
+        )
+        .unwrap();
     assert_eq!(f.manuscript(), "");
     assert_eq!(
         EditorialDraftStore::load(&f.edition, staged.id).unwrap(),
         staged
     );
     assert_eq!(
-        EditorialDraftManager::texts(&f.edition, &staged).unwrap()[0].text,
+        EditorialDraftManager::default()
+            .texts(&f.edition, &staged)
+            .unwrap()[0]
+            .text,
         "Pending local wording\n"
     );
     assert_eq!(EditorialDraftStore::list(&f.edition).unwrap(), vec![staged]);
@@ -67,13 +73,16 @@ fn local_checkpoint_survives_restart_without_replacing_canonical_text() {
 #[test]
 fn successful_flush_saves_all_chapters_and_marks_checkpoint_clean() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
-    let second =
-        EditorialDraftManager::edit(&f.edition, &draft, draft.chapters[1].id, "Second\n").unwrap();
-    let first =
-        EditorialDraftManager::edit(&f.edition, &second, second.chapters[0].id, "First\n\n")
-            .unwrap();
-    let saved = EditorialDraftManager::flush(&f.edition, &first).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+    let second = EditorialDraftManager::default()
+        .edit(&f.edition, &draft, draft.chapters[1].id, "Second\n")
+        .unwrap();
+    let first = EditorialDraftManager::default()
+        .edit(&f.edition, &second, second.chapters[0].id, "First\n\n")
+        .unwrap();
+    let saved = EditorialDraftManager::default()
+        .flush(&f.edition, &first)
+        .unwrap();
     assert_eq!(f.manuscript(), "First\n\nSecond\n");
     assert!(!saved.is_dirty());
     assert_eq!(
@@ -85,15 +94,20 @@ fn successful_flush_saves_all_chapters_and_marks_checkpoint_clean() {
 #[test]
 fn stale_checkpoint_edits_cannot_replace_newer_pending_work() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
-    let staged =
-        EditorialDraftManager::edit(&f.edition, &draft, draft.chapters[0].id, "Newer edit")
-            .unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+    let staged = EditorialDraftManager::default()
+        .edit(&f.edition, &draft, draft.chapters[0].id, "Newer edit")
+        .unwrap();
     assert!(
-        EditorialDraftManager::edit(&f.edition, &draft, draft.chapters[0].id, "Stale edit")
+        EditorialDraftManager::default()
+            .edit(&f.edition, &draft, draft.chapters[0].id, "Stale edit")
             .is_err()
     );
-    assert!(EditorialDraftManager::flush(&f.edition, &draft).is_err());
+    assert!(
+        EditorialDraftManager::default()
+            .flush(&f.edition, &draft)
+            .is_err()
+    );
     assert_eq!(
         EditorialDraftStore::load(&f.edition, staged.id).unwrap(),
         staged
@@ -104,23 +118,29 @@ fn stale_checkpoint_edits_cannot_replace_newer_pending_work() {
 #[test]
 fn edit_remains_durable_when_autosave_detects_an_external_change() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
     fs::write(f.edition.join("manuscript.md"), "External wording").unwrap();
-    let staged = EditorialDraftManager::edit(
-        &f.edition,
-        &draft,
-        draft.chapters[0].id,
-        "Unsaved local wording",
-    )
-    .unwrap();
-    assert!(EditorialDraftManager::flush(&f.edition, &staged).is_err());
+    let staged = EditorialDraftManager::default()
+        .edit(
+            &f.edition,
+            &draft,
+            draft.chapters[0].id,
+            "Unsaved local wording",
+        )
+        .unwrap();
+    assert!(
+        EditorialDraftManager::default()
+            .flush(&f.edition, &staged)
+            .is_err()
+    );
     assert_eq!(f.manuscript(), "External wording");
     assert_eq!(
-        EditorialDraftManager::texts(
-            &f.edition,
-            &EditorialDraftStore::load(&f.edition, staged.id).unwrap()
-        )
-        .unwrap()[0]
+        EditorialDraftManager::default()
+            .texts(
+                &f.edition,
+                &EditorialDraftStore::load(&f.edition, staged.id).unwrap()
+            )
+            .unwrap()[0]
             .text,
         "Unsaved local wording"
     );
@@ -129,11 +149,13 @@ fn edit_remains_durable_when_autosave_detects_an_external_change() {
 #[test]
 fn explicit_refresh_flushes_cleanly_when_no_external_revision_competes() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
-    let staged =
-        EditorialDraftManager::edit(&f.edition, &draft, draft.chapters[0].id, "Local wording")
-            .unwrap();
-    let refreshed = EditorialDraftManager::refresh(&f.source, &f.edition, &staged).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+    let staged = EditorialDraftManager::default()
+        .edit(&f.edition, &draft, draft.chapters[0].id, "Local wording")
+        .unwrap();
+    let refreshed = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &staged)
+        .unwrap();
     assert!(refreshed.review.is_none());
     assert!(!refreshed.checkpoint.is_dirty());
     assert_eq!(f.manuscript(), "Local wording");
@@ -142,13 +164,15 @@ fn explicit_refresh_flushes_cleanly_when_no_external_revision_competes() {
 #[test]
 fn refresh_captures_competing_local_external_and_source_snapshots_without_overwriting() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
-    let staged =
-        EditorialDraftManager::edit(&f.edition, &draft, draft.chapters[0].id, "Local wording")
-            .unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+    let staged = EditorialDraftManager::default()
+        .edit(&f.edition, &draft, draft.chapters[0].id, "Local wording")
+        .unwrap();
     fs::write(f.edition.join("manuscript.md"), "External wording").unwrap();
     fs::write(&f.source, "## One\nChanged source\n").unwrap();
-    let refreshed = EditorialDraftManager::refresh(&f.source, &f.edition, &staged).unwrap();
+    let refreshed = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &staged)
+        .unwrap();
     let review = refreshed.review.unwrap();
     assert_eq!(review.checkpoint, staged);
     assert!(review.source_changed());
@@ -170,15 +194,17 @@ fn refresh_captures_competing_local_external_and_source_snapshots_without_overwr
 #[test]
 fn external_text_requires_explicit_chapter_assignment_and_never_auto_accepts() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
     fs::write(
         f.edition.join("manuscript.md"),
         "Renamed heading and text without reliable boundaries",
     )
     .unwrap();
-    let refreshed = EditorialDraftManager::refresh(&f.source, &f.edition, &draft).unwrap();
+    let refreshed = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &draft)
+        .unwrap();
     let review = refreshed.review.unwrap();
-    assert!(EditorialManager::open(&f.edition).is_err());
+    assert!(EditorialManager::default().open(&f.edition).is_err());
     let assignments = vec![
         ChapterEdit {
             id: draft.chapters[0].id,
@@ -189,10 +215,11 @@ fn external_text_requires_explicit_chapter_assignment_and_never_auto_accepts() {
             text: "".into(),
         },
     ];
-    let resolved =
-        EditorialDraftManager::resolve(&f.edition, &draft, review.id, &assignments).unwrap();
+    let resolved = EditorialDraftManager::default()
+        .resolve(&f.edition, &draft, review.id, &assignments)
+        .unwrap();
     assert!(!resolved.is_dirty());
-    let reopened = EditorialManager::open(&f.edition).unwrap();
+    let reopened = EditorialManager::default().open(&f.edition).unwrap();
     assert_eq!(reopened.chapters[0].working, assignments[0].text);
     assert!(
         reopened
@@ -210,21 +237,27 @@ fn external_text_requires_explicit_chapter_assignment_and_never_auto_accepts() {
 #[test]
 fn resolution_can_keep_local_text_and_preserves_external_snapshot() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
-    let local = EditorialDraftManager::edit(
-        &f.edition,
-        &draft,
-        draft.chapters[0].id,
-        "Local chosen wording",
-    )
-    .unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+    let local = EditorialDraftManager::default()
+        .edit(
+            &f.edition,
+            &draft,
+            draft.chapters[0].id,
+            "Local chosen wording",
+        )
+        .unwrap();
     fs::write(f.edition.join("manuscript.md"), "External alternative").unwrap();
-    let review = EditorialDraftManager::refresh(&f.source, &f.edition, &local)
+    let review = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &local)
         .unwrap()
         .review
         .unwrap();
-    let edits = EditorialDraftManager::texts(&f.edition, &local).unwrap();
-    let resolved = EditorialDraftManager::resolve(&f.edition, &local, review.id, &edits).unwrap();
+    let edits = EditorialDraftManager::default()
+        .texts(&f.edition, &local)
+        .unwrap();
+    let resolved = EditorialDraftManager::default()
+        .resolve(&f.edition, &local, review.id, &edits)
+        .unwrap();
     assert_eq!(f.manuscript(), "Local chosen wording");
     assert!(!resolved.is_dirty());
     assert_eq!(
@@ -240,33 +273,51 @@ fn resolution_can_keep_local_text_and_preserves_external_snapshot() {
 #[test]
 fn newer_local_edits_invalidate_an_existing_refresh_review() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
     fs::write(f.edition.join("manuscript.md"), "External").unwrap();
-    let review = EditorialDraftManager::refresh(&f.source, &f.edition, &draft)
+    let review = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &draft)
         .unwrap()
         .review
         .unwrap();
-    let newer =
-        EditorialDraftManager::edit(&f.edition, &draft, draft.chapters[0].id, "Newer local")
-            .unwrap();
-    let edits = EditorialDraftManager::texts(&f.edition, &newer).unwrap();
-    assert!(EditorialDraftManager::resolve(&f.edition, &newer, review.id, &edits).is_err());
-    assert!(EditorialDraftManager::resolve(&f.edition, &draft, review.id, &edits).is_err());
+    let newer = EditorialDraftManager::default()
+        .edit(&f.edition, &draft, draft.chapters[0].id, "Newer local")
+        .unwrap();
+    let edits = EditorialDraftManager::default()
+        .texts(&f.edition, &newer)
+        .unwrap();
+    assert!(
+        EditorialDraftManager::default()
+            .resolve(&f.edition, &newer, review.id, &edits)
+            .is_err()
+    );
+    assert!(
+        EditorialDraftManager::default()
+            .resolve(&f.edition, &draft, review.id, &edits)
+            .is_err()
+    );
     assert_eq!(f.manuscript(), "External");
 }
 
 #[test]
 fn newer_external_text_invalidates_review_and_preserves_pending_local_draft() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
     fs::write(f.edition.join("manuscript.md"), "External first").unwrap();
-    let review = EditorialDraftManager::refresh(&f.source, &f.edition, &draft)
+    let review = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &draft)
         .unwrap()
         .review
         .unwrap();
     fs::write(f.edition.join("manuscript.md"), "External second").unwrap();
-    let edits = EditorialDraftManager::texts(&f.edition, &draft).unwrap();
-    assert!(EditorialDraftManager::resolve(&f.edition, &draft, review.id, &edits).is_err());
+    let edits = EditorialDraftManager::default()
+        .texts(&f.edition, &draft)
+        .unwrap();
+    assert!(
+        EditorialDraftManager::default()
+            .resolve(&f.edition, &draft, review.id, &edits)
+            .is_err()
+    );
     assert_eq!(f.manuscript(), "External second");
     assert_eq!(
         EditorialDraftStore::load(&f.edition, draft.id).unwrap(),
@@ -277,26 +328,39 @@ fn newer_external_text_invalidates_review_and_preserves_pending_local_draft() {
 #[test]
 fn resolution_requires_every_chapter_once_in_source_order() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
     fs::write(f.edition.join("manuscript.md"), "External").unwrap();
-    let review = EditorialDraftManager::refresh(&f.source, &f.edition, &draft)
+    let review = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &draft)
         .unwrap()
         .review
         .unwrap();
-    let mut edits = EditorialDraftManager::texts(&f.edition, &draft).unwrap();
+    let mut edits = EditorialDraftManager::default()
+        .texts(&f.edition, &draft)
+        .unwrap();
     edits.reverse();
-    assert!(EditorialDraftManager::resolve(&f.edition, &draft, review.id, &edits).is_err());
+    assert!(
+        EditorialDraftManager::default()
+            .resolve(&f.edition, &draft, review.id, &edits)
+            .is_err()
+    );
     edits.pop();
-    assert!(EditorialDraftManager::resolve(&f.edition, &draft, review.id, &edits).is_err());
+    assert!(
+        EditorialDraftManager::default()
+            .resolve(&f.edition, &draft, review.id, &edits)
+            .is_err()
+    );
     assert_eq!(f.manuscript(), "External");
 }
 
 #[test]
 fn source_only_refresh_records_staleness_without_adopting_or_accepting_new_source() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
     fs::write(&f.source, "## One renamed\nNew source body\n").unwrap();
-    let refreshed = EditorialDraftManager::refresh(&f.source, &f.edition, &draft).unwrap();
+    let refreshed = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &draft)
+        .unwrap();
     assert!(refreshed.review.unwrap().source_changed());
     assert_eq!(refreshed.checkpoint.baseline.source, draft.baseline.source);
     assert_eq!(f.manuscript(), "");
@@ -305,9 +369,10 @@ fn source_only_refresh_records_staleness_without_adopting_or_accepting_new_sourc
 #[test]
 fn newer_saved_state_invalidates_review_even_when_external_text_is_unchanged() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
     fs::write(f.edition.join("manuscript.md"), "External").unwrap();
-    let review = EditorialDraftManager::refresh(&f.source, &f.edition, &draft)
+    let review = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &draft)
         .unwrap()
         .review
         .unwrap();
@@ -316,13 +381,16 @@ fn newer_saved_state_invalidates_review_even_when_external_text_is_unchanged() {
     newer.revision = uuid::Uuid::new_v4();
     fs::write(&state_path, serde_json::to_vec_pretty(&newer).unwrap()).unwrap();
     assert!(
-        EditorialDraftManager::resolve(
-            &f.edition,
-            &draft,
-            review.id,
-            &EditorialDraftManager::texts(&f.edition, &draft).unwrap()
-        )
-        .is_err()
+        EditorialDraftManager::default()
+            .resolve(
+                &f.edition,
+                &draft,
+                review.id,
+                &EditorialDraftManager::default()
+                    .texts(&f.edition, &draft)
+                    .unwrap()
+            )
+            .is_err()
     );
     assert_eq!(f.manuscript(), "External");
 }
@@ -331,22 +399,26 @@ fn newer_saved_state_invalidates_review_even_when_external_text_is_unchanged() {
 fn interrupted_review_resolution_recovers_against_its_external_not_saved_baseline() {
     for manuscript_published in [false, true] {
         let f = Fixture::new();
-        let draft = EditorialDraftManager::start(&f.edition).unwrap();
-        let local =
-            EditorialDraftManager::edit(&f.edition, &draft, draft.chapters[0].id, "Chosen local")
-                .unwrap();
+        let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+        let local = EditorialDraftManager::default()
+            .edit(&f.edition, &draft, draft.chapters[0].id, "Chosen local")
+            .unwrap();
         fs::write(f.edition.join("manuscript.md"), "Reviewed external").unwrap();
-        let review = EditorialDraftManager::refresh(&f.source, &f.edition, &local)
+        let review = EditorialDraftManager::default()
+            .refresh(&f.source, &f.edition, &local)
             .unwrap()
             .review
             .unwrap();
-        let resolved = EditorialDraftManager::resolve(
-            &f.edition,
-            &local,
-            review.id,
-            &EditorialDraftManager::texts(&f.edition, &local).unwrap(),
-        )
-        .unwrap();
+        let resolved = EditorialDraftManager::default()
+            .resolve(
+                &f.edition,
+                &local,
+                review.id,
+                &EditorialDraftManager::default()
+                    .texts(&f.edition, &local)
+                    .unwrap(),
+            )
+            .unwrap();
         // Recreate the actual crash boundary using the real published outputs.
         let intent = iriebook::utilities::editorial::PendingEditorialWrite {
             format_version: 1,
@@ -374,7 +446,9 @@ fn interrupted_review_resolution_recovers_against_its_external_not_saved_baselin
             },
         )
         .unwrap();
-        let recovered = EditorialManager::recover_interrupted_save(&f.edition).unwrap();
+        let recovered = EditorialManager::default()
+            .recover_interrupted_save(&f.edition)
+            .unwrap();
         assert_eq!(recovered.state, resolved.baseline);
         assert_eq!(f.manuscript(), "Chosen local");
     }
@@ -383,14 +457,16 @@ fn interrupted_review_resolution_recovers_against_its_external_not_saved_baselin
 #[test]
 fn malformed_checkpoint_is_not_overwritten_by_a_later_edit() {
     let f = Fixture::new();
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
     let path = f
         .edition
         .join(format!(".iriebook/translation/drafts/{}.json", draft.id));
     let content = "{\"format_version\":999}";
     fs::write(&path, content).unwrap();
     assert!(
-        EditorialDraftManager::edit(&f.edition, &draft, draft.chapters[0].id, "New local").is_err()
+        EditorialDraftManager::default()
+            .edit(&f.edition, &draft, draft.chapters[0].id, "New local")
+            .is_err()
     );
     assert_eq!(fs::read_to_string(path).unwrap(), content);
 }
@@ -415,20 +491,22 @@ fn pending_branch_and_refresh_evidence_survive_real_git_clone() {
     run(root, &["init", "--quiet"]);
     run(root, &["config", "user.name", "Draft test"]);
     run(root, &["config", "user.email", "draft@example.com"]);
-    let draft = EditorialDraftManager::start(&f.edition).unwrap();
-    let local = EditorialDraftManager::edit(
-        &f.edition,
-        &draft,
-        draft.chapters[0].id,
-        "Portable pending local",
-    )
-    .unwrap();
+    let draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+    let local = EditorialDraftManager::default()
+        .edit(
+            &f.edition,
+            &draft,
+            draft.chapters[0].id,
+            "Portable pending local",
+        )
+        .unwrap();
     fs::write(
         f.edition.join("manuscript.md"),
         "Portable external revision",
     )
     .unwrap();
-    let review = EditorialDraftManager::refresh(&f.source, &f.edition, &local)
+    let review = EditorialDraftManager::default()
+        .refresh(&f.source, &f.edition, &local)
         .unwrap()
         .review
         .unwrap();
@@ -456,20 +534,26 @@ fn pending_branch_and_refresh_evidence_survive_real_git_clone() {
         review
     );
     assert_eq!(
-        EditorialDraftManager::texts(&edition, &resumed).unwrap()[0].text,
+        EditorialDraftManager::default()
+            .texts(&edition, &resumed)
+            .unwrap()[0]
+            .text,
         "Portable pending local"
     );
     assert_eq!(
         fs::read_to_string(edition.join("manuscript.md")).unwrap(),
         "Portable external revision"
     );
-    let resolved = EditorialDraftManager::resolve(
-        &edition,
-        &resumed,
-        review.id,
-        &EditorialDraftManager::texts(&edition, &resumed).unwrap(),
-    )
-    .unwrap();
+    let resolved = EditorialDraftManager::default()
+        .resolve(
+            &edition,
+            &resumed,
+            review.id,
+            &EditorialDraftManager::default()
+                .texts(&edition, &resumed)
+                .unwrap(),
+        )
+        .unwrap();
     assert!(!resolved.is_dirty());
     assert_eq!(
         fs::read_to_string(edition.join("manuscript.md")).unwrap(),

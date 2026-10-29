@@ -1,11 +1,39 @@
 //! Pure editorial transition rules shared by normal writes and crash recovery.
 
 use crate::utilities::{
-    editorial::{EditorialState, Snapshot},
+    editorial::{ChapterAcceptance, EditorialState, Snapshot},
     editorial_drafts::ChapterEdit,
+    translation_chapters::ChapterId,
 };
 use anyhow::{Context, Result, ensure};
 use uuid::Uuid;
+
+/// Evidence construction has one home for canonical and pending chapter acceptance.
+/// The orchestration layer supplies clock and identities explicitly.
+pub fn append_acceptance(
+    state: &mut EditorialState,
+    id: ChapterId,
+    acceptance_id: Uuid,
+    accepted_at: chrono::DateTime<chrono::Utc>,
+) -> Result<()> {
+    ensure!(
+        !acceptance_id.is_nil(),
+        "Acceptance identity must not be nil"
+    );
+    let chapter = state
+        .chapters
+        .iter_mut()
+        .find(|chapter| chapter.id == id)
+        .context("Chapter does not belong to this edition")?;
+    chapter.acceptances.push(ChapterAcceptance {
+        acceptance_id,
+        accepted_at,
+        source_manuscript: state.source.clone(),
+        source: chapter.source.clone(),
+        translation: chapter.working.clone(),
+    });
+    Ok(())
+}
 
 /// Construct both canonical and checkpoint publication with the same lossless
 /// composition rule. The caller supplies revision identity; no clock, I/O, or

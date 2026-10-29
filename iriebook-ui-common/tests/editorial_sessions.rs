@@ -327,17 +327,16 @@ fn restart_requires_explicit_resume_of_pending_checkpoint_instead_of_discarding_
 #[test]
 fn autosave_failure_refresh_and_resolution_preserve_both_sides_and_acceptance() {
     let f = Fixture::new();
-    EditorialManager::initialize(&f.source, &f.edition).unwrap();
-    let state = EditorialManager::open(&f.edition).unwrap().state;
-    let saved = EditorialManager::save_chapter(
-        &f.edition,
-        &state,
-        state.chapters[0].id,
-        "Accepted wording",
-    )
-    .unwrap();
-    let accepted =
-        EditorialManager::accept_chapter(&f.edition, &saved.state, state.chapters[0].id).unwrap();
+    EditorialManager::default()
+        .initialize(&f.source, &f.edition)
+        .unwrap();
+    let state = EditorialManager::default().open(&f.edition).unwrap().state;
+    let saved = EditorialManager::default()
+        .save_chapter(&f.edition, &state, state.chapters[0].id, "Accepted wording")
+        .unwrap();
+    let accepted = EditorialManager::default()
+        .accept_chapter(&f.edition, &saved.state, state.chapters[0].id)
+        .unwrap();
     let sessions = f.sessions();
     let opened = sessions.open(&f.edition).unwrap();
     let edition_id = opened.checkpoint.baseline.edition_id;
@@ -378,7 +377,7 @@ fn autosave_failure_refresh_and_resolution_preserve_both_sides_and_acceptance() 
         )
         .unwrap();
     assert!(!resolved.checkpoint.is_dirty());
-    let reopened = EditorialManager::open(&f.edition).unwrap();
+    let reopened = EditorialManager::default().open(&f.edition).unwrap();
     assert_eq!(
         reopened.state.chapters[0].acceptances,
         accepted.state.chapters[0].acceptances
@@ -480,7 +479,13 @@ fn shared_session_can_save_and_accept_whole_pending_chapter() {
         saved.checkpoint.baseline.chapters[0].acceptances,
         accepted.checkpoint.baseline.chapters[0].acceptances
     );
-    assert!(EditorialManager::open(&f.edition).unwrap().chapters[0].edited_since_acceptance);
+    assert!(
+        EditorialManager::default()
+            .open(&f.edition)
+            .unwrap()
+            .chapters[0]
+            .edited_since_acceptance
+    );
 }
 
 #[test]

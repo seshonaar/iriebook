@@ -6,7 +6,78 @@ use crate::utilities::error::IrieBookError;
 use crate::utilities::types::{
     BookMetadata, BookRevisionInfo, CopyrightRenderingConfig, DiffResult, ReplacePair, SeriesBook,
 };
+use crate::utilities::{
+    editorial::{EditorialState, Snapshot, SnapshotContents},
+    editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
+    source_structure::{SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment},
+    translation_chapters::{ChapterId, ChapterReconciliation, ChapterRecord, DetectedSection},
+};
 
+/// Lossless chapter detection and conservative identity alignment.
+pub trait TranslationChapterEngine: Send + Sync {
+    fn detect(&self, source: &str) -> anyhow::Result<Vec<DetectedSection>>;
+    fn reconcile(
+        &self,
+        previous: &[ChapterRecord],
+        source: &str,
+    ) -> anyhow::Result<ChapterReconciliation>;
+}
+
+/// Pure editorial plans and policy over captured immutable evidence.
+pub trait EditorialTransitionEngine: Send + Sync {
+    fn plan_edits(
+        &self,
+        expected: &EditorialState,
+        edits: &[ChapterEdit],
+        revision: uuid::Uuid,
+    ) -> anyhow::Result<(EditorialState, Vec<Snapshot>)>;
+    fn validate_transition(
+        &self,
+        previous: Option<&EditorialState>,
+        next: &EditorialState,
+    ) -> anyhow::Result<()>;
+    fn validate_state(
+        &self,
+        state: &EditorialState,
+        contents: &SnapshotContents,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> anyhow::Result<()>;
+    fn validate_checkpoint(&self, checkpoint: &DraftCheckpoint) -> anyhow::Result<()>;
+    fn validate_successor(
+        &self,
+        previous: &DraftCheckpoint,
+        next: &DraftCheckpoint,
+    ) -> anyhow::Result<()>;
+    fn validate_resolution(
+        &self,
+        previous: &DraftCheckpoint,
+        review: &RefreshReview,
+        next: &DraftCheckpoint,
+    ) -> anyhow::Result<()>;
+    fn append_acceptance(
+        &self,
+        state: &mut EditorialState,
+        chapter: ChapterId,
+        acceptance: uuid::Uuid,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> anyhow::Result<()>;
+}
+
+/// Read-only source correspondence; never implicitly adopts or accepts wording.
+pub trait SourceStructureEngine: Send + Sync {
+    fn preview(
+        &self,
+        previous: &[ChapterRecord],
+        source: &str,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> anyhow::Result<SourceAlignment>;
+    fn plan(
+        &self,
+        previous: &[ChapterId],
+        section_count: usize,
+        assignments: &[SourceSectionAssignment],
+    ) -> anyhow::Result<SourceCorrespondencePlan>;
+}
 /// Trait for quote validation engines
 ///
 /// Implementations of this trait validate text content for proper quote usage,

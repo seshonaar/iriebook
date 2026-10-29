@@ -1,6 +1,6 @@
 //! Conservative source review and explicit one-to-one correspondence.
 
-use super::chapters::reconcile_sections;
+use crate::engines::traits::TranslationChapterEngine;
 use crate::utilities::{
     source_structure::{SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment},
     translation_chapters::{ChapterId, ChapterRecord},
@@ -9,7 +9,15 @@ use anyhow::{Result, ensure};
 use std::collections::HashSet;
 
 pub fn preview_structure(previous: &[ChapterRecord], source: &str) -> Result<SourceAlignment> {
-    let reconciliation = reconcile_sections(previous, source)?;
+    preview_with(previous, source, &super::contracts::TranslationChapters)
+}
+
+pub(super) fn preview_with(
+    previous: &[ChapterRecord],
+    source: &str,
+    chapters: &dyn TranslationChapterEngine,
+) -> Result<SourceAlignment> {
+    let reconciliation = chapters.reconcile(previous, source)?;
     let ids: HashSet<_> = previous.iter().map(|chapter| chapter.id).collect();
     let (matches, new): (Vec<_>, Vec<_>) = reconciliation
         .chapters

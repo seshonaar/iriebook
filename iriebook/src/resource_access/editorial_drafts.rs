@@ -2,16 +2,13 @@
 //! silently becomes the canonical manuscript merely because it was reopened.
 
 use super::{
-    editorial_store::{EditorialStore, edition_manifest, validate_state},
+    editorial_store::{EditorialLease, EditorialStore, edition_manifest, validate_state},
     translation_store::{TranslationWriteLock, atomic_write, lock, read_manifest, state_folder},
 };
-use crate::{
-    engines::translation::editorial_state::validate_transition,
-    utilities::{
-        editorial::Snapshot,
-        editorial_drafts::{DraftCheckpoint, EditorialToken, RefreshReview},
-        translation::{TRANSLATION_FORMAT_VERSION, validate_version},
-    },
+use crate::utilities::{
+    editorial::Snapshot,
+    editorial_drafts::{DraftCheckpoint, EditorialToken, RefreshReview},
+    translation::{TRANSLATION_FORMAT_VERSION, validate_version},
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -22,6 +19,18 @@ use std::{
 pub struct EditorialDraftStore;
 
 impl EditorialDraftStore {
+    pub fn load_review(edition: &Path, id: EditorialToken) -> Result<RefreshReview> {
+        let _lock = book_lock(edition)?;
+        read_review(edition, id)
+    }
+
+    pub fn list_reviews(edition: &Path) -> Result<Vec<RefreshReview>> {
+        let _lock = book_lock(edition)?;
+        identifiers(edition, "refresh-reviews")?
+            .into_iter()
+            .map(|id| read_review(edition, id))
+            .collect()
+    }
     pub fn load(edition: &Path, id: EditorialToken) -> Result<DraftCheckpoint> {
         let _lock = book_lock(edition)?;
         read_draft(edition, id)
@@ -34,14 +43,31 @@ impl EditorialDraftStore {
             .map(|id| read_draft(edition, id))
             .collect()
     }
+}
 
-    pub fn save(
-        edition: &Path,
+impl EditorialLease<'_> {
+    pub fn load_checkpoint(&self, id: EditorialToken) -> Result<DraftCheckpoint> {
+        read_draft(self.edition, id)
+    }
+
+    pub fn list_checkpoints(&self) -> Result<Vec<DraftCheckpoint>> {
+        identifiers(self.edition, "drafts")?
+            .into_iter()
+            .map(|id| read_draft(self.edition, id))
+            .collect()
+    }
+
+    pub fn ensure_checkpoint(&self, expected: &DraftCheckpoint) -> Result<()> {
+        ensure_current(self.edition, expected)
+    }
+
+    pub fn save_checkpoint(
+        &self,
         expected: Option<&DraftCheckpoint>,
         updated: &DraftCheckpoint,
         snapshots: &[Snapshot],
     ) -> Result<()> {
-        let _lock = book_lock(edition)?;
+        let edition = self.edition;
         validate_shape(updated)?;
         let folder = subfolder(edition, "drafts", true)?.unwrap();
         let path = folder.join(format!("{}.json", updated.id));
@@ -64,36 +90,33 @@ impl EditorialDraftStore {
         atomic_write(&path, updated, current.is_some())
     }
 
-    /// Publish an already durable branch, checking its checkpoint and canonical
-    /// baselines under one book lock before any manuscript write.
-    pub fn publish(
-        edition: &Path,
+    /// Advance a checkpoint only after its baseline is the committed state.
+    /// A crash before this step preserves both the branch and canonical revision.
+    pub fn advance_checkpoint(
+        &self,
         expected: &DraftCheckpoint,
         updated: &DraftCheckpoint,
-        snapshots: &[Snapshot],
     ) -> Result<()> {
-        let _lock = book_lock(edition)?;
+        let edition = self.edition;
         ensure_current(edition, expected)?;
-        validate_successor(expected, updated)?;
-        let folder = state_folder(edition, &[".iriebook", "translation"], false)?.unwrap();
-        EditorialStore::prepare_locked(
-            edition,
-            &folder,
-            Some(&expected.baseline),
-            &updated.baseline,
-            snapshots,
-            None,
-        )?;
-        EditorialStore::finish_locked(edition, &folder)?;
+        validate_draft(edition, updated)?;
+        ensure!(
+            expected.id == updated.id && expected.revision != updated.revision,
+            "Checkpoint identity must persist and revision must advance"
+        );
+        ensure!(
+            self.load()?.as_ref() == Some(&updated.baseline),
+            "Checkpoint advancement requires its committed baseline"
+        );
         atomic_write(&draft_path(edition, updated.id)?, updated, true)
     }
 
     pub fn capture_review(
-        edition: &Path,
+        &self,
         expected: &DraftCheckpoint,
         external_source: String,
     ) -> Result<RefreshReview> {
-        let _lock = book_lock(edition)?;
+        let edition = self.edition;
         ensure_current(edition, expected)?;
         let (observed, manuscript) = EditorialStore::inspect_locked(edition)?;
         let manuscript = Snapshot::new(manuscript);
@@ -112,19 +135,18 @@ impl EditorialDraftStore {
         Ok(review)
     }
 
-    pub fn load_review(edition: &Path, id: EditorialToken) -> Result<RefreshReview> {
-        let _lock = book_lock(edition)?;
-        read_review(edition, id)
+    pub fn load_review(&self, id: EditorialToken) -> Result<RefreshReview> {
+        read_review(self.edition, id)
     }
 
     /// Verify the current branch, saved state, and external manuscript under one
     /// book lock. Source stays pinned to explicit Refresh, never a live disk read.
     pub fn current_review(
-        edition: &Path,
+        &self,
         expected: &DraftCheckpoint,
         id: EditorialToken,
     ) -> Result<RefreshReview> {
-        let _lock = book_lock(edition)?;
+        let edition = self.edition;
         ensure_current(edition, expected)?;
         let review = read_review(edition, id)?;
         ensure!(
@@ -139,59 +161,6 @@ impl EditorialDraftStore {
             "Saved state or external manuscript changed after Refresh; Refresh again"
         );
         Ok(review)
-    }
-
-    pub fn list_reviews(edition: &Path) -> Result<Vec<RefreshReview>> {
-        let _lock = book_lock(edition)?;
-        identifiers(edition, "refresh-reviews")?
-            .into_iter()
-            .map(|id| read_review(edition, id))
-            .collect()
-    }
-
-    pub fn resolve(
-        edition: &Path,
-        expected: &DraftCheckpoint,
-        review_id: EditorialToken,
-        updated: &DraftCheckpoint,
-        snapshots: &[Snapshot],
-    ) -> Result<()> {
-        let _lock = book_lock(edition)?;
-        ensure_current(edition, expected)?;
-        let review = read_review(edition, review_id)?;
-        ensure!(
-            review.checkpoint == *expected,
-            "Refresh review is outdated after local edits; Refresh again"
-        );
-        ensure!(
-            review.observed.source == expected.baseline.source
-                && review
-                    .observed
-                    .chapters
-                    .iter()
-                    .map(|c| c.id)
-                    .eq(expected.chapters.iter().map(|c| c.id)),
-            "Source structure changed in saved project state; explicit structural reconciliation is required"
-        );
-        validate_successor(expected, updated)?;
-        validate_transition(Some(&expected.baseline), &updated.baseline)?;
-        ensure!(
-            updated.baseline.source == review.observed.source,
-            "Translation reconciliation cannot adopt new source coverage"
-        );
-        let folder = state_folder(edition, &[".iriebook", "translation"], false)?.unwrap();
-        EditorialStore::prepare_locked(
-            edition,
-            &folder,
-            Some(&review.observed),
-            &updated.baseline,
-            snapshots,
-            Some(&review.external_manuscript),
-        )?;
-        EditorialStore::finish_locked(edition, &folder)?;
-        // A crash before this checkpoint update leaves BOTH the branch and the
-        // committed manuscript recoverable. A stale branch cannot overwrite it.
-        atomic_write(&draft_path(edition, updated.id)?, updated, true)
     }
 }
 
@@ -259,15 +228,6 @@ fn validate_shape(checkpoint: &DraftCheckpoint) -> Result<()> {
         !checkpoint.id.is_nil() && !checkpoint.revision.is_nil(),
         "Editor identities must not be nil"
     );
-    ensure!(
-        checkpoint.chapters.len() == checkpoint.baseline.chapters.len()
-            && checkpoint
-                .chapters
-                .iter()
-                .zip(&checkpoint.baseline.chapters)
-                .all(|(draft, saved)| draft.id == saved.id),
-        "Checkpoint must retain every chapter in source order"
-    );
     Ok(())
 }
 
@@ -277,28 +237,6 @@ fn validate_draft(edition: &Path, checkpoint: &DraftCheckpoint) -> Result<()> {
     for chapter in &checkpoint.chapters {
         EditorialStore::read_snapshot(edition, &chapter.text)?;
     }
-    Ok(())
-}
-
-fn validate_successor(expected: &DraftCheckpoint, updated: &DraftCheckpoint) -> Result<()> {
-    validate_shape(updated)?;
-    ensure!(
-        expected.id == updated.id && expected.revision != updated.revision,
-        "Checkpoint identity must persist and revision must advance"
-    );
-    ensure!(
-        !updated.is_dirty(),
-        "Published checkpoint must match its new saved baseline"
-    );
-    ensure!(
-        expected.baseline.source == updated.baseline.source
-            && expected
-                .chapters
-                .iter()
-                .map(|c| c.id)
-                .eq(updated.chapters.iter().map(|c| c.id)),
-        "Draft publication cannot replace source structure or chapter correspondence"
-    );
     Ok(())
 }
 
