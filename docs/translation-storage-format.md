@@ -201,6 +201,31 @@ Desktop commands, editor widgets/debounce, structural reconciliation, and save-b
 Git orchestration are not wired by this slice. Core checkpoint/Refresh APIs do not
 imply that the bilingual editor is already available.
 
+### Source structural review (read-only)
+
+`SourceStructureManager` builds a deterministic preview from an existing Refresh
+review, its checkpoint's validated full-source ranges, and persisted chapter IDs.
+It exposes exact-evidence matches, new sections, unresolved old IDs/new sections,
+and separate source/saved/pending wording with acceptance evidence. No provisional
+new UUID becomes an identity merely by opening a preview.
+
+Explicit correspondence planning requires every new source section once in order,
+assigned to a unique known old identity or explicitly new. All unused old identities
+are retained separately; no choice implicitly duplicates, merges, or removes wording.
+The plan is bound to the Refresh review ID, checkpoint revision, and observed source
+hash. Current checkpoint, saved state, and external manuscript are checked under the
+book lock. Plans are read-only observations, not future write authorization: any
+adoption API must revalidate its inputs at publication.
+
+Source observations remain pinned to the last explicit Refresh. This is intentionally
+not a claim that the live source has remained unchanged. An intervening live source
+edit enters the workspace only through another Refresh.
+
+This slice introduces no files or schema changes and does not persist correspondence
+choices. `chapters.json` remains the captured editorial baseline; plans do not change
+source coverage, acceptance, publication order/text, or checkpoint state. Durable
+structural adoption and retained-chapter representation are not implemented yet.
+
 ## Evidence
 
 `iriebook/tests/translation_storage.rs` covers moved sources, distinct same-language

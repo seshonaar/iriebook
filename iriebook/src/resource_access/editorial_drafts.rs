@@ -117,6 +117,30 @@ impl EditorialDraftStore {
         read_review(edition, id)
     }
 
+    /// Verify the current branch, saved state, and external manuscript under one
+    /// book lock. Source stays pinned to explicit Refresh, never a live disk read.
+    pub fn current_review(
+        edition: &Path,
+        expected: &DraftCheckpoint,
+        id: EditorialToken,
+    ) -> Result<RefreshReview> {
+        let _lock = book_lock(edition)?;
+        ensure_current(edition, expected)?;
+        let review = read_review(edition, id)?;
+        ensure!(
+            review.checkpoint == *expected,
+            "Refresh review is outdated after local edits; Refresh again"
+        );
+        let (observed, manuscript) = EditorialStore::inspect_locked(edition)?;
+        ensure!(
+            observed == review.observed
+                && crate::utilities::editorial::SnapshotId::for_text(&manuscript)
+                    == review.external_manuscript,
+            "Saved state or external manuscript changed after Refresh; Refresh again"
+        );
+        Ok(review)
+    }
+
     pub fn list_reviews(edition: &Path) -> Result<Vec<RefreshReview>> {
         let _lock = book_lock(edition)?;
         identifiers(edition, "refresh-reviews")?

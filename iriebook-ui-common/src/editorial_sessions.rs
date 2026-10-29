@@ -4,10 +4,14 @@
 use crate::{book_catalog::BookIdentity, book_scanner::scan_for_books};
 use anyhow::{Context, Result, bail, ensure};
 use iriebook::{
-    managers::{editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager},
+    managers::{
+        editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
+        source_structure::SourceStructureManager,
+    },
     resource_access::editorial_drafts::EditorialDraftStore,
     utilities::{
         editorial_drafts::{ChapterEdit, DraftCheckpoint, EditorialToken, RefreshReview},
+        source_structure::{SourceSectionAssignment, SourceStructurePlan, SourceStructurePreview},
         translation::EditionId,
         translation_chapters::ChapterId,
     },
@@ -195,6 +199,38 @@ impl EditorialSessions {
         view(session)
     }
 
+    /// Inspect only the active, explicitly refreshed source observation. Does not
+    /// change navigation, local wording, source coverage, or acceptance history.
+    pub fn review_source_structure(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+        review_id: EditorialToken,
+    ) -> Result<SourceStructurePreview> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        ensure_active_review(session, review_id)?;
+        SourceStructureManager::preview(&session.edition, &session.checkpoint, review_id)
+    }
+
+    pub fn plan_source_structure(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+        review_id: EditorialToken,
+        assignments: &[SourceSectionAssignment],
+    ) -> Result<SourceStructurePlan> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        ensure_active_review(session, review_id)?;
+        SourceStructureManager::plan(
+            &session.edition,
+            &session.checkpoint,
+            review_id,
+            assignments,
+        )
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, HashMap<EditionId, Session>>> {
         self.sessions.lock().map_err(|_| {
             anyhow::anyhow!(
@@ -260,4 +296,15 @@ fn view(session: &Session) -> Result<EditorialSessionView> {
         review: session.review.clone(),
         source_matches_at_last_refresh: session.source_matches_at_last_refresh,
     })
+}
+
+fn ensure_active_review(session: &Session, review_id: EditorialToken) -> Result<()> {
+    ensure!(
+        session
+            .review
+            .as_ref()
+            .is_some_and(|review| review.id == review_id),
+        "Refresh review is not active in this editor session"
+    );
+    Ok(())
 }

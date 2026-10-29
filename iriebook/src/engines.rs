@@ -39,4 +39,5 @@ pub mod comparison {
 pub mod translation {
     pub mod chapters;
     pub mod editorial_state;
+    pub mod source_structure;
 }
