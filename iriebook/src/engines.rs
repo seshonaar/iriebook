@@ -35,3 +35,7 @@ pub mod validation {
 pub mod comparison {
     pub mod differ;
 }
+
+pub mod translation {
+    pub mod chapters;
+}
