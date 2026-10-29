@@ -2,11 +2,10 @@
 //! chapter IDs, so importing it requires explicit complete chapter assignments.
 
 use crate::{
-    engines::translation::editorial_state::plan_chapter_edits,
     managers::editorial_manager::EditorialManager,
-    resource_access::{editorial_drafts::EditorialDraftStore, editorial_store::EditorialStore},
+    resource_access::editorial_store::{EditorialLease, EditorialStore},
     utilities::{
-        editorial::{ChapterAcceptance, EditorialState, Snapshot, SnapshotId},
+        editorial::{EditorialState, Snapshot, SnapshotId},
         editorial_drafts::{
             ChapterEdit, DraftChapter, DraftCheckpoint, EditorialToken, RefreshResult,
         },
@@ -15,33 +14,59 @@ use crate::{
     },
 };
 use anyhow::{Context, Result, ensure};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
-pub struct EditorialDraftManager;
+pub struct EditorialDraftManager {
+    pub(super) editorial: Arc<EditorialManager>,
+}
+
+impl Default for EditorialDraftManager {
+    fn default() -> Self {
+        Self::new(Arc::new(EditorialManager::default()))
+    }
+}
 
 impl EditorialDraftManager {
-    pub fn list_checkpoints(edition: &Path) -> Result<Vec<DraftCheckpoint>> {
-        EditorialDraftStore::list(edition)
+    pub fn new(editorial: Arc<EditorialManager>) -> Self {
+        Self { editorial }
+    }
+
+    pub fn list_checkpoints(&self, edition: &Path) -> Result<Vec<DraftCheckpoint>> {
+        let lease = EditorialStore::lease(edition)?;
+        let checkpoints = lease.list_checkpoints()?;
+        for checkpoint in &checkpoints {
+            self.validate_checkpoint(&lease, checkpoint)?;
+        }
+        Ok(checkpoints)
     }
 
     /// Loading a named branch does not replay it or select a latest checkpoint.
-    pub fn resume_checkpoint(edition: &Path, id: EditorialToken) -> Result<DraftCheckpoint> {
-        EditorialDraftStore::load(edition, id)
+    pub fn resume_checkpoint(&self, edition: &Path, id: EditorialToken) -> Result<DraftCheckpoint> {
+        let lease = EditorialStore::lease(edition)?;
+        let checkpoint = lease.load_checkpoint(id)?;
+        self.validate_checkpoint(&lease, &checkpoint)?;
+        Ok(checkpoint)
     }
 
-    pub fn start(edition: &Path) -> Result<DraftCheckpoint> {
-        let baseline = EditorialManager::open(edition)?.state;
+    pub fn start(&self, edition: &Path) -> Result<DraftCheckpoint> {
+        let baseline = self.editorial.open(edition)?.state;
         let checkpoint = checkpoint_from_state(EditorialToken::new_v4(), baseline);
-        EditorialDraftStore::save(edition, None, &checkpoint, &[])?;
+        let lease = EditorialStore::lease(edition)?;
+        self.validate_checkpoint(&lease, &checkpoint)?;
+        lease.save_checkpoint(None, &checkpoint, &[])?;
         Ok(checkpoint)
     }
 
     pub fn edit(
+        &self,
         edition: &Path,
         expected: &DraftCheckpoint,
         id: ChapterId,
         text: &str,
     ) -> Result<DraftCheckpoint> {
+        let lease = EditorialStore::lease(edition)?;
+        lease.ensure_checkpoint(expected)?;
+        self.validate_checkpoint(&lease, expected)?;
         let mut updated = expected.clone();
         let chapter = updated
             .chapters
@@ -51,11 +76,12 @@ impl EditorialDraftManager {
         let snapshot = Snapshot::new(text.into());
         chapter.text = snapshot.id.clone();
         updated.revision = EditorialToken::new_v4();
-        EditorialDraftStore::save(edition, Some(expected), &updated, &[snapshot])?;
+        self.validate_checkpoint(&lease, &updated)?;
+        lease.save_checkpoint(Some(expected), &updated, &[snapshot])?;
         Ok(updated)
     }
 
-    pub fn texts(edition: &Path, checkpoint: &DraftCheckpoint) -> Result<Vec<ChapterEdit>> {
+    pub fn texts(&self, edition: &Path, checkpoint: &DraftCheckpoint) -> Result<Vec<ChapterEdit>> {
         checkpoint
             .chapters
             .iter()
@@ -68,21 +94,31 @@ impl EditorialDraftManager {
             .collect()
     }
 
-    pub fn flush(edition: &Path, expected: &DraftCheckpoint) -> Result<DraftCheckpoint> {
-        let edits = Self::texts(edition, expected)?;
-        let (state, snapshots) =
-            plan_chapter_edits(&expected.baseline, &edits, EditorialToken::new_v4())?;
+    pub fn flush(&self, edition: &Path, expected: &DraftCheckpoint) -> Result<DraftCheckpoint> {
+        let lease = EditorialStore::lease(edition)?;
+        lease.ensure_checkpoint(expected)?;
+        self.validate_checkpoint(&lease, expected)?;
+        let edits = self.texts(edition, expected)?;
+        let (state, snapshots) = self.editorial.transitions.plan_edits(
+            &expected.baseline,
+            &edits,
+            EditorialToken::new_v4(),
+        )?;
         let updated = checkpoint_from_state(expected.id, state);
-        EditorialDraftStore::publish(edition, expected, &updated, &snapshots)?;
+        self.publish(&lease, expected, &updated, &snapshots)?;
         Ok(updated)
     }
 
     pub fn accept(
+        &self,
         edition: &Path,
         expected: &DraftCheckpoint,
         id: ChapterId,
     ) -> Result<DraftCheckpoint> {
-        let edits = Self::texts(edition, expected)?;
+        let lease = EditorialStore::lease(edition)?;
+        lease.ensure_checkpoint(expected)?;
+        self.validate_checkpoint(&lease, expected)?;
+        let edits = self.texts(edition, expected)?;
         let text = &edits
             .iter()
             .find(|edit| edit.id == id)
@@ -92,74 +128,127 @@ impl EditorialDraftManager {
             !text.trim().is_empty(),
             "An untranslated empty chapter cannot be accepted"
         );
-        crate::engines::translation::chapters::detect_sections(text)?;
-        let (mut state, snapshots) =
-            plan_chapter_edits(&expected.baseline, &edits, EditorialToken::new_v4())?;
-        let chapter = state
-            .chapters
-            .iter_mut()
-            .find(|chapter| chapter.id == id)
-            .unwrap();
-        chapter.acceptances.push(ChapterAcceptance {
-            acceptance_id: EditorialToken::new_v4(),
-            accepted_at: chrono::Utc::now(),
-            source_manuscript: state.source.clone(),
-            source: chapter.source.clone(),
-            translation: chapter.working.clone(),
-        });
+        self.editorial.chapters.detect(text)?;
+        let (mut state, snapshots) = self.editorial.transitions.plan_edits(
+            &expected.baseline,
+            &edits,
+            EditorialToken::new_v4(),
+        )?;
+        self.editorial.transitions.append_acceptance(
+            &mut state,
+            id,
+            EditorialToken::new_v4(),
+            chrono::Utc::now(),
+        )?;
         let updated = checkpoint_from_state(expected.id, state);
-        EditorialDraftStore::publish(edition, expected, &updated, &snapshots)?;
+        self.publish(&lease, expected, &updated, &snapshots)?;
         Ok(updated)
     }
 
     pub fn refresh(
+        &self,
         source: &Path,
         edition: &Path,
         expected: &DraftCheckpoint,
     ) -> Result<RefreshResult> {
         ensure!(
-            EditorialDraftStore::load(edition, expected.id)? == *expected,
+            self.resume_checkpoint(edition, expected.id)? == *expected,
             "Editor checkpoint changed; reload explicitly"
         );
-        let (state, manuscript) = EditorialStore::inspect(edition)?;
+        let (state, manuscript) = self.inspect(edition)?;
         let unchanged = state == expected.baseline
             && SnapshotId::for_text(&manuscript) == expected.baseline.manuscript;
         let checkpoint = if unchanged && expected.is_dirty() {
-            Self::flush(edition, expected)?
+            self.flush(edition, expected)?
         } else {
             expected.clone()
         };
         let source = EditorialStore::initial_source(source, edition)?;
         // Reinspect after any flush so a concurrent external save is captured,
         // not hidden by the earlier clean observation. Never retry a failed flush.
-        let (state, manuscript) = EditorialStore::inspect(edition)?;
+        let (state, manuscript) = self.inspect(edition)?;
         let clean = state == checkpoint.baseline
             && SnapshotId::for_text(&manuscript) == checkpoint.baseline.manuscript
             && SnapshotId::for_text(&source) == checkpoint.baseline.source;
         let review = if clean {
             None
         } else {
-            Some(EditorialDraftStore::capture_review(
-                edition,
-                &checkpoint,
-                source,
-            )?)
+            let lease = EditorialStore::lease(edition)?;
+            self.validate_checkpoint(&lease, &checkpoint)?;
+            let (observed, _) = lease.inspect()?;
+            self.editorial.validate_captured(&lease, &observed)?;
+            Some(lease.capture_review(&checkpoint, source)?)
         };
         Ok(RefreshResult { checkpoint, review })
     }
 
     pub fn resolve(
+        &self,
         edition: &Path,
         expected: &DraftCheckpoint,
         review_id: EditorialToken,
         edits: &[ChapterEdit],
     ) -> Result<DraftCheckpoint> {
-        let review = EditorialDraftStore::load_review(edition, review_id)?;
-        let (state, snapshots) =
-            plan_chapter_edits(&review.observed, edits, EditorialToken::new_v4())?;
+        let lease = EditorialStore::lease(edition)?;
+        let review = lease.current_review(expected, review_id)?;
+        self.validate_checkpoint(&lease, expected)?;
+        self.editorial.validate_captured(&lease, &review.observed)?;
+        let (state, snapshots) = self.editorial.transitions.plan_edits(
+            &review.observed,
+            edits,
+            EditorialToken::new_v4(),
+        )?;
         let updated = checkpoint_from_state(expected.id, state);
-        EditorialDraftStore::resolve(edition, expected, review_id, &updated, &snapshots)?;
+        self.editorial
+            .transitions
+            .validate_resolution(expected, &review, &updated)?;
+        self.editorial.prepare(
+            &lease,
+            Some(&review.observed),
+            &updated.baseline,
+            &snapshots,
+            Some(&review.external_manuscript),
+        )?;
+        lease.finish()?;
+        lease.advance_checkpoint(expected, &updated)?;
         Ok(updated)
+    }
+    pub(super) fn validate_checkpoint(
+        &self,
+        lease: &EditorialLease<'_>,
+        checkpoint: &DraftCheckpoint,
+    ) -> Result<()> {
+        self.editorial.transitions.validate_checkpoint(checkpoint)?;
+        self.editorial
+            .validate_captured(lease, &checkpoint.baseline)
+    }
+
+    fn inspect(&self, edition: &Path) -> Result<(EditorialState, String)> {
+        let lease = EditorialStore::lease(edition)?;
+        let (state, manuscript) = lease.inspect()?;
+        self.editorial.validate_captured(&lease, &state)?;
+        Ok((state, manuscript))
+    }
+
+    fn publish(
+        &self,
+        lease: &EditorialLease<'_>,
+        expected: &DraftCheckpoint,
+        updated: &DraftCheckpoint,
+        snapshots: &[Snapshot],
+    ) -> Result<()> {
+        self.editorial
+            .transitions
+            .validate_successor(expected, updated)?;
+        self.editorial.prepare(
+            lease,
+            Some(&expected.baseline),
+            &updated.baseline,
+            snapshots,
+            None,
+        )?;
+        lease.finish()?;
+        lease.advance_checkpoint(expected, updated)
     }
 }
 

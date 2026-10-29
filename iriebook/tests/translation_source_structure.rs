@@ -39,13 +39,17 @@ impl Fixture {
             &EditionManifest::new(project.source_id, "English", "ro", "en").unwrap(),
         )
         .unwrap();
-        let opened = EditorialManager::initialize(&source, &edition).unwrap();
+        let opened = EditorialManager::default()
+            .initialize(&source, &edition)
+            .unwrap();
         let id = opened.state.chapters[0].id;
-        let saved =
-            EditorialManager::save_chapter(&edition, &opened.state, id, "Accepted first wording\n")
-                .unwrap();
-        EditorialManager::accept_chapter(&edition, &saved.state, id).unwrap();
-        let draft = EditorialDraftManager::start(&edition).unwrap();
+        let saved = EditorialManager::default()
+            .save_chapter(&edition, &opened.state, id, "Accepted first wording\n")
+            .unwrap();
+        EditorialManager::default()
+            .accept_chapter(&edition, &saved.state, id)
+            .unwrap();
+        let draft = EditorialDraftManager::default().start(&edition).unwrap();
         Self {
             _root: root,
             source,
@@ -56,8 +60,9 @@ impl Fixture {
 
     fn refresh(&mut self, text: &str) -> uuid::Uuid {
         fs::write(&self.source, text).unwrap();
-        let result =
-            EditorialDraftManager::refresh(&self.source, &self.edition, &self.draft).unwrap();
+        let result = EditorialDraftManager::default()
+            .refresh(&self.source, &self.edition, &self.draft)
+            .unwrap();
         self.draft = result.checkpoint;
         result.review.unwrap().id
     }
@@ -68,7 +73,9 @@ fn persisted_ids_survive_heading_rename_and_reorder_without_changing_coverage() 
     let mut f = Fixture::new();
     let review_id = f.refresh("## Two renamed\nSecond body\n\n## One renamed\nFirst body\n\n");
     let before = fs::read(f.edition.join(".iriebook/translation/chapters.json")).unwrap();
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert_eq!(preview.alignment.matches[0].id, f.draft.chapters[1].id);
     assert_eq!(preview.alignment.matches[1].id, f.draft.chapters[0].id);
     assert!(preview.alignment.unresolved_previous.is_empty());
@@ -82,12 +89,18 @@ fn persisted_ids_survive_heading_rename_and_reorder_without_changing_coverage() 
         fs::read(f.edition.join(".iriebook/translation/chapters.json")).unwrap()
     );
     assert_eq!(
-        EditorialManager::open(&f.edition).unwrap().state.source,
+        EditorialManager::default()
+            .open(&f.edition)
+            .unwrap()
+            .state
+            .source,
         f.draft.baseline.source
     );
     assert_eq!(
         preview,
-        SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap()
+        SourceStructureManager::default()
+            .preview(&f.edition, &f.draft, review_id)
+            .unwrap()
     );
 }
 
@@ -95,12 +108,16 @@ fn persisted_ids_survive_heading_rename_and_reorder_without_changing_coverage() 
 fn insertion_is_proposed_as_new_without_allocating_unstable_ids_or_copying_source() {
     let mut f = Fixture::new();
     let review_id = f.refresh(&format!("{ORIGINAL}## Three\nThird body\n"));
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert_eq!(preview.alignment.new_sections, vec![2]);
     assert_eq!(preview.alignment.matches.len(), 2);
     assert_eq!(
         preview,
-        SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap()
+        SourceStructureManager::default()
+            .preview(&f.edition, &f.draft, review_id)
+            .unwrap()
     );
     let assignments = vec![
         SourceSectionAssignment {
@@ -116,7 +133,9 @@ fn insertion_is_proposed_as_new_without_allocating_unstable_ids_or_copying_sourc
             previous: None,
         },
     ];
-    let plan = SourceStructureManager::plan(&f.edition, &f.draft, review_id, &assignments).unwrap();
+    let plan = SourceStructureManager::default()
+        .plan(&f.edition, &f.draft, review_id, &assignments)
+        .unwrap();
     assert!(plan.correspondence.retained_previous.is_empty());
     assert_eq!(plan.correspondence.assignments, assignments);
     assert_eq!(
@@ -129,21 +148,24 @@ fn insertion_is_proposed_as_new_without_allocating_unstable_ids_or_copying_sourc
 fn removed_chapters_and_their_accepted_wording_remain_explicitly_retained() {
     let mut f = Fixture::new();
     let review_id = f.refresh("## Two\nSecond body\n\n");
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert_eq!(
         preview.alignment.unresolved_previous,
         vec![f.draft.chapters[0].id]
     );
-    let plan = SourceStructureManager::plan(
-        &f.edition,
-        &f.draft,
-        review_id,
-        &[SourceSectionAssignment {
-            section_index: 0,
-            previous: Some(f.draft.chapters[1].id),
-        }],
-    )
-    .unwrap();
+    let plan = SourceStructureManager::default()
+        .plan(
+            &f.edition,
+            &f.draft,
+            review_id,
+            &[SourceSectionAssignment {
+                section_index: 0,
+                previous: Some(f.draft.chapters[1].id),
+            }],
+        )
+        .unwrap();
     assert_eq!(
         plan.correspondence.retained_previous,
         vec![f.draft.chapters[0].id]
@@ -160,7 +182,9 @@ fn body_edits_and_splits_require_explicit_correspondence_without_heading_guessin
     let mut f = Fixture::new();
     let review_id =
         f.refresh("## One\nFirst body changed\n\n## Split\nRemainder\n\n## Two\nSecond body\n\n");
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert_eq!(
         preview.alignment.unresolved_previous,
         vec![f.draft.chapters[0].id]
@@ -181,7 +205,9 @@ fn body_edits_and_splits_require_explicit_correspondence_without_heading_guessin
             previous: Some(f.draft.chapters[1].id),
         },
     ];
-    let plan = SourceStructureManager::plan(&f.edition, &f.draft, review_id, &assignments).unwrap();
+    let plan = SourceStructureManager::default()
+        .plan(&f.edition, &f.draft, review_id, &assignments)
+        .unwrap();
     assert_eq!(plan.review_id, review_id);
     assert_eq!(plan.checkpoint_revision, f.draft.revision);
     assert!(plan.correspondence.retained_previous.is_empty());
@@ -201,14 +227,22 @@ fn one_old_identity_cannot_silently_supply_two_split_sections() {
             previous: Some(f.draft.chapters[0].id),
         },
     ];
-    assert!(SourceStructureManager::plan(&f.edition, &f.draft, review_id, &assignments).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .plan(&f.edition, &f.draft, review_id, &assignments)
+            .is_err()
+    );
 }
 
 #[test]
 fn incomplete_reordered_and_unknown_assignments_are_rejected() {
     let mut f = Fixture::new();
     let review_id = f.refresh("## One\nChanged\n\n## Two\nChanged too\n");
-    assert!(SourceStructureManager::plan(&f.edition, &f.draft, review_id, &[]).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .plan(&f.edition, &f.draft, review_id, &[])
+            .is_err()
+    );
     let mut assignments = vec![
         SourceSectionAssignment {
             section_index: 1,
@@ -219,26 +253,37 @@ fn incomplete_reordered_and_unknown_assignments_are_rejected() {
             previous: None,
         },
     ];
-    assert!(SourceStructureManager::plan(&f.edition, &f.draft, review_id, &assignments).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .plan(&f.edition, &f.draft, review_id, &assignments)
+            .is_err()
+    );
     assignments[0].section_index = 0;
     assignments[1].section_index = 1;
     assignments[0].previous = Some(iriebook::utilities::translation_chapters::ChapterId::new());
-    assert!(SourceStructureManager::plan(&f.edition, &f.draft, review_id, &assignments).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .plan(&f.edition, &f.draft, review_id, &assignments)
+            .is_err()
+    );
 }
 
 #[test]
 fn competing_checkpoint_and_saved_wording_are_available_without_canonical_replacement() {
     let mut f = Fixture::new();
-    f.draft = EditorialDraftManager::edit(
-        &f.edition,
-        &f.draft,
-        f.draft.chapters[0].id,
-        "Pending local",
-    )
-    .unwrap();
+    f.draft = EditorialDraftManager::default()
+        .edit(
+            &f.edition,
+            &f.draft,
+            f.draft.chapters[0].id,
+            "Pending local",
+        )
+        .unwrap();
     fs::write(f.edition.join("manuscript.md"), "External alternative").unwrap();
     let review_id = f.refresh("## One\nChanged source\n");
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert_eq!(preview.previous[0].pending, "Pending local");
     assert_eq!(preview.previous[0].saved, "Accepted first wording\n");
     assert_eq!(preview.previous[0].source, "## One\nFirst body\n\n");
@@ -252,15 +297,27 @@ fn competing_checkpoint_and_saved_wording_are_available_without_canonical_replac
 fn local_edit_or_external_manuscript_change_invalidates_structure_review() {
     let mut f = Fixture::new();
     let review_id = f.refresh("## One\nChanged source\n");
-    let newer =
-        EditorialDraftManager::edit(&f.edition, &f.draft, f.draft.chapters[0].id, "Newer local")
-            .unwrap();
-    assert!(SourceStructureManager::preview(&f.edition, &f.draft, review_id).is_err());
-    assert!(SourceStructureManager::preview(&f.edition, &newer, review_id).is_err());
+    let newer = EditorialDraftManager::default()
+        .edit(&f.edition, &f.draft, f.draft.chapters[0].id, "Newer local")
+        .unwrap();
+    assert!(
+        SourceStructureManager::default()
+            .preview(&f.edition, &f.draft, review_id)
+            .is_err()
+    );
+    assert!(
+        SourceStructureManager::default()
+            .preview(&f.edition, &newer, review_id)
+            .is_err()
+    );
     f.draft = newer;
     let review_id = f.refresh("## One\nChanged source again\n");
     fs::write(f.edition.join("manuscript.md"), "New external text").unwrap();
-    assert!(SourceStructureManager::preview(&f.edition, &f.draft, review_id).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .preview(&f.edition, &f.draft, review_id)
+            .is_err()
+    );
 }
 
 #[test]
@@ -268,7 +325,9 @@ fn source_observations_are_pinned_to_explicit_refresh_not_live_disk_reads() {
     let mut f = Fixture::new();
     let review_id = f.refresh("## Observed\nObserved body\n");
     fs::write(&f.source, "## Not refreshed\nNewer body\n").unwrap();
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert_eq!(preview.source, "## Observed\nObserved body\n");
 }
 
@@ -276,7 +335,11 @@ fn source_observations_are_pinned_to_explicit_refresh_not_live_disk_reads() {
 fn conflicted_source_is_preserved_as_evidence_but_cannot_be_planned() {
     let mut f = Fixture::new();
     let review_id = f.refresh("## One\n<<<<<<< ours\nText\n=======\nOther\n>>>>>>> theirs\n");
-    assert!(SourceStructureManager::preview(&f.edition, &f.draft, review_id).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .preview(&f.edition, &f.draft, review_id)
+            .is_err()
+    );
     assert_eq!(
         EditorialDraftStore::load_review(&f.edition, review_id)
             .unwrap()
@@ -284,7 +347,7 @@ fn conflicted_source_is_preserved_as_evidence_but_cannot_be_planned() {
         review_id
     );
     assert_eq!(
-        EditorialManager::open(&f.edition).unwrap().state,
+        EditorialManager::default().open(&f.edition).unwrap().state,
         f.draft.baseline
     );
 }
@@ -300,7 +363,11 @@ fn future_review_format_is_rejected_without_rewriting_its_evidence() {
     review.format_version = 999;
     let bytes = serde_json::to_vec_pretty(&review).unwrap();
     fs::write(&path, &bytes).unwrap();
-    assert!(SourceStructureManager::preview(&f.edition, &f.draft, review_id).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .preview(&f.edition, &f.draft, review_id)
+            .is_err()
+    );
     assert_eq!(fs::read(path).unwrap(), bytes);
 }
 
@@ -308,20 +375,23 @@ fn future_review_format_is_rejected_without_rewriting_its_evidence() {
 fn merged_chapters_require_confirmation_and_do_not_discard_the_other_identity() {
     let mut f = Fixture::new();
     let review_id = f.refresh("## One and Two\nFirst body\n\nSecond body\n\n");
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert!(preview.alignment.matches.is_empty());
     assert_eq!(preview.alignment.unresolved_previous.len(), 2);
     assert_eq!(preview.alignment.unresolved_sections, vec![0]);
-    let plan = SourceStructureManager::plan(
-        &f.edition,
-        &f.draft,
-        review_id,
-        &[SourceSectionAssignment {
-            section_index: 0,
-            previous: Some(f.draft.chapters[0].id),
-        }],
-    )
-    .unwrap();
+    let plan = SourceStructureManager::default()
+        .plan(
+            &f.edition,
+            &f.draft,
+            review_id,
+            &[SourceSectionAssignment {
+                section_index: 0,
+                previous: Some(f.draft.chapters[0].id),
+            }],
+        )
+        .unwrap();
     assert_eq!(
         plan.correspondence.retained_previous,
         vec![f.draft.chapters[1].id]
@@ -337,7 +407,11 @@ fn saved_revision_change_and_missing_snapshot_block_structure_review() {
     let mut newer = f.draft.baseline.clone();
     newer.revision = uuid::Uuid::new_v4();
     fs::write(&state_path, serde_json::to_vec_pretty(&newer).unwrap()).unwrap();
-    assert!(SourceStructureManager::preview(&f.edition, &f.draft, review_id).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .preview(&f.edition, &f.draft, review_id)
+            .is_err()
+    );
     fs::write(&state_path, bytes).unwrap();
     let source_id = EditorialDraftStore::load_review(&f.edition, review_id)
         .unwrap()
@@ -347,14 +421,20 @@ fn saved_revision_change_and_missing_snapshot_block_structure_review() {
         source_id.as_str()
     )))
     .unwrap();
-    assert!(SourceStructureManager::preview(&f.edition, &f.draft, review_id).is_err());
+    assert!(
+        SourceStructureManager::default()
+            .preview(&f.edition, &f.draft, review_id)
+            .is_err()
+    );
 }
 
 #[test]
 fn indistinguishable_duplicate_sections_keep_both_old_identities_unresolved() {
     let mut f = Fixture::with_source("## Same\nSame body\n\n## Same\nSame body\n\n");
     let review_id = f.refresh("## Same\nSame body\n\n## Same\nSame body\n\n## Added\nNew\n");
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert!(preview.alignment.matches.is_empty());
     assert_eq!(preview.alignment.unresolved_previous.len(), 2);
     assert_eq!(preview.alignment.unresolved_sections, vec![0, 1, 2]);
@@ -369,7 +449,9 @@ fn opening_unicode_and_crlf_use_full_source_byte_ranges_not_reparsed_fragments()
     let mut f = Fixture::with_source(&format!("{opening}{first}{second}"));
     let changed = format!("{opening}{second}{first}");
     let review_id = f.refresh(&changed);
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert_eq!(preview.previous[0].source, opening);
     assert_eq!(
         preview
@@ -397,7 +479,9 @@ fn opening_unicode_and_crlf_use_full_source_byte_ranges_not_reparsed_fragments()
 fn no_heading_source_stays_one_explicitly_changed_section() {
     let mut f = Fixture::with_source("Original prose without headings.\n");
     let review_id = f.refresh("Changed prose without headings.\n");
-    let preview = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let preview = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     assert_eq!(preview.alignment.sections.len(), 1);
     assert_eq!(
         preview.alignment.unresolved_previous,
@@ -416,16 +500,19 @@ fn structure_review_rebuilds_identically_after_real_git_clone() {
         "Competing external wording",
     )
     .unwrap();
-    f.draft = EditorialDraftManager::edit(
-        &f.edition,
-        &f.draft,
-        f.draft.chapters[0].id,
-        "Pending local wording",
-    )
-    .unwrap();
+    f.draft = EditorialDraftManager::default()
+        .edit(
+            &f.edition,
+            &f.draft,
+            f.draft.chapters[0].id,
+            "Pending local wording",
+        )
+        .unwrap();
     let review_id =
         f.refresh("## Two renamed\nSecond body\n\n## One\nFirst body\n\n## Added\nNew body\n");
-    let before = SourceStructureManager::preview(&f.edition, &f.draft, review_id).unwrap();
+    let before = SourceStructureManager::default()
+        .preview(&f.edition, &f.draft, review_id)
+        .unwrap();
     let git = |directory: &std::path::Path, args: &[&str]| {
         let result = Command::new("git")
             .current_dir(directory)
@@ -460,7 +547,9 @@ fn structure_review_rebuilds_identically_after_real_git_clone() {
     );
     let edition = clone.join("english");
     let checkpoint = EditorialDraftStore::load(&edition, f.draft.id).unwrap();
-    let after = SourceStructureManager::preview(&edition, &checkpoint, review_id).unwrap();
+    let after = SourceStructureManager::default()
+        .preview(&edition, &checkpoint, review_id)
+        .unwrap();
     assert_eq!(after, before);
     assert_eq!(after.previous[0].pending, "Pending local wording");
     assert_eq!(after.previous[0].chapter.acceptances.len(), 1);

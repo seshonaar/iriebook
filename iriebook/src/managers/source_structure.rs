@@ -1,12 +1,10 @@
 //! Source correspondence from portable Refresh evidence. No canonical write,
 //! acceptance, new source coverage, or AI call is performed.
 
+use super::editorial_drafts::EditorialDraftManager;
 use crate::{
-    engines::translation::{
-        chapters::detect_sections,
-        source_structure::{plan_correspondence, preview_structure},
-    },
-    resource_access::{editorial_drafts::EditorialDraftStore, editorial_store::EditorialStore},
+    engines::traits::SourceStructureEngine,
+    resource_access::editorial_store::EditorialStore,
     utilities::{
         editorial_drafts::{DraftCheckpoint, EditorialToken},
         source_structure::{
@@ -17,23 +15,48 @@ use crate::{
     },
 };
 use anyhow::{Result, ensure};
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
-pub struct SourceStructureManager;
+pub struct SourceStructureManager {
+    drafts: Arc<EditorialDraftManager>,
+    structures: Arc<dyn SourceStructureEngine>,
+}
+
+impl Default for SourceStructureManager {
+    fn default() -> Self {
+        Self::new(
+            Arc::new(EditorialDraftManager::default()),
+            Arc::new(crate::engines::translation::contracts::SourceStructures),
+        )
+    }
+}
 
 impl SourceStructureManager {
+    pub fn new(
+        drafts: Arc<EditorialDraftManager>,
+        structures: Arc<dyn SourceStructureEngine>,
+    ) -> Self {
+        Self { drafts, structures }
+    }
+
     pub fn preview(
+        &self,
         edition: &Path,
         expected: &DraftCheckpoint,
         review_id: EditorialToken,
     ) -> Result<SourceStructurePreview> {
-        let review = EditorialDraftStore::current_review(edition, expected, review_id)?;
+        let lease = EditorialStore::lease(edition)?;
+        let review = lease.current_review(expected, review_id)?;
+        self.drafts.validate_checkpoint(&lease, expected)?;
+        self.drafts
+            .editorial
+            .validate_captured(&lease, &review.observed)?;
         ensure!(
             review.observed == expected.baseline,
             "Saved editorial state changed; reconcile the saved branch before reviewing source correspondence"
         );
         let captured = EditorialStore::read_snapshot(edition, &expected.baseline.source)?;
-        let sections = detect_sections(&captured)?;
+        let sections = self.drafts.editorial.chapters.detect(&captured)?;
         let mut records = Vec::new();
         let mut previous = Vec::new();
         for ((chapter, draft), section) in expected
@@ -59,7 +82,9 @@ impl SourceStructureManager {
             });
         }
         let source = EditorialStore::read_snapshot(edition, &review.external_source)?;
-        let alignment = preview_structure(&records, &source)?;
+        let alignment =
+            self.structures
+                .preview(&records, &source, self.drafts.editorial.chapters.as_ref())?;
         Ok(SourceStructurePreview {
             review_id,
             checkpoint_revision: expected.revision,
@@ -74,19 +99,21 @@ impl SourceStructureManager {
     /// Validate a complete explicit choice without applying or persisting it.
     /// Missing old chapters are retained, not discarded or treated as translated.
     pub fn plan(
+        &self,
         edition: &Path,
         expected: &DraftCheckpoint,
         review_id: EditorialToken,
         assignments: &[SourceSectionAssignment],
     ) -> Result<SourceStructurePlan> {
-        let preview = Self::preview(edition, expected, review_id)?;
+        let preview = self.preview(edition, expected, review_id)?;
         let previous: Vec<_> = preview
             .previous
             .iter()
             .map(|evidence| evidence.chapter.id)
             .collect();
         let correspondence =
-            plan_correspondence(&previous, preview.alignment.sections.len(), assignments)?;
+            self.structures
+                .plan(&previous, preview.alignment.sections.len(), assignments)?;
         Ok(SourceStructurePlan {
             review_id,
             checkpoint_revision: expected.revision,

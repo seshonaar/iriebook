@@ -106,8 +106,12 @@ no Git commit is required to recover that baseline.
 ### Editorial write transaction
 
 `EditorialManager` orchestrates chapter editing/acceptance; `EditorialStore` handles
-the filesystem. Pure transition rules live in the translation engine. A normal save
-holds the existing per-book OS lock through all phases:
+the filesystem through a resource-owned `EditorialLease`. Chapter detection,
+source partition/acceptance rules, and checkpoint-successor policy live in injectable
+translation engines. Stores perform file-intrinsic checks only (schema/identity shape,
+lineage, manifest comparisons, snapshot hashes, pending intents, and disk legality).
+Managers materialize immutable text and invoke the engines **after acquiring the lease**,
+not before locking. A normal save holds that same per-book OS lock through all phases:
 
 1. Compare the complete loaded chapter state and canonical manuscript with their
    expected baselines. Refuse stale writers, external edits, or an existing pending
@@ -120,8 +124,11 @@ holds the existing per-book OS lock through all phases:
 5. Atomically publish `chapters.json` last, then remove the completed intent and sync
    the directory. Old immutable outputs are never automatically pruned.
 
-The separate `prepare`/`finish_prepared` APIs expose the real interruption boundaries,
-not testing-only production mocks. On restart, a pending intent blocks ordinary opens,
+`EditorialManager::prepare_save` and `recover_interrupted_save` expose the real
+interruption boundaries, not testing-only production mocks. They orchestrate policy
+validation while the lease owns the lock; `prepare`/`finish` on the lease handle only
+storage publication/recovery. Disk recovery sequencing remains inside the store.
+On restart, a pending intent blocks ordinary opens,
 edits, and acceptance until **explicit** recovery. Recovery validates all outputs and
 requires the manifest to match the recorded previous or next state. Before the new
 manifest has committed, the manuscript must exactly match the previous or prepared

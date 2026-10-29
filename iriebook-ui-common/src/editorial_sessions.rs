@@ -18,7 +18,7 @@ use iriebook::{
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 pub struct EditorialSessionView {
@@ -38,13 +38,34 @@ struct Session {
 }
 
 pub struct EditorialSessions {
+    editorial: Arc<EditorialManager>,
+    drafts: Arc<EditorialDraftManager>,
+    structures: Arc<SourceStructureManager>,
     library: PathBuf,
     sessions: Mutex<HashMap<EditionId, Session>>,
 }
 
 impl EditorialSessions {
     pub fn new(library: PathBuf) -> Self {
+        let editorial = Arc::new(EditorialManager::default());
+        let drafts = Arc::new(EditorialDraftManager::new(editorial.clone()));
+        let structures = Arc::new(SourceStructureManager::new(
+            drafts.clone(),
+            Arc::new(iriebook::engines::translation::contracts::SourceStructures),
+        ));
+        Self::with_managers(library, editorial, drafts, structures)
+    }
+
+    pub fn with_managers(
+        library: PathBuf,
+        editorial: Arc<EditorialManager>,
+        drafts: Arc<EditorialDraftManager>,
+        structures: Arc<SourceStructureManager>,
+    ) -> Self {
         Self {
+            editorial,
+            drafts,
+            structures,
             library,
             sessions: Mutex::new(HashMap::new()),
         }
@@ -54,20 +75,21 @@ impl EditorialSessions {
         let (edition, source) = self.resolve_paths(edition)?;
         let mut sessions = self.lock()?;
         if let Some(session) = sessions.values().find(|s| s.edition == edition) {
-            return view(session);
+            return view(session, &self.drafts);
         }
         ensure!(
-            EditorialDraftManager::list_checkpoints(&edition)?
+            self.drafts
+                .list_checkpoints(&edition)?
                 .iter()
                 .all(|c| !c.is_dirty()),
             "Pending editor checkpoints exist; select one explicitly to resume before opening new work"
         );
-        let workspace = EditorialManager::initialize(&source, &edition)?;
+        let workspace = self.editorial.initialize(&source, &edition)?;
         ensure!(
             !sessions.contains_key(&workspace.state.edition_id),
             "This edition already has an editor at a different path; preserve it and reopen explicitly"
         );
-        let checkpoint = EditorialDraftManager::start(&edition)?;
+        let checkpoint = self.drafts.start(&edition)?;
         let id = checkpoint.baseline.edition_id;
         sessions.insert(
             id,
@@ -79,12 +101,12 @@ impl EditorialSessions {
                 source_matches_at_last_refresh: None,
             },
         );
-        view(&sessions[&id])
+        view(&sessions[&id], &self.drafts)
     }
 
     pub fn available_checkpoints(&self, edition: &Path) -> Result<Vec<DraftCheckpoint>> {
         let (edition, _) = self.resolve_paths(edition)?;
-        EditorialDraftManager::list_checkpoints(&edition)
+        self.drafts.list_checkpoints(&edition)
     }
 
     pub fn resume(
@@ -94,7 +116,7 @@ impl EditorialSessions {
     ) -> Result<EditorialSessionView> {
         let (edition, source) = self.resolve_paths(edition)?;
         let mut sessions = self.lock()?;
-        let checkpoint = EditorialDraftManager::resume_checkpoint(&edition, checkpoint_id)?;
+        let checkpoint = self.drafts.resume_checkpoint(&edition, checkpoint_id)?;
         let id = checkpoint.baseline.edition_id;
         if let Some(session) = sessions.get(&id) {
             ensure!(
@@ -114,7 +136,7 @@ impl EditorialSessions {
                 source_matches_at_last_refresh: None,
             },
         );
-        view(&sessions[&id])
+        view(&sessions[&id], &self.drafts)
     }
 
     pub fn edit(
@@ -126,11 +148,12 @@ impl EditorialSessions {
     ) -> Result<EditorialSessionView> {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
-        let checkpoint =
-            EditorialDraftManager::edit(&session.edition, &session.checkpoint, chapter, text)?;
+        let checkpoint = self
+            .drafts
+            .edit(&session.edition, &session.checkpoint, chapter, text)?;
         session.checkpoint = checkpoint;
         session.review = None;
-        view(session)
+        view(session, &self.drafts)
     }
 
     pub fn flush(
@@ -140,9 +163,9 @@ impl EditorialSessions {
     ) -> Result<EditorialSessionView> {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
-        session.checkpoint = EditorialDraftManager::flush(&session.edition, &session.checkpoint)?;
+        session.checkpoint = self.drafts.flush(&session.edition, &session.checkpoint)?;
         session.review = None;
-        view(session)
+        view(session, &self.drafts)
     }
 
     pub fn refresh(
@@ -152,13 +175,14 @@ impl EditorialSessions {
     ) -> Result<EditorialSessionView> {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
-        let result =
-            EditorialDraftManager::refresh(&session.source, &session.edition, &session.checkpoint)?;
+        let result = self
+            .drafts
+            .refresh(&session.source, &session.edition, &session.checkpoint)?;
         session.source_matches_at_last_refresh =
             Some(result.review.as_ref().is_none_or(|r| !r.source_changed()));
         session.checkpoint = result.checkpoint;
         session.review = result.review;
-        view(session)
+        view(session, &self.drafts)
     }
 
     pub fn accept(
@@ -169,10 +193,11 @@ impl EditorialSessions {
     ) -> Result<EditorialSessionView> {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
-        session.checkpoint =
-            EditorialDraftManager::accept(&session.edition, &session.checkpoint, chapter)?;
+        session.checkpoint = self
+            .drafts
+            .accept(&session.edition, &session.checkpoint, chapter)?;
         session.review = None;
-        view(session)
+        view(session, &self.drafts)
     }
 
     pub fn resolve(
@@ -188,14 +213,11 @@ impl EditorialSessions {
             session.review.as_ref().is_some_and(|r| r.id == review_id),
             "Refresh review is not active in this editor session"
         );
-        session.checkpoint = EditorialDraftManager::resolve(
-            &session.edition,
-            &session.checkpoint,
-            review_id,
-            edits,
-        )?;
+        session.checkpoint =
+            self.drafts
+                .resolve(&session.edition, &session.checkpoint, review_id, edits)?;
         session.review = None;
-        view(session)
+        view(session, &self.drafts)
     }
 
     /// Inspect only the active, explicitly refreshed source observation. Does not
@@ -209,7 +231,8 @@ impl EditorialSessions {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
         ensure_active_review(session, review_id)?;
-        SourceStructureManager::preview(&session.edition, &session.checkpoint, review_id)
+        self.structures
+            .preview(&session.edition, &session.checkpoint, review_id)
     }
 
     pub fn plan_source_structure(
@@ -222,7 +245,7 @@ impl EditorialSessions {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
         ensure_active_review(session, review_id)?;
-        SourceStructureManager::plan(
+        self.structures.plan(
             &session.edition,
             &session.checkpoint,
             review_id,
@@ -288,10 +311,10 @@ fn current(
     Ok(session)
 }
 
-fn view(session: &Session) -> Result<EditorialSessionView> {
+fn view(session: &Session, drafts: &EditorialDraftManager) -> Result<EditorialSessionView> {
     Ok(EditorialSessionView {
         checkpoint: session.checkpoint.clone(),
-        chapters: EditorialDraftManager::texts(&session.edition, &session.checkpoint)?,
+        chapters: drafts.texts(&session.edition, &session.checkpoint)?,
         review: session.review.clone(),
         source_matches_at_last_refresh: session.source_matches_at_last_refresh,
     })
