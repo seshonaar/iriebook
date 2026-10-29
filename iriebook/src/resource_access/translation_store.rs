@@ -18,6 +18,10 @@ use tempfile::Builder;
 const SOURCE_STATE: &[&str] = &[".iriebook", "translations"];
 const EDITION_STATE: &[&str] = &[".iriebook", "translation"];
 
+#[cfg(test)]
+#[path = "translation_store_lock_tests.rs"]
+mod lock_tests;
+
 pub struct TranslationStore;
 
 impl TranslationStore {
@@ -162,7 +166,17 @@ pub(super) fn state_folder(book: &Path, parts: &[&str], create: bool) -> Result<
     Ok(Some(folder))
 }
 
-pub(super) fn lock(folder: &Path) -> Result<File> {
+pub(super) struct TranslationWriteLock(File);
+
+impl Drop for TranslationWriteLock {
+    fn drop(&mut self) {
+        // fork/dup may retain the same open-file description. Closing only our
+        // descriptor need not release the lock; explicitly end writer ownership.
+        let _ = self.0.unlock();
+    }
+}
+
+pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
     let path = folder.join(".write.lock");
     match fs::symlink_metadata(&path) {
         Ok(m) => ensure!(
@@ -177,10 +191,14 @@ pub(super) fn lock(folder: &Path) -> Result<File> {
         .truncate(false)
         .read(true)
         .write(true)
-        .open(path)?;
-    file.try_lock().context(
-        "Translation state is being written by another operation; retry after it finishes",
-    )?;
+        .open(&path)?;
+    file.try_lock().with_context(|| {
+        format!(
+            "Translation state is being written by another operation; retry after it finishes: {}",
+            path.display()
+        )
+    })?;
+    let guard = TranslationWriteLock(file);
     // Local-only artifacts are ignored even when the surrounding library is cloned.
     let ignore = folder.join(".gitignore");
     let existing = match fs::symlink_metadata(&ignore) {
@@ -216,8 +234,9 @@ pub(super) fn lock(folder: &Path) -> Result<File> {
         #[cfg(unix)]
         File::open(folder)?.sync_all()?;
     }
-    // The OS releases this advisory lock on drop/crash; do not unlink a live lock inode.
-    Ok(file)
+    // Scope exit explicitly unlocks; the OS also releases locks after a crash.
+    // Never unlink a live lock inode.
+    Ok(guard)
 }
 
 pub(super) fn read_manifest<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
