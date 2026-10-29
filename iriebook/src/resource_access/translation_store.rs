@@ -115,7 +115,7 @@ impl TranslationStore {
     }
 }
 
-fn ensure_regular_file(path: &Path) -> Result<()> {
+pub(super) fn ensure_regular_file(path: &Path) -> Result<()> {
     ensure!(
         fs::symlink_metadata(path)?.file_type().is_file(),
         "Expected a regular file, not a symlink: {}",
@@ -124,7 +124,7 @@ fn ensure_regular_file(path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn state_folder(book: &Path, parts: &[&str], create: bool) -> Result<Option<PathBuf>> {
+pub(super) fn state_folder(book: &Path, parts: &[&str], create: bool) -> Result<Option<PathBuf>> {
     ensure!(
         fs::symlink_metadata(book)?.file_type().is_dir(),
         "Book folder must be a directory, not a symlink"
@@ -162,7 +162,7 @@ fn state_folder(book: &Path, parts: &[&str], create: bool) -> Result<Option<Path
     Ok(Some(folder))
 }
 
-fn lock(folder: &Path) -> Result<File> {
+pub(super) fn lock(folder: &Path) -> Result<File> {
     let path = folder.join(".write.lock");
     match fs::symlink_metadata(&path) {
         Ok(m) => ensure!(
@@ -220,7 +220,7 @@ fn lock(folder: &Path) -> Result<File> {
     Ok(file)
 }
 
-fn read_manifest<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+pub(super) fn read_manifest<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -248,11 +248,16 @@ fn read_manifest<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     })?))
 }
 
-fn atomic_write(path: &Path, value: &impl Serialize, replace: bool) -> Result<()> {
+pub(super) fn atomic_write(path: &Path, value: &impl Serialize, replace: bool) -> Result<()> {
+    let mut bytes = serde_json::to_vec_pretty(value)?;
+    bytes.push(b'\n');
+    atomic_write_bytes(path, &bytes, replace)
+}
+
+pub(super) fn atomic_write_bytes(path: &Path, bytes: &[u8], replace: bool) -> Result<()> {
     let folder = path.parent().context("Manifest has no parent")?;
     let mut temp = Builder::new().prefix(".tmp-").tempfile_in(folder)?;
-    serde_json::to_writer_pretty(&mut temp, value)?;
-    temp.write_all(b"\n")?;
+    temp.write_all(bytes)?;
     temp.as_file().sync_all()?;
     if replace {
         ensure_regular_file(path)?;

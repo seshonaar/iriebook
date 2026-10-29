@@ -25,6 +25,7 @@ pub mod credential_storage;
 pub mod diff_source;
 mod edition_deletion;
 pub mod edition_files;
+pub mod editorial_store;
 pub mod embedded_config;
 pub mod file;
 pub mod git;

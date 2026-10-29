@@ -11,6 +11,7 @@
 //! - Do not contain business logic
 
 pub mod diff_trimmer;
+pub mod editorial;
 pub mod error;
 pub mod translation;
 pub mod translation_chapters;

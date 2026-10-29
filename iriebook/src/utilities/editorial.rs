@@ -1,0 +1,116 @@
+//! Portable editorial-state schema. Snapshot references are content-addressed,
+//! strictly validated filenames rather than arbitrary paths.
+
+use super::{
+    translation::{EditionId, SourceId},
+    translation_chapters::{ChapterId, SectionKind},
+};
+use anyhow::{Result, ensure};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct SnapshotId(String);
+
+impl SnapshotId {
+    pub fn for_text(text: &str) -> Self {
+        Self(format!("{:x}", Sha256::digest(text.as_bytes())))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for SnapshotId {
+    type Error = anyhow::Error;
+
+    fn try_from(value: String) -> Result<Self> {
+        ensure!(
+            value.len() == 64
+                && value
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "Snapshot reference must be a lowercase SHA-256 content hash"
+        );
+        Ok(Self(value))
+    }
+}
+
+impl From<SnapshotId> for String {
+    fn from(value: SnapshotId) -> Self {
+        value.0
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Snapshot {
+    pub id: SnapshotId,
+    pub text: String,
+}
+
+impl Snapshot {
+    pub fn new(text: String) -> Self {
+        Self {
+            id: SnapshotId::for_text(&text),
+            text,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChapterAcceptance {
+    pub acceptance_id: Uuid,
+    pub accepted_at: DateTime<Utc>,
+    pub source_manuscript: SnapshotId,
+    pub source: SnapshotId,
+    pub translation: SnapshotId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditorialChapter {
+    pub id: ChapterId,
+    pub kind: SectionKind,
+    pub heading: Option<String>,
+    pub source: SnapshotId,
+    pub working: SnapshotId,
+    pub acceptances: Vec<ChapterAcceptance>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EditorialState {
+    pub format_version: u32,
+    pub edition_id: EditionId,
+    pub source_id: SourceId,
+    pub revision: Uuid,
+    pub source: SnapshotId,
+    pub manuscript: SnapshotId,
+    pub chapters: Vec<EditorialChapter>,
+}
+
+/// Durable transaction intent, published only after all referenced snapshots.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PendingEditorialWrite {
+    pub format_version: u32,
+    pub previous: Option<EditorialState>,
+    pub next: EditorialState,
+}
+
+pub struct EditorialChapterText {
+    pub id: ChapterId,
+    pub source: String,
+    pub working: String,
+    pub edited_since_acceptance: bool,
+}
+
+pub struct EditorialWorkspace {
+    pub state: EditorialState,
+    pub chapters: Vec<EditorialChapterText>,
+}
