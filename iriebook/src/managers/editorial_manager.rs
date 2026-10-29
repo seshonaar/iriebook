@@ -2,13 +2,14 @@
 //! commit is implicit. External changes block writes pending explicit Refresh.
 
 use crate::{
-    engines::translation::chapters::detect_sections,
+    engines::translation::{chapters::detect_sections, editorial_state::plan_chapter_edits},
     resource_access::{editorial_store::EditorialStore, translation_store::TranslationStore},
     utilities::{
         editorial::{
             ChapterAcceptance, EditorialChapter, EditorialChapterText, EditorialState,
             EditorialWorkspace, Snapshot,
         },
+        editorial_drafts::ChapterEdit,
         translation::TRANSLATION_FORMAT_VERSION,
         translation_chapters::ChapterId,
     },
@@ -73,26 +74,26 @@ impl EditorialManager {
         id: ChapterId,
         text: &str,
     ) -> Result<EditorialWorkspace> {
-        let mut updated = expected.clone();
-        let chapter = updated
+        ensure!(
+            expected.chapters.iter().any(|chapter| chapter.id == id),
+            "Chapter does not belong to this edition"
+        );
+        let edits = expected
             .chapters
-            .iter_mut()
-            .find(|c| c.id == id)
-            .context("Chapter does not belong to this edition")?;
-        let snapshot = Snapshot::new(text.to_owned());
-        chapter.working = snapshot.id.clone();
-        let mut manuscript = String::new();
-        for chapter in &updated.chapters {
-            if chapter.id == id {
-                manuscript.push_str(text);
-            } else {
-                manuscript.push_str(&EditorialStore::read_snapshot(edition, &chapter.working)?);
-            }
-        }
-        let manuscript = Snapshot::new(manuscript);
-        updated.manuscript = manuscript.id.clone();
-        updated.revision = Uuid::new_v4();
-        EditorialStore::commit(edition, Some(expected), &updated, &[snapshot, manuscript])?;
+            .iter()
+            .map(|chapter| {
+                Ok(ChapterEdit {
+                    id: chapter.id,
+                    text: if chapter.id == id {
+                        text.to_owned()
+                    } else {
+                        EditorialStore::read_snapshot(edition, &chapter.working)?
+                    },
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let (updated, snapshots) = plan_chapter_edits(expected, &edits, Uuid::new_v4())?;
+        EditorialStore::commit(edition, Some(expected), &updated, &snapshots)?;
         workspace(edition, updated)
     }
 

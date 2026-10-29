@@ -8,7 +8,6 @@ use iriebook::{
         editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
         source_structure::SourceStructureManager,
     },
-    resource_access::editorial_drafts::EditorialDraftStore,
     utilities::{
         editorial_drafts::{ChapterEdit, DraftCheckpoint, EditorialToken, RefreshReview},
         source_structure::{SourceSectionAssignment, SourceStructurePlan, SourceStructurePreview},
@@ -58,7 +57,7 @@ impl EditorialSessions {
             return view(session);
         }
         ensure!(
-            EditorialDraftStore::list(&edition)?
+            EditorialDraftManager::list_checkpoints(&edition)?
                 .iter()
                 .all(|c| !c.is_dirty()),
             "Pending editor checkpoints exist; select one explicitly to resume before opening new work"
@@ -85,7 +84,7 @@ impl EditorialSessions {
 
     pub fn available_checkpoints(&self, edition: &Path) -> Result<Vec<DraftCheckpoint>> {
         let (edition, _) = self.resolve_paths(edition)?;
-        EditorialDraftStore::list(&edition)
+        EditorialDraftManager::list_checkpoints(&edition)
     }
 
     pub fn resume(
@@ -95,7 +94,7 @@ impl EditorialSessions {
     ) -> Result<EditorialSessionView> {
         let (edition, source) = self.resolve_paths(edition)?;
         let mut sessions = self.lock()?;
-        let checkpoint = EditorialDraftStore::load(&edition, checkpoint_id)?;
+        let checkpoint = EditorialDraftManager::resume_checkpoint(&edition, checkpoint_id)?;
         let id = checkpoint.baseline.edition_id;
         if let Some(session) = sessions.get(&id) {
             ensure!(
