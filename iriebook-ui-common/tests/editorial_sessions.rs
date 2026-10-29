@@ -3,7 +3,10 @@ use iriebook::{
     resource_access::translation_store::TranslationStore,
     utilities::{editorial_drafts::ChapterEdit, translation::EditionManifest},
 };
-use iriebook_ui_common::{AppState, editorial_sessions::EditorialSessions};
+use iriebook_ui_common::{
+    AppState,
+    editorial_sessions::{EditorialSessionView, EditorialSessions},
+};
 use std::{fs, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 
@@ -128,6 +131,127 @@ impl Fixture {
 
     fn sessions(&self) -> EditorialSessions {
         EditorialSessions::new(self.root.path().into())
+    }
+
+    fn settled_wording(&self, accept: bool) -> EditorialSessionView {
+        let sessions = self.sessions();
+        let opened = sessions.open(&self.edition).unwrap();
+        let id = opened.checkpoint.baseline.edition_id;
+        let chapter = opened.chapters[0].id;
+        let edited = sessions
+            .edit(id, opened.checkpoint.revision, chapter, "Settled wording\n")
+            .unwrap();
+        let saved = sessions.flush(id, edited.checkpoint.revision).unwrap();
+        if accept {
+            sessions
+                .accept(id, saved.checkpoint.revision, chapter)
+                .unwrap()
+        } else {
+            saved
+        }
+    }
+}
+
+#[test]
+fn clean_saved_or_accepted_restart_opens_without_explicit_checkpoint_selection() {
+    for accept in [false, true] {
+        let f = Fixture::new();
+        // This helper drops the previous session owner, not just its view.
+        let settled = f.settled_wording(accept);
+        assert!(!settled.checkpoint.is_dirty());
+        let restarted = f.sessions();
+        assert!(
+            restarted
+                .available_checkpoints(&f.edition)
+                .unwrap()
+                .iter()
+                .all(|c| !c.is_dirty())
+        );
+        // No resume call: a clean checkpoint must not force recovery selection.
+        let reopened = restarted.open(&f.edition).unwrap();
+        assert_eq!(reopened.checkpoint.baseline, settled.checkpoint.baseline);
+        assert_eq!(reopened.chapters[0].text, "Settled wording\n");
+        assert_eq!(
+            reopened.checkpoint.baseline.chapters[0].acceptances.len(),
+            usize::from(accept)
+        );
+        assert!(!reopened.checkpoint.is_dirty());
+        assert!(reopened.review.is_none());
+        // Reopen starts new ordinary work, not automatic selection of a branch.
+        assert_ne!(reopened.checkpoint.id, settled.checkpoint.id);
+        assert_eq!(
+            fs::read_to_string(f.edition.join("manuscript.md")).unwrap(),
+            "Settled wording\n"
+        );
+    }
+}
+
+#[test]
+fn clean_saved_or_accepted_git_clone_opens_without_explicit_checkpoint_selection() {
+    use std::process::Command;
+    for accept in [false, true] {
+        let f = Fixture::new();
+        let settled = f.settled_wording(accept);
+        let git = |directory: &std::path::Path, args: &[&str]| {
+            let result = Command::new("git")
+                .current_dir(directory)
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(
+                result.status.success(),
+                "{}",
+                String::from_utf8_lossy(&result.stderr)
+            );
+        };
+        let root = f.root.path();
+        git(root, &["init", "--quiet"]);
+        git(root, &["config", "user.name", "Clean session test"]);
+        git(root, &["config", "user.email", "session@example.com"]);
+        git(root, &["add", "."]);
+        git(
+            root,
+            &[
+                "commit",
+                "--quiet",
+                "-m",
+                "test: share settled editorial work",
+            ],
+        );
+        let destination = TempDir::new().unwrap();
+        let clone = destination.path().join("clone");
+        git(
+            destination.path(),
+            &[
+                "clone",
+                "--quiet",
+                root.to_str().unwrap(),
+                clone.to_str().unwrap(),
+            ],
+        );
+        let edition = clone.join("novel/translations/english");
+        let cloned = EditorialSessions::new(clone);
+        assert!(
+            cloned
+                .available_checkpoints(&edition)
+                .unwrap()
+                .iter()
+                .all(|c| !c.is_dirty())
+        );
+        let opened = cloned.open(&edition).unwrap();
+        assert_eq!(opened.checkpoint.baseline, settled.checkpoint.baseline);
+        assert_eq!(opened.chapters[0].text, "Settled wording\n");
+        assert_eq!(
+            opened.checkpoint.baseline.chapters[0].acceptances.len(),
+            usize::from(accept)
+        );
+        assert!(!opened.checkpoint.is_dirty());
+        assert!(opened.review.is_none());
+        assert_ne!(opened.checkpoint.id, settled.checkpoint.id);
+        assert_eq!(
+            fs::read_to_string(edition.join("manuscript.md")).unwrap(),
+            "Settled wording\n"
+        );
     }
 }
 
