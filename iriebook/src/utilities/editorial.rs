@@ -101,6 +101,9 @@ pub struct PendingEditorialWrite {
     pub format_version: u32,
     pub previous: Option<EditorialState>,
     pub next: EditorialState,
+    /// Only explicit Refresh resolution may replace a captured external revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_manuscript: Option<SnapshotId>,
 }
 
 pub struct EditorialChapterText {

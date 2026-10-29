@@ -53,7 +53,10 @@ with relative paths intact. Hidden directories/files, `translations/`, `irie/`, 
   atomically publish the manifest. Creation must not overwrite an existing manifest.
   On Unix, sync the parent directory after publication.
 - Serialize cooperating writers through an OS-backed per-book advisory lock. It is
-  released on process exit/crash; a leftover lock filename is not itself a live lock.
+  explicitly unlocked when the writer guard leaves scope, and the OS releases it on
+  process exit/crash. Explicit unlock prevents a concurrently forked/duplicated file
+  descriptor from extending the writer's lock lifetime. A leftover lock filename is
+  not itself a live lock.
 - Manifest saves compare the complete loaded baseline with current state. A stale
   save fails without replacement. Identity, source lineage, and manuscript filename
   cannot change through the edition-save API.
@@ -127,17 +130,76 @@ revision, missing output, invalid hash, or conflicting manifest stops recovery w
 overwriting external work. Snapshots and intent remain available for inspection.
 
 An arbitrary simultaneous noncooperating filesystem edit between the final comparison
-and atomic replacement remains outside the advisory-lock guarantee. Explicit Refresh
-and in-app competing-revision resolution are still required; this slice only blocks
-detected external changes. Pending newer text in a failed caller must remain in its
-editor session until that reconciliation is implemented. Do not treat the core save API
-as a completed desktop autosave/Refresh workflow.
+and atomic replacement remains outside the advisory-lock guarantee. Low-level
+`EditorialStore` only blocks detected external changes; the checkpoint/Refresh layer
+below provides explicit competing-revision preservation and resolution. Callers must
+checkpoint newer pending text before attempting canonical writes. Do not treat the
+low-level save API as a completed desktop autosave/Refresh workflow.
 
 All committed state and snapshots travel through Git. A pending intent is also durable
 and portable when an interrupted operation is shared. Locks/temp files stay excluded.
 The UI must flush and settle saves before invoking the existing Save to GitHub action;
 that UI orchestration is not wired by this storage slice. No credentials, connection
 configuration, absolute book paths, or AI request payloads are stored here.
+
+## Editor checkpoints and explicit Refresh (M2)
+
+New portable version-1 records inside `.iriebook/translation/`:
+
+- `drafts/<uuid>.json`: one branch's current checkpoint, with its own identity and
+  revision UUID, complete saved baseline, and ordered chapter IDs/text snapshot refs.
+  Edits compare the complete previous checkpoint before replacing it atomically.
+  Different editor branches do not share a mutable head file. Old content snapshots
+  remain immutable and are not pruned when this small checkpoint advances.
+- `refresh-reviews/<uuid>.json`: immutable evidence containing the exact local
+  checkpoint, observed saved chapter state, external manuscript snapshot, and external
+  source snapshot. Merely recording or reopening a review changes no manuscript,
+  chapter acceptance, or source coverage.
+
+Each submitted editor edit writes its text snapshot and checkpoint **before** attempting
+canonical autosave. A conflicting external file or failed canonical save therefore
+leaves the newest successfully checkpointed local text recoverable on restart/clone.
+An I/O failure before checkpoint publication still requires the widget to retain its
+input and show the error; persistence cannot guarantee a write to an unavailable disk.
+
+Explicit Refresh flushes a pending branch only when both saved state and canonical
+manuscript still match its baseline. Otherwise it captures the competing revisions
+without overwriting either. It never guesses where externally edited Markdown belongs:
+resolution requires an explicit complete ordered assignment of text to stable chapter
+IDs. The UI can prefill unchanged chapter text, but must not infer uncertain alignment.
+An arbitrary manual merge is supported; choosing local or external text preserves the
+other side's immutable snapshot. Resolution never accepts chapters automatically.
+
+Resolving a review compares its checkpoint revision, observed saved state, and exact
+external manuscript hash under the same book lock. New local edits, external text, or
+saved-state changes invalidate the review. Source structure/correspondence changes in
+saved project state are blocked pending separate structural reconciliation. Existing
+acceptance evidence from both the editor baseline and observed state must survive.
+New raw source wording is captured as evidence, not silently adopted as source coverage.
+
+An explicit review-resolution write includes optional `observed_manuscript` in its
+`pending-editorial.json` intent. That immutable snapshot is the precise allowed
+pre-publication manuscript baseline, rather than the older saved chapter manuscript.
+Recovery uses the same conflict checks and never overwrites a third external revision.
+Ordinary intents omit the field; existing version-1 intents without it retain their
+original behavior. Older builds reject the additional field rather than misreading it.
+
+After manuscript/manifest publication, the branch checkpoint advances last. A crash
+between those steps retains both the old branch and the committed new manuscript/state.
+Resume the checkpoint and Refresh explicitly; never automatically replay a stale branch.
+Refresh reviews remain immutable even after successful resolution.
+
+`EditorialSessions` in `iriebook-ui-common` owns cached branches through AppState.
+It confines paths to the library and rejects ambiguous lineage. Ordinary navigation
+returns the same cached checkpoint; stale revision-token actions are rejected. Restart
+with dirty branches requires explicit checkpoint selection, not silent latest-file
+selection or abandonment. Source freshness is a separate optional fact **at the last
+explicit Refresh**; resolving translation wording does not turn known source staleness
+into a current-source claim. Unknown freshness is not reported as current.
+
+Desktop commands, editor widgets/debounce, structural reconciliation, and save-before-
+Git orchestration are not wired by this slice. Core checkpoint/Refresh APIs do not
+imply that the bilingual editor is already available.
 
 ## Evidence
 

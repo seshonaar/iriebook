@@ -1,0 +1,263 @@
+//! Library-bound ownership for portable editor branches. Navigation never reloads
+//! an existing session; external observations enter only through explicit Refresh.
+
+use crate::{book_catalog::BookIdentity, book_scanner::scan_for_books};
+use anyhow::{Context, Result, bail, ensure};
+use iriebook::{
+    managers::{editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager},
+    resource_access::editorial_drafts::EditorialDraftStore,
+    utilities::{
+        editorial_drafts::{ChapterEdit, DraftCheckpoint, EditorialToken, RefreshReview},
+        translation::EditionId,
+        translation_chapters::ChapterId,
+    },
+};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Mutex, MutexGuard},
+};
+
+pub struct EditorialSessionView {
+    pub checkpoint: DraftCheckpoint,
+    pub chapters: Vec<ChapterEdit>,
+    pub review: Option<RefreshReview>,
+    /// No file watching: this fact is only about the last explicit Refresh.
+    pub source_matches_at_last_refresh: Option<bool>,
+}
+
+struct Session {
+    source: PathBuf,
+    edition: PathBuf,
+    checkpoint: DraftCheckpoint,
+    review: Option<RefreshReview>,
+    source_matches_at_last_refresh: Option<bool>,
+}
+
+pub struct EditorialSessions {
+    library: PathBuf,
+    sessions: Mutex<HashMap<EditionId, Session>>,
+}
+
+impl EditorialSessions {
+    pub fn new(library: PathBuf) -> Self {
+        Self {
+            library,
+            sessions: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn open(&self, edition: &Path) -> Result<EditorialSessionView> {
+        let (edition, source) = self.resolve_paths(edition)?;
+        let mut sessions = self.lock()?;
+        if let Some(session) = sessions.values().find(|s| s.edition == edition) {
+            return view(session);
+        }
+        ensure!(
+            EditorialDraftStore::list(&edition)?
+                .iter()
+                .all(|c| !c.is_dirty()),
+            "Pending editor checkpoints exist; select one explicitly to resume before opening new work"
+        );
+        let workspace = EditorialManager::initialize(&source, &edition)?;
+        ensure!(
+            !sessions.contains_key(&workspace.state.edition_id),
+            "This edition already has an editor at a different path; preserve it and reopen explicitly"
+        );
+        let checkpoint = EditorialDraftManager::start(&edition)?;
+        let id = checkpoint.baseline.edition_id;
+        sessions.insert(
+            id,
+            Session {
+                source,
+                edition,
+                checkpoint,
+                review: None,
+                source_matches_at_last_refresh: None,
+            },
+        );
+        view(&sessions[&id])
+    }
+
+    pub fn available_checkpoints(&self, edition: &Path) -> Result<Vec<DraftCheckpoint>> {
+        let (edition, _) = self.resolve_paths(edition)?;
+        EditorialDraftStore::list(&edition)
+    }
+
+    pub fn resume(
+        &self,
+        edition: &Path,
+        checkpoint_id: EditorialToken,
+    ) -> Result<EditorialSessionView> {
+        let (edition, source) = self.resolve_paths(edition)?;
+        let mut sessions = self.lock()?;
+        let checkpoint = EditorialDraftStore::load(&edition, checkpoint_id)?;
+        let id = checkpoint.baseline.edition_id;
+        if let Some(session) = sessions.get(&id) {
+            ensure!(
+                session.edition == edition && session.checkpoint.id == checkpoint_id,
+                "Another checkpoint is already open; preserve that session before switching branches"
+            );
+        }
+        // Resume is explicit, including after a failed canonical publication. It
+        // does not adopt external text or choose an old Refresh review silently.
+        sessions.insert(
+            id,
+            Session {
+                source,
+                edition,
+                checkpoint,
+                review: None,
+                source_matches_at_last_refresh: None,
+            },
+        );
+        view(&sessions[&id])
+    }
+
+    pub fn edit(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+        chapter: ChapterId,
+        text: &str,
+    ) -> Result<EditorialSessionView> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        let checkpoint =
+            EditorialDraftManager::edit(&session.edition, &session.checkpoint, chapter, text)?;
+        session.checkpoint = checkpoint;
+        session.review = None;
+        view(session)
+    }
+
+    pub fn flush(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+    ) -> Result<EditorialSessionView> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        session.checkpoint = EditorialDraftManager::flush(&session.edition, &session.checkpoint)?;
+        session.review = None;
+        view(session)
+    }
+
+    pub fn refresh(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+    ) -> Result<EditorialSessionView> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        let result =
+            EditorialDraftManager::refresh(&session.source, &session.edition, &session.checkpoint)?;
+        session.source_matches_at_last_refresh =
+            Some(result.review.as_ref().is_none_or(|r| !r.source_changed()));
+        session.checkpoint = result.checkpoint;
+        session.review = result.review;
+        view(session)
+    }
+
+    pub fn accept(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+        chapter: ChapterId,
+    ) -> Result<EditorialSessionView> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        session.checkpoint =
+            EditorialDraftManager::accept(&session.edition, &session.checkpoint, chapter)?;
+        session.review = None;
+        view(session)
+    }
+
+    pub fn resolve(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+        review_id: EditorialToken,
+        edits: &[ChapterEdit],
+    ) -> Result<EditorialSessionView> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        ensure!(
+            session.review.as_ref().is_some_and(|r| r.id == review_id),
+            "Refresh review is not active in this editor session"
+        );
+        session.checkpoint = EditorialDraftManager::resolve(
+            &session.edition,
+            &session.checkpoint,
+            review_id,
+            edits,
+        )?;
+        session.review = None;
+        view(session)
+    }
+
+    fn lock(&self) -> Result<MutexGuard<'_, HashMap<EditionId, Session>>> {
+        self.sessions.lock().map_err(|_| {
+            anyhow::anyhow!(
+                "Editorial session ownership is unavailable; durable checkpoints remain on disk"
+            )
+        })
+    }
+
+    fn resolve_paths(&self, edition: &Path) -> Result<(PathBuf, PathBuf)> {
+        let root = self
+            .library
+            .canonicalize()
+            .context("Library folder is unavailable")?;
+        let edition = edition
+            .canonicalize()
+            .context("Edition folder is unavailable")?;
+        ensure!(
+            edition.starts_with(&root) && edition != root,
+            "Edition must be inside the active library"
+        );
+        let books = scan_for_books(&root)?;
+        let book = books
+            .iter()
+            .find(|b| b.path.as_path().parent() == Some(edition.as_path()))
+            .context("Edition is not a discovered book in the active library")?;
+        match &book.identity {
+            BookIdentity::Translation {
+                source_path: Some(source),
+                issues,
+                ..
+            } if issues.is_empty() => {
+                let source = source.canonicalize()?;
+                ensure!(
+                    source.starts_with(&root),
+                    "Source must remain inside the active library"
+                );
+                Ok((edition, source))
+            }
+            _ => bail!("Editorial work requires an edition with unambiguous library lineage"),
+        }
+    }
+}
+
+fn current(
+    sessions: &mut HashMap<EditionId, Session>,
+    id: EditionId,
+    expected_revision: EditorialToken,
+) -> Result<&mut Session> {
+    let session = sessions
+        .get_mut(&id)
+        .context("Edition editor is not open")?;
+    ensure!(
+        session.checkpoint.revision == expected_revision,
+        "Editor action is stale; pending work was not replaced"
+    );
+    Ok(session)
+}
+
+fn view(session: &Session) -> Result<EditorialSessionView> {
+    Ok(EditorialSessionView {
+        checkpoint: session.checkpoint.clone(),
+        chapters: EditorialDraftManager::texts(&session.edition, &session.checkpoint)?,
+        review: session.review.clone(),
+        source_matches_at_last_refresh: session.source_matches_at_last_refresh,
+    })
+}
