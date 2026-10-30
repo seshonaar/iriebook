@@ -253,6 +253,28 @@ impl EditorialSessions {
         )
     }
 
+    pub fn adopt_source_structure(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+        review_id: EditorialToken,
+        assignments: &[SourceSectionAssignment],
+    ) -> Result<EditorialSessionView> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        ensure_active_review(session, review_id)?;
+        session.checkpoint = self.structures.adopt(
+            &session.edition,
+            &session.checkpoint,
+            review_id,
+            assignments,
+        )?;
+        session.review = None;
+        // Observed ordering is not a new source-coverage claim. Preserve the
+        // freshness fact captured by the last explicit Refresh.
+        view(session, &self.drafts)
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, HashMap<EditionId, Session>>> {
         self.sessions.lock().map_err(|_| {
             anyhow::anyhow!(

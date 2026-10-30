@@ -106,6 +106,67 @@ struct Fixture {
     edition: PathBuf,
 }
 
+#[test]
+fn explicit_source_adoption_is_durable_and_does_not_clear_known_source_staleness() {
+    use iriebook::utilities::source_structure::SourceSectionAssignment;
+    let f = Fixture::new();
+    let sessions = f.sessions();
+    let opened = sessions.open(&f.edition).unwrap();
+    let id = opened.checkpoint.baseline.edition_id;
+    let first = opened.chapters[0].id;
+    let second = opened.chapters[1].id;
+    let edited = sessions
+        .edit(id, opened.checkpoint.revision, first, "Accepted wording\n")
+        .unwrap();
+    let accepted = sessions
+        .accept(id, edited.checkpoint.revision, first)
+        .unwrap();
+    fs::write(
+        &f.source,
+        "## Two renamed\nSource two changed\n\n## Added\nNew source\n",
+    )
+    .unwrap();
+    let refreshed = sessions.refresh(id, accepted.checkpoint.revision).unwrap();
+    let review_id = refreshed.review.as_ref().unwrap().id;
+    let choices = [
+        SourceSectionAssignment {
+            section_index: 0,
+            previous: Some(second),
+        },
+        SourceSectionAssignment {
+            section_index: 1,
+            previous: None,
+        },
+    ];
+    assert!(
+        sessions
+            .adopt_source_structure(id, opened.checkpoint.revision, review_id, &choices)
+            .is_err()
+    );
+    let adopted = sessions
+        .adopt_source_structure(id, refreshed.checkpoint.revision, review_id, &choices)
+        .unwrap();
+    assert_eq!(adopted.source_matches_at_last_refresh, Some(false));
+    assert!(adopted.review.is_none());
+    assert_eq!(adopted.chapters[0].id, second);
+    assert_eq!(adopted.chapters[2].id, first);
+    assert_eq!(adopted.chapters[2].text, "Accepted wording\n");
+    assert_eq!(
+        adopted.checkpoint.baseline.chapters[2].acceptances,
+        accepted.checkpoint.baseline.chapters[0].acceptances
+    );
+    assert!(
+        sessions
+            .adopt_source_structure(id, adopted.checkpoint.revision, review_id, &choices)
+            .is_err()
+    );
+    drop(sessions);
+    let reopened = f.sessions().open(&f.edition).unwrap();
+    assert_eq!(reopened.checkpoint.baseline, adopted.checkpoint.baseline);
+    assert_eq!(reopened.chapters[1].id, adopted.chapters[1].id);
+    assert!(reopened.chapters[1].text.is_empty());
+}
+
 impl Fixture {
     fn new() -> Self {
         let root = TempDir::new().unwrap();

@@ -9,7 +9,9 @@ use crate::utilities::types::{
 use crate::utilities::{
     editorial::{EditorialState, Snapshot, SnapshotContents},
     editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
-    source_structure::{SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment},
+    source_structure::{
+        SourceAdoptionInput, SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment,
+    },
     translation_chapters::{ChapterId, ChapterReconciliation, ChapterRecord, DetectedSection},
 };
 
@@ -25,6 +27,11 @@ pub trait TranslationChapterEngine: Send + Sync {
 
 /// Pure editorial plans and policy over captured immutable evidence.
 pub trait EditorialTransitionEngine: Send + Sync {
+    fn adopt_structure(
+        &self,
+        input: SourceAdoptionInput<'_>,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> anyhow::Result<(EditorialState, Vec<Snapshot>)>;
     fn plan_edits(
         &self,
         expected: &EditorialState,
@@ -65,6 +72,12 @@ pub trait EditorialTransitionEngine: Send + Sync {
 
 /// Read-only source correspondence; never implicitly adopts or accepts wording.
 pub trait SourceStructureEngine: Send + Sync {
+    fn records(
+        &self,
+        state: &EditorialState,
+        contents: &SnapshotContents,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> anyhow::Result<Vec<ChapterRecord>>;
     fn preview(
         &self,
         previous: &[ChapterRecord],

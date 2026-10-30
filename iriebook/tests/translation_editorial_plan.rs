@@ -130,6 +130,91 @@ fn checkpoint_publication_rules_are_pure_and_reject_implicit_source_adoption() {
     );
 }
 
+#[test]
+fn adoption_state_plan_is_deterministic_and_does_not_accept_or_rebase_old_wording() {
+    use iriebook::{
+        engines::{
+            traits::{EditorialTransitionEngine, SourceStructureEngine},
+            translation::contracts::{EditorialTransitions, SourceStructures, TranslationChapters},
+        },
+        utilities::source_structure::{SourceAdoptionInput, SourceSectionAssignment},
+    };
+    let previous = baseline();
+    let contents = [
+        "## One\nSource\n\n## Two\nOther\n",
+        "## One\nSource\n\n",
+        "## Two\nOther\n",
+        "Old wording\n",
+        "",
+    ]
+    .into_iter()
+    .map(|text| (SnapshotId::for_text(text), text.to_owned()))
+    .collect();
+    let choices = [
+        SourceSectionAssignment {
+            section_index: 0,
+            previous: Some(previous.chapters[1].id),
+        },
+        SourceSectionAssignment {
+            section_index: 1,
+            previous: None,
+        },
+    ];
+    let ids: Vec<_> = previous.chapters.iter().map(|chapter| chapter.id).collect();
+    let correspondence = SourceStructures.plan(&ids, 2, &choices).unwrap();
+    let review_id = Uuid::new_v4();
+    let revision = Uuid::new_v4();
+    let new_ids = [ChapterId::new()];
+    let plan = |new_ids| {
+        EditorialTransitions.adopt_structure(
+            SourceAdoptionInput {
+                baseline: &previous,
+                review_id,
+                revision,
+                source: "## Two renamed\nOther changed\n\n## New\nNew\n",
+                correspondence: &correspondence,
+                new_ids,
+                contents: &contents,
+            },
+            &TranslationChapters,
+        )
+    };
+    let (first, snapshots) = plan(&new_ids).unwrap();
+    let (second, other) = plan(&new_ids).unwrap();
+    assert_eq!(first, second);
+    assert_eq!(
+        snapshots
+            .iter()
+            .map(|s| (&s.id, &s.text))
+            .collect::<Vec<_>>(),
+        other.iter().map(|s| (&s.id, &s.text)).collect::<Vec<_>>()
+    );
+    assert_eq!(first.chapters[0], previous.chapters[1]);
+    assert_eq!(first.chapters[2], previous.chapters[0]);
+    assert!(first.chapters[1].acceptances.is_empty());
+    assert_eq!(first.source, previous.source);
+    assert!(plan(&ids[..1]).is_err());
+    assert!(plan(&[]).is_err());
+    let mut forged = correspondence.clone();
+    forged.retained_previous.clear();
+    assert!(
+        EditorialTransitions
+            .adopt_structure(
+                SourceAdoptionInput {
+                    baseline: &previous,
+                    review_id,
+                    revision,
+                    source: "## Two\nOther\n\n## New\nNew\n",
+                    correspondence: &forged,
+                    new_ids: &new_ids,
+                    contents: &contents,
+                },
+                &TranslationChapters
+            )
+            .is_err()
+    );
+}
+
 fn baseline() -> EditorialState {
     let mut state = EditorialState {
         format_version: 1,
@@ -137,6 +222,7 @@ fn baseline() -> EditorialState {
         source_id: SourceId::new(),
         revision: Uuid::new_v4(),
         source: SnapshotId::for_text("## One\nSource\n\n## Two\nOther\n"),
+        source_structure: None,
         manuscript: SnapshotId::for_text("Old wording\n"),
         chapters: vec![
             EditorialChapter {
@@ -144,6 +230,7 @@ fn baseline() -> EditorialState {
                 kind: SectionKind::Chapter,
                 heading: Some("One".into()),
                 source: SnapshotId::for_text("## One\nSource\n\n"),
+                captured_manuscript: None,
                 working: SnapshotId::for_text("Old wording\n"),
                 acceptances: Vec::new(),
             },
@@ -152,6 +239,7 @@ fn baseline() -> EditorialState {
                 kind: SectionKind::Chapter,
                 heading: Some("Two".into()),
                 source: SnapshotId::for_text("## Two\nOther\n"),
+                captured_manuscript: None,
                 working: SnapshotId::for_text(""),
                 acceptances: Vec::new(),
             },

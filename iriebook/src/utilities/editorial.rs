@@ -81,6 +81,10 @@ pub struct EditorialChapter {
     pub kind: SectionKind,
     pub heading: Option<String>,
     pub source: SnapshotId,
+    /// Absent in original records: use EditorialState::source. New untranslated
+    /// chapters capture their own full manuscript without rebasing older wording.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captured_manuscript: Option<SnapshotId>,
     pub working: SnapshotId,
     pub acceptances: Vec<ChapterAcceptance>,
 }
@@ -93,8 +97,62 @@ pub struct EditorialState {
     pub source_id: SourceId,
     pub revision: Uuid,
     pub source: SnapshotId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_structure: Option<super::source_structure::AdoptedSourceStructure>,
     pub manuscript: SnapshotId,
     pub chapters: Vec<EditorialChapter>,
+}
+
+impl EditorialState {
+    /// Flatten schema references for storage integrity checks. No policy or
+    /// correspondence decisions: adapters only read and hash these immutable refs.
+    pub fn snapshot_references(&self) -> Vec<&SnapshotId> {
+        let mut refs = vec![&self.source, &self.manuscript];
+        if let Some(structure) = &self.source_structure {
+            refs.push(&structure.source);
+            for chapter in structure.chapters.iter().chain(&structure.retained) {
+                refs.extend([&chapter.source, &chapter.manuscript]);
+            }
+        }
+        for chapter in &self.chapters {
+            refs.extend(chapter.captured_manuscript.iter());
+            refs.extend([&chapter.source, &chapter.working]);
+            for accepted in &chapter.acceptances {
+                refs.extend([
+                    &accepted.source_manuscript,
+                    &accepted.source,
+                    &accepted.translation,
+                ]);
+            }
+        }
+        refs
+    }
+
+    /// Data-only view of the last adopted descriptors, or the original capture.
+    pub fn source_descriptors(&self) -> Vec<super::source_structure::ObservedSourceChapter> {
+        if let Some(structure) = &self.source_structure {
+            structure
+                .chapters
+                .iter()
+                .chain(&structure.retained)
+                .cloned()
+                .collect()
+        } else {
+            self.chapters
+                .iter()
+                .map(|chapter| super::source_structure::ObservedSourceChapter {
+                    id: chapter.id,
+                    kind: chapter.kind,
+                    heading: chapter.heading.clone(),
+                    source: chapter.source.clone(),
+                    manuscript: chapter
+                        .captured_manuscript
+                        .clone()
+                        .unwrap_or_else(|| self.source.clone()),
+                })
+                .collect()
+        }
+    }
 }
 
 /// Durable transaction intent, published only after all referenced snapshots.
@@ -114,6 +172,10 @@ pub struct EditorialChapterText {
     pub source: String,
     pub working: String,
     pub edited_since_acceptance: bool,
+    pub retained: bool,
+    /// Compares the last adopted observation, not the live filesystem. Accepting
+    /// wording never clears this difference from its captured translation source.
+    pub observed_source_differs: bool,
 }
 
 pub struct EditorialWorkspace {

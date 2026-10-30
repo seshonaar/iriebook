@@ -252,7 +252,10 @@ impl EditorialDraftManager {
     }
 }
 
-fn checkpoint_from_state(id: EditorialToken, baseline: EditorialState) -> DraftCheckpoint {
+pub(super) fn checkpoint_from_state(
+    id: EditorialToken,
+    baseline: EditorialState,
+) -> DraftCheckpoint {
     DraftCheckpoint {
         format_version: TRANSLATION_FORMAT_VERSION,
         id,

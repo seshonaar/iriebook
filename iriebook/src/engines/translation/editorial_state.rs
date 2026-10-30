@@ -28,7 +28,10 @@ pub fn append_acceptance(
     chapter.acceptances.push(ChapterAcceptance {
         acceptance_id,
         accepted_at,
-        source_manuscript: state.source.clone(),
+        source_manuscript: chapter
+            .captured_manuscript
+            .clone()
+            .unwrap_or_else(|| state.source.clone()),
         source: chapter.source.clone(),
         translation: chapter.working.clone(),
     });
@@ -99,7 +102,12 @@ pub fn validate_transition(previous: Option<&EditorialState>, next: &EditorialSt
                 .map_or(0, |c| c.acceptances.len());
             for accepted in &updated.acceptances[prior_count..] {
                 ensure!(
-                    accepted.source_manuscript == next.source
+                    accepted.source_manuscript
+                        == updated
+                            .captured_manuscript
+                            .as_ref()
+                            .unwrap_or(&next.source)
+                            .clone()
                         && accepted.source == updated.source
                         && accepted.translation == updated.working,
                     "New acceptance must describe the current whole chapter and its captured source"
