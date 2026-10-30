@@ -1,12 +1,16 @@
 //! Default, stateless strategies. Managers depend on the traits, not these types.
 
-use super::{chapters, editorial_state, editorial_validation, source_structure};
+use super::{
+    chapters, editorial_adoption, editorial_state, editorial_validation, source_structure,
+};
 use crate::{
     engines::traits::{EditorialTransitionEngine, SourceStructureEngine, TranslationChapterEngine},
     utilities::{
         editorial::{EditorialState, Snapshot, SnapshotContents},
         editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
-        source_structure::{SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment},
+        source_structure::{
+            SourceAdoptionInput, SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment,
+        },
         translation_chapters::{ChapterId, ChapterReconciliation, ChapterRecord, DetectedSection},
     },
 };
@@ -28,6 +32,13 @@ impl TranslationChapterEngine for TranslationChapters {
 pub struct EditorialTransitions;
 
 impl EditorialTransitionEngine for EditorialTransitions {
+    fn adopt_structure(
+        &self,
+        input: SourceAdoptionInput<'_>,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> Result<(EditorialState, Vec<Snapshot>)> {
+        editorial_adoption::adopt(input, chapters)
+    }
     fn plan_edits(
         &self,
         expected: &EditorialState,
@@ -79,6 +90,14 @@ impl EditorialTransitionEngine for EditorialTransitions {
 pub struct SourceStructures;
 
 impl SourceStructureEngine for SourceStructures {
+    fn records(
+        &self,
+        state: &EditorialState,
+        contents: &SnapshotContents,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> Result<Vec<ChapterRecord>> {
+        source_structure::records(state, contents, chapters)
+    }
     fn preview(
         &self,
         previous: &[ChapterRecord],

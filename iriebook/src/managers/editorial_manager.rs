@@ -69,6 +69,7 @@ impl EditorialManager {
                     kind: section.kind,
                     heading: section.heading,
                     source: source.id.clone(),
+                    captured_manuscript: None,
                     working: empty.id.clone(),
                     acceptances: Vec::new(),
                 };
@@ -82,6 +83,7 @@ impl EditorialManager {
             source_id: manifest.source_id,
             revision: Uuid::new_v4(),
             source: source_snapshot.id,
+            source_structure: None,
             manuscript: empty.id,
             chapters,
         };
@@ -218,9 +220,27 @@ fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace
         .chapters
         .iter()
         .map(|chapter| {
+            let observed = state.source_structure.as_ref().and_then(|structure| {
+                structure
+                    .chapters
+                    .iter()
+                    .chain(&structure.retained)
+                    .find(|entry| entry.id == chapter.id)
+            });
             Ok(EditorialChapterText {
                 id: chapter.id,
-                source: EditorialStore::read_snapshot(edition, &chapter.source)?,
+                source: EditorialStore::read_snapshot(
+                    edition,
+                    observed.map_or(&chapter.source, |entry| &entry.source),
+                )?,
+                retained: state.source_structure.as_ref().is_some_and(|structure| {
+                    structure
+                        .retained
+                        .iter()
+                        .any(|entry| entry.id == chapter.id)
+                }),
+                observed_source_differs: observed
+                    .is_some_and(|entry| entry.source != chapter.source),
                 working: EditorialStore::read_snapshot(edition, &chapter.working)?,
                 edited_since_acceptance: chapter
                     .acceptances

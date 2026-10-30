@@ -231,7 +231,54 @@ edit enters the workspace only through another Refresh.
 This slice introduces no files or schema changes and does not persist correspondence
 choices. `chapters.json` remains the captured editorial baseline; plans do not change
 source coverage, acceptance, publication order/text, or checkpoint state. Durable
-structural adoption and retained-chapter representation are not implemented yet.
+structural adoption is a separate explicit action, described below.
+
+### Explicit source-structure adoption
+
+Adoption is distinct from preview/plan and requires a current immutable Refresh review,
+a settled (not dirty) checkpoint, unchanged saved state, and no competing external
+translation manuscript. Pending/competing translation edits must be saved or explicitly
+resolved first. The source stays pinned to that Refresh observation, not a newer live
+source read. New local/saved/external-translation revisions invalidate the adoption.
+
+Version-1 `chapters.json` has optional fail-closed extensions:
+
+- `source_structure`: the adopted observation's `review_id`, full-source snapshot,
+  ordered active `chapters`, and `retained` descriptors. Each descriptor records stable
+  ID, kind/heading, exact section snapshot, and its full observed manuscript snapshot.
+  Full context matters for Markdown references defined outside a section. Retained
+  descriptors keep their last observation, not an invented position in the new source.
+- `chapters[].captured_manuscript`: absent on original chapters (their captured full
+  source is still the existing top-level `source`). Newly inserted untranslated chapters
+  capture the observed full manuscript here. Existing chapters' captured source,
+  manuscript reference, working text, and acceptance history do not change on adoption.
+
+The top-level `source` is **not replaced by the observed source**. Observed correspondence
+and translation coverage are distinct. Accepting an old chapter's wording records its
+old captured source; it cannot clear the difference from newly observed wording.
+New chapters begin empty and unaccepted; accepting them later uses their own capture.
+Reopening exposes observed source text and retained/source-difference facts separately
+from the captured translation baseline. Ordinary save/accept/translation-resolution
+cannot silently change an adopted structure.
+
+SourceStructureEngine validates explicit assignments into correspondence/retention sets.
+EditorialTransitionEngine constructs the new state and snapshots: active chapters in
+assignment order, then unassigned chapters in prior publication order. All prior wording
+remains in the publication; retaining a chapter is not permission to delete it. New
+sections get caller-allocated fresh IDs and empty text, never copied source or duplicated
+translation. Repeated adoption may restore a retained identity explicitly.
+
+Managers compose those two engine calls under the existing resource-owned lease, then
+use snapshots → intent → manuscript → manifest → checkpoint advancement. Stores see
+the flat engine-computed chapter order and hash-verified references, not retention rules.
+The existing three crash windows and stale-checkpoint recovery contract apply unchanged.
+Immutable Refresh records retain earlier choices/baselines; snapshots are not pruned.
+
+Optional fields are omitted from untouched legacy records, which reopen unchanged.
+New readers validate both shapes; older builds reject the unfamiliar fields rather than
+misreading adopted chapters. No new files, database, live source watching, AI calls,
+narrow translation updates, removal of retained wording, or coverage advancement are
+introduced. Desktop adoption controls remain to be wired.
 
 ## Evidence
 

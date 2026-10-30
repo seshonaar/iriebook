@@ -2,11 +2,47 @@
 
 use crate::engines::traits::TranslationChapterEngine;
 use crate::utilities::{
+    editorial::{EditorialState, SnapshotContents},
     source_structure::{SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment},
     translation_chapters::{ChapterId, ChapterRecord},
 };
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
 use std::collections::HashSet;
+
+pub fn records(
+    state: &EditorialState,
+    contents: &SnapshotContents,
+    chapters: &dyn TranslationChapterEngine,
+) -> Result<Vec<ChapterRecord>> {
+    state
+        .source_descriptors()
+        .into_iter()
+        .map(|descriptor| {
+            let source = contents
+                .get(&descriptor.source)
+                .context("Observed source text is missing")?;
+            let manuscript = contents
+                .get(&descriptor.manuscript)
+                .context("Observed source manuscript is missing")?;
+            let sections = chapters.detect(manuscript)?;
+            let section = sections
+                .iter()
+                .find(|section| {
+                    section.kind == descriptor.kind
+                        && section.heading == descriptor.heading
+                        && manuscript[section.range.clone()] == *source
+                })
+                .context("Observed chapter must describe one whole captured source section")?;
+            Ok(ChapterRecord {
+                id: descriptor.id,
+                kind: descriptor.kind,
+                heading: descriptor.heading,
+                source: source.clone(),
+                body: manuscript[section.body_range.clone()].to_owned(),
+            })
+        })
+        .collect()
+}
 
 pub fn preview_structure(previous: &[ChapterRecord], source: &str) -> Result<SourceAlignment> {
     preview_with(previous, source, &super::contracts::TranslationChapters)

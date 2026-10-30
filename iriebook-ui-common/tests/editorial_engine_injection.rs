@@ -44,6 +44,15 @@ struct CheckedTransitions {
 }
 
 impl EditorialTransitionEngine for CheckedTransitions {
+    fn adopt_structure(
+        &self,
+        input: SourceAdoptionInput<'_>,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> Result<(EditorialState, Vec<Snapshot>)> {
+        assert!(EditorialStore::lease(&self.edition).is_err());
+        self.plans.fetch_add(1, Ordering::SeqCst);
+        EditorialTransitions.adopt_structure(input, chapters)
+    }
     fn plan_edits(
         &self,
         previous: &EditorialState,
@@ -103,6 +112,14 @@ struct CheckedStructures {
 }
 
 impl SourceStructureEngine for CheckedStructures {
+    fn records(
+        &self,
+        state: &EditorialState,
+        contents: &SnapshotContents,
+        chapters: &dyn TranslationChapterEngine,
+    ) -> Result<Vec<ChapterRecord>> {
+        SourceStructures.records(state, contents, chapters)
+    }
     fn preview(
         &self,
         previous: &[ChapterRecord],
@@ -183,6 +200,17 @@ fn app_state_injects_all_three_strategies_into_cached_editorial_sessions() {
         .unwrap();
     sessions
         .plan_source_structure(
+            id,
+            revision,
+            review.id,
+            &[SourceSectionAssignment {
+                section_index: 0,
+                previous: Some(chapter),
+            }],
+        )
+        .unwrap();
+    sessions
+        .adopt_source_structure(
             id,
             revision,
             review.id,

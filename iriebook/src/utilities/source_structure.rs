@@ -1,10 +1,43 @@
-//! Read-only correspondence proposals, not source coverage or publication writes.
+//! Source observations and explicit correspondence, separate from translation coverage.
 
 use super::{
-    editorial::{EditorialChapter, SnapshotId},
+    editorial::{EditorialChapter, EditorialState, SnapshotContents, SnapshotId},
     editorial_drafts::EditorialToken,
-    translation_chapters::{AlignedChapter, ChapterId, DetectedSection},
+    translation_chapters::{AlignedChapter, ChapterId, DetectedSection, SectionKind},
 };
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObservedSourceChapter {
+    pub id: ChapterId,
+    pub kind: SectionKind,
+    pub heading: Option<String>,
+    pub source: SnapshotId,
+    pub manuscript: SnapshotId,
+}
+
+/// Explicitly adopted navigation/ordering, never a translation coverage claim.
+/// Unassigned chapters stay in publication after the active chapters until a
+/// separate explicit resolution; their last observed descriptors survive too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdoptedSourceStructure {
+    pub review_id: EditorialToken,
+    pub source: SnapshotId,
+    pub chapters: Vec<ObservedSourceChapter>,
+    pub retained: Vec<ObservedSourceChapter>,
+}
+
+pub struct SourceAdoptionInput<'a> {
+    pub baseline: &'a EditorialState,
+    pub review_id: EditorialToken,
+    pub source: &'a str,
+    pub contents: &'a SnapshotContents,
+    pub correspondence: &'a SourceCorrespondencePlan,
+    pub new_ids: &'a [ChapterId],
+    pub revision: EditorialToken,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceAlignment {

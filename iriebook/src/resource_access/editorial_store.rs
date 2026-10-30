@@ -366,16 +366,8 @@ fn read_state_snapshots(edition: &Path, state: &EditorialState) -> Result<Snapsh
         }
         Ok(())
     };
-    read(&state.source)?;
-    read(&state.manuscript)?;
-    for chapter in &state.chapters {
-        read(&chapter.source)?;
-        read(&chapter.working)?;
-        for accepted in &chapter.acceptances {
-            read(&accepted.source_manuscript)?;
-            read(&accepted.source)?;
-            read(&accepted.translation)?;
-        }
+    for reference in state.snapshot_references() {
+        read(reference)?;
     }
     Ok(contents)
 }
