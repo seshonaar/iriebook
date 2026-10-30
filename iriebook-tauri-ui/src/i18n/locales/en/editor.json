@@ -1,0 +1,23 @@
+{
+  "tools": "Markdown tools",
+  "undo": "Undo",
+  "redo": "Redo",
+  "search": "Find / replace",
+  "find": "Find",
+  "replaceLabel": "Replace",
+  "next": "Next",
+  "previous": "Previous",
+  "all": "All",
+  "matchCase": "Match case",
+  "regexp": "Regular expression",
+  "byWord": "Whole words",
+  "replace": "Replace",
+  "replaceAll": "Replace all",
+  "close": "Close",
+  "currentMatch": "Current match",
+  "onLine": "on line",
+  "replacedMatch": "Replaced match on line $",
+  "replacedMatches": "Replaced $ matches",
+  "goToLine": "Go to line",
+  "go": "Go"
+}
