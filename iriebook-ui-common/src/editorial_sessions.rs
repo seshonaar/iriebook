@@ -39,6 +39,15 @@ pub enum EditorialIntent {
     Refresh,
 }
 
+pub enum EditorialOpeningState {
+    Opened(Box<EditorialSessionView>),
+    ResumeRequired {
+        checkpoints: Vec<DraftCheckpoint>,
+        after_recovery: bool,
+    },
+    RecoveryRequired,
+}
+
 pub struct EditorialSettlement {
     pub view: EditorialSessionView,
     /// Checkpoint succeeded but the requested canonical operation failed. Return
@@ -61,6 +70,7 @@ struct Session {
     checkpoint: DraftCheckpoint,
     review: Option<RefreshReview>,
     source_matches_at_last_refresh: Option<bool>,
+    requires_resume: bool,
 }
 
 pub struct EditorialSessions {
@@ -98,18 +108,42 @@ impl EditorialSessions {
     }
 
     pub fn open(&self, edition: &Path) -> Result<EditorialSessionView> {
+        match self.inspect_open(edition)? {
+            EditorialOpeningState::Opened(view) => Ok(*view),
+            EditorialOpeningState::ResumeRequired { .. } => bail!(
+                "Pending editor checkpoints exist; select one explicitly to resume before opening new work"
+            ),
+            EditorialOpeningState::RecoveryRequired => bail!(
+                "An interrupted editorial save needs explicit recovery before further operations"
+            ),
+        }
+    }
+
+    pub fn inspect_open(&self, edition: &Path) -> Result<EditorialOpeningState> {
         let (edition, source) = self.resolve_paths(edition)?;
         let mut sessions = self.lock()?;
-        if let Some(session) = sessions.values().find(|s| s.edition == edition) {
-            return view(session, &self.drafts);
+        if self.editorial.recovery_required(&edition)? {
+            return Ok(EditorialOpeningState::RecoveryRequired);
         }
-        ensure!(
-            self.drafts
-                .list_checkpoints(&edition)?
-                .iter()
-                .all(|c| !c.is_dirty()),
-            "Pending editor checkpoints exist; select one explicitly to resume before opening new work"
-        );
+        if let Some(session) = sessions.values().find(|s| s.edition == edition) {
+            if session.requires_resume {
+                return Ok(EditorialOpeningState::ResumeRequired {
+                    checkpoints: self.drafts.list_checkpoints(&edition)?,
+                    after_recovery: true,
+                });
+            }
+            return Ok(EditorialOpeningState::Opened(Box::new(view(
+                session,
+                &self.drafts,
+            )?)));
+        }
+        let checkpoints = self.drafts.list_checkpoints(&edition)?;
+        if checkpoints.iter().any(|c| c.is_dirty()) {
+            return Ok(EditorialOpeningState::ResumeRequired {
+                checkpoints,
+                after_recovery: false,
+            });
+        }
         let workspace = self.editorial.initialize(&source, &edition)?;
         ensure!(
             !sessions.contains_key(&workspace.state.edition_id),
@@ -125,9 +159,13 @@ impl EditorialSessions {
                 checkpoint,
                 review: None,
                 source_matches_at_last_refresh: None,
+                requires_resume: false,
             },
         );
-        view(&sessions[&id], &self.drafts)
+        Ok(EditorialOpeningState::Opened(Box::new(view(
+            &sessions[&id],
+            &self.drafts,
+        )?)))
     }
 
     pub fn available_checkpoints(&self, edition: &Path) -> Result<Vec<DraftCheckpoint>> {
@@ -145,6 +183,22 @@ impl EditorialSessions {
         Ok(())
     }
 
+    /// Recovery is not resume: preserve every branch and return explicit choices.
+    pub fn recover_for_open(&self, edition: &Path) -> Result<EditorialOpeningState> {
+        let (edition, _) = self.resolve_paths(edition)?;
+        let mut sessions = self.lock()?;
+        let checkpoints = self.drafts.list_checkpoints(&edition)?;
+        self.editorial.recover_interrupted_save(&edition)?;
+        for session in sessions.values_mut().filter(|s| s.edition == edition) {
+            session.requires_resume = true;
+            session.review = None;
+        }
+        Ok(EditorialOpeningState::ResumeRequired {
+            checkpoints,
+            after_recovery: true,
+        })
+    }
+
     pub fn resume(
         &self,
         edition: &Path,
@@ -152,11 +206,16 @@ impl EditorialSessions {
     ) -> Result<EditorialSessionView> {
         let (edition, source) = self.resolve_paths(edition)?;
         let mut sessions = self.lock()?;
+        ensure!(
+            !self.editorial.recovery_required(&edition)?,
+            "Recover the interrupted publication before selecting a checkpoint"
+        );
         let checkpoint = self.drafts.resume_checkpoint(&edition, checkpoint_id)?;
         let id = checkpoint.baseline.edition_id;
         if let Some(session) = sessions.get(&id) {
             ensure!(
-                session.edition == edition && session.checkpoint.id == checkpoint_id,
+                session.edition == edition
+                    && (session.requires_resume || session.checkpoint.id == checkpoint_id),
                 "Another checkpoint is already open; preserve that session before switching branches"
             );
         }
@@ -170,6 +229,7 @@ impl EditorialSessions {
                 checkpoint,
                 review: None,
                 source_matches_at_last_refresh: None,
+                requires_resume: false,
             },
         );
         view(&sessions[&id], &self.drafts)
@@ -409,6 +469,10 @@ fn current(
     let session = sessions
         .get_mut(&id)
         .context("Edition editor is not open")?;
+    ensure!(
+        !session.requires_resume,
+        "Select a checkpoint explicitly after publication recovery"
+    );
     ensure!(
         session.checkpoint.revision == expected_revision,
         "Editor action is stale; pending work was not replaced"

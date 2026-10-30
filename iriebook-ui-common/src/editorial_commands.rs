@@ -24,6 +24,31 @@ pub fn open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorWorks
     presentation::workspace(sessions.open(edition(book_path)?)?)
 }
 
+pub fn inspect_open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorOpening> {
+    opening(sessions.inspect_open(edition(book_path)?)?)
+}
+
+pub fn recover_open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorOpening> {
+    opening(sessions.recover_for_open(edition(book_path)?)?)
+}
+
+fn opening(state: crate::editorial_sessions::EditorialOpeningState) -> Result<EditorOpening> {
+    use crate::editorial_sessions::EditorialOpeningState;
+    Ok(match state {
+        EditorialOpeningState::Opened(view) => EditorOpening::Opened {
+            workspace: presentation::workspace(*view)?,
+        },
+        EditorialOpeningState::ResumeRequired {
+            checkpoints,
+            after_recovery,
+        } => EditorOpening::ResumeRequired {
+            checkpoints: checkpoints.iter().map(presentation::checkpoint).collect(),
+            after_recovery,
+        },
+        EditorialOpeningState::RecoveryRequired => EditorOpening::RecoveryRequired,
+    })
+}
+
 pub fn checkpoints(sessions: &EditorialSessions, book_path: &str) -> Result<Vec<EditorCheckpoint>> {
     Ok(sessions
         .available_checkpoints(edition(book_path)?)?

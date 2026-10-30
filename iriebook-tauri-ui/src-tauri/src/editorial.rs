@@ -6,6 +6,26 @@ use tauri::State;
 
 #[tauri::command]
 #[specta::specta]
+pub fn editorial_inspect_open(
+    state: State<AppStateHolder>,
+    book_path: String,
+) -> Result<EditorOpening, String> {
+    let state = state.get().ok_or("App state not initialized")?;
+    api::inspect_open(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn editorial_recover_open(
+    state: State<AppStateHolder>,
+    book_path: String,
+) -> Result<EditorOpening, String> {
+    let state = state.get().ok_or("App state not initialized")?;
+    api::recover_open(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn editorial_open(
     state: State<AppStateHolder>,
     book_path: String,

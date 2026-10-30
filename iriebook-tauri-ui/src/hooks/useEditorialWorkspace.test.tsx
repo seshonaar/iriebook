@@ -11,12 +11,12 @@ export function workspace(text = "", revision = "r1"): EditorWorkspace {
 }
 
 describe("editor-local debounce and response ownership", () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialOpen).mockResolvedValue({ status: "ok", data: workspace() }); });
+  beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: workspace() } }); });
   afterEach(() => vi.useRealTimers());
 
   it("does not open inactive editions and coalesces input into one Rust settlement", async () => {
     const { result, rerender } = renderHook(({ active }) => useEditorialWorkspace("/edition/manuscript.md", active), { initialProps: { active: false } });
-    expect(commands.editorialOpen).not.toHaveBeenCalled();
+    expect(commands.editorialInspectOpen).not.toHaveBeenCalled();
     rerender({ active: true });
     await waitFor(() => expect(result.current.view).not.toBeNull());
     vi.useFakeTimers();

@@ -5,6 +5,19 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 #[derive(Debug, Serialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum EditorOpening {
+    Opened {
+        workspace: EditorWorkspace,
+    },
+    ResumeRequired {
+        checkpoints: Vec<EditorCheckpoint>,
+        after_recovery: bool,
+    },
+    RecoveryRequired,
+}
+
+#[derive(Debug, Serialize, Type)]
 pub struct EditorWorkspace {
     #[specta(type = String)]
     pub edition_id: EditionId,

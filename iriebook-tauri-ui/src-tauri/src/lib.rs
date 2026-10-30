@@ -106,6 +106,8 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translations::create_translation_edition,
             // Editorial: all state and workflows remain in shared Rust sessions
             editorial::editorial_open,
+            editorial::editorial_inspect_open,
+            editorial::editorial_recover_open,
             editorial::editorial_checkpoints,
             editorial::editorial_resume,
             editorial::editorial_apply,

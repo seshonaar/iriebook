@@ -12,7 +12,7 @@ function fixture(): EditorWorkspace {
 }
 
 describe("mounted bilingual chapter presentation", () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialOpen).mockResolvedValue({ status: "ok", data: fixture() }); });
+  beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: fixture() } }); });
 
   it("renders readonly source, editable translation, chapter and source facts", async () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);

@@ -164,15 +164,31 @@ impl EditorialManager {
 
     pub fn recover_interrupted_save(&self, edition: &Path) -> Result<EditorialWorkspace> {
         let lease = EditorialStore::lease(edition)?;
-        let intent = lease.pending()?;
-        self.transitions
-            .validate_transition(intent.previous.as_ref(), &intent.next)?;
-        self.validate_captured(&lease, &intent.next)?;
-        if let Some(current) = lease.stored_state()? {
-            self.validate_captured(&lease, &current)?;
-        }
+        self.validated_recovery(&lease)?
+            .context("No interrupted editorial save is available")?;
         let state = lease.finish()?;
         workspace(edition, state)
+    }
+
+    pub fn recovery_required(&self, edition: &Path) -> Result<bool> {
+        let lease = EditorialStore::lease(edition)?;
+        Ok(self.validated_recovery(&lease)?.is_some())
+    }
+
+    fn validated_recovery(
+        &self,
+        lease: &EditorialLease<'_>,
+    ) -> Result<Option<crate::utilities::editorial::PendingEditorialWrite>> {
+        let Some(intent) = lease.pending_write()? else {
+            return Ok(None);
+        };
+        self.transitions
+            .validate_transition(intent.previous.as_ref(), &intent.next)?;
+        self.validate_captured(lease, &intent.next)?;
+        if let Some(current) = lease.stored_state()? {
+            self.validate_captured(lease, &current)?;
+        }
+        Ok(Some(intent))
     }
 
     /// Explicit first phase for interrupted-write recovery. Policy checks and

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { useEditorialWorkspace } from "../../hooks/useEditorialWorkspace";
+import { EditorialOpeningPrompt } from "./EditorialOpeningPrompt";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
 export function EditionEditor({ bookPath, active }: { bookPath: string; active: boolean }) {
@@ -15,7 +16,9 @@ export function EditionEditor({ bookPath, active }: { bookPath: string; active: 
     <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-col gap-3">
       {editor.error && <p role="alert" className="text-destructive">{editor.error}</p>}
       {editor.busy && <p role="status">{t("editor.saving")}</p>}
-      {!editor.view && !editor.busy && !editor.error && <p>{t("editor.chooseEdition")}</p>}
+      <EditorialOpeningPrompt opening={editor.opening} busy={editor.busy} recover={editor.recover} resume={editor.resume} inspect={editor.inspect} />
+      {!editor.view && !editor.opening && editor.error && <button type="button" disabled={editor.busy} onClick={() => void editor.inspect()}>{t("editor.retryOpen")}</button>}
+      {!editor.view && !editor.opening && !editor.busy && !editor.error && <p>{t("editor.chooseEdition")}</p>}
       {editor.view && chapter && <>
         <nav aria-label={t("editor.chapters")} className="flex flex-wrap gap-2">
           {editor.view.chapters.map((item, index) => (

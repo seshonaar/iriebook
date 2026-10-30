@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { commands, type EditorChapterInput, type EditorWorkspace, type EditorWriteIntent } from "../bindings";
+import { commands, type EditorChapterInput, type EditorOpening, type EditorWorkspace, type EditorWriteIntent } from "../bindings";
 
 /** Editor-local input/transport scheduling only. Each request delegates the entire
  * checkpoint + save/accept/Refresh workflow to Rust. No canonical state machine. */
@@ -8,6 +8,8 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
   const [input, setInput] = useState<EditorChapterInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState<EditorOpening | null>(null);
+  const openingRef = useRef<EditorOpening | null>(null);
   const current = useRef<EditorWorkspace | null>(null);
   const pending = useRef<(EditorChapterInput & { sequence: number }) | null>(null);
   const sequence = useRef(0);
@@ -21,20 +23,44 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
     return () => { alive.current = false; if (timer.current) clearTimeout(timer.current); };
   }, []);
 
+  // Opening actions exist only before a live editor is attached. They cannot
+  // replace transient typing or act as an implicit library-owner reconnect.
+  const openAction = useCallback((operation: () => ReturnType<typeof commands.editorialInspectOpen>): Promise<void> => {
+    const job = queue.current.then(async () => {
+      if (!alive.current || current.current || pending.current) return;
+      setBusy(true);
+      try {
+        const result = await operation();
+        if (!alive.current) return;
+        if (result.status === "error") { setError(result.error); return; }
+        if (result.data.type === "opened") {
+          current.current = result.data.workspace;
+          setView(result.data.workspace);
+          openingRef.current = null;
+          setOpening(null);
+          blocked.current = false;
+        } else {
+          openingRef.current = result.data;
+          setOpening(result.data);
+        }
+        setError(null);
+      } catch (error) { if (alive.current) setError(String(error)); }
+      finally { if (alive.current) setBusy(false); }
+    });
+    queue.current = job;
+    return job;
+  }, []);
+
+  const inspect = useCallback(() => openAction(() => commands.editorialInspectOpen(bookPath)), [bookPath, openAction]);
+  const recover = useCallback(() => openAction(() => commands.editorialRecoverOpen(bookPath)), [bookPath, openAction]);
+  const resume = useCallback((checkpointId: string) => openAction(async () => {
+    const result = await commands.editorialResume(bookPath, checkpointId);
+    return result.status === "error" ? result : { status: "ok", data: { type: "opened", workspace: result.data } };
+  }), [bookPath, openAction]);
+
   useEffect(() => {
-    if (!active || current.current) return;
-    let cancelled = false;
-    setBusy(true);
-    commands.editorialOpen(bookPath).then(result => {
-      if (cancelled) return;
-      if (result.status === "error") { setError(result.error); return; }
-      current.current = result.data;
-      setView(result.data);
-      setError(null);
-    }).catch(error => { if (!cancelled) setError(String(error)); })
-      .finally(() => { if (!cancelled) setBusy(false); });
-    return () => { cancelled = true; };
-  }, [active, bookPath]);
+    if (active && !current.current && !openingRef.current) void inspect();
+  }, [active, inspect]);
 
   const write = useCallback((intent: EditorWriteIntent, automatic = false): Promise<void> => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
@@ -85,5 +111,5 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  return { view, input, pending: input !== null, busy, error, change, write };
+  return { view, opening, input, pending: input !== null, busy, error, change, write, inspect, recover, resume };
 }
