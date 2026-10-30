@@ -193,6 +193,80 @@ fn review_request(view: &api::EditorWorkspace) -> api::EditorReviewRequest {
 }
 
 #[test]
+fn resolution_transport_refuses_incomplete_reordered_and_stale_assignments() {
+    let f = Fixture::new();
+    let sessions = f.sessions();
+    let opened = api::open(&sessions, f.path()).unwrap();
+    fs::write(&f.book, "External competing wording\r\n").unwrap();
+    let reviewed = api::apply(&sessions, request(&opened, api::EditorAction::Refresh)).unwrap();
+    let review_id = reviewed.review.as_ref().unwrap().id;
+    let edits = || {
+        reviewed
+            .review
+            .as_ref()
+            .unwrap()
+            .observed_chapters
+            .iter()
+            .map(|c| api::EditorChapterInput {
+                id: c.id,
+                text: format!("Manual {:?}\r\n", c.id),
+            })
+            .collect::<Vec<_>>()
+    };
+    for chapters in [vec![], edits().into_iter().rev().collect()] {
+        assert!(
+            api::apply(
+                &sessions,
+                request(
+                    &reviewed,
+                    api::EditorAction::Resolve {
+                        review_id,
+                        chapters
+                    }
+                )
+            )
+            .is_err()
+        );
+        assert_eq!(
+            fs::read_to_string(&f.book).unwrap(),
+            "External competing wording\r\n"
+        );
+    }
+    let changed = api::apply(
+        &sessions,
+        request(
+            &reviewed,
+            api::EditorAction::Edit {
+                chapter_id: reviewed.chapters[0].id,
+                text: "Newer pending wording".into(),
+            },
+        ),
+    )
+    .unwrap();
+    assert!(
+        api::apply(
+            &sessions,
+            request(
+                &reviewed,
+                api::EditorAction::Resolve {
+                    review_id,
+                    chapters: edits()
+                }
+            )
+        )
+        .is_err()
+    );
+    assert_eq!(
+        fs::read_to_string(&f.book).unwrap(),
+        "External competing wording\r\n"
+    );
+    let current = api::open(&sessions, f.path()).unwrap();
+    assert_eq!(current.revision, changed.revision);
+    assert_eq!(current.chapters[0].text, "Newer pending wording");
+    assert!(current.chapters.iter().all(|c| c.acceptances.is_empty()));
+}
+
+#[test]
 fn desktop_source_plan_is_read_only_and_adoption_preserves_retained_wording_and_source_facts() {
     let f = Fixture::new();
     let sessions = f.sessions();

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { commands, type EditorChapterInput, type EditorOpening, type EditorWorkspace, type EditorWriteIntent } from "../bindings";
 
 /** Editor-local input/transport scheduling only. Each request delegates the entire
  * checkpoint + save/accept/Refresh workflow to Rust. No canonical state machine. */
 export function useEditorialWorkspace(bookPath: string, active: boolean) {
+  const { t } = useTranslation();
   const [view, setView] = useState<EditorWorkspace | null>(null);
   const [input, setInput] = useState<EditorChapterInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<EditorOpening | null>(null);
+  const [loadedDocuments, setLoadedDocuments] = useState<Record<string, string>>({});
   const openingRef = useRef<EditorOpening | null>(null);
   const current = useRef<EditorWorkspace | null>(null);
   const pending = useRef<(EditorChapterInput & { sequence: number }) | null>(null);
@@ -103,6 +106,36 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
     if (!blocked.current) timer.current = setTimeout(() => { void write({ type: "save" }, true); }, 500);
   }, [write]);
 
+  const resolve = useCallback((revision: string, reviewId: string, chapters: EditorChapterInput[]): Promise<void> => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    const job = queue.current.then(async () => {
+      if (!alive.current || !current.current) return;
+      // Never implicitly settle newer typing into an older reviewed snapshot.
+      if (pending.current) { blocked.current = true; setError(t("editor.resolution.unsettled")); return; }
+      setBusy(true);
+      try {
+        const result = await commands.editorialApply({ edition_id: current.current.edition_id, expected_revision: revision,
+          action: { type: "resolve", review_id: reviewId, chapters } });
+        if (!alive.current) return;
+        if (result.status === "error") throw new Error(result.error);
+        current.current = result.data;
+        setView(result.data);
+        // This is an explicit document load, not a same-key save acknowledgment.
+        // Leave a widget containing newer typing (including undo history) alone.
+        setLoadedDocuments(previous => ({ ...previous, ...Object.fromEntries(result.data.chapters
+          .filter(chapter => chapter.id !== pending.current?.id).map(chapter => [chapter.id, result.data.revision])) }));
+        blocked.current = false;
+        setError(null);
+      } catch (error) {
+        if (!alive.current) return;
+        blocked.current = true;
+        setError(String(error));
+      } finally { if (alive.current) setBusy(false); }
+    });
+    queue.current = job;
+    return job;
+  }, [t]);
+
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (pending.current) { event.preventDefault(); event.returnValue = ""; }
@@ -111,5 +144,5 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  return { view, opening, input, pending: input !== null, busy, error, change, write, inspect, recover, resume };
+  return { view, opening, input, loadedDocuments, pending: input !== null, busy, error, change, write, inspect, recover, resume, resolve };
 }

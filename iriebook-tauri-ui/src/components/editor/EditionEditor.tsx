@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { useEditorialWorkspace } from "../../hooks/useEditorialWorkspace";
 import { EditorialOpeningPrompt } from "./EditorialOpeningPrompt";
+import { EditorialResolution } from "./EditorialResolution";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
 export function EditionEditor({ bookPath, active }: { bookPath: string; active: boolean }) {
@@ -45,18 +46,12 @@ export function EditionEditor({ bookPath, active }: { bookPath: string; active: 
         {editor.view.chapters.map(item => (
           <div key={item.id} hidden={item.id !== chapter.id} className={item.id === chapter.id ? "grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-2" : "hidden"}>
             <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly />
-            <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
+            <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}:${editor.loadedDocuments[item.id] ?? ""}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
               label={t("editor.translation")} onChange={text => editor.change(item.id, text)} />
           </div>
         ))}
-        {editor.view.review && <section data-testid="editor-review-pending" aria-label={t("editor.review")} className="rounded border p-3">
-          <h3>{t("editor.review")}</h3>
-          <p>{t("editor.reviewPreserved")}</p>
-          <h4>{t("editor.externalTranslation")}</h4>
-          <pre className="whitespace-pre-wrap">{editor.view.review.external_translation}</pre>
-          <h4>{t("editor.observedSource")}</h4>
-          <pre className="whitespace-pre-wrap">{editor.view.review.external_source}</pre>
-        </section>}
+        {editor.view.review && <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
+          disabled={editor.busy || editor.pending} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />}
       </>}
     </section>
   );

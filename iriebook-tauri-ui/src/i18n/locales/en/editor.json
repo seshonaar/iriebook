@@ -58,5 +58,18 @@
   "resume": "Resume this checkpoint",
   "noCheckpointAfterRecovery": "No editor checkpoint existed before this interrupted publication. Explicitly open the recovered saved work, then use Refresh before reconciliation.",
   "openRecovered": "Open recovered saved work",
-  "retryOpen": "Retry opening workspace"
+  "retryOpen": "Retry opening workspace",
+  "resolution": {
+    "explanation": "Choose wording for every chapter in the publication order below. Nothing is selected automatically. For external wording, explicitly assign the relevant text from the full manuscript above in each manual field; no chapter split is guessed. Empty manual wording is allowed. Incomplete assignments are refused. Resolution saves wording but does not accept it.",
+    "local": "Local checkpoint wording",
+    "captured": "Captured saved wording",
+    "observed": "Observed canonical wording",
+    "choice": "Wording choice",
+    "notInObservedOrder": "Preserved checkpoint chapter outside the observed publication order; assign any wording you want to retain explicitly",
+    "choose": "Choose explicitly…",
+    "manual": "Assign external or manual wording",
+    "manualText": "External or manual chapter wording",
+    "publish": "Save explicit chapter resolution",
+    "unsettled": "Pending editor input must be saved and explicitly Refreshed before resolving a review. Your input is preserved."
+  }
 }
