@@ -86,6 +86,31 @@ pub fn apply(sessions: &EditorialSessions, request: EditorRequest) -> Result<Edi
     presentation::workspace(view)
 }
 
+pub fn settle(
+    sessions: &EditorialSessions,
+    request: EditorWriteRequest,
+) -> Result<EditorWriteResult> {
+    use crate::editorial_sessions::EditorialIntent;
+    let intent = match request.intent {
+        EditorWriteIntent::Save => EditorialIntent::Save,
+        EditorWriteIntent::Accept { chapter_id } => EditorialIntent::Accept(chapter_id),
+        EditorWriteIntent::Refresh => EditorialIntent::Refresh,
+    };
+    let result = sessions.settle(
+        request.edition_id,
+        request.expected_revision,
+        request.edit.map(|c| ChapterEdit {
+            id: c.id,
+            text: c.text,
+        }),
+        intent,
+    )?;
+    Ok(EditorWriteResult {
+        workspace: presentation::workspace(result.view)?,
+        operation_error: result.operation_error,
+    })
+}
+
 pub fn source_preview(
     sessions: &EditorialSessions,
     request: EditorReviewRequest,

@@ -568,6 +568,13 @@ describe("appReducer", () => {
   });
 
   describe("SET_ACTIVE_TAB", () => {
+    it("remembers Translations as a static tab when returning from a diff", () => {
+      const translations = appReducer(initialState, setActiveTab("translations"));
+      expect(translations.lastActiveStaticTab).toBe("translations");
+      const diff = appReducer(translations, openDiffTab({ commitHash: "abc", filePath: "manuscript.md", title: "Changes", diffData: createMockDiffComparison() }));
+      const closed = appReducer(diff, closeDiffTab(diff.activeTab));
+      expect(closed.activeTab).toBe("translations");
+    });
     it("should update lastActiveStaticTab when switching to static tab", () => {
       const state: AppState = {
         ...initialState,

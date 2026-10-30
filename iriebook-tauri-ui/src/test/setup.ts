@@ -22,6 +22,14 @@ vi.mock("../bindings", () => ({
     restoreBookCollection: vi.fn(books => Promise.resolve({ books, viewed_book_index: books.length ? 0 : null })),
     getBookListView: vi.fn((books: unknown[]) => Promise.resolve({ status: "ok" as const, data: { indices: books.map((_, i) => i), languages: [] } })),
     createTranslationEdition: vi.fn(),
+    editorialOpen: vi.fn(),
+    editorialSettle: vi.fn(),
+    editorialCheckpoints: vi.fn(),
+    editorialResume: vi.fn(),
+    editorialApply: vi.fn(),
+    editorialSourcePreview: vi.fn(),
+    editorialSourcePlan: vi.fn(),
+    editorialRecover: vi.fn(),
     loadSession: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: null })
     ),

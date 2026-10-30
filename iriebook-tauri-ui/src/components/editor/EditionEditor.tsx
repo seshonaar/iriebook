@@ -1,0 +1,60 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { MarkdownEditor } from "./MarkdownEditor";
+import { useEditorialWorkspace } from "../../hooks/useEditorialWorkspace";
+
+/** Thin bilingual presentation; every durable operation is one shared-Rust call. */
+export function EditionEditor({ bookPath, active }: { bookPath: string; active: boolean }) {
+  const { t } = useTranslation();
+  const editor = useEditorialWorkspace(bookPath, active);
+  const [selected, setSelected] = useState<string | null>(null);
+  const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
+  const pendingHere = editor.input?.id === chapter?.id;
+
+  return (
+    <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-col gap-3">
+      {editor.error && <p role="alert" className="text-destructive">{editor.error}</p>}
+      {editor.busy && <p role="status">{t("editor.saving")}</p>}
+      {!editor.view && !editor.busy && !editor.error && <p>{t("editor.chooseEdition")}</p>}
+      {editor.view && chapter && <>
+        <nav aria-label={t("editor.chapters")} className="flex flex-wrap gap-2">
+          {editor.view.chapters.map((item, index) => (
+            <button type="button" key={item.id} aria-current={item.id === chapter.id ? "page" : undefined}
+              disabled={editor.pending || editor.busy} onClick={() => setSelected(item.id)} className="rounded border px-3 py-1">
+              {item.heading ?? t(`editor.kind.${item.kind}`, { number: index + 1 })}
+            </button>
+          ))}
+        </nav>
+        <div className="flex flex-wrap gap-3" role="status" aria-live="polite">
+          <span data-testid="editor-saved">{t(chapter.saved && !pendingHere ? "editor.saved" : "editor.pending")}</span>
+          <span data-testid="editor-accepted">{t(chapter.accepted && !pendingHere ? "editor.accepted" : "editor.notAccepted")}</span>
+          {(chapter.edited_since_acceptance || (pendingHere && chapter.acceptances.length > 0)) && <span data-testid="editor-edited">{t("editor.edited")}</span>}
+          {chapter.retained && <span data-testid="editor-retained">{t("editor.retained")}</span>}
+          {chapter.observed_source_differs && <span data-testid="editor-source-differs">{t("editor.sourceDiffers")}</span>}
+          {editor.view.source_matches_at_last_refresh === false && <span data-testid="editor-source-stale">{t("editor.sourceStale")}</span>}
+        </div>
+        <div className="flex gap-3">
+          <button type="button" disabled={editor.busy} onClick={() => void editor.write({ type: "save" })}>{t("editor.save")}</button>
+          <button type="button" disabled={editor.busy} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>{t("editor.accept")}</button>
+          <button type="button" disabled={editor.busy} onClick={() => void editor.write({ type: "refresh" })}>{t("editor.refresh")}</button>
+        </div>
+        {editor.pending && <p>{t("editor.settleBeforeNavigation")}</p>}
+        {editor.view.chapters.map(item => (
+          <div key={item.id} hidden={item.id !== chapter.id} className={item.id === chapter.id ? "grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-2" : "hidden"}>
+            <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly />
+            <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
+              label={t("editor.translation")} onChange={text => editor.change(item.id, text)} />
+          </div>
+        ))}
+        {editor.view.review && <section data-testid="editor-review-pending" aria-label={t("editor.review")} className="rounded border p-3">
+          <h3>{t("editor.review")}</h3>
+          <p>{t("editor.reviewPreserved")}</p>
+          <h4>{t("editor.externalTranslation")}</h4>
+          <pre className="whitespace-pre-wrap">{editor.view.review.external_translation}</pre>
+          <h4>{t("editor.observedSource")}</h4>
+          <pre className="whitespace-pre-wrap">{editor.view.review.external_source}</pre>
+        </section>}
+      </>}
+    </section>
+  );
+}
