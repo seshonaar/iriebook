@@ -1,4 +1,28 @@
 #[test]
 fn export_typescript_bindings() {
     super::export_typescript_bindings(&super::bindings_builder());
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../src/bindings.ts");
+    let bindings = std::fs::read_to_string(path).unwrap();
+    for command in [
+        "editorialOpen",
+        "editorialCheckpoints",
+        "editorialResume",
+        "editorialApply",
+        "editorialSourcePreview",
+        "editorialSourcePlan",
+        "editorialRecover",
+    ] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated editor command {command}"
+        );
+    }
+    assert!(bindings.contains("export type EditorRequest = { edition_id: string; expected_revision: string; action: EditorAction }"));
+    assert!(bindings.contains(
+        "export type EditorAssignment = { section_index: number; previous: string | null }"
+    ));
+    assert!(
+        !bindings.contains("export type DraftCheckpoint"),
+        "Do not expose portable storage schemas as the UI contract"
+    );
 }

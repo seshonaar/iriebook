@@ -1,0 +1,134 @@
+//! Framework-independent typed editor API. Desktop adapters only obtain the
+//! cached sessions and delegate here; no storage schemas are exposed as IPC.
+
+mod presentation;
+mod types;
+pub use types::*;
+
+use crate::editorial_sessions::EditorialSessions;
+use anyhow::{Context, Result};
+use iriebook::utilities::{
+    editorial_drafts::{ChapterEdit, EditorialToken},
+    source_structure::SourceSectionAssignment,
+};
+use std::path::Path;
+
+fn edition(book_path: &str) -> Result<&Path> {
+    Path::new(book_path)
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .context("An edition manuscript path is required")
+}
+
+pub fn open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorWorkspace> {
+    presentation::workspace(sessions.open(edition(book_path)?)?)
+}
+
+pub fn checkpoints(sessions: &EditorialSessions, book_path: &str) -> Result<Vec<EditorCheckpoint>> {
+    Ok(sessions
+        .available_checkpoints(edition(book_path)?)?
+        .iter()
+        .map(presentation::checkpoint)
+        .collect())
+}
+
+pub fn resume(
+    sessions: &EditorialSessions,
+    book_path: &str,
+    checkpoint_id: &str,
+) -> Result<EditorWorkspace> {
+    presentation::workspace(sessions.resume(
+        edition(book_path)?,
+        EditorialToken::parse_str(checkpoint_id)?,
+    )?)
+}
+
+pub fn recover(sessions: &EditorialSessions, book_path: &str) -> Result<()> {
+    sessions.recover_interrupted_save(edition(book_path)?)
+}
+
+pub fn apply(sessions: &EditorialSessions, request: EditorRequest) -> Result<EditorWorkspace> {
+    let EditorRequest {
+        edition_id: id,
+        expected_revision: revision,
+        action,
+    } = request;
+    let view = match action {
+        EditorAction::Edit { chapter_id, text } => {
+            sessions.edit(id, revision, chapter_id, &text)?
+        }
+        EditorAction::Flush => sessions.flush(id, revision)?,
+        EditorAction::Accept { chapter_id } => sessions.accept(id, revision, chapter_id)?,
+        EditorAction::Refresh => sessions.refresh(id, revision)?,
+        EditorAction::Resolve {
+            review_id,
+            chapters,
+        } => {
+            let edits: Vec<_> = chapters
+                .into_iter()
+                .map(|c| ChapterEdit {
+                    id: c.id,
+                    text: c.text,
+                })
+                .collect();
+            sessions.resolve(id, revision, review_id, &edits)?
+        }
+        EditorAction::Adopt {
+            review_id,
+            assignments,
+        } => sessions.adopt_source_structure(
+            id,
+            revision,
+            review_id,
+            &assignments.into_iter().map(assignment).collect::<Vec<_>>(),
+        )?,
+    };
+    presentation::workspace(view)
+}
+
+pub fn source_preview(
+    sessions: &EditorialSessions,
+    request: EditorReviewRequest,
+) -> Result<EditorSourcePreview> {
+    presentation::source_preview(sessions.review_source_structure(
+        request.edition_id,
+        request.expected_revision,
+        request.review_id,
+    )?)
+}
+
+pub fn source_plan(
+    sessions: &EditorialSessions,
+    request: EditorReviewRequest,
+    assignments: Vec<EditorAssignment>,
+) -> Result<EditorSourcePlan> {
+    let plan = sessions.plan_source_structure(
+        request.edition_id,
+        request.expected_revision,
+        request.review_id,
+        &assignments.into_iter().map(assignment).collect::<Vec<_>>(),
+    )?;
+    Ok(EditorSourcePlan {
+        review_id: plan.review_id,
+        checkpoint_revision: plan.checkpoint_revision,
+        active: plan
+            .correspondence
+            .assignments
+            .into_iter()
+            .map(|a| {
+                Ok(EditorAssignment {
+                    section_index: u32::try_from(a.section_index)?,
+                    previous: a.previous,
+                })
+            })
+            .collect::<Result<_>>()?,
+        retained: plan.correspondence.retained_previous,
+    })
+}
+
+fn assignment(value: EditorAssignment) -> SourceSectionAssignment {
+    SourceSectionAssignment {
+        section_index: value.section_index as usize,
+        previous: value.previous,
+    }
+}

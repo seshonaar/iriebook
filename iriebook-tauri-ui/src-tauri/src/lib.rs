@@ -6,6 +6,7 @@
 mod books;
 mod cloud;
 mod diff;
+mod editorial;
 mod external_open;
 mod git;
 mod infrastructure;
@@ -103,6 +104,14 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translations::reconcile_book_collection,
             translations::restore_book_collection,
             translations::create_translation_edition,
+            // Editorial: all state and workflows remain in shared Rust sessions
+            editorial::editorial_open,
+            editorial::editorial_checkpoints,
+            editorial::editorial_resume,
+            editorial::editorial_apply,
+            editorial::editorial_source_preview,
+            editorial::editorial_source_plan,
+            editorial::editorial_recover,
             // Cloud: GitHub auth
             cloud::github_device_flow_start,
             cloud::github_device_flow_poll,
