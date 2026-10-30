@@ -94,6 +94,28 @@ impl EditorialDraftManager {
             .collect()
     }
 
+    /// Immutable presentation of the checkpoint's captured saved state, NOT a
+    /// reload of current canonical files or an implicit external Refresh.
+    pub fn captured_workspace(
+        &self,
+        edition: &Path,
+        state: &EditorialState,
+    ) -> Result<crate::utilities::editorial::EditorialWorkspace> {
+        super::editorial_manager::workspace(edition, state.clone())
+    }
+
+    /// Immutable evidence already captured by an explicit Refresh.
+    pub fn review_texts(
+        &self,
+        edition: &Path,
+        review: &crate::utilities::editorial_drafts::RefreshReview,
+    ) -> Result<(String, String)> {
+        Ok((
+            EditorialStore::read_snapshot(edition, &review.external_source)?,
+            EditorialStore::read_snapshot(edition, &review.external_manuscript)?,
+        ))
+    }
+
     pub fn flush(&self, edition: &Path, expected: &DraftCheckpoint) -> Result<DraftCheckpoint> {
         let lease = EditorialStore::lease(edition)?;
         lease.ensure_checkpoint(expected)?;

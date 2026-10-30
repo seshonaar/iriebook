@@ -25,6 +25,10 @@ pub struct EditorialSessionView {
     pub checkpoint: DraftCheckpoint,
     pub chapters: Vec<ChapterEdit>,
     pub review: Option<RefreshReview>,
+    pub saved: iriebook::utilities::editorial::EditorialWorkspace,
+    /// (source, translation), captured at explicit Refresh, never live file reads.
+    pub review_texts: Option<(String, String)>,
+    pub review_saved: Option<iriebook::utilities::editorial::EditorialWorkspace>,
     /// No file watching: this fact is only about the last explicit Refresh.
     pub source_matches_at_last_refresh: Option<bool>,
 }
@@ -107,6 +111,16 @@ impl EditorialSessions {
     pub fn available_checkpoints(&self, edition: &Path) -> Result<Vec<DraftCheckpoint>> {
         let (edition, _) = self.resolve_paths(edition)?;
         self.drafts.list_checkpoints(&edition)
+    }
+
+    /// Explicitly finish a published disk intent, without replaying or choosing a
+    /// checkpoint. Existing branches survive; callers must explicitly resume and
+    /// Refresh before reconciling any resulting canonical/checkpoint difference.
+    pub fn recover_interrupted_save(&self, edition: &Path) -> Result<()> {
+        let (edition, _) = self.resolve_paths(edition)?;
+        let _sessions = self.lock()?;
+        self.editorial.recover_interrupted_save(&edition)?;
+        Ok(())
     }
 
     pub fn resume(
@@ -338,6 +352,17 @@ fn view(session: &Session, drafts: &EditorialDraftManager) -> Result<EditorialSe
         checkpoint: session.checkpoint.clone(),
         chapters: drafts.texts(&session.edition, &session.checkpoint)?,
         review: session.review.clone(),
+        saved: drafts.captured_workspace(&session.edition, &session.checkpoint.baseline)?,
+        review_saved: session
+            .review
+            .as_ref()
+            .map(|review| drafts.captured_workspace(&session.edition, &review.observed))
+            .transpose()?,
+        review_texts: session
+            .review
+            .as_ref()
+            .map(|review| drafts.review_texts(&session.edition, review))
+            .transpose()?,
         source_matches_at_last_refresh: session.source_matches_at_last_refresh,
     })
 }

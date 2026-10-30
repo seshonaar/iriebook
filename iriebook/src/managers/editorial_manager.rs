@@ -215,7 +215,7 @@ impl EditorialManager {
     }
 }
 
-fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {
+pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {
     let chapters = state
         .chapters
         .iter()

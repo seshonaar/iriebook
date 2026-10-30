@@ -283,6 +283,62 @@ async createTranslationEdition(sourcePath: string, request: EditionCreationReque
     else return { status: "error", error: e  as any };
 }
 },
+async editorialOpen(bookPath: string) : Promise<Result<EditorWorkspace, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_open", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialCheckpoints(bookPath: string) : Promise<Result<EditorCheckpoint[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_checkpoints", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialResume(bookPath: string, checkpointId: string) : Promise<Result<EditorWorkspace, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_resume", { bookPath, checkpointId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialApply(request: EditorRequest) : Promise<Result<EditorWorkspace, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_apply", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialSourcePreview(request: EditorReviewRequest) : Promise<Result<EditorSourcePreview, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_source_preview", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialSourcePlan(request: EditorReviewRequest, assignments: EditorAssignment[]) : Promise<Result<EditorSourcePlan, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_source_plan", { request, assignments }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialRecover(bookPath: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_recover", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async githubDeviceFlowStart() : Promise<Result<DeviceFlowInfo, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("github_device_flow_start") };
@@ -681,6 +737,26 @@ context_header: string | null }
 export type DisplayName = string
 export type EditionCreationRequest = { folder_name: string; name: string; source_language: string; target_language: string }
 export type EditionCreationResult = { books: BookInfo[]; created_path: string }
+export type EditorAcceptance = { id: string; accepted_at: string; source_manuscript: string; source: string; translation: string }
+export type EditorAction = { type: "edit"; chapter_id: string; text: string } | { type: "flush" } | { type: "accept"; chapter_id: string } | { type: "refresh" } | { type: "resolve"; review_id: string; chapters: EditorChapterInput[] } | { type: "adopt"; review_id: string; assignments: EditorAssignment[] }
+export type EditorAssignment = { section_index: number; previous: string | null }
+export type EditorChapter = { id: string; kind: EditorSectionKind; heading: string | null; source: string; text: string; saved_text: string; saved: boolean; accepted: boolean; edited_since_acceptance: boolean; retained: boolean; observed_source_differs: boolean; acceptances: EditorAcceptance[] }
+export type EditorChapterInput = { id: string; text: string }
+export type EditorCheckpoint = { id: string; revision: string; edition_id: string; dirty: boolean }
+export type EditorRequest = { edition_id: string; expected_revision: string; action: EditorAction }
+export type EditorReview = { id: string; source_changed: boolean; translation_changed: boolean; saved_state_changed: boolean; observed_revision: string; observed_chapters: EditorReviewChapter[]; external_source: string; external_translation: string }
+export type EditorReviewChapter = { id: string; heading: string | null; kind: EditorSectionKind; source: string; saved_text: string }
+export type EditorReviewRequest = { edition_id: string; expected_revision: string; review_id: string }
+export type EditorSectionKind = "opening" | "chapter" | "whole_manuscript"
+export type EditorSourceEvidence = { id: string; source: string; saved: string; pending: string }
+export type EditorSourcePlan = { review_id: string; checkpoint_revision: string; active: EditorAssignment[]; retained: string[] }
+export type EditorSourcePreview = { review_id: string; checkpoint_revision: string; sections: EditorSourceSection[]; previous: EditorSourceEvidence[]; unresolved_previous: string[] }
+export type EditorSourceSection = { index: number; kind: EditorSectionKind; heading: string | null; text: string; matched_previous: string | null; uncertain: boolean; new_section: boolean }
+export type EditorWorkspace = { edition_id: string; checkpoint_id: string; revision: string; saved_revision: string; dirty: boolean; source_matches_at_last_refresh: boolean | null;
+/**
+ * Exact publication order: active first, retained afterward after adoption.
+ */
+chapters: EditorChapter[]; review: EditorReview | null }
 /**
  * NewType wrapper for folder path in session
  */
