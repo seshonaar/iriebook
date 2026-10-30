@@ -94,6 +94,34 @@ pub struct EditorRequest {
 }
 
 #[derive(Debug, Deserialize, Serialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct EditorWriteRequest {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+    #[specta(type = String)]
+    pub expected_revision: EditorialToken,
+    pub edit: Option<EditorChapterInput>,
+    pub intent: EditorWriteIntent,
+}
+
+#[derive(Debug, Deserialize, Serialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EditorWriteIntent {
+    Save,
+    Accept {
+        #[specta(type = String)]
+        chapter_id: ChapterId,
+    },
+    Refresh,
+}
+
+#[derive(Debug, Serialize, Type)]
+pub struct EditorWriteResult {
+    pub workspace: EditorWorkspace,
+    pub operation_error: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EditorAction {
     Edit {

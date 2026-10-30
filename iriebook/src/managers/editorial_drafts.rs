@@ -173,6 +173,17 @@ impl EditorialDraftManager {
         edition: &Path,
         expected: &DraftCheckpoint,
     ) -> Result<RefreshResult> {
+        let checkpoint = self.prepare_refresh(edition, expected)?;
+        self.observe_refresh(source, edition, &checkpoint)
+    }
+
+    /// Settle safe pending input before observing external files. Session owners
+    /// retain this successful revision even if a later source read/capture fails.
+    pub fn prepare_refresh(
+        &self,
+        edition: &Path,
+        expected: &DraftCheckpoint,
+    ) -> Result<DraftCheckpoint> {
         ensure!(
             self.resume_checkpoint(edition, expected.id)? == *expected,
             "Editor checkpoint changed; reload explicitly"
@@ -180,11 +191,24 @@ impl EditorialDraftManager {
         let (state, manuscript) = self.inspect(edition)?;
         let unchanged = state == expected.baseline
             && SnapshotId::for_text(&manuscript) == expected.baseline.manuscript;
-        let checkpoint = if unchanged && expected.is_dirty() {
-            self.flush(edition, expected)?
+        if unchanged && expected.is_dirty() {
+            self.flush(edition, expected)
         } else {
-            expected.clone()
-        };
+            Ok(expected.clone())
+        }
+    }
+
+    /// Explicit observation phase; no implicit publication of pending wording.
+    pub fn observe_refresh(
+        &self,
+        source: &Path,
+        edition: &Path,
+        checkpoint: &DraftCheckpoint,
+    ) -> Result<RefreshResult> {
+        ensure!(
+            self.resume_checkpoint(edition, checkpoint.id)? == *checkpoint,
+            "Editor checkpoint changed; reload explicitly"
+        );
         let source = EditorialStore::initial_source(source, edition)?;
         // Reinspect after any flush so a concurrent external save is captured,
         // not hidden by the earlier clean observation. Never retry a failed flush.
@@ -196,12 +220,15 @@ impl EditorialDraftManager {
             None
         } else {
             let lease = EditorialStore::lease(edition)?;
-            self.validate_checkpoint(&lease, &checkpoint)?;
+            self.validate_checkpoint(&lease, checkpoint)?;
             let (observed, _) = lease.inspect()?;
             self.editorial.validate_captured(&lease, &observed)?;
-            Some(lease.capture_review(&checkpoint, source)?)
+            Some(lease.capture_review(checkpoint, source)?)
         };
-        Ok(RefreshResult { checkpoint, review })
+        Ok(RefreshResult {
+            checkpoint: checkpoint.clone(),
+            review,
+        })
     }
 
     pub fn resolve(

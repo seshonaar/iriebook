@@ -1,0 +1,49 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { EditorView } from "@codemirror/view";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { commands, type BookInfo, type EditorWorkspace } from "../bindings";
+import { useAppContext, type AppState } from "../contexts/AppContext";
+import { TranslationsPanel } from "./TranslationsPanel";
+
+vi.mock("../contexts/AppContext", () => ({ useAppContext: vi.fn() }));
+
+const edition: BookInfo = { path: "/novel/translations/en/manuscript.md", display_name: "English", selected: false, metadata: {}, cover_image_path: null, google_docs_sync_info: null, git_changed_files: [],
+  identity: { type: "translation", edition_id: "edition", source_id: "source", name: "English", source_language: "ro", target_language: "en", source_path: "/novel/original.md", issues: [] } };
+const original: BookInfo = { ...edition, path: "/novel/original.md", display_name: "Original", identity: { type: "original", source_id: "source", issues: [] } };
+const workspace: EditorWorkspace = { edition_id: "edition", checkpoint_id: "checkpoint", revision: "r1", saved_revision: "r1", dirty: false, review: null, source_matches_at_last_refresh: null,
+  chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source", text: "", saved_text: "", saved: true, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] }] };
+
+describe("Translations active-book presentation", () => {
+  beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialOpen).mockResolvedValue({ status: "ok", data: workspace }); });
+
+  it("dispatches shared active-book selection without changing processing checkboxes", () => {
+    const dispatch = vi.fn();
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 0, activeTab: "translations" } as AppState, dispatch });
+    render(<TranslationsPanel />);
+    fireEvent.change(screen.getByRole("combobox", { name: "editor.activeBook" }), { target: { value: "1" } });
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledWith({ type: "SET_VIEWED_BOOK", payload: 1 });
+    expect(edition.selected).toBe(false);
+    expect(commands.editorialOpen).not.toHaveBeenCalled();
+  });
+
+  it("retains live widget input/history across tabs, active books, and temporary rescans", async () => {
+    const dispatch = vi.fn();
+    const state = { books: [original, edition], viewedBookIndex: 1, activeTab: "translations" } as AppState;
+    vi.mocked(useAppContext).mockImplementation(() => ({ state, dispatch }));
+    const { rerender } = render(<TranslationsPanel />);
+    const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "editor.translation" }))!;
+    act(() => view.dispatch({ changes: { from: 0, insert: "Pending 🦇\r\n" } }));
+    state.activeTab = "books"; state.viewedBookIndex = 0;
+    rerender(<TranslationsPanel />);
+    state.books = [original];
+    rerender(<TranslationsPanel />);
+    expect(view.dom.isConnected).toBe(true);
+    state.books = [original, edition]; state.viewedBookIndex = 1; state.activeTab = "translations";
+    rerender(<TranslationsPanel />);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "editor.translation" })).toBe(view.contentDOM));
+    expect(view.state.sliceDoc()).toBe("Pending 🦇\r\n");
+    expect(commands.editorialOpen).toHaveBeenCalledTimes(1);
+    expect(edition.selected).toBe(false);
+  });
+});

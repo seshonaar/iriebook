@@ -70,8 +70,8 @@ export interface AppState {
   // Diff tabs (Phase 5)
   openDiffTabs: DiffTab[];
   activeDiffTabId: string | null;
-  activeTab: string; // "books", "history", "analysis", or a diff tab ID
-  lastActiveStaticTab: string; // "books", "history", "analysis" - to restore when closing diff tabs
+  activeTab: string; // "books", "translations", "history", "analysis", or a diff tab ID
+  lastActiveStaticTab: string; // Static tab restored when closing diff tabs
 
   // Cover loading state (managed by events from Rust)
   coverStatus: Record<string, CoverStatus>;
@@ -268,7 +268,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case "SET_ACTIVE_TAB": {
-      const isStatic = ["books", "history", "analysis"].includes(action.payload);
+      const isStatic = ["books", "translations", "history", "analysis"].includes(action.payload);
       return {
         ...state,
         activeTab: action.payload,

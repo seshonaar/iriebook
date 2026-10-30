@@ -48,6 +48,16 @@ pub fn editorial_apply(
 
 #[tauri::command]
 #[specta::specta]
+pub fn editorial_settle(
+    state: State<AppStateHolder>,
+    request: EditorWriteRequest,
+) -> Result<EditorWriteResult, String> {
+    let state = state.get().ok_or("App state not initialized")?;
+    api::settle(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn editorial_source_preview(
     state: State<AppStateHolder>,
     request: EditorReviewRequest,

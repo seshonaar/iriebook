@@ -315,6 +315,14 @@ async editorialApply(request: EditorRequest) : Promise<Result<EditorWorkspace, s
     else return { status: "error", error: e  as any };
 }
 },
+async editorialSettle(request: EditorWriteRequest) : Promise<Result<EditorWriteResult, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_settle", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async editorialSourcePreview(request: EditorReviewRequest) : Promise<Result<EditorSourcePreview, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("editorial_source_preview", { request }) };
@@ -757,6 +765,9 @@ export type EditorWorkspace = { edition_id: string; checkpoint_id: string; revis
  * Exact publication order: active first, retained afterward after adoption.
  */
 chapters: EditorChapter[]; review: EditorReview | null }
+export type EditorWriteIntent = { type: "save" } | { type: "accept"; chapter_id: string } | { type: "refresh" }
+export type EditorWriteRequest = { edition_id: string; expected_revision: string; edit: EditorChapterInput | null; intent: EditorWriteIntent }
+export type EditorWriteResult = { workspace: EditorWorkspace; operation_error: string | null }
 /**
  * NewType wrapper for folder path in session
  */

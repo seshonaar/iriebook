@@ -19,6 +19,7 @@ import { GitSyncPanel } from "./components/GitSyncPanel";
 import { GitHistoryPanel } from "./components/GitHistoryPanel";
 import { DiffViewer } from "./components/DiffViewer";
 import { AnalysisResultsPanel } from "./components/AnalysisResultsPanel";
+import { TranslationsPanel } from "./components/TranslationsPanel";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { MenuBar } from "./components/MenuBar";
 import { Toaster } from "@/components/ui/sonner";
@@ -130,8 +131,7 @@ function AppContent() {
         )}
 
         {/* Main Content */}
-        {!state.loading && (
-          <div className="flex-1 flex flex-col space-y-6 overflow-hidden">
+          <div className={state.loading ? "hidden" : "flex-1 flex flex-col space-y-6 overflow-hidden"}>
             {state.selectedFolder ? (
               <Tabs
                 value={state.activeTab}
@@ -142,6 +142,7 @@ function AppContent() {
               >
                 <TabsList className="w-full mb-4 justify-start shrink-0">
                   <TabsTrigger value="books">{t('common.navigation.books') || 'Books'}</TabsTrigger>
+                  <TabsTrigger value="translations">{t('editor.tab')}</TabsTrigger>
                   <TabsTrigger value="history">{t('common.navigation.history') || 'Change History'}</TabsTrigger>
                   <TabsTrigger value="analysis">{t('common.navigation.analysis') || 'Analysis'}</TabsTrigger>
 
@@ -210,6 +211,10 @@ function AppContent() {
                   </div>
                 </TabsContent>
 
+                <TabsContent forceMount value="translations" className="flex-1 min-h-0 overflow-auto data-[state=inactive]:hidden">
+                  <TranslationsPanel />
+                </TabsContent>
+
                 <TabsContent value="history" className="flex-1 flex flex-col min-h-0 space-y-4">
                   <div className="bg-card border border-border rounded-lg p-2 shrink-0">
                     <GitSyncPanel />
@@ -247,7 +252,6 @@ function AppContent() {
               </div>
             )}
           </div>
-        )}
       </div>
       <StatusBar />
     </div>

@@ -33,6 +33,28 @@ pub struct EditorialSessionView {
     pub source_matches_at_last_refresh: Option<bool>,
 }
 
+pub enum EditorialIntent {
+    Save,
+    Accept(ChapterId),
+    Refresh,
+}
+
+pub struct EditorialSettlement {
+    pub view: EditorialSessionView,
+    /// Checkpoint succeeded but the requested canonical operation failed. Return
+    /// the new revision so the adapter never loses track of durable pending input.
+    pub operation_error: Option<String>,
+}
+
+impl EditorialSettlement {
+    fn succeeded(self) -> Result<EditorialSessionView> {
+        if let Some(error) = self.operation_error {
+            bail!(error);
+        }
+        Ok(self.view)
+    }
+}
+
 struct Session {
     source: PathBuf,
     edition: PathBuf,
@@ -170,16 +192,71 @@ impl EditorialSessions {
         view(session, &self.drafts)
     }
 
+    /// One shared-owner operation: checkpoint exact input before trying canonical
+    /// save/accept/Refresh. Never silently retry publication or discard the branch.
+    pub fn settle(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+        edit: Option<ChapterEdit>,
+        intent: EditorialIntent,
+    ) -> Result<EditorialSettlement> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        if let Some(edit) = edit {
+            session.checkpoint =
+                self.drafts
+                    .edit(&session.edition, &session.checkpoint, edit.id, &edit.text)?;
+            session.review = None;
+        }
+        let result = match intent {
+            EditorialIntent::Save => self
+                .drafts
+                .flush(&session.edition, &session.checkpoint)
+                .map(|checkpoint| (checkpoint, None)),
+            EditorialIntent::Accept(chapter) => self
+                .drafts
+                .accept(&session.edition, &session.checkpoint, chapter)
+                .map(|checkpoint| (checkpoint, None)),
+            EditorialIntent::Refresh => self
+                .drafts
+                .prepare_refresh(&session.edition, &session.checkpoint)
+                .and_then(|checkpoint| {
+                    session.checkpoint = checkpoint;
+                    session.review = None;
+                    self.drafts.observe_refresh(
+                        &session.source,
+                        &session.edition,
+                        &session.checkpoint,
+                    )
+                })
+                .map(|result| {
+                    session.source_matches_at_last_refresh =
+                        Some(result.review.as_ref().is_none_or(|r| !r.source_changed()));
+                    (result.checkpoint, result.review)
+                }),
+        };
+        let operation_error = match result {
+            Ok((checkpoint, review)) => {
+                session.checkpoint = checkpoint;
+                session.review = review;
+                None
+            }
+            Err(error) => Some(format!("{error:#}")),
+        };
+        Ok(EditorialSettlement {
+            view: view(session, &self.drafts)?,
+            operation_error,
+        })
+    }
+
     pub fn flush(
         &self,
         id: EditionId,
         expected_revision: EditorialToken,
     ) -> Result<EditorialSessionView> {
-        let mut sessions = self.lock()?;
-        let session = current(&mut sessions, id, expected_revision)?;
-        session.checkpoint = self.drafts.flush(&session.edition, &session.checkpoint)?;
-        session.review = None;
-        view(session, &self.drafts)
+        self.settle(id, expected_revision, None, EditorialIntent::Save)?
+            .succeeded()
     }
 
     pub fn refresh(
@@ -187,16 +264,8 @@ impl EditorialSessions {
         id: EditionId,
         expected_revision: EditorialToken,
     ) -> Result<EditorialSessionView> {
-        let mut sessions = self.lock()?;
-        let session = current(&mut sessions, id, expected_revision)?;
-        let result = self
-            .drafts
-            .refresh(&session.source, &session.edition, &session.checkpoint)?;
-        session.source_matches_at_last_refresh =
-            Some(result.review.as_ref().is_none_or(|r| !r.source_changed()));
-        session.checkpoint = result.checkpoint;
-        session.review = result.review;
-        view(session, &self.drafts)
+        self.settle(id, expected_revision, None, EditorialIntent::Refresh)?
+            .succeeded()
     }
 
     pub fn accept(
@@ -205,13 +274,13 @@ impl EditorialSessions {
         expected_revision: EditorialToken,
         chapter: ChapterId,
     ) -> Result<EditorialSessionView> {
-        let mut sessions = self.lock()?;
-        let session = current(&mut sessions, id, expected_revision)?;
-        session.checkpoint = self
-            .drafts
-            .accept(&session.edition, &session.checkpoint, chapter)?;
-        session.review = None;
-        view(session, &self.drafts)
+        self.settle(
+            id,
+            expected_revision,
+            None,
+            EditorialIntent::Accept(chapter),
+        )?
+        .succeeded()
     }
 
     pub fn resolve(

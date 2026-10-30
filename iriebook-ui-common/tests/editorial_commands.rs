@@ -468,3 +468,129 @@ fn refresh_keeps_captured_saved_text_separate_from_a_competing_canonical_save() 
     assert_eq!(resolved.chapters[0].saved_text, "Saved elsewhere");
     assert!(!resolved.chapters[0].accepted);
 }
+
+#[test]
+fn single_request_settlement_returns_checkpoint_even_when_publication_fails() {
+    let f = Fixture::new();
+    let sessions = f.sessions();
+    let opened = api::open(&sessions, f.path()).unwrap();
+    let id = opened.chapters[0].id;
+    fs::write(&f.book, "External").unwrap();
+    let failed = api::settle(
+        &sessions,
+        api::EditorWriteRequest {
+            edition_id: opened.edition_id,
+            expected_revision: opened.revision,
+            edit: Some(api::EditorChapterInput {
+                id,
+                text: "Preserved 🦇\r\n".into(),
+            }),
+            intent: api::EditorWriteIntent::Save,
+        },
+    )
+    .unwrap();
+    assert!(failed.operation_error.is_some());
+    assert_eq!(failed.workspace.chapters[0].text, "Preserved 🦇\r\n");
+    assert!(failed.workspace.dirty);
+    assert_ne!(failed.workspace.revision, opened.revision);
+    assert_eq!(fs::read_to_string(&f.book).unwrap(), "External");
+    let refreshed = api::settle(
+        &sessions,
+        api::EditorWriteRequest {
+            edition_id: opened.edition_id,
+            expected_revision: failed.workspace.revision,
+            edit: None,
+            intent: api::EditorWriteIntent::Refresh,
+        },
+    )
+    .unwrap();
+    assert!(refreshed.operation_error.is_none());
+    assert_eq!(
+        refreshed.workspace.review.unwrap().external_translation,
+        "External"
+    );
+}
+
+#[test]
+fn single_request_accept_uses_latest_input_and_stale_settlement_cannot_checkpoint() {
+    let f = Fixture::new();
+    let sessions = f.sessions();
+    let opened = api::open(&sessions, f.path()).unwrap();
+    let id = opened.chapters[0].id;
+    let accepted = api::settle(
+        &sessions,
+        api::EditorWriteRequest {
+            edition_id: opened.edition_id,
+            expected_revision: opened.revision,
+            edit: Some(api::EditorChapterInput {
+                id,
+                text: "Latest wording".into(),
+            }),
+            intent: api::EditorWriteIntent::Accept { chapter_id: id },
+        },
+    )
+    .unwrap();
+    assert!(accepted.operation_error.is_none());
+    assert!(accepted.workspace.chapters[0].accepted);
+    assert_eq!(fs::read_to_string(&f.book).unwrap(), "Latest wording");
+    assert!(
+        api::settle(
+            &sessions,
+            api::EditorWriteRequest {
+                edition_id: opened.edition_id,
+                expected_revision: opened.revision,
+                edit: Some(api::EditorChapterInput {
+                    id,
+                    text: "Stale".into()
+                }),
+                intent: api::EditorWriteIntent::Save,
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(
+        api::open(&sessions, f.path()).unwrap().chapters[0].text,
+        "Latest wording"
+    );
+}
+
+#[test]
+fn refresh_failure_after_a_successful_flush_returns_the_advanced_checkpoint() {
+    let f = Fixture::new();
+    let sessions = f.sessions();
+    let opened = api::open(&sessions, f.path()).unwrap();
+    fs::remove_file(&f.source).unwrap();
+    let attempt = api::settle(
+        &sessions,
+        api::EditorWriteRequest {
+            edition_id: opened.edition_id,
+            expected_revision: opened.revision,
+            edit: Some(api::EditorChapterInput {
+                id: opened.chapters[0].id,
+                text: "Saved before observation failed".into(),
+            }),
+            intent: api::EditorWriteIntent::Refresh,
+        },
+    )
+    .unwrap();
+    assert!(attempt.operation_error.is_some());
+    assert!(!attempt.workspace.dirty);
+    assert!(attempt.workspace.chapters[0].saved);
+    assert_eq!(
+        fs::read_to_string(&f.book).unwrap(),
+        "Saved before observation failed"
+    );
+    fs::write(&f.source, "## One\nRestored\n").unwrap();
+    let retry = api::settle(
+        &sessions,
+        api::EditorWriteRequest {
+            edition_id: opened.edition_id,
+            expected_revision: attempt.workspace.revision,
+            edit: None,
+            intent: api::EditorWriteIntent::Refresh,
+        },
+    )
+    .unwrap();
+    assert!(retry.operation_error.is_none());
+    assert!(retry.workspace.review.is_some());
+}

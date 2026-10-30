@@ -8,6 +8,7 @@ fn export_typescript_bindings() {
         "editorialCheckpoints",
         "editorialResume",
         "editorialApply",
+        "editorialSettle",
         "editorialSourcePreview",
         "editorialSourcePlan",
         "editorialRecover",
