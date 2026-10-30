@@ -234,15 +234,24 @@ impl EditorialLease<'_> {
     }
 
     pub fn pending(&self) -> Result<PendingEditorialWrite> {
-        let intent: PendingEditorialWrite = read_manifest(&folder(self.edition)?.join(PENDING))?
-            .context("No interrupted editorial save is available")?;
+        self.pending_write()?
+            .context("No interrupted editorial save is available")
+    }
+
+    /// Optional resource evidence; absence is not inferred from an error string.
+    pub fn pending_write(&self) -> Result<Option<PendingEditorialWrite>> {
+        let Some(intent): Option<PendingEditorialWrite> =
+            read_manifest(&folder(self.edition)?.join(PENDING))?
+        else {
+            return Ok(None);
+        };
         validate_version(intent.format_version)?;
         let manifest = edition_manifest(self.edition)?;
         validate_state(self.edition, &manifest, &intent.next)?;
         if let Some(observed) = &intent.observed_manuscript {
             EditorialStore::read_snapshot(self.edition, observed)?;
         }
-        Ok(intent)
+        Ok(Some(intent))
     }
 
     /// Read the on-disk manifest during recovery, when a pending intent is legal.

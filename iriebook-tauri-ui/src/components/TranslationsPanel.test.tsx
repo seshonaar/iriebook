@@ -14,7 +14,7 @@ const workspace: EditorWorkspace = { edition_id: "edition", checkpoint_id: "chec
   chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source", text: "", saved_text: "", saved: true, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] }] };
 
 describe("Translations active-book presentation", () => {
-  beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialOpen).mockResolvedValue({ status: "ok", data: workspace }); });
+  beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace } }); });
 
   it("dispatches shared active-book selection without changing processing checkboxes", () => {
     const dispatch = vi.fn();
@@ -24,7 +24,7 @@ describe("Translations active-book presentation", () => {
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "SET_VIEWED_BOOK", payload: 1 });
     expect(edition.selected).toBe(false);
-    expect(commands.editorialOpen).not.toHaveBeenCalled();
+    expect(commands.editorialInspectOpen).not.toHaveBeenCalled();
   });
 
   it("retains live widget input/history across tabs, active books, and temporary rescans", async () => {
@@ -43,7 +43,7 @@ describe("Translations active-book presentation", () => {
     rerender(<TranslationsPanel />);
     await waitFor(() => expect(screen.getByRole("textbox", { name: "editor.translation" })).toBe(view.contentDOM));
     expect(view.state.sliceDoc()).toBe("Pending 🦇\r\n");
-    expect(commands.editorialOpen).toHaveBeenCalledTimes(1);
+    expect(commands.editorialInspectOpen).toHaveBeenCalledTimes(1);
     expect(edition.selected).toBe(false);
   });
 });

@@ -23,6 +23,8 @@ vi.mock("../bindings", () => ({
     getBookListView: vi.fn((books: unknown[]) => Promise.resolve({ status: "ok" as const, data: { indices: books.map((_, i) => i), languages: [] } })),
     createTranslationEdition: vi.fn(),
     editorialOpen: vi.fn(),
+    editorialInspectOpen: vi.fn(),
+    editorialRecoverOpen: vi.fn(),
     editorialSettle: vi.fn(),
     editorialCheckpoints: vi.fn(),
     editorialResume: vi.fn(),

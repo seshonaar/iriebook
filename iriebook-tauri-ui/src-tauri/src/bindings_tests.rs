@@ -5,6 +5,8 @@ fn export_typescript_bindings() {
     let bindings = std::fs::read_to_string(path).unwrap();
     for command in [
         "editorialOpen",
+        "editorialInspectOpen",
+        "editorialRecoverOpen",
         "editorialCheckpoints",
         "editorialResume",
         "editorialApply",

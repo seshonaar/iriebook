@@ -45,5 +45,18 @@
   "reviewPreserved": "Local and external revisions are preserved. No wording or source structure has been replaced. Resolution and adoption controls are not available in this preview yet.",
   "externalTranslation": "External translation observation",
   "observedSource": "Source observation at Refresh",
-  "kind": { "opening": "Opening material", "chapter": "Chapter {{number}}", "whole_manuscript": "Manuscript" }
+  "kind": { "opening": "Opening material", "chapter": "Chapter {{number}}", "whole_manuscript": "Manuscript" },
+  "recoveryTitle": "Interrupted publication requires recovery",
+  "recoveryExplanation": "Finish the recorded disk publication. Recovery does not choose, resume, or replay an editor checkpoint.",
+  "recoverPublication": "Recover interrupted publication",
+  "resumeTitle": "Choose an editor checkpoint to resume",
+  "resumeExplanation": "Pending wording is preserved. Select a named checkpoint explicitly; no branch is chosen automatically.",
+  "afterRecovery": "Publication recovery finished. Select a checkpoint explicitly, then use Refresh to reconcile it with saved work. No branch has been replayed.",
+  "dirtyCheckpoint": "Pending checkpoint",
+  "cleanCheckpoint": "Clean checkpoint",
+  "resumeBranch": "Resume checkpoint {{id}}",
+  "resume": "Resume this checkpoint",
+  "noCheckpointAfterRecovery": "No editor checkpoint existed before this interrupted publication. Explicitly open the recovered saved work, then use Refresh before reconciliation.",
+  "openRecovered": "Open recovered saved work",
+  "retryOpen": "Retry opening workspace"
 }
