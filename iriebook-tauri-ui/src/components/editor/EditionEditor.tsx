@@ -4,6 +4,7 @@ import { MarkdownEditor } from "./MarkdownEditor";
 import { useEditorialWorkspace } from "../../hooks/useEditorialWorkspace";
 import { EditorialOpeningPrompt } from "./EditorialOpeningPrompt";
 import { EditorialResolution } from "./EditorialResolution";
+import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
 export function EditionEditor({ bookPath, active }: { bookPath: string; active: boolean }) {
@@ -52,6 +53,8 @@ export function EditionEditor({ bookPath, active }: { bookPath: string; active: 
         ))}
         {editor.view.review && <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
           disabled={editor.busy || editor.pending} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />}
+        {editor.view.review && <EditorialSourceAdoption key={`structure:${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
+          disabled={editor.busy || editor.pending} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
       </>}
     </section>
   );

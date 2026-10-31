@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { commands, type EditorChapterInput, type EditorOpening, type EditorWorkspace, type EditorWriteIntent } from "../bindings";
+import { commands, type EditorAction, type EditorAssignment, type EditorChapterInput, type EditorOpening, type EditorWorkspace, type EditorWriteIntent } from "../bindings";
 
 /** Editor-local input/transport scheduling only. Each request delegates the entire
  * checkpoint + save/accept/Refresh workflow to Rust. No canonical state machine. */
@@ -106,7 +106,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
     if (!blocked.current) timer.current = setTimeout(() => { void write({ type: "save" }, true); }, 500);
   }, [write]);
 
-  const resolve = useCallback((revision: string, reviewId: string, chapters: EditorChapterInput[]): Promise<void> => {
+  const applyReview = useCallback((revision: string, action: Extract<EditorAction, { type: "resolve" | "adopt" }>): Promise<void> => {
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     const job = queue.current.then(async () => {
       if (!alive.current || !current.current) return;
@@ -114,13 +114,12 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
       if (pending.current) { blocked.current = true; setError(t("editor.resolution.unsettled")); return; }
       setBusy(true);
       try {
-        const result = await commands.editorialApply({ edition_id: current.current.edition_id, expected_revision: revision,
-          action: { type: "resolve", review_id: reviewId, chapters } });
+        const result = await commands.editorialApply({ edition_id: current.current.edition_id, expected_revision: revision, action });
         if (!alive.current) return;
         if (result.status === "error") throw new Error(result.error);
         current.current = result.data;
         setView(result.data);
-        // This is an explicit document load, not a same-key save acknowledgment.
+        // This is an explicit review document load, not a same-key save acknowledgment.
         // Leave a widget containing newer typing (including undo history) alone.
         setLoadedDocuments(previous => ({ ...previous, ...Object.fromEntries(result.data.chapters
           .filter(chapter => chapter.id !== pending.current?.id).map(chapter => [chapter.id, result.data.revision])) }));
@@ -136,6 +135,11 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
     return job;
   }, [t]);
 
+  const resolve = useCallback((revision: string, reviewId: string, chapters: EditorChapterInput[]) =>
+    applyReview(revision, { type: "resolve", review_id: reviewId, chapters }), [applyReview]);
+  const adopt = useCallback((revision: string, reviewId: string, assignments: EditorAssignment[]) =>
+    applyReview(revision, { type: "adopt", review_id: reviewId, assignments }), [applyReview]);
+
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (pending.current) { event.preventDefault(); event.returnValue = ""; }
@@ -144,5 +148,5 @@ export function useEditorialWorkspace(bookPath: string, active: boolean) {
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  return { view, opening, input, loadedDocuments, pending: input !== null, busy, error, change, write, inspect, recover, resume, resolve };
+  return { view, opening, input, loadedDocuments, pending: input !== null, busy, error, change, write, inspect, recover, resume, resolve, adopt };
 }
