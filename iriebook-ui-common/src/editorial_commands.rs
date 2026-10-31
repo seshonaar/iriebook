@@ -130,6 +130,12 @@ pub fn settle(
         }),
         intent,
     )?;
+    present_settlement(result)
+}
+
+pub(crate) fn present_settlement(
+    result: crate::editorial_sessions::EditorialSettlement,
+) -> Result<EditorWriteResult> {
     Ok(EditorWriteResult {
         workspace: presentation::workspace(result.view)?,
         operation_error: result.operation_error,

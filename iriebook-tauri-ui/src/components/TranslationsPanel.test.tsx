@@ -29,7 +29,7 @@ describe("Translations active-book presentation", () => {
 
   it("retains live widget input/history across tabs, active books, and temporary rescans", async () => {
     const dispatch = vi.fn();
-    const state = { books: [original, edition], viewedBookIndex: 1, activeTab: "translations" } as AppState;
+    const state = { selectedFolder: "/library", books: [original, edition], viewedBookIndex: 1, activeTab: "translations" } as AppState;
     vi.mocked(useAppContext).mockImplementation(() => ({ state, dispatch }));
     const { rerender } = render(<TranslationsPanel />);
     const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "editor.translation" }))!;

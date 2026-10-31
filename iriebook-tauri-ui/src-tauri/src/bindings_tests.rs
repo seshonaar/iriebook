@@ -11,6 +11,7 @@ fn export_typescript_bindings() {
         "editorialResume",
         "editorialApply",
         "editorialSettle",
+        "editorialGitSave",
         "editorialSourcePreview",
         "editorialSourcePlan",
         "editorialRecover",
