@@ -6,6 +6,22 @@ use tauri::State;
 
 #[tauri::command]
 #[specta::specta]
+pub async fn editorial_git_save(
+    state: State<'_, AppStateHolder>,
+    request: iriebook_ui_common::editorial_git::EditorGitRequest,
+) -> Result<iriebook_ui_common::editorial_git::EditorGitResult, String> {
+    let state = state.get().ok_or("App state not initialized")?;
+    iriebook_ui_common::editorial_git::save(
+        &state.editorial_sessions(),
+        request,
+        state.repository_manager().as_ref(),
+    )
+    .await
+    .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn editorial_inspect_open(
     state: State<AppStateHolder>,
     book_path: String,

@@ -8,11 +8,12 @@ export function TranslationsPanel() {
   const { t } = useTranslation();
   const { state, dispatch } = useAppContext();
   const active = state.viewedBookIndex === null ? null : state.books[state.viewedBookIndex];
-  const [visited, setVisited] = useState<string[]>([]);
+  const [visited, setVisited] = useState<{ path: string; library: string }[]>([]);
   const editionPath = active?.identity?.type === "translation" ? active.path : null;
   useEffect(() => {
-    if (editionPath) setVisited(paths => paths.includes(editionPath) ? paths : [...paths, editionPath]);
-  }, [editionPath]);
+    if (editionPath && state.selectedFolder) setVisited(paths => paths.some(item => item.path === editionPath && item.library === state.selectedFolder)
+      ? paths : [...paths, { path: editionPath, library: state.selectedFolder! }]);
+  }, [editionPath, state.selectedFolder]);
   return (
     <div className="flex flex-col gap-4">
       <label className="flex items-center gap-3">{t("editor.activeBook")}
@@ -24,9 +25,9 @@ export function TranslationsPanel() {
       </label>
       {active?.identity?.type !== "translation" && <p>{t("editor.chooseEdition")}</p>}
       {/* Keep visited widget input/history alive across book and tab switches. */}
-      {visited.map(path => (
-        <div key={path} hidden={editionPath !== path}>
-          <EditionEditor bookPath={path} active={editionPath === path && state.activeTab === "translations"} />
+      {visited.map(({ path, library }) => (
+        <div key={`${library}:${path}`} hidden={editionPath !== path || library !== state.selectedFolder}>
+          <EditionEditor bookPath={path} libraryPath={library} active={library === state.selectedFolder && editionPath === path && state.activeTab === "translations"} />
         </div>
       ))}
     </div>

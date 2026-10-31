@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "../bindings";
+import { saveEditorialGit } from "../editorialGitTransport";
 import { useAppContext } from "../contexts/AppContext";
 import {
   setGitSyncStatus,
@@ -44,10 +45,8 @@ export function useGitOperations() {
     setSyncStatusMessage(null);
 
     try {
-      const result = await commands.gitSave(state.selectedFolder, commitMessage);
-      if (result.status === "error") throw new Error(result.error);
-
-      setSyncStatusMessage(result.data);
+      const message = await saveEditorialGit(state.selectedFolder, commitMessage);
+      setSyncStatusMessage(message);
       setCommitMessage("");
       setShowCommitDialog(false);
 

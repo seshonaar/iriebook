@@ -339,6 +339,14 @@ async editorialSettle(request: EditorWriteRequest) : Promise<Result<EditorWriteR
     else return { status: "error", error: e  as any };
 }
 },
+async editorialGitSave(request: EditorGitRequest) : Promise<Result<EditorGitResult, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_git_save", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async editorialSourcePreview(request: EditorReviewRequest) : Promise<Result<EditorSourcePreview, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("editorial_source_preview", { request }) };
@@ -767,6 +775,10 @@ export type EditorAssignment = { section_index: number; previous: string | null 
 export type EditorChapter = { id: string; kind: EditorSectionKind; heading: string | null; source: string; text: string; saved_text: string; saved: boolean; accepted: boolean; edited_since_acceptance: boolean; retained: boolean; observed_source_differs: boolean; acceptances: EditorAcceptance[] }
 export type EditorChapterInput = { id: string; text: string }
 export type EditorCheckpoint = { id: string; revision: string; edition_id: string; dirty: boolean }
+export type EditorGitInput = { edition_id: string; expected_revision: string; edit: EditorChapterInput | null }
+export type EditorGitOutcome = { edition_id: string; settlement: EditorWriteResult | null; error: string | null }
+export type EditorGitRequest = { workspace_path: string; message: string; editors: EditorGitInput[] }
+export type EditorGitResult = { settlements: EditorGitOutcome[]; message: string | null; error: string | null }
 export type EditorOpening = { type: "opened"; workspace: EditorWorkspace } | { type: "resume_required"; checkpoints: EditorCheckpoint[]; after_recovery: boolean } | { type: "recovery_required" }
 export type EditorRequest = { edition_id: string; expected_revision: string; action: EditorAction }
 export type EditorReview = { id: string; source_changed: boolean; translation_changed: boolean; saved_state_changed: boolean; observed_revision: string; observed_chapters: EditorReviewChapter[]; external_source: string; external_translation: string }

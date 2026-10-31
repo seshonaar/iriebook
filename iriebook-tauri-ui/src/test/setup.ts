@@ -26,6 +26,7 @@ vi.mock("../bindings", () => ({
     editorialInspectOpen: vi.fn(),
     editorialRecoverOpen: vi.fn(),
     editorialSettle: vi.fn(),
+    editorialGitSave: vi.fn(),
     editorialCheckpoints: vi.fn(),
     editorialResume: vi.fn(),
     editorialApply: vi.fn(),

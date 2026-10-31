@@ -59,6 +59,10 @@
   "noCheckpointAfterRecovery": "No editor checkpoint existed before this interrupted publication. Explicitly open the recovered saved work, then use Refresh before reconciliation.",
   "openRecovered": "Open recovered saved work",
   "retryOpen": "Retry opening workspace",
+  "git": {
+    "busy": "A Git save is already in progress.",
+    "missingAcknowledgment": "A Git settlement acknowledgment is missing. Your editor buffer is preserved; reconnect explicitly before continuing."
+  },
   "structure": {
     "title": "Review source structure",
     "explanation": "Inspect only the source observation captured by explicit Refresh. Assign every observed section explicitly; suggested matches are evidence, not selections. Reuse an existing identity, restore a retained chapter, or create a new empty chapter. Preview and planning do not write the book.",

@@ -112,6 +112,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             editorial::editorial_resume,
             editorial::editorial_apply,
             editorial::editorial_settle,
+            editorial::editorial_git_save,
             editorial::editorial_source_preview,
             editorial::editorial_source_plan,
             editorial::editorial_recover,

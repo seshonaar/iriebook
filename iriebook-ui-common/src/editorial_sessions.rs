@@ -18,8 +18,13 @@ use iriebook::{
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicBool, Ordering},
+    },
 };
+
+mod git;
 
 pub struct EditorialSessionView {
     pub checkpoint: DraftCheckpoint,
@@ -74,6 +79,7 @@ struct Session {
 }
 
 pub struct EditorialSessions {
+    git_busy: AtomicBool,
     editorial: Arc<EditorialManager>,
     drafts: Arc<EditorialDraftManager>,
     structures: Arc<SourceStructureManager>,
@@ -99,6 +105,7 @@ impl EditorialSessions {
         structures: Arc<SourceStructureManager>,
     ) -> Self {
         Self {
+            git_busy: AtomicBool::new(false),
             editorial,
             drafts,
             structures,
@@ -263,6 +270,15 @@ impl EditorialSessions {
     ) -> Result<EditorialSettlement> {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
+        self.settle_session(session, edit, intent)
+    }
+
+    fn settle_session(
+        &self,
+        session: &mut Session,
+        edit: Option<ChapterEdit>,
+        intent: EditorialIntent,
+    ) -> Result<EditorialSettlement> {
         if let Some(edit) = edit {
             session.checkpoint =
                 self.drafts
@@ -419,11 +435,16 @@ impl EditorialSessions {
     }
 
     fn lock(&self) -> Result<MutexGuard<'_, HashMap<EditionId, Session>>> {
-        self.sessions.lock().map_err(|_| {
+        let sessions = self.sessions.lock().map_err(|_| {
             anyhow::anyhow!(
                 "Editorial session ownership is unavailable; durable checkpoints remain on disk"
             )
-        })
+        })?;
+        ensure!(
+            !self.git_busy.load(Ordering::Acquire),
+            "Git save owns editorial settlement; wait for it to finish"
+        );
+        Ok(sessions)
     }
 
     fn resolve_paths(&self, edition: &Path) -> Result<(PathBuf, PathBuf)> {

@@ -7,9 +7,9 @@ import { EditorialResolution } from "./EditorialResolution";
 import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
-export function EditionEditor({ bookPath, active }: { bookPath: string; active: boolean }) {
+export function EditionEditor({ bookPath, active, libraryPath }: { bookPath: string; active: boolean; libraryPath?: string }) {
   const { t } = useTranslation();
-  const editor = useEditorialWorkspace(bookPath, active);
+  const editor = useEditorialWorkspace(bookPath, active, libraryPath);
   const [selected, setSelected] = useState<string | null>(null);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
   const pendingHere = editor.input?.id === chapter?.id;
