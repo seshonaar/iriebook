@@ -70,6 +70,15 @@ pub trait EditorialTransitionEngine: Send + Sync {
     ) -> anyhow::Result<()>;
 }
 
+/// Deterministic context assembly. Refusal is an explicit outcome: essential material is
+/// never truncated to make a plan fit.
+pub trait TranslationContextEngine: Send + Sync {
+    fn assemble(
+        &self,
+        request: &crate::engines::translation::context_budget::ContextRequest<'_>,
+    ) -> anyhow::Result<crate::engines::translation::context_budget::Assembly>;
+}
+
 /// Read-only source correspondence; never implicitly adopts or accepts wording.
 pub trait SourceStructureEngine: Send + Sync {
     fn records(

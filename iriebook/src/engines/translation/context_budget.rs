@@ -1,0 +1,436 @@
+//! Deterministic context assembly and budgeting.
+//!
+//! Essential material (frozen instructions, the batch's own source passages, the accepted
+//! baseline a revision is derived from) is never truncated. Elastic material (surrounding
+//! chapters) is included only as far as it fits, and what was left out is reported in the
+//! safe operation summary rather than silently dropped.
+
+use crate::engines::traits::TranslationContextEngine;
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+
+/// Stateless engine implementation; every plan is a pure function of its request.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct ContextBudgetEngine;
+
+impl TranslationContextEngine for ContextBudgetEngine {
+    fn assemble(&self, request: &ContextRequest<'_>) -> Result<Assembly> {
+        Ok(assemble(request))
+    }
+}
+
+/// Conservative, script-agnostic estimate: UTF-8 bytes divided by three, rounded up.
+///
+/// Latin text uses roughly one token per four bytes, so this over-estimates by about a
+/// third; CJK text is three bytes per character and about one to two tokens per character,
+/// so it stays conservative there too. Plan §15 gate 3 requires re-measuring this against
+/// representative real models before the number is treated as settled.
+pub const ESTIMATOR: &str = "utf8_bytes/3_round_up";
+
+pub fn estimate_tokens(text: &str) -> u32 {
+    let bytes = text.len();
+    u32::try_from(bytes.div_ceil(3).max(1)).unwrap_or(u32::MAX)
+}
+
+/// Model limits for one operation. Output capacity and headroom are reserved before any
+/// input is packed, so a plan can never consume the space it needs to answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextBudget {
+    pub context_window: u32,
+    pub reserved_output: u32,
+    pub safety_headroom: u32,
+    /// Fixed per-batch cost of the protocol wrapper (role instructions, schema scaffolding).
+    pub protocol_overhead: u32,
+}
+
+impl ContextBudget {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.reserved_output > 0,
+            "A plan must reserve output capacity"
+        );
+        ensure!(
+            self.safety_headroom > 0,
+            "A plan must reserve safety headroom"
+        );
+        let reserved = self
+            .reserved_output
+            .saturating_add(self.safety_headroom)
+            .saturating_add(self.protocol_overhead);
+        ensure!(
+            self.context_window > reserved,
+            "Model window {} cannot hold {} reserved tokens; choose a larger model",
+            self.context_window,
+            reserved
+        );
+        Ok(())
+    }
+
+    /// Input capacity left for context in every batch.
+    pub fn available_input(&self) -> u32 {
+        self.context_window
+            .saturating_sub(self.reserved_output)
+            .saturating_sub(self.safety_headroom)
+            .saturating_sub(self.protocol_overhead)
+    }
+}
+
+/// One paragraph of the chapter source. Paragraph boundaries are the smallest unit a batch
+/// may split at: a passage is never cut, because a half sentence translates badly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Passage<'a> {
+    pub index: u32,
+    pub text: &'a str,
+    pub estimated_tokens: u32,
+}
+
+/// Segment on blank lines, preserving every byte of the source.
+pub fn passages(source: &str) -> Vec<Passage<'_>> {
+    let mut passages = Vec::new();
+    let mut index = 0u32;
+    let mut start = 0usize;
+    let bytes = source.as_bytes();
+    let mut position = 0usize;
+    while position < bytes.len() {
+        if bytes[position] == b'\n' {
+            // A blank line is a paragraph boundary.
+            let mut lookahead = position + 1;
+            if lookahead < bytes.len() && bytes[lookahead] == b'\r' {
+                lookahead += 1;
+            }
+            if lookahead < bytes.len() && bytes[lookahead] == b'\n' {
+                let end = lookahead + 1;
+                if start < end {
+                    passages.push(Passage {
+                        index,
+                        text: &source[start..end],
+                        estimated_tokens: estimate_tokens(&source[start..end]),
+                    });
+                    index += 1;
+                }
+                start = end;
+                position = end;
+                continue;
+            }
+        }
+        position += 1;
+    }
+    if start < source.len() {
+        passages.push(Passage {
+            index,
+            text: &source[start..],
+            estimated_tokens: estimate_tokens(&source[start..]),
+        });
+    }
+    passages
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchSummary {
+    pub index: u32,
+    pub passage_start: u32,
+    pub passage_end: u32,
+    pub estimated_input_tokens: u32,
+    pub reserved_output_tokens: u32,
+}
+
+/// Safe, inspectable account of what an operation would send. Counts and identities only:
+/// no prompt text, no endpoints, no credentials.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextSummary {
+    pub estimator: String,
+    pub context_window: u32,
+    pub reserved_output_per_batch: u32,
+    pub safety_headroom: u32,
+    pub protocol_overhead: u32,
+    pub available_input: u32,
+    pub instructions_tokens: u32,
+    pub previous_accepted_tokens: u32,
+    pub passage_count: u32,
+    pub included_neighbour_tokens: u32,
+    pub omitted_neighbour_count: u32,
+    pub batches: Vec<BatchSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "reason", rename_all = "snake_case")]
+pub enum RefusalReason {
+    /// Instructions or a required baseline alone exceed the input capacity.
+    EssentialContextExceedsBudget {
+        essential_tokens: u32,
+        available_input: u32,
+    },
+    /// One paragraph cannot fit a whole batch.
+    PassageExceedsBudget {
+        passage: u32,
+        passage_tokens: u32,
+        available_input: u32,
+    },
+    /// The window leaves no room for context at all.
+    WindowTooSmall { context_window: u32, reserved: u32 },
+    /// The chapter has no translatable passages.
+    EmptyChapter,
+}
+
+/// A refusal is a first-class outcome, never an error string the caller may ignore.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextRefusal {
+    pub message: String,
+    pub reason: RefusalReason,
+    pub summary: ContextSummary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextRequest<'a> {
+    pub budget: ContextBudget,
+    /// Frozen authorial instructions. Essential: never truncated.
+    pub instructions: &'a str,
+    /// The chapter source being translated. Essential, batched by passage.
+    pub chapter_source: &'a str,
+    /// The accepted baseline this work revises. Essential when present.
+    pub previous_accepted: Option<&'a str>,
+    /// Surrounding material, most relevant first. Elastic: included only as it fits.
+    pub neighbours: &'a [&'a str],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PlannedBatch {
+    pub index: u32,
+    pub passage_start: u32,
+    pub passage_end: u32,
+    pub estimated_input_tokens: u32,
+    pub reserved_output_tokens: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextPlan {
+    pub batches: Vec<PlannedBatch>,
+    /// Neighbour text actually selected, in request order.
+    pub selected_neighbours: Vec<usize>,
+    pub summary: ContextSummary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Assembly {
+    Fits(ContextPlan),
+    Refused(ContextRefusal),
+}
+
+/// Pack passages into batches without ever splitting a paragraph or exceeding capacity.
+pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
+    let budget = request.budget;
+    if let Err(error) = budget.validate() {
+        return Assembly::Refused(ContextRefusal {
+            message: format!("{error:#}"),
+            reason: RefusalReason::WindowTooSmall {
+                context_window: budget.context_window,
+                reserved: budget
+                    .reserved_output
+                    .saturating_add(budget.safety_headroom)
+                    .saturating_add(budget.protocol_overhead),
+            },
+            summary: empty_summary(budget, request),
+        });
+    }
+
+    let available = budget.available_input();
+    let instructions_tokens = if request.instructions.trim().is_empty() {
+        0
+    } else {
+        estimate_tokens(request.instructions)
+    };
+    let previous_tokens = request
+        .previous_accepted
+        .filter(|text| !text.trim().is_empty())
+        .map(estimate_tokens)
+        .unwrap_or(0);
+    let essential = instructions_tokens.saturating_add(previous_tokens);
+
+    let parsed = passages(request.chapter_source);
+    let (selected_neighbours, included_neighbour_tokens) =
+        select_neighbours(request.neighbours, available.saturating_sub(essential));
+    let neighbour_tokens = included_neighbour_tokens;
+
+    if parsed.is_empty() {
+        return Assembly::Refused(ContextRefusal {
+            message: "This chapter has no translatable passages; nothing was sent.".into(),
+            reason: RefusalReason::EmptyChapter,
+            summary: ContextSummary {
+                included_neighbour_tokens: neighbour_tokens,
+                omitted_neighbour_count: request.neighbours.len() as u32,
+                ..empty_summary(budget, request)
+            },
+        });
+    }
+
+    let per_batch_essential = essential.saturating_add(neighbour_tokens);
+    if per_batch_essential >= available {
+        return Assembly::Refused(ContextRefusal {
+            message: format!(
+                "Frozen instructions and required baseline need {per_batch_essential} tokens but \
+                 only {available} fit. Nothing is truncated automatically: shorten the \
+                 instructions, or choose a model with a larger window."
+            ),
+            reason: RefusalReason::EssentialContextExceedsBudget {
+                essential_tokens: per_batch_essential,
+                available_input: available,
+            },
+            summary: ContextSummary {
+                included_neighbour_tokens: neighbour_tokens,
+                omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len())
+                    as u32,
+                ..empty_summary(budget, request)
+            },
+        });
+    }
+
+    let capacity = available - per_batch_essential;
+    let mut batches: Vec<PlannedBatch> = Vec::new();
+    let mut current_start = 0u32;
+    let mut current_tokens = 0u32;
+
+    for passage in &parsed {
+        if passage.estimated_tokens > capacity {
+            return Assembly::Refused(ContextRefusal {
+                message: format!(
+                    "Passage {} needs {} tokens but a batch has only {} left after required \
+                     context. Nothing is split or dropped automatically: split the paragraph in \
+                     the source, or choose a model with a larger window.",
+                    passage.index, passage.estimated_tokens, capacity
+                ),
+                reason: RefusalReason::PassageExceedsBudget {
+                    passage: passage.index,
+                    passage_tokens: passage.estimated_tokens,
+                    available_input: capacity,
+                },
+                summary: ContextSummary {
+                    passage_count: parsed.len() as u32,
+                    included_neighbour_tokens: neighbour_tokens,
+                    omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len())
+                        as u32,
+                    ..empty_summary(budget, request)
+                },
+            });
+        }
+        if current_tokens.saturating_add(passage.estimated_tokens) > capacity
+            && passage.index > current_start
+        {
+            batches.push(batch(
+                current_start,
+                passage.index,
+                current_tokens,
+                per_batch_essential,
+                budget,
+            ));
+            current_start = passage.index;
+            current_tokens = 0;
+        }
+        current_tokens = current_tokens.saturating_add(passage.estimated_tokens);
+    }
+    batches.push(batch(
+        current_start,
+        parsed.len() as u32,
+        current_tokens,
+        per_batch_essential,
+        budget,
+    ));
+
+    for (index, planned) in batches.iter_mut().enumerate() {
+        planned.index = index as u32;
+    }
+
+    let summary = ContextSummary {
+        estimator: ESTIMATOR.into(),
+        context_window: budget.context_window,
+        reserved_output_per_batch: budget.reserved_output,
+        safety_headroom: budget.safety_headroom,
+        protocol_overhead: budget.protocol_overhead,
+        available_input: available,
+        instructions_tokens,
+        previous_accepted_tokens: previous_tokens,
+        passage_count: parsed.len() as u32,
+        included_neighbour_tokens: neighbour_tokens,
+        omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len()) as u32,
+        batches: batches
+            .iter()
+            .map(|batch| BatchSummary {
+                index: batch.index,
+                passage_start: batch.passage_start,
+                passage_end: batch.passage_end,
+                estimated_input_tokens: batch.estimated_input_tokens,
+                reserved_output_tokens: batch.reserved_output_tokens,
+            })
+            .collect(),
+    };
+
+    Assembly::Fits(ContextPlan {
+        batches,
+        selected_neighbours,
+        summary,
+    })
+}
+
+fn batch(
+    start: u32,
+    end: u32,
+    passage_tokens: u32,
+    per_batch_essential: u32,
+    budget: ContextBudget,
+) -> PlannedBatch {
+    PlannedBatch {
+        index: 0,
+        passage_start: start,
+        passage_end: end,
+        estimated_input_tokens: per_batch_essential
+            .saturating_add(passage_tokens)
+            .saturating_add(budget.protocol_overhead),
+        reserved_output_tokens: budget.reserved_output,
+    }
+}
+
+fn empty_summary(budget: ContextBudget, request: &ContextRequest<'_>) -> ContextSummary {
+    ContextSummary {
+        estimator: ESTIMATOR.into(),
+        context_window: budget.context_window,
+        reserved_output_per_batch: budget.reserved_output,
+        safety_headroom: budget.safety_headroom,
+        protocol_overhead: budget.protocol_overhead,
+        available_input: budget.available_input(),
+        instructions_tokens: if request.instructions.trim().is_empty() {
+            0
+        } else {
+            estimate_tokens(request.instructions)
+        },
+        previous_accepted_tokens: request
+            .previous_accepted
+            .filter(|text| !text.trim().is_empty())
+            .map(estimate_tokens)
+            .unwrap_or(0),
+        passage_count: passages(request.chapter_source).len() as u32,
+        included_neighbour_tokens: 0,
+        omitted_neighbour_count: request.neighbours.len() as u32,
+        batches: Vec::new(),
+    }
+}
+
+/// Elastic material is selected greedily in request order until nothing else fits. The
+/// caller supplies relevance order; this function never decides literary relevance.
+fn select_neighbours(neighbours: &[&str], capacity: u32) -> (Vec<usize>, u32) {
+    let mut selected = Vec::new();
+    let mut used = 0u32;
+    for (index, text) in neighbours.iter().enumerate() {
+        if text.trim().is_empty() {
+            continue;
+        }
+        let tokens = estimate_tokens(text);
+        if used.saturating_add(tokens) > capacity {
+            break;
+        }
+        used = used.saturating_add(tokens);
+        selected.push(index);
+    }
+    (selected, used)
+}
