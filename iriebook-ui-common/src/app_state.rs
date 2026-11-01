@@ -50,6 +50,9 @@ use std::sync::{Arc, Mutex};
 /// - This makes UI layer thin and replaceable
 pub struct AppState {
     editorial_sessions: Arc<crate::editorial_sessions::EditorialSessions>,
+    /// One registry for the whole application: the editor and the generation manager must
+    /// observe the same chapter ownership or the gate silently does nothing.
+    generation_locks: Arc<iriebook::managers::generation_locks::ChapterGenerationLocks>,
     edition_manager: Arc<EditionManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
@@ -412,6 +415,8 @@ impl AppStateBuilder {
         ));
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
 
+        let generation_locks =
+            Arc::new(iriebook::managers::generation_locks::ChapterGenerationLocks::new());
         AppState {
             editorial_sessions: Arc::new(
                 crate::editorial_sessions::EditorialSessions::with_managers(
@@ -419,8 +424,10 @@ impl AppStateBuilder {
                     editorial,
                     drafts,
                     structures,
+                    generation_locks.clone(),
                 ),
             ),
+            generation_locks,
             edition_manager: Arc::new(EditionManager),
             workspace_path,
             repository_manager,
@@ -438,6 +445,12 @@ impl AppStateBuilder {
 }
 
 impl AppState {
+    pub fn generation_locks(
+        &self,
+    ) -> Arc<iriebook::managers::generation_locks::ChapterGenerationLocks> {
+        self.generation_locks.clone()
+    }
+
     pub fn editorial_sessions(&self) -> Arc<crate::editorial_sessions::EditorialSessions> {
         self.editorial_sessions.clone()
     }

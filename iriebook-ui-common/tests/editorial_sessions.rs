@@ -1,3 +1,4 @@
+use iriebook::managers::generation_locks::ChapterGenerationLocks;
 use iriebook::{
     managers::editorial_manager::EditorialManager,
     resource_access::translation_store::TranslationStore,
@@ -191,7 +192,10 @@ impl Fixture {
     }
 
     fn sessions(&self) -> EditorialSessions {
-        EditorialSessions::new(self.root.path().into())
+        EditorialSessions::new(
+            self.root.path().into(),
+            Arc::new(ChapterGenerationLocks::new()),
+        )
     }
 
     fn settled_wording(&self, accept: bool) -> EditorialSessionView {
@@ -291,7 +295,7 @@ fn clean_saved_or_accepted_git_clone_opens_without_explicit_checkpoint_selection
             ],
         );
         let edition = clone.join("novel/translations/english");
-        let cloned = EditorialSessions::new(clone);
+        let cloned = EditorialSessions::new(clone, Arc::new(ChapterGenerationLocks::new()));
         assert!(
             cloned
                 .available_checkpoints(&edition)

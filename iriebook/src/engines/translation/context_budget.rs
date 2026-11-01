@@ -14,6 +14,14 @@ use serde::{Deserialize, Serialize};
 pub struct ContextBudgetEngine;
 
 impl TranslationContextEngine for ContextBudgetEngine {
+    fn segmenter(&self) -> &'static str {
+        "blank_line_paragraphs/v1"
+    }
+
+    fn segment<'a>(&self, source: &'a str) -> Vec<Passage<'a>> {
+        passages(source)
+    }
+
     fn assemble(&self, request: &ContextRequest<'_>) -> Result<Assembly> {
         Ok(assemble(request))
     }
@@ -80,8 +88,24 @@ impl ContextBudget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Passage<'a> {
     pub index: u32,
+    /// Byte range inside the captured chapter source.
+    pub start: usize,
+    pub end: usize,
     pub text: &'a str,
     pub estimated_tokens: u32,
+}
+
+/// Identity of how a source was divided. A plan resumed by a build whose segmenter
+/// produces different boundaries must refuse rather than send different text.
+pub fn segmentation_digest(passages: &[Passage<'_>]) -> String {
+    let mut material = passages.len().to_string();
+    for passage in passages {
+        material.push_str(&format!("|{}:{}", passage.start, passage.end));
+    }
+    format!(
+        "sha256:{}",
+        crate::utilities::editorial::SnapshotId::for_text(&material).as_str()
+    )
 }
 
 /// Segment on blank lines, preserving every byte of the source.
@@ -103,6 +127,8 @@ pub fn passages(source: &str) -> Vec<Passage<'_>> {
                 if start < end {
                     passages.push(Passage {
                         index,
+                        start,
+                        end,
                         text: &source[start..end],
                         estimated_tokens: estimate_tokens(&source[start..end]),
                     });
@@ -118,6 +144,8 @@ pub fn passages(source: &str) -> Vec<Passage<'_>> {
     if start < source.len() {
         passages.push(Passage {
             index,
+            start,
+            end: source.len(),
             text: &source[start..],
             estimated_tokens: estimate_tokens(&source[start..]),
         });

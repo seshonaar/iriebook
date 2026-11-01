@@ -94,6 +94,8 @@ fn plan(chapter: ChapterId, inputs: OperationInputs) -> TranslationOperation {
                 PlannedBatch::planned(1, 2, 4, 110, 400),
             ],
             estimator: "utf8_bytes/3_round_up".into(),
+            segmenter: "blank_line_paragraphs/v1".into(),
+            segmentation_digest: "sha256:fixture".into(),
         },
         chrono::Utc::now(),
     )
@@ -327,6 +329,8 @@ fn explicit_regeneration_retains_the_previous_attempt() {
             inputs: done.inputs.clone(),
             batches: vec![PlannedBatch::planned(0, 0, 4, 120, 400)],
             estimator: done.estimator.clone(),
+            segmenter: done.segmenter.clone(),
+            segmentation_digest: done.segmentation_digest.clone(),
         },
         chrono::Utc::now(),
     )

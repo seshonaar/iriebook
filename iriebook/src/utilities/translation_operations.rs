@@ -232,6 +232,10 @@ pub struct TranslationOperation {
     /// Estimator label active when the plan was made. Persisted token numbers are
     /// plan-time snapshots and are not comparable across estimator revisions.
     pub estimator: String,
+    /// Segmentation algorithm identity and the boundaries it produced. A resume by a
+    /// build that would split the same source differently must refuse.
+    pub segmenter: String,
+    pub segmentation_digest: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// Batches the user explicitly accepted as possibly billed despite an unknown
@@ -253,6 +257,8 @@ pub struct OperationPlan {
     pub inputs: OperationInputs,
     pub batches: Vec<PlannedBatch>,
     pub estimator: String,
+    pub segmenter: String,
+    pub segmentation_digest: String,
 }
 
 impl TranslationOperation {
@@ -271,6 +277,8 @@ impl TranslationOperation {
             inputs: plan.inputs,
             status: OperationStatus::Planned,
             estimator: plan.estimator,
+            segmenter: plan.segmenter,
+            segmentation_digest: plan.segmentation_digest,
             created_at: at,
             updated_at: at,
             acknowledged_unknown: Vec::new(),
@@ -301,6 +309,10 @@ impl TranslationOperation {
         ensure!(
             !self.estimator.trim().is_empty(),
             "An operation must record the estimator its token numbers came from"
+        );
+        ensure!(
+            !self.segmenter.trim().is_empty() && !self.segmentation_digest.trim().is_empty(),
+            "An operation must record how its source was segmented"
         );
         self.model.validate()?;
         self.budget.validate()?;
@@ -550,6 +562,24 @@ impl TranslationOperation {
         &self.inputs == inputs
     }
 
+    /// Batches whose outcome is unknown and which a human has not yet acknowledged. This is
+    /// the single expression of the acknowledgement rule; callers consume it.
+    pub fn unacknowledged_unknown(&self) -> Vec<u32> {
+        self.batches
+            .iter()
+            .filter(|batch| matches!(batch.outcome, BatchOutcome::OutcomeUnknown { .. }))
+            .filter(|batch| !self.acknowledged_unknown.contains(&batch.index))
+            .map(|batch| batch.index)
+            .collect()
+    }
+
+    /// Whether a resume would return this batch to `Planned` before dispatching it.
+    pub fn needs_reset(&self, index: u32) -> bool {
+        self.batch(index)
+            .map(|batch| batch.outcome != BatchOutcome::Planned && self.retry_allowed(index))
+            .unwrap_or(false)
+    }
+
     /// Batches that a resume would actually dispatch: never a completed one, and never an
     /// unknown outcome without explicit acknowledgement.
     pub fn resumable_batches(&self) -> Vec<u32> {
@@ -613,6 +643,8 @@ mod tests {
                 inputs,
                 batches,
                 estimator: "test-estimator".into(),
+                segmenter: "blank_line_paragraphs/v1".into(),
+                segmentation_digest: "sha256:test".into(),
             },
             Utc::now(),
         )
@@ -705,6 +737,8 @@ mod provenance_tests {
                 },
                 batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
                 estimator: "utf8_bytes/3_round_up".into(),
+                segmenter: "blank_line_paragraphs/v1".into(),
+                segmentation_digest: "sha256:test".into(),
             },
             Utc::now(),
         )

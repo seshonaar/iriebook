@@ -6,12 +6,13 @@
 
 use crate::{
     engines::{
-        traits::TranslationContextEngine,
+        traits::{TranslationContextEngine, TranslationPromptEngine},
         translation::{
             context_budget::{
-                Assembly, ContextBudget, ContextRefusal, ContextRequest, ContextSummary, passages,
+                Assembly, ContextBudget, ContextRefusal, ContextRequest, ContextSummary,
+                segmentation_digest,
             },
-            prompt_assembly::{self, BatchPrompt},
+            prompt_assembly::BatchPrompt,
         },
     },
     managers::{
@@ -27,9 +28,10 @@ use crate::{
         translation_store::TranslationStore,
     },
     utilities::{
+        editorial::{EditorialWorkspace, SnapshotId},
         translation_chapters::ChapterId,
         translation_operations::{
-            BatchOutcome, OperationBudget, OperationId, OperationInputs, OperationKind,
+            ModelProvenance, OperationBudget, OperationId, OperationInputs, OperationKind,
             OperationPlan, OperationStatus, PlannedBatch, TranslationOperation,
         },
     },
@@ -41,6 +43,7 @@ use std::{path::Path, sync::Arc};
 pub struct TranslationGenerationManager {
     editorial: Arc<EditorialManager>,
     contexts: Arc<dyn TranslationContextEngine>,
+    prompts: Arc<dyn TranslationPromptEngine>,
     locks: Arc<ChapterGenerationLocks>,
 }
 
@@ -48,7 +51,7 @@ pub struct TranslationGenerationManager {
 /// them as provenance rather than resolving them again.
 pub struct GenerationRequest {
     pub chapter: ChapterId,
-    pub model: crate::utilities::translation_operations::ModelProvenance,
+    pub model: ModelProvenance,
     pub budget: ContextBudget,
     pub instructions: String,
 }
@@ -79,6 +82,11 @@ pub enum GenerationOutcome {
     InputsChanged {
         operation: TranslationOperation,
     },
+    /// A different segmentation would send different text for the same plan. Refuse rather
+    /// than silently translating a different division of the source.
+    SegmentationChanged {
+        operation: TranslationOperation,
+    },
     AlreadyFinished(TranslationOperation),
 }
 
@@ -86,11 +94,13 @@ impl TranslationGenerationManager {
     pub fn new(
         editorial: Arc<EditorialManager>,
         contexts: Arc<dyn TranslationContextEngine>,
+        prompts: Arc<dyn TranslationPromptEngine>,
         locks: Arc<ChapterGenerationLocks>,
     ) -> Self {
         Self {
             editorial,
             contexts,
+            prompts,
             locks,
         }
     }
@@ -103,36 +113,33 @@ impl TranslationGenerationManager {
     /// persists nothing: there is no half-planned operation to clean up.
     pub fn preview(&self, edition: &Path, request: GenerationRequest) -> Result<GenerationPreview> {
         let workspace = self.editorial.open(edition)?;
-        let chapter = workspace
-            .state
-            .chapters
-            .iter()
-            .find(|chapter| chapter.id == request.chapter)
-            .context("Chapter does not belong to this edition")?;
-        let source_text = workspace
+        let chapter_source = workspace
             .chapters
             .iter()
             .find(|candidate| candidate.id == request.chapter)
             .map(|candidate| candidate.source.clone())
             .context("Chapter source text is unavailable")?;
-        let previous_accepted = chapter
-            .acceptances
-            .last()
-            .map(|accepted| &accepted.translation);
+        let previous_accepted = workspace
+            .state
+            .chapters
+            .iter()
+            .find(|chapter| chapter.id == request.chapter)
+            .and_then(|chapter| chapter.acceptances.last())
+            .map(|accepted| accepted.translation.clone());
         let previous_text = previous_accepted
+            .as_ref()
             .map(|id| EditorialStore::read_snapshot(edition, id))
             .transpose()?;
 
         let assembly = self.contexts.assemble(&ContextRequest {
             budget: request.budget,
             instructions: &request.instructions,
-            chapter_source: &source_text,
+            chapter_source: &chapter_source,
             previous_accepted: previous_text.as_deref(),
             // Surrounding material is optional and currently omitted: the workspace cannot
             // yet offer adjacent chapters without inventing relevance.
             neighbours: &[],
         })?;
-
         let plan = match assembly {
             Assembly::Refused(refusal) => return Ok(GenerationPreview::Refused(refusal)),
             Assembly::Fits(plan) => plan,
@@ -148,6 +155,10 @@ impl TranslationGenerationManager {
         } else {
             Some(lease.store_snapshot(&request.instructions)?)
         };
+        let inputs = self
+            .evidence(&workspace, request.chapter, instructions, None)?
+            .context("Chapter does not belong to this edition")?;
+        let segmented = self.contexts.segment(&chapter_source);
 
         let operation = TranslationOperation::plan(
             OperationPlan {
@@ -163,14 +174,7 @@ impl TranslationGenerationManager {
                     safety_headroom: request.budget.safety_headroom,
                     protocol_overhead: request.budget.protocol_overhead,
                 },
-                inputs: OperationInputs {
-                    source_manuscript: workspace.state.manuscript.clone(),
-                    chapter_source: chapter.source.clone(),
-                    previous_source: None,
-                    previous_accepted: previous_accepted.cloned(),
-                    instructions,
-                    knowledge: None,
-                },
+                inputs,
                 batches: plan
                     .batches
                     .iter()
@@ -185,6 +189,8 @@ impl TranslationGenerationManager {
                     })
                     .collect(),
                 estimator: plan.summary.estimator.clone(),
+                segmenter: self.contexts.segmenter().into(),
+                segmentation_digest: segmentation_digest(&segmented),
             },
             Utc::now(),
         )?;
@@ -217,18 +223,7 @@ impl TranslationGenerationManager {
         ) {
             return Ok(GenerationOutcome::AlreadyFinished(operation));
         }
-        let unknown: Vec<u32> = operation
-            .batches
-            .iter()
-            .filter(|batch| {
-                matches!(
-                    batch.outcome,
-                    crate::utilities::translation_operations::BatchOutcome::OutcomeUnknown { .. }
-                )
-            })
-            .filter(|batch| !operation.acknowledged_unknown.contains(&batch.index))
-            .map(|batch| batch.index)
-            .collect();
+        let unknown = operation.unacknowledged_unknown();
         if !unknown.is_empty() {
             return Ok(GenerationOutcome::NeedsAcknowledgement {
                 operation,
@@ -243,33 +238,13 @@ impl TranslationGenerationManager {
             return Ok(GenerationOutcome::InputsChanged { operation });
         }
 
-        // A resume dispatches only what the record says is missing. Explicitly retryable
-        // batches (a recorded failure, or an unknown outcome a human acknowledged) are
-        // returned to `Planned` here; nothing else is ever re-queued.
-        let resumable = operation.resumable_batches();
-        if resumable.iter().any(|index| {
-            operation
-                .batch(*index)
-                .map(|batch| batch.outcome != BatchOutcome::Planned)
-                .unwrap_or(false)
-        }) {
-            let mut reset = operation.clone();
-            for index in &resumable {
-                if reset.batch(*index)?.outcome != BatchOutcome::Planned {
-                    reset.reset_for_retry(*index, Utc::now())?;
-                }
-            }
-            store.lease()?.save(&operation, &reset)?;
-            operation = reset;
-        }
-
-        let _held: ChapterGenerationLease<'_> = self
-            .locks
-            .acquire(operation.edition_id, operation.chapter)?;
         let manifest =
             TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
         let source_text = EditorialStore::read_snapshot(edition, &operation.inputs.chapter_source)?;
-        let segmented = passages(&source_text);
+        let segmented = self.contexts.segment(&source_text);
+        if segmentation_digest(&segmented) != operation.segmentation_digest {
+            return Ok(GenerationOutcome::SegmentationChanged { operation });
+        }
         let instructions = match &operation.inputs.instructions {
             Some(id) => EditorialStore::read_snapshot(edition, id)?,
             None => String::new(),
@@ -280,6 +255,24 @@ impl TranslationGenerationManager {
             .as_ref()
             .map(|id| EditorialStore::read_snapshot(edition, id))
             .transpose()?;
+
+        // A resume dispatches only what the record says is missing. Explicitly retryable
+        // batches are returned to `Planned` here; nothing else is ever re-queued.
+        let resumable = operation.resumable_batches();
+        if resumable.iter().any(|index| operation.needs_reset(*index)) {
+            let mut reset = operation.clone();
+            for index in &resumable {
+                if reset.needs_reset(*index) {
+                    reset.reset_for_retry(*index, Utc::now())?;
+                }
+            }
+            store.lease()?.save(&operation, &reset)?;
+            operation = reset;
+        }
+
+        let _held: ChapterGenerationLease<'_> = self
+            .locks
+            .acquire(operation.edition_id, operation.chapter)?;
 
         for index in operation.resumable_batches() {
             if cancellation.is_cancelled() {
@@ -293,7 +286,7 @@ impl TranslationGenerationManager {
                 .iter()
                 .map(|passage| passage.text)
                 .collect();
-            let messages = prompt_assembly::messages(&BatchPrompt {
+            let messages = self.prompts.messages(&BatchPrompt {
                 instructions: &instructions,
                 source_language: manifest.source_language.as_str(),
                 target_language: manifest.target_language.as_str(),
@@ -308,7 +301,7 @@ impl TranslationGenerationManager {
             };
             let digest = format!(
                 "sha256:{}",
-                crate::utilities::editorial::SnapshotId::for_text(
+                SnapshotId::for_text(
                     &serde_json::to_string(&request).context("Cannot digest the request")?
                 )
                 .as_str()
@@ -385,6 +378,33 @@ impl TranslationGenerationManager {
         Ok(settled)
     }
 
+    /// The one place editorial facts become operation evidence. Preview and resume both use
+    /// it, so a future field cannot be set in one and forgotten in the other.
+    fn evidence(
+        &self,
+        workspace: &EditorialWorkspace,
+        chapter: ChapterId,
+        instructions: Option<SnapshotId>,
+        knowledge: Option<SnapshotId>,
+    ) -> Result<Option<OperationInputs>> {
+        let Some(found) = workspace
+            .state
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == chapter)
+        else {
+            return Ok(None);
+        };
+        Ok(Some(OperationInputs {
+            source_manuscript: workspace.state.manuscript.clone(),
+            chapter_source: found.source.clone(),
+            previous_source: None,
+            previous_accepted: found.acceptances.last().map(|a| a.translation.clone()),
+            instructions,
+            knowledge,
+        }))
+    }
+
     /// Recompute the evidence a resume must still match. Instructions and knowledge are
     /// pinned by the plan itself, so only editorial state can drift here.
     fn current_inputs(
@@ -393,21 +413,11 @@ impl TranslationGenerationManager {
         operation: &TranslationOperation,
     ) -> Result<Option<OperationInputs>> {
         let workspace = self.editorial.open(edition)?;
-        let Some(chapter) = workspace
-            .state
-            .chapters
-            .iter()
-            .find(|chapter| chapter.id == operation.chapter)
-        else {
-            return Ok(None);
-        };
-        Ok(Some(OperationInputs {
-            source_manuscript: workspace.state.manuscript.clone(),
-            chapter_source: chapter.source.clone(),
-            previous_source: None,
-            previous_accepted: chapter.acceptances.last().map(|a| a.translation.clone()),
-            instructions: operation.inputs.instructions.clone(),
-            knowledge: operation.inputs.knowledge.clone(),
-        }))
+        self.evidence(
+            &workspace,
+            operation.chapter,
+            operation.inputs.instructions.clone(),
+            operation.inputs.knowledge.clone(),
+        )
     }
 }

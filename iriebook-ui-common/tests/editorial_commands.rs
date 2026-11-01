@@ -1,7 +1,9 @@
+use iriebook::managers::generation_locks::ChapterGenerationLocks;
 use iriebook::{
     resource_access::translation_store::TranslationStore, utilities::translation::EditionManifest,
 };
 use iriebook_ui_common::{editorial_commands as api, editorial_sessions::EditorialSessions};
+use std::sync::Arc;
 use std::{fs, path::PathBuf};
 
 struct Fixture {
@@ -29,7 +31,10 @@ impl Fixture {
     }
 
     fn sessions(&self) -> EditorialSessions {
-        EditorialSessions::new(self.root.path().into())
+        EditorialSessions::new(
+            self.root.path().into(),
+            Arc::new(ChapterGenerationLocks::new()),
+        )
     }
     fn path(&self) -> &str {
         self.book.to_str().unwrap()

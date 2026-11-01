@@ -1,3 +1,4 @@
+use iriebook::managers::generation_locks::ChapterGenerationLocks;
 use iriebook::{
     resource_access::translation_store::TranslationStore, utilities::translation::EditionManifest,
 };
@@ -7,6 +8,7 @@ use iriebook_ui_common::{
     editorial_sessions::EditorialSessions,
     editorial_sync::{self, EditorLatestRequest, EditorialRepositoryLatest},
 };
+use std::sync::Arc;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -103,7 +105,8 @@ fn request(root: &Path, view: &api::EditorWorkspace, text: &str) -> EditorLatest
 async fn get_latest_settles_exact_buffers_before_pulling() {
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     let source = RecordingLatest::default();
     let result = editorial_sync::latest(
@@ -126,7 +129,8 @@ async fn get_latest_settles_exact_buffers_before_pulling() {
 async fn blocked_settlement_never_starts_get_latest_and_keeps_the_advanced_checkpoint() {
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     fs::write(&path, "Competing external wording").unwrap();
     let source = RecordingLatest::default();
@@ -153,7 +157,8 @@ async fn blocked_settlement_never_starts_get_latest_and_keeps_the_advanced_check
 async fn pull_failure_returns_acknowledgments_without_retrying_or_losing_input() {
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     let source = RecordingLatest::failing("Pull rejected: divergent branches");
     let result = editorial_sync::latest(
@@ -184,7 +189,8 @@ async fn pull_failure_returns_acknowledgments_without_retrying_or_losing_input()
 async fn owned_editors_outside_the_batch_block_get_latest_before_any_pull() {
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     api::open(&sessions, path.to_str().unwrap()).unwrap();
     let source = RecordingLatest::default();
     let error = editorial_sync::latest(
@@ -205,7 +211,8 @@ async fn another_library_cannot_pull_through_this_owner() {
     let root = tempfile::tempdir().unwrap();
     let other = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     let source = RecordingLatest::default();
     let mut request = request(root.path(), &opened, "Must not publish");
@@ -223,7 +230,8 @@ async fn another_library_cannot_pull_through_this_owner() {
 async fn settled_editorial_state_must_be_committed_before_the_pull_is_attempted() {
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     let source = RecordingLatest::dirty();
     let result = editorial_sync::latest(
@@ -252,7 +260,8 @@ async fn settled_editorial_state_must_be_committed_before_the_pull_is_attempted(
 async fn unreadable_working_tree_is_reported_without_pulling() {
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     let source = RecordingLatest::unreadable_status();
     let result = editorial_sync::latest(
@@ -274,7 +283,8 @@ async fn unreadable_working_tree_is_reported_without_pulling() {
 async fn clean_tree_pulls_only_after_the_batch_settles() {
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     let source = RecordingLatest::default();
     let result = editorial_sync::latest(
@@ -293,7 +303,8 @@ async fn clean_tree_pulls_only_after_the_batch_settles() {
 async fn an_idle_acknowledgment_leaves_the_library_pullable() {
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
-    let sessions = EditorialSessions::new(root.path().into());
+    let sessions =
+        EditorialSessions::new(root.path().into(), Arc::new(ChapterGenerationLocks::new()));
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     let source = RecordingLatest::default();
     // A mounted editor resubmits the text its checkpoint already publishes: the
