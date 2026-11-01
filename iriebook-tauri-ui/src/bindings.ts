@@ -355,6 +355,14 @@ async editorialReconnect(libraryPath: string, request: EditorReconnectRequest) :
     else return { status: "error", error: e  as any };
 }
 },
+async editorialLiveRecovery(libraryPath: string, request: EditorLiveRequest) : Promise<Result<EditorOpening, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_live_recovery", { libraryPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async editorialGitSave(request: EditorGitRequest) : Promise<Result<EditorGitResult, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("editorial_git_save", { request }) };
@@ -797,6 +805,8 @@ export type EditorGitRequest = { workspace_path: string; message: string; editor
 export type EditorGitResult = { settlements: EditorGitOutcome[]; message: string | null; error: string | null }
 export type EditorLibrarySwitchRequest = { workspace_path: string; destination: string; editors: EditorGitInput[] }
 export type EditorLibrarySwitchResult = { settlements: EditorGitOutcome[]; books: BookInfo[]; error: string | null }
+export type EditorLiveAction = { type: "inspect" } | { type: "recover" } | { type: "resume"; checkpoint_id: string }
+export type EditorLiveRequest = { edition_id: string; expected_revision: string; action: EditorLiveAction }
 export type EditorOpening = { type: "opened"; workspace: EditorWorkspace } | { type: "resume_required"; checkpoints: EditorCheckpoint[]; after_recovery: boolean } | { type: "recovery_required" }
 export type EditorReconnectRequest = { edition_id: string; expected_revision: string }
 export type EditorRequest = { edition_id: string; expected_revision: string; action: EditorAction }

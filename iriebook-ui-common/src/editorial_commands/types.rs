@@ -6,6 +6,27 @@ use specta::Type;
 
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
+pub struct EditorLiveRequest {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+    #[specta(type = String)]
+    pub expected_revision: EditorialToken,
+    pub action: EditorLiveAction,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EditorLiveAction {
+    Inspect,
+    Recover,
+    Resume {
+        #[specta(type = String)]
+        checkpoint_id: EditorialToken,
+    },
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
 pub struct EditorReconnectRequest {
     #[specta(type = String)]
     pub edition_id: EditionId,

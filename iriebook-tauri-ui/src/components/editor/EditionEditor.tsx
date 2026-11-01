@@ -22,7 +22,15 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
         <p>{t("editor.connection.required")}</p>
         <button type="button" disabled={editor.busy || !attached} onClick={() => void editor.reconnect()}>{t("editor.connection.reconnect")}</button>
       </div>}
-      <EditorialOpeningPrompt opening={editor.opening} busy={editor.busy} recover={editor.recover} resume={editor.resume} inspect={editor.inspect} />
+      {editor.view && libraryPath && <div>
+        <button type="button" disabled={editor.busy || editor.needsReconnect || !attached} onClick={() => void editor.inspectLive()}>{t("editor.live.inspect")}</button>
+        {editor.recoveryPaused && <p role="status">{t("editor.live.paused")}</p>}
+      </div>}
+      <EditorialOpeningPrompt opening={editor.opening} busy={editor.busy || editor.needsReconnect || !attached}
+        ownedCheckpointId={editor.view?.checkpoint_id}
+        recover={editor.view ? editor.recoverLive : editor.recover}
+        resume={editor.view ? editor.resumeLive : editor.resume}
+        inspect={editor.view ? editor.inspectLive : editor.inspect} />
       {!editor.view && !editor.opening && editor.error && <button type="button" disabled={editor.busy} onClick={() => void editor.inspect()}>{t("editor.retryOpen")}</button>}
       {!editor.view && !editor.opening && !editor.busy && !editor.error && <p>{t("editor.chooseEdition")}</p>}
       {editor.view && chapter && <>
@@ -43,9 +51,9 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           {editor.view.source_matches_at_last_refresh === false && <span data-testid="editor-source-stale">{t("editor.sourceStale")}</span>}
         </div>
         <div className="flex gap-3">
-          <button type="button" disabled={editor.busy || editor.needsReconnect || !attached} onClick={() => void editor.write({ type: "save" })}>{t("editor.save")}</button>
-          <button type="button" disabled={editor.busy || editor.needsReconnect || !attached} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>{t("editor.accept")}</button>
-          <button type="button" disabled={editor.busy || editor.needsReconnect || !attached} onClick={() => void editor.write({ type: "refresh" })}>{t("editor.refresh")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || editor.recoveryPaused || !attached} onClick={() => void editor.write({ type: "save" })}>{t("editor.save")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || editor.recoveryPaused || !attached} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>{t("editor.accept")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || editor.recoveryPaused || !attached} onClick={() => void editor.write({ type: "refresh" })}>{t("editor.refresh")}</button>
         </div>
         {editor.pending && <p>{t("editor.settleBeforeNavigation")}</p>}
         {editor.view.chapters.map(item => (
@@ -56,10 +64,10 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           </div>
         ))}
         {editor.view.review && <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
-          disabled={editor.busy || editor.pending || editor.needsReconnect || !attached} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />}
+          disabled={editor.busy || editor.pending || editor.needsReconnect || editor.recoveryPaused || !attached} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />}
         {editor.view.review && <EditorialSourceAdoption key={`structure:${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
           libraryPath={libraryPath}
-          disabled={editor.busy || editor.pending || editor.needsReconnect || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
+          disabled={editor.busy || editor.pending || editor.needsReconnect || editor.recoveryPaused || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
       </>}
     </section>
   );

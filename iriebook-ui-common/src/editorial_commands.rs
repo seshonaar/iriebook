@@ -35,6 +35,21 @@ pub fn reconnect(
     presentation::workspace(sessions.reconnect(request.edition_id, request.expected_revision)?)
 }
 
+pub fn live_recovery(
+    sessions: &EditorialSessions,
+    request: EditorLiveRequest,
+) -> Result<EditorOpening> {
+    use crate::editorial_sessions::EditorialRecoveryAction;
+    let action = match request.action {
+        EditorLiveAction::Inspect => EditorialRecoveryAction::Inspect,
+        EditorLiveAction::Recover => EditorialRecoveryAction::Recover,
+        EditorLiveAction::Resume { checkpoint_id } => {
+            EditorialRecoveryAction::Resume(checkpoint_id)
+        }
+    };
+    opening(sessions.live_recovery(request.edition_id, request.expected_revision, action)?)
+}
+
 pub fn recover_open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorOpening> {
     opening(sessions.recover_for_open(edition(book_path)?)?)
 }
