@@ -626,20 +626,68 @@ impl TranslationOperation {
         Ok(())
     }
 
-    /// Cross-record rule: one live successor per attempt. An interrupted regeneration must not
-    /// leave two records claiming the same attempt number, because the audit trail could no
-    /// longer say which one is the real successor.
-    pub fn ensure_no_live_successor(operations: &[Self], prior: OperationId) -> Result<()> {
-        let live: Vec<OperationId> = operations
+    /// Cross-record rule: at most one successor per attempt, live or already superseded.
+    ///
+    /// Filtering to live successors looked lenient but was a fork: after a crash the parent
+    /// stays live, and once the child was itself superseded the parent became regenerable
+    /// again, producing a second child with the same attempt number. Any successor therefore
+    /// blocks, and the refusal names the current tip of the chain.
+    pub fn ensure_no_successor(operations: &[Self], prior: OperationId) -> Result<()> {
+        if operations
             .iter()
-            .filter(|operation| operation.supersedes == Some(prior))
-            .filter(|operation| operation.status != OperationStatus::Superseded)
-            .map(|operation| operation.id)
-            .collect();
+            .any(|operation| operation.supersedes == Some(prior))
+        {
+            let advice = match Self::live_tip(operations, prior) {
+                Some(tip) => format!("regenerate attempt {} ({}) instead", tip.attempt, tip.id),
+                None => "there is no live tip to continue from".to_string(),
+            };
+            anyhow::bail!(
+                "This attempt already has a successor; {advice} rather than superseding this \
+                 attempt twice"
+            );
+        }
+        Ok(())
+    }
+
+    /// Follow successor links from `prior` to the newest attempt that is still in play.
+    pub fn live_tip(operations: &[Self], prior: OperationId) -> Option<&Self> {
+        let mut current = prior;
+        loop {
+            let next = operations
+                .iter()
+                .filter(|operation| operation.supersedes == Some(current))
+                .max_by_key(|operation| operation.attempt);
+            match next {
+                // A terminal attempt that is itself superseded is not a tip to continue from.
+                None => {
+                    return operations
+                        .iter()
+                        .find(|operation| operation.id == current)
+                        .filter(|operation| operation.status != OperationStatus::Superseded);
+                }
+                Some(next) if next.status == OperationStatus::Superseded => {
+                    // The chain moved past this child; keep walking from it.
+                    current = next.id;
+                }
+                Some(next) => return Some(next),
+            }
+        }
+    }
+
+    /// Complete a supersede whose status write was lost to a crash. The successor already
+    /// exists, so the parent is superseded in fact; this only makes the record say so.
+    /// Deliberately not gated by the acknowledgement rule: it sends nothing.
+    pub fn reconcile_supersession(&mut self, successor: &Self, at: DateTime<Utc>) -> Result<()> {
         ensure!(
-            live.is_empty(),
-            "This attempt already has a successor ({live:?}); regenerate that attempt instead of              superseding this one twice"
+            successor.supersedes == Some(self.id),
+            "Only this attempt's own successor can reconcile its supersession"
         );
+        ensure!(
+            self.status != OperationStatus::Superseded,
+            "This attempt is already superseded"
+        );
+        self.status = OperationStatus::Superseded;
+        self.touch(at);
         Ok(())
     }
 
@@ -814,22 +862,56 @@ mod tests {
     }
 
     #[test]
-    fn one_attempt_cannot_accumulate_two_live_successors() {
+    fn a_superseded_successor_still_blocks_a_second_child() {
         let prior = operation();
         let first = successor_of(&prior, prior.chapter);
         assert!(
-            TranslationOperation::ensure_no_live_successor(
-                &[prior.clone(), first.clone()],
-                prior.id
-            )
-            .is_err()
+            TranslationOperation::ensure_no_successor(&[prior.clone(), first.clone()], prior.id)
+                .is_err()
         );
-        // A superseded successor no longer blocks, because the chain moved on.
+        // Even once the child is itself superseded, the parent may not gain a second child:
+        // that was the fork reachable by following the refusal message.
         let mut historical = first.clone();
         historical.supersede(Utc::now()).unwrap();
+        let error = TranslationOperation::ensure_no_successor(
+            &[prior.clone(), historical.clone()],
+            prior.id,
+        )
+        .unwrap_err();
         assert!(
-            TranslationOperation::ensure_no_live_successor(&[prior.clone(), historical], prior.id)
-                .is_ok()
+            error.to_string().contains("already has a successor"),
+            "{error}"
+        );
+        // With no live attempt after it, the advice says so rather than pointing nowhere.
+        assert!(error.to_string().contains("no live tip"), "{error}");
+    }
+
+    #[test]
+    fn the_live_tip_of_a_chain_is_the_newest_attempt_still_in_play() {
+        let prior = operation();
+        let child = successor_of(&prior, prior.chapter);
+        let grandchild = successor_of(&child, prior.chapter);
+        let mut superseded_child = child.clone();
+        superseded_child.supersede(Utc::now()).unwrap();
+        let operations = vec![prior.clone(), superseded_child, grandchild.clone()];
+        let tip = TranslationOperation::live_tip(&operations, prior.id).unwrap();
+        assert_eq!(tip.id, grandchild.id);
+    }
+
+    #[test]
+    fn reconciling_a_lost_supersede_makes_the_record_tell_the_truth() {
+        let prior = operation();
+        let child = successor_of(&prior, prior.chapter);
+        let mut healed = prior.clone();
+        healed.reconcile_supersession(&child, Utc::now()).unwrap();
+        assert_eq!(healed.status, OperationStatus::Superseded);
+        // Only this attempt's own successor may reconcile it, and only once.
+        assert!(healed.reconcile_supersession(&child, Utc::now()).is_err());
+        let mut unrelated = operation();
+        assert!(
+            unrelated
+                .reconcile_supersession(&child, Utc::now())
+                .is_err()
         );
     }
 

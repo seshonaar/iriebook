@@ -133,12 +133,36 @@ impl TranslationGenerationManager {
         if let Some(recovered) = store.lease()?.recover(&prior, Utc::now())? {
             prior = recovered;
         }
-        // Aggregate policy, not manager policy.
-        prior.ensure_regenerable()?;
-        // Two records are involved, so the manager is the only place that can ask this. The
-        // rule itself stays on the aggregate.
+        // Two records are involved, so the manager is the only place that can ask these. The
+        // rules themselves stay on the aggregate.
         let existing = store.list()?;
-        TranslationOperation::ensure_no_live_successor(&existing, prior.id)?;
+        // Heal an interrupted supersede before deciding: if a child already exists, this
+        // attempt is superseded in fact even when the crash lost the status write. Without
+        // this the record would keep looking current for as long as the child lived.
+        if let Some(child) = existing
+            .iter()
+            .find(|operation| operation.supersedes == Some(prior.id))
+            .cloned()
+        {
+            if prior.status != OperationStatus::Superseded {
+                let mut healed = prior.clone();
+                healed.reconcile_supersession(&child, Utc::now())?;
+                store.lease()?.save(&prior, &healed)?;
+                prior = healed;
+            }
+            let tip = TranslationOperation::live_tip(&existing, prior.id);
+            let advice = tip
+                .map(|tip| format!(" Regenerate attempt {} ({}) instead.", tip.attempt, tip.id))
+                .unwrap_or_default();
+            anyhow::bail!(
+                "Attempt {} has already been superseded by a later attempt.{advice}",
+                prior.attempt
+            );
+        }
+        prior.ensure_regenerable()?;
+        // Defensive: the healing above should make this unreachable, but a fork must remain
+        // inexpressible even if a future entry point skips the healing step.
+        TranslationOperation::ensure_no_successor(&existing, prior.id)?;
         self.plan(edition, request, Some(prior))
     }
 

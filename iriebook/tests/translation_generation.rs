@@ -735,8 +735,98 @@ async fn an_interrupted_regeneration_cannot_produce_two_attempts_with_one_number
         .manager()
         .regenerate(&f.edition, done.id, f.request(chapter))
         .unwrap_err();
+    // The interrupted supersede is repaired and the refusal names the attempt to continue.
     assert!(
-        error.to_string().contains("already has a successor"),
+        error.to_string().contains("superseded by a later attempt"),
         "{error}"
     );
+    assert!(error.to_string().contains("Regenerate attempt"), "{error}");
+}
+
+#[tokio::test]
+async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let first = f.preview();
+    let provider = ScriptedProvider::new();
+    let GenerationOutcome::Completed(done) = f
+        .manager()
+        .run(&f.edition, first.id, &provider, &CancellationSignal::new())
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+
+    // Crash window: the successor A exists, the predecessor's status write was lost.
+    let build = |prior: &iriebook::utilities::translation_operations::TranslationOperation,
+                 attempt: u32| {
+        iriebook::utilities::translation_operations::TranslationOperation::plan(
+            iriebook::utilities::translation_operations::OperationPlan {
+                kind: iriebook::utilities::translation_operations::OperationKind::TranslateChapter,
+                edition_id: prior.edition_id,
+                chapter: prior.chapter,
+                attempt,
+                supersedes: Some(prior.id),
+                model: prior.model.clone(),
+                budget: prior.budget,
+                inputs: prior.inputs.clone(),
+                batches: prior.batches.clone(),
+                estimator: prior.estimator.clone(),
+                segmenter: prior.segmenter.clone(),
+                segmentation_digest: prior.segmentation_digest.clone(),
+            },
+            chrono::Utc::now(),
+        )
+        .unwrap()
+    };
+    let orphan = build(&done, done.attempt + 1);
+    f.store().lease().unwrap().save_new(&orphan).unwrap();
+
+    // Refused, and the predecessor's record now tells the truth instead of looking current.
+    let error = f
+        .manager()
+        .regenerate(&f.edition, done.id, f.request(chapter))
+        .map(|_| ())
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("superseded by a later attempt"),
+        "{error}"
+    );
+    let healed = f.store().lease().unwrap().load(done.id).unwrap();
+    assert_eq!(
+        healed.status,
+        iriebook::utilities::translation_operations::OperationStatus::Superseded
+    );
+
+    // Following the advice to the child is legitimate and continues the line.
+    let child = f
+        .manager()
+        .regenerate(&f.edition, orphan.id, f.request(chapter))
+        .unwrap();
+    let grandchild = match child {
+        GenerationPreview::Planned { operation, .. } => operation,
+        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+    };
+    assert_eq!(grandchild.attempt, 3);
+    assert_eq!(grandchild.supersedes, Some(orphan.id));
+
+    // And the predecessor can never be regenerated again: no fork, no duplicate number.
+    assert!(
+        f.manager()
+            .regenerate(&f.edition, done.id, f.request(chapter))
+            .is_err()
+    );
+    let stored = f.store().list().unwrap();
+    let mut attempts: Vec<u32> = stored.iter().map(|operation| operation.attempt).collect();
+    attempts.sort();
+    assert_eq!(attempts, vec![1, 2, 3]);
+    let live: Vec<_> = stored
+        .iter()
+        .filter(|operation| {
+            operation.status
+                != iriebook::utilities::translation_operations::OperationStatus::Superseded
+        })
+        .collect();
+    assert_eq!(live.len(), 1, "exactly one attempt may remain in play");
 }
