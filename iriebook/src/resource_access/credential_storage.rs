@@ -23,6 +23,10 @@ const GITHUB_USERNAME: &str = "oauth-token";
 const GOOGLE_SERVICE_NAME: &str = "iriebook-google";
 const GOOGLE_USERNAME: &str = "oauth-token";
 
+/// One service for every translation provider secret. The account is the connection
+/// identity, so a connection record can name its credential without ever holding it.
+const PROVIDER_SERVICE_NAME: &str = "iriebook-translation-provider";
+
 #[cfg(feature = "e2e-mocks")]
 static MOCK_STORAGE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
 
@@ -236,6 +240,20 @@ impl CredentialStore {
     /// * `false` if token doesn't exist or retrieval fails
     pub fn has_google_token() -> bool {
         Self::has(GOOGLE_SERVICE_NAME, GOOGLE_USERNAME)
+    }
+
+    /// Store a translation provider secret under a connection identity.
+    pub fn store_provider_secret(account: &str, secret: &str) -> Result<(), IrieBookError> {
+        Self::store(PROVIDER_SERVICE_NAME, account, secret)
+    }
+
+    /// Retrieve a translation provider secret, or an error naming the account.
+    pub fn retrieve_provider_secret(account: &str) -> Result<String, IrieBookError> {
+        Self::retrieve(PROVIDER_SERVICE_NAME, account)
+    }
+
+    pub fn delete_provider_secret(account: &str) -> Result<(), IrieBookError> {
+        Self::delete(PROVIDER_SERVICE_NAME, account)
     }
 }
 
