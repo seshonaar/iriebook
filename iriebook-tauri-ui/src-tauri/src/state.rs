@@ -36,6 +36,23 @@ pub struct AppStateHolder {
 }
 
 impl AppStateHolder {
+    pub fn inspect_library_status(
+        &self,
+    ) -> Result<iriebook_ui_common::editorial_libraries::EditorLibraryStatus, String> {
+        self.libraries
+            .inspect_status()
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    pub fn confirm_library_status(
+        &self,
+        status: iriebook_ui_common::editorial_libraries::EditorLibraryStatus,
+        displayed_library: String,
+    ) -> Result<iriebook_ui_common::editorial_libraries::EditorLibraryAttachment, String> {
+        self.libraries
+            .confirm_presentation(status, Some(std::path::Path::new(&displayed_library)))
+            .map_err(|e| format!("{e:#}"))
+    }
     pub fn new() -> Self {
         Self {
             libraries: EditorialLibraries::default(),

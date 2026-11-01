@@ -7,6 +7,7 @@ import {
 } from "./contexts/actions";
 import { useSession } from "./hooks/useSession";
 import { useFolderSelection } from "./hooks/useFolderSelection";
+import { LibraryOwnerRecovery } from "./components/LibraryOwnerRecovery";
 import { useProcessingEvents } from "./hooks/useProcessingEvents";
 import { BookList } from "./components/BookList";
 import { ProcessingPanel } from "./components/ProcessingPanel";
@@ -77,6 +78,7 @@ function AppContent() {
         onSelectFolder={handleSelectFolder}
         currentFolder={state.selectedFolder}
       />
+      <LibraryOwnerRecovery />
       <div className="container mx-auto max-w-full p-6 lg:p-10 flex-1 flex flex-col overflow-auto">
         {/* Error Display */}
         {state.error && (

@@ -13,20 +13,34 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const [selected, setSelected] = useState<string | null>(null);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
   const pendingHere = editor.input?.id === chapter?.id;
+  const durablePaused = editor.recoveryPaused || editor.statusPaused;
 
   return (
     <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-col gap-3">
       {editor.error && <p role="alert" className="text-destructive">{editor.error}</p>}
       {editor.busy && <p role="status">{t("editor.saving")}</p>}
+      {editor.view && libraryPath && <div>
+        <button type="button" disabled={editor.busy || !attached} onClick={() => void editor.inspectStatus()}>{t("editor.status.inspect")}</button>
+        {editor.statusPaused && <p role="status">{t("editor.status.paused")}</p>}
+        {editor.observedStatus && <section aria-label={t("editor.status.title")}>
+          <p>{t("editor.status.explanation")}</p>
+          <p>{t("editor.status.acknowledged")}: <code>{editor.view.revision}</code></p>
+          <p>{t("editor.status.observed")}: <code>{editor.observedStatus.workspace.revision}</code></p>
+          <code>{editor.observedStatus.workspace.checkpoint_id}</code>
+          {editor.observedStatus.workspace.chapters.map(chapter => <pre key={chapter.id} className="whitespace-pre-wrap">{chapter.text}</pre>)}
+          {(editor.observedStatus.recovery_required || editor.observedStatus.requires_resume) && <p>{t("editor.status.recoveryRequired")}</p>}
+          <button type="button" disabled={editor.busy || !attached} onClick={() => void editor.confirmStatus()}>{t("editor.status.confirm")}</button>
+        </section>}
+      </div>}
       {editor.needsReconnect && <div role="status">
         <p>{t("editor.connection.required")}</p>
-        <button type="button" disabled={editor.busy || !attached} onClick={() => void editor.reconnect()}>{t("editor.connection.reconnect")}</button>
+        <button type="button" disabled={editor.busy || editor.statusPaused || !attached} onClick={() => void editor.reconnect()}>{t("editor.connection.reconnect")}</button>
       </div>}
       {editor.view && libraryPath && <div>
-        <button type="button" disabled={editor.busy || editor.needsReconnect || !attached} onClick={() => void editor.inspectLive()}>{t("editor.live.inspect")}</button>
+        <button type="button" disabled={editor.busy || editor.needsReconnect || editor.statusPaused || !attached} onClick={() => void editor.inspectLive()}>{t("editor.live.inspect")}</button>
         {editor.recoveryPaused && <p role="status">{t("editor.live.paused")}</p>}
       </div>}
-      <EditorialOpeningPrompt opening={editor.opening} busy={editor.busy || editor.needsReconnect || !attached}
+      <EditorialOpeningPrompt opening={editor.opening} busy={editor.busy || editor.needsReconnect || editor.statusPaused || !attached}
         ownedCheckpointId={editor.view?.checkpoint_id}
         recover={editor.view ? editor.recoverLive : editor.recover}
         resume={editor.view ? editor.resumeLive : editor.resume}
@@ -51,9 +65,9 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           {editor.view.source_matches_at_last_refresh === false && <span data-testid="editor-source-stale">{t("editor.sourceStale")}</span>}
         </div>
         <div className="flex gap-3">
-          <button type="button" disabled={editor.busy || editor.needsReconnect || editor.recoveryPaused || !attached} onClick={() => void editor.write({ type: "save" })}>{t("editor.save")}</button>
-          <button type="button" disabled={editor.busy || editor.needsReconnect || editor.recoveryPaused || !attached} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>{t("editor.accept")}</button>
-          <button type="button" disabled={editor.busy || editor.needsReconnect || editor.recoveryPaused || !attached} onClick={() => void editor.write({ type: "refresh" })}>{t("editor.refresh")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || durablePaused || !attached} onClick={() => void editor.write({ type: "save" })}>{t("editor.save")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || durablePaused || !attached} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>{t("editor.accept")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || durablePaused || !attached} onClick={() => void editor.write({ type: "refresh" })}>{t("editor.refresh")}</button>
         </div>
         {editor.pending && <p>{t("editor.settleBeforeNavigation")}</p>}
         {editor.view.chapters.map(item => (
@@ -64,10 +78,10 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           </div>
         ))}
         {editor.view.review && <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
-          disabled={editor.busy || editor.pending || editor.needsReconnect || editor.recoveryPaused || !attached} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />}
+          disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />}
         {editor.view.review && <EditorialSourceAdoption key={`structure:${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
           libraryPath={libraryPath}
-          disabled={editor.busy || editor.pending || editor.needsReconnect || editor.recoveryPaused || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
+          disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
       </>}
     </section>
   );

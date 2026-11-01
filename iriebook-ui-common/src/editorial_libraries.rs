@@ -7,6 +7,7 @@ use crate::{
     ui_state::BookInfo,
 };
 use anyhow::{Context, Result, ensure};
+use iriebook::utilities::editorial_drafts::EditorialToken;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::{
@@ -30,8 +31,12 @@ pub struct EditorLibrarySwitchResult {
     pub error: Option<String>,
 }
 
+mod status;
+pub use status::{EditorLibraryAttachment, EditorLibraryStatus};
+
 #[derive(Default)]
 struct Owners {
+    generation: Option<EditorialToken>,
     active: Option<PathBuf>,
     cached: HashMap<PathBuf, Arc<AppState>>,
 }
@@ -74,6 +79,7 @@ impl EditorialLibraries {
             .cached
             .insert(path.clone(), Arc::new(create(path.clone())));
         owners.active = Some(path);
+        owners.generation = Some(EditorialToken::new_v4());
         Ok(())
     }
 
@@ -164,6 +170,7 @@ impl EditorialLibraries {
         }
         owners.cached.insert(destination.clone(), next);
         owners.active = Some(destination);
+        owners.generation = Some(EditorialToken::new_v4());
         Ok(EditorLibrarySwitchResult {
             settlements,
             books,

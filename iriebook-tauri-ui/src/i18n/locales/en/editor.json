@@ -68,6 +68,24 @@
     "required": "This editor needs an explicit reconnect to its library. Your wording and undo history are preserved; reconnect does not save or replay a branch.",
     "reconnect": "Reconnect editor"
   },
+  "owner": {
+    "title": "Library owner recovery",
+    "inspect": "Inspect active library",
+    "confirm": "Use inspected active library",
+    "explanation": "If a library-switch reply was lost, review the actual active owner before reconnecting this display. Confirmation does not switch libraries, settle input, or select checkpoints. Retained editors keep their wording and require their own explicit reconnect.",
+    "displayed": "Displayed library",
+    "actual": "Actual active library"
+  },
+  "status": {
+    "title": "Observed editor status",
+    "inspect": "Inspect editor status",
+    "confirm": "Confirm inspected editor status",
+    "paused": "Durable operations are paused while you review editor ownership. Your current typing and undo history are preserved. If the active library differs, inspect and confirm the active library first.",
+    "explanation": "Review the owned checkpoint wording and revision after an uncertain response. Confirmation validates this inspected revision; it does not save, acknowledge local typing, replace the document, Refresh, or replay a branch.",
+    "acknowledged": "Last acknowledged revision",
+    "observed": "Inspected revision",
+    "recoveryRequired": "Publication recovery or explicit checkpoint continuation is still required. Confirmation will not bypass it; use Inspect publication recovery afterward."
+  },
   "git": {
     "busy": "A Git save is already in progress.",
     "missingAcknowledgment": "A Git settlement acknowledgment is missing. Your editor buffer is preserved; reconnect explicitly before continuing."

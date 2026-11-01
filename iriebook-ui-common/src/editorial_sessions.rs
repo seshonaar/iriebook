@@ -41,6 +41,12 @@ pub struct EditorialSessionView {
     pub source_matches_at_last_refresh: Option<bool>,
 }
 
+pub struct EditorialSessionStatus {
+    pub view: EditorialSessionView,
+    pub requires_resume: bool,
+    pub recovery_required: bool,
+}
+
 pub enum EditorialIntent {
     Save,
     Accept(ChapterId),

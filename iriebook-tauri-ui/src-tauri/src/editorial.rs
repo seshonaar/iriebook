@@ -6,6 +6,47 @@ use tauri::State;
 
 #[tauri::command]
 #[specta::specta]
+pub fn editorial_inspect_library_status(
+    state: State<AppStateHolder>,
+) -> Result<iriebook_ui_common::editorial_libraries::EditorLibraryStatus, String> {
+    state.inspect_library_status()
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn editorial_confirm_library_status(
+    state: State<AppStateHolder>,
+    status: iriebook_ui_common::editorial_libraries::EditorLibraryStatus,
+    displayed_library: String,
+) -> Result<iriebook_ui_common::editorial_libraries::EditorLibraryAttachment, String> {
+    state.confirm_library_status(status, displayed_library)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn editorial_inspect_status(
+    state: State<AppStateHolder>,
+    library_path: String,
+    request: EditorStatusQuery,
+) -> Result<EditorSessionStatus, String> {
+    let state = state.for_library(Some(&library_path))?;
+    api::inspect_status(&state.editorial_sessions(), request.edition_id)
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn editorial_confirm_status(
+    state: State<AppStateHolder>,
+    library_path: String,
+    request: EditorStatusConfirmation,
+) -> Result<EditorSessionStatus, String> {
+    let state = state.for_library(Some(&library_path))?;
+    api::confirm_status(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn editorial_live_recovery(
     state: State<AppStateHolder>,
     library_path: String,

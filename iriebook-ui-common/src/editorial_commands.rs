@@ -35,6 +35,34 @@ pub fn reconnect(
     presentation::workspace(sessions.reconnect(request.edition_id, request.expected_revision)?)
 }
 
+pub fn inspect_status(
+    sessions: &EditorialSessions,
+    id: iriebook::utilities::translation::EditionId,
+) -> Result<EditorSessionStatus> {
+    let status = sessions.inspect_status(id)?;
+    Ok(EditorSessionStatus {
+        workspace: presentation::workspace(status.view)?,
+        requires_resume: status.requires_resume,
+        recovery_required: status.recovery_required,
+    })
+}
+
+pub fn confirm_status(
+    sessions: &EditorialSessions,
+    request: EditorStatusConfirmation,
+) -> Result<EditorSessionStatus> {
+    let status = sessions.confirm_status(
+        request.edition_id,
+        request.checkpoint_id,
+        request.expected_revision,
+    )?;
+    Ok(EditorSessionStatus {
+        workspace: presentation::workspace(status.view)?,
+        requires_resume: status.requires_resume,
+        recovery_required: status.recovery_required,
+    })
+}
+
 pub fn live_recovery(
     sessions: &EditorialSessions,
     request: EditorLiveRequest,
