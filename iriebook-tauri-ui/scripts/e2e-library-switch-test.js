@@ -195,26 +195,18 @@ try {
   const diskRevision = afterSwitch.revision;
   console.log("SWITCH ok: buffer settled before departing; revision advanced; acceptance preserved; destination catalog returned");
 
-  // The live session token after settlement is one of the two revision
-  // tokens the workflow produced (acknowledgment or canonical state).
-  // Suspension and reconnect must be asserted with the REAL session token,
-  // distinguished by the reconnect-flavored refusal, not by any error.
-  const trySettle = async revision => {
-    const reply = await callEditorial("editorial_settle", { request: {
-      edition_id: editionId, expected_revision: revision, edit: null, intent: { type: "save" } },
-      libraryPath: rootA.library });
-    const text = JSON.stringify(reply);
-    const kind = reply.__invoke_error || reply.status === "error"
-      ? (/reconnect/i.test(text) ? "reconnect" : /revision/i.test(text) ? "revision" : "other")
-      : "ok";
-    return { kind, text, revision };
-  };
-  let suspension = await trySettle(acknowledgedRevision);
-  if (suspension.kind === "revision") suspension = await trySettle(diskRevision);
-  assert.equal(suspension.kind, "reconnect",
-    `detached session must refuse ordinary settlement as reconnect-required: ${suspension.text.slice(0, 220)}`);
-  const sessionRevision = suspension.revision;
-  console.log("SUSPENSION ok: ordinary settlement refuses as reconnect-required on the detached session");
+  // ---- Qualification: rootA-qualified requests cannot hit another library -
+  // rootB owns the session after departure, so a rootA-qualified settlement
+  // is refused at EditorialLibraries::for_library qualification, before any
+  // session or token is examined. (The cached-source Arc suspension itself
+  // stays Rust-pinned; this asserts the machine-local request qualification.)
+  const crossLibrary = await callEditorial("editorial_settle", { request: {
+    edition_id: editionId, expected_revision: acknowledgedRevision, edit: null, intent: { type: "save" } },
+    libraryPath: rootA.library });
+  const crossLibraryText = JSON.stringify(crossLibrary);
+  assert.ok(crossLibrary.__invoke_error,
+    `a rootA-qualified settlement while rootB is active must be refused at qualification: ${crossLibraryText.slice(0, 220)}`);
+  console.log("QUALIFICATION ok: rootA-qualified settlement refused while rootB owns the session");
 
   // ---- RETURN B->A: cached owner reused; reconnect gates settlement --------
   const returned = await callEditorial("editorial_switch_library", { request: {
@@ -227,17 +219,22 @@ try {
   const beforeReturnManuscript = sha256(readFileSync(manuscript, "utf8"));
   assert.equal(beforeReturnRevision, diskRevision, "return must reuse the cached owner, not re-open a branch");
 
-  const stillDetached = await trySettle(sessionRevision);
-  assert.equal(stillDetached.kind, "reconnect",
-    `return must keep settlement gated until explicit reconnect: ${stillDetached.text.slice(0, 220)}`);
+  // Back on the owning library with the authoritative acknowledged revision,
+  // the reconnect gate itself is what refuses ordinary settlement.
+  const stillDetached = await callEditorial("editorial_settle", { request: {
+    edition_id: editionId, expected_revision: acknowledgedRevision, edit: null, intent: { type: "save" } },
+    libraryPath: rootA.library });
+  const stillDetachedText = JSON.stringify(stillDetached);
+  assert.ok(stillDetached.__invoke_error && /reconnect/i.test(stillDetached.__invoke_error),
+    `settlement with the acknowledged revision must be gated as reconnect-required: ${stillDetachedText.slice(0, 220)}`);
 
   const reconnected = await callEditorial("editorial_reconnect", { libraryPath: rootA.library,
-    request: { edition_id: editionId, expected_revision: sessionRevision } });
+    request: { edition_id: editionId, expected_revision: acknowledgedRevision } });
   assert.ok(!reconnected.__invoke_error, `reconnect IPC failed: ${reconnected.__invoke_error}`);
   // Raw invoke resolves with the unwrapped command value (the {status,data}
   // wrapper belongs to the generated bindings layer, not to IPC).
   assert.ok(reconnected && reconnected.revision, `reconnect failed: ${JSON.stringify(reconnected).slice(0, 200)}`);
-  assert.equal(reconnected.revision, sessionRevision, "reconnect must return the same owned session revision");
+  assert.equal(reconnected.revision, acknowledgedRevision, "reconnect must return the same owned session revision");
   const reconnectWorkspaceChapter = (reconnected.chapters ?? []).find(c => c.id === ch1.id);
   assert.ok(reconnectWorkspaceChapter, "reconnected workspace lost the chapter identity");
   assert.equal(sha256(readFileSync(manuscript, "utf8")), beforeReturnManuscript,
@@ -246,7 +243,7 @@ try {
     "read-only reconnect must not advance the revision");
 
   const resumedSettle = await callEditorial("editorial_settle", { request: {
-    edition_id: editionId, expected_revision: sessionRevision, edit: null, intent: { type: "save" } },
+    edition_id: editionId, expected_revision: acknowledgedRevision, edit: null, intent: { type: "save" } },
     libraryPath: rootA.library });
   const resumedText = JSON.stringify(resumedSettle);
   const resumedOk = !resumedSettle.__invoke_error && resumedSettle.operation_error == null
