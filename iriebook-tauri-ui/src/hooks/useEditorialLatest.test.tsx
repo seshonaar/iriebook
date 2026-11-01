@@ -44,6 +44,21 @@ describe("settlement-gated Get Latest transport", () => {
     expect(commands.editorialGetLatest).toHaveBeenCalledTimes(1);
   });
 
+  it("reports the commit-first contract when settlement leaves the tree unpullable", async () => {
+    const ack = acknowledged("Settled but uncommitted");
+    vi.mocked(commands.editorialGetLatest).mockResolvedValue({ status: "ok", data: { ...ack, message: null,
+      error: "Editorial work is now saved in this library but is not committed. Use Save to GitHub first, then Get Latest; the repository refuses to pull over uncommitted work." } });
+    const { result } = renderHook(() => useEditorialWorkspace("/library/book.md", true, "/library"));
+    await waitFor(() => expect(result.current.view).not.toBeNull());
+    act(() => result.current.change("old-one", "Settled but uncommitted"));
+    await act(async () => { await expect(getLatestEditorial("/library")).rejects.toThrow(/Use Save to GitHub first/); });
+    // The settlement is still acknowledged durably; only the pull is deferred.
+    expect(result.current.view?.revision).toBe("pull-acknowledged");
+    expect(result.current.pending).toBe(false);
+    expect(commands.editorialGetLatest).toHaveBeenCalledTimes(1);
+    expect(commands.gitSync).not.toHaveBeenCalled();
+  });
+
   it("preserves newer typing and suppresses automatic retry after the pull acknowledgment", async () => {
     let finish!: (value: Awaited<ReturnType<typeof commands.editorialGetLatest>>) => void;
     vi.mocked(commands.editorialGetLatest).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
