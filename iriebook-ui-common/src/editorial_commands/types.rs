@@ -4,6 +4,31 @@ use iriebook::utilities::{
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+#[derive(Debug, Serialize, Type)]
+pub struct EditorSessionStatus {
+    pub workspace: EditorWorkspace,
+    pub requires_resume: bool,
+    pub recovery_required: bool,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct EditorStatusQuery {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct EditorStatusConfirmation {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+    #[specta(type = String)]
+    pub checkpoint_id: EditorialToken,
+    #[specta(type = String)]
+    pub expected_revision: EditorialToken,
+}
+
 #[derive(Debug, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub struct EditorLiveRequest {

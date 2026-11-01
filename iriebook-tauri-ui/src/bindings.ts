@@ -363,6 +363,38 @@ async editorialLiveRecovery(libraryPath: string, request: EditorLiveRequest) : P
     else return { status: "error", error: e  as any };
 }
 },
+async editorialInspectLibraryStatus() : Promise<Result<EditorLibraryStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_inspect_library_status") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialConfirmLibraryStatus(status: EditorLibraryStatus, displayedLibrary: string) : Promise<Result<EditorLibraryAttachment, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_confirm_library_status", { status, displayedLibrary }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialInspectStatus(libraryPath: string, request: EditorStatusQuery) : Promise<Result<EditorSessionStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_inspect_status", { libraryPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialConfirmStatus(libraryPath: string, request: EditorStatusConfirmation) : Promise<Result<EditorSessionStatus, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_confirm_status", { libraryPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async editorialGitSave(request: EditorGitRequest) : Promise<Result<EditorGitResult, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("editorial_git_save", { request }) };
@@ -803,6 +835,8 @@ export type EditorGitInput = { edition_id: string; expected_revision: string; ed
 export type EditorGitOutcome = { edition_id: string; settlement: EditorWriteResult | null; error: string | null }
 export type EditorGitRequest = { workspace_path: string; message: string; editors: EditorGitInput[] }
 export type EditorGitResult = { settlements: EditorGitOutcome[]; message: string | null; error: string | null }
+export type EditorLibraryAttachment = { status: EditorLibraryStatus; presentation_path: string; books: BookInfo[] }
+export type EditorLibraryStatus = { library_path: string; generation: string }
 export type EditorLibrarySwitchRequest = { workspace_path: string; destination: string; editors: EditorGitInput[] }
 export type EditorLibrarySwitchResult = { settlements: EditorGitOutcome[]; books: BookInfo[]; error: string | null }
 export type EditorLiveAction = { type: "inspect" } | { type: "recover" } | { type: "resume"; checkpoint_id: string }
@@ -814,10 +848,13 @@ export type EditorReview = { id: string; source_changed: boolean; translation_ch
 export type EditorReviewChapter = { id: string; heading: string | null; kind: EditorSectionKind; source: string; saved_text: string }
 export type EditorReviewRequest = { edition_id: string; expected_revision: string; review_id: string }
 export type EditorSectionKind = "opening" | "chapter" | "whole_manuscript"
+export type EditorSessionStatus = { workspace: EditorWorkspace; requires_resume: boolean; recovery_required: boolean }
 export type EditorSourceEvidence = { id: string; source: string; saved: string; pending: string }
 export type EditorSourcePlan = { review_id: string; checkpoint_revision: string; active: EditorAssignment[]; retained: string[] }
 export type EditorSourcePreview = { review_id: string; checkpoint_revision: string; sections: EditorSourceSection[]; previous: EditorSourceEvidence[]; unresolved_previous: string[] }
 export type EditorSourceSection = { index: number; kind: EditorSectionKind; heading: string | null; text: string; matched_previous: string | null; uncertain: boolean; new_section: boolean }
+export type EditorStatusConfirmation = { edition_id: string; checkpoint_id: string; expected_revision: string }
+export type EditorStatusQuery = { edition_id: string }
 export type EditorWorkspace = { requires_reconnect: boolean; edition_id: string; checkpoint_id: string; revision: string; saved_revision: string; dirty: boolean; source_matches_at_last_refresh: boolean | null;
 /**
  * Exact publication order: active first, retained afterward after adoption.
