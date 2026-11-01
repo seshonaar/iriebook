@@ -299,10 +299,19 @@ try {
   assert.equal(afterResolutionChapters[0].acceptances[0].acceptance_id, s1AcceptanceId,
     "resolution must keep the original acceptance record");
   assert.ok(draftsOf().some(d => d.id === transientCheckpoint.id), "resolution must keep the owned checkpoint branch");
-  assert.ok(readFileSync(manuscript, "utf8").includes(TRANIENT), "resolved canonical must keep the transient wording");
+  // Causal account (verified against the fixture): the explicit Refresh's
+  // settlement captured the pending newer input as its edit - the ordinary
+  // write transport acknowledges pending input - so the refreshed checkpoint
+  // already holds the full newer buffer, and the resolution's local choice
+  // publishes it. The canonical therefore carries the complete wording at
+  // this point; the later ordinary save is a normal settlement on top.
+  const afterResolutionManuscript = readFileSync(manuscript, "utf8");
+  assert.ok(afterResolutionManuscript.includes(TRANIENT + NEWER + "!"),
+    "the published resolution must carry the refreshed local wording including the newer typing");
+  assert.ok(afterResolutionManuscript.includes(TRANIENT), "resolved canonical must keep the transient wording");
 
-  // With reconciliation done, ordinary explicit settlement works again and
-  // carries the unacknowledged newer typing to disk.
+  // With reconciliation done, ordinary explicit settlement works again as a
+  // normal settlement on top of the published resolution.
   const saveFinal = await locate(button("Save chapter"));
   await driver.wait(async () => saveFinal.isEnabled(), 10000, "Save must be available after resolution");
   await saveFinal.click();
@@ -315,7 +324,7 @@ try {
   }, 10000, "post-resolution save must complete without error");
   const finalCanonical = readFileSync(manuscript, "utf8");
   assert.ok(finalCanonical.includes(TRANIENT + NEWER + "!"),
-    "ordinary save after resolution must carry the newer local wording to disk");
+    "the published wording must survive the ordinary post-resolution save");
   const finalState = JSON.parse(readFileSync(chaptersJson, "utf8"));
   assert.equal((finalState.chapters ?? finalState)[0].acceptances.length, 1, "acceptance history must survive the whole journey");
 
