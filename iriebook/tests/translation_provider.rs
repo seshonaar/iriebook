@@ -2,8 +2,9 @@
 
 use iriebook::{
     resource_access::translation_provider::{
-        CancellationSignal, FinishReason, Message, MessageRole, ProviderCapabilities, ProviderError, ProviderErrorKind, TranslationProvider,
-        TranslationRequest, TranslationResponse,
+        CancellationSignal, FinishReason, Message, MessageRole, ProviderCapabilities,
+        ProviderError, ProviderErrorKind, TranslationProvider, TranslationRequest,
+        TranslationResponse,
     },
     utilities::translation_operations::TokenUsage,
 };
