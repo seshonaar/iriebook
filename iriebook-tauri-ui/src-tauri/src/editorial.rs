@@ -7,10 +7,13 @@ use tauri::State;
 #[tauri::command]
 #[specta::specta]
 pub fn editorial_switch_library(
+    app: tauri::AppHandle,
     state: State<AppStateHolder>,
     request: iriebook_ui_common::editorial_libraries::EditorLibrarySwitchRequest,
 ) -> Result<iriebook_ui_common::editorial_libraries::EditorLibrarySwitchResult, String> {
-    state.switch_library(request)
+    let result = state.switch_library(request)?;
+    crate::books::bind_cover_events(&app, &state);
+    Ok(result)
 }
 
 #[tauri::command]

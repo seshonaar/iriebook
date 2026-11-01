@@ -31,7 +31,13 @@ pub fn scan_books(
     // Initialize AppState with this workspace path
     app_state_holder.initialize(path_buf.clone())?;
 
-    // Set up cover loaded callback to emit events
+    bind_cover_events(&app, &app_state_holder);
+
+    Ok(books)
+}
+
+pub(crate) fn bind_cover_events(app: &tauri::AppHandle, app_state_holder: &AppStateHolder) {
+    // Desktop event wiring follows whichever shared owner is now active.
     if let Some(app_state) = app_state_holder.get() {
         let app_handle = app.clone();
         let book_ui_manager = app_state.book_ui_manager();
@@ -40,8 +46,6 @@ pub fn scan_books(
             let _ = CoverReloadEvent { book_path }.emit(&app_handle);
         });
     }
-
-    Ok(books)
 }
 
 // ============= COVER IMAGES =============
