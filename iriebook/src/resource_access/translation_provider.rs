@@ -93,7 +93,9 @@ pub struct TranslationResponse {
 pub struct ModelDescriptor {
     pub id: String,
     pub context_window: Option<u32>,
-    pub supports_structured_output: bool,
+    /// `None` means the endpoint did not say. The adapter must not assert a capability it
+    /// was not told about.
+    pub supports_structured_output: Option<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

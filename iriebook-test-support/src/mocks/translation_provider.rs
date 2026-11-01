@@ -33,7 +33,7 @@ impl Default for ScriptedProvider {
             models: vec![ModelDescriptor {
                 id: "deterministic/echo".into(),
                 context_window: Some(8192),
-                supports_structured_output: true,
+                supports_structured_output: Some(true),
             }],
             script: Mutex::new(VecDeque::new()),
             calls: Mutex::new(Vec::new()),

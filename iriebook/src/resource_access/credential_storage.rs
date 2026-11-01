@@ -255,6 +255,10 @@ impl CredentialStore {
     pub fn delete_provider_secret(account: &str) -> Result<(), IrieBookError> {
         Self::delete(PROVIDER_SERVICE_NAME, account)
     }
+
+    pub fn has_provider_secret(account: &str) -> bool {
+        Self::has(PROVIDER_SERVICE_NAME, account)
+    }
 }
 
 #[cfg(test)]

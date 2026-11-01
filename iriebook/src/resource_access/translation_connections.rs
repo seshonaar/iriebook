@@ -174,7 +174,10 @@ impl ConnectionSettings {
 /// in-memory vault, so the facade is exercised without touching the OS keyring.
 pub trait CredentialVault: Send + Sync {
     fn store(&self, account: &str, secret: &str) -> Result<(), String>;
-    fn retrieve(&self, account: &str) -> Result<String, String>;
+    /// `Ok(None)` means "no secret stored", which may be legitimate. `Err` means the store
+    /// itself is unavailable, which is a different fact and must not be flattened into
+    /// "no credential" - that would surface later as a provider 401.
+    fn retrieve(&self, account: &str) -> Result<Option<String>, String>;
     fn delete(&self, account: &str) -> Result<(), String>;
 }
 
@@ -185,8 +188,13 @@ impl CredentialVault for KeyringVault {
         CredentialStore::store_provider_secret(account, secret).map_err(|error| error.to_string())
     }
 
-    fn retrieve(&self, account: &str) -> Result<String, String> {
-        CredentialStore::retrieve_provider_secret(account).map_err(|error| error.to_string())
+    fn retrieve(&self, account: &str) -> Result<Option<String>, String> {
+        if !CredentialStore::has_provider_secret(account) {
+            return Ok(None);
+        }
+        CredentialStore::retrieve_provider_secret(account)
+            .map(Some)
+            .map_err(|error| error.to_string())
     }
 
     fn delete(&self, account: &str) -> Result<(), String> {
@@ -289,10 +297,23 @@ impl TranslationConnections {
         let credential = if record.kind == ProviderKind::Deterministic {
             None
         } else {
-            match self.vault.retrieve(&id.to_string()) {
-                Ok(secret) if !secret.trim().is_empty() => Some(secret),
-                _ => None,
+            let secret = self
+                .vault
+                .retrieve(&id.to_string())
+                .map_err(|error| {
+                    anyhow::anyhow!(
+                        "The credential store is unavailable, so this connection cannot be used: {error}"
+                    )
+                })?;
+            if record.kind == ProviderKind::OpenRouter {
+                ensure!(
+                    secret
+                        .as_ref()
+                        .is_some_and(|secret| !secret.trim().is_empty()),
+                    "This connection needs a stored credential before any request is made"
+                );
             }
+            secret
         };
         Ok(
             crate::resource_access::translation_providers::ProviderConfig {
@@ -335,13 +356,8 @@ mod tests {
             Ok(())
         }
 
-        fn retrieve(&self, account: &str) -> Result<String, String> {
-            self.secrets
-                .lock()
-                .unwrap()
-                .get(account)
-                .cloned()
-                .ok_or_else(|| "no secret".into())
+        fn retrieve(&self, account: &str) -> Result<Option<String>, String> {
+            Ok(self.secrets.lock().unwrap().get(account).cloned())
         }
 
         fn delete(&self, account: &str) -> Result<(), String> {
@@ -433,5 +449,88 @@ mod tests {
         let settings_root = machine_root().unwrap_or_else(|| home.join(".iriebook"));
         assert!(!is_inside_book(&settings_root, book));
         assert!(is_inside_book(book, book));
+    }
+}
+
+#[cfg(test)]
+mod vault_distinction_tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    struct UnavailableVault;
+    impl CredentialVault for UnavailableVault {
+        fn store(&self, _: &str, _: &str) -> Result<(), String> {
+            Err("keyring locked".into())
+        }
+        fn retrieve(&self, _: &str) -> Result<Option<String>, String> {
+            Err("keyring locked".into())
+        }
+        fn delete(&self, _: &str) -> Result<(), String> {
+            Err("keyring locked".into())
+        }
+    }
+
+    struct EmptyVault(Mutex<std::collections::HashMap<String, String>>);
+    impl CredentialVault for EmptyVault {
+        fn store(&self, account: &str, secret: &str) -> Result<(), String> {
+            self.0.lock().unwrap().insert(account.into(), secret.into());
+            Ok(())
+        }
+        fn retrieve(&self, account: &str) -> Result<Option<String>, String> {
+            Ok(self.0.lock().unwrap().get(account).cloned())
+        }
+        fn delete(&self, account: &str) -> Result<(), String> {
+            self.0.lock().unwrap().remove(account);
+            Ok(())
+        }
+    }
+
+    fn settings_with(kind: ProviderKind) -> (ConnectionSettings, ConnectionId) {
+        let mut settings = ConnectionSettings::default();
+        let mut record = ConnectionRecord::new("c", kind);
+        record.model = "m".into();
+        if kind == ProviderKind::Deterministic {
+            record.base_url.clear();
+        }
+        let id = record.id;
+        settings.connections.push(record);
+        (settings, id)
+    }
+
+    #[test]
+    fn an_unavailable_credential_store_refuses_composition_rather_than_looking_empty() {
+        let root = tempfile::tempdir().unwrap();
+        let facade = TranslationConnections::with_vault(root.path(), Arc::new(UnavailableVault));
+        let (settings, id) = settings_with(ProviderKind::OpenRouter);
+        let error = facade.compose(&settings, id).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("credential store is unavailable"),
+            "{error}"
+        );
+    }
+
+    #[test]
+    fn a_missing_credential_on_an_authenticated_kind_is_refused_before_any_request() {
+        let root = tempfile::tempdir().unwrap();
+        let facade =
+            TranslationConnections::with_vault(root.path(), Arc::new(EmptyVault(Mutex::default())));
+        let (settings, id) = settings_with(ProviderKind::OpenRouter);
+        let error = facade.compose(&settings, id).unwrap_err();
+        assert!(
+            error.to_string().contains("needs a stored credential"),
+            "{error}"
+        );
+
+        // A local server may legitimately need none.
+        let (local, local_id) = settings_with(ProviderKind::OpenAiCompatible);
+        assert!(
+            facade
+                .compose(&local, local_id)
+                .unwrap()
+                .credential
+                .is_none()
+        );
     }
 }
