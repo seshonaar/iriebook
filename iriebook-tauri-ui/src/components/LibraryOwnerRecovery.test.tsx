@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../bindings";
 import { useAppContext, type AppState } from "../contexts/AppContext";
-import { setBooks, setFolder, setViewedBook } from "../contexts/actions";
+import { setLibraryView } from "../contexts/actions";
 import { LibraryOwnerRecovery } from "./LibraryOwnerRecovery";
 
 vi.mock("../contexts/AppContext", () => ({ useAppContext: vi.fn() }));
@@ -11,7 +11,7 @@ describe("explicit owner-status reattachment after an uncertain switch reply", (
   const status = { library_path: "/actual", generation: "observed-generation" };
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(useAppContext).mockReturnValue({ state: { selectedFolder: "/previous" } as AppState, dispatch });
+    vi.mocked(useAppContext).mockReturnValue({ state: { selectedFolder: "/previous", viewedBookIndex: 2 } as AppState, dispatch });
     vi.mocked(commands.editorialInspectLibraryStatus).mockResolvedValue({ status: "ok", data: status });
   });
   it("does not dispatch on inspection and confirms only the displayed owner generation", async () => {
@@ -22,9 +22,9 @@ describe("explicit owner-status reattachment after an uncertain switch reply", (
     expect(dispatch).not.toHaveBeenCalled();
     expect(commands.editorialSwitchLibrary).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "editor.owner.confirm" }));
-    await waitFor(() => expect(dispatch).toHaveBeenCalledWith(setFolder("/actual")));
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith(setLibraryView("/actual", [], null)));
     expect(commands.editorialConfirmLibraryStatus).toHaveBeenCalledWith(status, "/previous");
-    expect(dispatch).toHaveBeenCalledWith(setBooks([]));
+    expect(dispatch).toHaveBeenCalledTimes(2);
     expect(commands.scanBooks).not.toHaveBeenCalled();
   });
   it("a stale confirmation leaves selection unchanged and requires another explicit inspection", async () => {
@@ -46,8 +46,6 @@ describe("explicit owner-status reattachment after an uncertain switch reply", (
     fireEvent.click(screen.getByRole("button", { name: "editor.owner.inspect" }));
     await screen.findByText("/actual");
     fireEvent.click(screen.getByRole("button", { name: "editor.owner.confirm" }));
-    await waitFor(() => expect(dispatch).toHaveBeenCalledWith(setBooks([])));
-    expect(dispatch).not.toHaveBeenCalledWith(setViewedBook(null));
-    expect(dispatch).not.toHaveBeenCalledWith(setViewedBook(0));
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith(setLibraryView("/previous", [], 2)));
   });
 });

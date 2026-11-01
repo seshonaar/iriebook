@@ -125,6 +125,14 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     case "SET_FOLDER":
       return { ...state, selectedFolder: action.payload };
 
+    case "SET_LIBRARY_VIEW":
+      return {
+        ...state,
+        selectedFolder: action.payload.folder,
+        books: action.payload.books,
+        viewedBookIndex: action.payload.viewedBookIndex,
+      };
+
     case "TOGGLE_BOOK": {
       const newBooks = [...state.books];
       if (newBooks[action.payload]) {

@@ -42,6 +42,14 @@ export const setFolder = (folder: string | null) => ({
   payload: folder,
 });
 
+/** One atomic replacement of the visible library view. Choosing a different root
+ *  must never expose a new folder paired with the previous catalog, which would
+ *  register a retained editor for a book outside the new library. */
+export const setLibraryView = (folder: string | null, books: BookInfo[], viewedBookIndex: number | null) => ({
+  type: "SET_LIBRARY_VIEW" as const,
+  payload: { folder, books, viewedBookIndex },
+});
+
 export const setViewedBook = (index: number | null) => ({
   type: "SET_VIEWED_BOOK" as const,
   payload: index,
@@ -205,6 +213,7 @@ export type AppAction =
   | ReturnType<typeof restoreBooks>
   | ReturnType<typeof applyBookCollection>
   | ReturnType<typeof setFolder>
+  | ReturnType<typeof setLibraryView>
   | ReturnType<typeof setViewedBook>
   | ReturnType<typeof toggleBook>
   | ReturnType<typeof toggleAllBooks>
