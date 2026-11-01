@@ -97,6 +97,15 @@ pub trait TranslationPromptEngine: Send + Sync {
     ) -> Vec<crate::resource_access::translation_provider::Message>;
 }
 
+/// Structural validation of generated text. It returns a verdict value and never claims
+/// semantic fidelity; malformed output is rejected, not repaired.
+pub trait TranslationValidationEngine: Send + Sync {
+    fn validate(
+        &self,
+        request: &crate::engines::translation::generation_validation::ValidationRequest<'_>,
+    ) -> crate::engines::translation::generation_validation::ValidationReport;
+}
+
 /// Read-only source correspondence; never implicitly adopts or accepts wording.
 pub trait SourceStructureEngine: Send + Sync {
     fn records(

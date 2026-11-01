@@ -210,6 +210,28 @@ impl OperationLease<'_> {
         Ok(updated)
     }
 
+    /// Publish a rejected response as immutable evidence before recording the rejection, so
+    /// nothing a model produced is silently discarded.
+    pub fn record_rejection(
+        &self,
+        current: &TranslationOperation,
+        index: u32,
+        text: &str,
+        detail: impl Into<String>,
+        at: DateTime<Utc>,
+    ) -> Result<TranslationOperation> {
+        let snapshot = Snapshot::new(text.to_string());
+        EditorialStore::write_snapshots_locked(
+            &self.store.edition,
+            std::slice::from_ref(&snapshot),
+        )?;
+        let mut updated = current.clone();
+        updated.reject_batch(index, snapshot.id, detail, at)?;
+        self.save(current, &updated)?;
+        self.clear_pending(current.id)?;
+        Ok(updated)
+    }
+
     pub fn record_failure(
         &self,
         current: &TranslationOperation,

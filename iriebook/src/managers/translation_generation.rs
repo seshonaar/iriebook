@@ -6,12 +6,13 @@
 
 use crate::{
     engines::{
-        traits::{TranslationContextEngine, TranslationPromptEngine},
+        traits::{TranslationContextEngine, TranslationPromptEngine, TranslationValidationEngine},
         translation::{
             context_budget::{
                 Assembly, ContextBudget, ContextRefusal, ContextRequest, ContextSummary,
                 segmentation_digest,
             },
+            generation_validation::ValidationRequest,
             prompt_assembly::BatchPrompt,
         },
     },
@@ -44,6 +45,7 @@ pub struct TranslationGenerationManager {
     editorial: Arc<EditorialManager>,
     contexts: Arc<dyn TranslationContextEngine>,
     prompts: Arc<dyn TranslationPromptEngine>,
+    validator: Arc<dyn TranslationValidationEngine>,
     locks: Arc<ChapterGenerationLocks>,
 }
 
@@ -95,12 +97,14 @@ impl TranslationGenerationManager {
         editorial: Arc<EditorialManager>,
         contexts: Arc<dyn TranslationContextEngine>,
         prompts: Arc<dyn TranslationPromptEngine>,
+        validator: Arc<dyn TranslationValidationEngine>,
         locks: Arc<ChapterGenerationLocks>,
     ) -> Self {
         Self {
             editorial,
             contexts,
             prompts,
+            validator,
             locks,
         }
     }
@@ -311,23 +315,33 @@ impl TranslationGenerationManager {
                 .lease()?
                 .dispatch(&operation, index, digest, Utc::now())?;
             match provider.translate(request, cancellation.clone()).await {
-                Ok(response) if response.text.trim().is_empty() => {
-                    operation = store.lease()?.record_failure(
-                        &operation,
-                        index,
-                        "The provider returned no translatable text; nothing was accepted",
-                        Utc::now(),
-                    )?;
-                    break;
-                }
                 Ok(response) => {
-                    operation = store.lease()?.record_output(
-                        &operation,
-                        index,
-                        &response.text,
-                        response.usage,
-                        Utc::now(),
-                    )?;
+                    // The response contract numbers the passages of this batch from one;
+                    // the batch index itself is not part of what a model sees.
+                    let expected: Vec<u32> = (1..=slice.len() as u32).collect();
+                    let report = self.validator.validate(&ValidationRequest {
+                        source_passages: &slice,
+                        expected: &expected,
+                        response: &response.text,
+                    });
+                    if report.accepted() {
+                        operation = store.lease()?.record_output(
+                            &operation,
+                            index,
+                            &response.text,
+                            response.usage,
+                            Utc::now(),
+                        )?;
+                    } else {
+                        operation = store.lease()?.record_rejection(
+                            &operation,
+                            index,
+                            &response.text,
+                            report.summary(),
+                            Utc::now(),
+                        )?;
+                        break;
+                    }
                 }
                 Err(error) if error.kind == ProviderErrorKind::Cancelled => {
                     operation = self.cancel_locked(edition, operation)?;

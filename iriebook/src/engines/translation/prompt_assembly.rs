@@ -77,7 +77,10 @@ pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
         }
         user.push('\n');
     }
-    user.push_str("Translate each passage below and return only the translated passages.\n");
+    user.push_str(
+        "Translate each passage below. Return only the translated passages, keeping every \
+         <<<PASSAGE n>>> and <<<END PASSAGE n>>> marker exactly where it is.\n",
+    );
     for (index, passage) in prompt.passages.iter().enumerate() {
         user.push_str(&format!("\n<<<PASSAGE {}>>>\n", index + 1));
         user.push_str(passage);
