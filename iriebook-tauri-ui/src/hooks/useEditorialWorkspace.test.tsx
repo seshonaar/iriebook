@@ -29,6 +29,18 @@ describe("editor-local debounce and response ownership", () => {
     expect(result.current.pending).toBe(false);
   });
 
+  it("applies an unchanged acknowledgment without resetting the revision or input", async () => {
+    vi.mocked(commands.editorialSettle).mockResolvedValue({ status: "ok", data: { workspace: workspace("Idle", "r1"), operation_error: null } });
+    const { result } = renderHook(() => useEditorialWorkspace("/edition/manuscript.md", true));
+    await waitFor(() => expect(result.current.view).not.toBeNull());
+    act(() => result.current.change("chapter", "Idle"));
+    await act(async () => { await result.current.write({ type: "save" }); });
+    expect(result.current.view?.revision).toBe("r1");
+    expect(result.current.view?.chapters[0].text).toBe("Idle");
+    expect(result.current.pending).toBe(false);
+    expect(result.current.error).toBeNull();
+  });
+
   it("never erases newer typing when an older write acknowledges, and serializes revisions", async () => {
     let finish!: (value: { status: "ok"; data: EditorWriteResult }) => void;
     vi.mocked(commands.editorialSettle).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));

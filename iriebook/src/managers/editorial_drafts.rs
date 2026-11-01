@@ -73,6 +73,13 @@ impl EditorialDraftManager {
             .iter_mut()
             .find(|c| c.id == id)
             .context("Chapter does not belong to this editor checkpoint")?;
+        // A mounted editor acknowledges its whole buffer on every settlement, so an
+        // idle acknowledgment repeats text this checkpoint already publishes. Naming
+        // a fresh revision there rewrites tracked editorial state for no editorial
+        // reason, which would keep a settled library permanently unpullable.
+        if EditorialStore::read_snapshot(edition, &chapter.text)? == text {
+            return Ok(expected.clone());
+        }
         let snapshot = Snapshot::new(text.into());
         chapter.text = snapshot.id.clone();
         updated.revision = EditorialToken::new_v4();
@@ -127,6 +134,15 @@ impl EditorialDraftManager {
             EditorialToken::new_v4(),
         )?;
         let updated = checkpoint_from_state(expected.id, state);
+        // Nothing to publish: the checkpoint already names this exact state, so keep
+        // its revision instead of dirtying tracked files. The external-manuscript
+        // guard still runs, so a pull behind an open editor stays refused rather than
+        // silently accepted. Acceptance never takes this path: it always appends a
+        // record with its own identity and time.
+        if plans_no_change(&expected.baseline, &updated.baseline) {
+            lease.check_baseline(Some(&expected.baseline), None)?;
+            return Ok(expected.clone());
+        }
         self.publish(&lease, expected, &updated, &snapshots)?;
         Ok(updated)
     }
@@ -299,6 +315,15 @@ impl EditorialDraftManager {
         lease.finish()?;
         lease.advance_checkpoint(expected, updated)
     }
+}
+
+/// A successor state that differs from the current baseline only by its identity
+/// token plans no editorial change: same sources, snapshots, structure and
+/// acceptance history.
+fn plans_no_change(current: &EditorialState, planned: &EditorialState) -> bool {
+    let mut normalized = current.clone();
+    normalized.revision = planned.revision;
+    normalized == *planned
 }
 
 pub(super) fn checkpoint_from_state(

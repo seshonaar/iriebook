@@ -288,3 +288,30 @@ async fn clean_tree_pulls_only_after_the_batch_settles() {
     assert!(result.error.is_none());
     assert_eq!(fs::read_to_string(&path).unwrap(), "Clean tree pull");
 }
+
+#[tokio::test]
+async fn an_idle_acknowledgment_leaves_the_library_pullable() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::default();
+    // A mounted editor resubmits the text its checkpoint already publishes: the
+    // settlement has nothing to persist, so the tree stays clean and a pull can run
+    // without restarting the app.
+    let current = opened.chapters[0].text.clone();
+    let result =
+        editorial_sync::latest(&sessions, request(root.path(), &opened, &current), &source)
+            .await
+            .unwrap();
+    assert_eq!(
+        source.calls(),
+        1,
+        "an unchanged acknowledgment must not dirty the tree"
+    );
+    assert!(result.error.is_none());
+    assert_eq!(result.message.as_deref(), Some("Pulled"));
+    let ack = result.settlements[0].settlement.as_ref().unwrap();
+    assert!(ack.operation_error.is_none());
+    assert_eq!(ack.workspace.revision, opened.revision);
+}
