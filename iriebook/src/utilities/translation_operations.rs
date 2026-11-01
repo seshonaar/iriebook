@@ -12,6 +12,10 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+/// Pre-release: this number is **not stable** until M3 is sealed. Adding a required field or
+/// changing a field's meaning must bump it, so an incompatible record is refused by version
+/// with a clear message rather than failing as a schema error. `deny_unknown_fields` is a
+/// corruption guard, never the compatibility mechanism.
 pub const OPERATION_FORMAT_VERSION: u32 = 1;
 
 /// Stable operation identity. Never derived from a chapter, path, or dispatch order.
