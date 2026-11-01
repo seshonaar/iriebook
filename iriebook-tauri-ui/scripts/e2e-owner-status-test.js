@@ -208,11 +208,6 @@ try {
   console.log("DEPART ok: R1 -> R2 published, acceptance preserved, widget reply not acknowledged");
 
   // ---- SHELL: inspect shows displayed rootA vs actual rootB ----------------
-  // View the source book (not the edition) before the first confirmation: the
-  // async catalog reconciliation must not briefly pair rootA's edition row
-  // with rootB's folder and register a second retained widget for it.
-  await (await locate(button("Books"))).click();
-  await (await locate(By.xpath("(//li[@data-book-path and contains(@data-book-path, 'novel.md')])[1]//div[contains(@class,'font-medium')]"))).click();
   await (await locate(button("Inspect active library"))).click();
   await driver.wait(async () => (await driver.findElements(ownerCodes)).length === 3, 10000,
     "library inspection panel did not appear");
@@ -229,6 +224,11 @@ try {
   await driver.wait(async () => (await bookItems()) === 1, 15000, "rootB catalog was not attached");
   const attachedBooks = await driver.findElements(By.css("li[data-testid='book-item']"));
   assert.ok((await attachedBooks[0].getText()).includes("root-b title"), "the attached catalog must be rootB's");
+  // The atomic view replacement swaps folder and catalog in one render: the
+  // retained widget registry must not gain a duplicate for the old edition.
+  const widgetEditors = await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"));
+  assert.equal(widgetEditors.length, 1,
+    `the reattachment must not register a duplicate retained widget (found ${widgetEditors.length})`);
   assert.deepEqual(stateHashes(path.join(rootA.library, "original")), beforeAttach.a, "confirmation must not write rootA");
   // Presenting a newly attached catalog materializes the default publication
   // PDF profile as ordinary UI bookkeeping; the confirmation's own contract is
@@ -271,6 +271,8 @@ try {
   const reattachedText = (await Promise.all(reattached.map(item => item.getText()))).join(" | ");
   assert.ok(reattachedText.includes("root-a title"),
     `the reattached catalog must be rootA's; items: ${JSON.stringify(reattachedText)}`);
+  assert.equal((await driver.findElements(By.css(".cm-content[aria-label='Translation Markdown']"))).length, 1,
+    "returning must not register a duplicate retained widget");
   console.log("REATTACH ok: fresh inspection reattached the display to rootA");
 
   // ---- EDITOR: retained widget inspects acknowledged R1 vs inspected R2 ----
