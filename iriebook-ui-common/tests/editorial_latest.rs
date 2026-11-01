@@ -36,6 +36,7 @@ struct RecordingLatest {
     calls: Mutex<Vec<PathBuf>>,
     message: Mutex<Option<Result<String, String>>>,
     pulled: AtomicBool,
+    local_changes: Mutex<Option<Result<bool, String>>>,
 }
 
 impl RecordingLatest {
@@ -44,6 +45,19 @@ impl RecordingLatest {
             calls: Mutex::default(),
             message: Mutex::new(Some(Err(error.into()))),
             pulled: AtomicBool::new(false),
+            local_changes: Mutex::default(),
+        }
+    }
+    fn dirty() -> Self {
+        Self {
+            local_changes: Mutex::new(Some(Ok(true))),
+            ..Self::default()
+        }
+    }
+    fn unreadable_status() -> Self {
+        Self {
+            local_changes: Mutex::new(Some(Err("Cannot inspect the working tree".into()))),
+            ..Self::default()
         }
     }
     fn calls(&self) -> usize {
@@ -52,6 +66,14 @@ impl RecordingLatest {
 }
 
 impl EditorialRepositoryLatest for RecordingLatest {
+    async fn has_local_changes(&self, _path: &Path) -> Result<bool, String> {
+        self.local_changes
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or(Ok(false))
+    }
+
     async fn latest(&self, path: &Path) -> Result<String, String> {
         self.calls.lock().unwrap().push(path.into());
         self.pulled.store(true, Ordering::Release);
@@ -195,4 +217,74 @@ async fn another_library_cannot_pull_through_this_owner() {
     );
     assert_eq!(source.calls(), 0);
     assert_eq!(fs::read_to_string(path).unwrap(), "");
+}
+
+#[tokio::test]
+async fn settled_editorial_state_must_be_committed_before_the_pull_is_attempted() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::dirty();
+    let result = editorial_sync::latest(
+        &sessions,
+        request(root.path(), &opened, "Settled but uncommitted"),
+        &source,
+    )
+    .await
+    .unwrap();
+    assert_eq!(source.calls(), 0, "a dirty tree must not attempt a pull");
+    let error = result.error.unwrap();
+    assert!(error.contains("Save to GitHub"), "{error}");
+    assert!(result.message.is_none());
+    // Settlement still succeeded and remains durable: the wording is canonical and
+    // the acknowledgment carries the advanced checkpoint.
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "Settled but uncommitted"
+    );
+    let ack = &result.settlements[0].settlement.as_ref().unwrap();
+    assert!(ack.operation_error.is_none());
+    assert_ne!(ack.workspace.revision, opened.revision);
+}
+
+#[tokio::test]
+async fn unreadable_working_tree_is_reported_without_pulling() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::unreadable_status();
+    let result = editorial_sync::latest(
+        &sessions,
+        request(root.path(), &opened, "Settled first"),
+        &source,
+    )
+    .await
+    .unwrap();
+    assert_eq!(source.calls(), 0);
+    assert_eq!(
+        result.error.as_deref(),
+        Some("Cannot inspect the working tree")
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Settled first");
+}
+
+#[tokio::test]
+async fn clean_tree_pulls_only_after_the_batch_settles() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::default();
+    let result = editorial_sync::latest(
+        &sessions,
+        request(root.path(), &opened, "Clean tree pull"),
+        &source,
+    )
+    .await
+    .unwrap();
+    assert_eq!(source.calls(), 1);
+    assert!(result.error.is_none());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Clean tree pull");
 }
