@@ -8,5 +8,5 @@ pub mod mocks;
 pub use fixtures::{TestBook, TestWorkspace};
 pub use mocks::{
     ArchiveCall, CalibreCall, GitCall, GoogleDocsCall, MockArchiveAccess, MockCalibreAccess,
-    MockGitAccess, MockGoogleDocsAccess, MockPandocAccess, PandocCall,
+    MockGitAccess, MockGoogleDocsAccess, MockPandocAccess, PandocCall, ScriptedProvider,
 };

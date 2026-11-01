@@ -37,6 +37,7 @@ pub mod pandoc;
 pub mod series_metadata;
 pub mod traits;
 pub mod translation_operations;
+pub mod translation_provider;
 pub mod translation_store;
 
 // Re-export commonly used types for convenience
