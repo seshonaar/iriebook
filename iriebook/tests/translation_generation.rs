@@ -659,3 +659,84 @@ async fn an_infeasible_regeneration_persists_nothing_and_leaves_the_prior_attemp
         iriebook::utilities::translation_operations::OperationStatus::Completed
     );
 }
+
+#[tokio::test]
+async fn a_regeneration_cannot_target_a_different_chapter() {
+    let f = Fixture::new();
+    let chapters = f.editorial.open(&f.edition).unwrap();
+    let first_chapter = chapters.state.chapters[0].id;
+    let other_chapter = chapters.state.chapters[1].id;
+    let preview = f
+        .manager()
+        .preview(&f.edition, f.request(first_chapter))
+        .unwrap();
+    let GenerationPreview::Planned { operation, .. } = preview else {
+        panic!("unexpected refusal");
+    };
+    let provider = ScriptedProvider::new();
+    f.manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+
+    let error = f
+        .manager()
+        .regenerate(&f.edition, operation.id, f.request(other_chapter))
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("same edition and chapter"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn an_interrupted_regeneration_cannot_produce_two_attempts_with_one_number() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let first = f.preview();
+    let provider = ScriptedProvider::new();
+    let GenerationOutcome::Completed(done) = f
+        .manager()
+        .run(&f.edition, first.id, &provider, &CancellationSignal::new())
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+
+    // Stand in for a crash after the successor was published but before the prior was marked
+    // superseded: a live successor sits beside a still-Completed predecessor.
+    let orphan = iriebook::utilities::translation_operations::TranslationOperation::plan(
+        iriebook::utilities::translation_operations::OperationPlan {
+            kind: iriebook::utilities::translation_operations::OperationKind::TranslateChapter,
+            edition_id: done.edition_id,
+            chapter: done.chapter,
+            attempt: done.attempt + 1,
+            supersedes: Some(done.id),
+            model: done.model.clone(),
+            budget: done.budget,
+            inputs: done.inputs.clone(),
+            batches: done.batches.clone(),
+            estimator: done.estimator.clone(),
+            segmenter: done.segmenter.clone(),
+            segmentation_digest: done.segmentation_digest.clone(),
+        },
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    f.store().lease().unwrap().save_new(&orphan).unwrap();
+
+    let error = f
+        .manager()
+        .regenerate(&f.edition, done.id, f.request(chapter))
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("already has a successor"),
+        "{error}"
+    );
+}

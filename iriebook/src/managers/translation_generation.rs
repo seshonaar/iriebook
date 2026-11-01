@@ -135,6 +135,10 @@ impl TranslationGenerationManager {
         }
         // Aggregate policy, not manager policy.
         prior.ensure_regenerable()?;
+        // Two records are involved, so the manager is the only place that can ask this. The
+        // rule itself stays on the aggregate.
+        let existing = store.list()?;
+        TranslationOperation::ensure_no_live_successor(&existing, prior.id)?;
         self.plan(edition, request, Some(prior))
     }
 
@@ -230,6 +234,9 @@ impl TranslationGenerationManager {
             },
             Utc::now(),
         )?;
+        if let Some(prior) = &prior {
+            TranslationOperation::ensure_supersedes(&operation, prior)?;
+        }
         lease.save_new(&operation)?;
         if let Some(prior) = prior {
             let mut superseded = prior.clone();

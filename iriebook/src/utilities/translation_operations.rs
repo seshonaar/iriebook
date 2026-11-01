@@ -608,6 +608,41 @@ impl TranslationOperation {
             .ok_or_else(|| anyhow::anyhow!("Operation attempt number is exhausted"))
     }
 
+    /// Cross-record rule: a regeneration must stay inside one chapter's history. Takes the
+    /// prior record explicitly because `&self` alone cannot see it.
+    pub fn ensure_supersedes(successor: &Self, prior: &Self) -> Result<()> {
+        ensure!(
+            successor.supersedes == Some(prior.id),
+            "A successor must name the attempt it supersedes"
+        );
+        ensure!(
+            successor.edition_id == prior.edition_id && successor.chapter == prior.chapter,
+            "A regeneration must stay within the same edition and chapter as the attempt it              supersedes"
+        );
+        ensure!(
+            successor.attempt > prior.attempt,
+            "A successor must carry a later attempt number than the attempt it supersedes"
+        );
+        Ok(())
+    }
+
+    /// Cross-record rule: one live successor per attempt. An interrupted regeneration must not
+    /// leave two records claiming the same attempt number, because the audit trail could no
+    /// longer say which one is the real successor.
+    pub fn ensure_no_live_successor(operations: &[Self], prior: OperationId) -> Result<()> {
+        let live: Vec<OperationId> = operations
+            .iter()
+            .filter(|operation| operation.supersedes == Some(prior))
+            .filter(|operation| operation.status != OperationStatus::Superseded)
+            .map(|operation| operation.id)
+            .collect();
+        ensure!(
+            live.is_empty(),
+            "This attempt already has a successor ({live:?}); regenerate that attempt instead of              superseding this one twice"
+        );
+        Ok(())
+    }
+
     /// Retain this attempt by identity and mark it superseded. The record and all of its
     /// outputs stay on disk: history is superseded, never rewritten.
     pub fn supersede(&mut self, at: DateTime<Utc>) -> Result<()> {
@@ -742,6 +777,60 @@ mod tests {
         operation.reset_for_retry(0, at).unwrap();
         assert_eq!(operation.batches[0].outcome, BatchOutcome::Planned);
         assert!(operation.acknowledged_unknown.is_empty());
+    }
+
+    fn successor_of(prior: &TranslationOperation, chapter: ChapterId) -> TranslationOperation {
+        TranslationOperation::plan(
+            OperationPlan {
+                kind: OperationKind::TranslateChapter,
+                edition_id: prior.edition_id,
+                chapter,
+                attempt: prior.attempt + 1,
+                supersedes: Some(prior.id),
+                model: prior.model.clone(),
+                budget: prior.budget,
+                inputs: prior.inputs.clone(),
+                batches: prior.batches.clone(),
+                estimator: prior.estimator.clone(),
+                segmenter: prior.segmenter.clone(),
+                segmentation_digest: prior.segmentation_digest.clone(),
+            },
+            Utc::now(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_regeneration_cannot_cross_into_another_chapter() {
+        let prior = operation();
+        let successor = successor_of(&prior, ChapterId::new());
+        let error = TranslationOperation::ensure_supersedes(&successor, &prior).unwrap_err();
+        assert!(
+            error.to_string().contains("same edition and chapter"),
+            "{error}"
+        );
+        let same = successor_of(&prior, prior.chapter);
+        assert!(TranslationOperation::ensure_supersedes(&same, &prior).is_ok());
+    }
+
+    #[test]
+    fn one_attempt_cannot_accumulate_two_live_successors() {
+        let prior = operation();
+        let first = successor_of(&prior, prior.chapter);
+        assert!(
+            TranslationOperation::ensure_no_live_successor(
+                &[prior.clone(), first.clone()],
+                prior.id
+            )
+            .is_err()
+        );
+        // A superseded successor no longer blocks, because the chain moved on.
+        let mut historical = first.clone();
+        historical.supersede(Utc::now()).unwrap();
+        assert!(
+            TranslationOperation::ensure_no_live_successor(&[prior.clone(), historical], prior.id)
+                .is_ok()
+        );
     }
 
     #[test]
