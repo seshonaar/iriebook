@@ -25,6 +25,7 @@ use std::{
 };
 
 mod lifecycle;
+mod recovery;
 mod settlement;
 
 pub struct EditorialSessionView {
@@ -44,6 +45,12 @@ pub enum EditorialIntent {
     Save,
     Accept(ChapterId),
     Refresh,
+}
+
+pub enum EditorialRecoveryAction {
+    Inspect,
+    Recover,
+    Resume(EditorialToken),
 }
 
 pub enum EditorialOpeningState {

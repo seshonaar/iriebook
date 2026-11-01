@@ -6,6 +6,17 @@ use tauri::State;
 
 #[tauri::command]
 #[specta::specta]
+pub fn editorial_live_recovery(
+    state: State<AppStateHolder>,
+    library_path: String,
+    request: EditorLiveRequest,
+) -> Result<EditorOpening, String> {
+    let state = state.for_library(Some(&library_path))?;
+    api::live_recovery(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn editorial_switch_library(
     app: tauri::AppHandle,
     state: State<AppStateHolder>,

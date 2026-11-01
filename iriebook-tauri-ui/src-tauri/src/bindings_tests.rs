@@ -13,6 +13,7 @@ fn export_typescript_bindings() {
         "editorialSettle",
         "editorialSwitchLibrary",
         "editorialReconnect",
+        "editorialLiveRecovery",
         "editorialGitSave",
         "editorialSourcePreview",
         "editorialSourcePlan",

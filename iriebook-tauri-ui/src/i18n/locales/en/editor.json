@@ -59,6 +59,11 @@
   "noCheckpointAfterRecovery": "No editor checkpoint existed before this interrupted publication. Explicitly open the recovered saved work, then use Refresh before reconciliation.",
   "openRecovered": "Open recovered saved work",
   "retryOpen": "Retry opening workspace",
+  "live": {
+    "inspect": "Inspect publication recovery",
+    "paused": "Saving and shared operations are paused. Your editor wording and undo history remain available. Inspect recovery status, recover if needed, then explicitly continue your owned checkpoint.",
+    "ownedCheckpoint": "Continue the named checkpoint already owned by this editor. Other branches remain preserved; live recovery cannot substitute them for your current wording. Continuation does not save or Refresh."
+  },
   "connection": {
     "required": "This editor needs an explicit reconnect to its library. Your wording and undo history are preserved; reconnect does not save or replay a branch.",
     "reconnect": "Reconnect editor"
