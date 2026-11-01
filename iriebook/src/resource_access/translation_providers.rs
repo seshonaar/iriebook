@@ -61,7 +61,7 @@ impl ProviderKind {
 }
 
 /// Everything an adapter needs, resolved by the connection facade above it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ProviderConfig {
     pub kind: ProviderKind,
     pub base_url: String,
@@ -69,6 +69,22 @@ pub struct ProviderConfig {
     /// Present only for endpoints that require it; never logged or persisted by the adapter.
     pub credential: Option<String>,
     pub capabilities: ProviderCapabilities,
+}
+
+impl std::fmt::Debug for ProviderConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // A raw credential must never appear in a log line, a panic message or a trace.
+        f.debug_struct("ProviderConfig")
+            .field("kind", &self.kind)
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field(
+                "credential",
+                &self.credential.as_ref().map(|_| "<redacted>"),
+            )
+            .field("capabilities", &self.capabilities)
+            .finish()
+    }
 }
 
 impl ProviderConfig {
@@ -182,7 +198,9 @@ pub fn parse_model_list(bytes: &[u8]) -> Result<Vec<ModelDescriptor>, ProviderEr
             Some(ModelDescriptor {
                 id,
                 context_window,
-                supports_structured_output: false,
+                supports_structured_output: entry
+                    .get("supports_structured_output")
+                    .and_then(Value::as_bool),
             })
         })
         .collect())
@@ -195,6 +213,11 @@ pub struct HttpProvider {
 
 impl HttpProvider {
     pub fn new(config: ProviderConfig) -> Result<Self, ProviderError> {
+        if config.kind == ProviderKind::Deterministic {
+            return Err(ProviderError::unsupported(
+                "The deterministic kind has no HTTP adapter; build it through the provider factory",
+            ));
+        }
         config.validate()?;
         Ok(Self {
             config,
@@ -214,14 +237,16 @@ impl HttpProvider {
     }
 }
 
-fn map_status(status: reqwest::StatusCode, body: &str) -> ProviderError {
+/// Diagnosis without foreign text: this detail is written into a durable operation record,
+/// which is committed, so the endpoint's response body must not enter a book's history.
+fn map_status(status: reqwest::StatusCode, _body: &[u8]) -> ProviderError {
     let kind = match status.as_u16() {
         401 | 403 => ProviderErrorKind::Unauthorized,
         429 => ProviderErrorKind::RateLimited,
         408 | 504 => ProviderErrorKind::Timeout,
         _ => ProviderErrorKind::Transport,
     };
-    ProviderError::new(kind, format!("Endpoint returned {status}: {body}"))
+    ProviderError::new(kind, format!("Endpoint returned HTTP {}", status.as_u16()))
 }
 
 fn map_transport(error: reqwest::Error) -> ProviderError {
@@ -271,10 +296,7 @@ impl TranslationProvider for HttpProvider {
         let status = response.status();
         let bytes = response.bytes().await.map_err(map_transport)?;
         if !status.is_success() {
-            return Err(map_status(
-                status,
-                &String::from_utf8_lossy(&bytes[..bytes.len().min(200)]),
-            ));
+            return Err(map_status(status, &bytes));
         }
         parse_model_list(&bytes)
     }
@@ -306,10 +328,7 @@ impl TranslationProvider for HttpProvider {
         let status = response.status();
         let bytes = response.bytes().await.map_err(map_transport)?;
         if !status.is_success() {
-            return Err(map_status(
-                status,
-                &String::from_utf8_lossy(&bytes[..bytes.len().min(200)]),
-            ));
+            return Err(map_status(status, &bytes));
         }
         parse_chat_response(&bytes)
     }
@@ -349,7 +368,8 @@ impl TranslationProvider for DeterministicProvider {
         Ok(vec![ModelDescriptor {
             id: "deterministic/echo".into(),
             context_window: Some(8192),
-            supports_structured_output: false,
+            // Our own provider genuinely does not do structured output.
+            supports_structured_output: Some(false),
         }])
     }
 
@@ -378,6 +398,19 @@ impl TranslationProvider for DeterministicProvider {
             usage: None,
             finish: FinishReason::Complete,
         })
+    }
+}
+
+/// The single home for choosing an adapter. Without this, the choice would appear as a
+/// `match kind` in ui-common, putting provider volatility above the boundary.
+pub fn build(config: ProviderConfig) -> Result<Box<dyn TranslationProvider>, ProviderError> {
+    match config.kind {
+        ProviderKind::Deterministic => {
+            Ok(Box::new(DeterministicProvider::new(config.capabilities)))
+        }
+        ProviderKind::OpenRouter | ProviderKind::OpenAiCompatible => {
+            Ok(Box::new(HttpProvider::new(config)?))
+        }
     }
 }
 
@@ -475,6 +508,52 @@ mod tests {
         // Port 1 is never listening: this proves the capability check precedes any request.
         let error = provider.list_models().await.unwrap_err();
         assert_eq!(error.kind, ProviderErrorKind::Unsupported);
+    }
+
+    #[test]
+    fn the_factory_is_the_only_place_that_chooses_an_adapter() {
+        let deterministic = ProviderConfig {
+            kind: ProviderKind::Deterministic,
+            base_url: String::new(),
+            model: "deterministic/echo".into(),
+            credential: None,
+            capabilities: ProviderKind::Deterministic.default_capabilities(),
+        };
+        let provider = build(deterministic.clone()).unwrap();
+        assert_eq!(provider.provider_name(), "deterministic");
+        // The HTTP adapter refuses the deterministic kind rather than silently accepting it.
+        assert!(HttpProvider::new(deterministic).is_err());
+
+        let remote = ProviderConfig {
+            kind: ProviderKind::OpenRouter,
+            base_url: "https://openrouter.ai/api/v1".into(),
+            model: "example/model".into(),
+            credential: Some("secret".into()),
+            capabilities: ProviderKind::OpenRouter.default_capabilities(),
+        };
+        let provider = build(remote).unwrap();
+        assert_eq!(provider.provider_name(), "openrouter");
+    }
+
+    #[test]
+    fn a_redacted_debug_never_prints_the_credential() {
+        let config = ProviderConfig {
+            kind: ProviderKind::OpenRouter,
+            base_url: "https://openrouter.ai/api/v1".into(),
+            model: "example/model".into(),
+            credential: Some("sk-live-secret".into()),
+            capabilities: ProviderKind::OpenRouter.default_capabilities(),
+        };
+        let rendered = format!("{config:?}");
+        assert!(!rendered.contains("sk-live-secret"), "{rendered}");
+        assert!(rendered.contains("redacted"), "{rendered}");
+    }
+
+    #[test]
+    fn an_unreported_structured_output_capability_stays_unknown() {
+        let bytes = br#"{"data":[{"id":"a"}]}"#;
+        let models = parse_model_list(bytes).unwrap();
+        assert_eq!(models[0].supports_structured_output, None);
     }
 
     #[test]
