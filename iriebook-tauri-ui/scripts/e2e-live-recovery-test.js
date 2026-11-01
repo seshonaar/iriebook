@@ -137,6 +137,8 @@ try {
   await driver.wait(async () => (await (await locate(acceptedFact)).getText()).trim() === "Accepted",
     15000, "setup acceptance did not complete");
   const s1 = JSON.parse(readFileSync(chaptersJson, "utf8"));
+  const ch1 = (s1.chapters ?? s1)[0];
+  const s1AcceptanceId = ch1.acceptances[0].acceptance_id;
   const s1Manuscript = sha256(readFileSync(manuscript, "utf8"));
   console.log("SETUP ok: settled wording + acceptance history");
 
@@ -266,6 +268,48 @@ try {
     return true;
   }, 15000, "explicit refresh must observe the recovered competing disk without error");
   assert.ok((await editorText()).includes(TRANIENT + NEWER + "!"), "refresh must keep the local wording");
+
+  // The intended way forward (main's disposition): explicit captured-review
+  // RESOLUTION. Refresh observed the recovered disk and captured the review;
+  // the editor now chooses wording per observed chapter and publishes.
+  const reviewPending = By.css("section[data-testid='editor-review-pending']");
+  await locate(reviewPending, 10000, "captured-review resolution form did not appear");
+  const selects = await (await locate(reviewPending)).findElements(By.css("ol li select"));
+  assert.equal(selects.length, 2, "one wording choice per observed chapter");
+  await selects[0].click();
+  await (await selects[0].findElement(By.css("option[value='local']"))).click();
+  await selects[1].click();
+  await (await selects[1].findElement(By.css("option[value='observed']"))).click();
+  await (await locate(button("Save explicit chapter resolution"))).click();
+  await driver.wait(async () => !(await driver.findElements(reviewPending)).length, 15000,
+    "resolution form did not close after explicit publish");
+
+  // Resolution publishes the owned view wording and preserves identities:
+  // same checkpoint branch, same chapter, same acceptance record.
+  const afterResolution = JSON.parse(readFileSync(chaptersJson, "utf8"));
+  const afterResolutionChapters = afterResolution.chapters ?? afterResolution;
+  assert.equal(afterResolutionChapters[0].id, ch1.id, "resolution must keep the chapter identity");
+  assert.equal(afterResolutionChapters[0].acceptances.length, 1, "resolution must keep the acceptance count");
+  assert.equal(afterResolutionChapters[0].acceptances[0].acceptance_id, s1AcceptanceId,
+    "resolution must keep the original acceptance record");
+  assert.ok(draftsOf().some(d => d.id === transientCheckpoint.id), "resolution must keep the owned checkpoint branch");
+  assert.ok(readFileSync(manuscript, "utf8").includes(TRANIENT), "resolved canonical must keep the transient wording");
+
+  // With reconciliation done, ordinary explicit settlement works again and
+  // carries the unacknowledged newer typing to disk.
+  const saveFinal = await locate(button("Save chapter"));
+  await driver.wait(async () => saveFinal.isEnabled(), 10000, "Save must be available after resolution");
+  await saveFinal.click();
+  await driver.wait(async () => (await (await locate(savedFact)).getText()).trim() === "Saved",
+    15000, "ordinary explicit save after resolution never settled");
+  await driver.wait(async () => {
+    const alerts = await driver.findElements(editorAlert);
+    for (const a of alerts) { const t = await a.getText(); if (t.length > 0) return false; }
+    return true;
+  }, 10000, "post-resolution save must complete without error");
+  const finalCanonical = readFileSync(manuscript, "utf8");
+  assert.ok(finalCanonical.includes(TRANIENT + NEWER + "!"),
+    "ordinary save after resolution must carry the newer local wording to disk");
   const finalState = JSON.parse(readFileSync(chaptersJson, "utf8"));
   assert.equal((finalState.chapters ?? finalState)[0].acceptances.length, 1, "acceptance history must survive the whole journey");
 
