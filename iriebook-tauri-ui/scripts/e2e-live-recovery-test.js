@@ -32,7 +32,7 @@ import { spawn, execSync } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import { Builder, By, until } from "selenium-webdriver";
+import { Builder, By, Key, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 
 const sha256 = text => createHash("sha256").update(text).digest("hex");
@@ -244,11 +244,17 @@ try {
   assert.equal(afterResumeHash, sha256(afterRecover), "continuation must not save the canonical manuscript");
   const afterResumeState = JSON.parse(readFileSync(chaptersJson, "utf8"));
   assert.equal((afterResumeState.chapters ?? afterResumeState)[0].acceptances.length, 1, "continuation must not create acceptance");
+  // Document-instance continuity after continuation is proven by the retained
+  // transient + newer wording above. Native undo/redo certification stays
+  // excluded: CodeMirror undo-epoch coalescing is timing-dependent (observed
+  // both single-marker and whole-stretch reverts across runs), so a
+  // deterministic "exact return via undo" cannot be guaranteed; the instance
+  // and undo-identity contract remains React-proven.
 
   // The next settlement is explicit AND must first reconcile the recovered
   // competing disk: Save is refused with the reconcile-required notice, the
-  // explicit Refresh observes the recovered disk, and only then does Save
-  // publish the newer wording.
+  // explicit Refresh observes the recovered disk, then the captured-review
+  // RESOLUTION publishes the chosen wording, after which ordinary Save works.
   const saveAfter = await locate(button("Save chapter"));
   await driver.wait(async () => saveAfter.isEnabled(), 10000, "Save must re-enable after continuation");
   await saveAfter.click();
