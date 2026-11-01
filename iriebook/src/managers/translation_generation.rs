@@ -116,6 +116,34 @@ impl TranslationGenerationManager {
     /// Assemble the bounded plan, persist it durably, and return the safe summary. A refusal
     /// persists nothing: there is no half-planned operation to clean up.
     pub fn preview(&self, edition: &Path, request: GenerationRequest) -> Result<GenerationPreview> {
+        self.plan(edition, request, None)
+    }
+
+    /// Start a new attempt that supersedes a previous one. The previous record is retained by
+    /// identity with all of its outputs; only its status changes. Recovery runs first, so an
+    /// outcome a crash left unknown is visible to the aggregate's policy rather than hidden.
+    pub fn regenerate(
+        &self,
+        edition: &Path,
+        superseded: OperationId,
+        request: GenerationRequest,
+    ) -> Result<GenerationPreview> {
+        let store = OperationStore::new(edition);
+        let mut prior = store.lease()?.load(superseded)?;
+        if let Some(recovered) = store.lease()?.recover(&prior, Utc::now())? {
+            prior = recovered;
+        }
+        // Aggregate policy, not manager policy.
+        prior.ensure_regenerable()?;
+        self.plan(edition, request, Some(prior))
+    }
+
+    fn plan(
+        &self,
+        edition: &Path,
+        request: GenerationRequest,
+        prior: Option<TranslationOperation>,
+    ) -> Result<GenerationPreview> {
         let workspace = self.editorial.open(edition)?;
         let chapter_source = workspace
             .chapters
@@ -164,13 +192,17 @@ impl TranslationGenerationManager {
             .context("Chapter does not belong to this edition")?;
         let segmented = self.contexts.segment(&chapter_source);
 
+        let (attempt, supersedes) = match &prior {
+            Some(prior) => (prior.regeneration_attempt()?, Some(prior.id)),
+            None => (1, None),
+        };
         let operation = TranslationOperation::plan(
             OperationPlan {
                 kind: OperationKind::TranslateChapter,
                 edition_id: manifest.edition_id,
                 chapter: request.chapter,
-                attempt: 1,
-                supersedes: None,
+                attempt,
+                supersedes,
                 model: request.model,
                 budget: OperationBudget {
                     context_window: request.budget.context_window,
@@ -199,6 +231,11 @@ impl TranslationGenerationManager {
             Utc::now(),
         )?;
         lease.save_new(&operation)?;
+        if let Some(prior) = prior {
+            let mut superseded = prior.clone();
+            superseded.supersede(Utc::now())?;
+            lease.save(&prior, &superseded)?;
+        }
         Ok(GenerationPreview::Planned {
             operation,
             summary: plan.summary,

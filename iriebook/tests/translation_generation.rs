@@ -514,3 +514,148 @@ async fn malformed_output_is_retained_and_blocks_completion() {
         .unwrap();
     assert!(matches!(outcome, GenerationOutcome::Completed(_)));
 }
+
+#[tokio::test]
+async fn regeneration_creates_a_new_attempt_and_retains_the_previous_record() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let first = f.preview();
+    let provider = ScriptedProvider::new();
+    let GenerationOutcome::Completed(done) = f
+        .manager()
+        .run(&f.edition, first.id, &provider, &CancellationSignal::new())
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+
+    let preview = f
+        .manager()
+        .regenerate(&f.edition, done.id, f.request(chapter))
+        .unwrap();
+    let second = match preview {
+        GenerationPreview::Planned { operation, .. } => operation,
+        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+    };
+    assert_eq!(second.attempt, 2);
+    assert_eq!(second.supersedes, Some(done.id));
+
+    // Both attempts exist; history is superseded, never rewritten.
+    let stored = f.store().list().unwrap();
+    assert_eq!(stored.len(), 2);
+    let previous = stored.iter().find(|op| op.id == done.id).unwrap();
+    assert_eq!(
+        previous.status,
+        iriebook::utilities::translation_operations::OperationStatus::Superseded
+    );
+    assert_eq!(previous.completed_outputs().len(), done.batches.len());
+    for (_, output) in previous.completed_outputs() {
+        assert!(
+            !EditorialStore::read_snapshot(&f.edition, &output)
+                .unwrap()
+                .is_empty()
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_unacknowledged_unknown_outcome_blocks_regeneration() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let operation = f.preview();
+    {
+        let store = f.store();
+        let lease = store.lease().unwrap();
+        lease
+            .dispatch(&operation, 0, "sha256:crashed", chrono::Utc::now())
+            .unwrap();
+    }
+    let error = f
+        .manager()
+        .regenerate(&f.edition, operation.id, f.request(chapter))
+        .unwrap_err();
+    assert!(error.to_string().contains("Acknowledge"), "{error}");
+    // No new attempt was created behind the gate.
+    assert_eq!(f.store().list().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn acknowledging_the_unknown_outcome_unblocks_regeneration() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let operation = f.preview();
+    let dispatched = {
+        let store = f.store();
+        let lease = store.lease().unwrap();
+        lease
+            .dispatch(&operation, 0, "sha256:crashed", chrono::Utc::now())
+            .unwrap()
+    };
+    // Recovery discloses the unknown outcome; a human acknowledges it.
+    let recovered = f
+        .store()
+        .lease()
+        .unwrap()
+        .recover(&dispatched, chrono::Utc::now())
+        .unwrap()
+        .expect("the marker must be disclosed");
+    {
+        let store = f.store();
+        let lease = store.lease().unwrap();
+        let mut acknowledged = recovered.clone();
+        acknowledged
+            .acknowledge_unknown(0, chrono::Utc::now())
+            .unwrap();
+        lease.save(&recovered, &acknowledged).unwrap();
+    }
+    let preview = f
+        .manager()
+        .regenerate(&f.edition, operation.id, f.request(chapter))
+        .unwrap();
+    let second = match preview {
+        GenerationPreview::Planned { operation, .. } => operation,
+        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+    };
+    assert_eq!(second.attempt, 2);
+    assert_eq!(second.supersedes, Some(operation.id));
+}
+
+#[tokio::test]
+async fn an_infeasible_regeneration_persists_nothing_and_leaves_the_prior_attempt_alone() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let first = f.preview();
+    let provider = ScriptedProvider::new();
+    let GenerationOutcome::Completed(done) = f
+        .manager()
+        .run(&f.edition, first.id, &provider, &CancellationSignal::new())
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+    let refused = f
+        .manager()
+        .regenerate(
+            &f.edition,
+            done.id,
+            f.request_with(
+                chapter,
+                ContextBudget {
+                    context_window: 90,
+                    reserved_output: 60,
+                    safety_headroom: 20,
+                    protocol_overhead: 5,
+                },
+            ),
+        )
+        .unwrap();
+    assert!(matches!(refused, GenerationPreview::Refused(_)));
+    let stored = f.store().list().unwrap();
+    assert_eq!(stored.len(), 1);
+    assert_eq!(
+        stored[0].status,
+        iriebook::utilities::translation_operations::OperationStatus::Completed
+    );
+}

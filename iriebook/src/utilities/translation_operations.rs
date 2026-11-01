@@ -585,11 +585,33 @@ impl TranslationOperation {
         Ok(())
     }
 
-    pub fn supersede(&mut self, at: DateTime<Utc>) -> Result<()> {
+    /// Aggregate policy: what may supersede what. Single expression, so a caller cannot
+    /// invent a second opinion about whether regeneration is allowed.
+    pub fn ensure_regenerable(&self) -> Result<()> {
         ensure!(
             self.status != OperationStatus::Superseded,
-            "Operation is already superseded"
+            "This attempt has already been superseded; regenerate the current attempt instead"
         );
+        let unknown = self.unacknowledged_unknown();
+        ensure!(
+            unknown.is_empty(),
+            "Batches {unknown:?} have an unknown outcome and may already have run and been              billed. Acknowledge them before regenerating; regeneration is not a way around              that acknowledgement"
+        );
+        Ok(())
+    }
+
+    /// The attempt number a regeneration of this operation would take.
+    pub fn regeneration_attempt(&self) -> Result<u32> {
+        self.ensure_regenerable()?;
+        self.attempt
+            .checked_add(1)
+            .ok_or_else(|| anyhow::anyhow!("Operation attempt number is exhausted"))
+    }
+
+    /// Retain this attempt by identity and mark it superseded. The record and all of its
+    /// outputs stay on disk: history is superseded, never rewritten.
+    pub fn supersede(&mut self, at: DateTime<Utc>) -> Result<()> {
+        self.ensure_regenerable()?;
         self.status = OperationStatus::Superseded;
         self.touch(at);
         Ok(())
@@ -720,6 +742,18 @@ mod tests {
         operation.reset_for_retry(0, at).unwrap();
         assert_eq!(operation.batches[0].outcome, BatchOutcome::Planned);
         assert!(operation.acknowledged_unknown.is_empty());
+    }
+
+    #[test]
+    fn a_superseded_attempt_cannot_be_superseded_or_regenerated_again() {
+        let mut operation = operation();
+        let at = Utc::now();
+        assert_eq!(operation.regeneration_attempt().unwrap(), 2);
+        operation.supersede(at).unwrap();
+        assert_eq!(operation.status, OperationStatus::Superseded);
+        assert!(operation.supersede(at).is_err());
+        assert!(operation.ensure_regenerable().is_err());
+        assert!(operation.regeneration_attempt().is_err());
     }
 
     #[test]
