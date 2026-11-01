@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
+import { undo } from "@codemirror/commands";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type BookInfo, type EditorWorkspace } from "../bindings";
 import { useAppContext, type AppState } from "../contexts/AppContext";
@@ -10,7 +11,7 @@ vi.mock("../contexts/AppContext", () => ({ useAppContext: vi.fn() }));
 const edition: BookInfo = { path: "/novel/translations/en/manuscript.md", display_name: "English", selected: false, metadata: {}, cover_image_path: null, google_docs_sync_info: null, git_changed_files: [],
   identity: { type: "translation", edition_id: "edition", source_id: "source", name: "English", source_language: "ro", target_language: "en", source_path: "/novel/original.md", issues: [] } };
 const original: BookInfo = { ...edition, path: "/novel/original.md", display_name: "Original", identity: { type: "original", source_id: "source", issues: [] } };
-const workspace: EditorWorkspace = { edition_id: "edition", checkpoint_id: "checkpoint", revision: "r1", saved_revision: "r1", dirty: false, review: null, source_matches_at_last_refresh: null,
+const workspace: EditorWorkspace = { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "r1", saved_revision: "r1", dirty: false, review: null, source_matches_at_last_refresh: null,
   chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source", text: "", saved_text: "", saved: true, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] }] };
 
 describe("Translations active-book presentation", () => {
@@ -45,5 +46,29 @@ describe("Translations active-book presentation", () => {
     expect(view.state.sliceDoc()).toBe("Pending 🦇\r\n");
     expect(commands.editorialInspectOpen).toHaveBeenCalledTimes(1);
     expect(edition.selected).toBe(false);
+  });
+
+  it("keeps the original widget and undo across library departure and explicit reconnect", async () => {
+    const state = { selectedFolder: "/library", books: [original, edition], viewedBookIndex: 1, activeTab: "translations" } as AppState;
+    vi.mocked(useAppContext).mockImplementation(() => ({ state, dispatch: vi.fn() }));
+    const { rerender } = render(<TranslationsPanel />);
+    const view = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "editor.translation" }))!;
+    act(() => view.dispatch({ changes: { from: 0, insert: "Newer local wording" } }));
+    state.selectedFolder = "/other"; state.books = []; state.viewedBookIndex = null;
+    rerender(<TranslationsPanel />);
+    expect(view.dom.isConnected).toBe(true);
+    state.selectedFolder = "/library"; state.books = [original, edition]; state.viewedBookIndex = 1;
+    rerender(<TranslationsPanel />);
+    expect(screen.getByRole("button", { name: "editor.save" })).toBeDisabled();
+    vi.mocked(commands.editorialReconnect).mockResolvedValue({ status: "ok", data: workspace });
+    fireEvent.click(screen.getByRole("button", { name: "editor.connection.reconnect" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "editor.save" })).not.toBeDisabled());
+    expect(screen.getByRole("textbox", { name: "editor.translation" })).toBe(view.contentDOM);
+    expect(view.state.sliceDoc()).toBe("Newer local wording");
+    act(() => { expect(undo(view)).toBe(true); });
+    expect(view.state.sliceDoc()).toBe("");
+    expect(commands.editorialInspectOpen).toHaveBeenCalledTimes(1);
+    expect(commands.editorialResume).not.toHaveBeenCalled();
+    expect(commands.editorialSettle).not.toHaveBeenCalled();
   });
 });

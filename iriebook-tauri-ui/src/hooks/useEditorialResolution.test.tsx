@@ -5,7 +5,7 @@ import { useEditorialWorkspace } from "./useEditorialWorkspace";
 import type { EditorWorkspace } from "../bindings";
 
 function reviewedWorkspace(): EditorWorkspace {
-  return { edition_id: "edition", checkpoint_id: "checkpoint", revision: "review-revision", saved_revision: "saved", dirty: true,
+  return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "review-revision", saved_revision: "saved", dirty: true,
     source_matches_at_last_refresh: true, chapters: [], review: { id: "review", source_changed: false,
       translation_changed: true, saved_state_changed: false, observed_revision: "saved", observed_chapters: [], external_source: "Source", external_translation: "External" } };
 }
@@ -23,7 +23,7 @@ describe("serialized explicit resolution transport", () => {
     await waitFor(() => expect(result.current.view).not.toBeNull());
     await act(async () => { await result.current.resolve("review-revision", "review", []); });
     expect(commands.editorialApply).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "review-revision",
-      action: { type: "resolve", review_id: "review", chapters: [] } });
+      action: { type: "resolve", review_id: "review", chapters: [] } }, null);
     expect(commands.editorialSettle).not.toHaveBeenCalled();
     expect(result.current.view?.revision).toBe("resolved");
   });

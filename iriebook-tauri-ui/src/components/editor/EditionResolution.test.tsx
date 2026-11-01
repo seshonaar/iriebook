@@ -6,7 +6,7 @@ import { commands, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
 
 function fixture(text = "Local", revision = "reviewed"): EditorWorkspace {
-  return { edition_id: "edition", checkpoint_id: "checkpoint", revision, saved_revision: "saved", dirty: false,
+  return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision, saved_revision: "saved", dirty: false,
     source_matches_at_last_refresh: true, chapters: [{ id: "one", heading: "One", kind: "chapter", source: "Source", text, saved_text: "Captured",
       saved: true, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] }],
     review: { id: "review", source_changed: false, translation_changed: true, saved_state_changed: false, observed_revision: "saved",
@@ -30,7 +30,7 @@ describe("resolution loads versus editor acknowledgments", () => {
     await waitFor(() => expect(screen.queryByTestId("editor-review-pending")).not.toBeInTheDocument());
     expect(EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.state.sliceDoc()).toBe("Observed");
     expect(commands.editorialApply).toHaveBeenCalledWith(expect.objectContaining({ expected_revision: "reviewed",
-      action: { type: "resolve", review_id: "review", chapters: [{ id: "one", text: "Observed" }] } }));
+      action: { type: "resolve", review_id: "review", chapters: [{ id: "one", text: "Observed" }] } }), null);
   });
 
   it("keeps newer input and undo history when resolution finishes", async () => {

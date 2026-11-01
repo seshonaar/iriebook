@@ -27,7 +27,7 @@ export function TranslationsPanel() {
       {/* Keep visited widget input/history alive across book and tab switches. */}
       {visited.map(({ path, library }) => (
         <div key={`${library}:${path}`} hidden={editionPath !== path || library !== state.selectedFolder}>
-          <EditionEditor bookPath={path} libraryPath={library} active={library === state.selectedFolder && editionPath === path && state.activeTab === "translations"} />
+          <EditionEditor bookPath={path} libraryPath={library} attached={library === state.selectedFolder} active={library === state.selectedFolder && editionPath === path && state.activeTab === "translations"} />
         </div>
       ))}
     </div>

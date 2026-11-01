@@ -1,7 +1,7 @@
 import type { EditorSourcePlan, EditorSourcePreview, EditorWorkspace } from "../bindings";
 
 export function sourceWorkspace(): EditorWorkspace {
-  return { edition_id: "edition", checkpoint_id: "checkpoint", revision: "reviewed", saved_revision: "saved", dirty: false,
+  return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "reviewed", saved_revision: "saved", dirty: false,
     source_matches_at_last_refresh: false, chapters: ["old-one", "retained"].map(id => ({ id, heading: id, kind: "chapter", source: "Captured source",
       text: `Wording ${id}`, saved_text: `Wording ${id}`, saved: true, accepted: false, edited_since_acceptance: false,
       retained: id === "retained", observed_source_differs: true, acceptances: [] })),

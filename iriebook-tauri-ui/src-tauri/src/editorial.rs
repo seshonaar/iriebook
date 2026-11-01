@@ -6,6 +6,26 @@ use tauri::State;
 
 #[tauri::command]
 #[specta::specta]
+pub fn editorial_switch_library(
+    state: State<AppStateHolder>,
+    request: iriebook_ui_common::editorial_libraries::EditorLibrarySwitchRequest,
+) -> Result<iriebook_ui_common::editorial_libraries::EditorLibrarySwitchResult, String> {
+    state.switch_library(request)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn editorial_reconnect(
+    state: State<AppStateHolder>,
+    library_path: String,
+    request: EditorReconnectRequest,
+) -> Result<EditorWorkspace, String> {
+    let state = state.for_library(Some(&library_path))?;
+    api::reconnect(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn editorial_git_save(
     state: State<'_, AppStateHolder>,
     request: iriebook_ui_common::editorial_git::EditorGitRequest,
@@ -77,8 +97,9 @@ pub fn editorial_resume(
 pub fn editorial_apply(
     state: State<AppStateHolder>,
     request: EditorRequest,
+    library_path: Option<String>,
 ) -> Result<EditorWorkspace, String> {
-    let state = state.get().ok_or("App state not initialized")?;
+    let state = state.for_library(library_path.as_deref())?;
     api::apply(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
 }
 
@@ -87,8 +108,9 @@ pub fn editorial_apply(
 pub fn editorial_settle(
     state: State<AppStateHolder>,
     request: EditorWriteRequest,
+    library_path: Option<String>,
 ) -> Result<EditorWriteResult, String> {
-    let state = state.get().ok_or("App state not initialized")?;
+    let state = state.for_library(library_path.as_deref())?;
     api::settle(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
 }
 
@@ -97,8 +119,9 @@ pub fn editorial_settle(
 pub fn editorial_source_preview(
     state: State<AppStateHolder>,
     request: EditorReviewRequest,
+    library_path: Option<String>,
 ) -> Result<EditorSourcePreview, String> {
-    let state = state.get().ok_or("App state not initialized")?;
+    let state = state.for_library(library_path.as_deref())?;
     api::source_preview(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
 }
 
@@ -108,8 +131,9 @@ pub fn editorial_source_plan(
     state: State<AppStateHolder>,
     request: EditorReviewRequest,
     assignments: Vec<EditorAssignment>,
+    library_path: Option<String>,
 ) -> Result<EditorSourcePlan, String> {
-    let state = state.get().ok_or("App state not initialized")?;
+    let state = state.for_library(library_path.as_deref())?;
     api::source_plan(&state.editorial_sessions(), request, assignments)
         .map_err(|e| format!("{e:#}"))
 }

@@ -105,6 +105,7 @@ pub(super) fn workspace(view: EditorialSessionView) -> Result<EditorWorkspace> {
         })
         .transpose()?;
     Ok(EditorWorkspace {
+        requires_reconnect: view.requires_reconnect,
         edition_id: baseline.edition_id,
         checkpoint_id: view.checkpoint.id,
         revision: view.checkpoint.revision,

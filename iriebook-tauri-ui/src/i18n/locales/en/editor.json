@@ -59,6 +59,10 @@
   "noCheckpointAfterRecovery": "No editor checkpoint existed before this interrupted publication. Explicitly open the recovered saved work, then use Refresh before reconciliation.",
   "openRecovered": "Open recovered saved work",
   "retryOpen": "Retry opening workspace",
+  "connection": {
+    "required": "This editor needs an explicit reconnect to its library. Your wording and undo history are preserved; reconnect does not save or replay a branch.",
+    "reconnect": "Reconnect editor"
+  },
   "git": {
     "busy": "A Git save is already in progress.",
     "missingAcknowledgment": "A Git settlement acknowledgment is missing. Your editor buffer is preserved; reconnect explicitly before continuing."

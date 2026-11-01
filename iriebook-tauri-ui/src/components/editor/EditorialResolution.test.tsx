@@ -5,7 +5,7 @@ import type { EditorWorkspace } from "../../bindings";
 import { EditorialResolution } from "./EditorialResolution";
 
 export function reviewedWorkspace(): EditorWorkspace {
-  return { edition_id: "edition", checkpoint_id: "checkpoint", revision: "review-revision", saved_revision: "saved", dirty: true,
+  return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "review-revision", saved_revision: "saved", dirty: true,
     source_matches_at_last_refresh: true,
     chapters: ["one", "two"].map(id => ({ id, heading: id, kind: "chapter", source: "Source", text: `Local ${id}\r\n`, saved_text: `Captured ${id}`,
       saved: false, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] })),

@@ -19,7 +19,10 @@ export function registerEditorialInput(library: string, reserve: () => Promise<E
   return () => { buffers.delete(key); };
 }
 
-export async function saveEditorialGit(library: string, message: string): Promise<string> {
+async function withEditorialInputs<T extends { settlements: EditorGitOutcome[]; error: string | null }>(
+  library: string,
+  send: (inputs: EditorGitInput[]) => Promise<{ status: "ok"; data: T } | { status: "error"; error: string }>,
+): Promise<T> {
   if (inFlight.has(library)) throw new Error(i18n.t("editor.git.busy"));
   inFlight.add(library);
   const captures: EditorialInputCapture[] = [];
@@ -31,7 +34,7 @@ export async function saveEditorialGit(library: string, message: string): Promis
     }
     const failure = reservations.find(reservation => reservation.status === "rejected");
     if (failure?.status === "rejected") throw failure.reason;
-    const result = await commands.editorialGitSave({ workspace_path: library, message, editors: captures.map(capture => capture.input) });
+    const result = await send(captures.map(capture => capture.input));
     if (result.status === "error") throw new Error(result.error);
     received = true;
     let missing = false;
@@ -42,7 +45,7 @@ export async function saveEditorialGit(library: string, message: string): Promis
     }
     if (missing) throw new Error(i18n.t("editor.git.missingAcknowledgment"));
     if (result.data.error) throw new Error(result.data.error);
-    return result.data.message ?? "";
+    return result.data;
   } catch (error) {
     if (!received) for (const capture of captures) capture.fail(String(error));
     throw error;
@@ -50,4 +53,14 @@ export async function saveEditorialGit(library: string, message: string): Promis
     for (const capture of captures) capture.release();
     inFlight.delete(library);
   }
+}
+
+export async function saveEditorialGit(library: string, message: string): Promise<string> {
+  const result = await withEditorialInputs(library, editors => commands.editorialGitSave({ workspace_path: library, message, editors }));
+  return result.message ?? "";
+}
+
+export async function switchEditorialLibrary(library: string, destination: string) {
+  const result = await withEditorialInputs(library, editors => commands.editorialSwitchLibrary({ workspace_path: library, destination, editors }));
+  return result.books;
 }

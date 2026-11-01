@@ -323,17 +323,33 @@ async editorialResume(bookPath: string, checkpointId: string) : Promise<Result<E
     else return { status: "error", error: e  as any };
 }
 },
-async editorialApply(request: EditorRequest) : Promise<Result<EditorWorkspace, string>> {
+async editorialApply(request: EditorRequest, libraryPath: string | null) : Promise<Result<EditorWorkspace, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("editorial_apply", { request }) };
+    return { status: "ok", data: await TAURI_INVOKE("editorial_apply", { request, libraryPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async editorialSettle(request: EditorWriteRequest) : Promise<Result<EditorWriteResult, string>> {
+async editorialSettle(request: EditorWriteRequest, libraryPath: string | null) : Promise<Result<EditorWriteResult, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("editorial_settle", { request }) };
+    return { status: "ok", data: await TAURI_INVOKE("editorial_settle", { request, libraryPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialSwitchLibrary(request: EditorLibrarySwitchRequest) : Promise<Result<EditorLibrarySwitchResult, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_switch_library", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async editorialReconnect(libraryPath: string, request: EditorReconnectRequest) : Promise<Result<EditorWorkspace, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_reconnect", { libraryPath, request }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -347,17 +363,17 @@ async editorialGitSave(request: EditorGitRequest) : Promise<Result<EditorGitResu
     else return { status: "error", error: e  as any };
 }
 },
-async editorialSourcePreview(request: EditorReviewRequest) : Promise<Result<EditorSourcePreview, string>> {
+async editorialSourcePreview(request: EditorReviewRequest, libraryPath: string | null) : Promise<Result<EditorSourcePreview, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("editorial_source_preview", { request }) };
+    return { status: "ok", data: await TAURI_INVOKE("editorial_source_preview", { request, libraryPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async editorialSourcePlan(request: EditorReviewRequest, assignments: EditorAssignment[]) : Promise<Result<EditorSourcePlan, string>> {
+async editorialSourcePlan(request: EditorReviewRequest, assignments: EditorAssignment[], libraryPath: string | null) : Promise<Result<EditorSourcePlan, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("editorial_source_plan", { request, assignments }) };
+    return { status: "ok", data: await TAURI_INVOKE("editorial_source_plan", { request, assignments, libraryPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -779,7 +795,10 @@ export type EditorGitInput = { edition_id: string; expected_revision: string; ed
 export type EditorGitOutcome = { edition_id: string; settlement: EditorWriteResult | null; error: string | null }
 export type EditorGitRequest = { workspace_path: string; message: string; editors: EditorGitInput[] }
 export type EditorGitResult = { settlements: EditorGitOutcome[]; message: string | null; error: string | null }
+export type EditorLibrarySwitchRequest = { workspace_path: string; destination: string; editors: EditorGitInput[] }
+export type EditorLibrarySwitchResult = { settlements: EditorGitOutcome[]; books: BookInfo[]; error: string | null }
 export type EditorOpening = { type: "opened"; workspace: EditorWorkspace } | { type: "resume_required"; checkpoints: EditorCheckpoint[]; after_recovery: boolean } | { type: "recovery_required" }
+export type EditorReconnectRequest = { edition_id: string; expected_revision: string }
 export type EditorRequest = { edition_id: string; expected_revision: string; action: EditorAction }
 export type EditorReview = { id: string; source_changed: boolean; translation_changed: boolean; saved_state_changed: boolean; observed_revision: string; observed_chapters: EditorReviewChapter[]; external_source: string; external_translation: string }
 export type EditorReviewChapter = { id: string; heading: string | null; kind: EditorSectionKind; source: string; saved_text: string }
@@ -789,7 +808,7 @@ export type EditorSourceEvidence = { id: string; source: string; saved: string; 
 export type EditorSourcePlan = { review_id: string; checkpoint_revision: string; active: EditorAssignment[]; retained: string[] }
 export type EditorSourcePreview = { review_id: string; checkpoint_revision: string; sections: EditorSourceSection[]; previous: EditorSourceEvidence[]; unresolved_previous: string[] }
 export type EditorSourceSection = { index: number; kind: EditorSectionKind; heading: string | null; text: string; matched_previous: string | null; uncertain: boolean; new_section: boolean }
-export type EditorWorkspace = { edition_id: string; checkpoint_id: string; revision: string; saved_revision: string; dirty: boolean; source_matches_at_last_refresh: boolean | null;
+export type EditorWorkspace = { requires_reconnect: boolean; edition_id: string; checkpoint_id: string; revision: string; saved_revision: string; dirty: boolean; source_matches_at_last_refresh: boolean | null;
 /**
  * Exact publication order: active first, retained afterward after adoption.
  */

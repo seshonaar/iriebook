@@ -4,7 +4,7 @@ import { commands, type EditorAssignment, type EditorReviewRequest, type EditorS
 /** Read-only, revision-pinned IPC for an explicitly opened source-review form.
  * Components are keyed by checkpoint/review revision; late responses cannot revive
  * plans invalidated by newer form choices or a departed review. */
-export function useEditorialSourceReview(request: EditorReviewRequest) {
+export function useEditorialSourceReview(request: EditorReviewRequest, libraryPath?: string) {
   const [preview, setPreview] = useState<EditorSourcePreview | null>(null);
   const [plan, setPlan] = useState<EditorSourcePlan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -18,7 +18,7 @@ export function useEditorialSourceReview(request: EditorReviewRequest) {
     const captured = ++sequence.current;
     setPreview(null); setPlan(null); setBusy(true); setError(null);
     try {
-      const result = await commands.editorialSourcePreview(request);
+      const result = await commands.editorialSourcePreview(request, libraryPath ?? null);
       if (!alive.current || captured !== sequence.current) return;
       if (result.status === "error") { setError(result.error); return; }
       setPreview(result.data);
@@ -29,7 +29,7 @@ export function useEditorialSourceReview(request: EditorReviewRequest) {
     const captured = ++sequence.current;
     setPlan(null); setBusy(true); setError(null);
     try {
-      const result = await commands.editorialSourcePlan(request, assignments);
+      const result = await commands.editorialSourcePlan(request, assignments, libraryPath ?? null);
       if (!alive.current || captured !== sequence.current) return;
       if (result.status === "error") { setError(result.error); return; }
       setPlan(result.data);

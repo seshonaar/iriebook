@@ -16,7 +16,7 @@ describe("explicit source correspondence and order confirmation", () => {
     expect(commands.editorialSourcePreview).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.preview" }));
     const selects = await screen.findAllByRole("combobox");
-    expect(commands.editorialSourcePreview).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "reviewed", review_id: "review" });
+    expect(commands.editorialSourcePreview).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "reviewed", review_id: "review" }, null);
     expect(selects.every(select => (select as HTMLSelectElement).value === "")).toBe(true);
     expect(screen.getByText("editor.structure.uncertain")).toBeInTheDocument();
     expect(screen.getByText("Captured retained")).toBeInTheDocument();
@@ -42,7 +42,7 @@ describe("explicit source correspondence and order confirmation", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "editor.structure.confirmOrder" }));
     fireEvent.click(publish);
     expect(adopt).toHaveBeenCalledWith("reviewed", "review", sourcePlan().active);
-    expect(commands.editorialSourcePlan).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "reviewed", review_id: "review" }, sourcePlan().active);
+    expect(commands.editorialSourcePlan).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "reviewed", review_id: "review" }, sourcePlan().active, null);
   });
 
   it("invalidates order confirmation as soon as any assignment changes", async () => {
@@ -65,7 +65,7 @@ describe("explicit source correspondence and order confirmation", () => {
     await screen.findAllByRole("combobox");
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.plan" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("include every section");
-    expect(commands.editorialSourcePlan).toHaveBeenCalledWith(expect.anything(), []);
+    expect(commands.editorialSourcePlan).toHaveBeenCalledWith(expect.anything(), [], null);
     expect(screen.getAllByRole("combobox")).toHaveLength(2);
     expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });

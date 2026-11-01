@@ -24,9 +24,11 @@ use std::{
     },
 };
 
-mod git;
+mod lifecycle;
+mod settlement;
 
 pub struct EditorialSessionView {
+    pub requires_reconnect: bool,
     pub checkpoint: DraftCheckpoint,
     pub chapters: Vec<ChapterEdit>,
     pub review: Option<RefreshReview>,
@@ -70,6 +72,7 @@ impl EditorialSettlement {
 }
 
 struct Session {
+    requires_reconnect: bool,
     source: PathBuf,
     edition: PathBuf,
     checkpoint: DraftCheckpoint,
@@ -79,8 +82,9 @@ struct Session {
 }
 
 pub struct EditorialSessions {
-    git_busy: AtomicBool,
+    settlement_busy: AtomicBool,
     retired: AtomicBool,
+    suspended: AtomicBool,
     editorial: Arc<EditorialManager>,
     drafts: Arc<EditorialDraftManager>,
     structures: Arc<SourceStructureManager>,
@@ -106,8 +110,9 @@ impl EditorialSessions {
         structures: Arc<SourceStructureManager>,
     ) -> Self {
         Self {
-            git_busy: AtomicBool::new(false),
+            settlement_busy: AtomicBool::new(false),
             retired: AtomicBool::new(false),
+            suspended: AtomicBool::new(false),
             editorial,
             drafts,
             structures,
@@ -163,6 +168,7 @@ impl EditorialSessions {
         sessions.insert(
             id,
             Session {
+                requires_reconnect: false,
                 source,
                 edition,
                 checkpoint,
@@ -233,6 +239,7 @@ impl EditorialSessions {
         sessions.insert(
             id,
             Session {
+                requires_reconnect: false,
                 source,
                 edition,
                 checkpoint,
@@ -444,7 +451,7 @@ impl EditorialSessions {
         let sessions = self.lock()?;
         ensure!(
             sessions.is_empty(),
-            "Library switching is blocked while translation editors are open. Your current library and input are preserved; explicit settled switching is not available yet."
+            "Use explicit settled library switching while translation editors are open. Your current library and input are preserved."
         );
         self.retired.store(true, Ordering::Release);
         Ok(())
@@ -461,8 +468,12 @@ impl EditorialSessions {
             "This library owner is retired; reconnect explicitly before editing"
         );
         ensure!(
-            !self.git_busy.load(Ordering::Acquire),
-            "Git save owns editorial settlement; wait for it to finish"
+            !self.suspended.load(Ordering::Acquire),
+            "This library owner is detached; switch back and reconnect explicitly before editing"
+        );
+        ensure!(
+            !self.settlement_busy.load(Ordering::Acquire),
+            "An editorial settlement operation owns this library; wait for it to finish"
         );
         Ok(sessions)
     }
@@ -511,6 +522,10 @@ fn current(
         .get_mut(&id)
         .context("Edition editor is not open")?;
     ensure!(
+        !session.requires_reconnect,
+        "Reconnect this editor explicitly before continuing"
+    );
+    ensure!(
         !session.requires_resume,
         "Select a checkpoint explicitly after publication recovery"
     );
@@ -523,6 +538,7 @@ fn current(
 
 fn view(session: &Session, drafts: &EditorialDraftManager) -> Result<EditorialSessionView> {
     Ok(EditorialSessionView {
+        requires_reconnect: session.requires_reconnect,
         checkpoint: session.checkpoint.clone(),
         chapters: drafts.texts(&session.edition, &session.checkpoint)?,
         review: session.review.clone(),
