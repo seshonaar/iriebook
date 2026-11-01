@@ -98,6 +98,10 @@ pub enum BatchOutcome {
     },
     Failed {
         detail: String,
+        /// A rejected response is retained for inspection or explicit retry rather than
+        /// discarded. Absent for provider failures that produced no text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<SnapshotId>,
     },
     OutcomeUnknown {
         started_at: DateTime<Utc>,
@@ -457,7 +461,10 @@ impl TranslationOperation {
             ),
             "Only an unfinished batch can fail"
         );
-        batch.outcome = BatchOutcome::Failed { detail };
+        batch.outcome = BatchOutcome::Failed {
+            detail,
+            output: None,
+        };
         self.status = OperationStatus::Incomplete;
         self.touch(at);
         Ok(())
@@ -476,6 +483,29 @@ impl TranslationOperation {
         batch.outcome = BatchOutcome::OutcomeUnknown {
             started_at,
             request_digest,
+        };
+        self.status = OperationStatus::Incomplete;
+        self.touch(at);
+        Ok(())
+    }
+
+    /// A structurally rejected response: retained as evidence, blocking completion, and
+    /// retryable only by explicit request.
+    pub fn reject_batch(
+        &mut self,
+        index: u32,
+        output: SnapshotId,
+        detail: impl Into<String>,
+        at: DateTime<Utc>,
+    ) -> Result<()> {
+        let batch = self.batch_mut(index)?;
+        ensure!(
+            matches!(batch.outcome, BatchOutcome::Dispatched { .. }),
+            "Only a dispatched batch can be rejected"
+        );
+        batch.outcome = BatchOutcome::Failed {
+            detail: detail.into(),
+            output: Some(output),
         };
         self.status = OperationStatus::Incomplete;
         self.touch(at);

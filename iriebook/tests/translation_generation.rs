@@ -1,8 +1,10 @@
 //! Generation orchestration: preview, dispatch, failure, resume, cancellation, locking.
 
 use iriebook::{
+    engines::traits::TranslationContextEngine,
     engines::translation::{
         context_budget::{ContextBudget, ContextBudgetEngine},
+        generation_validation::StructuralValidator,
         prompt_assembly::PromptAssembler,
     },
     managers::{
@@ -26,6 +28,44 @@ use iriebook::{
 use iriebook_test_support::ScriptedProvider;
 use std::{fs, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
+
+/// A structurally valid response for one passage index.
+fn framed(index: u32, body: &str) -> String {
+    format!("<<<PASSAGE {index}>>>\n{body}\n<<<END PASSAGE {index}>>>\n")
+}
+
+/// A structurally faithful response for one batch: the real source passages with a
+/// translated prefix, so headings, links and code structure survive as a translator would
+/// preserve them.
+fn framed_batch(
+    f: &Fixture,
+    operation: &iriebook::utilities::translation_operations::TranslationOperation,
+    batch: usize,
+    label: &str,
+) -> String {
+    let source = f
+        .editorial
+        .open(&f.edition)
+        .unwrap()
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == operation.chapter)
+        .unwrap()
+        .source
+        .clone();
+    let segmented = ContextBudgetEngine.segment(&source);
+    let planned = &operation.batches[batch];
+    (planned.passage_start..planned.passage_end)
+        .map(|position| {
+            let index = position - planned.passage_start + 1;
+            // Append the marker rather than prepend it: a heading must stay at line start.
+            framed(
+                index,
+                &format!("{}{label}", segmented[position as usize].text),
+            )
+        })
+        .collect()
+}
 
 struct Fixture {
     _root: TempDir,
@@ -69,6 +109,7 @@ impl Fixture {
             self.editorial.clone(),
             Arc::new(ContextBudgetEngine),
             Arc::new(PromptAssembler),
+            Arc::new(StructuralValidator),
             self.locks.clone(),
         )
     }
@@ -215,12 +256,14 @@ async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
         operation.batches.len() >= 2,
         "the fixture must need several batches to prove resume semantics"
     );
-    let provider = ScriptedProvider::new().succeed("first").then(Err(
-        iriebook::resource_access::translation_provider::ProviderError::new(
-            iriebook::resource_access::translation_provider::ProviderErrorKind::Timeout,
-            "Provider timed out",
-        ),
-    ));
+    let provider = ScriptedProvider::new()
+        .succeed(framed_batch(&f, &operation, 0, "first"))
+        .then(Err(
+            iriebook::resource_access::translation_provider::ProviderError::new(
+                iriebook::resource_access::translation_provider::ProviderErrorKind::Timeout,
+                "Provider timed out",
+            ),
+        ));
     let outcome = f
         .manager()
         .run(
@@ -234,10 +277,15 @@ async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
     let GenerationOutcome::Incomplete(failed) = outcome else {
         panic!("expected an incomplete operation");
     };
-    assert_eq!(failed.completed_outputs().len(), 1);
+    assert_eq!(
+        failed.completed_outputs().len(),
+        1,
+        "outcome: {:?}",
+        failed.batches[0].outcome
+    );
     assert_eq!(provider.calls().len(), 2);
 
-    let retry = ScriptedProvider::new().succeed("second");
+    let retry = ScriptedProvider::new().succeed(framed_batch(&f, &failed, 1, "second"));
     let outcome = f
         .manager()
         .run(&f.edition, failed.id, &retry, &CancellationSignal::new())
@@ -418,4 +466,51 @@ async fn a_plan_resumed_under_a_different_segmentation_is_refused() {
         provider.calls().is_empty(),
         "different boundaries must never be sent"
     );
+}
+
+#[tokio::test]
+async fn malformed_output_is_retained_and_blocks_completion() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let provider = ScriptedProvider::new().succeed("No passage framing at all.");
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+    let GenerationOutcome::Incomplete(failed) = outcome else {
+        panic!("malformed output must not complete the operation");
+    };
+    let iriebook::utilities::translation_operations::BatchOutcome::Failed { detail, output } =
+        &failed.batches[0].outcome
+    else {
+        panic!("the rejected batch must be recorded as failed");
+    };
+    assert!(
+        detail.contains("Structural validation rejected"),
+        "{detail}"
+    );
+    // The rejected text is retained as evidence, not discarded.
+    let retained = output
+        .clone()
+        .expect("the rejected output must be retained");
+    assert_eq!(
+        EditorialStore::read_snapshot(&f.edition, &retained).unwrap(),
+        "No passage framing at all."
+    );
+    assert!(failed.resumable_batches().contains(&0));
+
+    // An explicit retry with well-formed output completes the operation.
+    let retry = ScriptedProvider::new().succeed(framed_batch(&f, &failed, 0, "Tradus corect"));
+    let outcome = f
+        .manager()
+        .run(&f.edition, failed.id, &retry, &CancellationSignal::new())
+        .await
+        .unwrap();
+    assert!(matches!(outcome, GenerationOutcome::Completed(_)));
 }
