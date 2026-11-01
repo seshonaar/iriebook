@@ -6,6 +6,7 @@
 
 use crate::{
     engines::traits::TranslationPromptEngine,
+    engines::translation::protocol,
     resource_access::translation_provider::{Message, MessageRole},
 };
 use serde::{Deserialize, Serialize};
@@ -77,17 +78,22 @@ pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
         }
         user.push('\n');
     }
-    user.push_str(
-        "Translate each passage below. Return only the translated passages, keeping every \
-         <<<PASSAGE n>>> and <<<END PASSAGE n>>> marker exactly where it is.\n",
-    );
+    user.push_str(&format!(
+        "Translate each passage below. Return only the translated passages, keeping every {} \
+         marker exactly where it is.\n",
+        protocol::described()
+    ));
     for (index, passage) in prompt.passages.iter().enumerate() {
-        user.push_str(&format!("\n<<<PASSAGE {}>>>\n", index + 1));
+        let number = index as u32 + 1;
+        user.push('\n');
+        user.push_str(&protocol::open(number));
+        user.push('\n');
         user.push_str(passage);
         if !passage.ends_with('\n') {
             user.push('\n');
         }
-        user.push_str(&format!("<<<END PASSAGE {}>>>\n", index + 1));
+        user.push_str(&protocol::close(number));
+        user.push('\n');
     }
 
     vec![
