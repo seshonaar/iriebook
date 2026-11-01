@@ -560,3 +560,108 @@ fn pending_branch_and_refresh_evidence_survive_real_git_clone() {
         "Portable pending local"
     );
 }
+
+fn checkpoint_path(
+    f: &Fixture,
+    id: iriebook::utilities::editorial_drafts::EditorialToken,
+) -> PathBuf {
+    f.edition
+        .join(".iriebook/translation/drafts")
+        .join(format!("{id}.json"))
+}
+
+#[test]
+fn identical_acknowledgment_keeps_the_revision_and_rewrites_nothing() {
+    let f = Fixture::new();
+    let drafts = EditorialDraftManager::default();
+    let started = drafts.start(&f.edition).unwrap();
+    let saved = drafts
+        .edit(
+            &f.edition,
+            &started,
+            started.chapters[0].id,
+            "Settled wording\n",
+        )
+        .unwrap();
+    let path = checkpoint_path(&f, saved.id);
+    let before = fs::read(&path).unwrap();
+    // A mounted editor acknowledges its whole buffer on every settlement, including
+    // when it typed nothing. That must not mint a revision or rewrite tracked state.
+    let again = drafts
+        .edit(
+            &f.edition,
+            &saved,
+            saved.chapters[0].id,
+            "Settled wording\n",
+        )
+        .unwrap();
+    assert_eq!(again.revision, saved.revision);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(f.manuscript(), "");
+}
+
+#[test]
+fn flushing_a_clean_checkpoint_keeps_its_revision_and_files() {
+    let f = Fixture::new();
+    let drafts = EditorialDraftManager::default();
+    let started = drafts.start(&f.edition).unwrap();
+    let path = checkpoint_path(&f, started.id);
+    let before = fs::read(&path).unwrap();
+    let flushed = drafts.flush(&f.edition, &started).unwrap();
+    assert_eq!(flushed.revision, started.revision);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(f.manuscript(), "");
+}
+
+#[test]
+fn a_repeated_flush_after_saving_does_not_advance_the_revision() {
+    let f = Fixture::new();
+    let drafts = EditorialDraftManager::default();
+    let started = drafts.start(&f.edition).unwrap();
+    let edited = drafts
+        .edit(&f.edition, &started, started.chapters[0].id, "Saved\n")
+        .unwrap();
+    let saved = drafts.flush(&f.edition, &edited).unwrap();
+    assert_ne!(saved.revision, edited.revision);
+    assert_eq!(f.manuscript(), "Saved\n");
+    let path = checkpoint_path(&f, saved.id);
+    let before = fs::read(&path).unwrap();
+    let repeated = drafts.flush(&f.edition, &saved).unwrap();
+    assert_eq!(repeated.revision, saved.revision);
+    assert_eq!(fs::read(&path).unwrap(), before);
+    assert_eq!(f.manuscript(), "Saved\n");
+}
+
+#[test]
+fn acceptance_always_records_and_advances_even_without_new_wording() {
+    let f = Fixture::new();
+    let drafts = EditorialDraftManager::default();
+    let started = drafts.start(&f.edition).unwrap();
+    let chapter = started.chapters[0].id;
+    let saved = drafts
+        .edit(&f.edition, &started, chapter, "Accepted\n")
+        .unwrap();
+    let saved = drafts.flush(&f.edition, &saved).unwrap();
+    let accepted = drafts.accept(&f.edition, &saved, chapter).unwrap();
+    assert_ne!(accepted.revision, saved.revision);
+    assert_eq!(accepted.baseline.chapters[0].acceptances.len(), 1);
+    // Re-accepting identical wording is still a new editorial record, never a no-op.
+    let twice = drafts.accept(&f.edition, &accepted, chapter).unwrap();
+    assert_ne!(twice.revision, accepted.revision);
+    assert_eq!(twice.baseline.chapters[0].acceptances.len(), 2);
+}
+
+#[test]
+fn an_external_pull_is_refused_even_when_the_acknowledgment_changes_nothing() {
+    let f = Fixture::new();
+    let drafts = EditorialDraftManager::default();
+    let started = drafts.start(&f.edition).unwrap();
+    // A session-free pull replaces the canonical manuscript behind this checkpoint.
+    fs::write(f.edition.join("manuscript.md"), "Pulled wording\n").unwrap();
+    let error = drafts.flush(&f.edition, &started).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("Refresh and reconcile"),
+        "{error:#}"
+    );
+    assert_eq!(f.manuscript(), "Pulled wording\n");
+}
