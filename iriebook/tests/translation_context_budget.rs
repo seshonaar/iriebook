@@ -14,8 +14,8 @@ use iriebook::{
         translation::EditionId,
         translation_chapters::ChapterId,
         translation_operations::{
-            ModelProvenance, OperationInputs, OperationKind, PlannedBatch as OperationBatch,
-            TranslationOperation,
+            ModelProvenance, OperationBudget, OperationInputs, OperationKind, OperationPlan,
+            PlannedBatch as OperationBatch, TranslationOperation,
         },
     },
 };
@@ -209,33 +209,42 @@ fn a_planned_context_maps_onto_a_durable_operation() {
             .unwrap(),
     );
     let operation = TranslationOperation::plan(
-        OperationKind::TranslateChapter,
-        EditionId::new(),
-        ChapterId::new(),
-        1,
-        None,
-        ModelProvenance::new("fake", "deterministic/echo").unwrap(),
-        OperationInputs {
-            source_manuscript: SnapshotId::for_text("manuscript"),
-            chapter_source: SnapshotId::for_text(&source),
-            previous_source: None,
-            previous_accepted: None,
-            instructions: None,
-            knowledge: None,
+        OperationPlan {
+            kind: OperationKind::TranslateChapter,
+            edition_id: EditionId::new(),
+            chapter: ChapterId::new(),
+            attempt: 1,
+            supersedes: None,
+            model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+            budget: OperationBudget {
+                context_window: BUDGET.context_window,
+                reserved_output: BUDGET.reserved_output,
+                safety_headroom: BUDGET.safety_headroom,
+                protocol_overhead: BUDGET.protocol_overhead,
+            },
+            inputs: OperationInputs {
+                source_manuscript: SnapshotId::for_text("manuscript"),
+                chapter_source: SnapshotId::for_text(&source),
+                previous_source: None,
+                previous_accepted: None,
+                instructions: None,
+                knowledge: None,
+            },
+            batches: plan
+                .batches
+                .iter()
+                .map(|batch| {
+                    OperationBatch::planned(
+                        batch.index,
+                        batch.passage_start,
+                        batch.passage_end,
+                        batch.estimated_input_tokens,
+                        batch.reserved_output_tokens,
+                    )
+                })
+                .collect(),
+            estimator: ESTIMATOR.into(),
         },
-        plan.batches
-            .iter()
-            .map(|batch| {
-                OperationBatch::planned(
-                    batch.index,
-                    batch.passage_start,
-                    batch.passage_end,
-                    batch.estimated_input_tokens,
-                    batch.reserved_output_tokens,
-                )
-            })
-            .collect(),
-        ESTIMATOR,
         chrono::Utc::now(),
     )
     .unwrap();

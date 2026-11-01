@@ -5,7 +5,7 @@ use std::ops::Range;
 use uuid::Uuid;
 
 /// Never derived from a heading, path, or position in the manuscript.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ChapterId(Uuid);
 

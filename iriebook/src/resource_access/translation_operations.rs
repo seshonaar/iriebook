@@ -121,6 +121,16 @@ impl OperationLease<'_> {
         Ok(operations)
     }
 
+    /// Persist immutable text an operation references (instructions, baselines).
+    pub fn store_snapshot(&self, text: &str) -> Result<crate::utilities::editorial::SnapshotId> {
+        let snapshot = Snapshot::new(text.to_string());
+        EditorialStore::write_snapshots_locked(
+            &self.store.edition,
+            std::slice::from_ref(&snapshot),
+        )?;
+        Ok(snapshot.id)
+    }
+
     pub fn load(&self, id: OperationId) -> Result<TranslationOperation> {
         let folder = self
             .folder(id, false)?
