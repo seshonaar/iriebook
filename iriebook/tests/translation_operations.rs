@@ -1,0 +1,330 @@
+//! Durable operation plans, write-ahead dispatch, crash recovery and regeneration.
+
+use iriebook::{
+    managers::editorial_manager::EditorialManager,
+    resource_access::{
+        editorial_store::EditorialStore, translation_operations::OperationStore,
+        translation_store::TranslationStore,
+    },
+    utilities::{
+        editorial::SnapshotId,
+        translation::EditionManifest,
+        translation_chapters::ChapterId,
+        translation_operations::{
+            BatchOutcome, ModelProvenance, OperationInputs, OperationKind, OperationStatus,
+            PlannedBatch, TranslationOperation,
+        },
+    },
+};
+use std::{fs, path::PathBuf};
+use tempfile::TempDir;
+
+struct Fixture {
+    _root: TempDir,
+    edition: PathBuf,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = TempDir::new().unwrap();
+        let source = root.path().join("source.md");
+        fs::write(&source, "## One\nSource one\n\n## Two\nSource two\n").unwrap();
+        let project = TranslationStore::initialize_source(&source).unwrap();
+        let edition = root.path().join("english");
+        fs::create_dir(&edition).unwrap();
+        fs::write(edition.join("manuscript.md"), "").unwrap();
+        TranslationStore::create_edition(
+            &edition,
+            &EditionManifest::new(project.source_id, "English", "ro", "en").unwrap(),
+        )
+        .unwrap();
+        EditorialManager::default()
+            .initialize(&source, &edition)
+            .unwrap();
+        Self {
+            _root: root,
+            edition,
+        }
+    }
+
+    fn store(&self) -> OperationStore {
+        OperationStore::new(&self.edition)
+    }
+
+    fn folder(&self, operation: &TranslationOperation) -> PathBuf {
+        self.edition
+            .join(".iriebook/translation/operations")
+            .join(operation.id.to_string())
+    }
+}
+
+fn inputs(tag: &str) -> OperationInputs {
+    OperationInputs {
+        source_manuscript: SnapshotId::for_text(&format!("manuscript {tag}")),
+        chapter_source: SnapshotId::for_text(&format!("chapter {tag}")),
+        previous_source: None,
+        previous_accepted: None,
+        instructions: None,
+        knowledge: None,
+    }
+}
+
+fn plan(chapter: ChapterId, inputs: OperationInputs) -> TranslationOperation {
+    TranslationOperation::plan(
+        OperationKind::TranslateChapter,
+        iriebook::utilities::translation::EditionId::new(),
+        chapter,
+        1,
+        None,
+        ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+        inputs,
+        vec![
+            PlannedBatch::planned(0, 0, 2, 120, 400),
+            PlannedBatch::planned(1, 2, 4, 110, 400),
+        ],
+        chrono::Utc::now(),
+    )
+    .unwrap()
+}
+
+fn persisted(f: &Fixture) -> TranslationOperation {
+    let chapter = ChapterId::new();
+    let operation = plan(chapter, inputs("one"));
+    f.store().lease().unwrap().save_new(&operation).unwrap();
+    operation
+}
+
+#[test]
+fn a_planned_operation_is_durable_before_any_dispatch() {
+    let f = Fixture::new();
+    let operation = persisted(&f);
+    let loaded = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert_eq!(loaded, operation);
+    assert_eq!(loaded.status, OperationStatus::Planned);
+    assert!(
+        loaded
+            .batches
+            .iter()
+            .all(|batch| batch.outcome == BatchOutcome::Planned)
+    );
+    assert_eq!(loaded.inputs, inputs("one"));
+}
+
+#[test]
+fn dispatch_is_write_ahead_and_recovers_as_an_unknown_outcome() {
+    let f = Fixture::new();
+    let operation = persisted(&f);
+    let dispatched = {
+        let store = f.store();
+        let lease = store.lease().unwrap();
+        lease
+            .dispatch(&operation, 0, "sha256:request", chrono::Utc::now())
+            .unwrap()
+    };
+    assert!(matches!(
+        dispatched.batches[0].outcome,
+        BatchOutcome::Dispatched { .. }
+    ));
+    assert_eq!(dispatched.status, OperationStatus::Running);
+
+    // Crash: the request may already have been executed and billed.
+    let recovered = {
+        let store = f.store();
+        let lease = store.lease().unwrap();
+        let current = lease.load(operation.id).unwrap();
+        lease.recover(&current, chrono::Utc::now()).unwrap()
+    }
+    .expect("a surviving dispatch marker must be disclosed");
+    assert!(matches!(
+        recovered.batches[0].outcome,
+        BatchOutcome::OutcomeUnknown { .. }
+    ));
+    assert_eq!(recovered.status, OperationStatus::Incomplete);
+    assert!(!recovered.retry_allowed(0));
+    assert!(!f.folder(&operation).join("pending-dispatch.json").exists());
+
+    // Recovery is idempotent and never resurrects the marker.
+    let again = {
+        let store = f.store();
+        let lease = store.lease().unwrap();
+        let current = lease.load(operation.id).unwrap();
+        lease.recover(&current, chrono::Utc::now()).unwrap()
+    };
+    assert!(again.is_none());
+}
+
+#[test]
+fn a_marker_that_never_reached_the_record_is_not_an_unknown_outcome() {
+    let f = Fixture::new();
+    let operation = persisted(&f);
+    // Simulate a crash between writing the marker and publishing the dispatch.
+    fs::write(
+        f.folder(&operation).join("pending-dispatch.json"),
+        br#"{"batch":0,"started_at":"2026-01-01T00:00:00Z","request_digest":"sha256:never-sent"}"#,
+    )
+    .unwrap();
+
+    let recovered = {
+        let store = f.store();
+        let lease = store.lease().unwrap();
+        let current = lease.load(operation.id).unwrap();
+        lease.recover(&current, chrono::Utc::now()).unwrap()
+    };
+    assert!(recovered.is_none());
+    let loaded = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert_eq!(loaded.batches[0].outcome, BatchOutcome::Planned);
+    assert_eq!(loaded.resumable_batches(), vec![0, 1]);
+}
+
+#[test]
+fn a_completed_output_is_durable_before_the_batch_is_marked_complete() {
+    let f = Fixture::new();
+    let operation = persisted(&f);
+    let (dispatched, completed) = {
+        let store = f.store();
+        let lease = store.lease().unwrap();
+        let dispatched = lease
+            .dispatch(&operation, 0, "sha256:request", chrono::Utc::now())
+            .unwrap();
+        let completed = lease
+            .record_output(&dispatched, 0, "## One\nTradus\n", None, chrono::Utc::now())
+            .unwrap();
+        (dispatched, completed)
+    };
+    assert!(matches!(
+        completed.batches[0].outcome,
+        BatchOutcome::Completed { .. }
+    ));
+    let BatchOutcome::Completed { output, .. } = &completed.batches[0].outcome else {
+        unreachable!()
+    };
+    assert_eq!(
+        EditorialStore::read_snapshot(&f.edition, output).unwrap(),
+        "## One\nTradus\n"
+    );
+    assert!(!f.folder(&operation).join("pending-dispatch.json").exists());
+    assert_eq!(completed.resumable_batches(), vec![1]);
+    assert!(matches!(
+        dispatched.batches[0].outcome,
+        BatchOutcome::Dispatched { .. }
+    ));
+
+    // A reload does not reopen or re-dispatch the completed batch.
+    let reloaded = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert!(matches!(
+        reloaded.batches[0].outcome,
+        BatchOutcome::Completed { .. }
+    ));
+}
+
+#[test]
+fn a_stale_record_cannot_overwrite_a_newer_transition() {
+    let f = Fixture::new();
+    let operation = persisted(&f);
+    let store = f.store();
+    let lease = store.lease().unwrap();
+    let dispatched = lease
+        .dispatch(&operation, 0, "sha256:request", chrono::Utc::now())
+        .unwrap();
+    // The pre-dispatch record is stale now.
+    let mut stale = operation.clone();
+    stale.status = OperationStatus::Incomplete;
+    stale.revision = uuid::Uuid::new_v4();
+    let error = lease.save(&operation, &stale).unwrap_err();
+    assert!(
+        error.to_string().contains("changed since it was loaded"),
+        "{error}"
+    );
+    // The newer record is intact.
+    assert_eq!(lease.load(operation.id).unwrap(), dispatched);
+}
+
+#[test]
+fn cancellation_keeps_completed_batches_and_stops_new_dispatch() {
+    let f = Fixture::new();
+    let operation = persisted(&f);
+    let store = f.store();
+    let lease = store.lease().unwrap();
+    let dispatched = lease
+        .dispatch(&operation, 0, "sha256:request", chrono::Utc::now())
+        .unwrap();
+    let completed = lease
+        .record_output(&dispatched, 0, "done", None, chrono::Utc::now())
+        .unwrap();
+    let mut cancelled = completed.clone();
+    cancelled.request_cancel(chrono::Utc::now()).unwrap();
+    let cancelled = {
+        lease.save(&completed, &cancelled).unwrap();
+        cancelled
+    };
+    let error = lease
+        .dispatch(&cancelled, 1, "sha256:next", chrono::Utc::now())
+        .unwrap_err();
+    assert!(error.to_string().contains("Cancellation"), "{error}");
+    let mut settled = cancelled.clone();
+    settled.settle(chrono::Utc::now()).unwrap();
+    lease.save(&cancelled, &settled).unwrap();
+    let loaded = lease.load(operation.id).unwrap();
+    assert_eq!(loaded.status, OperationStatus::Incomplete);
+    assert_eq!(loaded.completed_outputs().len(), 1);
+}
+
+#[test]
+fn explicit_regeneration_retains_the_previous_attempt() {
+    let f = Fixture::new();
+    let first = persisted(&f);
+    let store = f.store();
+    let lease = store.lease().unwrap();
+    let dispatched = lease
+        .dispatch(&first, 0, "sha256:a", chrono::Utc::now())
+        .unwrap();
+    let completed = lease
+        .record_output(&dispatched, 0, "first attempt", None, chrono::Utc::now())
+        .unwrap();
+    let dispatched = lease
+        .dispatch(&completed, 1, "sha256:b", chrono::Utc::now())
+        .unwrap();
+    let completed = lease
+        .record_output(
+            &dispatched,
+            1,
+            "first attempt two",
+            None,
+            chrono::Utc::now(),
+        )
+        .unwrap();
+    let mut done = completed.clone();
+    done.settle(chrono::Utc::now()).unwrap();
+    let done = {
+        lease.save(&completed, &done).unwrap();
+        done
+    };
+    assert_eq!(done.status, OperationStatus::Completed);
+
+    let second = TranslationOperation::plan(
+        OperationKind::TranslateChapter,
+        done.edition_id,
+        done.chapter,
+        2,
+        Some(done.id),
+        done.model.clone(),
+        done.inputs.clone(),
+        vec![PlannedBatch::planned(0, 0, 4, 120, 400)],
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    lease.save_new(&second).unwrap();
+    let mut superseded = done.clone();
+    superseded.supersede(chrono::Utc::now()).unwrap();
+    lease.save(&done, &superseded).unwrap();
+
+    drop(lease);
+    let stored = store.list().unwrap();
+    assert_eq!(stored.len(), 2);
+    let old = stored.iter().find(|op| op.id == first.id).unwrap();
+    let new = stored.iter().find(|op| op.id == second.id).unwrap();
+    assert_eq!(old.status, OperationStatus::Superseded);
+    assert_eq!(old.completed_outputs().len(), 2);
+    assert_eq!(new.attempt, 2);
+    assert_eq!(new.supersedes, Some(first.id));
+}

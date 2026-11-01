@@ -17,4 +17,5 @@ pub mod error;
 pub mod source_structure;
 pub mod translation;
 pub mod translation_chapters;
+pub mod translation_operations;
 pub mod types;

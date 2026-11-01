@@ -1,0 +1,608 @@
+//! Durable translation operations: the planned batches, their write-ahead dispatch
+//! markers, their immutable outputs, and the explicit regeneration history.
+//!
+//! This is deliberately separate from editorial chapter status. An operation records
+//! attempted model work and its durable outcomes; editorial state records wording.
+
+use crate::utilities::{
+    editorial::SnapshotId, translation::EditionId, translation_chapters::ChapterId,
+};
+use anyhow::{Result, ensure};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+pub const OPERATION_FORMAT_VERSION: u32 = 1;
+
+/// Stable operation identity. Never derived from a chapter, path, or dispatch order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct OperationId(Uuid);
+
+impl OperationId {
+    pub fn new() -> Self {
+        Self(Uuid::new_v4())
+    }
+
+    pub fn is_nil(self) -> bool {
+        self.0.is_nil()
+    }
+}
+
+impl Default for OperationId {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Display for OperationId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl TryFrom<&str> for OperationId {
+    type Error = anyhow::Error;
+
+    fn try_from(value: &str) -> Result<Self> {
+        let id = Uuid::parse_str(value)
+            .map_err(|_| anyhow::anyhow!("Invalid operation identity: {value:?}"))?;
+        ensure!(!id.is_nil(), "Operation identity must not be nil");
+        Ok(Self(id))
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationKind {
+    TranslateChapter,
+}
+
+/// Coarse operation lifecycle. Editorial chapter status is a different axis: an
+/// operation may be complete while its chapter is still unaccepted, or the reverse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OperationStatus {
+    Planned,
+    Running,
+    CancelRequested,
+    Incomplete,
+    Completed,
+    Superseded,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenUsage {
+    pub input_tokens: u32,
+    pub output_tokens: u32,
+}
+
+/// Durable per-batch state. `Dispatched` is persisted before the request leaves, so a
+/// crash can always be recognised as "outcome unknown" rather than "never ran".
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum BatchOutcome {
+    Planned,
+    Dispatched {
+        started_at: DateTime<Utc>,
+        request_digest: String,
+    },
+    Completed {
+        output: SnapshotId,
+        usage: Option<TokenUsage>,
+    },
+    Failed {
+        detail: String,
+    },
+    OutcomeUnknown {
+        started_at: DateTime<Utc>,
+        request_digest: String,
+    },
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlannedBatch {
+    pub index: u32,
+    /// Half-open passage range inside the captured chapter source.
+    pub passage_start: u32,
+    pub passage_end: u32,
+    pub estimated_input_tokens: u32,
+    pub reserved_output_tokens: u32,
+    pub outcome: BatchOutcome,
+}
+
+impl PlannedBatch {
+    pub fn planned(
+        index: u32,
+        passage_start: u32,
+        passage_end: u32,
+        estimated_input_tokens: u32,
+        reserved_output_tokens: u32,
+    ) -> Self {
+        Self {
+            index,
+            passage_start,
+            passage_end,
+            estimated_input_tokens,
+            reserved_output_tokens,
+            outcome: BatchOutcome::Planned,
+        }
+    }
+}
+
+/// Safe provenance recorded with the work. Never contains endpoints, headers or secrets;
+/// connection configuration stays machine-local and out of the repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModelProvenance {
+    pub provider: String,
+    pub model: String,
+}
+
+impl ModelProvenance {
+    pub fn new(provider: impl Into<String>, model: impl Into<String>) -> Result<Self> {
+        let provenance = Self {
+            provider: provider.into(),
+            model: model.into(),
+        };
+        provenance.validate()?;
+        Ok(provenance)
+    }
+
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.provider.trim().is_empty() && !self.model.trim().is_empty(),
+            "Model provenance needs a provider and a model"
+        );
+        Ok(())
+    }
+}
+
+/// Immutable evidence an attempt was computed against. Resume is allowed only when all
+/// of it still matches, so changed context always needs an explicit new attempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OperationInputs {
+    pub source_manuscript: SnapshotId,
+    pub chapter_source: SnapshotId,
+    pub previous_source: Option<SnapshotId>,
+    pub previous_accepted: Option<SnapshotId>,
+    pub instructions: Option<SnapshotId>,
+    pub knowledge: Option<SnapshotId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TranslationOperation {
+    pub format_version: u32,
+    pub id: OperationId,
+    pub kind: OperationKind,
+    pub edition_id: EditionId,
+    pub chapter: ChapterId,
+    /// 1 for the first attempt; every explicit regeneration increments it.
+    pub attempt: u32,
+    /// The attempt this one regenerates, retained rather than replaced.
+    pub supersedes: Option<OperationId>,
+    /// Durability identity of this record, rotated on every persisted transition.
+    pub revision: Uuid,
+    pub model: ModelProvenance,
+    pub inputs: OperationInputs,
+    pub status: OperationStatus,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    /// Batches the user explicitly accepted as possibly billed despite an unknown
+    /// outcome. Empty until a human acknowledges one.
+    pub acknowledged_unknown: Vec<u32>,
+    pub batches: Vec<PlannedBatch>,
+}
+
+impl TranslationOperation {
+    #[allow(clippy::too_many_arguments)]
+    pub fn plan(
+        kind: OperationKind,
+        edition_id: EditionId,
+        chapter: ChapterId,
+        attempt: u32,
+        supersedes: Option<OperationId>,
+        model: ModelProvenance,
+        inputs: OperationInputs,
+        batches: Vec<PlannedBatch>,
+        at: DateTime<Utc>,
+    ) -> Result<Self> {
+        let operation = Self {
+            format_version: OPERATION_FORMAT_VERSION,
+            id: OperationId::new(),
+            kind,
+            edition_id,
+            chapter,
+            attempt,
+            supersedes,
+            revision: Uuid::new_v4(),
+            model,
+            inputs,
+            status: OperationStatus::Planned,
+            created_at: at,
+            updated_at: at,
+            acknowledged_unknown: Vec::new(),
+            batches,
+        };
+        operation.validate()?;
+        Ok(operation)
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.format_version == OPERATION_FORMAT_VERSION,
+            "Unsupported translation operation format {}; this build understands {}",
+            self.format_version,
+            OPERATION_FORMAT_VERSION
+        );
+        ensure!(!self.id.is_nil(), "Operation identity must not be nil");
+        ensure!(!self.chapter.is_nil(), "Operation chapter must not be nil");
+        ensure!(self.attempt >= 1, "Operation attempts start at one");
+        ensure!(
+            self.supersedes != Some(self.id),
+            "An operation cannot supersede itself"
+        );
+        ensure!(
+            !self.revision.is_nil(),
+            "Operation revision must not be nil"
+        );
+        self.model.validate()?;
+        ensure!(
+            !self.batches.is_empty(),
+            "An operation needs at least one batch"
+        );
+        for (position, batch) in self.batches.iter().enumerate() {
+            ensure!(
+                batch.index as usize == position,
+                "Batch indexes must be contiguous from zero"
+            );
+            ensure!(
+                batch.passage_end > batch.passage_start,
+                "Batch {} covers no passages",
+                batch.index
+            );
+            ensure!(
+                batch.estimated_input_tokens > 0 && batch.reserved_output_tokens > 0,
+                "Batch {} needs a positive token budget",
+                batch.index
+            );
+        }
+        for index in &self.acknowledged_unknown {
+            ensure!(
+                (*index as usize) < self.batches.len(),
+                "Acknowledged batch index {index} does not exist"
+            );
+        }
+        Ok(())
+    }
+
+    pub fn batch(&self, index: u32) -> Result<&PlannedBatch> {
+        ensure!(
+            (index as usize) < self.batches.len(),
+            "Batch {index} does not exist"
+        );
+        Ok(&self.batches[index as usize])
+    }
+
+    fn batch_mut(&mut self, index: u32) -> Result<&mut PlannedBatch> {
+        ensure!(
+            (index as usize) < self.batches.len(),
+            "Batch {index} does not exist"
+        );
+        Ok(&mut self.batches[index as usize])
+    }
+
+    fn touch(&mut self, at: DateTime<Utc>) {
+        self.revision = Uuid::new_v4();
+        self.updated_at = at;
+    }
+
+    pub fn mark_running(&mut self, at: DateTime<Utc>) -> Result<()> {
+        ensure!(
+            self.status == OperationStatus::Planned,
+            "Only a planned operation can start running"
+        );
+        self.status = OperationStatus::Running;
+        self.touch(at);
+        Ok(())
+    }
+
+    /// Record the intent to dispatch *before* the request leaves. The caller persists
+    /// this transition first, so a crash afterwards is recoverable as an unknown
+    /// outcome instead of a silent retry.
+    pub fn dispatch(
+        &mut self,
+        index: u32,
+        request_digest: impl Into<String>,
+        at: DateTime<Utc>,
+    ) -> Result<()> {
+        ensure!(
+            self.status != OperationStatus::CancelRequested,
+            "Cancellation was requested; no new batch may be dispatched"
+        );
+        ensure!(
+            matches!(
+                self.status,
+                OperationStatus::Planned | OperationStatus::Running
+            ),
+            "Operation {index} is not dispatchable in state {:?}",
+            self.status
+        );
+        let request_digest = request_digest.into();
+        ensure!(
+            !request_digest.trim().is_empty(),
+            "A dispatch marker needs a request digest"
+        );
+        let batch = self.batch_mut(index)?;
+        ensure!(
+            batch.outcome == BatchOutcome::Planned,
+            "Only a planned batch may be dispatched"
+        );
+        batch.outcome = BatchOutcome::Dispatched {
+            started_at: at,
+            request_digest,
+        };
+        self.status = OperationStatus::Running;
+        self.touch(at);
+        Ok(())
+    }
+
+    pub fn complete_batch(
+        &mut self,
+        index: u32,
+        output: SnapshotId,
+        usage: Option<TokenUsage>,
+        at: DateTime<Utc>,
+    ) -> Result<()> {
+        let batch = self.batch_mut(index)?;
+        ensure!(
+            matches!(batch.outcome, BatchOutcome::Dispatched { .. }),
+            "Only a dispatched batch can complete"
+        );
+        batch.outcome = BatchOutcome::Completed { output, usage };
+        self.status = OperationStatus::Running;
+        self.touch(at);
+        Ok(())
+    }
+
+    pub fn fail_batch(
+        &mut self,
+        index: u32,
+        detail: impl Into<String>,
+        at: DateTime<Utc>,
+    ) -> Result<()> {
+        let detail = detail.into();
+        ensure!(
+            !detail.trim().is_empty(),
+            "A failed batch needs a safe, non-empty detail"
+        );
+        let batch = self.batch_mut(index)?;
+        ensure!(
+            matches!(
+                batch.outcome,
+                BatchOutcome::Dispatched { .. } | BatchOutcome::Planned
+            ),
+            "Only an unfinished batch can fail"
+        );
+        batch.outcome = BatchOutcome::Failed { detail };
+        self.status = OperationStatus::Incomplete;
+        self.touch(at);
+        Ok(())
+    }
+
+    /// Recovered after a crash: the request may already have been executed and billed.
+    pub fn recover_unknown(&mut self, index: u32, at: DateTime<Utc>) -> Result<()> {
+        let batch = self.batch_mut(index)?;
+        let BatchOutcome::Dispatched {
+            started_at,
+            request_digest,
+        } = batch.outcome.clone()
+        else {
+            return Ok(());
+        };
+        batch.outcome = BatchOutcome::OutcomeUnknown {
+            started_at,
+            request_digest,
+        };
+        self.status = OperationStatus::Incomplete;
+        self.touch(at);
+        Ok(())
+    }
+
+    pub fn request_cancel(&mut self, at: DateTime<Utc>) -> Result<()> {
+        ensure!(
+            matches!(
+                self.status,
+                OperationStatus::Planned | OperationStatus::Running | OperationStatus::Incomplete
+            ),
+            "This operation cannot be cancelled in state {:?}",
+            self.status
+        );
+        self.status = OperationStatus::CancelRequested;
+        self.touch(at);
+        Ok(())
+    }
+
+    /// A human accepted that this batch may already have run and been billed.
+    pub fn acknowledge_unknown(&mut self, index: u32, at: DateTime<Utc>) -> Result<()> {
+        let batch = self.batch(index)?;
+        ensure!(
+            matches!(batch.outcome, BatchOutcome::OutcomeUnknown { .. }),
+            "Only an unknown outcome needs acknowledgement"
+        );
+        if !self.acknowledged_unknown.contains(&index) {
+            self.acknowledged_unknown.push(index);
+        }
+        self.touch(at);
+        Ok(())
+    }
+
+    pub fn retry_allowed(&self, index: u32) -> bool {
+        match self.batch(index).map(|batch| &batch.outcome) {
+            Ok(BatchOutcome::Failed { .. }) => true,
+            Ok(BatchOutcome::OutcomeUnknown { .. }) => self.acknowledged_unknown.contains(&index),
+            _ => false,
+        }
+    }
+
+    /// Make an unfinished batch planned again. Never implicit: a failed batch needs an
+    /// explicit retry, and an unknown outcome needs an explicit acknowledgement first.
+    pub fn reset_for_retry(&mut self, index: u32, at: DateTime<Utc>) -> Result<()> {
+        ensure!(
+            self.retry_allowed(index),
+            "Batch {index} cannot be retried without explicit acknowledgement"
+        );
+        self.batch_mut(index)?.outcome = BatchOutcome::Planned;
+        self.acknowledged_unknown.retain(|value| *value != index);
+        self.status = OperationStatus::Planned;
+        self.touch(at);
+        Ok(())
+    }
+
+    /// Stop the operation and derive its durable outcome from the batches it holds.
+    pub fn settle(&mut self, at: DateTime<Utc>) -> Result<()> {
+        ensure!(
+            self.status != OperationStatus::Superseded,
+            "A superseded operation cannot be settled"
+        );
+        let complete = self
+            .batches
+            .iter()
+            .all(|batch| matches!(batch.outcome, BatchOutcome::Completed { .. }));
+        self.status = if complete {
+            OperationStatus::Completed
+        } else {
+            OperationStatus::Incomplete
+        };
+        self.touch(at);
+        Ok(())
+    }
+
+    pub fn supersede(&mut self, at: DateTime<Utc>) -> Result<()> {
+        ensure!(
+            self.status != OperationStatus::Superseded,
+            "Operation is already superseded"
+        );
+        self.status = OperationStatus::Superseded;
+        self.touch(at);
+        Ok(())
+    }
+
+    /// Resume is honest only against exactly the evidence the plan was made from.
+    pub fn resumes_with(&self, inputs: &OperationInputs) -> bool {
+        &self.inputs == inputs
+    }
+
+    /// Batches that a resume would actually dispatch: never a completed one, and never an
+    /// unknown outcome without explicit acknowledgement.
+    pub fn resumable_batches(&self) -> Vec<u32> {
+        self.batches
+            .iter()
+            .filter(|batch| {
+                matches!(batch.outcome, BatchOutcome::Planned) || self.retry_allowed(batch.index)
+            })
+            .map(|batch| batch.index)
+            .collect()
+    }
+
+    pub fn completed_outputs(&self) -> Vec<(u32, SnapshotId)> {
+        self.batches
+            .iter()
+            .filter_map(|batch| match &batch.outcome {
+                BatchOutcome::Completed { output, .. } => Some((batch.index, output.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn inputs(tag: u8) -> OperationInputs {
+        OperationInputs {
+            source_manuscript: SnapshotId::for_text(&format!("manuscript {tag}")),
+            chapter_source: SnapshotId::for_text(&format!("chapter {tag}")),
+            previous_source: None,
+            previous_accepted: None,
+            instructions: None,
+            knowledge: None,
+        }
+    }
+
+    fn operation() -> TranslationOperation {
+        TranslationOperation::plan(
+            OperationKind::TranslateChapter,
+            EditionId::new(),
+            ChapterId::new(),
+            1,
+            None,
+            ModelProvenance::new("openrouter", "example/model").unwrap(),
+            inputs(1),
+            vec![PlannedBatch::planned(0, 0, 3, 120, 400)],
+            Utc::now(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_plan_must_be_contiguous_and_non_empty() {
+        let error = TranslationOperation::plan(
+            OperationKind::TranslateChapter,
+            EditionId::new(),
+            ChapterId::new(),
+            1,
+            None,
+            ModelProvenance::new("openrouter", "example/model").unwrap(),
+            inputs(1),
+            Vec::new(),
+            Utc::now(),
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("at least one batch"));
+    }
+
+    #[test]
+    fn resume_requires_identical_inputs() {
+        let operation = operation();
+        assert!(operation.resumes_with(&inputs(1)));
+        assert!(!operation.resumes_with(&inputs(2)));
+    }
+
+    #[test]
+    fn an_unknown_outcome_blocks_retry_until_acknowledged() {
+        let mut operation = operation();
+        let at = Utc::now();
+        operation.dispatch(0, "digest", at).unwrap();
+        operation.recover_unknown(0, at).unwrap();
+        assert_eq!(operation.status, OperationStatus::Incomplete);
+        assert!(!operation.retry_allowed(0));
+        assert!(operation.resumable_batches().is_empty());
+        operation.acknowledge_unknown(0, at).unwrap();
+        assert!(operation.retry_allowed(0));
+        assert_eq!(operation.resumable_batches(), vec![0]);
+        operation.reset_for_retry(0, at).unwrap();
+        assert_eq!(operation.batches[0].outcome, BatchOutcome::Planned);
+        assert!(operation.acknowledged_unknown.is_empty());
+    }
+
+    #[test]
+    fn completed_batches_are_never_resumed() {
+        let mut operation = operation();
+        let at = Utc::now();
+        operation.dispatch(0, "digest", at).unwrap();
+        operation
+            .complete_batch(0, SnapshotId::for_text("out"), None, at)
+            .unwrap();
+        operation.settle(at).unwrap();
+        assert_eq!(operation.status, OperationStatus::Completed);
+        assert!(operation.resumable_batches().is_empty());
+        assert!(operation.dispatch(0, "again", at).is_err());
+    }
+}
