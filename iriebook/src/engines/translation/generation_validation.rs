@@ -7,6 +7,7 @@
 //! It deliberately makes **no semantic claim**. A structurally valid response can still be a
 //! poor translation, and this type never says otherwise.
 
+use crate::engines::translation::protocol;
 use serde::{Deserialize, Serialize};
 
 /// The only scope this engine claims. Named so no caller can read it as fidelity.
@@ -94,10 +95,9 @@ impl ValidationReport {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ValidationRequest<'a> {
-    /// Source passages exactly as they were sent, in order.
-    pub source_passages: &'a [&'a str],
-    /// Passage indexes the response must account for.
-    pub expected: &'a [u32],
+    /// Passage number and source text exactly as they were sent, in order. One slice, so a
+    /// mismatched pair cannot be represented and cannot panic the engine.
+    pub passages: &'a [(u32, &'a str)],
     pub response: &'a str,
 }
 
@@ -110,9 +110,6 @@ impl crate::engines::traits::TranslationValidationEngine for StructuralValidator
         validate(request)
     }
 }
-
-const OPEN: &str = "<<<PASSAGE ";
-const CLOSE: &str = "<<<END PASSAGE ";
 
 /// Validate one batch response against the passages it was asked to translate.
 pub fn validate(request: &ValidationRequest<'_>) -> ValidationReport {
@@ -129,6 +126,7 @@ pub fn validate(request: &ValidationRequest<'_>) -> ValidationReport {
         }]);
     }
 
+    let expected: Vec<u32> = request.passages.iter().map(|(index, _)| *index).collect();
     let parsed = parse_frames(request.response);
     if parsed.is_empty() {
         return rejected(vec![ValidationFinding {
@@ -141,7 +139,7 @@ pub fn validate(request: &ValidationRequest<'_>) -> ValidationReport {
     let mut findings = Vec::new();
     let mut seen: Vec<u32> = Vec::new();
     for (index, text) in &parsed {
-        if !request.expected.contains(index) {
+        if !expected.contains(index) {
             findings.push(ValidationFinding {
                 kind: FindingKind::UnexpectedPassage,
                 passage: Some(*index),
@@ -164,19 +162,18 @@ pub fn validate(request: &ValidationRequest<'_>) -> ValidationReport {
             });
         }
     }
-    for expected in request.expected {
-        if !seen.contains(expected) {
+    for wanted in &expected {
+        if !seen.contains(wanted) {
             findings.push(ValidationFinding {
                 kind: FindingKind::MissingPassage,
-                passage: Some(*expected),
+                passage: Some(*wanted),
                 detail: "The response did not include this passage".into(),
             });
         }
     }
     // Order matters: the manager assembles chapters from these in sequence.
     let ordered: Vec<u32> = parsed.iter().map(|(index, _)| *index).collect();
-    let expected_order: Vec<u32> = request
-        .expected
+    let expected_order: Vec<u32> = expected
         .iter()
         .copied()
         .filter(|index| ordered.contains(index))
@@ -191,10 +188,10 @@ pub fn validate(request: &ValidationRequest<'_>) -> ValidationReport {
 
     for (index, translation) in &parsed {
         let Some(source) = request
-            .expected
+            .passages
             .iter()
-            .position(|expected| expected == index)
-            .map(|position| request.source_passages[position])
+            .find(|(number, _)| number == index)
+            .map(|(_, source)| *source)
         else {
             continue;
         };
@@ -256,10 +253,10 @@ fn structure_findings(index: u32, source: &str, translation: &str) -> Vec<Valida
 fn parse_frames(text: &str) -> Vec<(u32, &str)> {
     let mut frames = Vec::new();
     let mut cursor = 0usize;
-    while let Some(open_at) = text[cursor..].find(OPEN) {
+    while let Some(open_at) = text[cursor..].find(protocol::PASSAGE_OPEN) {
         let open_at = cursor + open_at;
-        let number_start = open_at + OPEN.len();
-        let Some(number_end) = text[number_start..].find(">>>") else {
+        let number_start = open_at + protocol::PASSAGE_OPEN.len();
+        let Some(number_end) = text[number_start..].find(protocol::FRAME_END) else {
             break;
         };
         let number_end = number_start + number_end;
@@ -267,8 +264,8 @@ fn parse_frames(text: &str) -> Vec<(u32, &str)> {
             cursor = number_end;
             continue;
         };
-        let body_start = number_end + 3;
-        let close_marker = format!("{CLOSE}{index}>>>");
+        let body_start = number_end + protocol::FRAME_END.len();
+        let close_marker = protocol::close(index);
         let Some(body_end) = text[body_start..].find(&close_marker) else {
             cursor = body_start;
             continue;
@@ -347,9 +344,13 @@ mod tests {
     }
 
     fn report(source: &[&str], expected: &[u32], response: &str) -> ValidationReport {
+        let passages: Vec<(u32, &str)> = expected
+            .iter()
+            .copied()
+            .zip(source.iter().copied())
+            .collect();
         validate(&ValidationRequest {
-            source_passages: source,
-            expected,
+            passages: &passages,
             response,
         })
     }

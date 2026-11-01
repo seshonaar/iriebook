@@ -318,10 +318,11 @@ impl TranslationGenerationManager {
                 Ok(response) => {
                     // The response contract numbers the passages of this batch from one;
                     // the batch index itself is not part of what a model sees.
-                    let expected: Vec<u32> = (1..=slice.len() as u32).collect();
+                    let numbered: Vec<(u32, &str)> = (1..=slice.len() as u32)
+                        .zip(slice.iter().copied())
+                        .collect();
                     let report = self.validator.validate(&ValidationRequest {
-                        source_passages: &slice,
-                        expected: &expected,
+                        passages: &numbered,
                         response: &response.text,
                     });
                     if report.accepted() {

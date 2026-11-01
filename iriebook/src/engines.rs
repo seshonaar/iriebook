@@ -45,5 +45,6 @@ pub mod translation {
     pub mod editorial_validation;
     pub mod generation_validation;
     pub mod prompt_assembly;
+    pub mod protocol;
     pub mod source_structure;
 }

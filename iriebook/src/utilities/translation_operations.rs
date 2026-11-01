@@ -122,6 +122,19 @@ pub struct PlannedBatch {
     pub outcome: BatchOutcome,
 }
 
+impl BatchOutcome {
+    /// The only way to construct a failure, so the non-empty-detail invariant belongs to the
+    /// variant rather than to whichever transition happens to build it.
+    fn failed(detail: impl Into<String>, output: Option<SnapshotId>) -> Result<Self> {
+        let detail = detail.into();
+        ensure!(
+            !detail.trim().is_empty(),
+            "A failed batch needs a safe, non-empty detail"
+        );
+        Ok(Self::Failed { detail, output })
+    }
+}
+
 impl PlannedBatch {
     pub fn planned(
         index: u32,
@@ -448,11 +461,7 @@ impl TranslationOperation {
         detail: impl Into<String>,
         at: DateTime<Utc>,
     ) -> Result<()> {
-        let detail = detail.into();
-        ensure!(
-            !detail.trim().is_empty(),
-            "A failed batch needs a safe, non-empty detail"
-        );
+        let failure = BatchOutcome::failed(detail, None)?;
         let batch = self.batch_mut(index)?;
         ensure!(
             matches!(
@@ -461,10 +470,7 @@ impl TranslationOperation {
             ),
             "Only an unfinished batch can fail"
         );
-        batch.outcome = BatchOutcome::Failed {
-            detail,
-            output: None,
-        };
+        batch.outcome = failure;
         self.status = OperationStatus::Incomplete;
         self.touch(at);
         Ok(())
@@ -498,15 +504,13 @@ impl TranslationOperation {
         detail: impl Into<String>,
         at: DateTime<Utc>,
     ) -> Result<()> {
+        let failure = BatchOutcome::failed(detail, Some(output))?;
         let batch = self.batch_mut(index)?;
         ensure!(
             matches!(batch.outcome, BatchOutcome::Dispatched { .. }),
             "Only a dispatched batch can be rejected"
         );
-        batch.outcome = BatchOutcome::Failed {
-            detail: detail.into(),
-            output: Some(output),
-        };
+        batch.outcome = failure;
         self.status = OperationStatus::Incomplete;
         self.touch(at);
         Ok(())
