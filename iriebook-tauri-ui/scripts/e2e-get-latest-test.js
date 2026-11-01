@@ -5,10 +5,10 @@
 // Scenario A (settle before pull, pending input): a mounted editor holds
 //   deterministic pending wording (read-only edition dir seeds the suppressed
 //   retry, so only the Get Latest batch can settle it). Get Latest settles the
-//   exact buffer to canonical first; the repository boundary then refuses the
-//   pull because that settlement left tracked editorial state uncommitted
-//   ("Save local changes using Save to GitHub before syncing"). The pulled
-//   commit is therefore NOT present - reported as observed behaviour.
+//   exact buffer to canonical first; the workflow then reports the two-step
+//   contract because that settlement left tracked editorial state uncommitted
+//   ("Use Save to GitHub first, then Get Latest"), so no pull is attempted and
+//   the pulled commit is not delivered.
 // Scenario B (clean pull, no auto-refresh/rebase): a separate library is
 //   committed clean, the remote advances, and a fresh process pulls with no
 //   editor session open. The pulled changes land on disk and origin/main
@@ -289,7 +289,7 @@ try {
     assert.ok(!readFileSync(a.editionBookPath, "utf8").includes("settled for latest."),
       "pending wording must not be on disk before the batch settles it");
 
-    await helpers.getLatest("Save local changes using Save to GitHub before syncing");
+    await helpers.getLatest("Use Save to GitHub first");
     const aCanonical = readFileSync(a.editionBookPath, "utf8");
     assert.equal(aCanonical, bufferText, "the batch must settle the exact pending buffer to canonical before the pull");
     const aState = readState(a.chaptersJson);
@@ -297,11 +297,12 @@ try {
     assert.equal(aState.chapters[0].acceptances.length, 1, "settlement before the pull must preserve acceptance");
     assert.ok(draftsOf(a.stateDir).some(draft => draft.raw.includes(sha256(bufferText))),
       "the settled checkpoint must hold the full buffer");
-    assert.ok(!aCanonical.includes("Remote A wording."), "the refused pull must not deliver remote changes");
-    assert.equal(remoteTracking(a.library), aCommitted, "a refused pull must not move remote-tracking state");
-    assert.equal(localHead(a.library), aCommitted, "a refused pull must not rebase or merge local history");
+    assert.ok(!aCanonical.includes("Remote A wording."), "the deferred pull must not deliver remote changes");
+    assert.equal(remoteTracking(a.library), aCommitted, "a deferred pull must not move remote-tracking state");
+    assert.equal(localHead(a.library), aCommitted, "a deferred pull must not rebase or merge local history");
     assert.equal(bareHead(a.bare), aRemoteHead, "the remote itself must stay untouched");
-    console.log("SCENARIO A ok: settlement published the buffer; dirty-tree pull refused without remote movement");
+    assert.ok(!treeClean(a.library), "the settled work must remain uncommitted, as the guidance states");
+    console.log("SCENARIO A ok: settlement published the buffer; the two-step commit-first guidance deferred the pull");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
