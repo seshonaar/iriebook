@@ -1,0 +1,382 @@
+//! Generation orchestration: preview, dispatch, failure, resume, cancellation, locking.
+
+use iriebook::{
+    engines::translation::context_budget::{ContextBudget, ContextBudgetEngine},
+    managers::{
+        editorial_drafts::EditorialDraftManager,
+        editorial_manager::EditorialManager,
+        generation_locks::ChapterGenerationLocks,
+        translation_generation::{
+            GenerationOutcome, GenerationPreview, GenerationRequest, TranslationGenerationManager,
+        },
+    },
+    resource_access::{
+        editorial_store::EditorialStore, translation_operations::OperationStore,
+        translation_provider::CancellationSignal, translation_store::TranslationStore,
+    },
+    utilities::{
+        translation::EditionManifest,
+        translation_chapters::ChapterId,
+        translation_operations::{ModelProvenance, OperationStatus},
+    },
+};
+use iriebook_test_support::ScriptedProvider;
+use std::{fs, path::PathBuf, sync::Arc};
+use tempfile::TempDir;
+
+struct Fixture {
+    _root: TempDir,
+    edition: PathBuf,
+    editorial: Arc<EditorialManager>,
+    locks: Arc<ChapterGenerationLocks>,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let root = TempDir::new().unwrap();
+        let source = root.path().join("source.md");
+        let paragraph =
+            "Paragraph text that is long enough to occupy a measurable budget. ".repeat(2);
+        fs::write(
+            &source,
+            format!("## One\n{paragraph}\n\n{paragraph}\n\n{paragraph}\n\n## Two\nSource two.\n"),
+        )
+        .unwrap();
+        let project = TranslationStore::initialize_source(&source).unwrap();
+        let edition = root.path().join("english");
+        fs::create_dir(&edition).unwrap();
+        fs::write(edition.join("manuscript.md"), "").unwrap();
+        TranslationStore::create_edition(
+            &edition,
+            &EditionManifest::new(project.source_id, "English", "ro", "en").unwrap(),
+        )
+        .unwrap();
+        let editorial = Arc::new(EditorialManager::default());
+        editorial.initialize(&source, &edition).unwrap();
+        Self {
+            _root: root,
+            edition,
+            editorial,
+            locks: Arc::new(ChapterGenerationLocks::new()),
+        }
+    }
+
+    fn manager(&self) -> TranslationGenerationManager {
+        TranslationGenerationManager::new(
+            self.editorial.clone(),
+            Arc::new(ContextBudgetEngine),
+            self.locks.clone(),
+        )
+    }
+
+    fn chapter(&self) -> ChapterId {
+        self.editorial.open(&self.edition).unwrap().state.chapters[0].id
+    }
+
+    fn store(&self) -> OperationStore {
+        OperationStore::new(&self.edition)
+    }
+
+    fn request(&self, chapter: ChapterId) -> GenerationRequest {
+        self.request_with(
+            chapter,
+            ContextBudget {
+                context_window: 8192,
+                reserved_output: 400,
+                safety_headroom: 200,
+                protocol_overhead: 50,
+            },
+        )
+    }
+
+    fn request_with(&self, chapter: ChapterId, budget: ContextBudget) -> GenerationRequest {
+        GenerationRequest {
+            chapter,
+            model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+            budget,
+            instructions: "Keep the narrator dry.".into(),
+        }
+    }
+
+    fn preview(&self) -> iriebook::utilities::translation_operations::TranslationOperation {
+        let chapter = self.chapter();
+        match self
+            .manager()
+            .preview(&self.edition, self.request(chapter))
+            .unwrap()
+        {
+            GenerationPreview::Planned { operation, .. } => operation,
+            GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn preview_persists_a_bounded_plan_and_its_durable_inputs() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let preview = f.manager().preview(&f.edition, f.request(chapter)).unwrap();
+    let (operation, summary) = match preview {
+        GenerationPreview::Planned { operation, summary } => (operation, summary),
+        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+    };
+    assert_eq!(operation.status, OperationStatus::Planned);
+    assert!(!operation.batches.is_empty());
+    assert_eq!(operation.batches.len(), summary.batches.len());
+    assert_eq!(operation.estimator, summary.estimator);
+    assert_eq!(operation.budget.context_window, 8192);
+    // The frozen guidance is durable, not a transient string.
+    let instructions = operation.inputs.instructions.clone().unwrap();
+    assert_eq!(
+        EditorialStore::read_snapshot(&f.edition, &instructions).unwrap(),
+        "Keep the narrator dry."
+    );
+    let stored = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert_eq!(stored, operation);
+    // Preview holds no chapter lock: nothing is running yet.
+    assert!(f.locks.generating(operation.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn an_infeasible_plan_is_refused_and_persists_nothing() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let mut request = f.request(chapter);
+    request.budget = ContextBudget {
+        context_window: 120,
+        reserved_output: 100,
+        safety_headroom: 50,
+        protocol_overhead: 10,
+    };
+    let preview = f.manager().preview(&f.edition, request).unwrap();
+    assert!(matches!(preview, GenerationPreview::Refused(_)));
+    assert!(f.store().list().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_successful_run_completes_every_batch_and_releases_the_chapter() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let provider = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+    let GenerationOutcome::Completed(done) = outcome else {
+        panic!("expected completion, got a different outcome");
+    };
+    assert_eq!(done.completed_outputs().len(), done.batches.len());
+    assert_eq!(provider.calls().len(), done.batches.len());
+    for (_, output) in done.completed_outputs() {
+        assert!(
+            !EditorialStore::read_snapshot(&f.edition, &output)
+                .unwrap()
+                .trim()
+                .is_empty()
+        );
+    }
+    assert!(f.locks.generating(done.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
+    let f = Fixture::new();
+    let chapter = f.chapter();
+    let preview = f
+        .manager()
+        .preview(
+            &f.edition,
+            f.request_with(
+                chapter,
+                ContextBudget {
+                    context_window: 200,
+                    reserved_output: 50,
+                    safety_headroom: 30,
+                    protocol_overhead: 20,
+                },
+            ),
+        )
+        .unwrap();
+    let operation = match preview {
+        GenerationPreview::Planned { operation, .. } => operation,
+        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+    };
+    assert!(
+        operation.batches.len() >= 2,
+        "the fixture must need several batches to prove resume semantics"
+    );
+    let provider = ScriptedProvider::new().succeed("first").then(Err(
+        iriebook::resource_access::translation_provider::ProviderError::new(
+            iriebook::resource_access::translation_provider::ProviderErrorKind::Timeout,
+            "Provider timed out",
+        ),
+    ));
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+    let GenerationOutcome::Incomplete(failed) = outcome else {
+        panic!("expected an incomplete operation");
+    };
+    assert_eq!(failed.completed_outputs().len(), 1);
+    assert_eq!(provider.calls().len(), 2);
+
+    let retry = ScriptedProvider::new().succeed("second");
+    let outcome = f
+        .manager()
+        .run(&f.edition, failed.id, &retry, &CancellationSignal::new())
+        .await
+        .unwrap();
+    let GenerationOutcome::Completed(done) = outcome else {
+        panic!("expected completion after resume");
+    };
+    assert_eq!(done.completed_outputs().len(), done.batches.len());
+    // Only the missing failure was resent; the finished batch was not.
+    assert_eq!(retry.calls().len(), 1);
+}
+
+#[tokio::test]
+async fn an_unknown_outcome_needs_acknowledgement_before_anything_is_resent() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    // Simulate a crash after dispatch reached disk.
+    let store = f.store();
+    let dispatched = {
+        let lease = store.lease().unwrap();
+        lease
+            .dispatch(&operation, 0, "sha256:crash", chrono::Utc::now())
+            .unwrap()
+    };
+    let provider = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            dispatched.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+    let GenerationOutcome::NeedsAcknowledgement { batches, .. } = outcome else {
+        panic!("expected an acknowledgement requirement");
+    };
+    assert_eq!(batches, vec![0]);
+    assert!(provider.calls().is_empty(), "nothing may be resent");
+
+    let acknowledged = {
+        let lease = store.lease().unwrap();
+        let recovered = lease.load(dispatched.id).unwrap();
+        let mut acknowledged = recovered.clone();
+        acknowledged
+            .acknowledge_unknown(0, chrono::Utc::now())
+            .unwrap();
+        lease.save(&recovered, &acknowledged).unwrap();
+        acknowledged
+    };
+    let retry = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            acknowledged.id,
+            &retry,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(outcome, GenerationOutcome::Completed(_)));
+}
+
+#[tokio::test]
+async fn changed_editorial_evidence_refuses_resume() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    // Accepting the chapter changes the baseline the plan was made against.
+    let drafts = EditorialDraftManager::default();
+    let started = drafts.start(&f.edition).unwrap();
+    let edited = drafts
+        .edit(
+            &f.edition,
+            &started,
+            started.chapters[0].id,
+            "Accepted wording\n",
+        )
+        .unwrap();
+    let saved = drafts.flush(&f.edition, &edited).unwrap();
+    drafts
+        .accept(&f.edition, &saved, saved.chapters[0].id)
+        .unwrap();
+
+    let provider = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(outcome, GenerationOutcome::InputsChanged { .. }));
+    assert!(provider.calls().is_empty());
+}
+
+#[tokio::test]
+async fn cancellation_prevents_any_dispatch_and_leaves_work_resumable() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let cancellation = CancellationSignal::new();
+    cancellation.cancel();
+    let provider = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider, &cancellation)
+        .await
+        .unwrap();
+    let GenerationOutcome::Cancelled(cancelled) = outcome else {
+        panic!("expected cancellation");
+    };
+    assert_eq!(cancelled.status, OperationStatus::Incomplete);
+    assert!(provider.calls().is_empty());
+    assert!(f.locks.generating(cancelled.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn a_chapter_already_generating_refuses_a_second_run() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let _held = f
+        .locks
+        .acquire(operation.edition_id, operation.chapter)
+        .unwrap();
+    let provider = ScriptedProvider::new();
+    let error = f
+        .manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("already being generated"),
+        "{error}"
+    );
+    assert!(provider.calls().is_empty());
+}

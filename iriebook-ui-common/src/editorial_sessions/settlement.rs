@@ -118,6 +118,7 @@ impl EditorialSettlementLease<'_> {
             .map_err(|_| anyhow::anyhow!("Editorial session ownership is unavailable"))?;
         let session = current(&mut sessions, input.edition_id, input.expected_revision)?;
         self.owner.settle_session(
+            input.edition_id,
             session,
             input.edit.map(|edit| ChapterEdit {
                 id: edit.id,

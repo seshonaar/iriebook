@@ -43,5 +43,6 @@ pub mod translation {
     pub mod editorial_adoption;
     pub mod editorial_state;
     pub mod editorial_validation;
+    pub mod prompt_assembly;
     pub mod source_structure;
 }

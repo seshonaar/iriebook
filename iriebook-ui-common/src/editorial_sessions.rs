@@ -6,7 +6,7 @@ use anyhow::{Context, Result, bail, ensure};
 use iriebook::{
     managers::{
         editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
-        source_structure::SourceStructureManager,
+        generation_locks::ChapterGenerationLocks, source_structure::SourceStructureManager,
     },
     utilities::{
         editorial_drafts::{ChapterEdit, DraftCheckpoint, EditorialToken, RefreshReview},
@@ -101,6 +101,9 @@ pub struct EditorialSessions {
     editorial: Arc<EditorialManager>,
     drafts: Arc<EditorialDraftManager>,
     structures: Arc<SourceStructureManager>,
+    /// Consulted, never held here: generation ownership is a core fact. The session only
+    /// decides what a refusal means for the editor.
+    generation_locks: Arc<ChapterGenerationLocks>,
     library: PathBuf,
     sessions: Mutex<HashMap<EditionId, Session>>,
 }
@@ -129,6 +132,7 @@ impl EditorialSessions {
             editorial,
             drafts,
             structures,
+            generation_locks: Arc::new(ChapterGenerationLocks::new()),
             library,
             sessions: Mutex::new(HashMap::new()),
         }
@@ -264,6 +268,27 @@ impl EditorialSessions {
         view(&sessions[&id], &self.drafts)
     }
 
+    /// Share the machine-local generation registry with the generation manager so an
+    /// editor and a generation run agree on which chapters are currently owned.
+    pub fn with_generation_locks(mut self, locks: Arc<ChapterGenerationLocks>) -> Self {
+        self.generation_locks = locks;
+        self
+    }
+
+    /// Read-only consultation. Never takes the edition lease, never inspects files: a
+    /// chapter-local lock must not become an edition-wide one.
+    pub fn generating_chapters(&self, id: EditionId) -> Vec<ChapterId> {
+        self.generation_locks.generating(id)
+    }
+
+    fn ensure_not_generating(&self, id: EditionId, chapter: ChapterId) -> Result<()> {
+        ensure!(
+            !self.generation_locks.is_generating(id, chapter),
+            "This chapter is being generated; wait for it to finish or cancel it before editing"
+        );
+        Ok(())
+    }
+
     pub fn edit(
         &self,
         id: EditionId,
@@ -271,6 +296,7 @@ impl EditorialSessions {
         chapter: ChapterId,
         text: &str,
     ) -> Result<EditorialSessionView> {
+        self.ensure_not_generating(id, chapter)?;
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
         let checkpoint = self
@@ -292,15 +318,19 @@ impl EditorialSessions {
     ) -> Result<EditorialSettlement> {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
-        self.settle_session(session, edit, intent)
+        self.settle_session(id, session, edit, intent)
     }
 
     fn settle_session(
         &self,
+        id: EditionId,
         session: &mut Session,
         edit: Option<ChapterEdit>,
         intent: EditorialIntent,
     ) -> Result<EditorialSettlement> {
+        if let Some(edit) = &edit {
+            self.ensure_not_generating(id, edit.id)?;
+        }
         if let Some(edit) = edit {
             session.checkpoint =
                 self.drafts

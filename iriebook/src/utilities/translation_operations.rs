@@ -186,6 +186,31 @@ pub struct OperationInputs {
     pub knowledge: Option<SnapshotId>,
 }
 
+/// Durable form of the model budget a plan was made against. Deliberately its own shape so
+/// the portable format never depends on an engine type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OperationBudget {
+    pub context_window: u32,
+    pub reserved_output: u32,
+    pub safety_headroom: u32,
+    pub protocol_overhead: u32,
+}
+
+impl OperationBudget {
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            self.context_window
+                > self
+                    .reserved_output
+                    .saturating_add(self.safety_headroom)
+                    .saturating_add(self.protocol_overhead),
+            "Operation budget window cannot hold its reservations"
+        );
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TranslationOperation {
@@ -201,6 +226,7 @@ pub struct TranslationOperation {
     /// Durability identity of this record, rotated on every persisted transition.
     pub revision: Uuid,
     pub model: ModelProvenance,
+    pub budget: OperationBudget,
     pub inputs: OperationInputs,
     pub status: OperationStatus,
     /// Estimator label active when the plan was made. Persisted token numbers are
@@ -214,37 +240,41 @@ pub struct TranslationOperation {
     pub batches: Vec<PlannedBatch>,
 }
 
+/// Everything the plan step must supply to create a durable attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationPlan {
+    pub kind: OperationKind,
+    pub edition_id: EditionId,
+    pub chapter: ChapterId,
+    pub attempt: u32,
+    pub supersedes: Option<OperationId>,
+    pub model: ModelProvenance,
+    pub budget: OperationBudget,
+    pub inputs: OperationInputs,
+    pub batches: Vec<PlannedBatch>,
+    pub estimator: String,
+}
+
 impl TranslationOperation {
-    #[allow(clippy::too_many_arguments)]
-    pub fn plan(
-        kind: OperationKind,
-        edition_id: EditionId,
-        chapter: ChapterId,
-        attempt: u32,
-        supersedes: Option<OperationId>,
-        model: ModelProvenance,
-        inputs: OperationInputs,
-        batches: Vec<PlannedBatch>,
-        estimator: impl Into<String>,
-        at: DateTime<Utc>,
-    ) -> Result<Self> {
+    pub fn plan(plan: OperationPlan, at: DateTime<Utc>) -> Result<Self> {
         let operation = Self {
             format_version: OPERATION_FORMAT_VERSION,
             id: OperationId::new(),
-            kind,
-            edition_id,
-            chapter,
-            attempt,
-            supersedes,
+            kind: plan.kind,
+            edition_id: plan.edition_id,
+            chapter: plan.chapter,
+            attempt: plan.attempt,
+            supersedes: plan.supersedes,
             revision: Uuid::new_v4(),
-            model,
-            inputs,
+            model: plan.model,
+            budget: plan.budget,
+            inputs: plan.inputs,
             status: OperationStatus::Planned,
-            estimator: estimator.into(),
+            estimator: plan.estimator,
             created_at: at,
             updated_at: at,
             acknowledged_unknown: Vec::new(),
-            batches,
+            batches: plan.batches,
         };
         operation.validate()?;
         Ok(operation)
@@ -273,6 +303,7 @@ impl TranslationOperation {
             "An operation must record the estimator its token numbers came from"
         );
         self.model.validate()?;
+        self.budget.validate()?;
         ensure!(
             !self.batches.is_empty(),
             "An operation needs at least one batch"
@@ -557,37 +588,43 @@ mod tests {
         }
     }
 
-    fn operation() -> TranslationOperation {
+    fn budget() -> OperationBudget {
+        OperationBudget {
+            context_window: 8192,
+            reserved_output: 400,
+            safety_headroom: 200,
+            protocol_overhead: 50,
+        }
+    }
+
+    fn plan_of(
+        batches: Vec<PlannedBatch>,
+        inputs: OperationInputs,
+    ) -> Result<TranslationOperation> {
         TranslationOperation::plan(
-            OperationKind::TranslateChapter,
-            EditionId::new(),
-            ChapterId::new(),
-            1,
-            None,
-            ModelProvenance::new("openrouter", "example/model").unwrap(),
-            inputs(1),
-            vec![PlannedBatch::planned(0, 0, 3, 120, 400)],
-            "test-estimator",
+            OperationPlan {
+                kind: OperationKind::TranslateChapter,
+                edition_id: EditionId::new(),
+                chapter: ChapterId::new(),
+                attempt: 1,
+                supersedes: None,
+                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+                budget: budget(),
+                inputs,
+                batches,
+                estimator: "test-estimator".into(),
+            },
             Utc::now(),
         )
-        .unwrap()
+    }
+
+    fn operation() -> TranslationOperation {
+        plan_of(vec![PlannedBatch::planned(0, 0, 3, 120, 400)], inputs(1)).unwrap()
     }
 
     #[test]
     fn a_plan_must_be_contiguous_and_non_empty() {
-        let error = TranslationOperation::plan(
-            OperationKind::TranslateChapter,
-            EditionId::new(),
-            ChapterId::new(),
-            1,
-            None,
-            ModelProvenance::new("openrouter", "example/model").unwrap(),
-            inputs(1),
-            Vec::new(),
-            "test-estimator",
-            Utc::now(),
-        )
-        .unwrap_err();
+        let error = plan_of(Vec::new(), inputs(1)).unwrap_err();
         assert!(error.to_string().contains("at least one batch"));
     }
 
@@ -645,22 +682,30 @@ mod provenance_tests {
 
     fn operation_fixture() -> TranslationOperation {
         TranslationOperation::plan(
-            OperationKind::TranslateChapter,
-            EditionId::new(),
-            ChapterId::new(),
-            1,
-            None,
-            ModelProvenance::new("fake", "deterministic/echo").unwrap(),
-            OperationInputs {
-                source_manuscript: SnapshotId::for_text("manuscript"),
-                chapter_source: SnapshotId::for_text("chapter"),
-                previous_source: None,
-                previous_accepted: None,
-                instructions: None,
-                knowledge: None,
+            OperationPlan {
+                kind: OperationKind::TranslateChapter,
+                edition_id: EditionId::new(),
+                chapter: ChapterId::new(),
+                attempt: 1,
+                supersedes: None,
+                model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+                budget: OperationBudget {
+                    context_window: 8192,
+                    reserved_output: 400,
+                    safety_headroom: 200,
+                    protocol_overhead: 50,
+                },
+                inputs: OperationInputs {
+                    source_manuscript: SnapshotId::for_text("manuscript"),
+                    chapter_source: SnapshotId::for_text("chapter"),
+                    previous_source: None,
+                    previous_accepted: None,
+                    instructions: None,
+                    knowledge: None,
+                },
+                batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
+                estimator: "utf8_bytes/3_round_up".into(),
             },
-            vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
-            "utf8_bytes/3_round_up",
             Utc::now(),
         )
         .unwrap()

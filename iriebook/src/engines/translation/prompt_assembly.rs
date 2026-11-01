@@ -1,0 +1,167 @@
+//! Prompt assembly: editorial policy rendered above the provider boundary.
+//!
+//! Adapters receive transport-neutral messages and render them into their own wire format.
+//! Keeping assembly here means a new vendor needs no prompt knowledge, and improving the
+//! prompt never touches an adapter.
+
+use crate::resource_access::translation_provider::{Message, MessageRole};
+use serde::{Deserialize, Serialize};
+
+/// Everything one batch needs to be asked for. Frozen instructions and the accepted
+/// baseline are included verbatim; nothing here is ever trimmed to fit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BatchPrompt<'a> {
+    pub instructions: &'a str,
+    pub source_language: &'a str,
+    pub target_language: &'a str,
+    pub previous_accepted: Option<&'a str>,
+    pub neighbours: &'a [&'a str],
+    pub passages: &'a [&'a str],
+}
+
+/// Determinstic, vendor-neutral messages for one batch.
+pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
+    let mut system =
+        String::from("You are a literary translator. Translate the supplied source passages into ");
+    system.push_str(prompt.target_language);
+    system.push_str(" from ");
+    system.push_str(prompt.source_language);
+    system.push_str(
+        ".\n\nRules:\n\
+         - Preserve meaning, voice, tone, setting and cultural identity. Translate idiomatically.\n\
+         - Keep Markdown structure, headings, lists, emphasis, links and image references intact.\n\
+         - Never translate or alter URLs, identifiers, code, or footnotes' reference labels.\n\
+         - Do not add, omit, explain, summarize or annotate anything.\n\
+         - Keep paragraph boundaries exactly as supplied.",
+    );
+    if !prompt.instructions.trim().is_empty() {
+        system.push_str("\n\nAuthorial guidance (binding, apply consistently):\n");
+        system.push_str(prompt.instructions);
+    }
+
+    let mut user = String::new();
+    if !prompt.neighbours.is_empty() {
+        user.push_str("Surrounding material for context only (do not translate, do not repeat):\n");
+        for neighbour in prompt.neighbours {
+            user.push_str("---\n");
+            user.push_str(neighbour);
+            if !neighbour.ends_with('\n') {
+                user.push('\n');
+            }
+        }
+        user.push('\n');
+    }
+    if let Some(accepted) = prompt
+        .previous_accepted
+        .filter(|accepted| !accepted.trim().is_empty())
+    {
+            user.push_str(
+                "Previously accepted wording for consistency (revise it, do not repeat it):\n---\n",
+            );
+            user.push_str(accepted);
+            if !accepted.ends_with('\n') {
+                user.push('\n');
+            }
+        user.push('\n');
+    }
+    user.push_str("Translate each passage below and return only the translated passages.\n");
+    for (index, passage) in prompt.passages.iter().enumerate() {
+        user.push_str(&format!("\n<<<PASSAGE {}>>>\n", index + 1));
+        user.push_str(passage);
+        if !passage.ends_with('\n') {
+            user.push('\n');
+        }
+        user.push_str(&format!("<<<END PASSAGE {}>>>\n", index + 1));
+    }
+
+    vec![
+        Message {
+            role: MessageRole::System,
+            content: system,
+        },
+        Message {
+            role: MessageRole::User,
+            content: user,
+        },
+    ]
+}
+
+/// Safe, inspectable description of what a batch prompt contains. Counts only, never text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PromptSummary {
+    pub passage_count: u32,
+    pub instructions_chars: u32,
+    pub previous_accepted_chars: u32,
+    pub neighbour_count: u32,
+}
+
+pub fn summary(prompt: &BatchPrompt<'_>) -> PromptSummary {
+    PromptSummary {
+        passage_count: prompt.passages.len() as u32,
+        instructions_chars: prompt.instructions.chars().count() as u32,
+        previous_accepted_chars: prompt
+            .previous_accepted
+            .map(|text| text.chars().count() as u32)
+            .unwrap_or(0),
+        neighbour_count: prompt.neighbours.len() as u32,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn prompt<'a>(passages: &'a [&'a str]) -> BatchPrompt<'a> {
+        BatchPrompt {
+            instructions: "Keep the narrator's irony.",
+            source_language: "ro",
+            target_language: "en",
+            previous_accepted: None,
+            neighbours: &[],
+            passages,
+        }
+    }
+
+    #[test]
+    fn passages_are_carried_verbatim_and_in_order() {
+        let first = "Prima frază.\n";
+        let second = "A doua **frază**.";
+        let messages = messages(&prompt(&[first, second]));
+        let user = &messages[1].content;
+        let first_at = user.find(first.trim_end()).unwrap();
+        let second_at = user.find(second).unwrap();
+        assert!(first_at < second_at);
+        assert!(user.contains("<<<PASSAGE 1>>>"));
+        assert!(user.contains("<<<END PASSAGE 2>>>"));
+    }
+
+    #[test]
+    fn guidance_and_baseline_are_included_verbatim() {
+        let accepted = "Accepted wording.";
+        let messages = messages(&BatchPrompt {
+            previous_accepted: Some(accepted),
+            ..prompt(&["Source."])
+        });
+        assert!(messages[0].content.contains("Keep the narrator's irony."));
+        assert!(messages[1].content.contains(accepted));
+    }
+
+    #[test]
+    fn assembly_is_deterministic() {
+        let first = messages(&prompt(&["A.", "B."]));
+        let second = messages(&prompt(&["A.", "B."]));
+        assert_eq!(first, second);
+    }
+
+    #[test]
+    fn the_summary_reports_shape_without_text() {
+        let summary = summary(&BatchPrompt {
+            previous_accepted: Some("abc"),
+            ..prompt(&["A.", "B."])
+        });
+        assert_eq!(summary.passage_count, 2);
+        assert_eq!(summary.previous_accepted_chars, 3);
+        assert_eq!(summary.instructions_chars, 26);
+    }
+}

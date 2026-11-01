@@ -11,8 +11,8 @@ use iriebook::{
         translation::EditionManifest,
         translation_chapters::ChapterId,
         translation_operations::{
-            BatchOutcome, ModelProvenance, OperationInputs, OperationKind, OperationStatus,
-            PlannedBatch, TranslationOperation,
+            BatchOutcome, ModelProvenance, OperationBudget, OperationInputs, OperationKind,
+            OperationPlan, OperationStatus, PlannedBatch, TranslationOperation,
         },
     },
 };
@@ -69,20 +69,32 @@ fn inputs(tag: &str) -> OperationInputs {
     }
 }
 
+fn budget() -> OperationBudget {
+    OperationBudget {
+        context_window: 8192,
+        reserved_output: 400,
+        safety_headroom: 200,
+        protocol_overhead: 50,
+    }
+}
+
 fn plan(chapter: ChapterId, inputs: OperationInputs) -> TranslationOperation {
     TranslationOperation::plan(
-        OperationKind::TranslateChapter,
-        iriebook::utilities::translation::EditionId::new(),
-        chapter,
-        1,
-        None,
-        ModelProvenance::new("fake", "deterministic/echo").unwrap(),
-        inputs,
-        vec![
-            PlannedBatch::planned(0, 0, 2, 120, 400),
-            PlannedBatch::planned(1, 2, 4, 110, 400),
-        ],
-        "utf8_bytes/3_round_up",
+        OperationPlan {
+            kind: OperationKind::TranslateChapter,
+            edition_id: iriebook::utilities::translation::EditionId::new(),
+            chapter,
+            attempt: 1,
+            supersedes: None,
+            model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+            budget: budget(),
+            inputs,
+            batches: vec![
+                PlannedBatch::planned(0, 0, 2, 120, 400),
+                PlannedBatch::planned(1, 2, 4, 110, 400),
+            ],
+            estimator: "utf8_bytes/3_round_up".into(),
+        },
         chrono::Utc::now(),
     )
     .unwrap()
@@ -304,15 +316,18 @@ fn explicit_regeneration_retains_the_previous_attempt() {
     assert_eq!(done.status, OperationStatus::Completed);
 
     let second = TranslationOperation::plan(
-        OperationKind::TranslateChapter,
-        done.edition_id,
-        done.chapter,
-        2,
-        Some(done.id),
-        done.model.clone(),
-        done.inputs.clone(),
-        vec![PlannedBatch::planned(0, 0, 4, 120, 400)],
-        "utf8_bytes/3_round_up",
+        OperationPlan {
+            kind: OperationKind::TranslateChapter,
+            edition_id: done.edition_id,
+            chapter: done.chapter,
+            attempt: 2,
+            supersedes: Some(done.id),
+            model: done.model.clone(),
+            budget: done.budget,
+            inputs: done.inputs.clone(),
+            batches: vec![PlannedBatch::planned(0, 0, 4, 120, 400)],
+            estimator: done.estimator.clone(),
+        },
         chrono::Utc::now(),
     )
     .unwrap();
