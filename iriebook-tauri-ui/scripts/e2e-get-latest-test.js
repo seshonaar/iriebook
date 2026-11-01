@@ -2,17 +2,26 @@
 // Native M2 settlement-gated Get Latest journey (bounded handoff scope,
 // NOT a final M2 seal). Real temporary bare origins; no mocks or seams.
 //
-// Scenario A (settle before pull, then the shipped two-step sequence): a mounted
-//   editor holds deterministic pending wording (read-only edition dir seeds the
-//   suppressed retry, so only the Get Latest batch can settle it). Get Latest
-//   settles the exact buffer to canonical first; the workflow then reports the
-//   two-step contract because that settlement left tracked editorial state
-//   uncommitted ("Use Save to GitHub first, then Get Latest"), so no pull is
-//   attempted and the pulled commit is not delivered. Save to GitHub then
-//   commits the settlement (its push cannot pass the advanced remote) and a
-//   second Get Latest performs a genuine clean pull of a disjoint remote change:
-//   the rebased commit is pushed, the checkpoint is not rebased and the retained
-//   editor neither auto-refreshes nor auto-observes the pulled source.
+// Scenario A (settle before pull, then same-process reachability and safety):
+//   a mounted editor holds deterministic pending wording (read-only edition dir
+//   seeds the suppressed retry, so only the Get Latest batch can settle it).
+//   Phase 1: Get Latest settles the exact buffer to canonical first and reports
+//   the two-step contract because that genuine change left tracked editorial
+//   state uncommitted ("Use Save to GitHub first, then Get Latest"), so no pull
+//   is attempted and the pulled commit is not delivered.
+//   Phase 2: Save to GitHub commits the settlement (its push cannot pass the
+//   advanced remote), then Get Latest runs again IN THE SAME PROCESS with the
+//   same editor open and nothing typed. The idle acknowledgment must publish no
+//   editorial change at all (same checkpoint revision, same draft, no snapshot
+//   files on disk), so the clean tree lets the pull complete: the disjoint
+//   remote source change lands, the rebased settlement commit is pushed, HEAD
+//   equals remote-tracking with the remote head an ancestor, the settled
+//   manuscript survives and the retained editor is not auto-refreshed.
+//   Phase 3: a collaborator then edits the manuscript itself upstream. Get
+//   Latest still pulls it in the same process, and with the pulled manuscript
+//   behind the still-open editor the next edit is refused with the established
+//   reconciliation demand instead of overwriting the pulled text, which stays
+//   intact on disk.
 // Scenario B (clean pull, no auto-refresh/rebase): a separate library is
 //   committed clean, the remote advances, and a fresh process pulls with no
 //   editor session open. The pulled changes land on disk and origin/main
@@ -70,6 +79,17 @@ function readState(chaptersPath) {
   const parsed = JSON.parse(readFileSync(chaptersPath, "utf8"));
   return { chapters: parsed.chapters ?? parsed, revision: parsed.revision };
 }
+/** Every editorial file an acknowledgment could touch, as observed on disk. */
+function editorialFingerprint(workspace) {
+  const drafts = draftsOf(workspace.stateDir);
+  const snapshotsDir = path.join(workspace.stateDir, "snapshots");
+  return {
+    revision: drafts.length ? JSON.parse(drafts[0].raw).revision : null,
+    drafts: drafts.map(draft => `${draft.id}:${sha256(draft.raw)}`).sort(),
+    snapshots: existsSync(snapshotsDir) ? readdirSync(snapshotsDir).sort() : [],
+    chapters: sha256(readFileSync(workspace.chaptersJson, "utf8")),
+  };
+}
 
 /** A library git repository with a temporary bare origin, pushed clean. */
 function makeWorkspace(name) {
@@ -98,6 +118,7 @@ function makeWorkspace(name) {
 /** Advance the temporary origin from a throwaway clone; returns the new head. */
 function advanceRemote(workspace, relPath, appendText) {
   const work = path.join(scratch, `${path.basename(workspace.library)}-work`);
+  execSync(`rm -rf ${JSON.stringify(work)}`);
   git(`clone -q ${JSON.stringify(workspace.bare)} ${JSON.stringify(work)}`);
   git("config user.email collaborator@iriebook.test", work);
   git("config user.name Remote Collaborator", work);
@@ -249,7 +270,7 @@ async function createEdition(driver, helpers, workspace, folderName) {
 }
 
 try {
-  for (const candidate of [1420, port, port + 1, port + 2, port + 3, port + 4, port + 5, port + 6, port + 7, port + 8, port + 9]) {
+  for (const candidate of [1420, port, port + 1, port + 2, port + 3, port + 4, port + 5, port + 6, port + 7]) {
     let busy = false;
     try { await fetch(`http://127.0.0.1:${candidate}`); busy = true; } catch { /* free */ }
     try { await fetch(`http://127.0.0.1:${candidate}/status`); busy = true; } catch { /* free */ }
@@ -262,7 +283,6 @@ try {
   // ================= Scenario A: settlement before the pull ================
   const a = makeWorkspace("latest-a");
   let aRemoteHead;
-  let aCheckpointBeforePull;
   let driver = await bootSession(port, a.library, "a");
   let helpers = locatorHelpers(driver);
   try {
@@ -309,42 +329,80 @@ try {
     assert.equal(localHead(a.library), aCommitted, "a deferred pull must not rebase or merge local history");
     assert.equal(bareHead(a.bare), aRemoteHead, "the remote itself must stay untouched");
     assert.ok(!treeClean(a.library), "the settled work must remain uncommitted, as the guidance states");
-    console.log("SCENARIO A ok: settlement published the buffer; the two-step commit-first guidance deferred the pull");
+    console.log("SCENARIO A1 ok: settlement published the buffer; the two-step commit-first guidance deferred the pull");
 
-    // ---- Save to GitHub, then a genuine clean pull from a session-free process
-    // The Get Latest acknowledgment itself advances the checkpoint revision, so
-    // a same-process pull can never proceed after a settlement; the shipped
-    // sequence completes once the committed library is pulled with no owned
-    // editor session.
+    // ---- Phase 2: Save to GitHub, then Get Latest again in the SAME process --
+    // The settlement was already flushed by the batch above, so the Save batch's
+    // own acknowledgment is idle. Its push cannot pass the advanced remote, so it
+    // is reported as committed with the push deferred.
     await helpers.saveToGitHub("E2E settled wording", "Committed");
     assert.ok(treeClean(a.library), "Save to GitHub must commit the settled work and clean the tree");
-    aCheckpointBeforePull = JSON.parse(draftsOf(a.stateDir)[0].raw).revision;
-    const aLocalCommit = localHead(a.library);
-    assert.notEqual(aLocalCommit, aCommitted, "the save must commit the settled work");
+    const aCommittedLocal = localHead(a.library);
+    assert.notEqual(aCommittedLocal, aCommitted, "the save must commit the settled work");
     assert.equal(remoteTracking(a.library), aCommitted,
       "the save cannot push over the advanced remote; its head stays observable");
-  } finally {
-    try { await driver.quit(); } catch { /* gone */ }
-    driver = null;
-    await new Promise(resolve => setTimeout(resolve, 1000));
-  }
 
-  driver = await bootSession(port + 2, a.library, "a2");
-  helpers = locatorHelpers(driver);
-  try {
-    await helpers.storeGitHubToken();
-    await helpers.getLatest("Synced");
+    const aBeforeIdle = editorialFingerprint(a);
+    await helpers.getLatest("Synced and pushed pending commits");
+    const aAfterIdle = editorialFingerprint(a);
+    assert.deepEqual(aAfterIdle, aBeforeIdle,
+      "the idle acknowledgment must publish nothing: same revision, draft, snapshots and state on disk");
+    assert.equal(aAfterIdle.revision, aBeforeIdle.revision,
+      "the idle acknowledgment must not advance the checkpoint revision");
+    assert.equal(aAfterIdle.snapshots.length, aBeforeIdle.snapshots.length,
+      "the idle acknowledgment must not add snapshot files");
     const aPulledSource = readFileSync(path.join(a.library, "original", "novel.md"), "utf8");
-    assert.ok(aPulledSource.includes("Remote source updated."), "the clean pull must bring the remote source change to disk");
+    assert.ok(aPulledSource.includes("Remote source updated."),
+      "the same-process clean pull must bring the disjoint remote change to disk");
     assert.equal(readFileSync(a.editionBookPath, "utf8"), A_BUFFER,
       "the pull must preserve the committed settled manuscript");
-    assert.ok(treeClean(a.library), "the clean pull must leave a clean tree");
+    assert.ok(treeClean(a.library), "the same-process pull must leave a clean tree");
     assert.equal(localHead(a.library), remoteTracking(a.library),
       "the rebased commit must be pushed, so HEAD and remote-tracking agree");
     execSync(`git merge-base --is-ancestor ${aRemoteHead} HEAD`, { cwd: a.library });
-    assert.equal(JSON.parse(draftsOf(a.stateDir)[0].raw).revision, aCheckpointBeforePull,
-      "the pull must not rebase the owned checkpoint");
-    console.log("SCENARIO A2 ok: committed settlement pulled cleanly in a session-free process; checkpoint was not rebased");
+    await (await helpers.locate(tab("Translations"))).click();
+    await helpers.waitWorkspaceVisible();
+    assert.equal(await helpers.editorText(), A_BUFFER,
+      "the pull must not auto-refresh or replace the retained editor wording");
+    console.log("SCENARIO A2 ok: same-process Get Latest pulled cleanly; the idle acknowledgment left editorial state untouched");
+
+    // ---- Phase 3: the pulled manuscript behind the still-open editor --------
+    // A collaborator now changes the manuscript itself upstream. The pull still
+    // completes in this process (fast-forward over the pushed settlement), and
+    // the editor's next settlement must refuse to overwrite the pulled text.
+    const aManuscriptBeforeExternal = readFileSync(a.editionBookPath, "utf8");
+    const aExternalRemoteHead = advanceRemote(a, a.editionRel, " Remote collaborator wording.");
+    const aBeforeManuscriptPull = editorialFingerprint(a);
+    await helpers.getLatest("Synced successfully");
+    const aPulledManuscript = readFileSync(a.editionBookPath, "utf8");
+    assert.equal(aPulledManuscript, aManuscriptBeforeExternal + " Remote collaborator wording.",
+      "the same-process pull must deliver the remote manuscript change");
+    assert.ok(treeClean(a.library), "pulling the external manuscript must leave a clean tree");
+    assert.equal(localHead(a.library), bareHead(a.bare),
+      "the local head must fast-forward to the remote after the external manuscript commit");
+    assert.equal(localHead(a.library), aExternalRemoteHead, "HEAD must equal the new remote head");
+    assert.deepEqual(editorialFingerprint(a), aBeforeManuscriptPull,
+      "pulling the manuscript must not rewrite the owned checkpoint or its snapshots");
+
+    await (await helpers.locate(tab("Translations"))).click();
+    await helpers.waitWorkspaceVisible();
+    await helpers.typeInto("!");
+    await helpers.locate(editorAlert, 15000, "the pulled manuscript behind the open editor must refuse the next edit");
+    assert.ok((await (await helpers.locate(editorAlert)).getText()).includes("Refresh and reconcile before saving"),
+      "the refusal must demand explicit reconciliation");
+    assert.equal(readFileSync(a.editionBookPath, "utf8"), aPulledManuscript,
+      "the refused edit must not overwrite the pulled manuscript on disk");
+    const aRefusedText = await helpers.editorText();
+    assert.equal(aRefusedText?.length, A_BUFFER.length + 1,
+      "the refused edit must keep the local buffer instead of adopting the pulled manuscript");
+    assert.ok(aRefusedText?.includes("!"), "the local wording must survive the refused edit");
+    assert.ok(!aRefusedText?.includes("Remote collaborator wording."),
+      "the pulled wording must not be adopted into the open editor");
+    await (await helpers.locate(button("Refresh external changes"))).click();
+    await helpers.locate(reviewForm, 15000, "explicit Refresh must surface the pulled manuscript against the checkpoint");
+    assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li select"))).length === 2,
+      "the competing review must offer one wording choice per observed chapter");
+    console.log("SCENARIO A3 ok: the pulled manuscript behind the open editor refused the next edit and stayed intact");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
@@ -353,7 +411,7 @@ try {
 
   // ================= Scenario B: clean pull, no auto-refresh ================
   const b = makeWorkspace("latest-b");
-  driver = await bootSession(port + 4, b.library, "b1");
+  driver = await bootSession(port + 2, b.library, "b1");
   helpers = locatorHelpers(driver);
   try {
     await createEdition(driver, helpers, b, "latest-b-en");
@@ -372,12 +430,12 @@ try {
   const bRemoteHead = advanceRemote(b, b.editionRel, " Remote B wording.");
   assert.notEqual(bRemoteHead, bCommitted, "the remote must advance beyond the committed head");
 
-  driver = await bootSession(port + 6, b.library, "b2");
+  driver = await bootSession(port + 4, b.library, "b2");
   helpers = locatorHelpers(driver);
   try {
     // No editor session is opened: with no owned session the batch is empty.
     await helpers.storeGitHubToken();
-    await helpers.getLatest("Synced");
+    await helpers.getLatest("Synced successfully");
     const pulled = readFileSync(b.editionBookPath, "utf8");
     assert.ok(pulled.includes("Remote B wording."), "the successful pull must bring the remote change to disk");
     assert.equal(remoteTracking(b.library), bRemoteHead, "the pull must advance remote-tracking state");
@@ -407,7 +465,7 @@ try {
 
   // ================= Scenario C: settlement failure, no pull ===============
   const c = makeWorkspace("latest-c");
-  driver = await bootSession(port + 8, c.library, "c");
+  driver = await bootSession(port + 6, c.library, "c");
   helpers = locatorHelpers(driver);
   try {
     await createEdition(driver, helpers, c, "latest-c-en");
