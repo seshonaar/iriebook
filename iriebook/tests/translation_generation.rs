@@ -830,3 +830,25 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
         .collect();
     assert_eq!(live.len(), 1, "exactly one attempt may remain in play");
 }
+
+#[tokio::test]
+async fn the_deterministic_connection_completes_a_run_without_a_network() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let provider =
+        iriebook::resource_access::translation_providers::DeterministicProvider::default();
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+    let GenerationOutcome::Completed(done) = outcome else {
+        panic!("the deterministic provider must complete structurally");
+    };
+    assert_eq!(done.completed_outputs().len(), done.batches.len());
+}
