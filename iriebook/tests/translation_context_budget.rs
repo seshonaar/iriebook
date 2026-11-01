@@ -1,0 +1,254 @@
+//! Context budgeting: never split a paragraph, never truncate essential material, and
+//! always report what elastic material was left out.
+
+use iriebook::{
+    engines::{
+        traits::TranslationContextEngine,
+        translation::context_budget::{
+            Assembly, ContextBudget, ContextBudgetEngine, ContextRefusal, ContextRequest,
+            ESTIMATOR, estimate_tokens, passages,
+        },
+    },
+    utilities::{
+        editorial::SnapshotId,
+        translation::EditionId,
+        translation_chapters::ChapterId,
+        translation_operations::{
+            ModelProvenance, OperationInputs, OperationKind, PlannedBatch as OperationBatch,
+            TranslationOperation,
+        },
+    },
+};
+
+const BUDGET: ContextBudget = ContextBudget {
+    context_window: 200,
+    reserved_output: 40,
+    safety_headroom: 20,
+    protocol_overhead: 10,
+};
+
+/// ~119 bytes, so 40 estimated tokens.
+fn paragraph(letter: char) -> String {
+    format!("{}\n\n", letter.to_string().repeat(117))
+}
+
+fn request<'a>(
+    source: &'a str,
+    instructions: &'a str,
+    neighbours: &'a [&'a str],
+) -> ContextRequest<'a> {
+    ContextRequest {
+        budget: BUDGET,
+        instructions,
+        chapter_source: source,
+        previous_accepted: None,
+        neighbours,
+    }
+}
+
+fn fits(assembly: Assembly) -> iriebook::engines::translation::context_budget::ContextPlan {
+    match assembly {
+        Assembly::Fits(plan) => plan,
+        Assembly::Refused(refusal) => panic!("expected a plan, refused: {refusal:?}"),
+    }
+}
+
+fn refused(assembly: Assembly) -> ContextRefusal {
+    match assembly {
+        Assembly::Fits(plan) => panic!("expected a refusal, planned: {plan:?}"),
+        Assembly::Refused(refusal) => refusal,
+    }
+}
+
+#[test]
+fn passages_are_never_split_and_coverage_is_complete() {
+    let source = ["a", "b", "c", "d", "e"]
+        .iter()
+        .map(|letter| paragraph(letter.chars().next().unwrap()))
+        .collect::<String>();
+    let plan = fits(
+        ContextBudgetEngine
+            .assemble(&request(&source, "", &[]))
+            .unwrap(),
+    );
+    assert_eq!(plan.summary.passage_count, 5);
+    assert_eq!(plan.batches.len(), 2);
+    assert_eq!(plan.batches[0].passage_start, 0);
+    assert_eq!(plan.batches[0].passage_end, 3);
+    assert_eq!(plan.batches[1].passage_start, 3);
+    assert_eq!(plan.batches[1].passage_end, 5);
+    // Contiguous coverage: no passage is dropped, duplicated or moved.
+    for pair in plan.batches.windows(2) {
+        assert_eq!(pair[0].passage_end, pair[1].passage_start);
+    }
+    let available = BUDGET.available_input();
+    for batch in &plan.batches {
+        assert!(
+            batch.estimated_input_tokens <= available,
+            "batch {} overran the window",
+            batch.index
+        );
+        assert_eq!(batch.reserved_output_tokens, BUDGET.reserved_output);
+    }
+}
+
+#[test]
+fn essential_instructions_that_do_not_fit_are_refused_not_truncated() {
+    let source = paragraph('a');
+    let instructions = "Required instruction. ".repeat(40);
+    let refusal = refused(
+        ContextBudgetEngine
+            .assemble(&request(&source, &instructions, &[]))
+            .unwrap(),
+    );
+    assert!(
+        refusal.message.contains("Nothing is truncated"),
+        "{refusal:?}"
+    );
+    assert!(matches!(
+        refusal.reason,
+        iriebook::engines::translation::context_budget::RefusalReason::EssentialContextExceedsBudget { .. }
+    ));
+    assert!(refusal.summary.batches.is_empty());
+}
+
+#[test]
+fn an_oversized_paragraph_is_refused_rather_than_split_or_dropped() {
+    let source = format!("{}\n\n", "x".repeat(2000));
+    let refusal = refused(
+        ContextBudgetEngine
+            .assemble(&request(&source, "", &[]))
+            .unwrap(),
+    );
+    assert!(matches!(
+        refusal.reason,
+        iriebook::engines::translation::context_budget::RefusalReason::PassageExceedsBudget { .. }
+    ));
+    assert!(refusal.summary.batches.is_empty());
+}
+
+#[test]
+fn elastic_neighbours_are_trimmed_first_and_reported() {
+    let source = paragraph('a');
+    let near = paragraph('n');
+    let far = paragraph('f').repeat(10);
+    let neighbours = [near.as_str(), far.as_str()];
+    let plan = fits(
+        ContextBudgetEngine
+            .assemble(&request(&source, "", &neighbours))
+            .unwrap(),
+    );
+    // The first neighbour fits; the oversized second one does not, and that is disclosed.
+    assert_eq!(plan.selected_neighbours, vec![0]);
+    assert!(plan.summary.included_neighbour_tokens > 0);
+    assert_eq!(plan.summary.omitted_neighbour_count, 1);
+    assert_eq!(plan.batches.len(), 1);
+}
+
+#[test]
+fn planning_is_deterministic() {
+    let source = ["a", "b", "c"]
+        .iter()
+        .map(|c| paragraph(c.chars().next().unwrap()))
+        .collect::<String>();
+    let first = fits(
+        ContextBudgetEngine
+            .assemble(&request(&source, "Guidance.", &[]))
+            .unwrap(),
+    );
+    let second = fits(
+        ContextBudgetEngine
+            .assemble(&request(&source, "Guidance.", &[]))
+            .unwrap(),
+    );
+    assert_eq!(first, second);
+    assert_eq!(first.summary.estimator, ESTIMATOR);
+}
+
+#[test]
+fn a_window_that_cannot_reserve_output_is_refused() {
+    let source = paragraph('a');
+    let tiny = ContextBudget {
+        context_window: 50,
+        reserved_output: 40,
+        safety_headroom: 20,
+        protocol_overhead: 10,
+    };
+    let refusal = refused(
+        ContextBudgetEngine
+            .assemble(&ContextRequest {
+                budget: tiny,
+                instructions: "",
+                chapter_source: &source,
+                previous_accepted: None,
+                neighbours: &[],
+            })
+            .unwrap(),
+    );
+    assert!(refusal.message.contains("larger model"), "{refusal:?}");
+}
+
+#[test]
+fn estimates_stay_conservative_for_ascii_and_multibyte_text() {
+    assert_eq!(estimate_tokens(""), 1);
+    assert_eq!(estimate_tokens("abcd"), 2);
+    assert_eq!(estimate_tokens("abc"), 1);
+    // Three UTF-8 bytes per CJK character still yields at least one token per character.
+    assert_eq!(estimate_tokens("汉字"), 2);
+}
+
+#[test]
+fn a_planned_context_maps_onto_a_durable_operation() {
+    let source = ["a", "b", "c"]
+        .iter()
+        .map(|c| paragraph(c.chars().next().unwrap()))
+        .collect::<String>();
+    let plan = fits(
+        ContextBudgetEngine
+            .assemble(&request(&source, "", &[]))
+            .unwrap(),
+    );
+    let operation = TranslationOperation::plan(
+        OperationKind::TranslateChapter,
+        EditionId::new(),
+        ChapterId::new(),
+        1,
+        None,
+        ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+        OperationInputs {
+            source_manuscript: SnapshotId::for_text("manuscript"),
+            chapter_source: SnapshotId::for_text(&source),
+            previous_source: None,
+            previous_accepted: None,
+            instructions: None,
+            knowledge: None,
+        },
+        plan.batches
+            .iter()
+            .map(|batch| {
+                OperationBatch::planned(
+                    batch.index,
+                    batch.passage_start,
+                    batch.passage_end,
+                    batch.estimated_input_tokens,
+                    batch.reserved_output_tokens,
+                )
+            })
+            .collect(),
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    assert_eq!(operation.batches.len(), plan.batches.len());
+    assert_eq!(operation.resumable_batches().len(), plan.batches.len());
+}
+
+#[test]
+fn segmentation_keeps_every_byte_of_the_source() {
+    let source = "First.\r\n\r\nSecond.\n\n\nThird.";
+    let parsed = passages(source);
+    let rebuilt = parsed
+        .iter()
+        .map(|passage| passage.text)
+        .collect::<String>();
+    assert_eq!(rebuilt, source);
+}
