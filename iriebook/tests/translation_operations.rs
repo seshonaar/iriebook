@@ -82,6 +82,7 @@ fn plan(chapter: ChapterId, inputs: OperationInputs) -> TranslationOperation {
             PlannedBatch::planned(0, 0, 2, 120, 400),
             PlannedBatch::planned(1, 2, 4, 110, 400),
         ],
+        "utf8_bytes/3_round_up",
         chrono::Utc::now(),
     )
     .unwrap()
@@ -108,6 +109,7 @@ fn a_planned_operation_is_durable_before_any_dispatch() {
             .all(|batch| batch.outcome == BatchOutcome::Planned)
     );
     assert_eq!(loaded.inputs, inputs("one"));
+    assert_eq!(loaded.estimator, "utf8_bytes/3_round_up");
 }
 
 #[test]
@@ -310,6 +312,7 @@ fn explicit_regeneration_retains_the_previous_attempt() {
         done.model.clone(),
         done.inputs.clone(),
         vec![PlannedBatch::planned(0, 0, 4, 120, 400)],
+        "utf8_bytes/3_round_up",
         chrono::Utc::now(),
     )
     .unwrap();

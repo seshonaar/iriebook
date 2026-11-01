@@ -157,6 +157,18 @@ impl ModelProvenance {
             !self.provider.trim().is_empty() && !self.model.trim().is_empty(),
             "Model provenance needs a provider and a model"
         );
+        // Provenance is committed and shared, so it carries names a reader could
+        // reproduce, never the machine-local way this machine reaches a service.
+        for (label, value) in [("provider", &self.provider), ("model", &self.model)] {
+            ensure!(
+                !value.contains("://"),
+                "Model provenance must name a {label}, not an endpoint URL"
+            );
+            ensure!(
+                value.len() <= 200 && !value.chars().any(char::is_control),
+                "Model provenance {label} is not a safe name"
+            );
+        }
         Ok(())
     }
 }
@@ -191,6 +203,9 @@ pub struct TranslationOperation {
     pub model: ModelProvenance,
     pub inputs: OperationInputs,
     pub status: OperationStatus,
+    /// Estimator label active when the plan was made. Persisted token numbers are
+    /// plan-time snapshots and are not comparable across estimator revisions.
+    pub estimator: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// Batches the user explicitly accepted as possibly billed despite an unknown
@@ -210,6 +225,7 @@ impl TranslationOperation {
         model: ModelProvenance,
         inputs: OperationInputs,
         batches: Vec<PlannedBatch>,
+        estimator: impl Into<String>,
         at: DateTime<Utc>,
     ) -> Result<Self> {
         let operation = Self {
@@ -224,6 +240,7 @@ impl TranslationOperation {
             model,
             inputs,
             status: OperationStatus::Planned,
+            estimator: estimator.into(),
             created_at: at,
             updated_at: at,
             acknowledged_unknown: Vec::new(),
@@ -250,6 +267,10 @@ impl TranslationOperation {
         ensure!(
             !self.revision.is_nil(),
             "Operation revision must not be nil"
+        );
+        ensure!(
+            !self.estimator.trim().is_empty(),
+            "An operation must record the estimator its token numbers came from"
         );
         self.model.validate()?;
         ensure!(
@@ -546,6 +567,7 @@ mod tests {
             ModelProvenance::new("openrouter", "example/model").unwrap(),
             inputs(1),
             vec![PlannedBatch::planned(0, 0, 3, 120, 400)],
+            "test-estimator",
             Utc::now(),
         )
         .unwrap()
@@ -562,6 +584,7 @@ mod tests {
             ModelProvenance::new("openrouter", "example/model").unwrap(),
             inputs(1),
             Vec::new(),
+            "test-estimator",
             Utc::now(),
         )
         .unwrap_err();
@@ -604,5 +627,50 @@ mod tests {
         assert_eq!(operation.status, OperationStatus::Completed);
         assert!(operation.resumable_batches().is_empty());
         assert!(operation.dispatch(0, "again", at).is_err());
+    }
+}
+
+#[cfg(test)]
+mod provenance_tests {
+    use super::*;
+
+    #[test]
+    fn provenance_names_a_model_and_rejects_an_endpoint() {
+        assert!(ModelProvenance::new("openrouter", "anthropic/claude").is_ok());
+        let error = ModelProvenance::new("openrouter", "https://api.example.com/v1").unwrap_err();
+        assert!(error.to_string().contains("not an endpoint"), "{error}");
+        let error = ModelProvenance::new("http://localhost:1234", "local-model").unwrap_err();
+        assert!(error.to_string().contains("not an endpoint"), "{error}");
+    }
+
+    fn operation_fixture() -> TranslationOperation {
+        TranslationOperation::plan(
+            OperationKind::TranslateChapter,
+            EditionId::new(),
+            ChapterId::new(),
+            1,
+            None,
+            ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+            OperationInputs {
+                source_manuscript: SnapshotId::for_text("manuscript"),
+                chapter_source: SnapshotId::for_text("chapter"),
+                previous_source: None,
+                previous_accepted: None,
+                instructions: None,
+                knowledge: None,
+            },
+            vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
+            "utf8_bytes/3_round_up",
+            Utc::now(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_plan_without_an_estimator_label_is_rejected() {
+        let mut operation = operation_fixture();
+        operation.estimator = "   ".into();
+        let error = operation.validate().unwrap_err();
+        assert!(error.to_string().contains("estimator"), "{error}");
     }
 }
