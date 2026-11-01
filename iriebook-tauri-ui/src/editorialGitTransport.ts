@@ -11,6 +11,10 @@ export interface EditorialInputCapture {
 const buffers = new Map<symbol, { library: string; reserve: () => Promise<EditorialInputCapture | null> }>();
 const inFlight = new Set<string>();
 
+const message = (key: string, fallback: string) => i18n.t(key, { defaultValue: fallback }) || fallback;
+const busy = () => message("editor.git.busy", "A Save, Get Latest or library switch is already in progress for this library.");
+const missing = () => message("editor.git.missingAcknowledgment", "An editor acknowledgment is missing. Your buffer is preserved; review editor status before continuing.");
+
 /** Widget transport registration, not workflow ownership. Rust receives one batch
  * containing exact buffers after their pre-existing IPC queues have drained. */
 export function registerEditorialInput(library: string, reserve: () => Promise<EditorialInputCapture | null>) {
@@ -23,7 +27,7 @@ async function withEditorialInputs<T extends { settlements: EditorGitOutcome[]; 
   library: string,
   send: (inputs: EditorGitInput[]) => Promise<{ status: "ok"; data: T } | { status: "error"; error: string }>,
 ): Promise<T> {
-  if (inFlight.has(library)) throw new Error(i18n.t("editor.git.busy"));
+  if (inFlight.has(library)) throw new Error(busy());
   inFlight.add(library);
   const captures: EditorialInputCapture[] = [];
   let received = false;
@@ -37,13 +41,13 @@ async function withEditorialInputs<T extends { settlements: EditorGitOutcome[]; 
     const result = await send(captures.map(capture => capture.input));
     if (result.status === "error") throw new Error(result.error);
     received = true;
-    let missing = false;
+    let absent = false;
     for (const capture of captures) {
       const outcome = result.data.settlements.find(outcome => outcome.edition_id === capture.input.edition_id);
       if (outcome) capture.acknowledge(outcome);
-      else { missing = true; capture.fail(i18n.t("editor.git.missingAcknowledgment")); }
+      else { absent = true; capture.fail(missing()); }
     }
-    if (missing) throw new Error(i18n.t("editor.git.missingAcknowledgment"));
+    if (absent) throw new Error(missing());
     if (result.data.error) throw new Error(result.data.error);
     return result.data;
   } catch (error) {
@@ -63,4 +67,9 @@ export async function saveEditorialGit(library: string, message: string): Promis
 export async function switchEditorialLibrary(library: string, destination: string) {
   const result = await withEditorialInputs(library, editors => commands.editorialSwitchLibrary({ workspace_path: library, destination, editors }));
   return result.books;
+}
+
+export async function getLatestEditorial(library: string): Promise<string> {
+  const result = await withEditorialInputs(library, editors => commands.editorialGetLatest({ workspace_path: library, editors }));
+  return result.message ?? "";
 }
