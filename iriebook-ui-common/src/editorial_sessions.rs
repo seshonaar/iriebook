@@ -80,6 +80,7 @@ struct Session {
 
 pub struct EditorialSessions {
     git_busy: AtomicBool,
+    retired: AtomicBool,
     editorial: Arc<EditorialManager>,
     drafts: Arc<EditorialDraftManager>,
     structures: Arc<SourceStructureManager>,
@@ -106,6 +107,7 @@ impl EditorialSessions {
     ) -> Self {
         Self {
             git_busy: AtomicBool::new(false),
+            retired: AtomicBool::new(false),
             editorial,
             drafts,
             structures,
@@ -434,12 +436,30 @@ impl EditorialSessions {
         view(session, &self.drafts)
     }
 
+    /// Legacy library replacement is safe only before any editor is attached.
+    /// Even a clean checkpoint may have widget-local input. Retire under the same
+    /// mutex as open/reservation so stale AppState Arcs cannot attach work later.
+    /// Explicit settled switching/reconnection is a separate workflow.
+    pub fn retire_if_unowned(&self) -> Result<()> {
+        let sessions = self.lock()?;
+        ensure!(
+            sessions.is_empty(),
+            "Library switching is blocked while translation editors are open. Your current library and input are preserved; explicit settled switching is not available yet."
+        );
+        self.retired.store(true, Ordering::Release);
+        Ok(())
+    }
+
     fn lock(&self) -> Result<MutexGuard<'_, HashMap<EditionId, Session>>> {
         let sessions = self.sessions.lock().map_err(|_| {
             anyhow::anyhow!(
                 "Editorial session ownership is unavailable; durable checkpoints remain on disk"
             )
         })?;
+        ensure!(
+            !self.retired.load(Ordering::Acquire),
+            "This library owner is retired; reconnect explicitly before editing"
+        );
         ensure!(
             !self.git_busy.load(Ordering::Acquire),
             "Git save owns editorial settlement; wait for it to finish"

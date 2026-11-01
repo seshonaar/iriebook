@@ -41,32 +41,49 @@ impl AppStateHolder {
         }
     }
 
-    pub fn initialize(&self, workspace_path: PathBuf) {
-        let mut state = self.app_state.write().unwrap();
+    pub fn initialize(&self, workspace_path: PathBuf) -> Result<(), String> {
+        self.initialize_using(workspace_path.clone(), || AppState::new(workspace_path))
+    }
+
+    fn initialize_using(
+        &self,
+        workspace_path: PathBuf,
+        create: impl FnOnce() -> AppState,
+    ) -> Result<(), String> {
+        let mut state = self
+            .app_state
+            .write()
+            .map_err(|_| "Library state ownership is unavailable")?;
         if state
             .as_ref()
             .is_some_and(|current| current.workspace_path() == workspace_path)
         {
-            return;
+            return Ok(());
         }
-        *state = Some(Arc::new(AppState::new(workspace_path)));
+        if let Some(current) = state.as_ref() {
+            current
+                .editorial_sessions()
+                .retire_if_unowned()
+                .map_err(|e| format!("{e:#}"))?;
+        }
+        *state = Some(Arc::new(create()));
+        Ok(())
     }
 
     #[cfg(feature = "e2e-mocks")]
-    pub fn initialize_with_mocks(&self, workspace_path: PathBuf) {
+    pub fn initialize_with_mocks(&self, workspace_path: PathBuf) -> Result<(), String> {
         // Use real GitClient for e2e tests - the test creates a real git repo
         // Only mock the external tools (Pandoc, Calibre, Archive) and remote services (Google Docs)
-        let app_state = AppStateBuilder::new()
-            .workspace_path(workspace_path)
-            .with_google_docs_access(Arc::new(MockGoogleDocsAccess::new()))
-            .with_pandoc_access(Arc::new(MockPandocAccess::new()))
-            .with_calibre_access(Arc::new(MockCalibreAccess::new()))
-            .with_archive_access(Arc::new(MockArchiveAccess::new()))
-            .with_defaults_for_remaining() // This will use real GitClient
-            .build();
-
-        let mut state = self.app_state.write().unwrap();
-        *state = Some(Arc::new(app_state));
+        self.initialize_using(workspace_path.clone(), || {
+            AppStateBuilder::new()
+                .workspace_path(workspace_path)
+                .with_google_docs_access(Arc::new(MockGoogleDocsAccess::new()))
+                .with_pandoc_access(Arc::new(MockPandocAccess::new()))
+                .with_calibre_access(Arc::new(MockCalibreAccess::new()))
+                .with_archive_access(Arc::new(MockArchiveAccess::new()))
+                .with_defaults_for_remaining() // This will use real GitClient
+                .build()
+        })
     }
 
     pub fn get(&self) -> Option<Arc<AppState>> {

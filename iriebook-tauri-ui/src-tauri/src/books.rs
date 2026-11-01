@@ -26,9 +26,10 @@ pub fn scan_books(
     app_state_holder: State<AppStateHolder>,
 ) -> Result<Vec<BookInfo>, String> {
     let path_buf = PathBuf::from(path);
+    let books = book_scanner::scan_for_books(&path_buf).map_err(|e| e.to_string())?;
 
     // Initialize AppState with this workspace path
-    app_state_holder.initialize(path_buf.clone());
+    app_state_holder.initialize(path_buf.clone())?;
 
     // Set up cover loaded callback to emit events
     if let Some(app_state) = app_state_holder.get() {
@@ -40,7 +41,7 @@ pub fn scan_books(
         });
     }
 
-    book_scanner::scan_for_books(&path_buf).map_err(|e| e.to_string())
+    Ok(books)
 }
 
 // ============= COVER IMAGES =============

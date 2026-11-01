@@ -1,15 +1,12 @@
 import "./App.css";
 import { AppProvider, useAppContext } from "./contexts/AppContext";
 import {
-  setLoading,
-  setError,
-  setFolder,
   setBooks,
-  setViewedBook,
   setActiveTab,
   closeDiffTab,
 } from "./contexts/actions";
 import { useSession } from "./hooks/useSession";
+import { useFolderSelection } from "./hooks/useFolderSelection";
 import { useProcessingEvents } from "./hooks/useProcessingEvents";
 import { BookList } from "./components/BookList";
 import { ProcessingPanel } from "./components/ProcessingPanel";
@@ -27,7 +24,7 @@ import { Button } from "./components/ui/button";
 import { FolderOpen, X } from "lucide-react";
 import { commands } from "./bindings";
 import { toast } from "sonner";
-import { useEffect, useCallback } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 
@@ -51,39 +48,7 @@ function AppContent() {
   useSession();
   useProcessingEvents();
 
-  const handleSelectFolder = useCallback(async () => {
-    try {
-      dispatch(setLoading(true));
-      dispatch(setError(null));
-
-      const folderResult = await commands.selectFolder();
-      if (folderResult.status === "error") {
-        throw new Error(folderResult.error);
-      }
-      const folder = folderResult.data;
-
-      if (folder) {
-        dispatch(setFolder(folder));
-        const booksResult = await commands.scanBooks(folder);
-        if (booksResult.status === "error") {
-          throw new Error(booksResult.error);
-        }
-        dispatch(setBooks(booksResult.data));
-
-        // Auto-select first book if available
-        if (booksResult.data.length > 0) {
-           dispatch(setViewedBook(0));
-        }
-      }
-    } catch (err) {
-      toast.error(t('errors.operations.selectFolder'), {
-        description: String(err),
-      });
-      dispatch(setError(String(err)));
-    } finally {
-      dispatch(setLoading(false));
-    }
-  }, [dispatch, t]);
+  const handleSelectFolder = useFolderSelection();
 
   // Keyboard shortcuts
   useEffect(() => {

@@ -52,5 +52,8 @@ tracing-appender = { workspace = true }
 dirs = "6.0"
 iriebook-test-support = { path = "../../iriebook-test-support", optional = true }
 
+[dev-dependencies]
+tempfile = "3.14"
+
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri-plugin-updater = "2"
