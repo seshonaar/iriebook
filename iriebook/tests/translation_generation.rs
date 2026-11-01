@@ -1,7 +1,10 @@
 //! Generation orchestration: preview, dispatch, failure, resume, cancellation, locking.
 
 use iriebook::{
-    engines::translation::context_budget::{ContextBudget, ContextBudgetEngine},
+    engines::translation::{
+        context_budget::{ContextBudget, ContextBudgetEngine},
+        prompt_assembly::PromptAssembler,
+    },
     managers::{
         editorial_drafts::EditorialDraftManager,
         editorial_manager::EditorialManager,
@@ -65,6 +68,7 @@ impl Fixture {
         TranslationGenerationManager::new(
             self.editorial.clone(),
             Arc::new(ContextBudgetEngine),
+            Arc::new(PromptAssembler),
             self.locks.clone(),
         )
     }
@@ -379,4 +383,39 @@ async fn a_chapter_already_generating_refuses_a_second_run() {
         "{error}"
     );
     assert!(provider.calls().is_empty());
+}
+
+#[tokio::test]
+async fn a_plan_resumed_under_a_different_segmentation_is_refused() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    // Stand in for a build whose segmenter divides the same source differently.
+    let store = f.store();
+    let tampered = {
+        let lease = store.lease().unwrap();
+        let mut tampered = lease.load(operation.id).unwrap();
+        tampered.segmentation_digest = "sha256:different-boundaries".into();
+        tampered.revision = uuid::Uuid::new_v4();
+        lease.save(&operation, &tampered).unwrap();
+        tampered
+    };
+    let provider = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            tampered.id,
+            &provider,
+            &CancellationSignal::new(),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        GenerationOutcome::SegmentationChanged { .. }
+    ));
+    assert!(
+        provider.calls().is_empty(),
+        "different boundaries must never be sent"
+    );
 }

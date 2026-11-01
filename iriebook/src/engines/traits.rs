@@ -73,10 +73,28 @@ pub trait EditorialTransitionEngine: Send + Sync {
 /// Deterministic context assembly. Refusal is an explicit outcome: essential material is
 /// never truncated to make a plan fit.
 pub trait TranslationContextEngine: Send + Sync {
+    /// Identity of the segmentation algorithm. Recorded in the plan so a resume can
+    /// refuse when a different build would divide the same source differently.
+    fn segmenter(&self) -> &'static str;
+
+    fn segment<'a>(
+        &self,
+        source: &'a str,
+    ) -> Vec<crate::engines::translation::context_budget::Passage<'a>>;
+
     fn assemble(
         &self,
         request: &crate::engines::translation::context_budget::ContextRequest<'_>,
     ) -> anyhow::Result<crate::engines::translation::context_budget::Assembly>;
+}
+
+/// Prompt policy rendered above the provider boundary: stable editorial policy, not
+/// transport. Adapters never see this seam.
+pub trait TranslationPromptEngine: Send + Sync {
+    fn messages(
+        &self,
+        prompt: &crate::engines::translation::prompt_assembly::BatchPrompt<'_>,
+    ) -> Vec<crate::resource_access::translation_provider::Message>;
 }
 
 /// Read-only source correspondence; never implicitly adopts or accepts wording.

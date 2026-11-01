@@ -109,14 +109,17 @@ pub struct EditorialSessions {
 }
 
 impl EditorialSessions {
-    pub fn new(library: PathBuf) -> Self {
+    /// The generation registry is a required argument: an editor and a generation run that
+    /// do not share one would silently not see each other, so an unshared registry must be
+    /// unrepresentable rather than merely discouraged.
+    pub fn new(library: PathBuf, generation_locks: Arc<ChapterGenerationLocks>) -> Self {
         let editorial = Arc::new(EditorialManager::default());
         let drafts = Arc::new(EditorialDraftManager::new(editorial.clone()));
         let structures = Arc::new(SourceStructureManager::new(
             drafts.clone(),
             Arc::new(iriebook::engines::translation::contracts::SourceStructures),
         ));
-        Self::with_managers(library, editorial, drafts, structures)
+        Self::with_managers(library, editorial, drafts, structures, generation_locks)
     }
 
     pub fn with_managers(
@@ -124,6 +127,7 @@ impl EditorialSessions {
         editorial: Arc<EditorialManager>,
         drafts: Arc<EditorialDraftManager>,
         structures: Arc<SourceStructureManager>,
+        generation_locks: Arc<ChapterGenerationLocks>,
     ) -> Self {
         Self {
             settlement_busy: AtomicBool::new(false),
@@ -132,7 +136,7 @@ impl EditorialSessions {
             editorial,
             drafts,
             structures,
-            generation_locks: Arc::new(ChapterGenerationLocks::new()),
+            generation_locks,
             library,
             sessions: Mutex::new(HashMap::new()),
         }
@@ -268,11 +272,10 @@ impl EditorialSessions {
         view(&sessions[&id], &self.drafts)
     }
 
-    /// Share the machine-local generation registry with the generation manager so an
-    /// editor and a generation run agree on which chapters are currently owned.
-    pub fn with_generation_locks(mut self, locks: Arc<ChapterGenerationLocks>) -> Self {
-        self.generation_locks = locks;
-        self
+    /// The shared registry, so application wiring reuses this exact instance rather than
+    /// constructing a second one that the editor would never observe.
+    pub fn generation_locks(&self) -> Arc<ChapterGenerationLocks> {
+        self.generation_locks.clone()
     }
 
     /// Read-only consultation. Never takes the edition lease, never inspects files: a

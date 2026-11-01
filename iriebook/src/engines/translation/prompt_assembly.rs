@@ -4,7 +4,10 @@
 //! Keeping assembly here means a new vendor needs no prompt knowledge, and improving the
 //! prompt never touches an adapter.
 
-use crate::resource_access::translation_provider::{Message, MessageRole};
+use crate::{
+    engines::traits::TranslationPromptEngine,
+    resource_access::translation_provider::{Message, MessageRole},
+};
 use serde::{Deserialize, Serialize};
 
 /// Everything one batch needs to be asked for. Frozen instructions and the accepted
@@ -19,7 +22,17 @@ pub struct BatchPrompt<'a> {
     pub passages: &'a [&'a str],
 }
 
-/// Determinstic, vendor-neutral messages for one batch.
+/// Stateless engine implementation.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PromptAssembler;
+
+impl TranslationPromptEngine for PromptAssembler {
+    fn messages(&self, prompt: &BatchPrompt<'_>) -> Vec<Message> {
+        messages(prompt)
+    }
+}
+
+/// Deterministic, vendor-neutral messages for one batch.
 pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
     let mut system =
         String::from("You are a literary translator. Translate the supplied source passages into ");
@@ -55,13 +68,13 @@ pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
         .previous_accepted
         .filter(|accepted| !accepted.trim().is_empty())
     {
-            user.push_str(
-                "Previously accepted wording for consistency (revise it, do not repeat it):\n---\n",
-            );
-            user.push_str(accepted);
-            if !accepted.ends_with('\n') {
-                user.push('\n');
-            }
+        user.push_str(
+            "Previously accepted wording for consistency (revise it, do not repeat it):\n---\n",
+        );
+        user.push_str(accepted);
+        if !accepted.ends_with('\n') {
+            user.push('\n');
+        }
         user.push('\n');
     }
     user.push_str("Translate each passage below and return only the translated passages.\n");

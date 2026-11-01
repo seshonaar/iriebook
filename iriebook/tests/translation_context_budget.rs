@@ -244,6 +244,8 @@ fn a_planned_context_maps_onto_a_durable_operation() {
                 })
                 .collect(),
             estimator: ESTIMATOR.into(),
+            segmenter: "blank_line_paragraphs/v1".into(),
+            segmentation_digest: "sha256:fixture".into(),
         },
         chrono::Utc::now(),
     )

@@ -1,3 +1,4 @@
+use iriebook::managers::generation_locks::ChapterGenerationLocks;
 use iriebook::{
     resource_access::translation_store::TranslationStore, utilities::translation::EditionManifest,
 };
@@ -6,6 +7,7 @@ use iriebook_ui_common::{
     editorial_git::{self, EditorGitInput, EditorGitRequest, EditorialRepositorySave},
     editorial_sessions::EditorialSessions,
 };
+use std::sync::Arc;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -80,7 +82,10 @@ impl EditorialRepositorySave for Publisher<'_> {
 #[tokio::test]
 async fn saves_exact_input_before_git_and_releases_the_fence_after_publication() {
     let f = Fixture::new();
-    let sessions = EditorialSessions::new(f.root.path().into());
+    let sessions = EditorialSessions::new(
+        f.root.path().into(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
     let opened = api::open(&sessions, f.path()).unwrap();
     let publisher = Publisher {
         calls: AtomicUsize::new(0),
@@ -107,7 +112,10 @@ async fn saves_exact_input_before_git_and_releases_the_fence_after_publication()
 #[tokio::test]
 async fn failed_canonical_publication_returns_advanced_checkpoint_and_never_starts_git() {
     let f = Fixture::new();
-    let sessions = EditorialSessions::new(f.root.path().into());
+    let sessions = EditorialSessions::new(
+        f.root.path().into(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
     let opened = api::open(&sessions, f.path()).unwrap();
     fs::write(&f.book, "External competing wording").unwrap();
     let publisher = Publisher {
@@ -135,7 +143,10 @@ async fn failed_canonical_publication_returns_advanced_checkpoint_and_never_star
 #[tokio::test]
 async fn git_failure_keeps_successful_editor_acknowledgments_and_releases_the_fence() {
     let f = Fixture::new();
-    let sessions = EditorialSessions::new(f.root.path().into());
+    let sessions = EditorialSessions::new(
+        f.root.path().into(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
     let opened = api::open(&sessions, f.path()).unwrap();
     let publisher = Publisher {
         calls: AtomicUsize::new(0),
@@ -161,7 +172,10 @@ async fn git_failure_keeps_successful_editor_acknowledgments_and_releases_the_fe
 #[tokio::test]
 async fn wrong_library_or_duplicate_input_is_refused_before_any_editor_write() {
     let f = Fixture::new();
-    let sessions = EditorialSessions::new(f.root.path().into());
+    let sessions = EditorialSessions::new(
+        f.root.path().into(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
     let opened = api::open(&sessions, f.path()).unwrap();
     let publisher = Publisher {
         calls: AtomicUsize::new(0),
@@ -190,7 +204,10 @@ async fn wrong_library_or_duplicate_input_is_refused_before_any_editor_write() {
 #[tokio::test]
 async fn missing_owned_editor_is_refused_for_clean_or_dirty_checkpoints() {
     let f = Fixture::new();
-    let sessions = EditorialSessions::new(f.root.path().into());
+    let sessions = EditorialSessions::new(
+        f.root.path().into(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
     let opened = api::open(&sessions, f.path()).unwrap();
     let publisher = Publisher {
         calls: AtomicUsize::new(0),
@@ -240,7 +257,10 @@ async fn cancelling_git_releases_the_session_fence_without_undoing_settled_work(
         }
     }
     let f = Fixture::new();
-    let sessions = EditorialSessions::new(f.root.path().into());
+    let sessions = EditorialSessions::new(
+        f.root.path().into(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
     let opened = api::open(&sessions, f.path()).unwrap();
     let mut saving = Box::pin(editorial_git::save(
         &sessions,
@@ -271,7 +291,10 @@ async fn one_failed_edition_blocks_git_but_returns_both_successful_and_pending_c
         &EditionManifest::new(identity.source_id, "French", "ro", "fr").unwrap(),
     )
     .unwrap();
-    let sessions = EditorialSessions::new(f.root.path().into());
+    let sessions = EditorialSessions::new(
+        f.root.path().into(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
     let first = api::open(&sessions, f.path()).unwrap();
     let other = api::open(&sessions, second.to_str().unwrap()).unwrap();
     fs::write(&second, "Competing French wording").unwrap();

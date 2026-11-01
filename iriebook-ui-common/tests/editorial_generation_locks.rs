@@ -32,7 +32,11 @@ fn editing_a_generating_chapter_is_refused_while_other_chapters_stay_editable() 
     let root = tempfile::tempdir().unwrap();
     let path = book(root.path());
     let locks = Arc::new(ChapterGenerationLocks::new());
-    let sessions = EditorialSessions::new(root.path().into()).with_generation_locks(locks.clone());
+    let sessions = EditorialSessions::new(root.path().into(), locks.clone());
+    assert!(
+        Arc::ptr_eq(&sessions.generation_locks(), &locks),
+        "the editor must consult the injected registry, not a private copy"
+    );
     let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
     assert_eq!(opened.chapters.len(), 2);
     let generating = opened.chapters[0].id;
