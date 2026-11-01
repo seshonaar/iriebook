@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../bindings";
 import { useAppContext, type AppState } from "../contexts/AppContext";
-import { setBooks, setFolder, setViewedBook } from "../contexts/actions";
+import { setLibraryView } from "../contexts/actions";
 import { useFolderSelection } from "./useFolderSelection";
 
 vi.mock("../contexts/AppContext", () => ({ useAppContext: vi.fn() }));
@@ -19,9 +19,7 @@ describe("folder selection preserves the current library until scan succeeds", (
     vi.mocked(commands.editorialSwitchLibrary).mockResolvedValue({ status: "error", error: "Translation editors still own this library" });
     const { result } = renderHook(() => useFolderSelection());
     await act(async () => { await result.current(); });
-    expect(dispatch).not.toHaveBeenCalledWith(setFolder("/replacement"));
-    expect(dispatch).not.toHaveBeenCalledWith(setBooks([]));
-    expect(dispatch).not.toHaveBeenCalledWith(setViewedBook(0));
+    expect(dispatch).not.toHaveBeenCalledWith(setLibraryView("/replacement", [], null));
     expect(commands.saveSession).not.toHaveBeenCalled();
     expect(commands.editorialSwitchLibrary).toHaveBeenCalledWith({ workspace_path: "/original", destination: "/replacement", editors: [] });
     expect(commands.scanBooks).not.toHaveBeenCalled();
@@ -33,12 +31,13 @@ describe("folder selection preserves the current library until scan succeeds", (
     const { result } = renderHook(() => useFolderSelection());
     let selection!: Promise<void>;
     await act(async () => { selection = result.current(); await Promise.resolve(); });
-    expect(dispatch).not.toHaveBeenCalledWith(setFolder("/replacement"));
+    expect(dispatch).not.toHaveBeenCalledWith(setLibraryView("/replacement", [], null));
     await act(async () => { await result.current(); });
     expect(commands.selectFolder).toHaveBeenCalledTimes(1);
     await act(async () => { finish({ status: "ok", data: { books: [], settlements: [], error: null } }); await selection; });
-    expect(dispatch).toHaveBeenCalledWith(setFolder("/replacement"));
-    expect(dispatch).toHaveBeenCalledWith(setBooks([]));
+    // One atomic view replacement, so no frame pairs the new folder with the old catalog.
+    expect(dispatch).toHaveBeenCalledWith(setLibraryView("/replacement", [], null));
+    expect(vi.mocked(dispatch).mock.calls.filter(([action]) => action.type === "SET_LIBRARY_VIEW")).toHaveLength(1);
   });
 
   it("initial selection uses the existing scan initialization path", async () => {
@@ -48,7 +47,7 @@ describe("folder selection preserves the current library until scan succeeds", (
     await act(async () => { await result.current(); });
     expect(commands.scanBooks).toHaveBeenCalledWith("/replacement");
     expect(commands.editorialSwitchLibrary).not.toHaveBeenCalled();
-    expect(dispatch).toHaveBeenCalledWith(setFolder("/replacement"));
+    expect(dispatch).toHaveBeenCalledWith(setLibraryView("/replacement", [], null));
   });
 
   it("cancellation leaves the library and book list alone", async () => {
@@ -56,6 +55,6 @@ describe("folder selection preserves the current library until scan succeeds", (
     const { result } = renderHook(() => useFolderSelection());
     await act(async () => { await result.current(); });
     expect(commands.scanBooks).not.toHaveBeenCalled();
-    expect(dispatch).not.toHaveBeenCalledWith(setFolder("/replacement"));
+    expect(dispatch).not.toHaveBeenCalledWith(setLibraryView("/replacement", [], null));
   });
 });

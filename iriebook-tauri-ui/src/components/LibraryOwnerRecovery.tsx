@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type EditorLibraryStatus } from "../bindings";
 import { useAppContext } from "../contexts/AppContext";
-import { setBooks, setError, setFolder, setViewedBook } from "../contexts/actions";
+import { setError, setLibraryView } from "../contexts/actions";
 
 /** Explicit presentation reattachment to an observed Rust owner, never a switch. */
 export function LibraryOwnerRecovery() {
@@ -26,9 +26,10 @@ export function LibraryOwnerRecovery() {
     try {
       const result = await commands.editorialConfirmLibraryStatus(status, state.selectedFolder ?? "");
       if (result.status === "error") throw new Error(result.error);
-      dispatch(setFolder(result.data.presentation_path));
-      dispatch(setBooks(result.data.books));
-      if (result.data.presentation_path !== state.selectedFolder) dispatch(setViewedBook(result.data.books.length ? 0 : null));
+      // One atomic view replacement: never pair the newly attached catalog with the
+      // previous folder or the previous catalog with the new folder.
+      dispatch(setLibraryView(result.data.presentation_path, result.data.books,
+        result.data.presentation_path !== state.selectedFolder ? (result.data.books.length ? 0 : null) : state.viewedBookIndex));
       dispatch(setError(null)); setStatus(null);
     } catch (error) { setLocalError(String(error)); }
     finally { setBusy(false); }

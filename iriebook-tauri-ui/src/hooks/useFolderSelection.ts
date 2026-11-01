@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { commands } from "../bindings";
 import { switchEditorialLibrary } from "../editorialGitTransport";
 import { useAppContext } from "../contexts/AppContext";
-import { setBooks, setError, setFolder, setLoading, setViewedBook } from "../contexts/actions";
+import { setError, setLibraryView, setLoading } from "../contexts/actions";
 
 /** Folder-dialog presentation only. Rust owns settlement and library replacement. */
 export function useFolderSelection() {
@@ -27,9 +27,7 @@ export function useFolderSelection() {
             if (result.status === "error") throw new Error(result.error);
             return result.data;
           });
-        dispatch(setFolder(folder));
-        dispatch(setBooks(books));
-        if (books.length > 0) dispatch(setViewedBook(0));
+        dispatch(setLibraryView(folder, books, books.length > 0 ? 0 : null));
       }
     } catch (error) {
       toast.error(t("errors.operations.selectFolder"), { description: String(error) });
