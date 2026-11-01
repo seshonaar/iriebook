@@ -158,12 +158,72 @@ fn live_recovery_requires_explicit_owned_checkpoint_and_never_replays_it() {
         api::EditorWriteRequest {
             edition_id: workspace.edition_id,
             expected_revision: workspace.revision,
-            edit: None,
+            edit: Some(api::EditorChapterInput {
+                id: workspace.chapters[0].id,
+                text: "Newer local wording after recovery".into(),
+            }),
             intent: api::EditorWriteIntent::Refresh,
         },
     )
     .unwrap();
-    assert!(refreshed.workspace.review.is_some());
+    assert!(refreshed.operation_error.is_none());
+    let reviewed = refreshed.workspace;
+    let review = reviewed.review.as_ref().unwrap();
+    assert_eq!(review.external_translation, "Recorded intent");
+    assert_eq!(
+        reviewed.chapters[0].text,
+        "Newer local wording after recovery"
+    );
+    assert_eq!(fs::read_to_string(&f.book).unwrap(), "Recorded intent");
+    // Refresh captures competing evidence; it does not silently adopt a baseline.
+    let refused = api::settle(
+        &f.sessions,
+        api::EditorWriteRequest {
+            edition_id: reviewed.edition_id,
+            expected_revision: reviewed.revision,
+            edit: None,
+            intent: api::EditorWriteIntent::Save,
+        },
+    )
+    .unwrap();
+    assert!(refused.operation_error.is_some());
+    assert_eq!(fs::read_to_string(&f.book).unwrap(), "Recorded intent");
+    let resolved = api::apply(
+        &f.sessions,
+        api::EditorRequest {
+            edition_id: reviewed.edition_id,
+            expected_revision: refused.workspace.revision,
+            action: api::EditorAction::Resolve {
+                review_id: review.id,
+                chapters: vec![api::EditorChapterInput {
+                    id: reviewed.chapters[0].id,
+                    text: reviewed.chapters[0].text.clone(),
+                }],
+            },
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        fs::read_to_string(&f.book).unwrap(),
+        "Newer local wording after recovery"
+    );
+    assert_eq!(resolved.checkpoint_id, accepted.checkpoint_id);
+    assert!(resolved.review.is_none());
+    assert_eq!(
+        resolved.chapters[0].acceptances,
+        accepted.chapters[0].acceptances
+    );
+    let saved = api::settle(
+        &f.sessions,
+        api::EditorWriteRequest {
+            edition_id: resolved.edition_id,
+            expected_revision: resolved.revision,
+            edit: None,
+            intent: api::EditorWriteIntent::Save,
+        },
+    )
+    .unwrap();
+    assert!(saved.operation_error.is_none());
 }
 
 #[test]
