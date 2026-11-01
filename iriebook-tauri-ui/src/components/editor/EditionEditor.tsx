@@ -7,9 +7,9 @@ import { EditorialResolution } from "./EditorialResolution";
 import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
-export function EditionEditor({ bookPath, active, libraryPath }: { bookPath: string; active: boolean; libraryPath?: string }) {
+export function EditionEditor({ bookPath, active, libraryPath, attached = true }: { bookPath: string; active: boolean; libraryPath?: string; attached?: boolean }) {
   const { t } = useTranslation();
-  const editor = useEditorialWorkspace(bookPath, active, libraryPath);
+  const editor = useEditorialWorkspace(bookPath, active, libraryPath, attached);
   const [selected, setSelected] = useState<string | null>(null);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
   const pendingHere = editor.input?.id === chapter?.id;
@@ -18,6 +18,10 @@ export function EditionEditor({ bookPath, active, libraryPath }: { bookPath: str
     <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-col gap-3">
       {editor.error && <p role="alert" className="text-destructive">{editor.error}</p>}
       {editor.busy && <p role="status">{t("editor.saving")}</p>}
+      {editor.needsReconnect && <div role="status">
+        <p>{t("editor.connection.required")}</p>
+        <button type="button" disabled={editor.busy || !attached} onClick={() => void editor.reconnect()}>{t("editor.connection.reconnect")}</button>
+      </div>}
       <EditorialOpeningPrompt opening={editor.opening} busy={editor.busy} recover={editor.recover} resume={editor.resume} inspect={editor.inspect} />
       {!editor.view && !editor.opening && editor.error && <button type="button" disabled={editor.busy} onClick={() => void editor.inspect()}>{t("editor.retryOpen")}</button>}
       {!editor.view && !editor.opening && !editor.busy && !editor.error && <p>{t("editor.chooseEdition")}</p>}
@@ -39,9 +43,9 @@ export function EditionEditor({ bookPath, active, libraryPath }: { bookPath: str
           {editor.view.source_matches_at_last_refresh === false && <span data-testid="editor-source-stale">{t("editor.sourceStale")}</span>}
         </div>
         <div className="flex gap-3">
-          <button type="button" disabled={editor.busy} onClick={() => void editor.write({ type: "save" })}>{t("editor.save")}</button>
-          <button type="button" disabled={editor.busy} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>{t("editor.accept")}</button>
-          <button type="button" disabled={editor.busy} onClick={() => void editor.write({ type: "refresh" })}>{t("editor.refresh")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || !attached} onClick={() => void editor.write({ type: "save" })}>{t("editor.save")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || !attached} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>{t("editor.accept")}</button>
+          <button type="button" disabled={editor.busy || editor.needsReconnect || !attached} onClick={() => void editor.write({ type: "refresh" })}>{t("editor.refresh")}</button>
         </div>
         {editor.pending && <p>{t("editor.settleBeforeNavigation")}</p>}
         {editor.view.chapters.map(item => (
@@ -52,9 +56,10 @@ export function EditionEditor({ bookPath, active, libraryPath }: { bookPath: str
           </div>
         ))}
         {editor.view.review && <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
-          disabled={editor.busy || editor.pending} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />}
+          disabled={editor.busy || editor.pending || editor.needsReconnect || !attached} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />}
         {editor.view.review && <EditorialSourceAdoption key={`structure:${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
-          disabled={editor.busy || editor.pending} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
+          libraryPath={libraryPath}
+          disabled={editor.busy || editor.pending || editor.needsReconnect || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
       </>}
     </section>
   );

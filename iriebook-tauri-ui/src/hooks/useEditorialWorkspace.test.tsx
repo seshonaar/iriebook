@@ -4,7 +4,7 @@ import { commands, type EditorWorkspace, type EditorWriteResult } from "../bindi
 import { useEditorialWorkspace } from "./useEditorialWorkspace";
 
 export function workspace(text = "", revision = "r1"): EditorWorkspace {
-  return { edition_id: "edition", checkpoint_id: "checkpoint", revision, saved_revision: revision,
+  return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision, saved_revision: revision,
     dirty: false, source_matches_at_last_refresh: null, review: null,
     chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source 🦇\r\n", text, saved_text: text,
       saved: true, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] }] };
@@ -25,7 +25,7 @@ describe("editor-local debounce and response ownership", () => {
     expect(result.current.pending).toBe(true);
     await act(async () => { await vi.advanceTimersByTimeAsync(500); });
     expect(commands.editorialSettle).toHaveBeenCalledTimes(1);
-    expect(commands.editorialSettle).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "r1", edit: { id: "chapter", text: "Latest" }, intent: { type: "save" } });
+    expect(commands.editorialSettle).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "r1", edit: { id: "chapter", text: "Latest" }, intent: { type: "save" } }, null);
     expect(result.current.pending).toBe(false);
   });
 
@@ -43,7 +43,7 @@ describe("editor-local debounce and response ownership", () => {
     expect(result.current.pending).toBe(true);
     vi.mocked(commands.editorialSettle).mockResolvedValue({ status: "ok", data: { workspace: workspace("Newer", "r3"), operation_error: null } });
     await act(async () => { await result.current.write({ type: "accept", chapter_id: "chapter" }); });
-    expect(commands.editorialSettle).toHaveBeenLastCalledWith({ edition_id: "edition", expected_revision: "r2", edit: { id: "chapter", text: "Newer" }, intent: { type: "accept", chapter_id: "chapter" } });
+    expect(commands.editorialSettle).toHaveBeenLastCalledWith({ edition_id: "edition", expected_revision: "r2", edit: { id: "chapter", text: "Newer" }, intent: { type: "accept", chapter_id: "chapter" } }, null);
     expect(result.current.pending).toBe(false);
   });
 
@@ -63,7 +63,7 @@ describe("editor-local debounce and response ownership", () => {
     expect(result.current.input?.text).toBe("Still editable");
     vi.mocked(commands.editorialSettle).mockResolvedValue({ status: "ok", data: { workspace: workspace("Still editable", "r3"), operation_error: null } });
     await act(async () => { await result.current.write({ type: "refresh" }); });
-    expect(commands.editorialSettle).toHaveBeenLastCalledWith(expect.objectContaining({ expected_revision: "r2", intent: { type: "refresh" } }));
+    expect(commands.editorialSettle).toHaveBeenLastCalledWith(expect.objectContaining({ expected_revision: "r2", intent: { type: "refresh" } }), null);
   });
 
   it("retains transient input and the pending flag after transport failure", async () => {

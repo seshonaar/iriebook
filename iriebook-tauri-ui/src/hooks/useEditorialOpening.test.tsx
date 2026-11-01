@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type EditorWorkspace } from "../bindings";
 import { useEditorialWorkspace } from "./useEditorialWorkspace";
 
-const workspace: EditorWorkspace = { edition_id: "edition", checkpoint_id: "branch", revision: "r1", saved_revision: "s1",
+const workspace: EditorWorkspace = { requires_reconnect: false, edition_id: "edition", checkpoint_id: "branch", revision: "r1", saved_revision: "s1",
   dirty: true, source_matches_at_last_refresh: null, chapters: [], review: null };
 const checkpoint = { id: "branch", revision: "r1", edition_id: "edition", dirty: true };
 

@@ -5,7 +5,7 @@ import { commands, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
 
 function fixture(): EditorWorkspace {
-  return { edition_id: "edition", checkpoint_id: "checkpoint", revision: "r1", saved_revision: "r1", dirty: false,
+  return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "r1", saved_revision: "r1", dirty: false,
     review: null, source_matches_at_last_refresh: false,
     chapters: ["One", "Two"].map((heading, index) => ({ id: `c${index}`, heading, kind: "chapter", source: `## ${heading}\r\nSource 🦇\r\n`, text: "", saved_text: "",
       saved: true, accepted: false, edited_since_acceptance: false, retained: index === 1, observed_source_differs: index === 0, acceptances: [] })) };
@@ -56,6 +56,6 @@ describe("mounted bilingual chapter presentation", () => {
     expect(await screen.findByTestId("editor-review-pending")).toBeInTheDocument();
     expect(screen.getByText("Competing external")).toBeInTheDocument();
     expect(EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.state.sliceDoc()).toBe("");
-    expect(commands.editorialSettle).toHaveBeenCalledWith(expect.objectContaining({ edit: null, intent: { type: "refresh" } }));
+    expect(commands.editorialSettle).toHaveBeenCalledWith(expect.objectContaining({ edit: null, intent: { type: "refresh" } }), null);
   });
 });

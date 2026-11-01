@@ -20,6 +20,7 @@ mod edition_discovery;
 pub mod edition_operations;
 pub mod editorial_commands;
 pub mod editorial_git;
+pub mod editorial_libraries;
 pub mod editorial_sessions;
 pub mod git_operations;
 pub mod git_state;

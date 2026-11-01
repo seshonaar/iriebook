@@ -1,7 +1,7 @@
 //! Save-before-Git orchestration. The adapter submits exact editor buffers once;
 //! this shared workflow settles them before invoking the injected repository boundary.
 use crate::{
-    editorial_commands::{self as api, EditorChapterInput, EditorWriteResult},
+    editorial_commands::{EditorChapterInput, EditorWriteResult},
     editorial_sessions::EditorialSessions,
 };
 use anyhow::{Result, ensure};
@@ -70,27 +70,8 @@ pub async fn save<P: EditorialRepositorySave>(
         "A Git commit message is required"
     );
     let path = Path::new(&request.workspace_path);
-    let lease = sessions.reserve_git(path, &request.editors)?;
-    let mut settlements = Vec::new();
-    let mut failed = false;
-    for input in request.editors {
-        let edition_id = input.edition_id;
-        let (settlement, error) = match lease.settle(input).and_then(api::present_settlement) {
-            Ok(result) => {
-                failed |= result.operation_error.is_some();
-                (Some(result), None)
-            }
-            Err(error) => {
-                failed = true;
-                (None, Some(format!("{error:#}")))
-            }
-        };
-        settlements.push(EditorGitOutcome {
-            edition_id,
-            settlement,
-            error,
-        });
-    }
+    let lease = sessions.reserve_settlement(path, &request.editors)?;
+    let (settlements, failed) = lease.settle_all(request.editors);
     let (message, error) = if failed {
         (None, Some("Editor settlement failed; Git was not started. Preserved input requires explicit review or retry.".into()))
     } else {

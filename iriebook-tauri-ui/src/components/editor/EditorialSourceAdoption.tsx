@@ -4,6 +4,7 @@ import type { EditorAssignment, EditorWorkspace } from "../../bindings";
 import { useEditorialSourceReview } from "../../hooks/useEditorialSourceReview";
 
 interface Props {
+  libraryPath?: string;
   workspace: EditorWorkspace;
   disabled: boolean;
   adopt: (revision: string, reviewId: string, assignments: EditorAssignment[]) => void;
@@ -11,12 +12,12 @@ interface Props {
 
 /** Explicit form choices and server-rendered publication plan only. Rust owns
  * correspondence legality, retention order, fresh identities and publication. */
-export function EditorialSourceAdoption({ workspace, disabled, adopt }: Props) {
+export function EditorialSourceAdoption({ workspace, disabled, adopt, libraryPath }: Props) {
   const { t } = useTranslation();
   const [choices, setChoices] = useState<Record<number, string>>({});
   const [confirmed, setConfirmed] = useState(false);
   const review = workspace.review!;
-  const source = useEditorialSourceReview({ edition_id: workspace.edition_id, expected_revision: workspace.revision, review_id: review.id });
+  const source = useEditorialSourceReview({ edition_id: workspace.edition_id, expected_revision: workspace.revision, review_id: review.id }, libraryPath);
   const locked = disabled || source.busy;
   return <section data-testid="editor-source-adoption" aria-label={t("editor.structure.title")} className="rounded border p-3">
     <h3>{t("editor.structure.title")}</h3>

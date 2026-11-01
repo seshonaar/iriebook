@@ -28,6 +28,13 @@ pub fn inspect_open(sessions: &EditorialSessions, book_path: &str) -> Result<Edi
     opening(sessions.inspect_open(edition(book_path)?)?)
 }
 
+pub fn reconnect(
+    sessions: &EditorialSessions,
+    request: EditorReconnectRequest,
+) -> Result<EditorWorkspace> {
+    presentation::workspace(sessions.reconnect(request.edition_id, request.expected_revision)?)
+}
+
 pub fn recover_open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorOpening> {
     opening(sessions.recover_for_open(edition(book_path)?)?)
 }

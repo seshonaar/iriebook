@@ -17,7 +17,7 @@ describe("single-request explicit adoption transport", () => {
     await waitFor(() => expect(result.current.view).not.toBeNull());
     await act(async () => { await result.current.adopt("reviewed", "review", sourcePlan().active); });
     expect(commands.editorialApply).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "reviewed",
-      action: { type: "adopt", review_id: "review", assignments: sourcePlan().active } });
+      action: { type: "adopt", review_id: "review", assignments: sourcePlan().active } }, null);
     expect(commands.editorialSettle).not.toHaveBeenCalled();
     expect(commands.editorialSourcePreview).not.toHaveBeenCalled();
     expect(commands.editorialSourcePlan).not.toHaveBeenCalled();

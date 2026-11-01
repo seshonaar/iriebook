@@ -5,13 +5,17 @@ import { registerEditorialInput, type EditorialInputCapture } from "../editorial
 
 /** Editor-local input/transport scheduling only. Each request delegates the entire
  * checkpoint + save/accept/Refresh workflow to Rust. No canonical state machine. */
-export function useEditorialWorkspace(bookPath: string, active: boolean, libraryPath?: string) {
+export function useEditorialWorkspace(bookPath: string, active: boolean, libraryPath?: string, attached = true) {
   const { t } = useTranslation();
   const [view, setView] = useState<EditorWorkspace | null>(null);
   const [input, setInput] = useState<EditorChapterInput | null>(null);
   const [busy, setBusy] = useState(false);
   const [transportBusy, setTransportBusy] = useState(false);
   const transportHeld = useRef(false);
+  const attachedRef = useRef(attached);
+  attachedRef.current = attached;
+  const reconnectRequired = useRef(false);
+  const [needsReconnect, setNeedsReconnect] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [opening, setOpening] = useState<EditorOpening | null>(null);
   const [loadedDocuments, setLoadedDocuments] = useState<Record<string, string>>({});
@@ -32,6 +36,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
   // Opening actions exist only before a live editor is attached. They cannot
   // replace transient typing or act as an implicit library-owner reconnect.
   const openAction = useCallback((operation: () => ReturnType<typeof commands.editorialInspectOpen>): Promise<void> => {
+    if (transportHeld.current || !attachedRef.current) return Promise.resolve();
     const job = queue.current.then(async () => {
       if (!alive.current || current.current || pending.current) return;
       setBusy(true);
@@ -42,6 +47,8 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
         if (result.data.type === "opened") {
           current.current = result.data.workspace;
           setView(result.data.workspace);
+          reconnectRequired.current = result.data.workspace.requires_reconnect;
+          setNeedsReconnect(result.data.workspace.requires_reconnect);
           openingRef.current = null;
           setOpening(null);
           blocked.current = false;
@@ -69,7 +76,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
   }, [active, inspect]);
 
   const write = useCallback((intent: EditorWriteIntent, automatic = false): Promise<void> => {
-    if (transportHeld.current) return Promise.resolve();
+    if (transportHeld.current || !attachedRef.current || reconnectRequired.current) return Promise.resolve();
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     const job = queue.current.then(async () => {
       if (!alive.current || !current.current || (automatic && (blocked.current || !pending.current))) return;
@@ -80,7 +87,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
         const result = await commands.editorialSettle({
           edition_id: workspace.edition_id, expected_revision: workspace.revision,
           edit: captured ? { id: captured.id, text: captured.text } : null, intent,
-        });
+        }, libraryPath ?? null);
         if (!alive.current) return;
         if (result.status === "error") throw new Error(result.error);
         current.current = result.data.workspace;
@@ -100,18 +107,18 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
     });
     queue.current = job;
     return job;
-  }, []);
+  }, [libraryPath]);
 
   const change = useCallback((id: string, text: string) => {
     const value = { id, text, sequence: ++sequence.current };
     pending.current = value;
     setInput({ id, text });
     if (timer.current) clearTimeout(timer.current);
-    if (!blocked.current && !transportHeld.current) timer.current = setTimeout(() => { void write({ type: "save" }, true); }, 500);
+    if (!blocked.current && !transportHeld.current && attachedRef.current && !reconnectRequired.current) timer.current = setTimeout(() => { void write({ type: "save" }, true); }, 500);
   }, [write]);
 
   const applyReview = useCallback((revision: string, action: Extract<EditorAction, { type: "resolve" | "adopt" }>): Promise<void> => {
-    if (transportHeld.current) return Promise.resolve();
+    if (transportHeld.current || !attachedRef.current || reconnectRequired.current) return Promise.resolve();
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     const job = queue.current.then(async () => {
       if (!alive.current || !current.current) return;
@@ -119,7 +126,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
       if (pending.current) { blocked.current = true; setError(t("editor.resolution.unsettled")); return; }
       setBusy(true);
       try {
-        const result = await commands.editorialApply({ edition_id: current.current.edition_id, expected_revision: revision, action });
+        const result = await commands.editorialApply({ edition_id: current.current.edition_id, expected_revision: revision, action }, libraryPath ?? null);
         if (!alive.current) return;
         if (result.status === "error") throw new Error(result.error);
         current.current = result.data;
@@ -138,7 +145,37 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
     });
     queue.current = job;
     return job;
-  }, [t]);
+  }, [t, libraryPath]);
+
+  useEffect(() => {
+    if (!attached) {
+      if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+      if (current.current) { reconnectRequired.current = true; setNeedsReconnect(true); }
+    }
+  }, [attached]);
+
+  const reconnect = useCallback((): Promise<void> => {
+    if (!attachedRef.current || transportHeld.current || !libraryPath) return Promise.resolve();
+    const job = queue.current.then(async () => {
+      if (!alive.current || !current.current) return;
+      setBusy(true);
+      try {
+        const workspace = current.current;
+        const result = await commands.editorialReconnect(libraryPath, { edition_id: workspace.edition_id, expected_revision: workspace.revision });
+        if (!alive.current) return;
+        if (result.status === "error") throw new Error(result.error);
+        current.current = result.data;
+        setView(result.data);
+        // Read-only owner validation, not a document load or input acknowledgment.
+        // Preserve pending input and widget undo; do not resume failed save retries.
+        reconnectRequired.current = false; setNeedsReconnect(false);
+        blocked.current = false; setError(null);
+      } catch (error) { if (alive.current) { blocked.current = true; setError(String(error)); } }
+      finally { if (alive.current) setBusy(false); }
+    });
+    queue.current = job;
+    return job;
+  }, [libraryPath]);
 
   const resolve = useCallback((revision: string, reviewId: string, chapters: EditorChapterInput[]) =>
     applyReview(revision, { type: "resolve", review_id: reviewId, chapters }), [applyReview]);
@@ -148,6 +185,8 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
   useEffect(() => {
     if (!libraryPath) return;
     return registerEditorialInput(libraryPath, async (): Promise<EditorialInputCapture | null> => {
+      if (!attachedRef.current) return null;
+      if (reconnectRequired.current) throw new Error(t("editor.connection.required"));
       transportHeld.current = true;
       setTransportBusy(true);
       if (timer.current) { clearTimeout(timer.current); timer.current = null; }
@@ -155,7 +194,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
         transportHeld.current = false;
         if (!alive.current) return;
         setTransportBusy(false);
-        if (pending.current && !blocked.current) timer.current = setTimeout(() => { void write({ type: "save" }, true); }, 500);
+        if (pending.current && !blocked.current && attachedRef.current && !reconnectRequired.current) timer.current = setTimeout(() => { void write({ type: "save" }, true); }, 500);
       };
       try {
         await queue.current;
@@ -181,7 +220,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
         };
       } catch (error) { release(); throw error; }
     });
-  }, [libraryPath, write]);
+  }, [libraryPath, write, t]);
 
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
@@ -191,5 +230,5 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  return { view, opening, input, loadedDocuments, pending: input !== null, busy: busy || transportBusy, error, change, write, inspect, recover, resume, resolve, adopt };
+  return { view, opening, input, loadedDocuments, needsReconnect, reconnect, pending: input !== null, busy: busy || transportBusy, error, change, write, inspect, recover, resume, resolve, adopt };
 }

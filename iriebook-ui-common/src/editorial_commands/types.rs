@@ -4,6 +4,15 @@ use iriebook::utilities::{
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct EditorReconnectRequest {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+    #[specta(type = String)]
+    pub expected_revision: EditorialToken,
+}
+
 #[derive(Debug, Serialize, Type)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EditorOpening {
@@ -19,6 +28,7 @@ pub enum EditorOpening {
 
 #[derive(Debug, Serialize, Type)]
 pub struct EditorWorkspace {
+    pub requires_reconnect: bool,
     #[specta(type = String)]
     pub edition_id: EditionId,
     #[specta(type = String)]
