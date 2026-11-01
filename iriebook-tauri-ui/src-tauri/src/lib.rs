@@ -115,6 +115,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             editorial::editorial_switch_library,
             editorial::editorial_reconnect,
             editorial::editorial_live_recovery,
+            editorial::editorial_get_latest,
             editorial::editorial_inspect_library_status,
             editorial::editorial_confirm_library_status,
             editorial::editorial_inspect_status,

@@ -22,6 +22,7 @@ pub mod editorial_commands;
 pub mod editorial_git;
 pub mod editorial_libraries;
 pub mod editorial_sessions;
+pub mod editorial_sync;
 pub mod git_operations;
 pub mod git_state;
 pub mod google_auth_operations;

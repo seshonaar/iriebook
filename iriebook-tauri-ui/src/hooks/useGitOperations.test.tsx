@@ -35,4 +35,31 @@ describe("existing Save to GitHub uses settlement-gated transport", () => {
     expect(commands.gitSave).not.toHaveBeenCalled();
     expect(commands.gitSync).not.toHaveBeenCalled();
   });
+
+  it("Get Latest settles editor buffers through the shared batch instead of pulling directly", async () => {
+    vi.mocked(commands.editorialGetLatest).mockResolvedValue({ status: "ok", data: { settlements: [], message: "Pulled", error: null } });
+    const { result } = renderHook(() => useGitOperations());
+    await act(async () => { await result.current.handleGetLatest(); });
+    expect(commands.editorialGetLatest).toHaveBeenCalledWith({ workspace_path: "/library", editors: [] });
+    expect(commands.gitSync).not.toHaveBeenCalled();
+    expect(result.current.syncStatusMessage).toBe("Pulled");
+  });
+
+  it("a refused Get Latest settlement never pulls and reports the preserved input", async () => {
+    vi.mocked(commands.editorialGetLatest).mockResolvedValue({ status: "ok", data: { settlements: [], message: null,
+      error: "Editor settlement failed; Get Latest was not started." } });
+    const { result } = renderHook(() => useGitOperations());
+    await act(async () => { await result.current.handleGetLatest(); });
+    expect(result.current.syncStatusMessage).toContain("Get Latest was not started");
+    expect(commands.gitSync).not.toHaveBeenCalled();
+  });
+
+  it("initialized sync-or-clone also uses the settlement-gated pull", async () => {
+    vi.mocked(commands.gitCheckInitialized).mockResolvedValue({ status: "ok", data: true });
+    vi.mocked(commands.editorialGetLatest).mockResolvedValue({ status: "ok", data: { settlements: [], message: "Pulled", error: null } });
+    const { result } = renderHook(() => useGitOperations());
+    await act(async () => { await result.current.handleSyncOrClone(); });
+    expect(commands.editorialGetLatest).toHaveBeenCalledTimes(1);
+    expect(commands.gitSync).not.toHaveBeenCalled();
+  });
 });

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "../bindings";
-import { saveEditorialGit } from "../editorialGitTransport";
+import { getLatestEditorial, saveEditorialGit } from "../editorialGitTransport";
 import { useAppContext } from "../contexts/AppContext";
 import {
   setGitSyncStatus,
@@ -66,10 +66,8 @@ export function useGitOperations() {
     setSyncStatusMessage(null);
 
     try {
-      const syncResult = await commands.gitSync(state.selectedFolder);
-      if (syncResult.status === "error") throw new Error(syncResult.error);
-
-      setSyncStatusMessage(String(syncResult.data));
+      const syncResult = await getLatestEditorial(state.selectedFolder);
+      setSyncStatusMessage(syncResult);
       dispatch(gitOperationCompleted({ success: true, message: t('git.sync.messages.syncSuccess') }));
       await refreshStatus();
     } catch (err) {
@@ -101,9 +99,7 @@ export function useGitOperations() {
 
         setSyncStatusMessage(t('git.sync.messages.cloneSuccess'));
       } else {
-        const syncResult = await commands.gitSync(state.selectedFolder);
-        if (syncResult.status === "error") throw new Error(syncResult.error);
-        setSyncStatusMessage(String(syncResult.data));
+        setSyncStatusMessage(await getLatestEditorial(state.selectedFolder));
       }
 
       dispatch(gitOperationCompleted({ success: true, message: t('git.sync.messages.syncSuccess') }));

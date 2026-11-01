@@ -6,6 +6,22 @@ use tauri::State;
 
 #[tauri::command]
 #[specta::specta]
+pub async fn editorial_get_latest(
+    state: State<'_, AppStateHolder>,
+    request: iriebook_ui_common::editorial_sync::EditorLatestRequest,
+) -> Result<iriebook_ui_common::editorial_git::EditorGitResult, String> {
+    let state = state.get().ok_or("App state not initialized")?;
+    iriebook_ui_common::editorial_sync::latest(
+        &state.editorial_sessions(),
+        request,
+        state.repository_manager().as_ref(),
+    )
+    .await
+    .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn editorial_inspect_library_status(
     state: State<AppStateHolder>,
 ) -> Result<iriebook_ui_common::editorial_libraries::EditorLibraryStatus, String> {

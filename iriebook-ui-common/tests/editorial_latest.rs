@@ -1,0 +1,198 @@
+use iriebook::{
+    resource_access::translation_store::TranslationStore, utilities::translation::EditionManifest,
+};
+use iriebook_ui_common::{
+    editorial_commands as api,
+    editorial_git::EditorGitInput,
+    editorial_sessions::EditorialSessions,
+    editorial_sync::{self, EditorLatestRequest, EditorialRepositoryLatest},
+};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+};
+
+fn book(root: &Path) -> PathBuf {
+    let source = root.join("novel/source.md");
+    let book = root.join("novel/translations/en/manuscript.md");
+    fs::create_dir_all(book.parent().unwrap()).unwrap();
+    fs::write(&source, "## One\nOriginal\n").unwrap();
+    fs::write(&book, "").unwrap();
+    let id = TranslationStore::initialize_source(&source).unwrap();
+    TranslationStore::create_edition(
+        book.parent().unwrap(),
+        &EditionManifest::new(id.source_id, "English", "ro", "en").unwrap(),
+    )
+    .unwrap();
+    book
+}
+
+#[derive(Default)]
+struct RecordingLatest {
+    calls: Mutex<Vec<PathBuf>>,
+    message: Mutex<Option<Result<String, String>>>,
+    pulled: AtomicBool,
+}
+
+impl RecordingLatest {
+    fn failing(error: &str) -> Self {
+        Self {
+            calls: Mutex::default(),
+            message: Mutex::new(Some(Err(error.into()))),
+            pulled: AtomicBool::new(false),
+        }
+    }
+    fn calls(&self) -> usize {
+        self.calls.lock().unwrap().len()
+    }
+}
+
+impl EditorialRepositoryLatest for RecordingLatest {
+    async fn latest(&self, path: &Path) -> Result<String, String> {
+        self.calls.lock().unwrap().push(path.into());
+        self.pulled.store(true, Ordering::Release);
+        self.message
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap_or_else(|| Ok("Pulled".into()))
+    }
+}
+
+fn request(root: &Path, view: &api::EditorWorkspace, text: &str) -> EditorLatestRequest {
+    EditorLatestRequest {
+        workspace_path: root.to_string_lossy().into(),
+        editors: vec![EditorGitInput {
+            edition_id: view.edition_id,
+            expected_revision: view.revision,
+            edit: Some(api::EditorChapterInput {
+                id: view.chapters[0].id,
+                text: text.into(),
+            }),
+        }],
+    }
+}
+
+#[tokio::test]
+async fn get_latest_settles_exact_buffers_before_pulling() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::default();
+    let result = editorial_sync::latest(
+        &sessions,
+        request(root.path(), &opened, "Settled before pull 🦇"),
+        &source,
+    )
+    .await
+    .unwrap();
+    assert!(result.error.is_none());
+    assert_eq!(result.message.as_deref(), Some("Pulled"));
+    assert_eq!(source.calls(), 1, "pull must start once, after settlement");
+    assert!(source.pulled.load(Ordering::Acquire));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "Settled before pull 🦇");
+    let ack = &result.settlements[0].settlement.as_ref().unwrap().workspace;
+    assert_eq!(ack.chapters[0].text, "Settled before pull 🦇");
+}
+
+#[tokio::test]
+async fn blocked_settlement_never_starts_get_latest_and_keeps_the_advanced_checkpoint() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    fs::write(&path, "Competing external wording").unwrap();
+    let source = RecordingLatest::default();
+    let result = editorial_sync::latest(
+        &sessions,
+        request(root.path(), &opened, "Pending wording"),
+        &source,
+    )
+    .await
+    .unwrap();
+    assert!(result.error.is_some());
+    assert_eq!(source.calls(), 0, "a failed settlement must not pull");
+    assert!(!source.pulled.load(Ordering::Acquire));
+    let ack = result.settlements[0].settlement.as_ref().unwrap();
+    assert!(ack.operation_error.is_some());
+    assert_ne!(ack.workspace.revision, opened.revision);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "Competing external wording"
+    );
+}
+
+#[tokio::test]
+async fn pull_failure_returns_acknowledgments_without_retrying_or_losing_input() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::failing("Pull rejected: divergent branches");
+    let result = editorial_sync::latest(
+        &sessions,
+        request(root.path(), &opened, "Settled despite pull failure"),
+        &source,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        source.calls(),
+        1,
+        "a pull failure is reported once, never retried"
+    );
+    assert_eq!(
+        result.error.as_deref(),
+        Some("Pull rejected: divergent branches")
+    );
+    assert!(result.message.is_none());
+    assert!(result.settlements[0].settlement.is_some());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "Settled despite pull failure"
+    );
+}
+
+#[tokio::test]
+async fn owned_editors_outside_the_batch_block_get_latest_before_any_pull() {
+    let root = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::default();
+    let error = editorial_sync::latest(
+        &sessions,
+        EditorLatestRequest {
+            workspace_path: root.path().to_string_lossy().into(),
+            editors: vec![],
+        },
+        &source,
+    )
+    .await;
+    assert!(error.is_err());
+    assert_eq!(source.calls(), 0);
+}
+
+#[tokio::test]
+async fn another_library_cannot_pull_through_this_owner() {
+    let root = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let path = book(root.path());
+    let sessions = EditorialSessions::new(root.path().into());
+    let opened = api::open(&sessions, path.to_str().unwrap()).unwrap();
+    let source = RecordingLatest::default();
+    let mut request = request(root.path(), &opened, "Must not publish");
+    request.workspace_path = other.path().to_string_lossy().into();
+    assert!(
+        editorial_sync::latest(&sessions, request, &source)
+            .await
+            .is_err()
+    );
+    assert_eq!(source.calls(), 0);
+    assert_eq!(fs::read_to_string(path).unwrap(), "");
+}

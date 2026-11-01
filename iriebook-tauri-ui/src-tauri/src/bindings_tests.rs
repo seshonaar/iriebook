@@ -14,6 +14,7 @@ fn export_typescript_bindings() {
         "editorialSwitchLibrary",
         "editorialReconnect",
         "editorialLiveRecovery",
+        "editorialGetLatest",
         "editorialInspectLibraryStatus",
         "editorialConfirmLibraryStatus",
         "editorialInspectStatus",

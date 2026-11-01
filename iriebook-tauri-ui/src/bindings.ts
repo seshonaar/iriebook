@@ -363,6 +363,14 @@ async editorialLiveRecovery(libraryPath: string, request: EditorLiveRequest) : P
     else return { status: "error", error: e  as any };
 }
 },
+async editorialGetLatest(request: EditorLatestRequest) : Promise<Result<EditorGitResult, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_get_latest", { request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async editorialInspectLibraryStatus() : Promise<Result<EditorLibraryStatus, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("editorial_inspect_library_status") };
@@ -835,6 +843,11 @@ export type EditorGitInput = { edition_id: string; expected_revision: string; ed
 export type EditorGitOutcome = { edition_id: string; settlement: EditorWriteResult | null; error: string | null }
 export type EditorGitRequest = { workspace_path: string; message: string; editors: EditorGitInput[] }
 export type EditorGitResult = { settlements: EditorGitOutcome[]; message: string | null; error: string | null }
+/**
+ * A pull has no commit message; editor buffers and library scope are identical
+ * to the Save batch, so both reuse the shared settlement outcome types.
+ */
+export type EditorLatestRequest = { workspace_path: string; editors: EditorGitInput[] }
 export type EditorLibraryAttachment = { status: EditorLibraryStatus; presentation_path: string; books: BookInfo[] }
 export type EditorLibraryStatus = { library_path: string; generation: string }
 export type EditorLibrarySwitchRequest = { workspace_path: string; destination: string; editors: EditorGitInput[] }
