@@ -181,7 +181,30 @@ pub trait CredentialVault: Send + Sync {
     fn delete(&self, account: &str) -> Result<(), String>;
 }
 
-pub struct KeyringVault;
+/// Production vault. The lookup is a function pointer so the adapter's mapping can be tested
+/// with a failing source; the mapping itself never goes through `has()`, which collapses
+/// "absent" and "unavailable" by design.
+pub struct KeyringVault {
+    lookup: fn(&str) -> Result<Option<String>, String>,
+}
+
+impl Default for KeyringVault {
+    fn default() -> Self {
+        Self {
+            lookup: keyring_lookup,
+        }
+    }
+}
+
+impl KeyringVault {
+    pub fn new() -> Self {
+        Self::default()
+    }
+}
+
+fn keyring_lookup(account: &str) -> Result<Option<String>, String> {
+    CredentialStore::retrieve_provider_secret_optional(account).map_err(|error| error.to_string())
+}
 
 impl CredentialVault for KeyringVault {
     fn store(&self, account: &str, secret: &str) -> Result<(), String> {
@@ -189,12 +212,7 @@ impl CredentialVault for KeyringVault {
     }
 
     fn retrieve(&self, account: &str) -> Result<Option<String>, String> {
-        if !CredentialStore::has_provider_secret(account) {
-            return Ok(None);
-        }
-        CredentialStore::retrieve_provider_secret(account)
-            .map(Some)
-            .map_err(|error| error.to_string())
+        (self.lookup)(account)
     }
 
     fn delete(&self, account: &str) -> Result<(), String> {
@@ -211,7 +229,7 @@ pub struct TranslationConnections {
 
 impl TranslationConnections {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self::with_vault(root, Arc::new(KeyringVault))
+        Self::with_vault(root, Arc::new(KeyringVault::new()))
     }
 
     pub fn with_vault(root: impl Into<PathBuf>, vault: Arc<dyn CredentialVault>) -> Self {
@@ -305,7 +323,7 @@ impl TranslationConnections {
                         "The credential store is unavailable, so this connection cannot be used: {error}"
                     )
                 })?;
-            if record.kind == ProviderKind::OpenRouter {
+            if record.kind.requires_credential() {
                 ensure!(
                     secret
                         .as_ref()
@@ -532,5 +550,28 @@ mod vault_distinction_tests {
                 .credential
                 .is_none()
         );
+    }
+}
+
+#[cfg(test)]
+mod keyring_adapter_tests {
+    use super::*;
+
+    #[test]
+    fn an_unavailable_keyring_is_never_reported_as_an_empty_one() {
+        let broken = KeyringVault {
+            lookup: |_| Err("keyring locked".into()),
+        };
+        assert!(broken.retrieve("account").is_err());
+
+        let empty = KeyringVault {
+            lookup: |_| Ok(None),
+        };
+        assert_eq!(empty.retrieve("account").unwrap(), None);
+
+        let present = KeyringVault {
+            lookup: |_| Ok(Some("secret".into())),
+        };
+        assert_eq!(present.retrieve("account").unwrap(), Some("secret".into()));
     }
 }
