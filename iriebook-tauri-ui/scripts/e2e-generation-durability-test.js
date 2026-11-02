@@ -59,7 +59,7 @@ function makeLibrary(name) {
   const originalDir = path.join(library, "original");
   mkdirSync(originalDir, { recursive: true });
   writeFileSync(path.join(originalDir, "novel.md"),
-    "## Chapter One\nFirst source paragraph.\n\nSecond source paragraph.\n\n## Chapter Two\nThird source paragraph.\n\n## Chapter Three\nFourth source paragraph.\n");
+    "## Chapter One\nFirst source paragraph.\n\nSecond source paragraph.\n\n## Chapter Two\nThird source paragraph.\n\n## Chapter Three\nFourth source paragraph.\n\n## Chapter Four\nFifth source paragraph.\n");
   writeFileSync(path.join(originalDir, "metadata.yaml"), `title: ${name} title\nauthor: Test Author\nlanguage: ro\n`);
   const editionDir = path.join(originalDir, "translations", `${name}-en`);
   return { library, editionDir,
@@ -268,6 +268,11 @@ const operationsOf = workspace => {
     .filter(Boolean);
 };
 const forChapter = (records, chapterId) => records.find(record => record.record.chapter === chapterId) ?? null;
+const checkpointRevision = workspace => {
+  const dir = path.join(path.dirname(workspace.chaptersJson), "drafts");
+  const [name] = readdirSync(dir).filter(file => file.endsWith(".json"));
+  return JSON.parse(readFileSync(path.join(dir, name), "utf8")).revision;
+};
 const snapshotCount = workspace => {
   const dir = path.join(workspace.editionDir, ".iriebook", "translation", "snapshots");
   return existsSync(dir) ? readdirSync(dir).length : 0;
@@ -285,13 +290,20 @@ try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch("http://127.0.0.1:1420")).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
 
   const w = makeLibrary("generation-a");
+  const otherLibrary = path.join(scratch, "generation-other");
+  mkdirSync(path.join(otherLibrary, "original"), { recursive: true });
+  writeFileSync(path.join(otherLibrary, "original", "novel.md"), "## Other One\nOther source paragraph.\n");
+  writeFileSync(path.join(otherLibrary, "original", "metadata.yaml"), "title: other title\nauthor: Test Author\nlanguage: ro\n");
   let driver = await bootSession(port, w.library, "gen-a");
   let helpers = locatorHelpers(driver, () => path.join(scratch, "data-gen-a", "iriebook", "connections", "connections.json"));
   let chapterOne;
   let chapterTwo;
   let chapterThree;
+  let chapterFour;
   let detachedRaw;
   let detachedProgress;
+  let switchRaw;
+  let switchProgress;
   let completedState;
   let completedProgress;
   let stoppedState = null;
@@ -300,8 +312,8 @@ try {
   let stoppedRaw;
   try {
     await helpers.createEdition(w, "generation-a-en");
-    [chapterOne, chapterTwo, chapterThree] = helpers.chapterIds(w);
-    assert.ok(chapterOne && chapterTwo && chapterThree, "the edition must expose three chapters");
+    [chapterOne, chapterTwo, chapterThree, chapterFour] = helpers.chapterIds(w);
+    assert.ok(chapterOne && chapterTwo && chapterThree && chapterFour, "the edition must expose four chapters");
 
     // ---- Surfaces are locatable --------------------------------------------
     await helpers.locate(generationSection, 15000, "per-chapter generation section missing");
@@ -424,6 +436,43 @@ try {
     detachedRaw = detachAfter.raw;
     console.log("DETACH ok: the run settled while the panel was inactive, same attempt, same record, no restart or duplication");
 
+    // ---- The run survives a library switch (second-class) ------------------
+    // A library switch is the only surface action that can drop the edition's component,
+    // so it is the strongest unmount reachable without a process restart. If the owner
+    // flow's own machinery proves flaky here, this phase is dropped rather than fought.
+    await helpers.selectChapter(chapterFour);
+    await helpers.press(planButton);
+    const switchSummary = await helpers.summaryValues();
+    await helpers.press(startButton);
+    await driver.wait(async () => (await helpers.text(generationStatus)) === "Translating", 30000,
+      "the switch run never reported a live state");
+    const switchBefore = forChapter(operationsOf(w), chapterFour);
+    const checkpoint = { revision: checkpointRevision(w) };
+    const invokeSwitch = (from, to, editors) => driver.executeScript(
+      "return window.__TAURI_INTERNALS__.invoke('editorial_switch_library', { request: arguments[0] })"
+      + ".then(v => JSON.stringify(v)).catch(e => 'ERR:' + e);",
+      { workspace_path: from, destination: to, editors });
+    const departure = await invokeSwitch(w.library, otherLibrary,
+      [{ edition_id: switchBefore.record.edition_id, expected_revision: checkpoint.revision, edit: null }]);
+    console.log("SWITCH departure:", String(departure).slice(0, 160));
+    await new Promise(resolve => setTimeout(resolve, 2600));
+    const switchAfter = forChapter(operationsOf(w), chapterFour);
+    assert.equal(switchAfter.id, switchBefore.id, "a library switch must not restart or duplicate the run");
+    assert.equal(switchAfter.record.created_at, switchBefore.record.created_at,
+      "the settled record must be the same attempt");
+    assert.equal(switchAfter.record.status, "completed", "the run must settle normally while the library is switched away");
+    const back = await invokeSwitch(otherLibrary, w.library, []);
+    console.log("SWITCH return:", String(back).slice(0, 160));
+    await helpers.openTranslations();
+    await helpers.selectChapter(chapterFour);
+    assert.equal(await helpers.text(generationStatus), "Completed",
+      "returning to the library must show the settled attempt");
+    switchProgress = await helpers.text(generationProgress);
+    assert.equal(switchProgress, `${switchSummary.Batches} of ${switchSummary.Batches} batches completed`,
+      "returning to the library must show every batch completed");
+    switchRaw = switchAfter.raw;
+    console.log("SWITCH ok: the run settled while another library was active; same attempt, same record, no restart");
+
     // ---- Stop under a live run --------------------------------------------
     await helpers.selectChapter(chapterThree);
     await helpers.press(planButton);
@@ -536,15 +585,21 @@ try {
       "a recovered in-flight batch must demand acknowledgement")).isEnabled(), true,
       "the acknowledgement control must be reachable after a reload");
 
+    await helpers.selectChapter(chapterFour);
+    assert.equal(await helpers.text(generationStatus), "Completed", "the switched-away attempt must still be completed after a reopen");
+    assert.equal(await helpers.text(generationProgress), switchProgress, "the switched-away attempt must keep its progress");
+
     const reopened = operationsOf(w);
-    assert.equal(reopened.length, 3, "reopening must not create or duplicate an operation");
+    assert.equal(reopened.length, 4, "reopening must not create or duplicate an operation");
     assert.equal(forChapter(reopened, chapterOne).raw, completedRaw,
       "reopening must not rewrite the completed record (no silent re-run)");
     assert.equal(forChapter(reopened, chapterTwo).raw, detachedRaw,
       "reopening must not rewrite the detached record");
     assert.equal(forChapter(reopened, chapterThree).raw, stoppedRaw,
       "reopening must not rewrite the stopped record either");
-    console.log("REOPEN ok: all three attempts, states, counts and batch states restored from disk; records untouched");
+    assert.equal(forChapter(reopened, chapterFour).raw, switchRaw,
+      "reopening must not rewrite the switched-away record");
+    console.log("REOPEN ok: all four attempts, states, counts and batch states restored from disk; records untouched");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
