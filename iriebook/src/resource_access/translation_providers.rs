@@ -9,6 +9,7 @@ use crate::resource_access::translation_provider::{
     CancellationSignal, FinishReason, ModelDescriptor, ProviderCapabilities, ProviderError,
     ProviderErrorKind, TranslationProvider, TranslationRequest, TranslationResponse,
 };
+use crate::utilities::translation_operations::ReasoningEffort;
 use crate::utilities::translation_operations::TokenUsage;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
@@ -80,6 +81,17 @@ impl ProviderKind {
         self.session_header().is_some()
     }
 
+    /// A model this kind usually works with, so a first connection is usable without research.
+    /// Declared here because it is the vendor's own vocabulary; a connection may always override.
+    pub fn default_model(self) -> Option<&'static str> {
+        match self {
+            Self::OpenRouter => Some("~deepseek/deepseek-flash-latest"),
+            Self::OpenCodeGo => Some("deepseek-v4.1-flash"),
+            Self::Deterministic => Some("deterministic/echo"),
+            Self::OpenAiCompatible => None,
+        }
+    }
+
     /// Where this kind serves its model list, given the connection's base URL. Go publishes it
     /// beside the chat namespace rather than inside it, so the taxonomy answers instead of the
     /// adapter guessing at string shapes.
@@ -117,9 +129,9 @@ pub struct ProviderConfig {
     /// The window this machine's connection declares for the model, if it knows one. The
     /// adapter ignores it; planning consumes it so a budget is asked for rather than assumed.
     pub context_window: Option<u32>,
-    /// How much internal reasoning this connection asks the model to spend, when the endpoint
-    /// supports the setting. Translation rarely needs any; the endpoint's own default may.
-    pub reasoning_effort: Option<String>,
+    /// The connection's declared effort. It seeds new plans; a run uses the plan's recorded
+    /// value so a resumed attempt stays self-consistent.
+    pub reasoning_effort: Option<ReasoningEffort>,
 }
 
 impl std::fmt::Debug for ProviderConfig {
@@ -165,7 +177,7 @@ impl ProviderConfig {
 /// `reasoning_effort` is sent only when the connection declares one. Leaving it unset means the
 /// endpoint's own default, which for a reasoning model can consume the entire output reservation
 /// before writing a single translated word.
-pub fn chat_request_body(request: &TranslationRequest, reasoning_effort: Option<&str>) -> Value {
+pub fn chat_request_body(request: &TranslationRequest) -> Value {
     let mut body = serde_json::json!({
         "model": request.model,
         "messages": request.messages.iter().map(|message| serde_json::json!({
@@ -178,8 +190,8 @@ pub fn chat_request_body(request: &TranslationRequest, reasoning_effort: Option<
         "max_tokens": request.reserved_output_tokens,
         "temperature": 0,
     });
-    if let Some(effort) = reasoning_effort {
-        body["reasoning_effort"] = Value::String(effort.into());
+    if let Some(effort) = request.reasoning_effort {
+        body["reasoning_effort"] = Value::String(effort.as_str().into());
     }
     body
 }
@@ -422,7 +434,7 @@ impl TranslationProvider for HttpProvider {
                 "Cancelled before dispatch",
             ));
         }
-        let body = chat_request_body(&request, self.config.reasoning_effort.as_deref());
+        let body = chat_request_body(&request);
         let send = self
             .authorized(self.client.post(self.url("/chat/completions")))
             .json(&body)
@@ -638,6 +650,7 @@ mod tests {
                 content: "<<<PASSAGE 1>>>\nText\n<<<END PASSAGE 1>>>\n".into(),
             }],
             reserved_output_tokens: 400,
+            reasoning_effort: None,
         }
     }
 
@@ -662,7 +675,7 @@ mod tests {
 
     #[test]
     fn the_chat_payload_is_openai_compatible() {
-        let body = chat_request_body(&request(), None);
+        let body = chat_request_body(&request());
         assert_eq!(body["model"], "example/model");
         assert_eq!(body["max_tokens"], 400);
         assert_eq!(body["temperature"], 0);
@@ -819,6 +832,7 @@ mod deterministic_behaviour_tests {
                 content: "<<<PASSAGE 1>>>\nText\n<<<END PASSAGE 1>>>\n".into(),
             }],
             reserved_output_tokens: 64,
+            reasoning_effort: None,
         }
     }
 
@@ -903,7 +917,7 @@ mod opencode_go_tests {
             credential: credential.map(Into::into),
             capabilities: ProviderKind::OpenCodeGo.default_capabilities(),
             context_window: Some(1_000_000),
-            reasoning_effort: Some("low".into()),
+            reasoning_effort: Some(ReasoningEffort::Low),
         }
     }
 

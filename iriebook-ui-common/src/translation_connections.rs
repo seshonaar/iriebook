@@ -13,6 +13,7 @@ use iriebook::resource_access::{
     translation_provider::ProviderCapabilities,
     translation_providers::ProviderKind,
 };
+use iriebook::utilities::translation_operations::ReasoningEffort;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;
@@ -132,7 +133,7 @@ fn view(
             model: record.model.clone(),
             capabilities: record.capabilities.into(),
             context_window: record.context_window,
-            reasoning_effort: record.reasoning_effort.clone(),
+            reasoning_effort: record.reasoning_effort.map(|effort| effort.as_str().into()),
             credential: credential_label(facade.credential_state(record.id)).into(),
         });
     }
@@ -189,10 +190,20 @@ pub fn upsert(
             } else {
                 draft.base_url.clone()
             },
-            model: draft.model.clone(),
+            // An omitted model means "the kind's usual one": the default lives with the kind,
+            // not in a second table in the presentation layer.
+            model: if draft.model.trim().is_empty() {
+                kind.default_model().unwrap_or_default().into()
+            } else {
+                draft.model.clone()
+            },
             capabilities: draft.capabilities.clone().into(),
             context_window: draft.context_window,
-            reasoning_effort: draft.reasoning_effort.clone(),
+            reasoning_effort: draft
+                .reasoning_effort
+                .as_deref()
+                .map(str::parse::<ReasoningEffort>)
+                .transpose()?,
         };
         record.validate()?;
         match settings

@@ -14,7 +14,9 @@ use crate::{
     },
     utilities::{
         editorial::Snapshot,
-        translation_operations::{BatchOutcome, OperationId, TokenUsage, TranslationOperation},
+        translation_operations::{
+            BatchOutcome, OPERATION_FORMAT_VERSION, OperationId, TokenUsage, TranslationOperation,
+        },
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -72,8 +74,9 @@ impl OperationStore {
     }
 
     fn read(&self, folder: &Path) -> Result<TranslationOperation> {
-        let operation: TranslationOperation = read_manifest(&folder.join(RECORD))?
-            .context("Operation record is missing; preserve the folder and reconcile")?;
+        let operation: TranslationOperation =
+            read_manifest(&folder.join(RECORD), OPERATION_FORMAT_VERSION)?
+                .context("Operation record is missing; preserve the folder and reconcile")?;
         operation.validate()?;
         Ok(operation)
     }
@@ -156,7 +159,7 @@ impl OperationLease<'_> {
         updated.validate()?;
         let folder = self.folder(updated.id, true)?.context("Missing storage")?;
         let path = folder.join(RECORD);
-        let current: Option<TranslationOperation> = read_manifest(&path)?;
+        let current: Option<TranslationOperation> = read_manifest(&path, OPERATION_FORMAT_VERSION)?;
         ensure!(
             current.as_ref() == Some(expected),
             "Operation record changed since it was loaded; reload and reconcile explicitly"

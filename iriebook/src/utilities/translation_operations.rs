@@ -14,9 +14,60 @@ use uuid::Uuid;
 
 /// Pre-release: this number is **not stable** until M3 is sealed. Adding a required field or
 /// changing a field's meaning must bump it, so an incompatible record is refused by version
-/// with a clear message rather than failing as a schema error. `deny_unknown_fields` is a
-/// corruption guard, never the compatibility mechanism.
+/// with a clear message rather than failing as a schema error. An optional field with a serde
+/// default does not bump it: older records stay readable, which is the only direction that
+/// matters while the format is pre-release. `deny_unknown_fields` is a corruption guard, never
+/// the compatibility mechanism. The store now passes this constant to its reader explicitly, so
+/// bumping it is a local change rather than one that silently validates against the translation
+/// manifest's version.
 pub const OPERATION_FORMAT_VERSION: u32 = 1;
+
+/// How much internal reasoning a request asks the model to spend.
+///
+/// Lives here because four layers need the same vocabulary: the connection declares it, the
+/// budget policy consumes it, the plan records it, and the adapter renders it. Everything else
+/// would make one layer import another's types upward.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningEffort {
+    /// No deliberate reasoning. The safe default for translation: reasoning is spent from the
+    /// same output reservation as the answer.
+    #[default]
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+}
+
+impl ReasoningEffort {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+}
+
+impl std::str::FromStr for ReasoningEffort {
+    type Err = anyhow::Error;
+
+    fn from_str(value: &str) -> Result<Self> {
+        match value {
+            "none" => Ok(Self::None),
+            "minimal" => Ok(Self::Minimal),
+            "low" => Ok(Self::Low),
+            "medium" => Ok(Self::Medium),
+            "high" => Ok(Self::High),
+            other => anyhow::bail!(
+                "Unknown reasoning effort {other:?}; expected none, minimal, low, medium or high"
+            ),
+        }
+    }
+}
 
 /// Stable operation identity. Never derived from a chapter, path, or dispatch order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
@@ -216,6 +267,11 @@ pub struct OperationBudget {
     pub reserved_output: u32,
     pub safety_headroom: u32,
     pub protocol_overhead: u32,
+    /// The reasoning allowance this plan was made under. Recorded because the effort decides how
+    /// much of the reservation survives to become an answer: resuming under a different effort
+    /// would silently under-reserve. Version 1 records did not carry it and default to `None`.
+    #[serde(default)]
+    pub reasoning_effort: ReasoningEffort,
 }
 
 impl OperationBudget {
@@ -767,6 +823,7 @@ mod tests {
             reserved_output: 400,
             safety_headroom: 200,
             protocol_overhead: 50,
+            reasoning_effort: ReasoningEffort::None,
         }
     }
 
@@ -969,6 +1026,7 @@ mod provenance_tests {
                     reserved_output: 400,
                     safety_headroom: 200,
                     protocol_overhead: 50,
+                    reasoning_effort: ReasoningEffort::None,
                 },
                 inputs: OperationInputs {
                     source_manuscript: SnapshotId::for_text("manuscript"),

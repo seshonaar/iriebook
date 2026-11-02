@@ -4,7 +4,7 @@
 //! deterministic test double lives behind this trait. Generation policy depends on the
 //! trait only: no HTTP, no vendor type, and no credentials cross it.
 
-use crate::utilities::translation_operations::TokenUsage;
+use crate::utilities::translation_operations::{ReasoningEffort, TokenUsage};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -67,6 +67,9 @@ pub struct TranslationRequest {
     pub model: String,
     pub messages: Vec<Message>,
     pub reserved_output_tokens: u32,
+    /// The plan's reasoning allowance, not the connection's current one: a resume must use the
+    /// number the plan reserved against.
+    pub reasoning_effort: Option<ReasoningEffort>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

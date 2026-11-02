@@ -221,6 +221,8 @@ fn a_planned_context_maps_onto_a_durable_operation() {
                 reserved_output: BUDGET.reserved_output,
                 safety_headroom: BUDGET.safety_headroom,
                 protocol_overhead: BUDGET.protocol_overhead,
+                reasoning_effort:
+                    iriebook::utilities::translation_operations::ReasoningEffort::None,
             },
             inputs: OperationInputs {
                 source_manuscript: SnapshotId::for_text("manuscript"),

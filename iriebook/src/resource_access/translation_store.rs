@@ -5,7 +5,9 @@
 //! External editors do not participate in locks: Refresh/reconciliation must still
 //! precede writes, and simultaneous noncooperating filesystem edits cannot be prevented.
 
-use crate::utilities::translation::{EditionManifest, SourceProject, validate_version};
+use crate::utilities::translation::{
+    EditionManifest, SourceProject, TRANSLATION_FORMAT_VERSION,
+};
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -29,7 +31,8 @@ impl TranslationStore {
         let Some(folder) = state_folder(book_folder, SOURCE_STATE, false)? else {
             return Ok(None);
         };
-        let project: Option<SourceProject> = read_manifest(&folder.join("project.json"))?;
+        let project: Option<SourceProject> =
+            read_manifest(&folder.join("project.json"), TRANSLATION_FORMAT_VERSION)?;
         if let Some(project) = &project {
             project.validate()?;
         }
@@ -73,7 +76,8 @@ impl TranslationStore {
         let Some(folder) = state_folder(book_folder, EDITION_STATE, false)? else {
             return Ok(None);
         };
-        let edition: Option<EditionManifest> = read_manifest(&folder.join("edition.json"))?;
+        let edition: Option<EditionManifest> =
+            read_manifest(&folder.join("edition.json"), TRANSLATION_FORMAT_VERSION)?;
         if let Some(edition) = &edition {
             edition.validate()?;
         }
@@ -239,7 +243,14 @@ pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
     Ok(guard)
 }
 
-pub(super) fn read_manifest<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+/// Read a versioned JSON file. The expected version is supplied by the caller because different
+/// files in this store evolve independently: an operation record is not a translation manifest,
+/// and validating one against the other's version would make a bump in either a cross-cutting
+/// change.
+pub(super) fn read_manifest<T: DeserializeOwned>(
+    path: &Path,
+    expected_version: u32,
+) -> Result<Option<T>> {
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -260,7 +271,12 @@ pub(super) fn read_manifest<T: DeserializeOwned>(path: &Path) -> Result<Option<T
         .get("format_version")
         .and_then(|v| v.as_u64())
         .context("Translation manifest requires an integer format_version")?;
-    validate_version(u32::try_from(version).context("Unsupported translation format version")?)?;
+    let version = u32::try_from(version).context("Unsupported format version")?;
+    ensure!(
+        version == expected_version,
+        "Unsupported format version {version} in {}; this build supports {expected_version}",
+        path.display()
+    );
     // Deserialize the original bytes to reject duplicate fields, not just unknown fields.
     Ok(Some(serde_json::from_slice(&bytes).with_context(|| {
         format!("Invalid translation manifest: {}", path.display())

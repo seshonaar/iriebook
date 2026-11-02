@@ -251,3 +251,51 @@ fn an_undeclared_window_stays_absent_rather_than_being_guessed() {
     .unwrap();
     assert_eq!(created.connections[0].context_window, None);
 }
+
+#[test]
+fn a_first_connection_only_needs_a_provider_and_a_name() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let mut minimal = draft("Just works");
+    minimal.model = String::new();
+    minimal.base_url = String::new();
+    minimal.reasoning_effort = None;
+    minimal.context_window = None;
+
+    let created =
+        editor::upsert(&facade, minimal, &editor::load(&facade).unwrap().revision).unwrap();
+    let connection = &created.connections[0];
+    assert_eq!(connection.model, "~deepseek/deepseek-flash-latest");
+    assert_eq!(connection.base_url, "https://openrouter.ai/api/v1");
+    assert_eq!(
+        connection.context_window, None,
+        "the domain fallback answers"
+    );
+}
+
+#[test]
+fn the_offline_kind_defaults_to_its_own_model() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let mut offline = draft("Offline");
+    offline.kind = "deterministic".into();
+    offline.model = String::new();
+    offline.base_url = String::new();
+    let created =
+        editor::upsert(&facade, offline, &editor::load(&facade).unwrap().revision).unwrap();
+    assert_eq!(created.connections[0].model, "deterministic/echo");
+}
+
+#[test]
+fn a_reasoning_effort_outside_the_declared_set_is_refused_at_save() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let mut typed = draft("Typo");
+    typed.reasoning_effort = Some("hihg".into());
+    let error =
+        editor::upsert(&facade, typed, &editor::load(&facade).unwrap().revision).unwrap_err();
+    assert!(
+        error.to_string().contains("Unknown reasoning effort"),
+        "{error}"
+    );
+}

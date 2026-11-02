@@ -75,6 +75,7 @@ fn budget() -> OperationBudget {
         reserved_output: 400,
         safety_headroom: 200,
         protocol_overhead: 50,
+        reasoning_effort: iriebook::utilities::translation_operations::ReasoningEffort::None,
     }
 }
 
