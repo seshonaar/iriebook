@@ -78,7 +78,7 @@ impl EditorialStore {
     pub(super) fn inspect_locked(edition: &Path) -> Result<(EditorialState, String)> {
         let manifest = edition_manifest(edition)?;
         ensure_no_pending(&folder(edition)?)?;
-        let state = read_manifest(&folder(edition)?.join(STATE), TRANSLATION_FORMAT_VERSION)?
+        let state = read_manifest(&folder(edition)?.join(STATE))?
             .context("Editorial workspace has not been initialized")?;
         validate_state(edition, &manifest, &state)?;
         Ok((state, read_text(&edition.join(&manifest.manuscript))?))
@@ -115,16 +115,14 @@ impl EditorialStore {
 
     pub(super) fn finish_locked(edition: &Path, folder: &Path) -> Result<EditorialState> {
         let manifest = edition_manifest(edition)?;
-        let intent: PendingEditorialWrite =
-            read_manifest(&folder.join(PENDING), TRANSLATION_FORMAT_VERSION)?
-                .context("No interrupted editorial save is available")?;
+        let intent: PendingEditorialWrite = read_manifest(&folder.join(PENDING))?
+            .context("No interrupted editorial save is available")?;
         validate_version(intent.format_version)?;
         validate_state(edition, &manifest, &intent.next)?;
         if let Some(observed) = &intent.observed_manuscript {
             Self::read_snapshot(edition, observed)?;
         }
-        let current: Option<EditorialState> =
-            read_manifest(&folder.join(STATE), TRANSLATION_FORMAT_VERSION)?;
+        let current: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
         if let Some(current) = &current {
             validate_state(edition, &manifest, current)?;
         }
@@ -190,8 +188,7 @@ impl EditorialLease<'_> {
         let manifest = edition_manifest(self.edition)?;
         let folder = folder(self.edition)?;
         ensure_no_pending(&folder)?;
-        let state: Option<EditorialState> =
-            read_manifest(&folder.join(STATE), TRANSLATION_FORMAT_VERSION)?;
+        let state: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
         if let Some(state) = &state {
             validate_state(self.edition, &manifest, state)?;
             ensure_manuscript(self.edition, &manifest, &state.manuscript)?;
@@ -243,10 +240,8 @@ impl EditorialLease<'_> {
 
     /// Optional resource evidence; absence is not inferred from an error string.
     pub fn pending_write(&self) -> Result<Option<PendingEditorialWrite>> {
-        let Some(intent): Option<PendingEditorialWrite> = read_manifest(
-            &folder(self.edition)?.join(PENDING),
-            TRANSLATION_FORMAT_VERSION,
-        )?
+        let Some(intent): Option<PendingEditorialWrite> =
+            read_manifest(&folder(self.edition)?.join(PENDING))?
         else {
             return Ok(None);
         };
@@ -261,10 +256,7 @@ impl EditorialLease<'_> {
 
     /// Read the on-disk manifest during recovery, when a pending intent is legal.
     pub fn stored_state(&self) -> Result<Option<EditorialState>> {
-        let state: Option<EditorialState> = read_manifest(
-            &folder(self.edition)?.join(STATE),
-            TRANSLATION_FORMAT_VERSION,
-        )?;
+        let state: Option<EditorialState> = read_manifest(&folder(self.edition)?.join(STATE))?;
         if let Some(state) = &state {
             validate_state(self.edition, &edition_manifest(self.edition)?, state)?;
         }
@@ -289,8 +281,7 @@ fn folder(edition: &Path) -> Result<PathBuf> {
 }
 
 fn ensure_no_pending(folder: &Path) -> Result<()> {
-    let pending: Option<PendingEditorialWrite> =
-        read_manifest(&folder.join(PENDING), TRANSLATION_FORMAT_VERSION)?;
+    let pending: Option<PendingEditorialWrite> = read_manifest(&folder.join(PENDING))?;
     ensure!(
         pending.is_none(),
         "An interrupted editorial save needs explicit recovery before further operations"
@@ -325,8 +316,7 @@ fn check_baseline(
     let manifest = edition_manifest(edition)?;
     let folder = folder(edition)?;
     ensure_no_pending(&folder)?;
-    let current: Option<EditorialState> =
-        read_manifest(&folder.join(STATE), TRANSLATION_FORMAT_VERSION)?;
+    let current: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
     ensure!(
         current.as_ref() == expected,
         "Editorial state changed since it was loaded; Refresh and reconcile before saving"

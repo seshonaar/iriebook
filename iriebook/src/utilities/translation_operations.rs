@@ -17,9 +17,13 @@ use uuid::Uuid;
 /// with a clear message rather than failing as a schema error. An optional field with a serde
 /// default does not bump it: older records stay readable, which is the only direction that
 /// matters while the format is pre-release. `deny_unknown_fields` is a corruption guard, never
-/// the compatibility mechanism. The store now passes this constant to its reader explicitly, so
-/// bumping it is a local change rather than one that silently validates against the translation
-/// manifest's version.
+/// the compatibility mechanism.
+///
+/// **The default of a newly added field must be the value that cannot invalidate existing
+/// records.** `reasoning_effort` defaults to `None`, the effort that spends the least: an old plan
+/// therefore resumes asking for no more reasoning than its reservation allowed. A default of
+/// `High` would make every pre-existing plan demand reasoning its reservation never budgeted, and
+/// the failure would be a paid truncation rather than a schema error.
 pub const OPERATION_FORMAT_VERSION: u32 = 1;
 
 /// How much internal reasoning a request asks the model to spend.

@@ -71,7 +71,7 @@ impl EditorialLease<'_> {
         validate_shape(updated)?;
         let folder = subfolder(edition, "drafts", true)?.unwrap();
         let path = folder.join(format!("{}.json", updated.id));
-        let current: Option<DraftCheckpoint> = read_manifest(&path, TRANSLATION_FORMAT_VERSION)?;
+        let current: Option<DraftCheckpoint> = read_manifest(&path)?;
         ensure!(
             current.as_ref() == expected,
             "Editor checkpoint changed; preserve pending input and reload explicitly"
@@ -205,8 +205,7 @@ fn identifiers(edition: &Path, name: &str) -> Result<Vec<EditorialToken>> {
 
 fn read_draft(edition: &Path, id: EditorialToken) -> Result<DraftCheckpoint> {
     let checkpoint: DraftCheckpoint =
-        read_manifest(&draft_path(edition, id)?, TRANSLATION_FORMAT_VERSION)?
-            .context("Editor checkpoint is missing")?;
+        read_manifest(&draft_path(edition, id)?)?.context("Editor checkpoint is missing")?;
     ensure!(
         checkpoint.id == id,
         "Checkpoint filename and identity do not match"
@@ -245,11 +244,8 @@ fn read_review(edition: &Path, id: EditorialToken) -> Result<RefreshReview> {
     ensure!(!id.is_nil(), "Refresh identity must not be nil");
     let folder =
         subfolder(edition, "refresh-reviews", false)?.context("Refresh review is missing")?;
-    let review: RefreshReview = read_manifest(
-        &folder.join(format!("{id}.json")),
-        TRANSLATION_FORMAT_VERSION,
-    )?
-    .context("Refresh review is missing")?;
+    let review: RefreshReview =
+        read_manifest(&folder.join(format!("{id}.json")))?.context("Refresh review is missing")?;
     ensure!(
         review.id == id,
         "Refresh filename and identity do not match"
