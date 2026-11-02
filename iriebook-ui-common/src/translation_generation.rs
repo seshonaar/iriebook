@@ -343,6 +343,7 @@ fn edition(book_path: &str) -> Result<&Path> {
 fn kind_label(kind: ProviderKind) -> &'static str {
     match kind {
         ProviderKind::OpenRouter => "open_router",
+        ProviderKind::OpenCodeGo => "open_code_go",
         ProviderKind::OpenAiCompatible => "open_ai_compatible",
         ProviderKind::Deterministic => "deterministic",
     }

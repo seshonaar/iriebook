@@ -55,6 +55,10 @@ pub struct TranslationGenerationManager {
     /// Runs this process is executing right now, by operation. A live handle, never
     /// reconstructed from disk and never persisted: it exists so that "what is running here
     /// and how do I stop it" has one owner instead of one owner per host.
+    ///
+    /// **Lock order: this map first, then the chapter registry. Never the reverse.** The
+    /// compiler does not enforce it and the failure would be a deadlock rather than an error, so
+    /// any new site that needs both must follow `begin_run` and `cancel` exactly.
     running: Mutex<HashMap<OperationId, CancellationSignal>>,
 }
 
@@ -540,7 +544,11 @@ impl TranslationGenerationManager {
                 match signal {
                     Some(signal) => {
                         signal.cancel();
-                        Ok(current)
+                        // Report the freshest read rather than the copy taken before the signal:
+                        // the run may have advanced while we were deciding, and the record is
+                        // the truth. It settles the record itself; this only avoids showing a
+                        // progress count older than one the panel already has.
+                        self.read(edition, id)
                     }
                     // Busy without a handle can only mean a different attempt owns the chapter.
                     // Say so rather than pretend the stop was accepted.
