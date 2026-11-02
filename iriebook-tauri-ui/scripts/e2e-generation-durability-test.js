@@ -79,6 +79,7 @@ const connectionsSummary = By.css("[data-testid='connections-disclosure'] > summ
 const nameInput = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
+const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
 const translatorRole = By.xpath("//select[@aria-label='Translator']");
 const planSummary = By.css("dl[data-testid='plan-summary']");
@@ -199,6 +200,7 @@ function locatorHelpers(driver, connectionsFile) {
     await (await locate(nameInput, 10000, "connection name input missing")).sendKeys(name);
     await setSelectValue(kindSelect, "deterministic", "connection kind select missing");
     await (await locate(modelInput, 10000, "connection model input missing")).sendKeys(model);
+    await (await locate(contextWindowInput, 10000, "context window input missing")).sendKeys("8192");
     await settleToasts();
     await press(saveConnection, 10000, "Save connection button missing");
     await driver.wait(async () => (await driver.findElements(By.xpath(`//strong[normalize-space()='${name}']`))).length === 1,
@@ -206,7 +208,7 @@ function locatorHelpers(driver, connectionsFile) {
     await driver.wait(async () => {
       const settings = JSON.parse(readFileSync(connectionsFile(), "utf8"));
       const saved = settings.connections.find(item => item.name === name);
-      return saved && saved.kind === "deterministic" && saved.model === model;
+      return saved && saved.kind === "deterministic" && saved.model === model && saved.context_window === 8192;
     }, 10000, `the saved connection ${name} was not persisted as a deterministic ${model}`);
     const row = await locate(By.xpath(`//li[.//strong[normalize-space()='${name}']]`), 10000, `connection row ${name} missing`);
     const rowTestId = await row.getAttribute("data-testid");
@@ -456,10 +458,14 @@ try {
     assert.equal(stoppedProgress, `0 of ${slowSummary.Batches} batches completed`,
       `a stopped run must not claim completed batches; saw: ${stoppedProgress}`);
 
-    // The in-flight dispatch is deliberately not assumed unbilled. The panel's own
-    // post-run reload recovers the record, so the durable evidence becomes an unknown
-    // outcome and the write-ahead marker is consumed rather than left dangling.
+    // The in-flight dispatch is deliberately not assumed unbilled. The panel re-reads the
+    // record through the backend when the run settles, so the recovered unknown state and
+    // its acknowledgement control must be visible WITHOUT any manual reload.
+    const acknowledgeButton = By.xpath("//button[normalize-space()='I understand these may have been billed']");
+    await helpers.locate(acknowledgeButton, 20000, "the recovered unknown state must appear without a reload");
     const stoppedBatchUi = (await helpers.batches())[0];
+    assert.equal(stoppedBatchUi?.state, "outcome_unknown",
+      `the panel must show the recovered unknown batch without a reload; saw ${JSON.stringify(stoppedBatchUi)}`);
     let stoppedRecord = null;
     for (let attempt = 0; attempt < 150; attempt++) {
       stoppedRecord = forChapter(operationsOf(w), chapterThree);
@@ -480,14 +486,10 @@ try {
     await helpers.locate(generationOutcome, 30000, "re-dispatching an unknown batch must report a verdict");
     await driver.wait(async () => (await helpers.text(generationOutcome)) === "Waiting for acknowledgement",
       30000, "an unacknowledged unknown batch must demand acknowledgement instead of running");
-    const acknowledgeButton = By.xpath("//button[normalize-space()='I understand these may have been billed']");
-    await helpers.locate(acknowledgeButton, 15000, "the acknowledgement control must be offered");
+    await helpers.locate(acknowledgeButton, 15000, "the acknowledgement control must stay offered");
     assert.equal(forChapter(operationsOf(w), chapterThree).raw, unchangedRaw,
       "an unacknowledged attempt must not dispatch anything or rewrite its record");
     stoppedRaw = stoppedRecord.raw;
-    // The live surface keeps the record it received when the run settled, so the
-    // recovered outcome is not shown until the panel reloads. Recorded as observed.
-    console.log(`OBSERVATION: after the stop the panel still lists batch 0 as '${stoppedBatchUi?.state}' while the durable record is already '${stoppedBatch.outcome.state}'`);
     console.log(`STOP ok: Stop stayed enabled while Plan/Translate/Regenerate were disabled; the run settled as ${stoppedState}, never claimed completion, and its in-flight batch recovered as ${stoppedBatch.outcome.state}`);
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
