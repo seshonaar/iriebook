@@ -75,6 +75,7 @@ describe("TranslationGenerationPanel", () => {
     progressListener = null;
     finishedListener = null;
     mocked.translationGenerationOperations.mockResolvedValue({ status: "ok", data: [] });
+    mocked.translationGenerationOperation.mockResolvedValue({ status: "ok", data: operation() });
     mocked.translationConnectionsView.mockResolvedValue({
       status: "ok",
       data: { revision: "revision-1", connections: [], roles: { translator: null, assessor: null, knowledge: null } },
@@ -150,6 +151,26 @@ describe("TranslationGenerationPanel", () => {
 
     act(() => finishedListener?.({ payload: outcome("completed") }));
     expect(await screen.findByTestId("generation-outcome")).toHaveTextContent("translation.generation.state.completed");
+  });
+
+  it("re-reads the record after a settle so recovery is visible without a reload", async () => {
+    mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
+    mocked.translationGenerationOperation.mockResolvedValue({
+      status: "ok",
+      data: operation({ status: "incomplete", unknown_batches: [0] }),
+    });
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
+
+    act(() => finishedListener?.({ payload: outcome("cancelled") }));
+
+    await waitFor(() => expect(mocked.translationGenerationOperation).toHaveBeenCalledWith(
+      "/library/book/manuscript.md",
+      "operation-1",
+    ));
+    expect(await screen.findByText("translation.generation.unknownExplanation")).toBeInTheDocument();
   });
 
   it("asks for acknowledgement of exactly the batches whose outcome is unknown", async () => {
