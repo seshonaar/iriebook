@@ -117,6 +117,9 @@ pub struct ProviderConfig {
     /// The window this machine's connection declares for the model, if it knows one. The
     /// adapter ignores it; planning consumes it so a budget is asked for rather than assumed.
     pub context_window: Option<u32>,
+    /// How much internal reasoning this connection asks the model to spend, when the endpoint
+    /// supports the setting. Translation rarely needs any; the endpoint's own default may.
+    pub reasoning_effort: Option<String>,
 }
 
 impl std::fmt::Debug for ProviderConfig {
@@ -132,6 +135,7 @@ impl std::fmt::Debug for ProviderConfig {
             )
             .field("capabilities", &self.capabilities)
             .field("context_window", &self.context_window)
+            .field("reasoning_effort", &self.reasoning_effort)
             .finish()
     }
 }
@@ -158,8 +162,11 @@ impl ProviderConfig {
 
 /// OpenAI-compatible chat payload. Shared by both remote kinds, because the wire shape is what
 /// "compatible" means.
-pub fn chat_request_body(request: &TranslationRequest) -> Value {
-    serde_json::json!({
+/// `reasoning_effort` is sent only when the connection declares one. Leaving it unset means the
+/// endpoint's own default, which for a reasoning model can consume the entire output reservation
+/// before writing a single translated word.
+pub fn chat_request_body(request: &TranslationRequest, reasoning_effort: Option<&str>) -> Value {
+    let mut body = serde_json::json!({
         "model": request.model,
         "messages": request.messages.iter().map(|message| serde_json::json!({
             "role": match message.role {
@@ -170,7 +177,11 @@ pub fn chat_request_body(request: &TranslationRequest) -> Value {
         })).collect::<Vec<_>>(),
         "max_tokens": request.reserved_output_tokens,
         "temperature": 0,
-    })
+    });
+    if let Some(effort) = reasoning_effort {
+        body["reasoning_effort"] = Value::String(effort.into());
+    }
+    body
 }
 
 pub fn parse_chat_response(bytes: &[u8]) -> Result<TranslationResponse, ProviderError> {
@@ -411,7 +422,7 @@ impl TranslationProvider for HttpProvider {
                 "Cancelled before dispatch",
             ));
         }
-        let body = chat_request_body(&request);
+        let body = chat_request_body(&request, self.config.reasoning_effort.as_deref());
         let send = self
             .authorized(self.client.post(self.url("/chat/completions")))
             .json(&body)
@@ -651,7 +662,7 @@ mod tests {
 
     #[test]
     fn the_chat_payload_is_openai_compatible() {
-        let body = chat_request_body(&request());
+        let body = chat_request_body(&request(), None);
         assert_eq!(body["model"], "example/model");
         assert_eq!(body["max_tokens"], 400);
         assert_eq!(body["temperature"], 0);
@@ -704,6 +715,7 @@ mod tests {
                 usage_reporting: false,
             },
             context_window: None,
+            reasoning_effort: None,
         };
         let provider = HttpProvider::new(config).unwrap();
         // Port 1 is never listening: this proves the capability check precedes any request.
@@ -720,6 +732,7 @@ mod tests {
             credential: None,
             capabilities: ProviderKind::Deterministic.default_capabilities(),
             context_window: None,
+            reasoning_effort: None,
         };
         let provider = build(deterministic.clone()).unwrap();
         assert_eq!(provider.provider_name(), "deterministic");
@@ -733,6 +746,7 @@ mod tests {
             credential: Some("secret".into()),
             capabilities: ProviderKind::OpenRouter.default_capabilities(),
             context_window: None,
+            reasoning_effort: None,
         };
         let provider = build(remote).unwrap();
         assert_eq!(provider.provider_name(), "openrouter");
@@ -747,6 +761,7 @@ mod tests {
             credential: Some("sk-live-secret".into()),
             capabilities: ProviderKind::OpenRouter.default_capabilities(),
             context_window: None,
+            reasoning_effort: None,
         };
         let rendered = format!("{config:?}");
         assert!(!rendered.contains("sk-live-secret"), "{rendered}");
@@ -769,6 +784,7 @@ mod tests {
             credential: None,
             capabilities: ProviderKind::OpenAiCompatible.default_capabilities(),
             context_window: None,
+            reasoning_effort: None,
         };
         assert!(HttpProvider::new(config.clone()).is_ok());
         config.base_url = "localhost:1234".into();
@@ -887,6 +903,7 @@ mod opencode_go_tests {
             credential: credential.map(Into::into),
             capabilities: ProviderKind::OpenCodeGo.default_capabilities(),
             context_window: Some(1_000_000),
+            reasoning_effort: Some("low".into()),
         }
     }
 

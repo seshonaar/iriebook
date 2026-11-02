@@ -16,6 +16,15 @@
     "model": "Model",
     "contextWindow": "Context window (tokens)",
     "contextWindowHint": "Leave empty to use the default window",
+    "reasoningEffort": "Reasoning effort",
+    "effort": {
+      "endpointDefault": "Endpoint default",
+      "none": "None",
+      "minimal": "Minimal",
+      "low": "Low",
+      "medium": "Medium",
+      "high": "High"
+    },
     "windowShort": "{{tokens}} tokens",
     "save": "Save connection",
     "secret": "Credential",

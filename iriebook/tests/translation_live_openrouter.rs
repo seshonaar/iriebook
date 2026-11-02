@@ -58,15 +58,31 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
         credential: Some(credential()),
         capabilities: kind.default_capabilities(),
         context_window: None,
+        reasoning_effort: std::env::var("LIVE_REASONING_EFFORT").ok(),
     };
     let provider = build(config).expect("The adapter must build from a complete configuration");
 
-    // One short paragraph: enough to exercise framing, small enough to cost almost nothing.
-    let passages = ["## Salut\n\nBună dimineața, călătorule. Drumul e lung și ceaiul e cald.\n"];
+    // A small paragraph by default. Set LIVE_SOURCE_FILE to exercise a realistic batch: the
+    // file is split on blank lines, because that is the smallest unit the planner may split at.
+    let source = std::env::var("LIVE_SOURCE_FILE")
+        .ok()
+        .map(|path| std::fs::read_to_string(path).expect("LIVE_SOURCE_FILE must be readable"))
+        .unwrap_or_else(|| {
+            "## Salut\n\nBună dimineața, călătorule. Drumul e lung și ceaiul e cald.\n".into()
+        });
+    let owned: Vec<String> = source
+        .split("\n\n")
+        .map(|passage| format!("{}\n", passage.trim()))
+        .filter(|passage| passage.trim().len() > 40)
+        .collect();
+    let passages: Vec<&str> = owned.iter().map(String::as_str).collect();
+    println!("passages: {} ({} chars)", passages.len(), source.len());
+    let source_language = std::env::var("LIVE_SOURCE_LANG").unwrap_or_else(|_| "ro".into());
+    let target_language = std::env::var("LIVE_TARGET_LANG").unwrap_or_else(|_| "en".into());
     let messages = PromptAssembler.messages(&BatchPrompt {
         instructions: "",
-        source_language: "ro",
-        target_language: "en",
+        source_language: &source_language,
+        target_language: &target_language,
         previous_accepted: None,
         neighbours: &[],
         passages: &passages,
@@ -84,15 +100,24 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
         reserved_output_tokens,
     };
 
+    // Long batches take minutes: a realistic 13k-token batch ran ~90s on the Go endpoint.
+    let timeout = std::env::var("LIVE_TIMEOUT_SECONDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(90u64);
     let response = tokio::time::timeout(
-        Duration::from_secs(90),
+        Duration::from_secs(timeout),
         provider.translate(request, CancellationSignal::new()),
     )
     .await
     .expect("The endpoint must answer within the bounded window")
     .expect("One bounded request must succeed");
 
-    let numbered: Vec<(u32, &str)> = vec![(1, passages[0])];
+    let numbered: Vec<(u32, &str)> = passages
+        .iter()
+        .enumerate()
+        .map(|(index, passage)| (index as u32 + 1, *passage))
+        .collect();
     let report = validate(&ValidationRequest {
         passages: &numbered,
         response: &response.text,
@@ -100,7 +125,12 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
     println!("finish: {:?}", response.finish);
     println!("usage: {:?}", response.usage);
     println!("structural verdict: {:?}", report.verdict);
-    println!("--- response ---\n{}\n--- end ---", response.text);
+    if let Ok(path) = std::env::var("LIVE_OUTPUT_FILE") {
+        std::fs::write(&path, &response.text).expect("LIVE_OUTPUT_FILE must be writable");
+        println!("response written to {path} ({} chars)", response.text.len());
+    } else {
+        println!("--- response ---\n{}\n--- end ---", response.text);
+    }
     assert!(
         report.accepted(),
         "The real endpoint's response did not satisfy the frame contract: {:?}",
