@@ -94,6 +94,8 @@ function locatorHelpers(driver, connectionsFile) {
   // uninteractable; scroll it into view and fall back to a synthetic click
   // rather than failing the journey on presentation timing.
   const press = async (loc, t = 15000, m) => {
+    // A toast can steal a click on WebKit; let pending ones clear first.
+    await settleToasts().catch(() => {});
     const element = await locate(loc, t, m);
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     try {

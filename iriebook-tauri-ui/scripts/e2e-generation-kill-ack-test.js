@@ -98,6 +98,8 @@ const planSummary = By.css("dl[data-testid='plan-summary']");
 function locatorHelpers(driver, workspace, connectionsFile) {
   const locate = (loc, t = 20000, m) => driver.wait(until.elementLocated(loc), t, m ?? `Element not found: ${loc}`);
   const press = async (loc, t = 15000, m) => {
+    // A toast can steal a click on WebKit; let pending ones clear first.
+    await settleToasts().catch(() => {});
     const element = await locate(loc, t, m);
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     try {
@@ -384,23 +386,28 @@ try {
         await sleep(150);
       }
     })();
-    await helpers.press(resumeButton, 15000, "an acknowledged attempt must offer Resume");
-    await helpers.locate(generationOutcome, 60000, "the resume must report a verdict");
-    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Incomplete", 60000,
-      "the second provider call of this resume must fail, so the run cannot finish in one pass");
-    assert.equal(await helpers.text(generationProgress), `2 of ${total} batches completed`,
-      "the resume must complete the missing batch and stop at the next failure");
-    assert.equal((await helpers.batches())[0]?.state, "completed",
-      "the finished batch must still be completed after the resume");
-    assert.equal((await helpers.batches())[1]?.state, "completed",
-      "the first call of the resume must have been the missing batch (a re-send would have failed here)");
-    assert.deepEqual(only(operationsOf(w), "the operation is missing").record.batches[0].outcome, batchOneOutcome,
-      "the finished batch must stay byte-identical - it was never re-dispatched");
-
-    await helpers.press(resumeButton, 15000, "the still-incomplete attempt must offer Resume again");
-    await helpers.locate(generationOutcome, 60000, "the second resume must report a verdict");
-    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Completed", 60000,
-      "the second resume must complete the remaining batch");
+    let rounds = 0;
+    let lastCompleted = 1;
+    while (true) {
+      rounds += 1;
+      assert.ok(rounds <= total, "a resume must make progress, so this cannot loop forever");
+      await helpers.press(resumeButton, 15000, `an acknowledged attempt must offer Resume (round ${rounds})`);
+      await helpers.locate(generationOutcome, 60000, `round ${rounds} must report a verdict`);
+      const verdict = await driver.wait(async () => {
+        const value = await helpers.text(generationOutcome);
+        return value === "Completed" || value === "Incomplete" ? value : false;
+      }, 60000, `round ${rounds} must report a verdict`);
+      const record = only(operationsOf(w), "the operation is missing");
+      assert.deepEqual(record.record.batches[0].outcome, batchOneOutcome,
+        "the finished batch must stay byte-identical - it was never re-dispatched");
+      const completedNow = completedCount(record.record);
+      assert.equal(completedNow, lastCompleted + 1,
+        `round ${rounds} must dispatch exactly one missing batch; saw ${completedNow} of ${total}`);
+      lastCompleted = completedNow;
+      if (verdict === "Completed") break;
+      assert.equal(await helpers.text(generationStatus), "Incomplete",
+        "a round that hits the scripted second-call failure must stay incomplete");
+    }
     sampling = false;
     await sampler;
 

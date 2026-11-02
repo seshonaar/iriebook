@@ -106,6 +106,8 @@ const statusText = substring => By.xpath(`//p[contains(normalize-space(),'${subs
 function locatorHelpers(driver, workspace, connectionsFile) {
   const locate = (loc, t = 20000, m) => driver.wait(until.elementLocated(loc), t, m ?? `Element not found: ${loc}`);
   const press = async (loc, t = 15000, m) => {
+    // A toast can steal a click on WebKit; let pending ones clear first.
+    await settleToasts().catch(() => {});
     const element = await locate(loc, t, m);
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     try {
@@ -309,10 +311,8 @@ try {
     assert.equal(await helpers.text(generationProgress), `1 of ${summary.Batches} batches completed`,
       "exactly the first batch must be completed");
     const failedStates = (await helpers.batches()).map(batch => batch.state);
-    assert.equal(failedStates[0], "completed", `batch 0 must be completed; saw ${JSON.stringify(failedStates)}`);
-    assert.equal(failedStates[1], "failed", `the second call must fail; saw ${JSON.stringify(failedStates)}`);
-    assert.ok(failedStates.slice(2).every(state => state === "planned"),
-      `nothing after the failure may be dispatched; saw ${JSON.stringify(failedStates)}`);
+    assert.deepEqual(failedStates, ["completed", "failed", ...Array(summary.Batches - 2).fill("planned")],
+      `the batch states must show one completed, the failed call and nothing dispatched after it; saw ${JSON.stringify(failedStates)}`);
 
     const failedRecord = only(operationsOf(w), "the failed run must persist exactly one operation");
     assert.equal(failedRecord.record.status, "incomplete", "the durable record must be incomplete");
@@ -367,38 +367,45 @@ try {
       "the cloned attempt must show its durable incomplete state");
     assert.equal(await helpers.text(generationProgress), `1 of ${failedTotal} batches completed`,
       "the cloned attempt must show its durable progress");
-    assert.deepEqual((await helpers.batches()).map(batch => batch.state), ["completed", "failed", "planned"].slice(0, failedTotal),
+    assert.deepEqual((await helpers.batches()).map(batch => batch.state),
+      ["completed", "failed", ...Array(failedTotal - 2).fill("planned")],
       "the cloned attempt must show its durable batch states");
 
     // ---- Resume only the missing work, inside the clone -------------------
-    // The provider fails on the SECOND call of every run, so each resume can advance by
-    // one batch: call 1 is the first missing batch, call 2 fails. A resume that had
-    // re-sent the finished batch would fail on the batch after it instead.
+    // The provider fails on the SECOND call of every run, so each resume advances by one
+    // batch: call 1 is the first missing batch, call 2 fails. A resume that had re-sent
+    // the finished batch would fail on the batch after it instead, so the progress per
+    // round is itself the proof of scope.
     const total = failedTotal;
-    await helpers.press(resumeButton, 15000, "the cloned incomplete attempt must offer Resume");
-    await helpers.locate(generationOutcome, 90000, "the first resume never reported an outcome");
-    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Incomplete", 30000,
-      "the second provider call of this run must fail, leaving the attempt incomplete");
-    assert.equal(await helpers.text(generationProgress), `2 of ${total} batches completed`,
-      "the first resume must complete exactly the next missing batch");
-    assert.deepEqual((await helpers.batches()).map(batch => batch.state), ["completed", "completed", "failed"].slice(0, total),
-      "the first resume must complete the missing batch and stop at the next failure");
-
-    const afterFirst = only(operationsOf(clone), "the resume must not create another operation");
-    assert.deepEqual(afterFirst.record.batches[0].outcome, completedBatch,
-      "the finished batch must stay byte-identical - it was not re-dispatched");
-
-    await helpers.press(resumeButton, 15000, "the still-incomplete attempt must offer Resume again");
-    await helpers.locate(generationOutcome, 90000, "the second resume never reported an outcome");
-    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Completed", 90000,
-      "the second resume must complete the remaining batch");
+    let rounds = 0;
+    let lastCompleted = 1;
+    let resumed = clonedRecord;
+    while (resumed.record.status !== "completed") {
+      rounds += 1;
+      assert.ok(rounds <= total, "a resume must make progress, so this cannot loop forever");
+      await helpers.press(resumeButton, 15000, `the incomplete attempt must offer Resume (round ${rounds})`);
+      await helpers.locate(generationOutcome, 90000, `round ${rounds} never reported an outcome`);
+      const verdict = await driver.wait(async () => {
+        const value = await helpers.text(generationOutcome);
+        return value === "Completed" || value === "Incomplete" ? value : false;
+      }, 90000, `round ${rounds} must report a verdict`);
+      resumed = only(operationsOf(clone), "the resume must not create another operation");
+      assert.deepEqual(resumed.record.batches[0].outcome, completedBatch,
+        "the finished batch must stay byte-identical - it was never re-dispatched");
+      const completedNow = resumed.record.batches.filter(batch => batch.outcome.state === "completed").length;
+      assert.equal(completedNow, lastCompleted + 1,
+        `round ${rounds} must dispatch exactly one missing batch; saw ${completedNow} of ${total}`);
+      lastCompleted = completedNow;
+      if (verdict === "Completed") break;
+      assert.equal(await helpers.text(generationStatus), "Incomplete",
+        "a round that hits the scripted second-call failure must stay incomplete");
+    }
     assert.equal(await helpers.text(generationStatus), "Completed", "the resumed attempt must complete");
     assert.equal(await helpers.text(generationProgress), `${total} of ${total} batches completed`,
       "every batch must be completed");
     assert.ok((await helpers.batches()).every(batch => batch.state === "completed"),
       "every batch must be completed after the resumes");
 
-    const resumed = only(operationsOf(clone), "the resumes must not create another operation");
     assert.equal(resumed.id, clonedRecord.id, "the resume must continue the same attempt");
     assert.equal(resumed.record.status, "completed", "the resumed attempt must be durably complete");
     assert.deepEqual(resumed.record.batches[0].outcome, completedBatch,
