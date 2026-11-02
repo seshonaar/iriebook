@@ -5,9 +5,7 @@
 //! External editors do not participate in locks: Refresh/reconciliation must still
 //! precede writes, and simultaneous noncooperating filesystem edits cannot be prevented.
 
-use crate::utilities::translation::{
-    EditionManifest, SourceProject, TRANSLATION_FORMAT_VERSION,
-};
+use crate::utilities::translation::{EditionManifest, SourceProject, TRANSLATION_FORMAT_VERSION};
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
@@ -31,8 +29,7 @@ impl TranslationStore {
         let Some(folder) = state_folder(book_folder, SOURCE_STATE, false)? else {
             return Ok(None);
         };
-        let project: Option<SourceProject> =
-            read_manifest(&folder.join("project.json"), TRANSLATION_FORMAT_VERSION)?;
+        let project: Option<SourceProject> = read_manifest(&folder.join("project.json"))?;
         if let Some(project) = &project {
             project.validate()?;
         }
@@ -76,8 +73,7 @@ impl TranslationStore {
         let Some(folder) = state_folder(book_folder, EDITION_STATE, false)? else {
             return Ok(None);
         };
-        let edition: Option<EditionManifest> =
-            read_manifest(&folder.join("edition.json"), TRANSLATION_FORMAT_VERSION)?;
+        let edition: Option<EditionManifest> = read_manifest(&folder.join("edition.json"))?;
         if let Some(edition) = &edition {
             edition.validate()?;
         }
@@ -243,14 +239,39 @@ pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
     Ok(guard)
 }
 
-/// Read a versioned JSON file. The expected version is supplied by the caller because different
-/// files in this store evolve independently: an operation record is not a translation manifest,
-/// and validating one against the other's version would make a bump in either a cross-cutting
-/// change.
-pub(super) fn read_manifest<T: DeserializeOwned>(
-    path: &Path,
-    expected_version: u32,
-) -> Result<Option<T>> {
+/// The format version a record type owns. The TYPE chooses its version, so a caller cannot pair
+/// a record with another family's constant — the mismatch that once made every operation
+/// unreadable while compiling cleanly.
+pub(super) trait VersionedFile {
+    const FORMAT_VERSION: u32;
+}
+
+impl VersionedFile for SourceProject {
+    const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
+}
+impl VersionedFile for EditionManifest {
+    const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
+}
+impl VersionedFile for crate::utilities::translation_operations::TranslationOperation {
+    const FORMAT_VERSION: u32 = crate::utilities::translation_operations::OPERATION_FORMAT_VERSION;
+}
+impl VersionedFile for crate::utilities::editorial::EditorialState {
+    const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
+}
+impl VersionedFile for crate::utilities::editorial::PendingEditorialWrite {
+    const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
+}
+impl VersionedFile for crate::utilities::editorial_drafts::DraftCheckpoint {
+    const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
+}
+impl VersionedFile for crate::utilities::editorial_drafts::RefreshReview {
+    const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
+}
+
+/// Read a versioned JSON file. Each record type carries its own version, so the pairing is
+/// decided by the type rather than by an argument a caller could get wrong.
+pub(super) fn read_manifest<T: DeserializeOwned + VersionedFile>(path: &Path) -> Result<Option<T>> {
+    let expected_version = T::FORMAT_VERSION;
     match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),

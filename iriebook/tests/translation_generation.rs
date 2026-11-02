@@ -1009,3 +1009,49 @@ async fn cancelling_a_chapter_owned_by_another_attempt_is_refused_rather_than_wr
         "a cancel that owns nothing must not write"
     );
 }
+
+#[tokio::test]
+async fn a_run_sends_the_effort_the_plan_recorded_and_keeps_the_planned_spans() {
+    use iriebook::utilities::translation_operations::ReasoningEffort;
+
+    let f = Fixture::new();
+    let mut request = f.request(f.chapter());
+    request.effort = ReasoningEffort::High;
+    let GenerationPreview::Planned { operation, .. } =
+        f.manager().preview(&f.edition, request).unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    let spans_before: Vec<(u32, u32)> = operation
+        .batches
+        .iter()
+        .map(|batch| (batch.passage_start, batch.passage_end))
+        .collect();
+
+    // The connection's effort is nowhere on the run path: the record is the only source.
+    let provider = ScriptedProvider::new();
+    f.manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+
+    let calls = provider.calls();
+    assert!(!calls.is_empty());
+    assert!(
+        calls
+            .iter()
+            .all(|call| call.reasoning_effort == Some(ReasoningEffort::High)),
+        "every request must carry the effort the plan was made under"
+    );
+    let after = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert_eq!(after.budget.reasoning_effort, ReasoningEffort::High);
+    let spans_after: Vec<(u32, u32)> = after
+        .batches
+        .iter()
+        .map(|batch| (batch.passage_start, batch.passage_end))
+        .collect();
+    assert_eq!(
+        spans_before, spans_after,
+        "a resume must not re-derive batches from a different budget"
+    );
+}

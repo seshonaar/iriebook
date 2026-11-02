@@ -1008,3 +1008,35 @@ mod opencode_go_tests {
         assert_eq!(provider.provider_name(), "opencode_go");
     }
 }
+
+#[cfg(test)]
+mod reasoning_effort_wire_tests {
+    use super::*;
+    use crate::resource_access::translation_provider::{Message, MessageRole};
+
+    fn request() -> TranslationRequest {
+        TranslationRequest {
+            model: "example/model".into(),
+            messages: vec![Message {
+                role: MessageRole::User,
+                content: "<<<PASSAGE 1>>>\nText\n<<<END PASSAGE 1>>>\n".into(),
+            }],
+            reserved_output_tokens: 400,
+            reasoning_effort: None,
+        }
+    }
+
+    #[test]
+    fn the_body_carries_the_planned_effort_and_nothing_when_there_is_none() {
+        let mut request = request();
+        let body = chat_request_body(&request);
+        assert!(
+            body.get("reasoning_effort").is_none(),
+            "an undeclared effort must not be invented by the adapter"
+        );
+
+        request.reasoning_effort = Some(ReasoningEffort::Low);
+        let body = chat_request_body(&request);
+        assert_eq!(body["reasoning_effort"], "low");
+    }
+}
