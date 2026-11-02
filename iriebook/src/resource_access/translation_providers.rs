@@ -50,6 +50,12 @@ impl ProviderKind {
         }
     }
 
+    /// Whether this kind cannot work without a stored secret. Kept in the taxonomy so the
+    /// facade carries no vendor special-casing when a second authenticated kind appears.
+    pub fn requires_credential(self) -> bool {
+        matches!(self, Self::OpenRouter)
+    }
+
     /// Default endpoint for the kind, so a user only supplies an alternative when needed.
     pub fn default_base_url(self) -> &'static str {
         match self {
@@ -239,7 +245,7 @@ impl HttpProvider {
 
 /// Diagnosis without foreign text: this detail is written into a durable operation record,
 /// which is committed, so the endpoint's response body must not enter a book's history.
-fn map_status(status: reqwest::StatusCode, _body: &[u8]) -> ProviderError {
+fn map_status(status: reqwest::StatusCode) -> ProviderError {
     let kind = match status.as_u16() {
         401 | 403 => ProviderErrorKind::Unauthorized,
         429 => ProviderErrorKind::RateLimited,
@@ -296,7 +302,7 @@ impl TranslationProvider for HttpProvider {
         let status = response.status();
         let bytes = response.bytes().await.map_err(map_transport)?;
         if !status.is_success() {
-            return Err(map_status(status, &bytes));
+            return Err(map_status(status));
         }
         parse_model_list(&bytes)
     }
@@ -328,7 +334,7 @@ impl TranslationProvider for HttpProvider {
         let status = response.status();
         let bytes = response.bytes().await.map_err(map_transport)?;
         if !status.is_success() {
-            return Err(map_status(status, &bytes));
+            return Err(map_status(status));
         }
         parse_chat_response(&bytes)
     }
