@@ -246,6 +246,16 @@ const operationsOf = workspace => {
     .filter(Boolean);
 };
 const only = (records, message) => { assert.equal(records.length, 1, message); return records[0]; };
+/** Nothing a journey produces may carry credential material. */
+function assertNoCredentialFragments(label, text) {
+  for (const pattern of [/Bearer\s/i, /Authorization:/i, /sk-[A-Za-z0-9]{8,}/, /api[_-]?key\s*[=:]/i]) {
+    assert.ok(!pattern.test(text), `${label} must not contain credential-like text (matched ${pattern})`);
+  }
+}
+const snapshotTexts = workspace => {
+  const folder = path.join(workspace.editionDir, ".iriebook", "translation", "snapshots");
+  return existsSync(folder) ? readdirSync(folder).map(name => readFileSync(path.join(folder, name), "utf8")) : [];
+};
 const completedCount = record => record.batches.filter(batch => batch.outcome.state === "completed").length;
 async function waitUntil(check, timeoutMs, message, interval = 100) {
   const deadline = Date.now() + timeoutMs;
@@ -279,6 +289,7 @@ try {
   try {
     await helpers.createEdition("generation-kill-en");
     await helpers.addConnection("Offline slow", "deterministic/slow");
+    await helpers.addConnection("Offline fail-2", "deterministic/fail-batch-2");
     await helpers.assignTranslator("Offline slow");
     await helpers.press(planButton);
     const summary = await helpers.summaryValues();
@@ -357,6 +368,11 @@ try {
     assert.equal(acknowledged.record.batches[1].outcome.state, "outcome_unknown",
       "acknowledging must not dispatch or resolve the batch by itself");
 
+    // The resume runs with a connection that fails on the SECOND call of any run, so the
+    // dispatch scope is provable behaviourally: if the finished batch had been re-sent,
+    // the second call would fail on the next batch and it could not complete.
+    await helpers.openConnections();
+    await helpers.assignTranslator("Offline fail-2");
     const samples = [completedCount(acknowledged.record)];
     let sampling = true;
     const sampler = (async () => {
@@ -370,8 +386,21 @@ try {
     })();
     await helpers.press(resumeButton, 15000, "an acknowledged attempt must offer Resume");
     await helpers.locate(generationOutcome, 60000, "the resume must report a verdict");
+    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Incomplete", 60000,
+      "the second provider call of this resume must fail, so the run cannot finish in one pass");
+    assert.equal(await helpers.text(generationProgress), `2 of ${total} batches completed`,
+      "the resume must complete the missing batch and stop at the next failure");
+    assert.equal((await helpers.batches())[0]?.state, "completed",
+      "the finished batch must still be completed after the resume");
+    assert.equal((await helpers.batches())[1]?.state, "completed",
+      "the first call of the resume must have been the missing batch (a re-send would have failed here)");
+    assert.deepEqual(only(operationsOf(w), "the operation is missing").record.batches[0].outcome, batchOneOutcome,
+      "the finished batch must stay byte-identical - it was never re-dispatched");
+
+    await helpers.press(resumeButton, 15000, "the still-incomplete attempt must offer Resume again");
+    await helpers.locate(generationOutcome, 60000, "the second resume must report a verdict");
     await driver.wait(async () => (await helpers.text(generationOutcome)) === "Completed", 60000,
-      "the acknowledged resume must complete the remaining batches");
+      "the second resume must complete the remaining batch");
     sampling = false;
     await sampler;
 
@@ -388,7 +417,24 @@ try {
     assert.deepEqual(finished.record.acknowledged_unknown, [],
       "the retry must clear the acknowledgement it consumed");
     finishedRaw = finished.raw;
+    const settingsText = readFileSync(connectionsFile(), "utf8");
+    const panelText = await driver.executeScript(
+      "const s=document.querySelector(\"[data-testid='generation-section']\"); return s ? s.innerText : ''");
+    assertNoCredentialFragments("the connection settings", settingsText);
+    assertNoCredentialFragments("the operation record", finished.raw);
+    assertNoCredentialFragments("the panel", panelText);
+    for (const text of snapshotTexts(w)) assertNoCredentialFragments("a retained snapshot", text);
+    assert.ok(!/"(secret|credential|token|api_?key)"\s*:\s*"[^"]+"/i.test(settingsText),
+      "no stored credential may be present in the machine-local settings");
+    await helpers.openConnections();
+    const credentialTexts = await driver.findElements(By.css("[data-testid^='credential-']"));
+    assert.ok(credentialTexts.length >= 1, "each connection must report its credential state");
+    for (const element of credentialTexts) {
+      assert.equal((await element.getText()).trim(), "No credential stored",
+        "every connection must report its credential as absent");
+    }
     console.log("RESUME ok: after acknowledgement only the missing batches were dispatched; the finished batch and its output never changed");
+    console.log("CREDENTIALS ok: no credential was stored and no credential-like text appears in settings, records, snapshots or the panel");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
