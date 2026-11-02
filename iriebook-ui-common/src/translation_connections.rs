@@ -58,6 +58,9 @@ pub struct ConnectionView {
     pub capabilities: ConnectionCapabilitiesView,
     /// Declared model window, when this machine knows it. `None` means the domain fallback.
     pub context_window: Option<u32>,
+    /// Declared reasoning effort, when this machine chooses one. `None` means the endpoint's own
+    /// default, which for a reasoning model can spend the output budget before translating.
+    pub reasoning_effort: Option<String>,
     /// `present`, `absent` or `unavailable`. Never the secret itself.
     pub credential: String,
 }
@@ -88,6 +91,7 @@ pub struct ConnectionDraft {
     pub model: String,
     pub capabilities: ConnectionCapabilitiesView,
     pub context_window: Option<u32>,
+    pub reasoning_effort: Option<String>,
 }
 
 fn kind_from(value: &str) -> Result<ProviderKind> {
@@ -128,6 +132,7 @@ fn view(
             model: record.model.clone(),
             capabilities: record.capabilities.into(),
             context_window: record.context_window,
+            reasoning_effort: record.reasoning_effort.clone(),
             credential: credential_label(facade.credential_state(record.id)).into(),
         });
     }
@@ -187,6 +192,7 @@ pub fn upsert(
             model: draft.model.clone(),
             capabilities: draft.capabilities.clone().into(),
             context_window: draft.context_window,
+            reasoning_effort: draft.reasoning_effort.clone(),
         };
         record.validate()?;
         match settings

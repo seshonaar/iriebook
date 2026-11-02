@@ -59,6 +59,7 @@ fn draft(name: &str) -> ConnectionDraft {
             usage_reporting: true,
         },
         context_window: None,
+        reasoning_effort: None,
     }
 }
 

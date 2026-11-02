@@ -857,7 +857,7 @@ export type ConnectionDraft = {
 /**
  * `None` creates a connection; `Some` edits that identity in place.
  */
-id: string | null; name: string; kind: string; base_url: string; model: string; capabilities: ConnectionCapabilitiesView; context_window: number | null }
+id: string | null; name: string; kind: string; base_url: string; model: string; capabilities: ConnectionCapabilitiesView; context_window: number | null; reasoning_effort: string | null }
 export type ConnectionSettingsView = {
 /**
  * Pass this back on the next mutation. It is the only concurrency token the UI holds.
@@ -868,6 +868,11 @@ export type ConnectionView = { id: string; name: string; kind: string; base_url:
  * Declared model window, when this machine knows it. `None` means the domain fallback.
  */
 context_window: number | null;
+/**
+ * Declared reasoning effort, when this machine chooses one. `None` means the endpoint's own
+ * default, which for a reasoning model can spend the output budget before translating.
+ */
+reasoning_effort: string | null;
 /**
  * `present`, `absent` or `unavailable`. Never the secret itself.
  */

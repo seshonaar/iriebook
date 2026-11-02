@@ -4,6 +4,7 @@ import type { ConnectionCapabilitiesView, ConnectionDraft } from "../../bindings
 import { useTranslationConnections } from "../../hooks/useTranslationConnections";
 
 const KINDS = ["open_router", "open_code_go", "open_ai_compatible", "deterministic"] as const;
+const EFFORTS = ["none", "minimal", "low", "medium", "high"] as const;
 
 const DECLARED: ConnectionCapabilitiesView = {
   model_discovery: true,
@@ -21,6 +22,10 @@ function emptyDraft(): ConnectionDraft {
     model: "",
     capabilities: DECLARED,
     context_window: null,
+    // A declared effort rather than the endpoint's default: measured on a real endpoint, the
+    // default spent the whole output reservation on reasoning and returned almost no text.
+    // Raising it is a deliberate quality choice that also shrinks the safe batch size.
+    reasoning_effort: "none",
   };
 }
 
@@ -45,6 +50,7 @@ export function TranslationConnectionsSettings() {
       model: connection.model,
       capabilities: connection.capabilities,
       context_window: connection.context_window,
+      reasoning_effort: connection.reasoning_effort,
     });
     setSecret("");
     setSecretFor(null);
@@ -80,6 +86,9 @@ export function TranslationConnectionsSettings() {
             <code>{connection.model}</code>
             {connection.context_window !== null && (
               <span>{t("translation.connections.windowShort", { tokens: connection.context_window })}</span>
+            )}
+            {connection.reasoning_effort !== null && (
+              <span>{t(`translation.connections.effort.${connection.reasoning_effort}`)}</span>
             )}
             <span data-testid={`credential-${connection.id}`}>
               {t(`translation.connections.credential.${connection.credential}`)}
@@ -149,6 +158,16 @@ export function TranslationConnectionsSettings() {
               ...draft,
               context_window: event.target.value.trim() === "" ? null : Number(event.target.value),
             })} />
+        </label>
+        <label>{t("translation.connections.reasoningEffort")}
+          <select aria-label={t("translation.connections.reasoningEffort")}
+            value={draft.reasoning_effort ?? ""}
+            onChange={event => setDraft({ ...draft, reasoning_effort: event.target.value || null })}>
+            <option value="">{t("translation.connections.effort.endpointDefault")}</option>
+            {EFFORTS.map(effort => (
+              <option key={effort} value={effort}>{t(`translation.connections.effort.${effort}`)}</option>
+            ))}
+          </select>
         </label>
         <button type="button" disabled={connections.busy || !connections.view} onClick={() => void save()}>
           {t("translation.connections.save")}

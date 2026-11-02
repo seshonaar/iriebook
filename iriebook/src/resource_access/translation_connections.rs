@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 /// Pre-release format. Adding a field still bumps it: the version is a statement about the
 /// shape, and `deny_unknown_fields` is a corruption guard rather than a compatibility promise.
-pub const CONNECTIONS_FORMAT_VERSION: u32 = 2;
+pub const CONNECTIONS_FORMAT_VERSION: u32 = 3;
 const FILE: &str = "connections.json";
 
 /// Stable connection identity. A record may be renamed or repointed; its identity does not move.
@@ -72,7 +72,16 @@ pub struct ConnectionRecord {
     /// probing by sending an oversized request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_window: Option<u32>,
+    /// How much internal reasoning the model should spend, when the endpoint supports it.
+    /// Declared rather than assumed: an unset value means the endpoint's default, and a
+    /// reasoning model's default can consume the whole output reservation before translating.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reasoning_effort: Option<String>,
 }
+
+/// The values the OpenAI-compatible family accepts. Validated here so a typo fails at save
+/// time with a clear message rather than as an HTTP 400 in the middle of a paid batch.
+pub const REASONING_EFFORTS: [&str; 5] = ["none", "minimal", "low", "medium", "high"];
 
 impl ConnectionRecord {
     pub fn new(name: &str, kind: ProviderKind) -> Self {
@@ -84,6 +93,7 @@ impl ConnectionRecord {
             model: String::new(),
             capabilities: kind.default_capabilities(),
             context_window: None,
+            reasoning_effort: None,
         }
     }
 
@@ -101,6 +111,12 @@ impl ConnectionRecord {
             !self.base_url.contains('@'),
             "A connection endpoint must not embed credentials"
         );
+        if let Some(effort) = &self.reasoning_effort {
+            ensure!(
+                REASONING_EFFORTS.contains(&effort.as_str()),
+                "Unknown reasoning effort {effort:?}; expected one of {REASONING_EFFORTS:?}"
+            );
+        }
         Ok(())
     }
 }
@@ -375,6 +391,7 @@ impl TranslationConnections {
                 credential,
                 capabilities: record.capabilities,
                 context_window: record.context_window,
+                reasoning_effort: record.reasoning_effort.clone(),
             },
         )
     }

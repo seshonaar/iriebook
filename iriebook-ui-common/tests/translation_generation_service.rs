@@ -144,6 +144,7 @@ fn a_connection_edited_a_moment_ago_is_what_the_plan_uses() {
         model: "deterministic/second".into(),
         capabilities: settings.connections[0].capabilities.clone(),
         context_window: None,
+        reasoning_effort: None,
     };
     draft.model = "deterministic/second".into();
     editor::upsert(&fixture.connections, draft, &settings.revision).unwrap();

@@ -66,9 +66,13 @@ impl ContextBudget {
     /// scaffolding do not grow with the model.
     pub const PROTOCOL_OVERHEAD: u32 = 512;
 
-    /// Translation output length relative to the source it translates, in percent. Translated
-    /// prose runs somewhat longer than the original; the reservation must cover the longer side.
-    pub const OUTPUT_TO_INPUT_PERCENT: u32 = 125;
+    /// Translation output length relative to the source it translates, in percent.
+    ///
+    /// Measured, not guessed: English → Romanian on a real batch used ~148 output tokens per 100
+    /// source tokens, because the target language tokenizes worse than the source. 160 leaves a
+    /// margin for languages that expand further. A reservation below the true ratio truncates the
+    /// answer and the batch is then rejected structurally — after it has been paid for.
+    pub const OUTPUT_TO_INPUT_PERCENT: u32 = 160;
 
     /// Share of the output reservation that reasoning may consume before the answer starts, in
     /// percent. A reasoning model spends from the same allowance, and a batch sized as if it did
@@ -558,8 +562,8 @@ mod budget_policy_tests {
             "the batch is bounded by what can be answered, not by the window: {}",
             budget.available_input()
         );
-        // The plan still uses far more than the old 128k fallback would have allowed.
-        assert!(budget.available_input() > 16_000);
+        // Still a large batch — a long chapter in a handful of pieces — just not a million tokens.
+        assert!(budget.available_input() > 10_000);
     }
 
     #[test]
