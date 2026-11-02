@@ -66,6 +66,13 @@ impl ProviderKind {
         matches!(self, Self::OpenRouter | Self::OpenCodeGo)
     }
 
+    /// Whether the vendor requires a stable per-conversation session identity on every request.
+    /// A fact about the vendor's routing, not a header the kind can produce: the identity is
+    /// instance state, so the adapter mints it once and owns it.
+    pub fn requires_session_identity(self) -> bool {
+        matches!(self, Self::OpenCodeGo)
+    }
+
     /// Where this kind serves its model list, given the connection's base URL. Go publishes it
     /// beside the chat namespace rather than inside it, so the taxonomy answers instead of the
     /// adapter guessing at string shapes.
@@ -244,14 +251,21 @@ pub fn parse_model_list(bytes: &[u8]) -> Result<Vec<ModelDescriptor>, ProviderEr
 pub struct HttpProvider {
     config: ProviderConfig,
     client: reqwest::Client,
-    /// Headers this kind requires on every request. Kept as data so a test can assert them
-    /// without a network, and so the adapter never grows vendor branches at the call site.
+    /// Headers every request carries regardless of vendor. Kept as data so a test can assert
+    /// them without a network.
     headers: reqwest::header::HeaderMap,
+    /// This adapter's session identity, when the vendor asks for one. One instance is one run,
+    /// so the value is minted exactly once, here, and never recomputed.
+    ///
+    /// Today it buys routing and prompt-cache affinity only. If a vendor ever ties
+    /// deduplication or billing to it, it stops being instance state and becomes a durable fact
+    /// of the attempt, belonging in the operation record beside the dispatch digest — not here.
+    session: Option<String>,
 }
 
 /// Identify the client rather than the HTTP library, as endpoints that route on traffic shape
-/// ask for. One home for the name.
-const USER_AGENT: &str = concat!("IrieBook/", env!("CARGO_PKG_VERSION"));
+/// ask for. Product-wide, so it is a constant rather than something the taxonomy varies.
+pub const USER_AGENT: &str = concat!("IrieBook/", env!("CARGO_PKG_VERSION"));
 
 impl HttpProvider {
     pub fn new(config: ProviderConfig) -> Result<Self, ProviderError> {
@@ -261,17 +275,26 @@ impl HttpProvider {
             ));
         }
         config.validate()?;
-        let headers = request_headers(config.kind);
+        let session = config
+            .kind
+            .requires_session_identity()
+            .then(|| uuid::Uuid::new_v4().to_string());
         Ok(Self {
             config,
             client: reqwest::Client::new(),
-            headers,
+            headers: static_headers(),
+            session,
         })
     }
 
-    /// Headers this provider kind requires on every request.
+    /// Headers every request carries, independent of vendor.
     pub fn headers(&self) -> &reqwest::header::HeaderMap {
         &self.headers
+    }
+
+    /// This run's session identity, if the vendor requires one.
+    pub fn session_identity(&self) -> Option<&str> {
+        self.session.as_deref()
     }
 
     fn url(&self, path: &str) -> String {
@@ -280,6 +303,10 @@ impl HttpProvider {
 
     fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let request = request.headers(self.headers.clone());
+        let request = match &self.session {
+            Some(session) => request.header("x-opencode-session", session),
+            None => request,
+        };
         match &self.config.credential {
             Some(credential) => request.bearer_auth(credential),
             None => request,
@@ -287,20 +314,11 @@ impl HttpProvider {
     }
 }
 
-/// One session identity per adapter instance, which is one run. Endpoints that route on session
-/// affinity need it to be stable across the batches of that run and different for the next one;
-/// a fresh identity per adapter gives exactly that without persisting anything.
-fn request_headers(kind: ProviderKind) -> reqwest::header::HeaderMap {
-    use reqwest::header::{HeaderMap, HeaderName, HeaderValue, USER_AGENT as USER_AGENT_HEADER};
+fn static_headers() -> reqwest::header::HeaderMap {
+    use reqwest::header::{HeaderMap, HeaderValue, USER_AGENT as USER_AGENT_HEADER};
     let mut headers = HeaderMap::new();
     if let Ok(value) = HeaderValue::from_str(USER_AGENT) {
         headers.insert(USER_AGENT_HEADER, value);
-    }
-    if kind == ProviderKind::OpenCodeGo {
-        let session = uuid::Uuid::new_v4().to_string();
-        if let Ok(value) = HeaderValue::from_str(&session) {
-            headers.insert(HeaderName::from_static("x-opencode-session"), value);
-        }
     }
     headers
 }
@@ -878,21 +896,11 @@ mod opencode_go_tests {
     }
 
     #[test]
-    fn the_adapter_sends_a_session_and_identifies_the_client() {
+    fn the_adapter_identifies_the_client_rather_than_the_http_library() {
         let provider = HttpProvider::new(config(Some("secret"))).unwrap();
-        let headers = provider.headers();
-        assert_eq!(
-            headers
-                .get("x-opencode-session")
-                .unwrap()
-                .to_str()
-                .unwrap()
-                .len(),
-            36,
-            "a UUID session identity, stable for this adapter and fresh for the next"
-        );
         assert!(
-            headers
+            provider
+                .headers()
                 .get(reqwest::header::USER_AGENT)
                 .unwrap()
                 .to_str()
@@ -902,13 +910,28 @@ mod opencode_go_tests {
     }
 
     #[test]
-    fn other_kinds_are_not_given_a_session_header_they_never_asked_for() {
+    fn a_session_identity_is_stable_for_one_instance_and_fresh_for_the_next() {
+        let first = HttpProvider::new(config(Some("secret"))).unwrap();
+        let second = HttpProvider::new(config(Some("secret"))).unwrap();
+
+        let identity = first.session_identity().unwrap().to_string();
+        assert_eq!(first.session_identity(), Some(identity.as_str()));
+        assert_ne!(
+            first.session_identity(),
+            second.session_identity(),
+            "one instance is one run, and the next run must not inherit its routing identity"
+        );
+    }
+
+    #[test]
+    fn other_kinds_are_not_given_a_session_identity_they_never_asked_for() {
         let provider = HttpProvider::new(ProviderConfig {
             kind: ProviderKind::OpenRouter,
             ..config(Some("secret"))
         })
         .unwrap();
-        assert!(provider.headers().get("x-opencode-session").is_none());
+        assert!(!provider.config.kind.requires_session_identity());
+        assert!(provider.session_identity().is_none());
     }
 
     #[test]
