@@ -435,6 +435,114 @@ async editorialRecover(bookPath: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+async translationConnectionsView() : Promise<Result<ConnectionSettingsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_connections_view") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationConnectionsUpsert(draft: ConnectionDraft, expectedRevision: string) : Promise<Result<ConnectionSettingsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_connections_upsert", { draft, expectedRevision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationConnectionsRemove(id: string, expectedRevision: string) : Promise<Result<ConnectionSettingsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_connections_remove", { id, expectedRevision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationConnectionsSetRole(role: string, connection: string | null, expectedRevision: string) : Promise<Result<ConnectionSettingsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_connections_set_role", { role, connection, expectedRevision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationConnectionsStoreSecret(id: string, secret: string) : Promise<Result<ConnectionSettingsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_connections_store_secret", { id, secret }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationConnectionsClearSecret(id: string) : Promise<Result<ConnectionSettingsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_connections_clear_secret", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationGenerationPreview(bookPath: string, request: GenerationStartRequest) : Promise<Result<GenerationPreviewView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_preview", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationGenerationRegenerate(bookPath: string, superseded: string, request: GenerationStartRequest) : Promise<Result<GenerationPreviewView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_regenerate", { bookPath, superseded, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Start or resume a run. Returns as soon as the run is scheduled; progress and the verdict
+ * arrive as events, so navigating away cannot silently abort a dispatched batch.
+ */
+async translationGenerationStart(bookPath: string, operation: string, connection: string | null) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_start", { bookPath, operation, connection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationGenerationCancel(bookPath: string, operation: string) : Promise<Result<GenerationOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_cancel", { bookPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationGenerationAcknowledge(bookPath: string, operation: string, batches: number[]) : Promise<Result<GenerationOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_acknowledge", { bookPath, operation, batches }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationGenerationOperations(bookPath: string) : Promise<Result<GenerationOperationView[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_operations", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationGenerationOperation(bookPath: string, operation: string) : Promise<Result<GenerationOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_operation", { bookPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async githubDeviceFlowStart() : Promise<Result<DeviceFlowInfo, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("github_device_flow_start") };
@@ -666,6 +774,9 @@ gitOperationProgressEvent: GitOperationProgressEvent,
 googleDocsBatchSyncUpdateEvent: GoogleDocsBatchSyncUpdateEvent,
 googleDocsProgressEvent: GoogleDocsProgressEvent,
 processingUpdateEvent: ProcessingUpdateEvent,
+translationGenerationFailedEvent: TranslationGenerationFailedEvent,
+translationGenerationFinishedEvent: TranslationGenerationFinishedEvent,
+translationGenerationProgressEvent: TranslationGenerationProgressEvent,
 updateProgressEvent: UpdateProgressEvent
 }>({
 bookListChangedEvent: "book-list-changed-event",
@@ -674,6 +785,9 @@ gitOperationProgressEvent: "git-operation-progress-event",
 googleDocsBatchSyncUpdateEvent: "google-docs-batch-sync-update-event",
 googleDocsProgressEvent: "google-docs-progress-event",
 processingUpdateEvent: "processing-update-event",
+translationGenerationFailedEvent: "translation-generation-failed-event",
+translationGenerationFinishedEvent: "translation-generation-finished-event",
+translationGenerationProgressEvent: "translation-generation-progress-event",
 updateProgressEvent: "update-progress-event"
 })
 
@@ -738,6 +852,22 @@ export type BookSatelliteFile = { file_name: string; label: string }
  * Result of changing a book's source file
  */
 export type ChangeBookResult = { new_book_path: string; books: BookInfo[]; updated_book_index: number | null }
+export type ConnectionCapabilitiesView = { model_discovery: boolean; structured_output: boolean; cancellation: boolean; usage_reporting: boolean }
+export type ConnectionDraft = {
+/**
+ * `None` creates a connection; `Some` edits that identity in place.
+ */
+id: string | null; name: string; kind: string; base_url: string; model: string; capabilities: ConnectionCapabilitiesView }
+export type ConnectionSettingsView = {
+/**
+ * Pass this back on the next mutation. It is the only concurrency token the UI holds.
+ */
+revision: string; connections: ConnectionView[]; roles: RoleSelectionView }
+export type ConnectionView = { id: string; name: string; kind: string; base_url: string; model: string; capabilities: ConnectionCapabilitiesView;
+/**
+ * `present`, `absent` or `unavailable`. Never the secret itself.
+ */
+credential: string }
 /**
  * Event emitted when a cover should be reloaded
  * The UI should query cover status after receiving this event
@@ -880,6 +1010,49 @@ export type EditorWriteResult = { workspace: EditorWorkspace; operation_error: s
  * NewType wrapper for folder path in session
  */
 export type FolderPath = string
+export type GenerationBatchView = { index: number; passage_start: number; passage_end: number; estimated_input_tokens: number; reserved_output_tokens: number;
+/**
+ * `planned | dispatched | completed | failed | rejected | outcome_unknown`
+ */
+state: string }
+export type GenerationOperationView = { id: string; chapter: string; attempt: number; supersedes: string | null;
+/**
+ * `planned | running | cancel_requested | incomplete | completed | superseded`
+ */
+status: string; provider: string; model: string; created_at: string; updated_at: string; total_batches: number; completed_batches: number; resumable_batches: number[]; failed_batches: number[]; rejected_batches: number[];
+/**
+ * Dispatched but unresolved: may already have run and been billed.
+ */
+unknown_batches: number[]; acknowledged_batches: number[]; batches: GenerationBatchView[] }
+export type GenerationOutcomeView = {
+/**
+ * `completed | incomplete | cancelled | needs_acknowledgement | inputs_changed |
+ * segmentation_changed | already_finished`
+ */
+state: string; operation: GenerationOperationView;
+/**
+ * Batches whose outcome is unknown and which still need a human acknowledgement.
+ */
+acknowledgement_required: number[];
+/**
+ * Batches whose stored output did not pass structural validation.
+ */
+rejected_batches: number[] }
+export type GenerationPreviewView = {
+/**
+ * Present only when a plan was persisted. A refusal persists nothing.
+ */
+operation: GenerationOperationView | null; summary: PlanSummaryView | null; refusal: GenerationRefusalView | null }
+export type GenerationRefusalView = { message: string;
+/**
+ * Machine-readable reason tag, so the presentation layer can translate it.
+ */
+reason: string; context_window: number; available_input: number }
+export type GenerationStartRequest = { chapter: string;
+/**
+ * `None` uses the translator role. An explicit identity is never silently replaced.
+ */
+connection: string | null; instructions: string | null }
 /**
  * Git commit information
  */
@@ -969,6 +1142,7 @@ export type PdfPageProfile =
 export type PdfPageProfileInfo = { profile: PdfPageProfile; label: string; width: string; height: string; identifier_display: IdentifierDisplayMode }
 export type PdfProfileImageKind = "cover" | "print_cover"
 export type PdfProfileState = { active_profile: PdfPageProfile; available_profiles: PdfPageProfileInfo[]; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string; cover_path: string | null; print_cover_path: string | null }
+export type PlanSummaryView = { estimator: string; context_window: number; reserved_output_per_batch: number; available_input: number; passage_count: number; batch_count: number; instructions_tokens: number; previous_accepted_tokens: number }
 /**
  * Events emitted during book processing (serializable for Tauri events)
  */
@@ -1010,6 +1184,7 @@ file_path: string;
  * Complete diff comparison for this file
  */
 comparison: DiffComparison }
+export type RoleSelectionView = { translator: string | null; assessor: string | null; knowledge: string | null }
 /**
  * Type of diff segment for UI rendering
  */
@@ -1047,6 +1222,18 @@ current_book_mode?: boolean;
  * Persisted publication preferences.
  */
 publication_options?: PublicationOptions }
+/**
+ * Emitted when the run could not start or had to stop because of an error, never a verdict.
+ */
+export type TranslationGenerationFailedEvent = string
+/**
+ * Emitted once when a run settles, whatever the verdict.
+ */
+export type TranslationGenerationFinishedEvent = GenerationOutcomeView
+/**
+ * Emitted while a run is in flight, with the durable record as it stands.
+ */
+export type TranslationGenerationProgressEvent = GenerationOperationView
 /**
  * Update progress status
  */

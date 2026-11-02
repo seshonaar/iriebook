@@ -1,0 +1,93 @@
+{
+  "connections": {
+    "title": "Translation connections",
+    "machineLocal": "Connections, endpoints and credentials stay on this machine. They are never saved inside a book and never travel with a repository.",
+    "reload": "Reload settings",
+    "list": "Saved connections",
+    "empty": "No connections yet. Add one below.",
+    "add": "Add a connection",
+    "editing": "Editing a connection",
+    "edit": "Edit",
+    "remove": "Remove",
+    "name": "Name",
+    "kindLabel": "Kind",
+    "endpoint": "Endpoint",
+    "endpointHint": "Leave empty to use the kind's usual endpoint",
+    "model": "Model",
+    "save": "Save connection",
+    "secret": "Credential",
+    "secretFor": "Credential for {{name}}",
+    "storeSecret": "Store credential",
+    "clearSecret": "Forget credential",
+    "revision": "Settings revision",
+    "roles": "Roles",
+    "noRole": "Not assigned",
+    "role": {
+      "translator": "Translator",
+      "assessor": "Assessor",
+      "knowledge": "Knowledge"
+    },
+    "kind": {
+      "open_router": "OpenRouter",
+      "open_ai_compatible": "OpenAI-compatible server",
+      "deterministic": "Offline deterministic (no network)"
+    },
+    "credential": {
+      "present": "Credential stored",
+      "absent": "No credential stored",
+      "unavailable": "Credential store unavailable"
+    }
+  },
+  "generation": {
+    "title": "Translation generation",
+    "forChapter": "Generation for {{heading}}",
+    "plan": "Plan this chapter",
+    "start": "Translate this chapter",
+    "resume": "Resume",
+    "stop": "Stop",
+    "regenerate": "Regenerate this attempt",
+    "refused": "Planning refused",
+    "planSummary": "Plan summary",
+    "passages": "Passages",
+    "batches": "Batches",
+    "availableInput": "Available input tokens",
+    "estimator": "Estimator",
+    "provider": "Provider",
+    "model": "Model",
+    "attempt": "Current attempt",
+    "attemptNumber": "Attempt {{attempt}}",
+    "progress": "{{completed}} of {{total}} batches completed",
+    "batchList": "Batch states",
+    "unknown": "Unacknowledged batches",
+    "unknownExplanation": "Batches {{batches}} were dispatched and their outcome is unknown. They may already have run and been billed. Acknowledge them before resuming.",
+    "acknowledge": "I understand these may have been billed",
+    "reason": {
+      "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window. Reduce them or use a connection with a larger window.",
+      "passage_exceeds_budget": "One paragraph cannot fit a single batch. Split the paragraph in the source.",
+      "window_too_small": "The connection's context window leaves no room for the chapter.",
+      "empty_chapter": "This chapter has no translatable text."
+    },
+    "state": {
+      "planned": "Planned",
+      "running": "Translating",
+      "cancel_requested": "Stopping",
+      "incomplete": "Incomplete",
+      "completed": "Completed",
+      "superseded": "Superseded",
+      "cancelled": "Stopped",
+      "needs_acknowledgement": "Waiting for acknowledgement",
+      "inputs_changed": "The chapter changed since this plan was made",
+      "segmentation_changed": "The chapter is divided differently now",
+      "already_finished": "This attempt is already finished"
+    },
+    "batchState": {
+      "planned": "planned",
+      "dispatched": "dispatched",
+      "completed": "completed",
+      "failed": "failed",
+      "rejected": "rejected (output kept)",
+      "outcome_unknown": "outcome unknown",
+      "cancelled": "stopped"
+    }
+  }
+}

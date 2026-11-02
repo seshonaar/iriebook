@@ -168,6 +168,29 @@ vi.mock("../bindings", () => ({
     googleUnlinkDoc: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: null })
     ),
+    // Translation connections and generation
+    translationConnectionsView: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: { revision: "revision-0", connections: [], roles: { translator: null, assessor: null, knowledge: null } },
+      })
+    ),
+    translationConnectionsUpsert: vi.fn(),
+    translationConnectionsRemove: vi.fn(),
+    translationConnectionsSetRole: vi.fn(),
+    translationConnectionsStoreSecret: vi.fn(),
+    translationConnectionsClearSecret: vi.fn(),
+    translationGenerationPreview: vi.fn(),
+    translationGenerationRegenerate: vi.fn(),
+    translationGenerationStart: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
+    translationGenerationCancel: vi.fn(),
+    translationGenerationAcknowledge: vi.fn(),
+    translationGenerationOperations: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: [] })
+    ),
+    translationGenerationOperation: vi.fn(),
   },
   events: {
     processingUpdateEvent: {
@@ -196,6 +219,21 @@ vi.mock("../bindings", () => ({
       emit: vi.fn(),
     },
     updateProgressEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationGenerationProgressEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationGenerationFinishedEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationGenerationFailedEvent: {
       listen: vi.fn(() => Promise.resolve(() => {})),
       once: vi.fn(() => Promise.resolve(() => {})),
       emit: vi.fn(),

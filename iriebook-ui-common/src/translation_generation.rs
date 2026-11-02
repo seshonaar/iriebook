@@ -1,0 +1,506 @@
+//! Translation generation service for presentation adapters.
+//!
+//! The service resolves a connection, builds the adapter through the one factory, and hands
+//! the work to the core manager. It owns no durable truth: every read goes back to the store,
+//! so a status shown here is the status on disk. The only process-local state is the set of
+//! cancellation signals for runs that are actually in flight — a live handle, not a cache.
+
+use anyhow::{Context, Result, ensure};
+use iriebook::engines::translation::{
+    context_budget::{ContextBudget, ContextSummary},
+    generation_validation::StructuralValidator,
+    prompt_assembly::PromptAssembler,
+};
+use iriebook::managers::translation_generation::{
+    GenerationOutcome, GenerationPreview, GenerationRequest, TranslationGenerationManager,
+};
+use iriebook::resource_access::translation_connections::{
+    ConnectionId, ConnectionSettings, TranslationConnections,
+};
+use iriebook::resource_access::translation_provider::CancellationSignal;
+use iriebook::resource_access::translation_providers::{ProviderConfig, ProviderKind, build};
+use iriebook::utilities::{
+    translation_chapters::ChapterId,
+    translation_operations::{BatchOutcome, OperationId, OperationStatus, TranslationOperation},
+};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Mutex},
+};
+use tauri_specta::Event;
+
+/// Planning budget used when generation is started from the UI. Connections do not declare a
+/// context window yet, and discovering one by sending an oversized request would be discovery
+/// by expensive failure. A plan that does not fit is refused and shown as a refusal; nothing
+/// here trims or retries around it.
+pub const DEFAULT_BUDGET: ContextBudget = ContextBudget {
+    context_window: 16_384,
+    reserved_output: 4_096,
+    safety_headroom: 1_024,
+    protocol_overhead: 512,
+};
+
+const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct GenerationBatchView {
+    pub index: u32,
+    pub passage_start: u32,
+    pub passage_end: u32,
+    pub estimated_input_tokens: u32,
+    pub reserved_output_tokens: u32,
+    /// `planned | dispatched | completed | failed | rejected | outcome_unknown`
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct GenerationOperationView {
+    pub id: String,
+    pub chapter: String,
+    pub attempt: u32,
+    pub supersedes: Option<String>,
+    /// `planned | running | cancel_requested | incomplete | completed | superseded`
+    pub status: String,
+    pub provider: String,
+    pub model: String,
+    pub created_at: String,
+    pub updated_at: String,
+    pub total_batches: u32,
+    pub completed_batches: u32,
+    pub resumable_batches: Vec<u32>,
+    pub failed_batches: Vec<u32>,
+    pub rejected_batches: Vec<u32>,
+    /// Dispatched but unresolved: may already have run and been billed.
+    pub unknown_batches: Vec<u32>,
+    pub acknowledged_batches: Vec<u32>,
+    pub batches: Vec<GenerationBatchView>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct PlanSummaryView {
+    pub estimator: String,
+    pub context_window: u32,
+    pub reserved_output_per_batch: u32,
+    pub available_input: u32,
+    pub passage_count: u32,
+    pub batch_count: u32,
+    pub instructions_tokens: u32,
+    pub previous_accepted_tokens: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct GenerationRefusalView {
+    pub message: String,
+    /// Machine-readable reason tag, so the presentation layer can translate it.
+    pub reason: String,
+    pub context_window: u32,
+    pub available_input: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct GenerationPreviewView {
+    /// Present only when a plan was persisted. A refusal persists nothing.
+    pub operation: Option<GenerationOperationView>,
+    pub summary: Option<PlanSummaryView>,
+    pub refusal: Option<GenerationRefusalView>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct GenerationOutcomeView {
+    /// `completed | incomplete | cancelled | needs_acknowledgement | inputs_changed |
+    /// segmentation_changed | already_finished`
+    pub state: String,
+    pub operation: GenerationOperationView,
+    /// Batches whose outcome is unknown and which still need a human acknowledgement.
+    pub acknowledgement_required: Vec<u32>,
+    /// Batches whose stored output did not pass structural validation.
+    pub rejected_batches: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct GenerationStartRequest {
+    pub chapter: String,
+    /// `None` uses the translator role. An explicit identity is never silently replaced.
+    pub connection: Option<String>,
+    pub instructions: Option<String>,
+}
+
+/// Emitted while a run is in flight, with the durable record as it stands.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct TranslationGenerationProgressEvent(pub GenerationOperationView);
+
+/// Emitted once when a run settles, whatever the verdict.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct TranslationGenerationFinishedEvent(pub GenerationOutcomeView);
+
+/// Emitted when the run could not start or had to stop because of an error, never a verdict.
+#[derive(Debug, Clone, Serialize, Type, Event)]
+pub struct TranslationGenerationFailedEvent(pub String);
+
+pub struct TranslationGenerationService {
+    manager: Arc<TranslationGenerationManager>,
+    connections: Arc<TranslationConnections>,
+    /// Runs this process currently owns, by operation. Removed when the run settles.
+    in_flight: Mutex<HashMap<OperationId, CancellationSignal>>,
+}
+
+impl TranslationGenerationService {
+    pub fn new(
+        manager: Arc<TranslationGenerationManager>,
+        connections: Arc<TranslationConnections>,
+    ) -> Self {
+        Self {
+            manager,
+            connections,
+            in_flight: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn connections(&self) -> Arc<TranslationConnections> {
+        self.connections.clone()
+    }
+
+    pub fn preview(
+        &self,
+        book_path: &str,
+        request: GenerationStartRequest,
+    ) -> Result<GenerationPreviewView> {
+        let (edition, request) = self.resolve(book_path, request)?;
+        preview_view(self.manager.preview(edition, request)?)
+    }
+
+    /// Start an attempt that supersedes a previous one. The previous record is retained.
+    pub fn regenerate(
+        &self,
+        book_path: &str,
+        superseded: &str,
+        request: GenerationStartRequest,
+    ) -> Result<GenerationPreviewView> {
+        let (edition, request) = self.resolve(book_path, request)?;
+        let superseded = OperationId::try_from(superseded)?;
+        preview_view(self.manager.regenerate(edition, superseded, request)?)
+    }
+
+    /// Run or resume the missing batches of one operation. `progress` is called with the
+    /// durable record as it changes; it is never called with anything that is not on disk.
+    pub async fn run(
+        &self,
+        book_path: &str,
+        operation: &str,
+        connection: Option<&str>,
+        progress: Option<&(dyn Fn(GenerationOperationView) + Send + Sync)>,
+    ) -> Result<GenerationOutcomeView> {
+        let edition = edition(book_path)?;
+        let id = OperationId::try_from(operation)?;
+        let config = self.compose(connection)?;
+        let provider = build(config).map_err(|error| anyhow::anyhow!(error.to_string()))?;
+        let cancellation = CancellationSignal::new();
+        self.in_flight
+            .lock()
+            .unwrap()
+            .insert(id, cancellation.clone());
+
+        let result = self
+            .drive(edition, id, &*provider, &cancellation, progress)
+            .await;
+        self.in_flight.lock().unwrap().remove(&id);
+        result
+    }
+
+    async fn drive(
+        &self,
+        edition: &Path,
+        id: OperationId,
+        provider: &dyn iriebook::resource_access::translation_provider::TranslationProvider,
+        cancellation: &CancellationSignal,
+        progress: Option<&(dyn Fn(GenerationOperationView) + Send + Sync)>,
+    ) -> Result<GenerationOutcomeView> {
+        let future = self.manager.run(edition, id, provider, cancellation);
+        tokio::pin!(future);
+        // Tell the caller what the record says before the first dispatch, so a slow adapter
+        // shows a truthful starting state instead of an empty panel.
+        if let Some(progress) = progress
+            && let Ok(operation) = self.manager.read(edition, id)
+        {
+            progress(operation_view(&operation));
+        }
+        loop {
+            tokio::select! {
+                result = &mut future => return outcome_view(result?),
+                _ = tokio::time::sleep(PROGRESS_INTERVAL) => {
+                    if let Some(progress) = progress {
+                        // A plain read: the live dispatch marker must not be mistaken for a crash.
+                        if let Ok(operation) = self.manager.read(edition, id) {
+                            progress(operation_view(&operation));
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Stop new dispatch and let the adapter observe cancellation. Returns the settled record.
+    pub fn cancel(&self, book_path: &str, operation: &str) -> Result<GenerationOperationView> {
+        let edition = edition(book_path)?;
+        let id = OperationId::try_from(operation)?;
+        if let Some(signal) = self.in_flight.lock().unwrap().get(&id) {
+            signal.cancel();
+        }
+        Ok(operation_view(&self.manager.cancel(edition, id)?))
+    }
+
+    /// Acknowledge batches whose outcome is unknown. This unlocks an explicit retry; it never
+    /// resends anything by itself.
+    pub fn acknowledge(
+        &self,
+        book_path: &str,
+        operation: &str,
+        batches: &[u32],
+    ) -> Result<GenerationOperationView> {
+        let edition = edition(book_path)?;
+        let id = OperationId::try_from(operation)?;
+        ensure!(
+            !batches.is_empty(),
+            "Acknowledge at least one batch, or leave the operation alone"
+        );
+        Ok(operation_view(
+            &self.manager.acknowledge(edition, id, batches)?,
+        ))
+    }
+
+    /// Every attempt this edition remembers, newest first. Resuming starts here.
+    pub fn operations(&self, book_path: &str) -> Result<Vec<GenerationOperationView>> {
+        let edition = edition(book_path)?;
+        Ok(self
+            .manager
+            .operations(edition)?
+            .iter()
+            .map(operation_view)
+            .collect())
+    }
+
+    pub fn operation(&self, book_path: &str, operation: &str) -> Result<GenerationOperationView> {
+        let edition = edition(book_path)?;
+        let id = OperationId::try_from(operation)?;
+        Ok(operation_view(&self.manager.inspect(edition, id)?))
+    }
+
+    /// Resolve the request against the connection settings as they are *now*. Nothing is
+    /// remembered between calls: an endpoint or model edited a second ago is what this reads.
+    fn resolve<'a>(
+        &self,
+        book_path: &'a str,
+        request: GenerationStartRequest,
+    ) -> Result<(&'a Path, GenerationRequest)> {
+        let config = self.compose(request.connection.as_deref())?;
+        let chapter = ChapterId::try_from(request.chapter.as_str())?;
+        let request = GenerationRequest {
+            chapter,
+            model: iriebook::utilities::translation_operations::ModelProvenance::new(
+                kind_label(config.kind),
+                config.model.clone(),
+            )?,
+            budget: DEFAULT_BUDGET,
+            instructions: request.instructions.unwrap_or_default(),
+        };
+        Ok((edition(book_path)?, request))
+    }
+
+    fn compose(&self, connection: Option<&str>) -> Result<ProviderConfig> {
+        let settings: ConnectionSettings = self.connections.load()?;
+        let id = match connection {
+            Some(id) => ConnectionId::try_from(id)?,
+            None => settings
+                .roles
+                .translator
+                .context("Choose a translator connection before generating")?,
+        };
+        self.connections.compose(&settings, id)
+    }
+}
+
+fn edition(book_path: &str) -> Result<&Path> {
+    Path::new(book_path)
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .context("An edition manuscript path is required")
+}
+
+fn kind_label(kind: ProviderKind) -> &'static str {
+    match kind {
+        ProviderKind::OpenRouter => "open_router",
+        ProviderKind::OpenAiCompatible => "open_ai_compatible",
+        ProviderKind::Deterministic => "deterministic",
+    }
+}
+
+fn status_label(status: OperationStatus) -> &'static str {
+    match status {
+        OperationStatus::Planned => "planned",
+        OperationStatus::Running => "running",
+        OperationStatus::CancelRequested => "cancel_requested",
+        OperationStatus::Incomplete => "incomplete",
+        OperationStatus::Completed => "completed",
+        OperationStatus::Superseded => "superseded",
+    }
+}
+
+/// Exhaustive on purpose: a new batch outcome must force a decision here rather than fall
+/// through to a label nobody chose. A structurally rejected response is stored as a failure
+/// *with a retained output*; that retained evidence is exactly what separates it from a
+/// provider failure that produced no text.
+fn batch_label(outcome: &BatchOutcome) -> &'static str {
+    match outcome {
+        BatchOutcome::Planned => "planned",
+        BatchOutcome::Dispatched { .. } => "dispatched",
+        BatchOutcome::Completed { .. } => "completed",
+        BatchOutcome::Failed {
+            output: Some(_), ..
+        } => "rejected",
+        BatchOutcome::Failed { output: None, .. } => "failed",
+        BatchOutcome::OutcomeUnknown { .. } => "outcome_unknown",
+        BatchOutcome::Cancelled => "cancelled",
+    }
+}
+
+fn operation_view(operation: &TranslationOperation) -> GenerationOperationView {
+    let resumable = operation.resumable_batches();
+    GenerationOperationView {
+        id: operation.id.to_string(),
+        chapter: operation.chapter.to_string(),
+        attempt: operation.attempt,
+        supersedes: operation.supersedes.map(|id| id.to_string()),
+        status: status_label(operation.status).into(),
+        provider: operation.model.provider.clone(),
+        model: operation.model.model.clone(),
+        created_at: operation.created_at.to_rfc3339(),
+        updated_at: operation.updated_at.to_rfc3339(),
+        total_batches: operation.batches.len() as u32,
+        completed_batches: operation.completed_outputs().len() as u32,
+        resumable_batches: resumable,
+        failed_batches: indices(operation, |outcome| {
+            matches!(outcome, BatchOutcome::Failed { .. })
+        }),
+        rejected_batches: indices(operation, |outcome| {
+            matches!(
+                outcome,
+                BatchOutcome::Failed {
+                    output: Some(_),
+                    ..
+                }
+            )
+        }),
+        unknown_batches: operation.unacknowledged_unknown(),
+        acknowledged_batches: operation.acknowledged_unknown.clone(),
+        batches: operation
+            .batches
+            .iter()
+            .map(|batch| GenerationBatchView {
+                index: batch.index,
+                passage_start: batch.passage_start,
+                passage_end: batch.passage_end,
+                estimated_input_tokens: batch.estimated_input_tokens,
+                reserved_output_tokens: batch.reserved_output_tokens,
+                state: batch_label(&batch.outcome).into(),
+            })
+            .collect(),
+    }
+}
+
+fn indices(
+    operation: &TranslationOperation,
+    predicate: impl Fn(&BatchOutcome) -> bool,
+) -> Vec<u32> {
+    operation
+        .batches
+        .iter()
+        .filter(|batch| predicate(&batch.outcome))
+        .map(|batch| batch.index)
+        .collect()
+}
+
+fn summary_view(summary: &ContextSummary) -> PlanSummaryView {
+    PlanSummaryView {
+        estimator: summary.estimator.clone(),
+        context_window: summary.context_window,
+        reserved_output_per_batch: summary.reserved_output_per_batch,
+        available_input: summary.available_input,
+        passage_count: summary.passage_count,
+        batch_count: summary.batches.len() as u32,
+        instructions_tokens: summary.instructions_tokens,
+        previous_accepted_tokens: summary.previous_accepted_tokens,
+    }
+}
+
+fn preview_view(preview: GenerationPreview) -> Result<GenerationPreviewView> {
+    Ok(match preview {
+        GenerationPreview::Planned { operation, summary } => GenerationPreviewView {
+            operation: Some(operation_view(&operation)),
+            summary: Some(summary_view(&summary)),
+            refusal: None,
+        },
+        GenerationPreview::Refused(refusal) => GenerationPreviewView {
+            operation: None,
+            summary: None,
+            refusal: Some(GenerationRefusalView {
+                message: refusal.message,
+                reason: refusal_reason(&refusal.reason),
+                context_window: refusal.summary.context_window,
+                available_input: refusal.summary.available_input,
+            }),
+        },
+    })
+}
+
+fn refusal_reason(
+    reason: &iriebook::engines::translation::context_budget::RefusalReason,
+) -> String {
+    use iriebook::engines::translation::context_budget::RefusalReason::*;
+    match reason {
+        EssentialContextExceedsBudget { .. } => "essential_context_exceeds_budget",
+        PassageExceedsBudget { .. } => "passage_exceeds_budget",
+        WindowTooSmall { .. } => "window_too_small",
+        EmptyChapter => "empty_chapter",
+    }
+    .into()
+}
+
+fn outcome_view(outcome: GenerationOutcome) -> Result<GenerationOutcomeView> {
+    let (state, operation) = match outcome {
+        GenerationOutcome::Completed(operation) => ("completed", operation),
+        GenerationOutcome::Incomplete(operation) => ("incomplete", operation),
+        GenerationOutcome::Cancelled(operation) => ("cancelled", operation),
+        GenerationOutcome::NeedsAcknowledgement { operation, .. } => {
+            ("needs_acknowledgement", operation)
+        }
+        GenerationOutcome::InputsChanged { operation } => ("inputs_changed", operation),
+        GenerationOutcome::SegmentationChanged { operation } => ("segmentation_changed", operation),
+        GenerationOutcome::AlreadyFinished(operation) => ("already_finished", operation),
+    };
+    let view = operation_view(&operation);
+    Ok(GenerationOutcomeView {
+        state: state.into(),
+        acknowledgement_required: view.unknown_batches.clone(),
+        rejected_batches: view.rejected_batches.clone(),
+        operation: view,
+    })
+}
+
+/// Assemble the production manager. `locks` must be the application's single registry, so the
+/// editor and generation observe the same chapter ownership.
+pub fn production_manager(
+    editorial: Arc<iriebook::managers::editorial_manager::EditorialManager>,
+    locks: Arc<iriebook::managers::generation_locks::ChapterGenerationLocks>,
+) -> Arc<TranslationGenerationManager> {
+    Arc::new(TranslationGenerationManager::new(
+        editorial,
+        Arc::new(iriebook::engines::translation::context_budget::ContextBudgetEngine),
+        Arc::new(PromptAssembler),
+        Arc::new(StructuralValidator),
+        locks,
+    ))
+}

@@ -1,0 +1,167 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import type { ConnectionCapabilitiesView, ConnectionDraft } from "../../bindings";
+import { useTranslationConnections } from "../../hooks/useTranslationConnections";
+
+const KINDS = ["open_router", "open_ai_compatible", "deterministic"] as const;
+
+const DECLARED: ConnectionCapabilitiesView = {
+  model_discovery: true,
+  structured_output: true,
+  cancellation: true,
+  usage_reporting: true,
+};
+
+function emptyDraft(): ConnectionDraft {
+  return {
+    id: null,
+    name: "",
+    kind: "open_router",
+    base_url: "",
+    model: "",
+    capabilities: DECLARED,
+  };
+}
+
+/** Machine-local connection editor. It renders what the backend last said and nothing else. */
+export function TranslationConnectionsSettings() {
+  const { t } = useTranslation();
+  const connections = useTranslationConnections();
+  const [draft, setDraft] = useState<ConnectionDraft>(emptyDraft);
+  const [secret, setSecret] = useState("");
+  // Which connection the typed secret belongs to. The secret itself never leaves this input
+  // and is never rendered back from the stored view.
+  const [secretFor, setSecretFor] = useState<string | null>(null);
+
+  const edit = (id: string) => {
+    const connection = connections.view?.connections.find(item => item.id === id);
+    if (!connection) return;
+    setDraft({
+      id: connection.id,
+      name: connection.name,
+      kind: connection.kind,
+      base_url: connection.base_url,
+      model: connection.model,
+      capabilities: connection.capabilities,
+    });
+    setSecret("");
+    setSecretFor(null);
+  };
+
+  const save = async () => {
+    const applied = await connections.upsert(draft);
+    if (applied) setDraft(emptyDraft());
+  };
+
+  const saveSecret = async (id: string) => {
+    if (await connections.storeSecret(id, secret)) {
+      setSecret("");
+      setSecretFor(null);
+    }
+  };
+
+  return (
+    <section aria-label={t("translation.connections.title")} className="flex flex-col gap-3">
+      <div className="flex items-center gap-3">
+        <h3>{t("translation.connections.title")}</h3>
+        <button type="button" disabled={connections.busy} onClick={() => void connections.reload()}>
+          {t("translation.connections.reload")}
+        </button>
+      </div>
+      <p>{t("translation.connections.machineLocal")}</p>
+      {connections.error && <p role="alert" className="text-destructive">{connections.error}</p>}
+      <ul aria-label={t("translation.connections.list")} className="flex flex-col gap-2">
+        {connections.view?.connections.map(connection => (
+          <li key={connection.id} className="flex flex-wrap items-center gap-2 border-b py-1">
+            <strong>{connection.name}</strong>
+            <span>{t(`translation.connections.kind.${connection.kind}`)}</span>
+            <code>{connection.model}</code>
+            <span data-testid={`credential-${connection.id}`}>
+              {t(`translation.connections.credential.${connection.credential}`)}
+            </span>
+            <button type="button" disabled={connections.busy} onClick={() => edit(connection.id)}>
+              {t("translation.connections.edit")}
+            </button>
+            <button type="button" disabled={connections.busy} onClick={() => void connections.remove(connection.id)}>
+              {t("translation.connections.remove")}
+            </button>
+            <label className="flex items-center gap-1">
+              {t("translation.connections.secret")}
+              <input
+                type="password"
+                aria-label={t("translation.connections.secretFor", { name: connection.name })}
+                autoComplete="off"
+                value={secretFor === connection.id ? secret : ""}
+                onChange={event => {
+                  setSecretFor(connection.id);
+                  setSecret(event.target.value);
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={connections.busy || secretFor !== connection.id || secret.trim() === ""}
+              onClick={() => void saveSecret(connection.id)}
+            >
+              {t("translation.connections.storeSecret")}
+            </button>
+            <button type="button" disabled={connections.busy} onClick={() => void connections.clearSecret(connection.id)}>
+              {t("translation.connections.clearSecret")}
+            </button>
+          </li>
+        ))}
+        {connections.view && connections.view.connections.length === 0 && (
+          <li>{t("translation.connections.empty")}</li>
+        )}
+      </ul>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend>{draft.id ? t("translation.connections.editing") : t("translation.connections.add")}</legend>
+        <label>{t("translation.connections.name")}
+          <input aria-label={t("translation.connections.name")} value={draft.name}
+            onChange={event => setDraft({ ...draft, name: event.target.value })} />
+        </label>
+        <label>{t("translation.connections.kindLabel")}
+          <select aria-label={t("translation.connections.kindLabel")} value={draft.kind}
+            onChange={event => setDraft({ ...draft, kind: event.target.value })}>
+            {KINDS.map(kind => <option key={kind} value={kind}>{t(`translation.connections.kind.${kind}`)}</option>)}
+          </select>
+        </label>
+        <label>{t("translation.connections.endpoint")}
+          <input aria-label={t("translation.connections.endpoint")} value={draft.base_url}
+            placeholder={t("translation.connections.endpointHint")}
+            onChange={event => setDraft({ ...draft, base_url: event.target.value })} />
+        </label>
+        <label>{t("translation.connections.model")}
+          <input aria-label={t("translation.connections.model")} value={draft.model}
+            onChange={event => setDraft({ ...draft, model: event.target.value })} />
+        </label>
+        <button type="button" disabled={connections.busy || !connections.view} onClick={() => void save()}>
+          {t("translation.connections.save")}
+        </button>
+        {connections.view?.revision && (
+          <p className="text-sm">{t("translation.connections.revision")}: <code>{connections.view.revision}</code></p>
+        )}
+      </fieldset>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend>{t("translation.connections.roles")}</legend>
+        {(["translator", "assessor", "knowledge"] as const).map(role => (
+          <label key={role}>{t(`translation.connections.role.${role}`)}
+            <select
+              aria-label={t(`translation.connections.role.${role}`)}
+              disabled={connections.busy}
+              value={connections.view?.roles[role] ?? ""}
+              onChange={event => void connections.setRole(role, event.target.value || null)}
+            >
+              <option value="">{t("translation.connections.noRole")}</option>
+              {connections.view?.connections.map(connection => (
+                <option key={connection.id} value={connection.id}>{connection.name}</option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </fieldset>
+    </section>
+  );
+}

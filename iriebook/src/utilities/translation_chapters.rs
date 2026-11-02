@@ -19,6 +19,23 @@ impl ChapterId {
     }
 }
 
+impl std::fmt::Display for ChapterId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+impl TryFrom<&str> for ChapterId {
+    type Error = anyhow::Error;
+
+    fn try_from(value: &str) -> anyhow::Result<Self> {
+        let id = Uuid::parse_str(value)
+            .map_err(|_| anyhow::anyhow!("Invalid chapter identity: {value:?}"))?;
+        anyhow::ensure!(!id.is_nil(), "Chapter identity must not be nil");
+        Ok(Self(id))
+    }
+}
+
 impl Default for ChapterId {
     fn default() -> Self {
         Self::new()

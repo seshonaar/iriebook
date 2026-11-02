@@ -34,9 +34,19 @@ use iriebook::resource_access::{
     google_docs::GoogleDocsClient,
     pandoc::PandocConverter,
     series_metadata::{SeriesMetadataProvider, WorkspaceSeriesMetadataProvider},
+    translation_connections::TranslationConnections,
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+/// Where this machine keeps connection records. Deliberately outside any workspace or book:
+/// connection configuration and credentials must never travel with a repository.
+fn default_connections_root() -> PathBuf {
+    dirs::data_local_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("iriebook")
+        .join("connections")
+}
 
 /// Centralized application state holding all managers
 ///
@@ -53,6 +63,8 @@ pub struct AppState {
     /// One registry for the whole application: the editor and the generation manager must
     /// observe the same chapter ownership or the gate silently does nothing.
     generation_locks: Arc<iriebook::managers::generation_locks::ChapterGenerationLocks>,
+    translation_connections: Arc<TranslationConnections>,
+    translation_generation: Arc<crate::translation_generation::TranslationGenerationService>,
     edition_manager: Arc<EditionManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
@@ -87,6 +99,8 @@ pub struct AppStateBuilder {
     editorial_transitions: Option<Arc<dyn EditorialTransitionEngine>>,
     source_structures: Option<Arc<dyn SourceStructureEngine>>,
     workspace_path: Option<PathBuf>,
+    /// Machine-local home of connection records. Never inside a book folder.
+    connections_root: Option<PathBuf>,
     // Resource Access traits
     git_access: Option<Arc<dyn GitAccess>>,
     google_docs_access: Option<Arc<dyn GoogleDocsAccess>>,
@@ -123,6 +137,7 @@ impl AppStateBuilder {
             editorial_transitions: None,
             source_structures: None,
             workspace_path: None,
+            connections_root: None,
             git_access: None,
             google_docs_access: None,
             pandoc_access: None,
@@ -145,6 +160,13 @@ impl AppStateBuilder {
     /// Set the workspace path (required)
     pub fn workspace_path(mut self, path: PathBuf) -> Self {
         self.workspace_path = Some(path);
+        self
+    }
+
+    /// Override where machine-local connection records live. Tests use this so they never
+    /// touch the real keyring or the user's data directory.
+    pub fn with_connections_root(mut self, path: PathBuf) -> Self {
+        self.connections_root = Some(path);
         self
     }
 
@@ -417,6 +439,19 @@ impl AppStateBuilder {
 
         let generation_locks =
             Arc::new(iriebook::managers::generation_locks::ChapterGenerationLocks::new());
+        let translation_connections = Arc::new(TranslationConnections::new(
+            self.connections_root
+                .unwrap_or_else(default_connections_root),
+        ));
+        let translation_generation = Arc::new(
+            crate::translation_generation::TranslationGenerationService::new(
+                crate::translation_generation::production_manager(
+                    editorial.clone(),
+                    generation_locks.clone(),
+                ),
+                translation_connections.clone(),
+            ),
+        );
         AppState {
             editorial_sessions: Arc::new(
                 crate::editorial_sessions::EditorialSessions::with_managers(
@@ -428,6 +463,8 @@ impl AppStateBuilder {
                 ),
             ),
             generation_locks,
+            translation_connections,
+            translation_generation,
             edition_manager: Arc::new(EditionManager),
             workspace_path,
             repository_manager,
@@ -453,6 +490,16 @@ impl AppState {
 
     pub fn editorial_sessions(&self) -> Arc<crate::editorial_sessions::EditorialSessions> {
         self.editorial_sessions.clone()
+    }
+
+    pub fn translation_connections(&self) -> Arc<TranslationConnections> {
+        self.translation_connections.clone()
+    }
+
+    pub fn translation_generation(
+        &self,
+    ) -> Arc<crate::translation_generation::TranslationGenerationService> {
+        self.translation_generation.clone()
     }
 
     pub fn edition_manager(&self) -> Arc<EditionManager> {
