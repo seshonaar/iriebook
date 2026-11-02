@@ -66,11 +66,18 @@ impl ProviderKind {
         matches!(self, Self::OpenRouter | Self::OpenCodeGo)
     }
 
-    /// Whether the vendor requires a stable per-conversation session identity on every request.
-    /// A fact about the vendor's routing, not a header the kind can produce: the identity is
-    /// instance state, so the adapter mints it once and owns it.
+    /// The header this vendor carries its session identity in, when it needs one. The NAME is a
+    /// static fact about the vendor's API; the VALUE is instance state the adapter mints once.
+    pub fn session_header(self) -> Option<&'static str> {
+        match self {
+            Self::OpenCodeGo => Some("x-opencode-session"),
+            _ => None,
+        }
+    }
+
+    /// Derived, not a second fact: a kind needs an identity exactly when it names a header.
     pub fn requires_session_identity(self) -> bool {
-        matches!(self, Self::OpenCodeGo)
+        self.session_header().is_some()
     }
 
     /// Where this kind serves its model list, given the connection's base URL. Go publishes it
@@ -254,13 +261,13 @@ pub struct HttpProvider {
     /// Headers every request carries regardless of vendor. Kept as data so a test can assert
     /// them without a network.
     headers: reqwest::header::HeaderMap,
-    /// This adapter's session identity, when the vendor asks for one. One instance is one run,
-    /// so the value is minted exactly once, here, and never recomputed.
+    /// This adapter's session identity: the header name the kind declares, and the value minted
+    /// exactly once here. One instance is one run, so the pair is never recomputed.
     ///
     /// Today it buys routing and prompt-cache affinity only. If a vendor ever ties
     /// deduplication or billing to it, it stops being instance state and becomes a durable fact
     /// of the attempt, belonging in the operation record beside the dispatch digest — not here.
-    session: Option<String>,
+    session: Option<(reqwest::header::HeaderName, String)>,
 }
 
 /// Identify the client rather than the HTTP library, as endpoints that route on traffic shape
@@ -275,10 +282,12 @@ impl HttpProvider {
             ));
         }
         config.validate()?;
-        let session = config
-            .kind
-            .requires_session_identity()
-            .then(|| uuid::Uuid::new_v4().to_string());
+        let session = config.kind.session_header().map(|name| {
+            (
+                reqwest::header::HeaderName::from_static(name),
+                uuid::Uuid::new_v4().to_string(),
+            )
+        });
         Ok(Self {
             config,
             client: reqwest::Client::new(),
@@ -294,7 +303,7 @@ impl HttpProvider {
 
     /// This run's session identity, if the vendor requires one.
     pub fn session_identity(&self) -> Option<&str> {
-        self.session.as_deref()
+        self.session.as_ref().map(|(_, identity)| identity.as_str())
     }
 
     fn url(&self, path: &str) -> String {
@@ -304,7 +313,7 @@ impl HttpProvider {
     fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         let request = request.headers(self.headers.clone());
         let request = match &self.session {
-            Some(session) => request.header("x-opencode-session", session),
+            Some((name, identity)) => request.header(name.clone(), identity),
             None => request,
         };
         match &self.config.credential {
@@ -921,6 +930,17 @@ mod opencode_go_tests {
             second.session_identity(),
             "one instance is one run, and the next run must not inherit its routing identity"
         );
+    }
+
+    #[test]
+    fn the_header_name_is_declared_by_the_kind_and_the_value_by_the_instance() {
+        assert_eq!(
+            ProviderKind::OpenCodeGo.session_header(),
+            Some("x-opencode-session")
+        );
+        assert_eq!(ProviderKind::OpenRouter.session_header(), None);
+        assert!(ProviderKind::OpenCodeGo.requires_session_identity());
+        assert!(!ProviderKind::OpenRouter.requires_session_identity());
     }
 
     #[test]
