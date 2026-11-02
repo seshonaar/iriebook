@@ -158,6 +158,15 @@ impl EditionManifest {
     }
 }
 
+/// Edition-internal files are STRICT: one version, anything else refused.
+///
+/// Machine-local connection settings deliberately do the opposite — they accept a range and
+/// normalise on read — and the difference is a decision, not an inconsistency. These manifests are
+/// committed and shared, so a writer must agree with every reader of that repository, and guessing
+/// at an unknown shape would write corruption into history. Connection settings belong to one
+/// machine and only ever migrate forward, so reading an older one and upgrading it on the next save
+/// loses nothing and asks the user to re-enter nothing. Unifying the two policies would either make
+/// shared files speculative or make local settings throw away a working configuration.
 pub(crate) fn validate_version(version: u32) -> Result<()> {
     if version != TRANSLATION_FORMAT_VERSION {
         bail!(
