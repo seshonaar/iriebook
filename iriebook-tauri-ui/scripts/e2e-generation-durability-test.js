@@ -59,7 +59,7 @@ function makeLibrary(name) {
   const originalDir = path.join(library, "original");
   mkdirSync(originalDir, { recursive: true });
   writeFileSync(path.join(originalDir, "novel.md"),
-    "## Chapter One\nFirst source paragraph.\n\nSecond source paragraph.\n\n## Chapter Two\nThird source paragraph.\n");
+    "## Chapter One\nFirst source paragraph.\n\nSecond source paragraph.\n\n## Chapter Two\nThird source paragraph.\n\n## Chapter Three\nFourth source paragraph.\n");
   writeFileSync(path.join(originalDir, "metadata.yaml"), `title: ${name} title\nauthor: Test Author\nlanguage: ro\n`);
   const editionDir = path.join(originalDir, "translations", `${name}-en`);
   return { library, editionDir,
@@ -287,6 +287,9 @@ try {
   let helpers = locatorHelpers(driver, () => path.join(scratch, "data-gen-a", "iriebook", "connections", "connections.json"));
   let chapterOne;
   let chapterTwo;
+  let chapterThree;
+  let detachedRaw;
+  let detachedProgress;
   let completedState;
   let completedProgress;
   let stoppedState = null;
@@ -295,8 +298,8 @@ try {
   let stoppedRaw;
   try {
     await helpers.createEdition(w, "generation-a-en");
-    [chapterOne, chapterTwo] = helpers.chapterIds(w);
-    assert.ok(chapterOne && chapterTwo, "the edition must expose two chapters");
+    [chapterOne, chapterTwo, chapterThree] = helpers.chapterIds(w);
+    assert.ok(chapterOne && chapterTwo && chapterThree, "the edition must expose three chapters");
 
     // ---- Surfaces are locatable --------------------------------------------
     await helpers.locate(generationSection, 15000, "per-chapter generation section missing");
@@ -378,10 +381,49 @@ try {
     assert.equal(forChapter(operationsOf(w), chapterTwo), null, "chapter one's record must not be joined to chapter two");
     console.log("ISOLATION ok: chapter two shows no attempt while chapter one's record names chapter one");
 
-    // ---- Stop under a live run --------------------------------------------
     const slow = await helpers.addConnection("Offline slow", "deterministic/slow");
     assert.equal(slow.credential, "No credential stored", "the slow deterministic model needs no credential either");
     await helpers.assignTranslator("Offline slow");
+
+    // ---- The run survives the panel going inactive -------------------------
+    // Detachment exists so a dispatched batch is not lost when the surface that asked
+    // for it goes away. The panel is deliberately kept mounted when the tab changes, so
+    // this is the strongest surface-level unmount reachable without a process boundary.
+    await helpers.selectChapter(chapterTwo);
+    await helpers.press(planButton);
+    const detachSummary = await helpers.summaryValues();
+    assert.equal(detachSummary.Model, "deterministic/slow", "the detached run must use the slow model");
+    await helpers.press(startButton);
+    await driver.wait(async () => (await helpers.text(generationStatus)) === "Translating", 30000,
+      "the slow run never reported a live state");
+    const detachBefore = forChapter(operationsOf(w), chapterTwo);
+    assert.ok(detachBefore, "the run must be recorded before the panel goes inactive");
+    await helpers.press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
+    await new Promise(resolve => setTimeout(resolve, 2600));
+    await helpers.press(By.xpath("//button[@role='tab' and normalize-space()='Translations']"));
+    await helpers.locate(generationSection, 15000);
+    const detachAfter = forChapter(operationsOf(w), chapterTwo);
+    assert.equal(detachAfter.id, detachBefore.id, "an inactive panel must not restart or duplicate the run");
+    assert.equal(detachAfter.record.attempt, 1, "the attempt identity must be unchanged by the panel going inactive");
+    assert.equal(detachAfter.record.created_at, detachBefore.record.created_at,
+      "the settled record must be the same attempt, not a replacement");
+    assert.equal(detachAfter.record.status, "completed", "the detached run must settle normally while the panel is inactive");
+    assert.ok(detachAfter.record.batches.every(batch => batch.outcome.state === "completed"),
+      "every batch must complete while the panel is inactive");
+    const detachedPanelState = await helpers.text(generationStatus);
+    console.log(`OBSERVATION: returning to the tab showed '${detachedPanelState}' while the durable record was '${detachAfter.record.status}'`);
+    // A re-read must surface the durable completion rather than the last live event.
+    await helpers.selectChapter(chapterOne);
+    await helpers.selectChapter(chapterTwo);
+    assert.equal(await helpers.text(generationStatus), "Completed", "a re-read must show the detached run as completed");
+    detachedProgress = await helpers.text(generationProgress);
+    assert.equal(detachedProgress, `${detachSummary.Batches} of ${detachSummary.Batches} batches completed`,
+      "a re-read must show every batch completed");
+    detachedRaw = detachAfter.raw;
+    console.log("DETACH ok: the run settled while the panel was inactive, same attempt, same record, no restart or duplication");
+
+    // ---- Stop under a live run --------------------------------------------
+    await helpers.selectChapter(chapterThree);
     await helpers.press(planButton);
     const slowSummary = await helpers.summaryValues();
     assert.equal(slowSummary.Model, "deterministic/slow", "the slow model must be recorded as the plan's model");
@@ -420,11 +462,11 @@ try {
     const stoppedBatchUi = (await helpers.batches())[0];
     let stoppedRecord = null;
     for (let attempt = 0; attempt < 150; attempt++) {
-      stoppedRecord = forChapter(operationsOf(w), chapterTwo);
+      stoppedRecord = forChapter(operationsOf(w), chapterThree);
       if (stoppedRecord && stoppedRecord.record.batches[0].outcome.state === "outcome_unknown") break;
       await new Promise(resolve => setTimeout(resolve, 100));
     }
-    assert.ok(stoppedRecord, "the stopped attempt must be recorded for chapter two");
+    assert.ok(stoppedRecord, "the stopped attempt must be recorded for chapter three");
     assert.equal(stoppedRecord.record.status, "incomplete", "the stopped record must be incomplete");
     const stoppedBatch = stoppedRecord.record.batches[0];
     assert.equal(stoppedBatch.outcome.state, "outcome_unknown",
@@ -440,7 +482,7 @@ try {
       30000, "an unacknowledged unknown batch must demand acknowledgement instead of running");
     const acknowledgeButton = By.xpath("//button[normalize-space()='I understand these may have been billed']");
     await helpers.locate(acknowledgeButton, 15000, "the acknowledgement control must be offered");
-    assert.equal(forChapter(operationsOf(w), chapterTwo).raw, unchangedRaw,
+    assert.equal(forChapter(operationsOf(w), chapterThree).raw, unchangedRaw,
       "an unacknowledged attempt must not dispatch anything or rewrite its record");
     stoppedRaw = stoppedRecord.raw;
     // The live surface keeps the record it received when the run settled, so the
@@ -471,9 +513,16 @@ try {
     assert.ok(!(await (await helpers.locate(startButton)).isEnabled()),
       "a completed attempt must not offer an implicit re-run after reopen");
 
-    // Chapter two: the stopped attempt, also from disk. A reloaded panel now shows the
-    // recovered unknown outcome and demands acknowledgement before any retry.
+    // Chapter two: the run that settled while the panel was inactive.
     await helpers.selectChapter(chapterTwo);
+    assert.equal(await helpers.text(generationStatus), "Completed",
+      "the detached run must still be completed after a reopen");
+    assert.equal(await helpers.text(generationProgress), detachedProgress,
+      "the detached run must still show every batch completed");
+
+    // Chapter three: the stopped attempt, also from disk. A reloaded panel now shows
+    // the recovered unknown outcome and demands acknowledgement before any retry.
+    await helpers.selectChapter(chapterThree);
     assert.equal(await helpers.text(generationStatus), stoppedState,
       "the reopened panel must show the same stopped state from disk");
     assert.equal(await helpers.text(generationProgress), stoppedProgress,
@@ -486,12 +535,14 @@ try {
       "the acknowledgement control must be reachable after a reload");
 
     const reopened = operationsOf(w);
-    assert.equal(reopened.length, 2, "reopening must not create or duplicate an operation");
+    assert.equal(reopened.length, 3, "reopening must not create or duplicate an operation");
     assert.equal(forChapter(reopened, chapterOne).raw, completedRaw,
       "reopening must not rewrite the completed record (no silent re-run)");
-    assert.equal(forChapter(reopened, chapterTwo).raw, stoppedRaw,
+    assert.equal(forChapter(reopened, chapterTwo).raw, detachedRaw,
+      "reopening must not rewrite the detached record");
+    assert.equal(forChapter(reopened, chapterThree).raw, stoppedRaw,
       "reopening must not rewrite the stopped record either");
-    console.log("REOPEN ok: both attempts, states, counts and batch states restored from disk; records untouched");
+    console.log("REOPEN ok: all three attempts, states, counts and batch states restored from disk; records untouched");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
