@@ -1,0 +1,109 @@
+import { useTranslation } from "react-i18next";
+import { useTranslationGeneration } from "../../hooks/useTranslationGeneration";
+
+/**
+ * Generation surface for one chapter. It shows the record the backend returned and offers
+ * only explicit acts: plan, run or resume, stop, acknowledge, regenerate.
+ */
+export function TranslationGenerationPanel({
+  bookPath,
+  chapterId,
+  heading,
+  disabled,
+}: {
+  bookPath: string;
+  chapterId: string;
+  heading: string;
+  disabled: boolean;
+}) {
+  const { t } = useTranslation();
+  const generation = useTranslationGeneration(bookPath, chapterId, !disabled);
+  const view = generation.view;
+  const running = view?.status === "running" || generation.busy;
+  const canResume = view && (view.status === "planned" || view.status === "incomplete") && view.resumable_batches.length > 0;
+  const canStop = view && (view.status === "running" || view.status === "planned" || view.status === "incomplete");
+  const canRegenerate = view && view.status !== "superseded";
+
+  return (
+    <section aria-label={t("translation.generation.title")} className="flex flex-col gap-3">
+      <h3>{t("translation.generation.forChapter", { heading })}</h3>
+      {generation.error && <p role="alert" className="text-destructive">{generation.error}</p>}
+
+      <div className="flex flex-wrap gap-2">
+        <button type="button" aria-label={t("translation.generation.plan")} disabled={disabled || generation.busy}
+          onClick={() => void generation.plan()}>
+          {t("translation.generation.plan")}
+        </button>
+        <button type="button" aria-label={t("translation.generation.start")}
+          disabled={disabled || running || !generation.preview?.operation}
+          onClick={() => void generation.start(generation.preview!.operation!.id)}>
+          {t("translation.generation.start")}
+        </button>
+        {canResume && <button type="button" aria-label={t("translation.generation.resume")} disabled={disabled || running}
+          onClick={() => void generation.start(view.id)}>
+          {t("translation.generation.resume")}
+        </button>}
+        {canStop && <button type="button" aria-label={t("translation.generation.stop")} disabled={disabled}
+          onClick={() => void generation.cancel()}>
+          {t("translation.generation.stop")}
+        </button>}
+        {canRegenerate && <button type="button" aria-label={t("translation.generation.regenerate")}
+          disabled={disabled || running} onClick={() => void generation.regenerate(view.id)}>
+          {t("translation.generation.regenerate")}
+        </button>}
+      </div>
+
+      {generation.preview?.refusal && (
+        <div role="status" aria-label={t("translation.generation.refused")}>
+          <p>{generation.preview.refusal.message}</p>
+          <p>{t(`translation.generation.reason.${generation.preview.refusal.reason}`)}</p>
+        </div>
+      )}
+
+      {generation.preview?.summary && (
+        <dl aria-label={t("translation.generation.planSummary")} className="grid grid-cols-2 gap-1">
+          <dt>{t("translation.generation.passages")}</dt><dd>{generation.preview.summary.passage_count}</dd>
+          <dt>{t("translation.generation.batches")}</dt><dd>{generation.preview.summary.batch_count}</dd>
+          <dt>{t("translation.generation.availableInput")}</dt><dd>{generation.preview.summary.available_input}</dd>
+          <dt>{t("translation.generation.estimator")}</dt><dd>{generation.preview.summary.estimator}</dd>
+          {generation.preview.operation && <>
+            <dt>{t("translation.generation.provider")}</dt><dd>{generation.preview.operation.provider}</dd>
+            <dt>{t("translation.generation.model")}</dt><dd>{generation.preview.operation.model}</dd>
+          </>}
+        </dl>
+      )}
+
+      {view && (
+        <section aria-label={t("translation.generation.attempt")} className="flex flex-col gap-2">
+          <p role="status" data-testid="generation-status">
+            {t(`translation.generation.state.${view.status}`)} ·
+            {" "}{t("translation.generation.progress", { completed: view.completed_batches, total: view.total_batches })}
+          </p>
+          <p>{t("translation.generation.attemptNumber", { attempt: view.attempt })}</p>
+          <ul aria-label={t("translation.generation.batchList")} className="flex flex-wrap gap-2">
+            {view.batches.map(batch => (
+              <li key={batch.index} data-testid={`batch-${batch.index}`}>
+                {batch.index + 1}: {t(`translation.generation.batchState.${batch.state}`)}
+              </li>
+            ))}
+          </ul>
+          {view.unknown_batches.length > 0 && (
+            <div role="alert" aria-label={t("translation.generation.unknown")} className="flex flex-col gap-2">
+              <p>{t("translation.generation.unknownExplanation", { batches: view.unknown_batches.map(index => index + 1).join(", ") })}</p>
+              <button type="button" disabled={disabled}
+                onClick={() => void generation.acknowledge(view.unknown_batches)}>
+                {t("translation.generation.acknowledge")}
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {generation.outcome && (
+        <p role="status" data-testid="generation-outcome">
+          {t(`translation.generation.state.${generation.outcome.state}`)}
+        </p>
+      )}
+    </section>
+  );
+}

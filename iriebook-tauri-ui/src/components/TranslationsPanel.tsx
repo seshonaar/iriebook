@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import { useAppContext } from "../contexts/AppContext";
 import { setViewedBook } from "../contexts/actions";
 import { EditionEditor } from "./editor/EditionEditor";
+import { TranslationConnectionsSettings } from "./editor/TranslationConnectionsSettings";
 import { useEffect, useState } from "react";
 
 export function TranslationsPanel() {
@@ -24,6 +25,10 @@ export function TranslationsPanel() {
         </select>
       </label>
       {active?.identity?.type !== "translation" && <p>{t("editor.chooseEdition")}</p>}
+      <details>
+        <summary>{t("translation.connections.title")}</summary>
+        <TranslationConnectionsSettings />
+      </details>
       {/* Keep visited widget input/history alive across book and tab switches. */}
       {visited.map(({ path, library }) => (
         <div key={`${library}:${path}`} hidden={editionPath !== path || library !== state.selectedFolder}>

@@ -1,0 +1,192 @@
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  commands,
+  events,
+  type GenerationOperationView,
+  type GenerationOutcomeView,
+  type GenerationPreviewView,
+} from "../../bindings";
+import { TranslationGenerationPanel } from "./TranslationGenerationPanel";
+
+const mocked = vi.mocked(commands);
+const mockedEvents = vi.mocked(events);
+
+function operation(overrides: Partial<GenerationOperationView> = {}): GenerationOperationView {
+  return {
+    id: "operation-1",
+    chapter: "chapter-1",
+    attempt: 1,
+    supersedes: null,
+    status: "planned",
+    provider: "deterministic",
+    model: "deterministic/echo",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    total_batches: 2,
+    completed_batches: 0,
+    resumable_batches: [0, 1],
+    failed_batches: [],
+    rejected_batches: [],
+    unknown_batches: [],
+    acknowledged_batches: [],
+    batches: [
+      { index: 0, passage_start: 0, passage_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" },
+      { index: 1, passage_start: 1, passage_end: 2, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" },
+    ],
+    ...overrides,
+  };
+}
+
+function planned(overrides: Partial<GenerationPreviewView> = {}): GenerationPreviewView {
+  return {
+    operation: operation(),
+    summary: {
+      estimator: "blank_line_paragraphs/v1",
+      context_window: 16384,
+      reserved_output_per_batch: 4096,
+      available_input: 10752,
+      passage_count: 2,
+      batch_count: 2,
+      instructions_tokens: 0,
+      previous_accepted_tokens: 0,
+    },
+    refusal: null,
+    ...overrides,
+  };
+}
+
+function outcome(state: string, overrides: Partial<GenerationOperationView> = {}): GenerationOutcomeView {
+  return {
+    state,
+    operation: operation({ status: state === "completed" ? "completed" : "incomplete", completed_batches: state === "completed" ? 2 : 0, resumable_batches: state === "completed" ? [] : [0, 1], ...overrides }),
+    acknowledgement_required: [],
+    rejected_batches: [],
+  };
+}
+
+let progressListener: ((event: { payload: GenerationOperationView }) => void) | null = null;
+let finishedListener: ((event: { payload: GenerationOutcomeView }) => void) | null = null;
+
+describe("TranslationGenerationPanel", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    progressListener = null;
+    finishedListener = null;
+    mocked.translationGenerationOperations.mockResolvedValue({ status: "ok", data: [] });
+    mocked.translationConnectionsView.mockResolvedValue({
+      status: "ok",
+      data: { revision: "revision-1", connections: [], roles: { translator: null, assessor: null, knowledge: null } },
+    });
+    mocked.translationGenerationStart.mockResolvedValue({ status: "ok", data: null });
+    (mockedEvents.translationGenerationProgressEvent.listen as unknown as Mock).mockImplementation(
+      (listener: typeof progressListener) => {
+        progressListener = listener;
+        return Promise.resolve(() => {});
+      },
+    );
+    (mockedEvents.translationGenerationFinishedEvent.listen as unknown as Mock).mockImplementation(
+      (listener: typeof finishedListener) => {
+        finishedListener = listener;
+        return Promise.resolve(() => {});
+      },
+    );
+    (mockedEvents.translationGenerationFailedEvent.listen as unknown as Mock).mockImplementation(
+      () => Promise.resolve(() => {}),
+    );
+  });
+
+  afterEach(() => cleanup());
+
+  it("shows a refusal as a refusal, with no attempt to start", async () => {
+    mocked.translationGenerationPreview.mockResolvedValue({
+      status: "ok",
+      data: {
+        operation: null,
+        summary: null,
+        refusal: { message: "The chapter has no translatable passages.", reason: "empty_chapter", context_window: 16384, available_input: 10752 },
+      },
+    });
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    expect(await screen.findByText("The chapter has no translatable passages.")).toBeInTheDocument();
+    expect(screen.getByText("translation.generation.reason.empty_chapter")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "translation.generation.start" })).toBeDisabled();
+  });
+
+  it("plans a chapter, reports the plan, and starts the planned operation", async () => {
+    mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    expect(await screen.findByText("deterministic/echo")).toBeInTheDocument();
+    expect(mocked.translationGenerationPreview).toHaveBeenCalledWith("/library/book/manuscript.md", {
+      chapter: "chapter-1",
+      connection: null,
+      instructions: null,
+    });
+
+    await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
+    await waitFor(() => expect(mocked.translationGenerationStart).toHaveBeenCalledWith(
+      "/library/book/manuscript.md",
+      "operation-1",
+      null,
+    ));
+  });
+
+  it("renders progress and the verdict carried by events, not by prediction", async () => {
+    mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
+
+    act(() => progressListener?.({ payload: operation({ status: "running", completed_batches: 1 }) }));
+    expect(await screen.findByTestId("generation-status")).toHaveTextContent("translation.generation.state.running");
+
+    act(() => finishedListener?.({ payload: outcome("completed") }));
+    expect(await screen.findByTestId("generation-outcome")).toHaveTextContent("translation.generation.state.completed");
+  });
+
+  it("asks for acknowledgement of exactly the batches whose outcome is unknown", async () => {
+    mocked.translationGenerationPreview.mockResolvedValue({
+      status: "ok",
+      data: planned({ operation: operation({ unknown_batches: [1] }) }),
+    });
+    mocked.translationGenerationAcknowledge.mockResolvedValue({
+      status: "ok",
+      data: operation({ unknown_batches: [], acknowledged_batches: [1] }),
+    });
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    expect(await screen.findByText("translation.generation.unknownExplanation")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "translation.generation.acknowledge" }));
+    await waitFor(() => expect(mocked.translationGenerationAcknowledge).toHaveBeenCalledWith(
+      "/library/book/manuscript.md",
+      "operation-1",
+      [1],
+    ));
+  });
+
+  it("stops the attempt it is displaying", async () => {
+    mocked.translationGenerationPreview.mockResolvedValue({
+      status: "ok",
+      data: planned({ operation: operation({ status: "running" }) }),
+    });
+    mocked.translationGenerationCancel.mockResolvedValue({ status: "ok", data: operation({ status: "incomplete" }) });
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    await user.click(screen.getByRole("button", { name: "translation.generation.stop" }));
+    await waitFor(() => expect(mocked.translationGenerationCancel).toHaveBeenCalledWith(
+      "/library/book/manuscript.md",
+      "operation-1",
+    ));
+  });
+});

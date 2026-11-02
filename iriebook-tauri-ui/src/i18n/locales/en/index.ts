@@ -13,6 +13,7 @@ import diff from './diff.json';
 import analysis from './analysis.json';
 import help from './help.json';
 import editor from './editor.json';
+import translation from './translation.json';
 
 export default {
   common,
@@ -30,4 +31,5 @@ export default {
   analysis,
   help,
   editor,
+  translation,
 };

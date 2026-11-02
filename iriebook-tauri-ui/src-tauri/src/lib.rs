@@ -11,6 +11,7 @@ mod external_open;
 mod git;
 mod infrastructure;
 mod state;
+mod translation_generation;
 mod translations;
 mod updater;
 
@@ -60,6 +61,10 @@ fn init_tracing() {
 use iriebook_ui_common::{
     BookListChangedEvent, CoverReloadEvent, GitOperationProgressEvent,
     GoogleDocsBatchSyncUpdateEvent, GoogleDocsProgressEvent, ProcessingUpdateEvent,
+    translation_generation::{
+        TranslationGenerationFailedEvent, TranslationGenerationFinishedEvent,
+        TranslationGenerationProgressEvent,
+    },
 };
 use state::{AppStateHolder, GoogleAuthState};
 
@@ -124,6 +129,20 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             editorial::editorial_source_preview,
             editorial::editorial_source_plan,
             editorial::editorial_recover,
+            // Translation: machine-local connections and generation
+            translation_generation::translation_connections_view,
+            translation_generation::translation_connections_upsert,
+            translation_generation::translation_connections_remove,
+            translation_generation::translation_connections_set_role,
+            translation_generation::translation_connections_store_secret,
+            translation_generation::translation_connections_clear_secret,
+            translation_generation::translation_generation_preview,
+            translation_generation::translation_generation_regenerate,
+            translation_generation::translation_generation_start,
+            translation_generation::translation_generation_cancel,
+            translation_generation::translation_generation_acknowledge,
+            translation_generation::translation_generation_operations,
+            translation_generation::translation_generation_operation,
             // Cloud: GitHub auth
             cloud::github_device_flow_start,
             cloud::github_device_flow_poll,
@@ -165,6 +184,9 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             GoogleDocsBatchSyncUpdateEvent,
             BookListChangedEvent,
             CoverReloadEvent,
+            TranslationGenerationProgressEvent,
+            TranslationGenerationFinishedEvent,
+            TranslationGenerationFailedEvent,
             updater::UpdateProgressEvent
         ])
 }

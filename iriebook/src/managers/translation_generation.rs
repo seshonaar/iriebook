@@ -438,6 +438,78 @@ impl TranslationGenerationManager {
         })
     }
 
+    /// A plain read: no recovery, no writes. Progress display must use this, because the
+    /// dispatch marker of a request that is still in flight is indistinguishable from the
+    /// marker of a crashed one. Recovery belongs to `inspect`, which knows whether anything
+    /// owns the chapter.
+    pub fn read(&self, edition: &Path, id: OperationId) -> Result<TranslationOperation> {
+        OperationStore::new(edition).lease()?.load(id)
+    }
+
+    /// Read one operation, disclosing any outcome a crash left unknown first. Recovery is
+    /// part of reading because a status must never be presented as current when the durable
+    /// evidence already says the outcome is unknown — but only when nothing in this process
+    /// still owns the chapter. Otherwise a live request's marker would be read as a crash.
+    pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<TranslationOperation> {
+        let operation = self.read(edition, id)?;
+        if self
+            .locks
+            .is_generating(operation.edition_id, operation.chapter)
+        {
+            return Ok(operation);
+        }
+        let store = OperationStore::new(edition);
+        match store.lease()?.recover(&operation, Utc::now())? {
+            Some(recovered) => Ok(recovered),
+            None => Ok(operation),
+        }
+    }
+
+    /// Every attempt this edition remembers, newest first. Each record is recovered before it
+    /// is returned, for the same reason `inspect` does: the list is what a user resumes from.
+    pub fn operations(&self, edition: &Path) -> Result<Vec<TranslationOperation>> {
+        let mut operations = OperationStore::new(edition).list()?;
+        for operation in &mut operations {
+            *operation = self.inspect(edition, operation.id)?;
+        }
+        operations.sort_by(|left, right| {
+            right
+                .created_at
+                .cmp(&left.created_at)
+                .then(right.attempt.cmp(&left.attempt))
+        });
+        Ok(operations)
+    }
+
+    /// Record that a human accepted the possible cost of a batch whose outcome is unknown.
+    /// Nothing is resent here; this only unlocks an explicit retry.
+    pub fn acknowledge(
+        &self,
+        edition: &Path,
+        id: OperationId,
+        batches: &[u32],
+    ) -> Result<TranslationOperation> {
+        let store = OperationStore::new(edition);
+        let mut operation = store.lease()?.load(id)?;
+        if self
+            .locks
+            .is_generating(operation.edition_id, operation.chapter)
+        {
+            anyhow::bail!(
+                "This chapter is being generated right now; stop it before acknowledging its batches"
+            );
+        }
+        if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
+            operation = recovered;
+        }
+        let mut acknowledged = operation.clone();
+        for index in batches {
+            acknowledged.acknowledge_unknown(*index, Utc::now())?;
+        }
+        store.lease()?.save(&operation, &acknowledged)?;
+        Ok(acknowledged)
+    }
+
     /// Stop new dispatch. Active requests are not interrupted here; adapters observe the
     /// shared cancellation signal.
     pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<TranslationOperation> {

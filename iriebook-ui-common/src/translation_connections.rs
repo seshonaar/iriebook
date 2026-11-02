@@ -173,7 +173,13 @@ pub fn upsert(
             id: draft_id.unwrap_or_default(),
             name: draft.name.clone(),
             kind,
-            base_url: draft.base_url.clone(),
+            // An omitted endpoint means "the kind's usual one": the default lives in the kind,
+            // not in a second table in the presentation layer.
+            base_url: if draft.base_url.trim().is_empty() {
+                kind.default_base_url().into()
+            } else {
+                draft.base_url.clone()
+            },
             model: draft.model.clone(),
             capabilities: draft.capabilities.clone().into(),
         };
