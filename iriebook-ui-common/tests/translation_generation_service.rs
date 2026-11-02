@@ -365,3 +365,23 @@ fn the_declared_window_is_what_the_plan_budgets_and_an_empty_one_falls_back() {
         "a declared window must still leave room for input"
     );
 }
+
+/// The host boundary this pins: a sync command calling `start` has no reactor, and a panic
+/// there cannot unwind, so the process aborts. It must be an error instead.
+#[test]
+fn starting_outside_a_runtime_is_an_error_rather_than_an_abort() {
+    let fixture = Fixture::new();
+    fixture.add_connection("deterministic/echo");
+    let service = Arc::new(fixture.service());
+
+    let error = service
+        .start(
+            fixture.book(),
+            "operation-1".into(),
+            None,
+            Arc::new(|_| {}),
+            Box::new(|_| {}),
+        )
+        .unwrap_err();
+    assert!(error.to_string().contains("async host context"), "{error}");
+}

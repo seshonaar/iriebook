@@ -231,9 +231,14 @@ impl TranslationGenerationService {
         connection: Option<String>,
         progress: ProgressSink,
         finish: FinishSink,
-    ) -> tokio::task::JoinHandle<()> {
+    ) -> Result<tokio::task::JoinHandle<()>> {
+        // Refuse rather than panic: a host that calls this outside a runtime would otherwise
+        // abort the process, because a panic cannot unwind across the FFI/command boundary.
+        let runtime = tokio::runtime::Handle::try_current().context(
+            "Generation must be started from an async host context; the run has not begun",
+        )?;
         let service = Arc::clone(self);
-        tokio::spawn(async move {
+        Ok(runtime.spawn(async move {
             let result = service
                 .run(
                     &book_path,
@@ -244,7 +249,7 @@ impl TranslationGenerationService {
                 .await
                 .map_err(|error| format!("{error:#}"));
             finish(result);
-        })
+        }))
     }
 
     /// Stop new dispatch and let the adapter observe cancellation. Returns the settled record.

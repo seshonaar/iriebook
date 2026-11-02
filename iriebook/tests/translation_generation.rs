@@ -973,3 +973,26 @@ async fn inspect_recovers_an_abandoned_marker_but_leaves_a_live_run_alone() {
     provider.release.add_permits(1);
     let _ = running.await.unwrap();
 }
+
+#[tokio::test]
+async fn cancelling_a_chapter_owned_by_another_attempt_is_refused_rather_than_written() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let manager = f.manager();
+    // Something owns the chapter but has no handle for this operation, which is the only way
+    // the busy-without-signal branch is reachable.
+    let _held = f
+        .locks
+        .acquire(operation.edition_id, operation.chapter)
+        .unwrap();
+
+    let error = manager.cancel(&f.edition, operation.id).unwrap_err();
+    assert!(error.to_string().contains("another attempt"), "{error}");
+
+    let unchanged = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert_eq!(
+        unchanged.status,
+        OperationStatus::Planned,
+        "a cancel that owns nothing must not write"
+    );
+}
