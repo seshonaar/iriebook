@@ -17,6 +17,7 @@ function settings(overrides: Partial<ConnectionSettingsView> = {}): ConnectionSe
         base_url: "https://openrouter.ai/api/v1",
         model: "anthropic/claude",
         capabilities: { model_discovery: true, structured_output: true, cancellation: true, usage_reporting: true },
+        context_window: 128000,
         credential: "present",
       },
     ],
@@ -67,6 +68,8 @@ describe("TranslationConnectionsSettings", () => {
     const [draft, revision] = mocked.translationConnectionsUpsert.mock.calls[0];
     expect(revision).toBe("revision-1");
     expect(draft.model).toBe("anthropic/claude-2");
+    // An untouched declaration travels with the edit instead of being dropped.
+    expect(draft.context_window).toBe(128000);
     expect(await screen.findByText("revision-2")).toBeInTheDocument();
   });
 

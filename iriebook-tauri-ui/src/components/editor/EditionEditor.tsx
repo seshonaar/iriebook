@@ -51,7 +51,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
       {editor.view && chapter && <>
         <nav aria-label={t("editor.chapters")} className="flex flex-wrap gap-2">
           {editor.view.chapters.map((item, index) => (
-            <button type="button" key={item.id} aria-current={item.id === chapter.id ? "page" : undefined}
+            <button type="button" key={item.id} data-testid={`chapter-${item.id}`} aria-current={item.id === chapter.id ? "page" : undefined}
               disabled={editor.pending || editor.busy} onClick={() => setSelected(item.id)} className="rounded border px-3 py-1">
               {item.heading ?? t(`editor.kind.${item.kind}`, { number: index + 1 })}
             </button>
@@ -85,7 +85,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
         <TranslationGenerationPanel bookPath={bookPath} chapterId={chapter.id}
           heading={chapter.heading ?? t(`editor.kind.${chapter.kind}`)}
-          disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} />
+          disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
+          stopDisabled={editor.needsReconnect || durablePaused || !attached} />
       </>}
     </section>
   );

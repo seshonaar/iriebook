@@ -58,6 +58,7 @@ fn draft(name: &str) -> ConnectionDraft {
             cancellation: true,
             usage_reporting: true,
         },
+        context_window: None,
     }
 }
 
@@ -213,4 +214,39 @@ fn a_deterministic_connection_is_offered_with_its_real_capabilities() {
         facade.credential_state(saved.connections[0].id),
         CredentialState::Absent
     );
+}
+
+#[test]
+fn a_declared_context_window_is_part_of_the_record_and_survives_a_reload() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let mut declared = draft("Large window");
+    declared.context_window = Some(128_000);
+    let created =
+        editor::upsert(&facade, declared, &editor::load(&facade).unwrap().revision).unwrap();
+    assert_eq!(created.connections[0].context_window, Some(128_000));
+    // A reload reads the same declaration; it is not re-derived from capabilities.
+    assert_eq!(
+        editor::load(&facade).unwrap().connections[0].context_window,
+        Some(128_000)
+    );
+
+    // An omitted endpoint is the kind's own default, not a table in the presentation layer.
+    assert_eq!(
+        created.connections[0].base_url,
+        "https://openrouter.ai/api/v1"
+    );
+}
+
+#[test]
+fn an_undeclared_window_stays_absent_rather_than_being_guessed() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let created = editor::upsert(
+        &facade,
+        draft("No window"),
+        &editor::load(&facade).unwrap().revision,
+    )
+    .unwrap();
+    assert_eq!(created.connections[0].context_window, None);
 }

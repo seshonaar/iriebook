@@ -25,7 +25,7 @@ export function TranslationsPanel() {
         </select>
       </label>
       {active?.identity?.type !== "translation" && <p>{t("editor.chooseEdition")}</p>}
-      <details>
+      <details data-testid="connections-disclosure">
         <summary>{t("translation.connections.title")}</summary>
         <TranslationConnectionsSettings />
       </details>

@@ -34,7 +34,7 @@ use iriebook::resource_access::{
     google_docs::GoogleDocsClient,
     pandoc::PandocConverter,
     series_metadata::{SeriesMetadataProvider, WorkspaceSeriesMetadataProvider},
-    translation_connections::TranslationConnections,
+    translation_connections::{CredentialVault, TranslationConnections},
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -101,6 +101,8 @@ pub struct AppStateBuilder {
     workspace_path: Option<PathBuf>,
     /// Machine-local home of connection records. Never inside a book folder.
     connections_root: Option<PathBuf>,
+    /// Secret storage, injectable so a test never needs the real keyring.
+    connections_vault: Option<Arc<dyn CredentialVault>>,
     // Resource Access traits
     git_access: Option<Arc<dyn GitAccess>>,
     google_docs_access: Option<Arc<dyn GoogleDocsAccess>>,
@@ -138,6 +140,7 @@ impl AppStateBuilder {
             source_structures: None,
             workspace_path: None,
             connections_root: None,
+            connections_vault: None,
             git_access: None,
             google_docs_access: None,
             pandoc_access: None,
@@ -163,10 +166,16 @@ impl AppStateBuilder {
         self
     }
 
-    /// Override where machine-local connection records live. Tests use this so they never
-    /// touch the real keyring or the user's data directory.
+    /// Override where machine-local connection records live.
     pub fn with_connections_root(mut self, path: PathBuf) -> Self {
         self.connections_root = Some(path);
+        self
+    }
+
+    /// Inject secret storage. Without this the production keyring is used; a test that stores a
+    /// secret must inject, so "tests never touch the keyring" is structural rather than a habit.
+    pub fn with_connections_vault(mut self, vault: Arc<dyn CredentialVault>) -> Self {
+        self.connections_vault = Some(vault);
         self
     }
 
@@ -439,10 +448,13 @@ impl AppStateBuilder {
 
         let generation_locks =
             Arc::new(iriebook::managers::generation_locks::ChapterGenerationLocks::new());
-        let translation_connections = Arc::new(TranslationConnections::new(
-            self.connections_root
-                .unwrap_or_else(default_connections_root),
-        ));
+        let connections_root = self
+            .connections_root
+            .unwrap_or_else(default_connections_root);
+        let translation_connections = Arc::new(match self.connections_vault {
+            Some(vault) => TranslationConnections::with_vault(connections_root, vault),
+            None => TranslationConnections::new(connections_root),
+        });
         let translation_generation = Arc::new(
             crate::translation_generation::TranslationGenerationService::new(
                 crate::translation_generation::production_manager(

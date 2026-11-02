@@ -12,6 +12,7 @@ use iriebook_ui_common::translation_generation::{
     TranslationGenerationFailedEvent, TranslationGenerationFinishedEvent,
     TranslationGenerationProgressEvent,
 };
+
 use tauri::State;
 use tauri_specta::Event;
 
@@ -133,27 +134,24 @@ pub fn translation_generation_start(
 ) -> Result<(), String> {
     let service = app_state(&state)?.translation_generation();
     let progress_app = app.clone();
-    tauri::async_runtime::spawn(async move {
-        let progress = move |view: GenerationOperationView| {
+    // Detachment is the service's guarantee, not this host's: the command only routes progress
+    // and the verdict into events.
+    service.start(
+        book_path,
+        operation,
+        connection,
+        std::sync::Arc::new(move |view: GenerationOperationView| {
             let _ = TranslationGenerationProgressEvent(view).emit(&progress_app);
-        };
-        match service
-            .run(
-                &book_path,
-                &operation,
-                connection.as_deref(),
-                Some(&progress),
-            )
-            .await
-        {
+        }),
+        Box::new(move |result| match result {
             Ok(outcome) => {
                 let _ = TranslationGenerationFinishedEvent(outcome).emit(&app);
             }
             Err(error) => {
-                let _ = TranslationGenerationFailedEvent(format!("{error:#}")).emit(&app);
+                let _ = TranslationGenerationFailedEvent(error).emit(&app);
             }
-        }
-    });
+        }),
+    );
     Ok(())
 }
 

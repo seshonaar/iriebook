@@ -16,8 +16,13 @@ use iriebook::{
         },
     },
     resource_access::{
-        editorial_store::EditorialStore, translation_operations::OperationStore,
-        translation_provider::CancellationSignal, translation_store::TranslationStore,
+        editorial_store::EditorialStore,
+        translation_operations::OperationStore,
+        translation_provider::{
+            CancellationSignal, ModelDescriptor, ProviderCapabilities, ProviderError,
+            ProviderErrorKind, TranslationProvider, TranslationRequest, TranslationResponse,
+        },
+        translation_store::TranslationStore,
     },
     utilities::{
         translation::EditionManifest,
@@ -26,6 +31,7 @@ use iriebook::{
     },
 };
 use iriebook_test_support::ScriptedProvider;
+use std::sync::Mutex;
 use std::{fs, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
 
@@ -205,12 +211,7 @@ async fn a_successful_run_completes_every_batch_and_releases_the_chapter() {
     let provider = ScriptedProvider::new();
     let outcome = f
         .manager()
-        .run(
-            &f.edition,
-            operation.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, operation.id, &provider)
         .await
         .unwrap();
     let GenerationOutcome::Completed(done) = outcome else {
@@ -266,12 +267,7 @@ async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
         ));
     let outcome = f
         .manager()
-        .run(
-            &f.edition,
-            operation.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, operation.id, &provider)
         .await
         .unwrap();
     let GenerationOutcome::Incomplete(failed) = outcome else {
@@ -288,7 +284,7 @@ async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
     let retry = ScriptedProvider::new().succeed(framed_batch(&f, &failed, 1, "second"));
     let outcome = f
         .manager()
-        .run(&f.edition, failed.id, &retry, &CancellationSignal::new())
+        .run(&f.edition, failed.id, &retry)
         .await
         .unwrap();
     let GenerationOutcome::Completed(done) = outcome else {
@@ -314,12 +310,7 @@ async fn an_unknown_outcome_needs_acknowledgement_before_anything_is_resent() {
     let provider = ScriptedProvider::new();
     let outcome = f
         .manager()
-        .run(
-            &f.edition,
-            dispatched.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, dispatched.id, &provider)
         .await
         .unwrap();
     let GenerationOutcome::NeedsAcknowledgement { batches, .. } = outcome else {
@@ -341,12 +332,7 @@ async fn an_unknown_outcome_needs_acknowledgement_before_anything_is_resent() {
     let retry = ScriptedProvider::new();
     let outcome = f
         .manager()
-        .run(
-            &f.edition,
-            acknowledged.id,
-            &retry,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, acknowledged.id, &retry)
         .await
         .unwrap();
     assert!(matches!(outcome, GenerationOutcome::Completed(_)));
@@ -375,36 +361,160 @@ async fn changed_editorial_evidence_refuses_resume() {
     let provider = ScriptedProvider::new();
     let outcome = f
         .manager()
-        .run(
-            &f.edition,
-            operation.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, operation.id, &provider)
         .await
         .unwrap();
     assert!(matches!(outcome, GenerationOutcome::InputsChanged { .. }));
     assert!(provider.calls().is_empty());
 }
 
+/// A provider that holds the first request open until the test releases it, and then reports
+/// what the manager did to the cancellation signal it was given.
+struct HoldingProvider {
+    started: tokio::sync::Notify,
+    release: tokio::sync::Semaphore,
+    observed_cancellation: Mutex<Option<bool>>,
+}
+
+impl Default for HoldingProvider {
+    fn default() -> Self {
+        Self {
+            started: tokio::sync::Notify::new(),
+            release: tokio::sync::Semaphore::new(0),
+            observed_cancellation: Mutex::new(None),
+        }
+    }
+}
+
+#[async_trait::async_trait]
+impl TranslationProvider for HoldingProvider {
+    fn provider_name(&self) -> &'static str {
+        "holding"
+    }
+
+    fn capabilities(&self) -> ProviderCapabilities {
+        ProviderCapabilities {
+            model_discovery: false,
+            structured_output: false,
+            cancellation: true,
+            usage_reporting: false,
+        }
+    }
+
+    async fn list_models(&self) -> Result<Vec<ModelDescriptor>, ProviderError> {
+        Ok(Vec::new())
+    }
+
+    async fn translate(
+        &self,
+        _request: TranslationRequest,
+        cancellation: CancellationSignal,
+    ) -> Result<TranslationResponse, ProviderError> {
+        self.started.notify_one();
+        let permit = self.release.acquire().await.unwrap();
+        permit.forget();
+        *self.observed_cancellation.lock().unwrap() = Some(cancellation.is_cancelled());
+        Err(ProviderError::new(
+            ProviderErrorKind::Cancelled,
+            "stop requested",
+        ))
+    }
+}
+
 #[tokio::test]
-async fn cancellation_prevents_any_dispatch_and_leaves_work_resumable() {
+async fn a_stop_trips_the_signal_the_manager_owns_and_leaves_work_resumable() {
     let f = Fixture::new();
     let operation = f.preview();
-    let cancellation = CancellationSignal::new();
-    cancellation.cancel();
-    let provider = ScriptedProvider::new();
-    let outcome = f
-        .manager()
-        .run(&f.edition, operation.id, &provider, &cancellation)
-        .await
-        .unwrap();
+    let manager = Arc::new(f.manager());
+    let provider = Arc::new(HoldingProvider::default());
+
+    let running = tokio::spawn({
+        let manager = manager.clone();
+        let provider = provider.clone();
+        let edition = f.edition.clone();
+        let id = operation.id;
+        async move { manager.run(&edition, id, &*provider).await }
+    });
+
+    provider.started.notified().await;
+    manager.cancel(&f.edition, operation.id).unwrap();
+    provider.release.add_permits(1);
+
+    let outcome = running.await.unwrap().unwrap();
     let GenerationOutcome::Cancelled(cancelled) = outcome else {
         panic!("expected cancellation");
     };
     assert_eq!(cancelled.status, OperationStatus::Incomplete);
-    assert!(provider.calls().is_empty());
+    assert_eq!(
+        *provider.observed_cancellation.lock().unwrap(),
+        Some(true),
+        "the adapter must see the signal the manager owns"
+    );
+    assert!(manager.running_operations().is_empty());
     assert!(f.locks.generating(cancelled.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn a_second_run_for_a_busy_chapter_is_refused_before_it_touches_the_live_record() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let manager = Arc::new(f.manager());
+    let provider = Arc::new(HoldingProvider::default());
+
+    let running = tokio::spawn({
+        let manager = manager.clone();
+        let provider = provider.clone();
+        let edition = f.edition.clone();
+        let id = operation.id;
+        async move { manager.run(&edition, id, &*provider).await }
+    });
+    provider.started.notified().await;
+
+    // A second run must fail on ownership, not recover the live dispatch marker.
+    let error = manager
+        .run(&f.edition, operation.id, &ScriptedProvider::new())
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("already being generated"),
+        "{error}"
+    );
+    let during = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert!(
+        !during.unacknowledged_unknown().contains(&0),
+        "a live request must not be declared an unknown outcome by a second run"
+    );
+
+    provider.release.add_permits(1);
+    let _ = running.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn acknowledging_refuses_while_the_chapter_is_generating() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let manager = Arc::new(f.manager());
+    let provider = Arc::new(HoldingProvider::default());
+
+    let running = tokio::spawn({
+        let manager = manager.clone();
+        let provider = provider.clone();
+        let edition = f.edition.clone();
+        let id = operation.id;
+        async move { manager.run(&edition, id, &*provider).await }
+    });
+    provider.started.notified().await;
+
+    let error = manager
+        .acknowledge(&f.edition, operation.id, &[0])
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("already being generated"),
+        "{error}"
+    );
+
+    provider.release.add_permits(1);
+    let _ = running.await.unwrap();
 }
 
 #[tokio::test]
@@ -418,12 +528,7 @@ async fn a_chapter_already_generating_refuses_a_second_run() {
     let provider = ScriptedProvider::new();
     let error = f
         .manager()
-        .run(
-            &f.edition,
-            operation.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, operation.id, &provider)
         .await
         .unwrap_err();
     assert!(
@@ -450,12 +555,7 @@ async fn a_plan_resumed_under_a_different_segmentation_is_refused() {
     let provider = ScriptedProvider::new();
     let outcome = f
         .manager()
-        .run(
-            &f.edition,
-            tampered.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, tampered.id, &provider)
         .await
         .unwrap();
     assert!(matches!(
@@ -475,12 +575,7 @@ async fn malformed_output_is_retained_and_blocks_completion() {
     let provider = ScriptedProvider::new().succeed("No passage framing at all.");
     let outcome = f
         .manager()
-        .run(
-            &f.edition,
-            operation.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, operation.id, &provider)
         .await
         .unwrap();
     let GenerationOutcome::Incomplete(failed) = outcome else {
@@ -509,7 +604,7 @@ async fn malformed_output_is_retained_and_blocks_completion() {
     let retry = ScriptedProvider::new().succeed(framed_batch(&f, &failed, 0, "Tradus corect"));
     let outcome = f
         .manager()
-        .run(&f.edition, failed.id, &retry, &CancellationSignal::new())
+        .run(&f.edition, failed.id, &retry)
         .await
         .unwrap();
     assert!(matches!(outcome, GenerationOutcome::Completed(_)));
@@ -523,7 +618,7 @@ async fn regeneration_creates_a_new_attempt_and_retains_the_previous_record() {
     let provider = ScriptedProvider::new();
     let GenerationOutcome::Completed(done) = f
         .manager()
-        .run(&f.edition, first.id, &provider, &CancellationSignal::new())
+        .run(&f.edition, first.id, &provider)
         .await
         .unwrap()
     else {
@@ -629,7 +724,7 @@ async fn an_infeasible_regeneration_persists_nothing_and_leaves_the_prior_attemp
     let provider = ScriptedProvider::new();
     let GenerationOutcome::Completed(done) = f
         .manager()
-        .run(&f.edition, first.id, &provider, &CancellationSignal::new())
+        .run(&f.edition, first.id, &provider)
         .await
         .unwrap()
     else {
@@ -675,12 +770,7 @@ async fn a_regeneration_cannot_target_a_different_chapter() {
     };
     let provider = ScriptedProvider::new();
     f.manager()
-        .run(
-            &f.edition,
-            operation.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, operation.id, &provider)
         .await
         .unwrap();
 
@@ -702,7 +792,7 @@ async fn an_interrupted_regeneration_cannot_produce_two_attempts_with_one_number
     let provider = ScriptedProvider::new();
     let GenerationOutcome::Completed(done) = f
         .manager()
-        .run(&f.edition, first.id, &provider, &CancellationSignal::new())
+        .run(&f.edition, first.id, &provider)
         .await
         .unwrap()
     else {
@@ -751,7 +841,7 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
     let provider = ScriptedProvider::new();
     let GenerationOutcome::Completed(done) = f
         .manager()
-        .run(&f.edition, first.id, &provider, &CancellationSignal::new())
+        .run(&f.edition, first.id, &provider)
         .await
         .unwrap()
     else {
@@ -839,16 +929,47 @@ async fn the_deterministic_connection_completes_a_run_without_a_network() {
         iriebook::resource_access::translation_providers::DeterministicProvider::default();
     let outcome = f
         .manager()
-        .run(
-            &f.edition,
-            operation.id,
-            &provider,
-            &CancellationSignal::new(),
-        )
+        .run(&f.edition, operation.id, &provider)
         .await
         .unwrap();
     let GenerationOutcome::Completed(done) = outcome else {
         panic!("the deterministic provider must complete structurally");
     };
     assert_eq!(done.completed_outputs().len(), done.batches.len());
+}
+
+#[tokio::test]
+async fn inspect_recovers_an_abandoned_marker_but_leaves_a_live_run_alone() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let manager = Arc::new(f.manager());
+
+    // A marker with no owner is what a crash leaves behind.
+    let planned = f.store().lease().unwrap().load(operation.id).unwrap();
+    f.store()
+        .lease()
+        .unwrap()
+        .dispatch(&planned, 0, "sha256:abandoned", chrono::Utc::now())
+        .unwrap();
+    let recovered = manager.inspect(&f.edition, operation.id).unwrap();
+    assert_eq!(recovered.unacknowledged_unknown(), vec![0]);
+
+    // Now a live run owns the chapter: its marker is not evidence of a crash.
+    let live = f.preview();
+    let provider = Arc::new(HoldingProvider::default());
+    let running = tokio::spawn({
+        let manager = manager.clone();
+        let provider = provider.clone();
+        let edition = f.edition.clone();
+        let id = live.id;
+        async move { manager.run(&edition, id, &*provider).await }
+    });
+    provider.started.notified().await;
+    let observed = manager.inspect(&f.edition, live.id).unwrap();
+    assert!(
+        observed.unacknowledged_unknown().is_empty(),
+        "a dispatched batch under a live run must not read as an unknown outcome"
+    );
+    provider.release.add_permits(1);
+    let _ = running.await.unwrap();
 }
