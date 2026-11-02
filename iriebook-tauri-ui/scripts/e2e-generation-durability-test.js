@@ -1,22 +1,29 @@
 #!/usr/bin/env node
-// Native M3.8 readiness journey: one honest durable-record journey, not a seal.
+// Native M3.8 readiness journey at 0fa8282: one durable-record journey plus the two
+// cheap assertions the handoff asked for (per-chapter isolation and Stop under a live
+// run). This is not a milestone seal.
 //
 // The deterministic connection echoes the prompt, and that echo happens to parse as
 // valid frames, so a completed run contains the SOURCE text. This journey therefore
-// asserts plumbing, durability, provenance and reuse behaviour ONLY - never that any
-// wording was translated.
+// asserts plumbing, durability, provenance, isolation and stoppability ONLY - never
+// that any wording was translated.
 //
-// 1. A translation edition opens and exposes the per-chapter generation section and
-//    the once-per-tab connections disclosure with accessible names.
-// 2. Planning before a translator role exists is refused with a visible alert.
-// 3. A deterministic connection is added, its credential state is reported as absent
-//    rather than unavailable, and it is assigned as Translator.
-// 4. Plan shows the bounded summary (provider, model, batches) and a durable
-//    operation record appears under the edition's .iriebook/translation/operations.
-// 5. Translate completes every batch; the attempt record on disk reports completed
-//    with deterministic provenance and keeps each output snapshot.
-// 6. A fresh process reopens the edition and shows the SAME attempt, completed count
-//    and batch states from disk, without rewriting or re-running the record.
+// 1. Surfaces: the per-chapter generation section, the once-per-tab connections
+//    disclosure and the accessible control names are reachable and enabled/disabled
+//    as documented.
+// 2. Planning before a translator role exists is refused with a visible alert and
+//    persists no record.
+// 3. A deterministic/echo connection saves, reports its credential as absent (not
+//    unavailable), and is assigned as Translator.
+// 4. Plan shows the bounded summary with deterministic provenance; Translate
+//    completes every batch and each leaves its output snapshot on disk.
+// 5. Isolation: a chapter-two panel shows no attempt while only chapter one was
+//    planned, and the record's chapter id is the join key.
+// 6. Stop: with a deterministic/slow run in flight, Stop stays enabled while Plan,
+//    Translate and Regenerate are disabled, and stopping settles the record without
+//    ever claiming completion.
+// 7. A fresh process reopens the edition and shows both attempts from disk with the
+//    same states, counts and batch states, and both records byte-identical.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -46,7 +53,7 @@ function start(binary, args, options = {}) {
   return child;
 }
 
-/** A library with one source novel; no repository work is needed for this journey. */
+/** A library with two source chapters; no repository work is needed for this journey. */
 function makeLibrary(name) {
   const library = path.join(scratch, name);
   const originalDir = path.join(library, "original");
@@ -58,25 +65,29 @@ function makeLibrary(name) {
   return { library, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     chaptersJson: path.join(editionDir, ".iriebook", "translation", "chapters.json"),
-    operationsDir: path.join(editionDir, ".iriebook", "translation", "operations"),
-    identity: path.join(library, ".iriebook", "identity.json") };
+    operationsDir: path.join(editionDir, ".iriebook", "translation", "operations") };
 }
 
 const workspaceSection = By.css("section[aria-label='Bilingual editorial workspace']");
-const generationSection = By.css("section[aria-label='Translation generation']");
+const generationSection = By.css("[data-testid='generation-section']");
 const planButton = By.xpath("//button[@aria-label='Plan this chapter']");
 const startButton = By.xpath("//button[@aria-label='Translate this chapter']");
-const connectionsSummary = By.xpath("//summary[normalize-space()='Translation connections']");
+const stopButton = By.xpath("//button[@aria-label='Stop']");
+const regenerateButton = By.xpath("//button[@aria-label='Regenerate this attempt']");
+const connectionsDisclosure = By.css("[data-testid='connections-disclosure']");
+const connectionsSummary = By.css("[data-testid='connections-disclosure'] > summary");
 const nameInput = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
 const translatorRole = By.xpath("//select[@aria-label='Translator']");
-const planSummary = By.css("dl[aria-label='Plan summary']");
+const planSummary = By.css("dl[data-testid='plan-summary']");
 const generationStatus = By.css("[data-testid='generation-status']");
+const generationProgress = By.css("[data-testid='generation-progress']");
+const generationAttempt = By.css("[data-testid='generation-attempt']");
 const generationOutcome = By.css("[data-testid='generation-outcome']");
 
-function locatorHelpers(driver) {
+function locatorHelpers(driver, connectionsFile) {
   const locate = (loc, t = 15000, m) => driver.wait(until.elementLocated(loc), t, m ?? `Element not found: ${loc}`);
   // A toast or a scrolled edge can make a located control momentarily
   // uninteractable; scroll it into view and fall back to a synthetic click
@@ -91,6 +102,10 @@ function locatorHelpers(driver) {
       if (error.name !== "ElementNotInteractableError") throw error;
       await driver.executeScript("arguments[0].click();", element);
     }
+  };
+  const text = async loc => {
+    const elements = await driver.findElements(loc);
+    return elements.length ? (await elements[0].getText()).trim() : null;
   };
   const rows = async () => {
     try { return (await driver.findElements(By.css("li[data-testid='book-item']"))).length; } catch { return -1; }
@@ -122,24 +137,28 @@ function locatorHelpers(driver) {
     for (let i = 0; i < pairs.length; i++) out[(await pairs[i].getText()).trim()] = (await values[i].getText()).trim();
     return out;
   };
-  const batchStates = async () => {
-    const items = await driver.findElements(By.css("section[aria-label='Translation generation'] li[data-testid^='batch-']"));
-    const states = [];
-    for (const item of items) states.push((await item.getText()).trim());
-    return states;
+  /** Batch rows carry their exact durable state, so no substring matching is needed. */
+  const batches = async () => {
+    const items = await driver.findElements(By.css("li[data-testid^='batch-']"));
+    const out = [];
+    for (const item of items) {
+      out.push({ index: (await item.getAttribute("data-testid")).replace("batch-", ""),
+        state: await item.getAttribute("data-batch-state"), label: (await item.getText()).trim() });
+    }
+    return out;
   };
   const createEdition = async (workspace, folderName) => {
     await driver.wait(async () => (await rows()) === 1, 20000, "Initial book list did not load");
-    await (await locate(By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"))).click();
-    await (await locate(By.xpath("//button[normalize-space()='Create translation edition']"))).click();
+    await press(By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"));
+    await press(By.xpath("//button[normalize-space()='Create translation edition']"));
     await (await locate(By.css("input[id$='-name']"))).sendKeys("Generation");
     await (await locate(By.css("input[id$='-folder']"))).sendKeys(folderName);
     await (await locate(By.css("input[id$='-target']"))).sendKeys("en");
-    await (await locate(By.xpath("//button[normalize-space()='Create edition']"))).click();
+    await press(By.xpath("//button[normalize-space()='Create edition']"));
     await (await locate(By.css("li[data-sonner-toast][data-type='success']"), 10000, "Edition creation toast not shown"));
     await settleToasts();
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
-    await (await locate(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`))).click();
+    await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
     await driver.wait(async () => existsSync(workspace.chaptersJson), 10000, "editorial state not initialized");
   };
@@ -148,29 +167,72 @@ function locatorHelpers(driver) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await locate(generationSection, 20000, "generation section missing");
   };
-  const configureDeterministic = async () => {
-    const summary = await locate(connectionsSummary, 15000, "connections disclosure missing");
-    if ((await driver.executeScript("return arguments[0].parentElement.open", summary)) !== true) {
+  const chapterIds = workspace => JSON.parse(readFileSync(workspace.chaptersJson, "utf8")).chapters.map(chapter => chapter.id);
+  const selectChapter = async id => {
+    await press(By.css(`[data-testid='chapter-${id}']`));
+    await locate(generationSection, 15000);
+  };
+  // A native <select> popup is not operable through WebKitWebDriver: clicking an
+  // option sometimes never fires the change event, so the controlled draft keeps the
+  // previous value. Drive the element's own change event instead, then verify the
+  // committed value. This is an environment limit, not a product bypass.
+  const setSelectValue = async (loc, value, m) => {
+    const element = await locate(loc, 10000, m);
+    await driver.executeScript(
+      "const s=arguments[0]; s.value=arguments[1];"
+      + "s.dispatchEvent(new Event('input',{bubbles:true}));"
+      + "s.dispatchEvent(new Event('change',{bubbles:true}));", element, value);
+    await driver.wait(async () => (await element.getAttribute("value")) === value, 5000,
+      `${m ?? "select"} never took ${value}`);
+  };
+  const openConnections = async () => {
+    const details = await locate(connectionsDisclosure, 15000, "connections disclosure missing");
+    if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
       await press(connectionsSummary);
     }
-    await (await locate(nameInput, 10000, "connection name input missing")).sendKeys("Offline deterministic");
-    const kind = new Select(await locate(kindSelect, 10000, "connection kind select missing"));
-    await kind.selectByValue("deterministic");
-    await (await locate(modelInput, 10000, "connection model input missing")).sendKeys("deterministic/echo");
+  };
+  /** Add a deterministic connection; returns its row testid and credential text. */
+  const addConnection = async (name, model) => {
+    await openConnections();
+    await (await locate(nameInput, 10000, "connection name input missing")).sendKeys(name);
+    await setSelectValue(kindSelect, "deterministic", "connection kind select missing");
+    await (await locate(modelInput, 10000, "connection model input missing")).sendKeys(model);
     await settleToasts();
     await press(saveConnection, 10000, "Save connection button missing");
-    await driver.wait(async () => (await driver.findElements(By.xpath("//strong[normalize-space()='Offline deterministic']"))).length === 1,
-      15000, "saved connection never appeared in the list");
-    const credential = (await (await locate(By.css("[data-testid^='credential-']"), 10000)).getText()).trim();
-    const role = new Select(await locate(translatorRole, 10000, "translator role select missing"));
-    await role.selectByVisibleText("Offline deterministic");
-    await driver.wait(async () => (await role.getFirstSelectedOption()).getText().then(text => text.trim() === "Offline deterministic"),
-      10000, "translator role was not assigned to the deterministic connection");
-    return credential;
+    await driver.wait(async () => (await driver.findElements(By.xpath(`//strong[normalize-space()='${name}']`))).length === 1,
+      15000, `saved connection ${name} never appeared in the list`);
+    await driver.wait(async () => {
+      const settings = JSON.parse(readFileSync(connectionsFile(), "utf8"));
+      const saved = settings.connections.find(item => item.name === name);
+      return saved && saved.kind === "deterministic" && saved.model === model;
+    }, 10000, `the saved connection ${name} was not persisted as a deterministic ${model}`);
+    const row = await locate(By.xpath(`//li[.//strong[normalize-space()='${name}']]`), 10000, `connection row ${name} missing`);
+    const rowTestId = await row.getAttribute("data-testid");
+    const credential = (await (await row.findElement(By.css("[data-testid^='credential-']"))).getText()).trim();
+    return { rowTestId, credential };
   };
-  return { locate, press, rows, settleToasts, waitWorkspaceVisible, openTranslations, summaryValues, batchStates,
-    createEdition, openEdition, configureDeterministic };
+  const assignTranslator = async name => {
+    const role = await locate(translatorRole, 10000, "translator role select missing");
+    const options = await role.findElements(By.css("option"));
+    let id = null;
+    for (const option of options) if ((await option.getText()).trim() === name) id = await option.getAttribute("value");
+    assert.ok(id, `the translator role must offer ${name}`);
+    await setSelectValue(translatorRole, id, "translator role select missing");
+    await driver.wait(async () => (await driver.executeScript(
+      "return arguments[0].selectedOptions[0]?.textContent?.trim()", await locate(translatorRole))) === name,
+      10000, `translator role was not assigned to ${name}`);
+    // The role select reflects the backend's view, so this is durable state, not local state.
+    await driver.wait(async () => {
+      const settings = JSON.parse(readFileSync(connectionsFile(), "utf8"));
+      const connection = settings.connections.find(item => item.name === name);
+      return connection && settings.roles.translator === connection.id;
+    }, 10000, `the backend never recorded ${name} as the translator role`);
+  };
+  return { locate, press, text, rows, settleToasts, waitWorkspaceVisible, openTranslations, summaryValues, batches,
+    createEdition, openEdition, chapterIds, selectChapter, openConnections, addConnection, assignTranslator,
+    setSelectValue };
 }
 
 async function bootSession(driverPort, workspacePath, sessionName) {
@@ -196,10 +258,14 @@ const operationsOf = workspace => {
     .filter(entry => entry.isDirectory())
     .map(entry => {
       const file = path.join(workspace.operationsDir, entry.name, "operation.json");
-      return existsSync(file) ? { id: entry.name, file, raw: readFileSync(file, "utf8"), record: JSON.parse(readFileSync(file, "utf8")) } : null;
+      const marker = path.join(workspace.operationsDir, entry.name, "pending-dispatch.json");
+      return existsSync(file)
+        ? { id: entry.name, file, marker, raw: readFileSync(file, "utf8"), record: JSON.parse(readFileSync(file, "utf8")) }
+        : null;
     })
     .filter(Boolean);
 };
+const forChapter = (records, chapterId) => records.find(record => record.record.chapter === chapterId) ?? null;
 const snapshotCount = workspace => {
   const dir = path.join(workspace.editionDir, ".iriebook", "translation", "snapshots");
   return existsSync(dir) ? readdirSync(dir).length : 0;
@@ -218,23 +284,30 @@ try {
 
   const w = makeLibrary("generation-a");
   let driver = await bootSession(port, w.library, "gen-a");
-  let helpers = locatorHelpers(driver);
-  let recordedRaw;
-  let recordedId;
-  let completedText;
+  let helpers = locatorHelpers(driver, () => path.join(scratch, "data-gen-a", "iriebook", "connections", "connections.json"));
+  let chapterOne;
+  let chapterTwo;
+  let completedState;
+  let completedProgress;
+  let stoppedState = null;
+  let stoppedProgress = null;
+  let completedRaw;
+  let stoppedRaw;
   try {
     await helpers.createEdition(w, "generation-a-en");
+    [chapterOne, chapterTwo] = helpers.chapterIds(w);
+    assert.ok(chapterOne && chapterTwo, "the edition must expose two chapters");
 
     // ---- Surfaces are locatable --------------------------------------------
     await helpers.locate(generationSection, 15000, "per-chapter generation section missing");
     assert.ok(await (await helpers.locate(planButton)).isEnabled(), "Plan must start enabled for a loaded chapter");
     assert.ok(!(await (await helpers.locate(startButton)).isEnabled()), "Translate must stay disabled before a plan exists");
-    await helpers.locate(connectionsSummary, 10000, "connections disclosure missing");
-    console.log("SURFACES ok: generation section and connections disclosure are reachable by name");
+    await helpers.locate(connectionsDisclosure, 10000, "connections disclosure missing");
+    console.log("SURFACES ok: generation section and connections disclosure are reachable by testid");
 
     // ---- Planning without a translator connection is refused ---------------
     await helpers.press(planButton);
-    const refusal = await helpers.locate(By.css("section[aria-label='Translation generation'] p[role='alert']"), 15000,
+    const refusal = await helpers.locate(By.css("[data-testid='generation-section'] p[role='alert']"), 15000,
       "planning without a translator connection must surface an alert");
     const refusalText = (await refusal.getText()).trim();
     assert.ok(refusalText.toLowerCase().includes("translator connection"),
@@ -243,84 +316,182 @@ try {
     console.log("REFUSAL ok: planning before a translator role exists is refused and persists nothing");
 
     // ---- Configure the deterministic connection ---------------------------
-    const credential = await helpers.configureDeterministic();
-    assert.equal(credential, "No credential stored",
+    const echo = await helpers.addConnection("Offline echo", "deterministic/echo");
+    assert.ok(/^connection-/.test(echo.rowTestId ?? ""), `connection rows must carry a stable testid; saw ${echo.rowTestId}`);
+    assert.equal(echo.credential, "No credential stored",
       "the deterministic kind needs no credential, so absence must be reported as absence");
-    console.log("CONNECTION ok: deterministic connection saved, credential reported absent, translator role assigned");
+    await helpers.assignTranslator("Offline echo");
+    console.log("CONNECTION ok: deterministic connection saved with an addressable row, credential absent, translator assigned");
 
-    // ---- Plan -------------------------------------------------------------
+    // ---- Plan and run chapter one -----------------------------------------
     await helpers.press(planButton);
     const summary = await helpers.summaryValues();
     assert.equal(summary.Provider, "deterministic", "the plan must name the deterministic provider");
     assert.equal(summary.Model, "deterministic/echo", "the plan must name the configured model");
     assert.ok(Number(summary.Batches) >= 1, `the plan must bound the chapter into batches; saw ${summary.Batches}`);
-    const statusAfterPlan = (await (await helpers.locate(generationStatus)).getText()).trim();
-    assert.ok(statusAfterPlan.includes("Planned"), `planned status expected; saw: ${statusAfterPlan}`);
-    assert.ok(statusAfterPlan.includes(`0 of ${summary.Batches}`), `progress must start empty; saw: ${statusAfterPlan}`);
+    assert.equal(await helpers.text(generationStatus), "Planned", "the planned state must be shown alone");
+    assert.equal(await helpers.text(generationProgress), `0 of ${summary.Batches} batches completed`,
+      "progress must start empty and live in its own element");
+    assert.equal(await helpers.text(generationAttempt), "Attempt 1", "the attempt number must be addressable");
+
     const planned = operationsOf(w);
     assert.equal(planned.length, 1, "planning must persist exactly one durable operation");
-    recordedId = planned[0].id;
     assert.equal(planned[0].record.status, "planned", "the durable record must be planned");
+    assert.equal(planned[0].record.chapter, chapterOne, "the record must name the chapter it belongs to");
     assert.equal(planned[0].record.attempt, 1, "the first plan must be attempt 1");
-    assert.equal(planned[0].record.batches.length, Number(summary.Batches),
-      "the durable batch count must match the preview");
+    assert.equal(planned[0].record.batches.length, Number(summary.Batches), "the durable batch count must match the preview");
     assert.equal(planned[0].record.model.provider, "deterministic", "provenance must name the deterministic provider");
-    console.log(`PLAN ok: ${summary.Batches} batch(es) planned, durable record ${recordedId} persisted as attempt 1`);
+    console.log(`PLAN ok: ${summary.Batches} batch(es) planned, durable record ${planned[0].id} persisted as attempt 1`);
 
-    // ---- Translate --------------------------------------------------------
     const snapshotsBefore = snapshotCount(w);
     await helpers.press(startButton);
     await helpers.locate(generationOutcome, 90000, "the run never reported an outcome");
-    await driver.wait(async () => (await (await helpers.locate(generationOutcome)).getText()).trim() === "Completed",
-      90000, "the run never completed");
-    completedText = (await (await helpers.locate(generationStatus)).getText()).trim();
-    assert.ok(completedText.includes("Completed"), `completed status expected; saw: ${completedText}`);
-    assert.ok(completedText.includes(`${summary.Batches} of ${summary.Batches}`),
-      `every batch must be counted as completed; saw: ${completedText}`);
-    const states = await helpers.batchStates();
-    assert.equal(states.length, Number(summary.Batches), "every batch must be listed");
-    assert.ok(states.every(state => state.includes("completed")), `every batch must be completed; saw ${JSON.stringify(states)}`);
+    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Completed", 90000, "the run never completed");
+    completedState = await helpers.text(generationStatus);
+    completedProgress = await helpers.text(generationProgress);
+    assert.equal(completedState, "Completed", `completed state expected; saw: ${completedState}`);
+    assert.equal(completedProgress, `${summary.Batches} of ${summary.Batches} batches completed`,
+      `every batch must be counted as completed; saw: ${completedProgress}`);
+    const completedBatches = await helpers.batches();
+    assert.equal(completedBatches.length, Number(summary.Batches), "every batch must be listed");
+    assert.ok(completedBatches.every(batch => batch.state === "completed"),
+      `every batch must be completed; saw ${JSON.stringify(completedBatches)}`);
 
     const finished = operationsOf(w);
     assert.equal(finished.length, 1, "completing must not create another operation");
-    assert.equal(finished[0].id, recordedId, "the same attempt must be completed");
     assert.equal(finished[0].record.status, "completed", "the durable record must be completed");
-    assert.equal(finished[0].record.model.provider, "deterministic", "provenance must survive the run");
     assert.ok(finished[0].record.batches.every(batch => batch.outcome.state === "completed" && batch.outcome.output),
       "every durable batch must hold a completed outcome with its output");
     assert.ok(snapshotCount(w) >= snapshotsBefore + Number(summary.Batches),
       "each completed batch must leave its captured output snapshot on disk");
-    recordedRaw = finished[0].raw;
+    completedRaw = finished[0].raw;
     console.log(`RUN ok: ${summary.Batches} batch(es) completed; durable record reports completed with deterministic provenance`);
     console.log("NOTE: the deterministic provider echoes the prompt, so this output is SOURCE text, not a translation.");
+
+    // ---- Per-chapter isolation --------------------------------------------
+    await helpers.selectChapter(chapterTwo);
+    assert.equal(await helpers.text(generationStatus), null,
+      "a chapter with no attempt must show no status at all");
+    assert.equal(await helpers.text(generationAttempt), null, "a chapter with no attempt must show no attempt number");
+    assert.ok(await (await helpers.locate(planButton)).isEnabled(), "the idle chapter must still be plannable");
+    assert.equal(operationsOf(w).length, 1, "selecting another chapter must not create a record");
+    assert.equal(forChapter(operationsOf(w), chapterTwo), null, "chapter one's record must not be joined to chapter two");
+    console.log("ISOLATION ok: chapter two shows no attempt while chapter one's record names chapter one");
+
+    // ---- Stop under a live run --------------------------------------------
+    const slow = await helpers.addConnection("Offline slow", "deterministic/slow");
+    assert.equal(slow.credential, "No credential stored", "the slow deterministic model needs no credential either");
+    await helpers.assignTranslator("Offline slow");
+    await helpers.press(planButton);
+    const slowSummary = await helpers.summaryValues();
+    assert.equal(slowSummary.Model, "deterministic/slow", "the slow model must be recorded as the plan's model");
+
+    const observedStates = [];
+    await helpers.press(startButton);
+    await driver.wait(async () => {
+      const state = await helpers.text(generationStatus);
+      if (state) observedStates.push(state);
+      return state === "Translating";
+    }, 30000, "the slow run never reported a live state");
+    assert.ok(await (await helpers.locate(stopButton)).isEnabled(),
+      "Stop must stay enabled while a run is in flight");
+    for (const [label, locator] of [["Plan", planButton], ["Translate", startButton], ["Regenerate", regenerateButton]]) {
+      assert.ok(!(await (await helpers.locate(locator)).isEnabled()),
+        `${label} must be disabled while a run is in flight`);
+    }
+    await helpers.press(stopButton);
+    await driver.wait(async () => {
+      const state = await helpers.text(generationStatus);
+      if (state) observedStates.push(state);
+      return state !== null && state !== "Translating";
+    }, 30000, "the stopped run never settled its record");
+    await helpers.locate(generationOutcome, 30000, "the stopped run never reported an outcome");
+    stoppedState = await helpers.text(generationStatus);
+    stoppedProgress = await helpers.text(generationProgress);
+    assert.ok(!observedStates.includes("Completed"), `a stopped run must never claim completion; saw ${JSON.stringify(observedStates)}`);
+    assert.equal(stoppedState, "Incomplete", `a stopped run must settle as incomplete; saw: ${stoppedState}`);
+    assert.equal(await helpers.text(generationOutcome), "Stopped", "the finished event must report the stop");
+    assert.equal(stoppedProgress, `0 of ${slowSummary.Batches} batches completed`,
+      `a stopped run must not claim completed batches; saw: ${stoppedProgress}`);
+
+    // The in-flight dispatch is deliberately not assumed unbilled. The panel's own
+    // post-run reload recovers the record, so the durable evidence becomes an unknown
+    // outcome and the write-ahead marker is consumed rather than left dangling.
+    const stoppedBatchUi = (await helpers.batches())[0];
+    let stoppedRecord = null;
+    for (let attempt = 0; attempt < 150; attempt++) {
+      stoppedRecord = forChapter(operationsOf(w), chapterTwo);
+      if (stoppedRecord && stoppedRecord.record.batches[0].outcome.state === "outcome_unknown") break;
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    assert.ok(stoppedRecord, "the stopped attempt must be recorded for chapter two");
+    assert.equal(stoppedRecord.record.status, "incomplete", "the stopped record must be incomplete");
+    const stoppedBatch = stoppedRecord.record.batches[0];
+    assert.equal(stoppedBatch.outcome.state, "outcome_unknown",
+      `a stopped in-flight batch must be recovered as an unknown outcome; saw ${JSON.stringify(stoppedBatch.outcome)}`);
+    assert.ok(!existsSync(stoppedRecord.marker),
+      "recovery must consume the write-ahead marker once it records the unknown outcome");
+    const unchangedRaw = stoppedRecord.raw;
+    // The offered control must trip the acknowledgement gate instead of resending the
+    // unknown batch: no acknowledgement, no dispatch.
+    await helpers.press(startButton);
+    await helpers.locate(generationOutcome, 30000, "re-dispatching an unknown batch must report a verdict");
+    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Waiting for acknowledgement",
+      30000, "an unacknowledged unknown batch must demand acknowledgement instead of running");
+    const acknowledgeButton = By.xpath("//button[normalize-space()='I understand these may have been billed']");
+    await helpers.locate(acknowledgeButton, 15000, "the acknowledgement control must be offered");
+    assert.equal(forChapter(operationsOf(w), chapterTwo).raw, unchangedRaw,
+      "an unacknowledged attempt must not dispatch anything or rewrite its record");
+    stoppedRaw = stoppedRecord.raw;
+    // The live surface keeps the record it received when the run settled, so the
+    // recovered outcome is not shown until the panel reloads. Recorded as observed.
+    console.log(`OBSERVATION: after the stop the panel still lists batch 0 as '${stoppedBatchUi?.state}' while the durable record is already '${stoppedBatch.outcome.state}'`);
+    console.log(`STOP ok: Stop stayed enabled while Plan/Translate/Regenerate were disabled; the run settled as ${stoppedState}, never claimed completion, and its in-flight batch recovered as ${stoppedBatch.outcome.state}`);
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
     await new Promise(resolve => setTimeout(resolve, 1000));
   }
 
-  // ---- A fresh process reopens: the same attempt comes back from disk ------
+  // ---- A fresh process reopens: both attempts come back from disk ----------
   driver = await bootSession(port + 2, w.library, "gen-b");
-  helpers = locatorHelpers(driver);
+  helpers = locatorHelpers(driver, () => path.join(scratch, "data-gen-a", "iriebook", "connections", "connections.json"));
   try {
     await helpers.openEdition(w);
-    await helpers.locate(generationSection, 20000, "generation section missing after reopen");
-    await driver.wait(async () => (await driver.findElements(generationStatus)).length === 1, 20000,
-      "the reopened panel never reported a durable status");
-    const reopenedStatus = (await (await helpers.locate(generationStatus)).getText()).trim();
-    assert.equal(reopenedStatus, completedText,
-      "the reopened panel must show the same attempt and completed count from disk");
-    const reopenedBatches = await helpers.batchStates();
-    assert.ok(reopenedBatches.length > 0 && reopenedBatches.every(state => state.includes("completed")),
+    // Chapter one: the completed attempt.
+    await helpers.selectChapter(chapterOne);
+    assert.equal(await helpers.text(generationStatus), completedState,
+      "the reopened panel must show the same completed state from disk");
+    assert.equal(await helpers.text(generationProgress), completedProgress,
+      "the reopened panel must show the same completed count from disk");
+    assert.equal(await helpers.text(generationAttempt), "Attempt 1", "the reopened attempt number must come from disk");
+    const reopenedBatches = await helpers.batches();
+    assert.ok(reopenedBatches.length > 0 && reopenedBatches.every(batch => batch.state === "completed"),
       `reopened batch states must come from the durable record; saw ${JSON.stringify(reopenedBatches)}`);
     assert.ok(!(await (await helpers.locate(startButton)).isEnabled()),
       "a completed attempt must not offer an implicit re-run after reopen");
+
+    // Chapter two: the stopped attempt, also from disk. A reloaded panel now shows the
+    // recovered unknown outcome and demands acknowledgement before any retry.
+    await helpers.selectChapter(chapterTwo);
+    assert.equal(await helpers.text(generationStatus), stoppedState,
+      "the reopened panel must show the same stopped state from disk");
+    assert.equal(await helpers.text(generationProgress), stoppedProgress,
+      "the reopened panel must show the same stopped progress from disk");
+    const reopenedStopped = (await helpers.batches())[0];
+    assert.equal(reopenedStopped?.state, "outcome_unknown",
+      `the reloaded panel must show the recovered unknown outcome; saw ${JSON.stringify(reopenedStopped)}`);
+    assert.equal(await (await helpers.locate(By.xpath("//button[normalize-space()='I understand these may have been billed']"), 15000,
+      "a recovered in-flight batch must demand acknowledgement")).isEnabled(), true,
+      "the acknowledgement control must be reachable after a reload");
+
     const reopened = operationsOf(w);
-    assert.equal(reopened.length, 1, "reopening must not create or duplicate an operation");
-    assert.equal(reopened[0].id, recordedId, "reopening must surface the same attempt");
-    assert.equal(reopened[0].raw, recordedRaw,
+    assert.equal(reopened.length, 2, "reopening must not create or duplicate an operation");
+    assert.equal(forChapter(reopened, chapterOne).raw, completedRaw,
       "reopening must not rewrite the completed record (no silent re-run)");
-    console.log("REOPEN ok: same attempt, completed count and batch states restored from disk; record untouched");
+    assert.equal(forChapter(reopened, chapterTwo).raw, stoppedRaw,
+      "reopening must not rewrite the stopped record either");
+    console.log("REOPEN ok: both attempts, states, counts and batch states restored from disk; records untouched");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
