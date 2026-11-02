@@ -34,6 +34,7 @@ pub mod metadata_utils;
 pub mod pdf_profiles;
 pub mod processing;
 pub mod session;
+pub mod translation_connections;
 pub mod ui_state;
 
 // Re-export commonly used types
