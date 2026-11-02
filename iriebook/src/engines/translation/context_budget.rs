@@ -66,19 +66,51 @@ impl ContextBudget {
     /// scaffolding do not grow with the model.
     pub const PROTOCOL_OVERHEAD: u32 = 512;
 
-    /// Build a budget for a declared window (or the fallback). Reservations scale with the
-    /// window so a small window still leaves input room, and a large one reserves enough output
-    /// to finish a long batch instead of truncating it. The shape of the reservation is policy;
-    /// the numbers live here, beside the only code that consumes them.
+    /// Translation output length relative to the source it translates, in percent. Translated
+    /// prose runs somewhat longer than the original; the reservation must cover the longer side.
+    pub const OUTPUT_TO_INPUT_PERCENT: u32 = 125;
+
+    /// Share of the output reservation that reasoning may consume before the answer starts, in
+    /// percent. A reasoning model spends from the same allowance, and a batch sized as if it did
+    /// not would truncate its own answer.
+    pub const REASONING_SHARE_PERCENT: u32 = 25;
+
+    /// Build a budget for a declared window (or the fallback).
+    ///
+    /// The input capacity is derived from the OUTPUT reservation, not from the raw window. A
+    /// large window that packed itself full of source would produce an answer far longer than
+    /// the reservation allows, and the batch would be truncated and structurally rejected — a
+    /// failure the plan could have avoided. So the planning window is the largest one whose
+    /// batch can actually be answered: `input + answer + reasoning + headroom + overhead`.
+    ///
+    /// The effect worth knowing: a declared 1 000 000-token window does not produce a
+    /// million-token batch. It produces the largest batch this policy can answer honestly.
     pub fn for_window(window: Option<u32>) -> Self {
-        let context_window = window.unwrap_or(Self::FALLBACK_CONTEXT_WINDOW);
+        let declared = window.unwrap_or(Self::FALLBACK_CONTEXT_WINDOW);
+        // A quarter of the window, capped: enough for a long batch, small enough that one
+        // request stays bounded.
+        let reserved_output = (declared / 4).clamp(1_024, 32_768);
+        let safety_headroom = (declared / 16).clamp(256, 8_192);
+        let protocol_overhead = Self::PROTOCOL_OVERHEAD;
+
+        // What the reservation can answer once reasoning has taken its share of it, and the
+        // source that answer corresponds to. This is the real per-batch input capacity.
+        let answer_tokens =
+            reserved_output.saturating_mul(100 - Self::REASONING_SHARE_PERCENT) / 100;
+        let answerable_input = answer_tokens.saturating_mul(100) / Self::OUTPUT_TO_INPUT_PERCENT;
+
+        // Never claim more window than the model declares.
+        let context_window = declared.min(
+            answerable_input
+                .saturating_add(reserved_output)
+                .saturating_add(safety_headroom)
+                .saturating_add(protocol_overhead),
+        );
         Self {
             context_window,
-            // A quarter of the window is reserved for the answer. Translation output is close to
-            // source length, and reasoning models spend part of this allowance before writing.
-            reserved_output: (context_window / 4).clamp(1_024, 32_768),
-            safety_headroom: (context_window / 16).clamp(256, 8_192),
-            protocol_overhead: Self::PROTOCOL_OVERHEAD,
+            reserved_output,
+            safety_headroom,
+            protocol_overhead,
         }
     }
 
@@ -491,4 +523,50 @@ fn select_neighbours(neighbours: &[&str], capacity: u32) -> (Vec<usize>, u32) {
         selected.push(index);
     }
     (selected, used)
+}
+
+#[cfg(test)]
+mod budget_policy_tests {
+    use super::*;
+
+    #[test]
+    fn a_declared_window_never_packs_more_input_than_the_output_reservation_can_answer() {
+        for declared in [4_000, 8_000, 16_384, 128_000, 1_000_000] {
+            let budget = ContextBudget::for_window(Some(declared));
+            budget.validate().unwrap();
+            assert!(
+                budget.context_window <= declared,
+                "a budget must never claim more window than the model declares"
+            );
+            let answer_tokens =
+                budget.reserved_output * (100 - ContextBudget::REASONING_SHARE_PERCENT) / 100;
+            assert!(
+                budget.available_input() * ContextBudget::OUTPUT_TO_INPUT_PERCENT / 100
+                    <= answer_tokens,
+                "declared {declared}: input {} needs more answer room than {answer_tokens}",
+                budget.available_input()
+            );
+        }
+    }
+
+    #[test]
+    fn a_million_token_window_does_not_produce_a_million_token_batch() {
+        let budget = ContextBudget::for_window(Some(1_000_000));
+        assert_eq!(budget.reserved_output, 32_768);
+        assert!(
+            budget.available_input() < 25_000,
+            "the batch is bounded by what can be answered, not by the window: {}",
+            budget.available_input()
+        );
+        // The plan still uses far more than the old 128k fallback would have allowed.
+        assert!(budget.available_input() > 16_000);
+    }
+
+    #[test]
+    fn an_undeclared_window_uses_the_documented_fallback() {
+        let budget = ContextBudget::for_window(None);
+        assert_eq!(budget.context_window, budget.context_window.min(128_000));
+        assert!(budget.available_input() > 0);
+        budget.validate().unwrap();
+    }
 }

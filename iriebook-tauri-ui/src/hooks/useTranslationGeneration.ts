@@ -41,6 +41,18 @@ export function useTranslationGeneration(bookPath: string, chapterId: string, ac
   useEffect(() => {
     if (!active) return;
     const unlisteners: Array<Promise<() => void>> = [];
+    // After a run settles, re-read the record through the backend. Settling can leave a batch
+    // whose outcome recovery has not disclosed yet, and the panel must not keep showing the
+    // pre-recovery state once the truth is available.
+    const refresh = async (operation: string) => {
+      try {
+        const result = await commands.translationGenerationOperation(bookPath, operation);
+        if (result.status === "ok") setLive(result.data);
+      } catch {
+        // The finished event already delivered the settled record; a failed refresh only means
+        // recovery is disclosed on the next load instead of immediately.
+      }
+    };
     unlisteners.push(
       events.translationGenerationProgressEvent.listen(event => {
         if (event.payload.id !== running.current) return;
@@ -55,6 +67,7 @@ export function useTranslationGeneration(bookPath: string, chapterId: string, ac
         setLive(event.payload.operation);
         setOutcome(event.payload);
         void reload();
+        void refresh(event.payload.operation.id);
       }),
     );
     unlisteners.push(
