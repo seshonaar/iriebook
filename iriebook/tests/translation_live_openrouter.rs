@@ -48,6 +48,7 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
         model: model.clone(),
         credential: Some(credential()),
         capabilities: ProviderKind::OpenRouter.default_capabilities(),
+        context_window: None,
     };
     let provider = build(config).expect("The adapter must build from a complete configuration");
 

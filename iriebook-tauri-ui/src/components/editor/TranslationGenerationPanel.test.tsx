@@ -174,6 +174,25 @@ describe("TranslationGenerationPanel", () => {
     ));
   });
 
+  it("keeps Stop available while a settlement blocks the other acts", async () => {
+    mocked.translationGenerationOperations.mockResolvedValue({
+      status: "ok",
+      data: [operation({ status: "running" })],
+    });
+    mocked.translationGenerationCancel.mockResolvedValue({ status: "ok", data: operation({ status: "incomplete" }) });
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One"
+      disabled={true} stopDisabled={false} />);
+
+    expect(await screen.findByRole("button", { name: "translation.generation.stop" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "translation.generation.plan" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "translation.generation.stop" }));
+    await waitFor(() => expect(mocked.translationGenerationCancel).toHaveBeenCalledWith(
+      "/library/book/manuscript.md",
+      "operation-1",
+    ));
+  });
+
   it("stops the attempt it is displaying", async () => {
     mocked.translationGenerationPreview.mockResolvedValue({
       status: "ok",

@@ -143,6 +143,7 @@ fn a_connection_edited_a_moment_ago_is_what_the_plan_uses() {
         base_url: String::new(),
         model: "deterministic/second".into(),
         capabilities: settings.connections[0].capabilities.clone(),
+        context_window: None,
     };
     draft.model = "deterministic/second".into();
     editor::upsert(&fixture.connections, draft, &settings.revision).unwrap();
@@ -328,5 +329,39 @@ fn acknowledging_nothing_is_refused() {
         service
             .acknowledge(&fixture.book(), &operation.id, &[])
             .is_err()
+    );
+}
+
+#[test]
+fn the_declared_window_is_what_the_plan_budgets_and_an_empty_one_falls_back() {
+    let fixture = Fixture::new();
+    let service = fixture.service();
+    fixture.add_connection("deterministic/echo");
+
+    let borrowed = service
+        .preview(&fixture.book(), fixture.request(None))
+        .unwrap()
+        .summary
+        .unwrap();
+    assert_eq!(
+        borrowed.context_window,
+        iriebook::engines::translation::context_budget::ContextBudget::FALLBACK_CONTEXT_WINDOW
+    );
+
+    // Declare a window on the record, exactly as the editor would.
+    let settings = fixture.connections.load().unwrap();
+    let mut updated = settings.clone();
+    updated.connections[0].context_window = Some(32_000);
+    fixture.connections.save(&settings, &updated).unwrap();
+
+    let declared = service
+        .preview(&fixture.book(), fixture.request(None))
+        .unwrap()
+        .summary
+        .unwrap();
+    assert_eq!(declared.context_window, 32_000);
+    assert!(
+        declared.available_input > 0,
+        "a declared window must still leave room for input"
     );
 }

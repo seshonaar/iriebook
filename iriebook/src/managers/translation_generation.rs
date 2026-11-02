@@ -16,10 +16,7 @@ use crate::{
             prompt_assembly::BatchPrompt,
         },
     },
-    managers::{
-        editorial_manager::EditorialManager,
-        generation_locks::{ChapterGenerationLease, ChapterGenerationLocks},
-    },
+    managers::{editorial_manager::EditorialManager, generation_locks::ChapterGenerationLocks},
     resource_access::{
         editorial_store::EditorialStore,
         translation_operations::OperationStore,
@@ -39,7 +36,11 @@ use crate::{
 };
 use anyhow::{Context, Result};
 use chrono::Utc;
-use std::{path::Path, sync::Arc};
+use std::{
+    collections::HashMap,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 
 pub struct TranslationGenerationManager {
     editorial: Arc<EditorialManager>,
@@ -47,6 +48,10 @@ pub struct TranslationGenerationManager {
     prompts: Arc<dyn TranslationPromptEngine>,
     validator: Arc<dyn TranslationValidationEngine>,
     locks: Arc<ChapterGenerationLocks>,
+    /// Runs this process is executing right now, by operation. A live handle, never
+    /// reconstructed from disk and never persisted: it exists so that "what is running here
+    /// and how do I stop it" has one owner instead of one owner per host.
+    running: Mutex<HashMap<OperationId, CancellationSignal>>,
 }
 
 /// What the caller asks for. Role and model selection arrive resolved; the manager records
@@ -106,6 +111,7 @@ impl TranslationGenerationManager {
             prompts,
             validator,
             locks,
+            running: Mutex::new(HashMap::new()),
         }
     }
 
@@ -279,10 +285,18 @@ impl TranslationGenerationManager {
         edition: &Path,
         id: OperationId,
         provider: &dyn TranslationProvider,
-        cancellation: &CancellationSignal,
     ) -> Result<GenerationOutcome> {
         let store = OperationStore::new(edition);
         let mut operation = store.lease()?.load(id)?;
+        // Ownership before recovery. A dispatch marker can only be abandoned if no live run
+        // owns the chapter, and ownership is the only thing that proves that: a second run for
+        // a busy chapter fails here, before it can mark a live request's outcome unknown.
+        let _owned = self
+            .locks
+            .acquire(operation.edition_id, operation.chapter)?;
+        // This process owns the run, so it owns the handle that stops it. `cancel` needs no
+        // cooperation from the caller and no second copy of "what is running".
+        let signal = self.register_run(id);
 
         // Disclose an outcome a crash left unknown before anything else happens.
         let recovered = store.lease()?.recover(&operation, Utc::now())?;
@@ -342,12 +356,8 @@ impl TranslationGenerationManager {
             operation = reset;
         }
 
-        let _held: ChapterGenerationLease<'_> = self
-            .locks
-            .acquire(operation.edition_id, operation.chapter)?;
-
         for index in operation.resumable_batches() {
-            if cancellation.is_cancelled() {
+            if signal.signal().is_cancelled() {
                 operation = self.cancel_locked(edition, operation)?;
                 return Ok(GenerationOutcome::Cancelled(operation));
             }
@@ -382,7 +392,7 @@ impl TranslationGenerationManager {
             operation = store
                 .lease()?
                 .dispatch(&operation, index, digest, Utc::now())?;
-            match provider.translate(request, cancellation.clone()).await {
+            match provider.translate(request, signal.signal().clone()).await {
                 Ok(response) => {
                     // The response contract numbers the passages of this batch from one;
                     // the batch index itself is not part of what a model sees.
@@ -452,12 +462,13 @@ impl TranslationGenerationManager {
     /// still owns the chapter. Otherwise a live request's marker would be read as a crash.
     pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<TranslationOperation> {
         let operation = self.read(edition, id)?;
-        if self
-            .locks
-            .is_generating(operation.edition_id, operation.chapter)
-        {
+        // Recovering is a write, so a reader that wants to recover must briefly own the chapter.
+        // If a live run owns it, the read stays as it is: "dispatched" is true and the outcome is
+        // simply not known yet. This closes the window where a run could acquire between an idle
+        // check and the recovery write.
+        let Ok(_owned) = self.locks.acquire(operation.edition_id, operation.chapter) else {
             return Ok(operation);
-        }
+        };
         let store = OperationStore::new(edition);
         match store.lease()?.recover(&operation, Utc::now())? {
             Some(recovered) => Ok(recovered),
@@ -491,14 +502,11 @@ impl TranslationGenerationManager {
     ) -> Result<TranslationOperation> {
         let store = OperationStore::new(edition);
         let mut operation = store.lease()?.load(id)?;
-        if self
+        // Acknowledging may write recovery, so it must own the chapter. A busy chapter fails
+        // fast with the registry's own message instead of racing the live run.
+        let _owned = self
             .locks
-            .is_generating(operation.edition_id, operation.chapter)
-        {
-            anyhow::bail!(
-                "This chapter is being generated right now; stop it before acknowledging its batches"
-            );
-        }
+            .acquire(operation.edition_id, operation.chapter)?;
         if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
             operation = recovered;
         }
@@ -515,7 +523,31 @@ impl TranslationGenerationManager {
     pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<TranslationOperation> {
         let store = OperationStore::new(edition);
         let current = store.lease()?.load(id)?;
+        if let Some(signal) = self.running.lock().unwrap().get(&id) {
+            // The live run owns the record: it observes this signal, stops before the next
+            // dispatch, and settles itself. Writing the request here would invalidate the
+            // revision the run holds and could fail it after a request was already billed.
+            signal.cancel();
+            return Ok(current);
+        }
         self.cancel_locked(edition, current)
+    }
+
+    /// What this process is running right now, and the handle that stops it.
+    pub fn running_operations(&self) -> Vec<OperationId> {
+        let mut running: Vec<OperationId> = self.running.lock().unwrap().keys().copied().collect();
+        running.sort();
+        running
+    }
+
+    fn register_run(&self, id: OperationId) -> RunSignal<'_> {
+        let signal = CancellationSignal::new();
+        self.running.lock().unwrap().insert(id, signal.clone());
+        RunSignal {
+            running: &self.running,
+            id,
+            signal,
+        }
     }
 
     fn cancel_locked(
@@ -574,5 +606,27 @@ impl TranslationGenerationManager {
             operation.inputs.instructions.clone(),
             operation.inputs.knowledge.clone(),
         )
+    }
+}
+
+/// One run this process holds. Dropping it clears the registration on every path — success,
+/// error and panic — so a finished operation never keeps looking stoppable.
+struct RunSignal<'a> {
+    running: &'a Mutex<HashMap<OperationId, CancellationSignal>>,
+    id: OperationId,
+    signal: CancellationSignal,
+}
+
+impl RunSignal<'_> {
+    fn signal(&self) -> &CancellationSignal {
+        &self.signal
+    }
+}
+
+impl Drop for RunSignal<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut running) = self.running.lock() {
+            running.remove(&self.id);
+        }
     }
 }

@@ -56,6 +56,8 @@ pub struct ConnectionView {
     pub base_url: String,
     pub model: String,
     pub capabilities: ConnectionCapabilitiesView,
+    /// Declared model window, when this machine knows it. `None` means the domain fallback.
+    pub context_window: Option<u32>,
     /// `present`, `absent` or `unavailable`. Never the secret itself.
     pub credential: String,
 }
@@ -85,6 +87,7 @@ pub struct ConnectionDraft {
     pub base_url: String,
     pub model: String,
     pub capabilities: ConnectionCapabilitiesView,
+    pub context_window: Option<u32>,
 }
 
 fn kind_from(value: &str) -> Result<ProviderKind> {
@@ -124,6 +127,7 @@ fn view(
             base_url: record.base_url.clone(),
             model: record.model.clone(),
             capabilities: record.capabilities.into(),
+            context_window: record.context_window,
             credential: credential_label(facade.credential_state(record.id)).into(),
         });
     }
@@ -182,6 +186,7 @@ pub fn upsert(
             },
             model: draft.model.clone(),
             capabilities: draft.capabilities.clone().into(),
+            context_window: draft.context_window,
         };
         record.validate()?;
         match settings

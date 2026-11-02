@@ -7,8 +7,7 @@
 
 use anyhow::{Context, Result, ensure};
 use iriebook::engines::translation::{
-    context_budget::{ContextBudget, ContextSummary},
-    generation_validation::StructuralValidator,
+    context_budget::ContextSummary, generation_validation::StructuralValidator,
     prompt_assembly::PromptAssembler,
 };
 use iriebook::managers::translation_generation::{
@@ -17,7 +16,6 @@ use iriebook::managers::translation_generation::{
 use iriebook::resource_access::translation_connections::{
     ConnectionId, ConnectionSettings, TranslationConnections,
 };
-use iriebook::resource_access::translation_provider::CancellationSignal;
 use iriebook::resource_access::translation_providers::{ProviderConfig, ProviderKind, build};
 use iriebook::utilities::{
     translation_chapters::ChapterId,
@@ -25,23 +23,8 @@ use iriebook::utilities::{
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::{
-    collections::HashMap,
-    path::Path,
-    sync::{Arc, Mutex},
-};
+use std::{path::Path, sync::Arc};
 use tauri_specta::Event;
-
-/// Planning budget used when generation is started from the UI. Connections do not declare a
-/// context window yet, and discovering one by sending an oversized request would be discovery
-/// by expensive failure. A plan that does not fit is refused and shown as a refusal; nothing
-/// here trims or retries around it.
-pub const DEFAULT_BUDGET: ContextBudget = ContextBudget {
-    context_window: 16_384,
-    reserved_output: 4_096,
-    safety_headroom: 1_024,
-    protocol_overhead: 512,
-};
 
 const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
 
@@ -141,11 +124,15 @@ pub struct TranslationGenerationFinishedEvent(pub GenerationOutcomeView);
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct TranslationGenerationFailedEvent(pub String);
 
+/// Where progress goes while a run is in flight. Typed by the caller, owned by the service.
+pub type ProgressSink = Arc<dyn Fn(GenerationOperationView) + Send + Sync>;
+
+/// Where the verdict goes once the run settles. Exactly once, whatever the outcome.
+pub type FinishSink = Box<dyn FnOnce(Result<GenerationOutcomeView, String>) + Send>;
+
 pub struct TranslationGenerationService {
     manager: Arc<TranslationGenerationManager>,
     connections: Arc<TranslationConnections>,
-    /// Runs this process currently owns, by operation. Removed when the run settles.
-    in_flight: Mutex<HashMap<OperationId, CancellationSignal>>,
 }
 
 impl TranslationGenerationService {
@@ -156,7 +143,6 @@ impl TranslationGenerationService {
         Self {
             manager,
             connections,
-            in_flight: Mutex::new(HashMap::new()),
         }
     }
 
@@ -198,17 +184,7 @@ impl TranslationGenerationService {
         let id = OperationId::try_from(operation)?;
         let config = self.compose(connection)?;
         let provider = build(config).map_err(|error| anyhow::anyhow!(error.to_string()))?;
-        let cancellation = CancellationSignal::new();
-        self.in_flight
-            .lock()
-            .unwrap()
-            .insert(id, cancellation.clone());
-
-        let result = self
-            .drive(edition, id, &*provider, &cancellation, progress)
-            .await;
-        self.in_flight.lock().unwrap().remove(&id);
-        result
+        self.drive(edition, id, &*provider, progress).await
     }
 
     async fn drive(
@@ -216,10 +192,9 @@ impl TranslationGenerationService {
         edition: &Path,
         id: OperationId,
         provider: &dyn iriebook::resource_access::translation_provider::TranslationProvider,
-        cancellation: &CancellationSignal,
         progress: Option<&(dyn Fn(GenerationOperationView) + Send + Sync)>,
     ) -> Result<GenerationOutcomeView> {
-        let future = self.manager.run(edition, id, provider, cancellation);
+        let future = self.manager.run(edition, id, provider);
         tokio::pin!(future);
         // Tell the caller what the record says before the first dispatch, so a slow adapter
         // shows a truthful starting state instead of an empty panel.
@@ -243,13 +218,39 @@ impl TranslationGenerationService {
         }
     }
 
+    /// Start a run and detach it from the caller.
+    ///
+    /// Detachment is a guarantee about billable work — a dispatched batch must not vanish
+    /// because the surface that asked for it went away — so it belongs to the service rather
+    /// than to whichever host happens to spawn things. A second host gets the same guarantee
+    /// by calling this, and a host that awaits the future directly is choosing to opt out.
+    pub fn start(
+        self: &Arc<Self>,
+        book_path: String,
+        operation: String,
+        connection: Option<String>,
+        progress: ProgressSink,
+        finish: FinishSink,
+    ) -> tokio::task::JoinHandle<()> {
+        let service = Arc::clone(self);
+        tokio::spawn(async move {
+            let result = service
+                .run(
+                    &book_path,
+                    &operation,
+                    connection.as_deref(),
+                    Some(progress.as_ref()),
+                )
+                .await
+                .map_err(|error| format!("{error:#}"));
+            finish(result);
+        })
+    }
+
     /// Stop new dispatch and let the adapter observe cancellation. Returns the settled record.
     pub fn cancel(&self, book_path: &str, operation: &str) -> Result<GenerationOperationView> {
         let edition = edition(book_path)?;
         let id = OperationId::try_from(operation)?;
-        if let Some(signal) = self.in_flight.lock().unwrap().get(&id) {
-            signal.cancel();
-        }
         Ok(operation_view(&self.manager.cancel(edition, id)?))
     }
 
@@ -304,7 +305,11 @@ impl TranslationGenerationService {
                 kind_label(config.kind),
                 config.model.clone(),
             )?,
-            budget: DEFAULT_BUDGET,
+            // The connection declares its window when it knows one; otherwise the domain
+            // preset answers. Nothing here picks a number by hand.
+            budget: iriebook::engines::translation::context_budget::ContextBudget::for_window(
+                config.context_window,
+            ),
             instructions: request.instructions.unwrap_or_default(),
         };
         Ok((edition(book_path)?, request))

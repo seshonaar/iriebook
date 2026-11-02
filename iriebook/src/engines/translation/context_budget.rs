@@ -52,6 +52,36 @@ pub struct ContextBudget {
 }
 
 impl ContextBudget {
+    /// The window assumed when a connection declares none. It is a fallback, not a claim about
+    /// any model: a connection that knows its window declares it and this never applies.
+    ///
+    /// Chosen for translation quality rather than frugality. A window this size keeps a whole
+    /// chapter in a handful of batches, so the model sees long stretches of continuous prose
+    /// instead of translating paragraph groups in isolation. It is deliberately far below what
+    /// current long-context models advertise: one request stays bounded, a timeout costs one
+    /// batch rather than a chapter, and a connection that genuinely has more can say so.
+    pub const FALLBACK_CONTEXT_WINDOW: u32 = 128_000;
+
+    /// Fixed per-batch protocol cost, independent of window size: role instructions and frame
+    /// scaffolding do not grow with the model.
+    pub const PROTOCOL_OVERHEAD: u32 = 512;
+
+    /// Build a budget for a declared window (or the fallback). Reservations scale with the
+    /// window so a small window still leaves input room, and a large one reserves enough output
+    /// to finish a long batch instead of truncating it. The shape of the reservation is policy;
+    /// the numbers live here, beside the only code that consumes them.
+    pub fn for_window(window: Option<u32>) -> Self {
+        let context_window = window.unwrap_or(Self::FALLBACK_CONTEXT_WINDOW);
+        Self {
+            context_window,
+            // A quarter of the window is reserved for the answer. Translation output is close to
+            // source length, and reasoning models spend part of this allowance before writing.
+            reserved_output: (context_window / 4).clamp(1_024, 32_768),
+            safety_headroom: (context_window / 16).clamp(256, 8_192),
+            protocol_overhead: Self::PROTOCOL_OVERHEAD,
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.reserved_output > 0,

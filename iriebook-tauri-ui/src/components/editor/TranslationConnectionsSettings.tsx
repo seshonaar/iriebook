@@ -20,6 +20,7 @@ function emptyDraft(): ConnectionDraft {
     base_url: "",
     model: "",
     capabilities: DECLARED,
+    context_window: null,
   };
 }
 
@@ -43,6 +44,7 @@ export function TranslationConnectionsSettings() {
       base_url: connection.base_url,
       model: connection.model,
       capabilities: connection.capabilities,
+      context_window: connection.context_window,
     });
     setSecret("");
     setSecretFor(null);
@@ -61,7 +63,7 @@ export function TranslationConnectionsSettings() {
   };
 
   return (
-    <section aria-label={t("translation.connections.title")} className="flex flex-col gap-3">
+    <section aria-label={t("translation.connections.title")} data-testid="connections-section" className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
         <h3>{t("translation.connections.title")}</h3>
         <button type="button" disabled={connections.busy} onClick={() => void connections.reload()}>
@@ -72,10 +74,13 @@ export function TranslationConnectionsSettings() {
       {connections.error && <p role="alert" className="text-destructive">{connections.error}</p>}
       <ul aria-label={t("translation.connections.list")} className="flex flex-col gap-2">
         {connections.view?.connections.map(connection => (
-          <li key={connection.id} className="flex flex-wrap items-center gap-2 border-b py-1">
+          <li key={connection.id} data-testid={`connection-${connection.id}`} className="flex flex-wrap items-center gap-2 border-b py-1">
             <strong>{connection.name}</strong>
             <span>{t(`translation.connections.kind.${connection.kind}`)}</span>
             <code>{connection.model}</code>
+            {connection.context_window !== null && (
+              <span>{t("translation.connections.windowShort", { tokens: connection.context_window })}</span>
+            )}
             <span data-testid={`credential-${connection.id}`}>
               {t(`translation.connections.credential.${connection.credential}`)}
             </span>
@@ -135,6 +140,15 @@ export function TranslationConnectionsSettings() {
         <label>{t("translation.connections.model")}
           <input aria-label={t("translation.connections.model")} value={draft.model}
             onChange={event => setDraft({ ...draft, model: event.target.value })} />
+        </label>
+        <label>{t("translation.connections.contextWindow")}
+          <input aria-label={t("translation.connections.contextWindow")} type="number" min={1}
+            placeholder={t("translation.connections.contextWindowHint")}
+            value={draft.context_window ?? ""}
+            onChange={event => setDraft({
+              ...draft,
+              context_window: event.target.value.trim() === "" ? null : Number(event.target.value),
+            })} />
         </label>
         <button type="button" disabled={connections.busy || !connections.view} onClick={() => void save()}>
           {t("translation.connections.save")}

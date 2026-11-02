@@ -18,7 +18,9 @@ use std::{
 };
 use uuid::Uuid;
 
-pub const CONNECTIONS_FORMAT_VERSION: u32 = 1;
+/// Pre-release format. Adding a field still bumps it: the version is a statement about the
+/// shape, and `deny_unknown_fields` is a corruption guard rather than a compatibility promise.
+pub const CONNECTIONS_FORMAT_VERSION: u32 = 2;
 const FILE: &str = "connections.json";
 
 /// Stable connection identity. A record may be renamed or repointed; its identity does not move.
@@ -65,6 +67,11 @@ pub struct ConnectionRecord {
     pub model: String,
     /// Declared, editable per connection because compatible servers genuinely differ.
     pub capabilities: ProviderCapabilities,
+    /// The model's context window, when this machine knows it. Declared rather than discovered:
+    /// planning uses it, and an unknown window falls back to the domain preset instead of
+    /// probing by sending an oversized request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context_window: Option<u32>,
 }
 
 impl ConnectionRecord {
@@ -76,6 +83,7 @@ impl ConnectionRecord {
             base_url: kind.default_base_url().into(),
             model: String::new(),
             capabilities: kind.default_capabilities(),
+            context_window: None,
         }
     }
 
@@ -128,10 +136,13 @@ impl Default for ConnectionSettings {
 }
 
 impl ConnectionSettings {
+    /// Version 1 is readable: the only change in 2 is an optional declared window, so a
+    /// settings file written by an earlier build keeps working. A newer version is refused,
+    /// because guessing a shape this build does not know is how corruption gets written back.
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            self.format_version == CONNECTIONS_FORMAT_VERSION,
-            "Unsupported connections format {}; this build understands {}",
+            (1..=CONNECTIONS_FORMAT_VERSION).contains(&self.format_version),
+            "Unsupported connections format {}; this build understands up to {}",
             self.format_version,
             CONNECTIONS_FORMAT_VERSION
         );
@@ -267,9 +278,12 @@ impl TranslationConnections {
                     path.display()
                 );
                 let bytes = fs::read(&path)?;
-                let settings: ConnectionSettings = serde_json::from_slice(&bytes)
+                let mut settings: ConnectionSettings = serde_json::from_slice(&bytes)
                     .with_context(|| format!("Invalid connection settings: {}", path.display()))?;
                 settings.validate()?;
+                // Normalise a file written before the declared window existed. Nothing is
+                // rewritten here: the next save carries the current version.
+                settings.format_version = CONNECTIONS_FORMAT_VERSION;
                 Ok(settings)
             }
         }
@@ -360,6 +374,7 @@ impl TranslationConnections {
                 model: record.model.clone(),
                 credential,
                 capabilities: record.capabilities,
+                context_window: record.context_window,
             },
         )
     }

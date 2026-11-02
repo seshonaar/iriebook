@@ -75,6 +75,9 @@ pub struct ProviderConfig {
     /// Present only for endpoints that require it; never logged or persisted by the adapter.
     pub credential: Option<String>,
     pub capabilities: ProviderCapabilities,
+    /// The window this machine's connection declares for the model, if it knows one. The
+    /// adapter ignores it; planning consumes it so a budget is asked for rather than assumed.
+    pub context_window: Option<u32>,
 }
 
 impl std::fmt::Debug for ProviderConfig {
@@ -89,6 +92,7 @@ impl std::fmt::Debug for ProviderConfig {
                 &self.credential.as_ref().map(|_| "<redacted>"),
             )
             .field("capabilities", &self.capabilities)
+            .field("context_window", &self.context_window)
             .finish()
     }
 }
@@ -344,19 +348,58 @@ impl TranslationProvider for HttpProvider {
 /// can be exercised without credentials, and it is clearly not a translator.
 pub struct DeterministicProvider {
     capabilities: ProviderCapabilities,
+    behaviour: DeterministicBehaviour,
+    calls: std::sync::atomic::AtomicU32,
 }
+
+/// What the offline provider does on a given call. Selected by the connection's model string,
+/// so a workflow test reaches it through an ordinary connection rather than a test-only seam.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DeterministicBehaviour {
+    Echo,
+    /// Return a provider failure on the Nth call (1-based).
+    FailOn(u32),
+    /// Return text that cannot be attributed to passages on the Nth call (1-based).
+    MalformedOn(u32),
+    /// Answer correctly, but slowly enough for a human or a test to stop mid-run.
+    Slow,
+}
+
+impl DeterministicBehaviour {
+    fn for_model(model: &str) -> Self {
+        match model {
+            "deterministic/fail-batch-2" => Self::FailOn(2),
+            "deterministic/malformed-batch-1" => Self::MalformedOn(1),
+            "deterministic/slow" => Self::Slow,
+            _ => Self::Echo,
+        }
+    }
+}
+
+/// How long one slow call takes. Long enough to act on, short enough that a run finishes.
+const SLOW_CALL: std::time::Duration = std::time::Duration::from_millis(1_500);
 
 impl Default for DeterministicProvider {
     fn default() -> Self {
-        Self {
-            capabilities: ProviderKind::Deterministic.default_capabilities(),
-        }
+        Self::new(ProviderKind::Deterministic.default_capabilities())
     }
 }
 
 impl DeterministicProvider {
     pub fn new(capabilities: ProviderCapabilities) -> Self {
-        Self { capabilities }
+        Self {
+            capabilities,
+            behaviour: DeterministicBehaviour::Echo,
+            calls: std::sync::atomic::AtomicU32::new(0),
+        }
+    }
+
+    pub fn for_model(model: &str, capabilities: ProviderCapabilities) -> Self {
+        Self {
+            capabilities,
+            behaviour: DeterministicBehaviour::for_model(model),
+            calls: std::sync::atomic::AtomicU32::new(0),
+        }
     }
 }
 
@@ -371,12 +414,20 @@ impl TranslationProvider for DeterministicProvider {
     }
 
     async fn list_models(&self) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        Ok(vec![ModelDescriptor {
-            id: "deterministic/echo".into(),
+        Ok([
+            "deterministic/echo",
+            "deterministic/fail-batch-2",
+            "deterministic/malformed-batch-1",
+            "deterministic/slow",
+        ]
+        .into_iter()
+        .map(|id| ModelDescriptor {
+            id: id.into(),
             context_window: Some(8192),
             // Our own provider genuinely does not do structured output.
             supports_structured_output: Some(false),
-        }])
+        })
+        .collect())
     }
 
     async fn translate(
@@ -389,6 +440,32 @@ impl TranslationProvider for DeterministicProvider {
                 ProviderErrorKind::Cancelled,
                 "Cancelled before dispatch",
             ));
+        }
+        let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        if self.behaviour == DeterministicBehaviour::Slow {
+            tokio::time::sleep(SLOW_CALL).await;
+            if cancellation.is_cancelled() {
+                return Err(ProviderError::new(
+                    ProviderErrorKind::Cancelled,
+                    "Cancelled during the call",
+                ));
+            }
+        }
+        match self.behaviour {
+            DeterministicBehaviour::FailOn(index) if index == call => {
+                return Err(ProviderError::new(
+                    ProviderErrorKind::Transport,
+                    "The offline provider was asked to fail this batch",
+                ));
+            }
+            DeterministicBehaviour::MalformedOn(index) if index == call => {
+                return Ok(TranslationResponse {
+                    text: "This answer has no passage frames, so nothing can be attributed.".into(),
+                    usage: None,
+                    finish: FinishReason::Complete,
+                });
+            }
+            _ => {}
         }
         let echoed = request
             .messages
@@ -411,9 +488,10 @@ impl TranslationProvider for DeterministicProvider {
 /// `match kind` in ui-common, putting provider volatility above the boundary.
 pub fn build(config: ProviderConfig) -> Result<Box<dyn TranslationProvider>, ProviderError> {
     match config.kind {
-        ProviderKind::Deterministic => {
-            Ok(Box::new(DeterministicProvider::new(config.capabilities)))
-        }
+        ProviderKind::Deterministic => Ok(Box::new(DeterministicProvider::for_model(
+            &config.model,
+            config.capabilities,
+        ))),
         ProviderKind::OpenRouter | ProviderKind::OpenAiCompatible => {
             Ok(Box::new(HttpProvider::new(config)?))
         }
@@ -509,6 +587,7 @@ mod tests {
                 cancellation: false,
                 usage_reporting: false,
             },
+            context_window: None,
         };
         let provider = HttpProvider::new(config).unwrap();
         // Port 1 is never listening: this proves the capability check precedes any request.
@@ -524,6 +603,7 @@ mod tests {
             model: "deterministic/echo".into(),
             credential: None,
             capabilities: ProviderKind::Deterministic.default_capabilities(),
+            context_window: None,
         };
         let provider = build(deterministic.clone()).unwrap();
         assert_eq!(provider.provider_name(), "deterministic");
@@ -536,6 +616,7 @@ mod tests {
             model: "example/model".into(),
             credential: Some("secret".into()),
             capabilities: ProviderKind::OpenRouter.default_capabilities(),
+            context_window: None,
         };
         let provider = build(remote).unwrap();
         assert_eq!(provider.provider_name(), "openrouter");
@@ -549,6 +630,7 @@ mod tests {
             model: "example/model".into(),
             credential: Some("sk-live-secret".into()),
             capabilities: ProviderKind::OpenRouter.default_capabilities(),
+            context_window: None,
         };
         let rendered = format!("{config:?}");
         assert!(!rendered.contains("sk-live-secret"), "{rendered}");
@@ -570,6 +652,7 @@ mod tests {
             model: "local".into(),
             credential: None,
             capabilities: ProviderKind::OpenAiCompatible.default_capabilities(),
+            context_window: None,
         };
         assert!(HttpProvider::new(config.clone()).is_ok());
         config.base_url = "localhost:1234".into();
@@ -577,5 +660,101 @@ mod tests {
         config.base_url = "http://localhost:1234/v1".into();
         config.model = "  ".into();
         assert!(HttpProvider::new(config).is_err());
+    }
+}
+
+#[cfg(test)]
+mod deterministic_behaviour_tests {
+    use super::*;
+    use crate::resource_access::translation_provider::{Message, MessageRole};
+
+    fn config(model: &str) -> ProviderConfig {
+        ProviderConfig {
+            kind: ProviderKind::Deterministic,
+            base_url: String::new(),
+            model: model.into(),
+            credential: None,
+            capabilities: ProviderKind::Deterministic.default_capabilities(),
+            context_window: None,
+        }
+    }
+
+    fn request() -> TranslationRequest {
+        TranslationRequest {
+            model: "deterministic/echo".into(),
+            messages: vec![Message {
+                role: MessageRole::User,
+                content: "<<<PASSAGE 1>>>\nText\n<<<END PASSAGE 1>>>\n".into(),
+            }],
+            reserved_output_tokens: 64,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_echo_model_answers_every_call_with_the_prompt_text() {
+        let provider = build(config("deterministic/echo")).unwrap();
+        for _ in 0..3 {
+            let response = provider
+                .translate(request(), CancellationSignal::new())
+                .await
+                .unwrap();
+            assert!(response.text.contains("<<<PASSAGE 1>>>"));
+        }
+    }
+
+    #[tokio::test]
+    async fn the_failing_model_fails_exactly_the_named_batch() {
+        let provider = build(config("deterministic/fail-batch-2")).unwrap();
+        provider
+            .translate(request(), CancellationSignal::new())
+            .await
+            .unwrap();
+        let error = provider
+            .translate(request(), CancellationSignal::new())
+            .await
+            .unwrap_err();
+        assert_eq!(error.kind, ProviderErrorKind::Transport);
+        // The failure is one batch, not a poisoned connection.
+        provider
+            .translate(request(), CancellationSignal::new())
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_malformed_model_returns_text_without_frames() {
+        let provider = build(config("deterministic/malformed-batch-1")).unwrap();
+        let response = provider
+            .translate(request(), CancellationSignal::new())
+            .await
+            .unwrap();
+        assert!(!response.text.contains("<<<PASSAGE 1>>>"));
+        assert!(response.text.contains("no passage frames"));
+    }
+
+    #[tokio::test]
+    async fn the_slow_model_still_answers_correctly() {
+        let provider = build(config("deterministic/slow")).unwrap();
+        let response = provider
+            .translate(request(), CancellationSignal::new())
+            .await
+            .unwrap();
+        assert!(response.text.contains("<<<PASSAGE 1>>>"));
+    }
+
+    #[tokio::test]
+    async fn the_slow_model_stops_when_cancelled_during_the_call() {
+        let provider = build(config("deterministic/slow")).unwrap();
+        let cancellation = CancellationSignal::new();
+        let call = provider.translate(request(), cancellation.clone());
+        tokio::pin!(call);
+        // Let the call start, then stop it while it is sleeping.
+        tokio::select! {
+            _ = &mut call => panic!("the call should not finish before cancellation"),
+            _ = tokio::time::sleep(std::time::Duration::from_millis(200)) => {}
+        }
+        cancellation.cancel();
+        let error = call.await.unwrap_err();
+        assert_eq!(error.kind, ProviderErrorKind::Cancelled);
     }
 }
