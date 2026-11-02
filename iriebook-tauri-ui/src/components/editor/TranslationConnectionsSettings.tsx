@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { ConnectionCapabilitiesView, ConnectionDraft } from "../../bindings";
 import { useTranslationConnections } from "../../hooks/useTranslationConnections";
 
-const KINDS = ["open_router", "open_ai_compatible", "deterministic"] as const;
+const KINDS = ["open_router", "open_code_go", "open_ai_compatible", "deterministic"] as const;
 
 const DECLARED: ConnectionCapabilitiesView = {
   model_discovery: true,

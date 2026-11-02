@@ -8,6 +8,7 @@
 //!
 //! ```text
 //! OPENROUTER_KEY_FILE=/path/to/key OPENROUTER_MODEL='~deepseek/deepseek-flash-latest' \
+//!   LIVE_KIND=open_code_go OPENROUTER_BASE_URL=https://opencode.ai/inference/go/openai/v1 \
 //!   cargo test -p iriebook --test translation_live_openrouter -- --ignored --nocapture
 //! ```
 //!
@@ -40,14 +41,22 @@ fn credential() -> String {
 #[tokio::test]
 #[ignore = "live network call with a real credential; invoke explicitly"]
 async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
-    let model = std::env::var("OPENROUTER_MODEL")
-        .unwrap_or_else(|_| "~deepseek/deepseek-flash-latest".into());
+    let kind = match std::env::var("LIVE_KIND").as_deref() {
+        Ok("open_code_go") => ProviderKind::OpenCodeGo,
+        _ => ProviderKind::OpenRouter,
+    };
+    let model = std::env::var("OPENROUTER_MODEL").unwrap_or_else(|_| match kind {
+        ProviderKind::OpenCodeGo => "deepseek-v4.1-flash".into(),
+        _ => "~deepseek/deepseek-flash-latest".into(),
+    });
+    let base_url =
+        std::env::var("OPENROUTER_BASE_URL").unwrap_or_else(|_| kind.default_base_url().into());
     let config = ProviderConfig {
-        kind: ProviderKind::OpenRouter,
-        base_url: "https://openrouter.ai/api/v1".into(),
+        kind,
+        base_url,
         model: model.clone(),
         credential: Some(credential()),
-        capabilities: ProviderKind::OpenRouter.default_capabilities(),
+        capabilities: kind.default_capabilities(),
         context_window: None,
     };
     let provider = build(config).expect("The adapter must build from a complete configuration");
@@ -62,10 +71,17 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
         neighbours: &[],
         passages: &passages,
     });
+    // The cost ceiling for this check. Reasoning models spend part of it before writing, and at
+    // 256 the answer was cut mid-sentence: a real endpoint's reminder that the reservation is
+    // also the truncation point, and that a truncated frame is rejected rather than repaired.
+    let reserved_output_tokens: u32 = std::env::var("LIVE_RESERVED_OUTPUT")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(1_024);
     let request = TranslationRequest {
         model,
         messages,
-        reserved_output_tokens: 256,
+        reserved_output_tokens,
     };
 
     let response = tokio::time::timeout(

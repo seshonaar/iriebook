@@ -32,6 +32,7 @@
     },
     "kind": {
       "open_router": "OpenRouter",
+      "open_code_go": "OpenCode Go",
       "open_ai_compatible": "OpenAI-compatible server",
       "deterministic": "Offline deterministic (no network)"
     },

@@ -19,6 +19,10 @@ use std::time::Duration;
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
     OpenRouter,
+    /// OpenCode Go: OpenAI-compatible chat completions plus two routing requirements of its
+    /// own — a stable session header and a client user agent. Its own kind, because neither is
+    /// something a generic compatible endpoint could be told to expect.
+    OpenCodeGo,
     OpenAiCompatible,
     /// Offline, deterministic, no network: used to exercise the pipeline without cost.
     Deterministic,
@@ -30,6 +34,12 @@ impl ProviderKind {
     pub fn default_capabilities(self) -> ProviderCapabilities {
         match self {
             Self::OpenRouter => ProviderCapabilities {
+                model_discovery: true,
+                structured_output: true,
+                cancellation: true,
+                usage_reporting: true,
+            },
+            Self::OpenCodeGo => ProviderCapabilities {
                 model_discovery: true,
                 structured_output: true,
                 cancellation: true,
@@ -53,13 +63,28 @@ impl ProviderKind {
     /// Whether this kind cannot work without a stored secret. Kept in the taxonomy so the
     /// facade carries no vendor special-casing when a second authenticated kind appears.
     pub fn requires_credential(self) -> bool {
-        matches!(self, Self::OpenRouter)
+        matches!(self, Self::OpenRouter | Self::OpenCodeGo)
+    }
+
+    /// Where this kind serves its model list, given the connection's base URL. Go publishes it
+    /// beside the chat namespace rather than inside it, so the taxonomy answers instead of the
+    /// adapter guessing at string shapes.
+    pub fn models_url(self, base_url: &str) -> String {
+        let base = base_url.trim_end_matches('/');
+        match self {
+            Self::OpenCodeGo => match base.strip_suffix("/openai/v1") {
+                Some(root) => format!("{root}/v1/models"),
+                None => format!("{base}/models"),
+            },
+            _ => format!("{base}/models"),
+        }
     }
 
     /// Default endpoint for the kind, so a user only supplies an alternative when needed.
     pub fn default_base_url(self) -> &'static str {
         match self {
             Self::OpenRouter => "https://openrouter.ai/api/v1",
+            Self::OpenCodeGo => "https://opencode.ai/inference/go/openai/v1",
             Self::OpenAiCompatible => "http://localhost:1234/v1",
             Self::Deterministic => "",
         }
@@ -219,7 +244,14 @@ pub fn parse_model_list(bytes: &[u8]) -> Result<Vec<ModelDescriptor>, ProviderEr
 pub struct HttpProvider {
     config: ProviderConfig,
     client: reqwest::Client,
+    /// Headers this kind requires on every request. Kept as data so a test can assert them
+    /// without a network, and so the adapter never grows vendor branches at the call site.
+    headers: reqwest::header::HeaderMap,
 }
+
+/// Identify the client rather than the HTTP library, as endpoints that route on traffic shape
+/// ask for. One home for the name.
+const USER_AGENT: &str = concat!("IrieBook/", env!("CARGO_PKG_VERSION"));
 
 impl HttpProvider {
     pub fn new(config: ProviderConfig) -> Result<Self, ProviderError> {
@@ -229,10 +261,17 @@ impl HttpProvider {
             ));
         }
         config.validate()?;
+        let headers = request_headers(config.kind);
         Ok(Self {
             config,
             client: reqwest::Client::new(),
+            headers,
         })
+    }
+
+    /// Headers this provider kind requires on every request.
+    pub fn headers(&self) -> &reqwest::header::HeaderMap {
+        &self.headers
     }
 
     fn url(&self, path: &str) -> String {
@@ -240,11 +279,30 @@ impl HttpProvider {
     }
 
     fn authorized(&self, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+        let request = request.headers(self.headers.clone());
         match &self.config.credential {
             Some(credential) => request.bearer_auth(credential),
             None => request,
         }
     }
+}
+
+/// One session identity per adapter instance, which is one run. Endpoints that route on session
+/// affinity need it to be stable across the batches of that run and different for the next one;
+/// a fresh identity per adapter gives exactly that without persisting anything.
+fn request_headers(kind: ProviderKind) -> reqwest::header::HeaderMap {
+    use reqwest::header::{HeaderMap, HeaderName, HeaderValue, USER_AGENT as USER_AGENT_HEADER};
+    let mut headers = HeaderMap::new();
+    if let Ok(value) = HeaderValue::from_str(USER_AGENT) {
+        headers.insert(USER_AGENT_HEADER, value);
+    }
+    if kind == ProviderKind::OpenCodeGo {
+        let session = uuid::Uuid::new_v4().to_string();
+        if let Ok(value) = HeaderValue::from_str(&session) {
+            headers.insert(HeaderName::from_static("x-opencode-session"), value);
+        }
+    }
+    headers
 }
 
 /// Diagnosis without foreign text: this detail is written into a durable operation record,
@@ -283,6 +341,7 @@ impl TranslationProvider for HttpProvider {
     fn provider_name(&self) -> &'static str {
         match self.config.kind {
             ProviderKind::OpenRouter => "openrouter",
+            ProviderKind::OpenCodeGo => "opencode_go",
             ProviderKind::OpenAiCompatible => "openai_compatible",
             ProviderKind::Deterministic => "deterministic",
         }
@@ -299,7 +358,10 @@ impl TranslationProvider for HttpProvider {
             ));
         }
         let response = self
-            .authorized(self.client.get(self.url("/models")))
+            .authorized(
+                self.client
+                    .get(self.config.kind.models_url(&self.config.base_url)),
+            )
             .send()
             .await
             .map_err(map_transport)?;
@@ -364,20 +426,16 @@ pub struct DeterministicProvider {
 enum DeterministicBehaviour {
     Echo,
     /// Return a provider failure on the Nth call (1-based).
-    #[cfg(feature = "e2e-mocks")]
     FailOn(u32),
     /// Return text that cannot be attributed to passages on the Nth call (1-based).
-    #[cfg(feature = "e2e-mocks")]
     MalformedOn(u32),
     /// Answer correctly, but slowly enough for a human or a test to stop mid-run.
-    #[cfg(feature = "e2e-mocks")]
     Slow,
 }
 
 #[cfg(feature = "e2e-mocks")]
 impl DeterministicBehaviour {
     fn for_model(model: &str) -> Self {
-        #[cfg(feature = "e2e-mocks")]
         if let Some(scenario) = match model {
             "deterministic/fail-batch-2" => Some(Self::FailOn(2)),
             "deterministic/malformed-batch-1" => Some(Self::MalformedOn(1)),
@@ -523,7 +581,7 @@ pub fn build(config: ProviderConfig) -> Result<Box<dyn TranslationProvider>, Pro
             &config.model,
             config.capabilities,
         ))),
-        ProviderKind::OpenRouter | ProviderKind::OpenAiCompatible => {
+        ProviderKind::OpenRouter | ProviderKind::OpenCodeGo | ProviderKind::OpenAiCompatible => {
             Ok(Box::new(HttpProvider::new(config)?))
         }
     }
@@ -787,5 +845,92 @@ mod deterministic_behaviour_tests {
         cancellation.cancel();
         let error = call.await.unwrap_err();
         assert_eq!(error.kind, ProviderErrorKind::Cancelled);
+    }
+}
+
+#[cfg(test)]
+mod opencode_go_tests {
+    use super::*;
+
+    fn config(credential: Option<&str>) -> ProviderConfig {
+        ProviderConfig {
+            kind: ProviderKind::OpenCodeGo,
+            base_url: ProviderKind::OpenCodeGo.default_base_url().into(),
+            model: "deepseek-v4.1-flash".into(),
+            credential: credential.map(Into::into),
+            capabilities: ProviderKind::OpenCodeGo.default_capabilities(),
+            context_window: Some(1_000_000),
+        }
+    }
+
+    #[test]
+    fn the_kind_declares_what_it_needs_instead_of_being_special_cased_later() {
+        assert!(ProviderKind::OpenCodeGo.requires_credential());
+        assert_eq!(
+            ProviderKind::OpenCodeGo.default_base_url(),
+            "https://opencode.ai/inference/go/openai/v1"
+        );
+        assert!(
+            ProviderKind::OpenCodeGo
+                .default_capabilities()
+                .model_discovery
+        );
+    }
+
+    #[test]
+    fn the_adapter_sends_a_session_and_identifies_the_client() {
+        let provider = HttpProvider::new(config(Some("secret"))).unwrap();
+        let headers = provider.headers();
+        assert_eq!(
+            headers
+                .get("x-opencode-session")
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .len(),
+            36,
+            "a UUID session identity, stable for this adapter and fresh for the next"
+        );
+        assert!(
+            headers
+                .get(reqwest::header::USER_AGENT)
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("IrieBook/")
+        );
+    }
+
+    #[test]
+    fn other_kinds_are_not_given_a_session_header_they_never_asked_for() {
+        let provider = HttpProvider::new(ProviderConfig {
+            kind: ProviderKind::OpenRouter,
+            ..config(Some("secret"))
+        })
+        .unwrap();
+        assert!(provider.headers().get("x-opencode-session").is_none());
+    }
+
+    #[test]
+    fn the_model_list_lives_beside_the_chat_namespace() {
+        assert_eq!(
+            ProviderKind::OpenCodeGo.models_url("https://opencode.ai/inference/go/openai/v1"),
+            "https://opencode.ai/inference/go/v1/models"
+        );
+        // A proxy or mirror keeps the ordinary layout rather than being rewritten.
+        assert_eq!(
+            ProviderKind::OpenCodeGo.models_url("http://localhost:8080/v1"),
+            "http://localhost:8080/v1/models"
+        );
+        assert_eq!(
+            ProviderKind::OpenRouter.models_url("https://openrouter.ai/api/v1"),
+            "https://openrouter.ai/api/v1/models"
+        );
+    }
+
+    #[test]
+    fn the_factory_routes_the_kind_to_the_http_adapter() {
+        let provider = build(config(Some("secret"))).unwrap();
+        assert_eq!(provider.provider_name(), "opencode_go");
     }
 }
