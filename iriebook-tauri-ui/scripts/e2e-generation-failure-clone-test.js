@@ -55,14 +55,13 @@ function git(args, cwd) {
  * large enough to need two batches under the deterministic window, so a fail-on-second
  * call stops the run midway instead of ending it.
  */
-function makeLibrary(name, paragraphCount = 1100) {
+function makeLibrary(name, paragraphCount = 40) {
   const library = path.join(scratch, name);
   const originalDir = path.join(library, "original");
   mkdirSync(originalDir, { recursive: true });
   const paragraphs = [];
-  // The deterministic connection declares no window, so planning uses the domain
-  // fallback (128k tokens = ~262KB of source per batch). Two batches therefore need a
-  // chapter just beyond that, which is what makes a midway failure expressible.
+  // The connection declares a small window below, so a chapter of this size plans several
+  // batches - which makes a midway failure expressible without a huge fixture.
   for (let index = 0; index < paragraphCount; index++) {
     paragraphs.push(`Paragraph ${index + 1}. ${"Source sentence for the batching budget. ".repeat(6)}`);
   }
@@ -94,6 +93,7 @@ const connectionsSummary = By.css("[data-testid='connections-disclosure'] > summ
 const nameInput = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
+const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
 const translatorRole = By.xpath("//select[@aria-label='Translator']");
 const planSummary = By.css("dl[data-testid='plan-summary']");
@@ -199,12 +199,13 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await (await locate(nameInput, 10000, "connection name input missing")).sendKeys(name);
     await setSelectValue(kindSelect, "deterministic", "connection kind select missing");
     await (await locate(modelInput, 10000, "connection model input missing")).sendKeys(model);
+    await (await locate(contextWindowInput, 10000, "context window input missing")).sendKeys("8192");
     await settleToasts();
     await press(saveConnection, 10000, "Save connection button missing");
     await driver.wait(async () => {
       const settings = JSON.parse(readFileSync(connectionsFile(), "utf8"));
       const saved = settings.connections.find(item => item.name === name);
-      return saved && saved.kind === "deterministic" && saved.model === model;
+      return saved && saved.kind === "deterministic" && saved.model === model && saved.context_window === 8192;
     }, 15000, `the saved connection ${name} was not persisted as a deterministic ${model}`);
   };
   const assignTranslator = async name => {
@@ -287,6 +288,7 @@ try {
   let driver = await bootSession(port, w.library, "gen");
   let helpers = locatorHelpers(driver, w, connectionsFile);
   let failedRaw;
+  let failedTotal = 0;
   let completedBatch;
   try {
     await helpers.createEdition("generation-clone-en");
@@ -307,14 +309,20 @@ try {
     assert.equal(await helpers.text(generationProgress), `1 of ${summary.Batches} batches completed`,
       "exactly the first batch must be completed");
     const failedStates = (await helpers.batches()).map(batch => batch.state);
-    assert.deepEqual(failedStates, ["completed", "failed"], `the batch states must show the failure; saw ${JSON.stringify(failedStates)}`);
+    assert.equal(failedStates[0], "completed", `batch 0 must be completed; saw ${JSON.stringify(failedStates)}`);
+    assert.equal(failedStates[1], "failed", `the second call must fail; saw ${JSON.stringify(failedStates)}`);
+    assert.ok(failedStates.slice(2).every(state => state === "planned"),
+      `nothing after the failure may be dispatched; saw ${JSON.stringify(failedStates)}`);
 
     const failedRecord = only(operationsOf(w), "the failed run must persist exactly one operation");
     assert.equal(failedRecord.record.status, "incomplete", "the durable record must be incomplete");
     assert.equal(failedRecord.record.batches[0].outcome.state, "completed", "batch 0 must be durably completed");
     assert.equal(failedRecord.record.batches[1].outcome.state, "failed", "batch 1 must be durably failed");
+    assert.ok(failedRecord.record.batches.slice(2).every(batch => batch.outcome.state === "planned"),
+      "batches after the failure must remain planned");
     assert.ok(failedRecord.record.batches[0].outcome.output, "the completed batch must keep its output snapshot");
     failedRaw = failedRecord.raw;
+    failedTotal = failedRecord.record.batches.length;
     completedBatch = failedRecord.record.batches[0].outcome;
     console.log(`FAIL ok: ${summary.Batches} batches, ${failedRecord.id} stopped with batch 0 completed and batch 1 failed`);
 
@@ -357,30 +365,47 @@ try {
       "the clone must open with the translator role this machine already has");
     assert.equal(await helpers.text(generationStatus), "Incomplete",
       "the cloned attempt must show its durable incomplete state");
-    assert.equal(await helpers.text(generationProgress), "1 of 2 batches completed",
+    assert.equal(await helpers.text(generationProgress), `1 of ${failedTotal} batches completed`,
       "the cloned attempt must show its durable progress");
-    assert.deepEqual((await helpers.batches()).map(batch => batch.state), ["completed", "failed"],
+    assert.deepEqual((await helpers.batches()).map(batch => batch.state), ["completed", "failed", "planned"].slice(0, failedTotal),
       "the cloned attempt must show its durable batch states");
 
     // ---- Resume only the missing work, inside the clone -------------------
+    // The provider fails on the SECOND call of every run, so each resume can advance by
+    // one batch: call 1 is the first missing batch, call 2 fails. A resume that had
+    // re-sent the finished batch would fail on the batch after it instead.
+    const total = failedTotal;
     await helpers.press(resumeButton, 15000, "the cloned incomplete attempt must offer Resume");
-    await helpers.locate(generationOutcome, 90000, "the resume never reported an outcome");
-    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Completed", 90000,
-      "the resume must complete the remaining batch");
-    assert.equal(await helpers.text(generationStatus), "Completed", "the resumed attempt must complete");
-    assert.equal(await helpers.text(generationProgress), "2 of 2 batches completed", "both batches must be completed");
-    assert.deepEqual((await helpers.batches()).map(batch => batch.state), ["completed", "completed"],
-      "every batch must be completed after the resume");
+    await helpers.locate(generationOutcome, 90000, "the first resume never reported an outcome");
+    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Incomplete", 30000,
+      "the second provider call of this run must fail, leaving the attempt incomplete");
+    assert.equal(await helpers.text(generationProgress), `2 of ${total} batches completed`,
+      "the first resume must complete exactly the next missing batch");
+    assert.deepEqual((await helpers.batches()).map(batch => batch.state), ["completed", "completed", "failed"].slice(0, total),
+      "the first resume must complete the missing batch and stop at the next failure");
 
-    const resumed = only(operationsOf(clone), "the resume must not create another operation");
+    const afterFirst = only(operationsOf(clone), "the resume must not create another operation");
+    assert.deepEqual(afterFirst.record.batches[0].outcome, completedBatch,
+      "the finished batch must stay byte-identical - it was not re-dispatched");
+
+    await helpers.press(resumeButton, 15000, "the still-incomplete attempt must offer Resume again");
+    await helpers.locate(generationOutcome, 90000, "the second resume never reported an outcome");
+    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Completed", 90000,
+      "the second resume must complete the remaining batch");
+    assert.equal(await helpers.text(generationStatus), "Completed", "the resumed attempt must complete");
+    assert.equal(await helpers.text(generationProgress), `${total} of ${total} batches completed`,
+      "every batch must be completed");
+    assert.ok((await helpers.batches()).every(batch => batch.state === "completed"),
+      "every batch must be completed after the resumes");
+
+    const resumed = only(operationsOf(clone), "the resumes must not create another operation");
     assert.equal(resumed.id, clonedRecord.id, "the resume must continue the same attempt");
     assert.equal(resumed.record.status, "completed", "the resumed attempt must be durably complete");
     assert.deepEqual(resumed.record.batches[0].outcome, completedBatch,
       "the finished batch must be byte-identical - it was not re-dispatched");
-    assert.equal(resumed.record.batches[1].outcome.state, "completed", "the missing batch must now be complete");
-    // The provider fails on the SECOND call of any run. A completed resume therefore
-    // proves the first call here was the missing batch, not a re-send of batch 0.
-    console.log("RESUME ok: only the missing batch was dispatched (a re-send would have failed call 2); the finished batch is byte-identical");
+    assert.ok(resumed.record.batches.slice(1).every(batch => batch.outcome.state === "completed"),
+      "every missing batch must now be complete");
+    console.log("RESUME ok: each resume dispatched only the missing batches (a re-send would have failed call 2 one batch earlier); the finished batch stayed byte-identical");
     resumedRaw = resumed.raw;
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
@@ -396,7 +421,8 @@ try {
   try {
     await helpers.openEdition();
     assert.equal(await helpers.text(generationStatus), "Completed", "the reopened clone must show the completed attempt");
-    assert.equal(await helpers.text(generationProgress), "2 of 2 batches completed", "the reopened clone must show both batches");
+    assert.equal(await helpers.text(generationProgress), `${failedTotal} of ${failedTotal} batches completed`,
+      "the reopened clone must show every batch completed");
     assert.equal(only(operationsOf(clone), "reopen must not create an operation").raw, resumedRaw,
       "reopening must not rewrite or re-run the completed record");
     console.log("REOPEN ok: the completed clone record is byte-identical after a fresh process; nothing was re-run");
@@ -406,7 +432,7 @@ try {
   }
 
   // ================= Malformed output is never accepted as complete =========
-  const m = makeLibrary("generation-malformed", 20);
+  const m = makeLibrary("generation-malformed", 12);
   driver = await bootSession(port + 6, m.library, "gen-mal");
   const malformedConnections = () => path.join(scratch, "data-gen-mal", "iriebook", "connections", "connections.json");
   helpers = locatorHelpers(driver, m, malformedConnections);
