@@ -170,6 +170,16 @@ impl ConnectionSettings {
     }
 }
 
+/// What the machine can say about one connection's credential. Three states, because
+/// "absent" and "unavailable" lead a user to different actions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CredentialState {
+    Present,
+    Absent,
+    Unavailable,
+}
+
 /// Secret storage boundary. The keyring implementation is the production one; tests supply an
 /// in-memory vault, so the facade is exercised without touching the OS keyring.
 pub trait CredentialVault: Send + Sync {
@@ -293,6 +303,16 @@ impl TranslationConnections {
         self.vault
             .store(&id.to_string(), secret)
             .map_err(anyhow::Error::msg)
+    }
+
+    /// Never throws: a broken store is reported as `Unavailable`, which the UI can show
+    /// without pretending the user has no credential.
+    pub fn credential_state(&self, id: ConnectionId) -> CredentialState {
+        match self.vault.retrieve(&id.to_string()) {
+            Ok(Some(_)) => CredentialState::Present,
+            Ok(None) => CredentialState::Absent,
+            Err(_) => CredentialState::Unavailable,
+        }
     }
 
     pub fn delete_secret(&self, id: ConnectionId) -> Result<()> {
