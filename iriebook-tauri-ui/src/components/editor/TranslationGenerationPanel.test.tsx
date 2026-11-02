@@ -173,6 +173,29 @@ describe("TranslationGenerationPanel", () => {
     expect(await screen.findByText("translation.generation.unknownExplanation")).toBeInTheDocument();
   });
 
+  it("does not stop a run when the panel goes away", async () => {
+    // The detachment guarantee lives in the service, not in React. The only way unmounting could
+    // break it is if the panel cancelled on teardown, so that is the property worth pinning.
+    mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
+    const user = userEvent.setup();
+    const view = render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
+    await waitFor(() => expect(mocked.translationGenerationStart).toHaveBeenCalled());
+
+    view.unmount();
+    expect(mocked.translationGenerationCancel).not.toHaveBeenCalled();
+  });
+
+  it("re-reads the record on remount instead of relying on an event it may have missed", async () => {
+    const first = render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    await waitFor(() => expect(mocked.translationGenerationOperations).toHaveBeenCalledTimes(1));
+    first.unmount();
+
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    await waitFor(() => expect(mocked.translationGenerationOperations).toHaveBeenCalledTimes(2));
+  });
+
   it("asks for acknowledgement of exactly the batches whose outcome is unknown", async () => {
     mocked.translationGenerationPreview.mockResolvedValue({
       status: "ok",
