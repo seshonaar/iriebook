@@ -304,17 +304,20 @@ impl TranslationGenerationService {
     ) -> Result<(&'a Path, GenerationRequest)> {
         let config = self.compose(request.connection.as_deref())?;
         let chapter = ChapterId::try_from(request.chapter.as_str())?;
+        let effort = config.reasoning_effort.unwrap_or_default();
         let request = GenerationRequest {
             chapter,
             model: iriebook::utilities::translation_operations::ModelProvenance::new(
                 kind_label(config.kind),
                 config.model.clone(),
             )?,
-            // The connection declares its window when it knows one; otherwise the domain
-            // preset answers. Nothing here picks a number by hand.
+            // The connection declares its window and effort when it knows them; otherwise the
+            // domain policy answers. Nothing here picks a number by hand.
             budget: iriebook::engines::translation::context_budget::ContextBudget::for_window(
                 config.context_window,
+                effort,
             ),
+            effort,
             instructions: request.instructions.unwrap_or_default(),
         };
         Ok((edition(book_path)?, request))

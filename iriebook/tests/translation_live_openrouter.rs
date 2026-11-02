@@ -58,7 +58,9 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
         credential: Some(credential()),
         capabilities: kind.default_capabilities(),
         context_window: None,
-        reasoning_effort: std::env::var("LIVE_REASONING_EFFORT").ok(),
+        reasoning_effort: std::env::var("LIVE_REASONING_EFFORT")
+            .ok()
+            .and_then(|value| value.parse().ok()),
     };
     let provider = build(config).expect("The adapter must build from a complete configuration");
 
@@ -98,6 +100,9 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
         model,
         messages,
         reserved_output_tokens,
+        reasoning_effort: std::env::var("LIVE_REASONING_EFFORT")
+            .ok()
+            .and_then(|value| value.parse().ok()),
     };
 
     // Long batches take minutes: a realistic 13k-token batch ran ~90s on the Go endpoint.

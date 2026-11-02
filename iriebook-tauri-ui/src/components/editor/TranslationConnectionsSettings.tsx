@@ -141,34 +141,41 @@ export function TranslationConnectionsSettings() {
             {KINDS.map(kind => <option key={kind} value={kind}>{t(`translation.connections.kind.${kind}`)}</option>)}
           </select>
         </label>
-        <label>{t("translation.connections.endpoint")}
-          <input aria-label={t("translation.connections.endpoint")} value={draft.base_url}
-            placeholder={t("translation.connections.endpointHint")}
-            onChange={event => setDraft({ ...draft, base_url: event.target.value })} />
-        </label>
         <label>{t("translation.connections.model")}
           <input aria-label={t("translation.connections.model")} value={draft.model}
+            placeholder={t("translation.connections.modelHint")}
             onChange={event => setDraft({ ...draft, model: event.target.value })} />
         </label>
-        <label>{t("translation.connections.contextWindow")}
-          <input aria-label={t("translation.connections.contextWindow")} type="number" min={1}
-            placeholder={t("translation.connections.contextWindowHint")}
-            value={draft.context_window ?? ""}
-            onChange={event => setDraft({
-              ...draft,
-              context_window: event.target.value.trim() === "" ? null : Number(event.target.value),
-            })} />
-        </label>
-        <label>{t("translation.connections.reasoningEffort")}
-          <select aria-label={t("translation.connections.reasoningEffort")}
-            value={draft.reasoning_effort ?? ""}
-            onChange={event => setDraft({ ...draft, reasoning_effort: event.target.value || null })}>
-            <option value="">{t("translation.connections.effort.endpointDefault")}</option>
-            {EFFORTS.map(effort => (
-              <option key={effort} value={effort}>{t(`translation.connections.effort.${effort}`)}</option>
-            ))}
-          </select>
-        </label>
+        {/* Everything below is tuning. A first connection only needs a provider and a model. */}
+        <details data-testid="advanced-settings">
+          <summary>{t("translation.connections.advanced")}</summary>
+          <div className="flex flex-col gap-2 pt-2">
+            <label>{t("translation.connections.endpoint")}
+              <input aria-label={t("translation.connections.endpoint")} value={draft.base_url}
+                placeholder={t("translation.connections.endpointHint")}
+                onChange={event => setDraft({ ...draft, base_url: event.target.value })} />
+            </label>
+            <label>{t("translation.connections.contextWindow")}
+              <input aria-label={t("translation.connections.contextWindow")} type="number" min={1}
+                placeholder={t("translation.connections.contextWindowHint")}
+                value={draft.context_window ?? ""}
+                onChange={event => setDraft({
+                  ...draft,
+                  context_window: event.target.value.trim() === "" ? null : Number(event.target.value),
+                })} />
+            </label>
+            <label>{t("translation.connections.reasoningEffort")}
+              <select aria-label={t("translation.connections.reasoningEffort")}
+                value={draft.reasoning_effort ?? ""}
+                onChange={event => setDraft({ ...draft, reasoning_effort: event.target.value || null })}>
+                <option value="">{t("translation.connections.effort.endpointDefault")}</option>
+                {EFFORTS.map(effort => (
+                  <option key={effort} value={effort}>{t(`translation.connections.effort.${effort}`)}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        </details>
         <button type="button" disabled={connections.busy || !connections.view} onClick={() => void save()}>
           {t("translation.connections.save")}
         </button>

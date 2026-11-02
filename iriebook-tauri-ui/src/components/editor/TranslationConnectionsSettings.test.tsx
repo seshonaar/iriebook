@@ -114,3 +114,23 @@ describe("TranslationConnectionsSettings", () => {
     expect(screen.queryByDisplayValue("sk-live-secret")).toBeNull();
   });
 });
+
+describe("TranslationConnectionsSettings — a first connection stays simple", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mocked.translationConnectionsView.mockResolvedValue({ status: "ok", data: settings({ connections: [], roles: { translator: null, assessor: null, knowledge: null } }) });
+  });
+
+  afterEach(() => cleanup());
+
+  it("shows provider, model and name, and keeps the tuning collapsed", async () => {
+    render(<TranslationConnectionsSettings />);
+    expect(await screen.findByLabelText("translation.connections.name")).toBeVisible();
+    expect(screen.getByLabelText("translation.connections.kindLabel")).toBeVisible();
+    expect(screen.getByLabelText("translation.connections.model")).toBeVisible();
+
+    const advanced = screen.getByTestId("advanced-settings");
+    expect(advanced).not.toHaveAttribute("open");
+    expect(advanced).toHaveTextContent("translation.connections.advanced");
+  });
+});

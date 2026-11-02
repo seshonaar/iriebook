@@ -145,6 +145,7 @@ impl Fixture {
             chapter,
             model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
             budget,
+            effort: iriebook::utilities::translation_operations::ReasoningEffort::None,
             instructions: "Keep the narrator dry.".into(),
         }
     }
@@ -421,6 +422,18 @@ impl TranslationProvider for HoldingProvider {
     }
 }
 
+/// Wait for the first dispatch, but never forever: a run that ends before dispatching is a
+/// test-visible failure, not a hung suite.
+async fn await_dispatch(
+    running: &mut tokio::task::JoinHandle<anyhow::Result<GenerationOutcome>>,
+    provider: &HoldingProvider,
+) {
+    tokio::select! {
+        result = running => panic!("the run ended before dispatching: {result:?}"),
+        _ = provider.started.notified() => {}
+    }
+}
+
 #[tokio::test]
 async fn a_stop_trips_the_signal_the_manager_owns_and_leaves_work_resumable() {
     let f = Fixture::new();
@@ -428,7 +441,7 @@ async fn a_stop_trips_the_signal_the_manager_owns_and_leaves_work_resumable() {
     let manager = Arc::new(f.manager());
     let provider = Arc::new(HoldingProvider::default());
 
-    let running = tokio::spawn({
+    let mut running = tokio::spawn({
         let manager = manager.clone();
         let provider = provider.clone();
         let edition = f.edition.clone();
@@ -436,7 +449,7 @@ async fn a_stop_trips_the_signal_the_manager_owns_and_leaves_work_resumable() {
         async move { manager.run(&edition, id, &*provider).await }
     });
 
-    provider.started.notified().await;
+    await_dispatch(&mut running, &provider).await;
     manager.cancel(&f.edition, operation.id).unwrap();
     provider.release.add_permits(1);
 
@@ -461,14 +474,14 @@ async fn a_second_run_for_a_busy_chapter_is_refused_before_it_touches_the_live_r
     let manager = Arc::new(f.manager());
     let provider = Arc::new(HoldingProvider::default());
 
-    let running = tokio::spawn({
+    let mut running = tokio::spawn({
         let manager = manager.clone();
         let provider = provider.clone();
         let edition = f.edition.clone();
         let id = operation.id;
         async move { manager.run(&edition, id, &*provider).await }
     });
-    provider.started.notified().await;
+    await_dispatch(&mut running, &provider).await;
 
     // A second run must fail on ownership, not recover the live dispatch marker.
     let error = manager
@@ -496,14 +509,14 @@ async fn acknowledging_refuses_while_the_chapter_is_generating() {
     let manager = Arc::new(f.manager());
     let provider = Arc::new(HoldingProvider::default());
 
-    let running = tokio::spawn({
+    let mut running = tokio::spawn({
         let manager = manager.clone();
         let provider = provider.clone();
         let edition = f.edition.clone();
         let id = operation.id;
         async move { manager.run(&edition, id, &*provider).await }
     });
-    provider.started.notified().await;
+    await_dispatch(&mut running, &provider).await;
 
     let error = manager
         .acknowledge(&f.edition, operation.id, &[0])
@@ -957,14 +970,14 @@ async fn inspect_recovers_an_abandoned_marker_but_leaves_a_live_run_alone() {
     // Now a live run owns the chapter: its marker is not evidence of a crash.
     let live = f.preview();
     let provider = Arc::new(HoldingProvider::default());
-    let running = tokio::spawn({
+    let mut running = tokio::spawn({
         let manager = manager.clone();
         let provider = provider.clone();
         let edition = f.edition.clone();
         let id = live.id;
         async move { manager.run(&edition, id, &*provider).await }
     });
-    provider.started.notified().await;
+    await_dispatch(&mut running, &provider).await;
     let observed = manager.inspect(&f.edition, live.id).unwrap();
     assert!(
         observed.unacknowledged_unknown().is_empty(),

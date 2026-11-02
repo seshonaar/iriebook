@@ -5,9 +5,12 @@
 //! connection identity, never stored in the record. Nothing here is ever written inside a
 //! book folder, so connection configuration cannot travel with a repository.
 
-use crate::resource_access::{
-    credential_storage::CredentialStore, translation_provider::ProviderCapabilities,
-    translation_providers::ProviderKind,
+use crate::{
+    resource_access::{
+        credential_storage::CredentialStore, translation_provider::ProviderCapabilities,
+        translation_providers::ProviderKind,
+    },
+    utilities::translation_operations::ReasoningEffort,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -76,12 +79,8 @@ pub struct ConnectionRecord {
     /// Declared rather than assumed: an unset value means the endpoint's default, and a
     /// reasoning model's default can consume the whole output reservation before translating.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reasoning_effort: Option<String>,
+    pub reasoning_effort: Option<ReasoningEffort>,
 }
-
-/// The values the OpenAI-compatible family accepts. Validated here so a typo fails at save
-/// time with a clear message rather than as an HTTP 400 in the middle of a paid batch.
-pub const REASONING_EFFORTS: [&str; 5] = ["none", "minimal", "low", "medium", "high"];
 
 impl ConnectionRecord {
     pub fn new(name: &str, kind: ProviderKind) -> Self {
@@ -111,12 +110,6 @@ impl ConnectionRecord {
             !self.base_url.contains('@'),
             "A connection endpoint must not embed credentials"
         );
-        if let Some(effort) = &self.reasoning_effort {
-            ensure!(
-                REASONING_EFFORTS.contains(&effort.as_str()),
-                "Unknown reasoning effort {effort:?}; expected one of {REASONING_EFFORTS:?}"
-            );
-        }
         Ok(())
     }
 }
@@ -391,7 +384,7 @@ impl TranslationConnections {
                 credential,
                 capabilities: record.capabilities,
                 context_window: record.context_window,
-                reasoning_effort: record.reasoning_effort.clone(),
+                reasoning_effort: record.reasoning_effort,
             },
         )
     }

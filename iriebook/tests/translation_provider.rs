@@ -12,6 +12,7 @@ use iriebook_test_support::ScriptedProvider;
 
 fn request(text: &str) -> TranslationRequest {
     TranslationRequest {
+        reasoning_effort: None,
         model: "deterministic/echo".into(),
         messages: vec![
             Message {

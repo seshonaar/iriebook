@@ -6,6 +6,7 @@
 //! safe operation summary rather than silently dropped.
 
 use crate::engines::traits::TranslationContextEngine;
+use crate::utilities::translation_operations::ReasoningEffort;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
@@ -74,10 +75,20 @@ impl ContextBudget {
     /// answer and the batch is then rejected structurally — after it has been paid for.
     pub const OUTPUT_TO_INPUT_PERCENT: u32 = 160;
 
-    /// Share of the output reservation that reasoning may consume before the answer starts, in
-    /// percent. A reasoning model spends from the same allowance, and a batch sized as if it did
-    /// not would truncate its own answer.
-    pub const REASONING_SHARE_PERCENT: u32 = 25;
+    /// How much of the output reservation reasoning is expected to consume before the answer
+    /// starts, by declared effort. Measured behaviour, not a vendor claim: at `high` on a real
+    /// endpoint, 13.3k of a 16.4k reservation went to reasoning and the answer was truncated.
+    ///
+    /// `None` still keeps a small share, because a model may reason even when not asked to.
+    pub fn reasoning_share_percent(effort: ReasoningEffort) -> u32 {
+        match effort {
+            ReasoningEffort::None => 5,
+            ReasoningEffort::Minimal => 15,
+            ReasoningEffort::Low => 50,
+            ReasoningEffort::Medium => 65,
+            ReasoningEffort::High => 75,
+        }
+    }
 
     /// Build a budget for a declared window (or the fallback).
     ///
@@ -89,7 +100,7 @@ impl ContextBudget {
     ///
     /// The effect worth knowing: a declared 1 000 000-token window does not produce a
     /// million-token batch. It produces the largest batch this policy can answer honestly.
-    pub fn for_window(window: Option<u32>) -> Self {
+    pub fn for_window(window: Option<u32>, effort: ReasoningEffort) -> Self {
         let declared = window.unwrap_or(Self::FALLBACK_CONTEXT_WINDOW);
         // A quarter of the window, capped: enough for a long batch, small enough that one
         // request stays bounded.
@@ -100,7 +111,7 @@ impl ContextBudget {
         // What the reservation can answer once reasoning has taken its share of it, and the
         // source that answer corresponds to. This is the real per-batch input capacity.
         let answer_tokens =
-            reserved_output.saturating_mul(100 - Self::REASONING_SHARE_PERCENT) / 100;
+            reserved_output.saturating_mul(100 - Self::reasoning_share_percent(effort)) / 100;
         let answerable_input = answer_tokens.saturating_mul(100) / Self::OUTPUT_TO_INPUT_PERCENT;
 
         // Never claim more window than the model declares.
@@ -536,14 +547,15 @@ mod budget_policy_tests {
     #[test]
     fn a_declared_window_never_packs_more_input_than_the_output_reservation_can_answer() {
         for declared in [4_000, 8_000, 16_384, 128_000, 1_000_000] {
-            let budget = ContextBudget::for_window(Some(declared));
+            let budget = ContextBudget::for_window(Some(declared), ReasoningEffort::None);
             budget.validate().unwrap();
             assert!(
                 budget.context_window <= declared,
                 "a budget must never claim more window than the model declares"
             );
-            let answer_tokens =
-                budget.reserved_output * (100 - ContextBudget::REASONING_SHARE_PERCENT) / 100;
+            let answer_tokens = budget.reserved_output
+                * (100 - ContextBudget::reasoning_share_percent(ReasoningEffort::None))
+                / 100;
             assert!(
                 budget.available_input() * ContextBudget::OUTPUT_TO_INPUT_PERCENT / 100
                     <= answer_tokens,
@@ -555,7 +567,7 @@ mod budget_policy_tests {
 
     #[test]
     fn a_million_token_window_does_not_produce_a_million_token_batch() {
-        let budget = ContextBudget::for_window(Some(1_000_000));
+        let budget = ContextBudget::for_window(Some(1_000_000), ReasoningEffort::High);
         assert_eq!(budget.reserved_output, 32_768);
         assert!(
             budget.available_input() < 25_000,
@@ -563,12 +575,12 @@ mod budget_policy_tests {
             budget.available_input()
         );
         // Still a large batch — a long chapter in a handful of pieces — just not a million tokens.
-        assert!(budget.available_input() > 10_000);
+        assert!(budget.available_input() > 4_000);
     }
 
     #[test]
     fn an_undeclared_window_uses_the_documented_fallback() {
-        let budget = ContextBudget::for_window(None);
+        let budget = ContextBudget::for_window(None, ReasoningEffort::None);
         assert_eq!(budget.context_window, budget.context_window.min(128_000));
         assert!(budget.available_input() > 0);
         budget.validate().unwrap();

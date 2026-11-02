@@ -34,7 +34,7 @@ use crate::{
         translation_chapters::ChapterId,
         translation_operations::{
             ModelProvenance, OperationBudget, OperationId, OperationInputs, OperationKind,
-            OperationPlan, OperationStatus, PlannedBatch, TranslationOperation,
+            OperationPlan, OperationStatus, PlannedBatch, ReasoningEffort, TranslationOperation,
         },
     },
 };
@@ -68,6 +68,9 @@ pub struct GenerationRequest {
     pub chapter: ChapterId,
     pub model: ModelProvenance,
     pub budget: ContextBudget,
+    /// The effort this plan is made under. Recorded on the budget so a resume uses the number
+    /// the plan reserved against rather than whatever the connection says today.
+    pub effort: ReasoningEffort,
     pub instructions: String,
 }
 
@@ -251,6 +254,7 @@ impl TranslationGenerationManager {
                     reserved_output: request.budget.reserved_output,
                     safety_headroom: request.budget.safety_headroom,
                     protocol_overhead: request.budget.protocol_overhead,
+                    reasoning_effort: request.effort,
                 },
                 inputs,
                 batches: plan
@@ -385,6 +389,8 @@ impl TranslationGenerationManager {
                 model: operation.model.model.clone(),
                 messages,
                 reserved_output_tokens: batch.reserved_output_tokens,
+                // The plan's fact, not the connection's current setting.
+                reasoning_effort: Some(operation.budget.reasoning_effort),
             };
             let digest = format!(
                 "sha256:{}",
