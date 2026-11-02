@@ -125,7 +125,7 @@ pub fn translation_generation_regenerate(
 /// arrive as events, so navigating away cannot silently abort a dispatched batch.
 #[tauri::command]
 #[specta::specta]
-pub fn translation_generation_start(
+pub async fn translation_generation_start(
     app: tauri::AppHandle,
     state: State<'_, AppStateHolder>,
     book_path: String,
@@ -136,22 +136,24 @@ pub fn translation_generation_start(
     let progress_app = app.clone();
     // Detachment is the service's guarantee, not this host's: the command only routes progress
     // and the verdict into events.
-    service.start(
-        book_path,
-        operation,
-        connection,
-        std::sync::Arc::new(move |view: GenerationOperationView| {
-            let _ = TranslationGenerationProgressEvent(view).emit(&progress_app);
-        }),
-        Box::new(move |result| match result {
-            Ok(outcome) => {
-                let _ = TranslationGenerationFinishedEvent(outcome).emit(&app);
-            }
-            Err(error) => {
-                let _ = TranslationGenerationFailedEvent(error).emit(&app);
-            }
-        }),
-    );
+    service
+        .start(
+            book_path,
+            operation,
+            connection,
+            std::sync::Arc::new(move |view: GenerationOperationView| {
+                let _ = TranslationGenerationProgressEvent(view).emit(&progress_app);
+            }),
+            Box::new(move |result| match result {
+                Ok(outcome) => {
+                    let _ = TranslationGenerationFinishedEvent(outcome).emit(&app);
+                }
+                Err(error) => {
+                    let _ = TranslationGenerationFailedEvent(error).emit(&app);
+                }
+            }),
+        )
+        .map_err(|error| format!("{error:#}"))?;
     Ok(())
 }
 

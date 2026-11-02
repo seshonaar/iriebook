@@ -348,35 +348,51 @@ impl TranslationProvider for HttpProvider {
 /// can be exercised without credentials, and it is clearly not a translator.
 pub struct DeterministicProvider {
     capabilities: ProviderCapabilities,
+    #[cfg(feature = "e2e-mocks")]
     behaviour: DeterministicBehaviour,
+    #[cfg(feature = "e2e-mocks")]
     calls: std::sync::atomic::AtomicU32,
 }
 
-/// What the offline provider does on a given call. Selected by the connection's model string,
-/// so a workflow test reaches it through an ordinary connection rather than a test-only seam.
+/// What the offline provider does on a given call.
+///
+/// `Echo` is the product: an offline translator that answers deterministically. Everything else
+/// is a scenario for acceptance, so it is compiled only into the `e2e-mocks` build. A shipped
+/// binary can therefore only answer, and its model list cannot advertise fault injection.
+#[cfg(feature = "e2e-mocks")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum DeterministicBehaviour {
     Echo,
     /// Return a provider failure on the Nth call (1-based).
+    #[cfg(feature = "e2e-mocks")]
     FailOn(u32),
     /// Return text that cannot be attributed to passages on the Nth call (1-based).
+    #[cfg(feature = "e2e-mocks")]
     MalformedOn(u32),
     /// Answer correctly, but slowly enough for a human or a test to stop mid-run.
+    #[cfg(feature = "e2e-mocks")]
     Slow,
 }
 
+#[cfg(feature = "e2e-mocks")]
 impl DeterministicBehaviour {
     fn for_model(model: &str) -> Self {
-        match model {
-            "deterministic/fail-batch-2" => Self::FailOn(2),
-            "deterministic/malformed-batch-1" => Self::MalformedOn(1),
-            "deterministic/slow" => Self::Slow,
-            _ => Self::Echo,
+        #[cfg(feature = "e2e-mocks")]
+        if let Some(scenario) = match model {
+            "deterministic/fail-batch-2" => Some(Self::FailOn(2)),
+            "deterministic/malformed-batch-1" => Some(Self::MalformedOn(1)),
+            "deterministic/slow" => Some(Self::Slow),
+            _ => None,
+        } {
+            return scenario;
         }
+        let _ = model;
+        Self::Echo
     }
 }
 
 /// How long one slow call takes. Long enough to act on, short enough that a run finishes.
+#[cfg(feature = "e2e-mocks")]
 const SLOW_CALL: std::time::Duration = std::time::Duration::from_millis(1_500);
 
 impl Default for DeterministicProvider {
@@ -387,17 +403,23 @@ impl Default for DeterministicProvider {
 
 impl DeterministicProvider {
     pub fn new(capabilities: ProviderCapabilities) -> Self {
+        let _ = capabilities;
         Self {
             capabilities,
+            #[cfg(feature = "e2e-mocks")]
             behaviour: DeterministicBehaviour::Echo,
+            #[cfg(feature = "e2e-mocks")]
             calls: std::sync::atomic::AtomicU32::new(0),
         }
     }
 
     pub fn for_model(model: &str, capabilities: ProviderCapabilities) -> Self {
+        let _ = model;
         Self {
             capabilities,
+            #[cfg(feature = "e2e-mocks")]
             behaviour: DeterministicBehaviour::for_model(model),
+            #[cfg(feature = "e2e-mocks")]
             calls: std::sync::atomic::AtomicU32::new(0),
         }
     }
@@ -414,20 +436,25 @@ impl TranslationProvider for DeterministicProvider {
     }
 
     async fn list_models(&self) -> Result<Vec<ModelDescriptor>, ProviderError> {
-        Ok([
+        // Fault-injection scenarios are advertised only by the build that has them.
+        #[cfg(feature = "e2e-mocks")]
+        let models: Vec<&str> = vec![
             "deterministic/echo",
             "deterministic/fail-batch-2",
             "deterministic/malformed-batch-1",
             "deterministic/slow",
-        ]
-        .into_iter()
-        .map(|id| ModelDescriptor {
-            id: id.into(),
-            context_window: Some(8192),
-            // Our own provider genuinely does not do structured output.
-            supports_structured_output: Some(false),
-        })
-        .collect())
+        ];
+        #[cfg(not(feature = "e2e-mocks"))]
+        let models: Vec<&str> = vec!["deterministic/echo"];
+        Ok(models
+            .into_iter()
+            .map(|id| ModelDescriptor {
+                id: id.into(),
+                context_window: Some(8192),
+                // Our own provider genuinely does not do structured output.
+                supports_structured_output: Some(false),
+            })
+            .collect())
     }
 
     async fn translate(
@@ -441,31 +468,35 @@ impl TranslationProvider for DeterministicProvider {
                 "Cancelled before dispatch",
             ));
         }
-        let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
-        if self.behaviour == DeterministicBehaviour::Slow {
-            tokio::time::sleep(SLOW_CALL).await;
-            if cancellation.is_cancelled() {
-                return Err(ProviderError::new(
-                    ProviderErrorKind::Cancelled,
-                    "Cancelled during the call",
-                ));
+        #[cfg(feature = "e2e-mocks")]
+        {
+            let call = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            if self.behaviour == DeterministicBehaviour::Slow {
+                tokio::time::sleep(SLOW_CALL).await;
+                if cancellation.is_cancelled() {
+                    return Err(ProviderError::new(
+                        ProviderErrorKind::Cancelled,
+                        "Cancelled during the call",
+                    ));
+                }
             }
-        }
-        match self.behaviour {
-            DeterministicBehaviour::FailOn(index) if index == call => {
-                return Err(ProviderError::new(
-                    ProviderErrorKind::Transport,
-                    "The offline provider was asked to fail this batch",
-                ));
+            match self.behaviour {
+                DeterministicBehaviour::FailOn(index) if index == call => {
+                    return Err(ProviderError::new(
+                        ProviderErrorKind::Transport,
+                        "The offline provider was asked to fail this batch",
+                    ));
+                }
+                DeterministicBehaviour::MalformedOn(index) if index == call => {
+                    return Ok(TranslationResponse {
+                        text: "This answer has no passage frames, so nothing can be attributed."
+                            .into(),
+                        usage: None,
+                        finish: FinishReason::Complete,
+                    });
+                }
+                _ => {}
             }
-            DeterministicBehaviour::MalformedOn(index) if index == call => {
-                return Ok(TranslationResponse {
-                    text: "This answer has no passage frames, so nothing can be attributed.".into(),
-                    usage: None,
-                    finish: FinishReason::Complete,
-                });
-            }
-            _ => {}
         }
         let echoed = request
             .messages
@@ -663,7 +694,7 @@ mod tests {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "e2e-mocks"))]
 mod deterministic_behaviour_tests {
     use super::*;
     use crate::resource_access::translation_provider::{Message, MessageRole};
