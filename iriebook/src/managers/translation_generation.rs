@@ -31,8 +31,8 @@ use crate::{
     utilities::{
         chapter_operations::{
             ChapterOperation, ModelProvenance, OperationBudget, OperationId, OperationKind,
-            OperationStatus, Partition, PlannedBatch, ReasoningEffort, TranslationInputs,
-            TranslationPlan,
+            OperationStatus, OperationWork, Partition, PlannedBatch, ReasoningEffort,
+            ResumeVerdict, TranslationInputs, TranslationPlan, TranslationWork,
         },
         editorial::{EditorialWorkspace, SnapshotId},
         translation::EditionId,
@@ -338,23 +338,28 @@ impl TranslationGenerationManager {
                 batches: unknown,
             });
         }
-        if !operation.resumes_with(
-            &self
-                .current_inputs(edition, &operation)?
-                .context("The chapter no longer exists in this edition")?,
-        ) {
-            return Ok(GenerationOutcome::InputsChanged { operation });
-        }
+        let current = self
+            .current_inputs(edition, &operation)?
+            .context("The chapter no longer exists in this edition")?;
 
         let manifest =
             TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
-        let source_text = EditorialStore::read_snapshot(
-            edition,
-            &operation.translation()?.inputs.chapter_source,
-        )?;
+        let source_text = EditorialStore::read_snapshot(edition, &current.chapter_source)?;
         let segmented = self.contexts.segment(&source_text);
-        if segmentation_digest(&segmented) != operation.translation()?.partition.digest {
-            return Ok(GenerationOutcome::SegmentationChanged { operation });
+        // The whole resume decision is one call: inputs and partition together, compared by
+        // the aggregate over the kind-exhaustive pair. This loop holds no half of the rule.
+        let current_work = OperationWork::TranslateChapter(TranslationWork {
+            inputs: current,
+            partition: Partition::new(self.contexts.segmenter(), segmentation_digest(&segmented))?,
+        });
+        match operation.resume_verdict(&current_work) {
+            ResumeVerdict::Matches => {}
+            ResumeVerdict::EvidenceChanged => {
+                return Ok(GenerationOutcome::InputsChanged { operation });
+            }
+            ResumeVerdict::PartitionChanged => {
+                return Ok(GenerationOutcome::SegmentationChanged { operation });
+            }
         }
         let instructions = match &operation.translation()?.inputs.instructions {
             Some(id) => EditorialStore::read_snapshot(edition, id)?,
