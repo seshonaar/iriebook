@@ -10,7 +10,7 @@ use crate::{
         credential_storage::CredentialStore, translation_provider::ProviderCapabilities,
         translation_providers::ProviderKind,
     },
-    utilities::translation_operations::ReasoningEffort,
+    utilities::chapter_operations::ReasoningEffort,
 };
 use anyhow::{Context, Result, ensure};
 use serde::{Deserialize, Serialize};

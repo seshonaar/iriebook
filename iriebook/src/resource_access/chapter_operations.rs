@@ -13,8 +13,8 @@ use crate::{
         },
     },
     utilities::{
+        chapter_operations::{BatchOutcome, ChapterOperation, OperationId, TokenUsage},
         editorial::Snapshot,
-        translation_operations::{BatchOutcome, OperationId, TokenUsage, TranslationOperation},
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -63,7 +63,7 @@ impl OperationStore {
 
     /// Listing reads several folders, so it takes the same writer lock as a
     /// transition instead of observing a half-published plan.
-    pub fn list(&self) -> Result<Vec<TranslationOperation>> {
+    pub fn list(&self) -> Result<Vec<ChapterOperation>> {
         self.lease()?.list()
     }
 
@@ -71,8 +71,8 @@ impl OperationStore {
         state_folder(&self.edition, PARTS, create)
     }
 
-    fn read(&self, folder: &Path) -> Result<TranslationOperation> {
-        let operation: TranslationOperation = read_manifest(&folder.join(RECORD))?
+    fn read(&self, folder: &Path) -> Result<ChapterOperation> {
+        let operation: ChapterOperation = read_manifest(&folder.join(RECORD))?
             .context("Operation record is missing; preserve the folder and reconcile")?;
         operation.validate()?;
         Ok(operation)
@@ -92,7 +92,7 @@ pub struct OperationLease<'a> {
 }
 
 impl OperationLease<'_> {
-    pub fn save_new(&self, operation: &TranslationOperation) -> Result<()> {
+    pub fn save_new(&self, operation: &ChapterOperation) -> Result<()> {
         operation.validate()?;
         let folder = self
             .folder(operation.id, true)?
@@ -101,7 +101,7 @@ impl OperationLease<'_> {
             .context("Failed to publish a new operation plan")
     }
 
-    pub fn list(&self) -> Result<Vec<TranslationOperation>> {
+    pub fn list(&self) -> Result<Vec<ChapterOperation>> {
         let Some(root) = self.store.root(false)? else {
             return Ok(Vec::new());
         };
@@ -131,7 +131,7 @@ impl OperationLease<'_> {
         Ok(snapshot.id)
     }
 
-    pub fn load(&self, id: OperationId) -> Result<TranslationOperation> {
+    pub fn load(&self, id: OperationId) -> Result<ChapterOperation> {
         let folder = self
             .folder(id, false)?
             .context("Operation does not exist in this edition")?;
@@ -140,11 +140,7 @@ impl OperationLease<'_> {
 
     /// Publish one durable transition. The expected record must still be on disk, and a
     /// transition always names a fresh revision, so stale writers cannot overwrite.
-    pub fn save(
-        &self,
-        expected: &TranslationOperation,
-        updated: &TranslationOperation,
-    ) -> Result<()> {
+    pub fn save(&self, expected: &ChapterOperation, updated: &ChapterOperation) -> Result<()> {
         ensure!(
             expected.id == updated.id,
             "An operation transition cannot change identity"
@@ -156,7 +152,7 @@ impl OperationLease<'_> {
         updated.validate()?;
         let folder = self.folder(updated.id, true)?.context("Missing storage")?;
         let path = folder.join(RECORD);
-        let current: Option<TranslationOperation> = read_manifest(&path)?;
+        let current: Option<ChapterOperation> = read_manifest(&path)?;
         ensure!(
             current.as_ref() == Some(expected),
             "Operation record changed since it was loaded; reload and reconcile explicitly"
@@ -168,11 +164,11 @@ impl OperationLease<'_> {
     /// marker without a dispatched batch, which recovery treats as never sent.
     pub fn dispatch(
         &self,
-        current: &TranslationOperation,
+        current: &ChapterOperation,
         index: u32,
         request_digest: impl Into<String>,
         at: DateTime<Utc>,
-    ) -> Result<TranslationOperation> {
+    ) -> Result<ChapterOperation> {
         let request_digest = request_digest.into();
         let mut updated = current.clone();
         updated.dispatch(index, request_digest.clone(), at)?;
@@ -192,12 +188,12 @@ impl OperationLease<'_> {
     /// marker. A crash in between is disclosed as an unknown outcome rather than retried.
     pub fn record_output(
         &self,
-        current: &TranslationOperation,
+        current: &ChapterOperation,
         index: u32,
         text: &str,
         usage: Option<TokenUsage>,
         at: DateTime<Utc>,
-    ) -> Result<TranslationOperation> {
+    ) -> Result<ChapterOperation> {
         let snapshot = Snapshot::new(text.to_string());
         EditorialStore::write_snapshots_locked(
             &self.store.edition,
@@ -214,12 +210,12 @@ impl OperationLease<'_> {
     /// nothing a model produced is silently discarded.
     pub fn record_rejection(
         &self,
-        current: &TranslationOperation,
+        current: &ChapterOperation,
         index: u32,
         text: &str,
         detail: impl Into<String>,
         at: DateTime<Utc>,
-    ) -> Result<TranslationOperation> {
+    ) -> Result<ChapterOperation> {
         let snapshot = Snapshot::new(text.to_string());
         EditorialStore::write_snapshots_locked(
             &self.store.edition,
@@ -234,11 +230,11 @@ impl OperationLease<'_> {
 
     pub fn record_failure(
         &self,
-        current: &TranslationOperation,
+        current: &ChapterOperation,
         index: u32,
         detail: impl Into<String>,
         at: DateTime<Utc>,
-    ) -> Result<TranslationOperation> {
+    ) -> Result<ChapterOperation> {
         let mut updated = current.clone();
         updated.fail_batch(index, detail, at)?;
         self.save(current, &updated)?;
@@ -251,9 +247,9 @@ impl OperationLease<'_> {
     /// acknowledgement before any resubmission.
     pub fn recover(
         &self,
-        current: &TranslationOperation,
+        current: &ChapterOperation,
         at: DateTime<Utc>,
-    ) -> Result<Option<TranslationOperation>> {
+    ) -> Result<Option<ChapterOperation>> {
         let Some(marker) = self.read_pending(current.id)? else {
             return Ok(None);
         };

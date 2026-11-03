@@ -1,8 +1,14 @@
-//! Durable translation operations: the planned batches, their write-ahead dispatch
-//! markers, their immutable outputs, and the explicit regeneration history.
+//! Durable chapter operations: the planned batches, their write-ahead dispatch markers,
+//! their immutable outputs, and the explicit regeneration history.
 //!
 //! This is deliberately separate from editorial chapter status. An operation records
 //! attempted model work and its durable outcomes; editorial state records wording.
+//!
+//! The spine — identity, revision, lifecycle, batch outcomes, acknowledgement, supersession
+//! and resume matching — is shared by every kind of AI work a chapter can undergo. What
+//! differs per kind is the evidence the work was planned against (`OperationWork`), because
+//! that is the part whose reasons for change differ. Translation arrived first; assessment
+//! and knowledge revision join it in M4 without copying this lifecycle.
 
 use crate::utilities::{
     editorial::SnapshotId, translation::EditionId, translation_chapters::ChapterId,
@@ -12,19 +18,24 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-/// Pre-release: this number is **not stable** until M3 is sealed. Adding a required field or
-/// changing a field's meaning must bump it, so an incompatible record is refused by version
-/// with a clear message rather than failing as a schema error. An optional field with a serde
-/// default does not bump it: older records stay readable, which is the only direction that
-/// matters while the format is pre-release. `deny_unknown_fields` is a corruption guard, never
-/// the compatibility mechanism.
+/// Pre-release: this number is **not stable** until the translation feature is sealed. Adding a
+/// required field or changing a field's meaning must bump it, so an incompatible record is
+/// refused by version with a clear message rather than failing as a schema error. An optional
+/// field with a serde default does not bump it: older records stay readable, which is the only
+/// direction that matters while the format is pre-release. `deny_unknown_fields` is a corruption
+/// guard, never the compatibility mechanism.
 ///
 /// **The default of a newly added field must be the value that cannot invalidate existing
 /// records.** `reasoning_effort` defaults to `None`, the effort that spends the least: an old plan
 /// therefore resumes asking for no more reasoning than its reservation allowed. A default of
 /// `High` would make every pre-existing plan demand reasoning its reservation never budgeted, and
 /// the failure would be a paid truncation rather than a schema error.
-pub const OPERATION_FORMAT_VERSION: u32 = 1;
+///
+/// Version 2 (M4.1) makes the record kind-tagged so assessment and knowledge revision can share
+/// the lifecycle. `passage_start`/`passage_end` became a typed `BatchScope`, and the translation
+/// inputs and segmentation identity moved into `OperationWork`. Version 1 records are refused
+/// explicitly: the format is pre-release, and guessing a migration would invent evidence.
+pub const CHAPTER_OPERATION_FORMAT_VERSION: u32 = 2;
 
 /// How much internal reasoning a request asks the model to spend.
 ///
@@ -165,13 +176,45 @@ pub enum BatchOutcome {
     Cancelled,
 }
 
+/// What part of the captured input a batch covers. The scope is kind-specific because the same
+/// numbers mean different things per kind: a translation batch covers source passages, while an
+/// assessment or knowledge-revision batch will cover a bounded pair of source and translation
+/// spans. One shared `start`/`end` pair would silently reinterpret itself per kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "scope", rename_all = "snake_case")]
+pub enum BatchScope {
+    /// Half-open passage range inside the captured chapter source.
+    SourcePassages { start: u32, end: u32 },
+}
+
+impl BatchScope {
+    pub fn source_passages(start: u32, end: u32) -> Self {
+        Self::SourcePassages { start, end }
+    }
+
+    /// The passage range, when this batch is a translation batch. Callers that need
+    /// translation-specific numbers ask for them rather than assuming every batch has them.
+    pub fn as_source_passages(&self) -> Option<(u32, u32)> {
+        match self {
+            Self::SourcePassages { start, end } => Some((*start, *end)),
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::SourcePassages { start, end } => {
+                ensure!(end > start, "A batch must cover at least one passage");
+            }
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlannedBatch {
     pub index: u32,
-    /// Half-open passage range inside the captured chapter source.
-    pub passage_start: u32,
-    pub passage_end: u32,
+    pub scope: BatchScope,
     pub estimated_input_tokens: u32,
     pub reserved_output_tokens: u32,
     pub outcome: BatchOutcome,
@@ -200,8 +243,7 @@ impl PlannedBatch {
     ) -> Self {
         Self {
             index,
-            passage_start,
-            passage_end,
+            scope: BatchScope::source_passages(passage_start, passage_end),
             estimated_input_tokens,
             reserved_output_tokens,
             outcome: BatchOutcome::Planned,
@@ -249,17 +291,76 @@ impl ModelProvenance {
     }
 }
 
-/// Immutable evidence an attempt was computed against. Resume is allowed only when all
-/// of it still matches, so changed context always needs an explicit new attempt.
+/// Identity of the algorithm that divided the work into batches, and the boundaries it
+/// produced. A resume by a build that would divide the same input differently must refuse:
+/// the batches are only meaningful against the partition they were planned from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct OperationInputs {
+pub struct Partition {
+    pub algorithm: String,
+    pub digest: String,
+}
+
+impl Partition {
+    pub fn new(algorithm: impl Into<String>, digest: impl Into<String>) -> Result<Self> {
+        let partition = Self {
+            algorithm: algorithm.into(),
+            digest: digest.into(),
+        };
+        partition.validate()?;
+        Ok(partition)
+    }
+
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.algorithm.trim().is_empty() && !self.digest.trim().is_empty(),
+            "An operation must record how its input was partitioned"
+        );
+        Ok(())
+    }
+}
+
+/// Immutable evidence a translation attempt was computed against. Resume is allowed only when
+/// all of it still matches, so changed context always needs an explicit new attempt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TranslationInputs {
     pub source_manuscript: SnapshotId,
     pub chapter_source: SnapshotId,
     pub previous_source: Option<SnapshotId>,
     pub previous_accepted: Option<SnapshotId>,
     pub instructions: Option<SnapshotId>,
     pub knowledge: Option<SnapshotId>,
+}
+
+/// Everything a translation attempt was planned against, beyond the shared spine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TranslationWork {
+    pub inputs: TranslationInputs,
+    pub partition: Partition,
+}
+
+/// The kind-specific evidence an operation names. New kinds are added as variants beside their
+/// own evidence, so a kind can never be read with another kind's fields.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum OperationWork {
+    TranslateChapter(TranslationWork),
+}
+
+impl OperationWork {
+    pub fn kind(&self) -> OperationKind {
+        match self {
+            Self::TranslateChapter(_) => OperationKind::TranslateChapter,
+        }
+    }
+
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::TranslateChapter(work) => work.partition.validate(),
+        }
+    }
 }
 
 /// Durable form of the model budget a plan was made against. Deliberately its own shape so
@@ -294,10 +395,9 @@ impl OperationBudget {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct TranslationOperation {
+pub struct ChapterOperation {
     pub format_version: u32,
     pub id: OperationId,
-    pub kind: OperationKind,
     pub edition_id: EditionId,
     pub chapter: ChapterId,
     /// 1 for the first attempt; every explicit regeneration increments it.
@@ -308,46 +408,44 @@ pub struct TranslationOperation {
     pub revision: Uuid,
     pub model: ModelProvenance,
     pub budget: OperationBudget,
-    pub inputs: OperationInputs,
     pub status: OperationStatus,
     /// Estimator label active when the plan was made. Persisted token numbers are
     /// plan-time snapshots and are not comparable across estimator revisions.
     pub estimator: String,
-    /// Segmentation algorithm identity and the boundaries it produced. A resume by a
-    /// build that would split the same source differently must refuse.
-    pub segmenter: String,
-    pub segmentation_digest: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
     /// Batches the user explicitly accepted as possibly billed despite an unknown
     /// outcome. Empty until a human acknowledges one.
     pub acknowledged_unknown: Vec<u32>,
     pub batches: Vec<PlannedBatch>,
+    /// The kind of work and the evidence it was planned against. The kind is carried by this
+    /// value rather than beside it, so a record cannot name one kind while holding another
+    /// kind's inputs.
+    pub work: OperationWork,
 }
 
-/// Everything the plan step must supply to create a durable attempt.
+/// Everything the plan step must supply to create a durable translation attempt.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OperationPlan {
-    pub kind: OperationKind,
+pub struct TranslationPlan {
     pub edition_id: EditionId,
     pub chapter: ChapterId,
     pub attempt: u32,
     pub supersedes: Option<OperationId>,
     pub model: ModelProvenance,
     pub budget: OperationBudget,
-    pub inputs: OperationInputs,
+    pub inputs: TranslationInputs,
     pub batches: Vec<PlannedBatch>,
     pub estimator: String,
-    pub segmenter: String,
-    pub segmentation_digest: String,
+    pub partition: Partition,
 }
 
-impl TranslationOperation {
-    pub fn plan(plan: OperationPlan, at: DateTime<Utc>) -> Result<Self> {
+impl ChapterOperation {
+    /// Create a durable translation attempt. The only public constructor: every kind gets
+    /// its own, so a record cannot be built with another kind's evidence.
+    pub fn translate(plan: TranslationPlan, at: DateTime<Utc>) -> Result<Self> {
         let operation = Self {
-            format_version: OPERATION_FORMAT_VERSION,
+            format_version: CHAPTER_OPERATION_FORMAT_VERSION,
             id: OperationId::new(),
-            kind: plan.kind,
             edition_id: plan.edition_id,
             chapter: plan.chapter,
             attempt: plan.attempt,
@@ -355,26 +453,39 @@ impl TranslationOperation {
             revision: Uuid::new_v4(),
             model: plan.model,
             budget: plan.budget,
-            inputs: plan.inputs,
             status: OperationStatus::Planned,
             estimator: plan.estimator,
-            segmenter: plan.segmenter,
-            segmentation_digest: plan.segmentation_digest,
             created_at: at,
             updated_at: at,
             acknowledged_unknown: Vec::new(),
             batches: plan.batches,
+            work: OperationWork::TranslateChapter(TranslationWork {
+                inputs: plan.inputs,
+                partition: plan.partition,
+            }),
         };
         operation.validate()?;
         Ok(operation)
     }
 
+    pub fn kind(&self) -> OperationKind {
+        self.work.kind()
+    }
+
+    /// The translation evidence, or an error when this record is another kind. Callers that
+    /// need translation-specific facts ask rather than assume.
+    pub fn translation(&self) -> Result<&TranslationWork> {
+        match &self.work {
+            OperationWork::TranslateChapter(work) => Ok(work),
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            self.format_version == OPERATION_FORMAT_VERSION,
-            "Unsupported translation operation format {}; this build understands {}",
+            self.format_version == CHAPTER_OPERATION_FORMAT_VERSION,
+            "Unsupported chapter operation format {}; this build understands {}",
             self.format_version,
-            OPERATION_FORMAT_VERSION
+            CHAPTER_OPERATION_FORMAT_VERSION
         );
         ensure!(!self.id.is_nil(), "Operation identity must not be nil");
         ensure!(!self.chapter.is_nil(), "Operation chapter must not be nil");
@@ -391,10 +502,7 @@ impl TranslationOperation {
             !self.estimator.trim().is_empty(),
             "An operation must record the estimator its token numbers came from"
         );
-        ensure!(
-            !self.segmenter.trim().is_empty() && !self.segmentation_digest.trim().is_empty(),
-            "An operation must record how its source was segmented"
-        );
+        self.work.validate()?;
         self.model.validate()?;
         self.budget.validate()?;
         ensure!(
@@ -406,11 +514,7 @@ impl TranslationOperation {
                 batch.index as usize == position,
                 "Batch indexes must be contiguous from zero"
             );
-            ensure!(
-                batch.passage_end > batch.passage_start,
-                "Batch {} covers no passages",
-                batch.index
-            );
+            batch.scope.validate()?;
             ensure!(
                 batch.estimated_input_tokens > 0 && batch.reserved_output_tokens > 0,
                 "Batch {} needs a positive token budget",
@@ -761,8 +865,10 @@ impl TranslationOperation {
     }
 
     /// Resume is honest only against exactly the evidence the plan was made from.
-    pub fn resumes_with(&self, inputs: &OperationInputs) -> bool {
-        &self.inputs == inputs
+    pub fn resumes_with(&self, inputs: &TranslationInputs) -> bool {
+        match &self.work {
+            OperationWork::TranslateChapter(work) => &work.inputs == inputs,
+        }
     }
 
     /// Batches whose outcome is unknown and which a human has not yet acknowledged. This is
@@ -810,8 +916,8 @@ impl TranslationOperation {
 mod tests {
     use super::*;
 
-    fn inputs(tag: u8) -> OperationInputs {
-        OperationInputs {
+    fn inputs(tag: u8) -> TranslationInputs {
+        TranslationInputs {
             source_manuscript: SnapshotId::for_text(&format!("manuscript {tag}")),
             chapter_source: SnapshotId::for_text(&format!("chapter {tag}")),
             previous_source: None,
@@ -831,13 +937,9 @@ mod tests {
         }
     }
 
-    fn plan_of(
-        batches: Vec<PlannedBatch>,
-        inputs: OperationInputs,
-    ) -> Result<TranslationOperation> {
-        TranslationOperation::plan(
-            OperationPlan {
-                kind: OperationKind::TranslateChapter,
+    fn plan_of(batches: Vec<PlannedBatch>, inputs: TranslationInputs) -> Result<ChapterOperation> {
+        ChapterOperation::translate(
+            TranslationPlan {
                 edition_id: EditionId::new(),
                 chapter: ChapterId::new(),
                 attempt: 1,
@@ -847,14 +949,13 @@ mod tests {
                 inputs,
                 batches,
                 estimator: "test-estimator".into(),
-                segmenter: "blank_line_paragraphs/v1".into(),
-                segmentation_digest: "sha256:test".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
             },
             Utc::now(),
         )
     }
 
-    fn operation() -> TranslationOperation {
+    fn operation() -> ChapterOperation {
         plan_of(vec![PlannedBatch::planned(0, 0, 3, 120, 400)], inputs(1)).unwrap()
     }
 
@@ -888,21 +989,19 @@ mod tests {
         assert!(operation.acknowledged_unknown.is_empty());
     }
 
-    fn successor_of(prior: &TranslationOperation, chapter: ChapterId) -> TranslationOperation {
-        TranslationOperation::plan(
-            OperationPlan {
-                kind: OperationKind::TranslateChapter,
+    fn successor_of(prior: &ChapterOperation, chapter: ChapterId) -> ChapterOperation {
+        ChapterOperation::translate(
+            TranslationPlan {
                 edition_id: prior.edition_id,
                 chapter,
                 attempt: prior.attempt + 1,
                 supersedes: Some(prior.id),
                 model: prior.model.clone(),
                 budget: prior.budget,
-                inputs: prior.inputs.clone(),
+                inputs: prior.translation().unwrap().inputs.clone(),
                 batches: prior.batches.clone(),
                 estimator: prior.estimator.clone(),
-                segmenter: prior.segmenter.clone(),
-                segmentation_digest: prior.segmentation_digest.clone(),
+                partition: prior.translation().unwrap().partition.clone(),
             },
             Utc::now(),
         )
@@ -913,13 +1012,13 @@ mod tests {
     fn a_regeneration_cannot_cross_into_another_chapter() {
         let prior = operation();
         let successor = successor_of(&prior, ChapterId::new());
-        let error = TranslationOperation::ensure_supersedes(&successor, &prior).unwrap_err();
+        let error = ChapterOperation::ensure_supersedes(&successor, &prior).unwrap_err();
         assert!(
             error.to_string().contains("same edition and chapter"),
             "{error}"
         );
         let same = successor_of(&prior, prior.chapter);
-        assert!(TranslationOperation::ensure_supersedes(&same, &prior).is_ok());
+        assert!(ChapterOperation::ensure_supersedes(&same, &prior).is_ok());
     }
 
     #[test]
@@ -927,18 +1026,16 @@ mod tests {
         let prior = operation();
         let first = successor_of(&prior, prior.chapter);
         assert!(
-            TranslationOperation::ensure_no_successor(&[prior.clone(), first.clone()], prior.id)
+            ChapterOperation::ensure_no_successor(&[prior.clone(), first.clone()], prior.id)
                 .is_err()
         );
         // Even once the child is itself superseded, the parent may not gain a second child:
         // that was the fork reachable by following the refusal message.
         let mut historical = first.clone();
         historical.supersede(Utc::now()).unwrap();
-        let error = TranslationOperation::ensure_no_successor(
-            &[prior.clone(), historical.clone()],
-            prior.id,
-        )
-        .unwrap_err();
+        let error =
+            ChapterOperation::ensure_no_successor(&[prior.clone(), historical.clone()], prior.id)
+                .unwrap_err();
         assert!(
             error.to_string().contains("already has a successor"),
             "{error}"
@@ -955,7 +1052,7 @@ mod tests {
         let mut superseded_child = child.clone();
         superseded_child.supersede(Utc::now()).unwrap();
         let operations = vec![prior.clone(), superseded_child, grandchild.clone()];
-        let tip = TranslationOperation::live_tip(&operations, prior.id).unwrap();
+        let tip = ChapterOperation::live_tip(&operations, prior.id).unwrap();
         assert_eq!(tip.id, grandchild.id);
     }
 
@@ -1016,10 +1113,9 @@ mod provenance_tests {
         assert!(error.to_string().contains("not an endpoint"), "{error}");
     }
 
-    fn operation_fixture() -> TranslationOperation {
-        TranslationOperation::plan(
-            OperationPlan {
-                kind: OperationKind::TranslateChapter,
+    fn operation_fixture() -> ChapterOperation {
+        ChapterOperation::translate(
+            TranslationPlan {
                 edition_id: EditionId::new(),
                 chapter: ChapterId::new(),
                 attempt: 1,
@@ -1032,7 +1128,7 @@ mod provenance_tests {
                     protocol_overhead: 50,
                     reasoning_effort: ReasoningEffort::None,
                 },
-                inputs: OperationInputs {
+                inputs: TranslationInputs {
                     source_manuscript: SnapshotId::for_text("manuscript"),
                     chapter_source: SnapshotId::for_text("chapter"),
                     previous_source: None,
@@ -1042,8 +1138,7 @@ mod provenance_tests {
                 },
                 batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
                 estimator: "utf8_bytes/3_round_up".into(),
-                segmenter: "blank_line_paragraphs/v1".into(),
-                segmentation_digest: "sha256:test".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
             },
             Utc::now(),
         )

@@ -4,7 +4,7 @@
 //! deterministic test double lives behind this trait. Generation policy depends on the
 //! trait only: no HTTP, no vendor type, and no credentials cross it.
 
-use crate::utilities::translation_operations::{ReasoningEffort, TokenUsage};
+use crate::utilities::chapter_operations::{ReasoningEffort, TokenUsage};
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use std::{

@@ -21,21 +21,22 @@ use crate::{
         generation_locks::{ChapterGenerationLease, ChapterGenerationLocks},
     },
     resource_access::{
+        chapter_operations::OperationStore,
         editorial_store::EditorialStore,
-        translation_operations::OperationStore,
         translation_provider::{
             CancellationSignal, ProviderErrorKind, TranslationProvider, TranslationRequest,
         },
         translation_store::TranslationStore,
     },
     utilities::{
+        chapter_operations::{
+            ChapterOperation, ModelProvenance, OperationBudget, OperationId, OperationKind,
+            OperationStatus, Partition, PlannedBatch, ReasoningEffort, TranslationInputs,
+            TranslationPlan,
+        },
         editorial::{EditorialWorkspace, SnapshotId},
         translation::EditionId,
         translation_chapters::ChapterId,
-        translation_operations::{
-            ModelProvenance, OperationBudget, OperationId, OperationInputs, OperationKind,
-            OperationPlan, OperationStatus, PlannedBatch, ReasoningEffort, TranslationOperation,
-        },
     },
 };
 use anyhow::{Context, Result};
@@ -79,7 +80,7 @@ pub struct GenerationRequest {
 #[derive(Debug)]
 pub enum GenerationPreview {
     Planned {
-        operation: TranslationOperation,
+        operation: ChapterOperation,
         summary: ContextSummary,
     },
     Refused(ContextRefusal),
@@ -87,25 +88,25 @@ pub enum GenerationPreview {
 
 #[derive(Debug)]
 pub enum GenerationOutcome {
-    Completed(TranslationOperation),
-    Incomplete(TranslationOperation),
-    Cancelled(TranslationOperation),
+    Completed(ChapterOperation),
+    Incomplete(ChapterOperation),
+    Cancelled(ChapterOperation),
     /// A dispatched batch may already have run and been billed. Nothing is resent until a
     /// human acknowledges each of these.
     NeedsAcknowledgement {
-        operation: TranslationOperation,
+        operation: ChapterOperation,
         batches: Vec<u32>,
     },
     /// The evidence the plan was made from has changed. A new attempt is required.
     InputsChanged {
-        operation: TranslationOperation,
+        operation: ChapterOperation,
     },
     /// A different segmentation would send different text for the same plan. Refuse rather
     /// than silently translating a different division of the source.
     SegmentationChanged {
-        operation: TranslationOperation,
+        operation: ChapterOperation,
     },
-    AlreadyFinished(TranslationOperation),
+    AlreadyFinished(ChapterOperation),
 }
 
 impl TranslationGenerationManager {
@@ -159,7 +160,11 @@ impl TranslationGenerationManager {
         }
         // Two records are involved, so the manager is the only place that can ask these. The
         // rules themselves stay on the aggregate.
-        let existing = store.list()?;
+        let existing: Vec<ChapterOperation> = store
+            .list()?
+            .into_iter()
+            .filter(|operation| operation.kind() == OperationKind::TranslateChapter)
+            .collect();
         // Heal an interrupted supersede before deciding: if a child already exists, this
         // attempt is superseded in fact even when the crash lost the status write. Without
         // this the record would keep looking current for as long as the child lived.
@@ -174,7 +179,7 @@ impl TranslationGenerationManager {
                 store.lease()?.save(&prior, &healed)?;
                 prior = healed;
             }
-            let tip = TranslationOperation::live_tip(&existing, prior.id);
+            let tip = ChapterOperation::live_tip(&existing, prior.id);
             let advice = tip
                 .map(|tip| format!(" Regenerate attempt {} ({}) instead.", tip.attempt, tip.id))
                 .unwrap_or_default();
@@ -186,7 +191,7 @@ impl TranslationGenerationManager {
         prior.ensure_regenerable()?;
         // Defensive: the healing above should make this unreachable, but a fork must remain
         // inexpressible even if a future entry point skips the healing step.
-        TranslationOperation::ensure_no_successor(&existing, prior.id)?;
+        ChapterOperation::ensure_no_successor(&existing, prior.id)?;
         self.plan(edition, request, Some(prior))
     }
 
@@ -194,7 +199,7 @@ impl TranslationGenerationManager {
         &self,
         edition: &Path,
         request: GenerationRequest,
-        prior: Option<TranslationOperation>,
+        prior: Option<ChapterOperation>,
     ) -> Result<GenerationPreview> {
         let workspace = self.editorial.open(edition)?;
         let chapter_source = workspace
@@ -248,9 +253,8 @@ impl TranslationGenerationManager {
             Some(prior) => (prior.regeneration_attempt()?, Some(prior.id)),
             None => (1, None),
         };
-        let operation = TranslationOperation::plan(
-            OperationPlan {
-                kind: OperationKind::TranslateChapter,
+        let operation = ChapterOperation::translate(
+            TranslationPlan {
                 edition_id: manifest.edition_id,
                 chapter: request.chapter,
                 attempt,
@@ -278,13 +282,15 @@ impl TranslationGenerationManager {
                     })
                     .collect(),
                 estimator: plan.summary.estimator.clone(),
-                segmenter: self.contexts.segmenter().into(),
-                segmentation_digest: segmentation_digest(&segmented),
+                partition: Partition::new(
+                    self.contexts.segmenter(),
+                    segmentation_digest(&segmented),
+                )?,
             },
             Utc::now(),
         )?;
         if let Some(prior) = &prior {
-            TranslationOperation::ensure_supersedes(&operation, prior)?;
+            ChapterOperation::ensure_supersedes(&operation, prior)?;
         }
         lease.save_new(&operation)?;
         if let Some(prior) = prior {
@@ -342,16 +348,20 @@ impl TranslationGenerationManager {
 
         let manifest =
             TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
-        let source_text = EditorialStore::read_snapshot(edition, &operation.inputs.chapter_source)?;
+        let source_text = EditorialStore::read_snapshot(
+            edition,
+            &operation.translation()?.inputs.chapter_source,
+        )?;
         let segmented = self.contexts.segment(&source_text);
-        if segmentation_digest(&segmented) != operation.segmentation_digest {
+        if segmentation_digest(&segmented) != operation.translation()?.partition.digest {
             return Ok(GenerationOutcome::SegmentationChanged { operation });
         }
-        let instructions = match &operation.inputs.instructions {
+        let instructions = match &operation.translation()?.inputs.instructions {
             Some(id) => EditorialStore::read_snapshot(edition, id)?,
             None => String::new(),
         };
         let accepted = operation
+            .translation()?
             .inputs
             .previous_accepted
             .as_ref()
@@ -378,8 +388,12 @@ impl TranslationGenerationManager {
                 return Ok(GenerationOutcome::Cancelled(operation));
             }
             let batch = operation.batch(index)?;
+            let (start, end) = batch
+                .scope
+                .as_source_passages()
+                .context("A translation runner cannot dispatch a batch without source passages")?;
             let slice: Vec<&str> = segmented
-                .get(batch.passage_start as usize..batch.passage_end as usize)
+                .get(start as usize..end as usize)
                 .context("Planned passage range is outside the captured chapter")?
                 .iter()
                 .map(|passage| passage.text)
@@ -470,7 +484,7 @@ impl TranslationGenerationManager {
     /// dispatch marker of a request that is still in flight is indistinguishable from the
     /// marker of a crashed one. Recovery belongs to `inspect`, which knows whether anything
     /// owns the chapter.
-    pub fn read(&self, edition: &Path, id: OperationId) -> Result<TranslationOperation> {
+    pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
         OperationStore::new(edition).lease()?.load(id)
     }
 
@@ -478,7 +492,7 @@ impl TranslationGenerationManager {
     /// part of reading because a status must never be presented as current when the durable
     /// evidence already says the outcome is unknown — but only when nothing in this process
     /// still owns the chapter. Otherwise a live request's marker would be read as a crash.
-    pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<TranslationOperation> {
+    pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
         let operation = self.read(edition, id)?;
         // Recovering is a write, so a reader that wants to recover must briefly own the chapter.
         // If a live run owns it, the read stays as it is: "dispatched" is true and the outcome is
@@ -496,8 +510,14 @@ impl TranslationGenerationManager {
 
     /// Every attempt this edition remembers, newest first. Each record is recovered before it
     /// is returned, for the same reason `inspect` does: the list is what a user resumes from.
-    pub fn operations(&self, edition: &Path) -> Result<Vec<TranslationOperation>> {
-        let mut operations = OperationStore::new(edition).list()?;
+    pub fn operations(&self, edition: &Path) -> Result<Vec<ChapterOperation>> {
+        let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
+            .list()?
+            .into_iter()
+            // Attempts of other kinds are different work; showing them among translation
+            // attempts would offer the wrong thing to regenerate or resume.
+            .filter(|operation| operation.kind() == OperationKind::TranslateChapter)
+            .collect();
         for operation in &mut operations {
             *operation = self.inspect(edition, operation.id)?;
         }
@@ -517,7 +537,7 @@ impl TranslationGenerationManager {
         edition: &Path,
         id: OperationId,
         batches: &[u32],
-    ) -> Result<TranslationOperation> {
+    ) -> Result<ChapterOperation> {
         let store = OperationStore::new(edition);
         let mut operation = store.lease()?.load(id)?;
         // Acknowledging may write recovery, so it must own the chapter. A busy chapter fails
@@ -538,7 +558,7 @@ impl TranslationGenerationManager {
 
     /// Stop new dispatch. Active requests are not interrupted here; adapters observe the
     /// shared cancellation signal.
-    pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<TranslationOperation> {
+    pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
         let store = OperationStore::new(edition);
         let current = store.lease()?.load(id)?;
         // The same discriminator as everywhere else: can this caller take ownership? If it can,
@@ -604,11 +624,7 @@ impl TranslationGenerationManager {
         ))
     }
 
-    fn cancel_locked(
-        &self,
-        edition: &Path,
-        current: TranslationOperation,
-    ) -> Result<TranslationOperation> {
+    fn cancel_locked(&self, edition: &Path, current: ChapterOperation) -> Result<ChapterOperation> {
         let store = OperationStore::new(edition);
         let mut cancelled = current.clone();
         cancelled.request_cancel(Utc::now())?;
@@ -627,7 +643,7 @@ impl TranslationGenerationManager {
         chapter: ChapterId,
         instructions: Option<SnapshotId>,
         knowledge: Option<SnapshotId>,
-    ) -> Result<Option<OperationInputs>> {
+    ) -> Result<Option<TranslationInputs>> {
         let Some(found) = workspace
             .state
             .chapters
@@ -636,7 +652,7 @@ impl TranslationGenerationManager {
         else {
             return Ok(None);
         };
-        Ok(Some(OperationInputs {
+        Ok(Some(TranslationInputs {
             source_manuscript: workspace.state.manuscript.clone(),
             chapter_source: found.source.clone(),
             previous_source: None,
@@ -651,14 +667,14 @@ impl TranslationGenerationManager {
     fn current_inputs(
         &self,
         edition: &Path,
-        operation: &TranslationOperation,
-    ) -> Result<Option<OperationInputs>> {
+        operation: &ChapterOperation,
+    ) -> Result<Option<TranslationInputs>> {
         let workspace = self.editorial.open(edition)?;
         self.evidence(
             &workspace,
             operation.chapter,
-            operation.inputs.instructions.clone(),
-            operation.inputs.knowledge.clone(),
+            operation.translation()?.inputs.instructions.clone(),
+            operation.translation()?.inputs.knowledge.clone(),
         )
     }
 }

@@ -10,6 +10,7 @@
 //! - Can be accessed from any layer
 //! - Do not contain business logic
 
+pub mod chapter_operations;
 pub mod diff_trimmer;
 pub mod editorial;
 pub mod editorial_drafts;
@@ -17,5 +18,4 @@ pub mod error;
 pub mod source_structure;
 pub mod translation;
 pub mod translation_chapters;
-pub mod translation_operations;
 pub mod types;

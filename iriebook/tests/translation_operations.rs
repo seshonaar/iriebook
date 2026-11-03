@@ -3,17 +3,17 @@
 use iriebook::{
     managers::editorial_manager::EditorialManager,
     resource_access::{
-        editorial_store::EditorialStore, translation_operations::OperationStore,
+        chapter_operations::OperationStore, editorial_store::EditorialStore,
         translation_store::TranslationStore,
     },
     utilities::{
+        chapter_operations::{
+            BatchOutcome, ChapterOperation, ModelProvenance, OperationBudget, OperationKind,
+            OperationStatus, Partition, PlannedBatch, TranslationInputs, TranslationPlan,
+        },
         editorial::SnapshotId,
         translation::EditionManifest,
         translation_chapters::ChapterId,
-        translation_operations::{
-            BatchOutcome, ModelProvenance, OperationBudget, OperationInputs, OperationKind,
-            OperationPlan, OperationStatus, PlannedBatch, TranslationOperation,
-        },
     },
 };
 use std::{fs, path::PathBuf};
@@ -51,15 +51,15 @@ impl Fixture {
         OperationStore::new(&self.edition)
     }
 
-    fn folder(&self, operation: &TranslationOperation) -> PathBuf {
+    fn folder(&self, operation: &ChapterOperation) -> PathBuf {
         self.edition
             .join(".iriebook/translation/operations")
             .join(operation.id.to_string())
     }
 }
 
-fn inputs(tag: &str) -> OperationInputs {
-    OperationInputs {
+fn inputs(tag: &str) -> TranslationInputs {
+    TranslationInputs {
         source_manuscript: SnapshotId::for_text(&format!("manuscript {tag}")),
         chapter_source: SnapshotId::for_text(&format!("chapter {tag}")),
         previous_source: None,
@@ -75,14 +75,13 @@ fn budget() -> OperationBudget {
         reserved_output: 400,
         safety_headroom: 200,
         protocol_overhead: 50,
-        reasoning_effort: iriebook::utilities::translation_operations::ReasoningEffort::None,
+        reasoning_effort: iriebook::utilities::chapter_operations::ReasoningEffort::None,
     }
 }
 
-fn plan(chapter: ChapterId, inputs: OperationInputs) -> TranslationOperation {
-    TranslationOperation::plan(
-        OperationPlan {
-            kind: OperationKind::TranslateChapter,
+fn plan(chapter: ChapterId, inputs: TranslationInputs) -> ChapterOperation {
+    ChapterOperation::translate(
+        TranslationPlan {
             edition_id: iriebook::utilities::translation::EditionId::new(),
             chapter,
             attempt: 1,
@@ -95,15 +94,14 @@ fn plan(chapter: ChapterId, inputs: OperationInputs) -> TranslationOperation {
                 PlannedBatch::planned(1, 2, 4, 110, 400),
             ],
             estimator: "utf8_bytes/3_round_up".into(),
-            segmenter: "blank_line_paragraphs/v1".into(),
-            segmentation_digest: "sha256:fixture".into(),
+            partition: Partition::new("blank_line_paragraphs/v1", "sha256:fixture").unwrap(),
         },
         chrono::Utc::now(),
     )
     .unwrap()
 }
 
-fn persisted(f: &Fixture) -> TranslationOperation {
+fn persisted(f: &Fixture) -> ChapterOperation {
     let chapter = ChapterId::new();
     let operation = plan(chapter, inputs("one"));
     f.store().lease().unwrap().save_new(&operation).unwrap();
@@ -123,7 +121,7 @@ fn a_planned_operation_is_durable_before_any_dispatch() {
             .iter()
             .all(|batch| batch.outcome == BatchOutcome::Planned)
     );
-    assert_eq!(loaded.inputs, inputs("one"));
+    assert_eq!(loaded.translation().unwrap().inputs, inputs("one"));
     assert_eq!(loaded.estimator, "utf8_bytes/3_round_up");
 }
 
@@ -318,20 +316,18 @@ fn explicit_regeneration_retains_the_previous_attempt() {
     };
     assert_eq!(done.status, OperationStatus::Completed);
 
-    let second = TranslationOperation::plan(
-        OperationPlan {
-            kind: OperationKind::TranslateChapter,
+    let second = ChapterOperation::translate(
+        TranslationPlan {
             edition_id: done.edition_id,
             chapter: done.chapter,
             attempt: 2,
             supersedes: Some(done.id),
             model: done.model.clone(),
             budget: done.budget,
-            inputs: done.inputs.clone(),
+            inputs: done.translation().unwrap().inputs.clone(),
             batches: vec![PlannedBatch::planned(0, 0, 4, 120, 400)],
             estimator: done.estimator.clone(),
-            segmenter: done.segmenter.clone(),
-            segmentation_digest: done.segmentation_digest.clone(),
+            partition: done.translation().unwrap().partition.clone(),
         },
         chrono::Utc::now(),
     )
@@ -350,4 +346,51 @@ fn explicit_regeneration_retains_the_previous_attempt() {
     assert_eq!(old.completed_outputs().len(), 2);
     assert_eq!(new.attempt, 2);
     assert_eq!(new.supersedes, Some(first.id));
+}
+
+#[test]
+fn an_operation_kind_travels_with_its_own_evidence() {
+    let operation = plan(ChapterId::new(), inputs("kind"));
+    assert_eq!(operation.kind(), OperationKind::TranslateChapter);
+    let json = serde_json::to_value(&operation).unwrap();
+    assert_eq!(json["work"]["kind"], "translate_chapter");
+    assert_eq!(
+        json["work"]["partition"]["algorithm"],
+        "blank_line_paragraphs/v1"
+    );
+    // The kind lives only inside `work`: a record cannot carry one kind's tag beside
+    // another kind's inputs.
+    assert!(json.get("kind").is_none());
+}
+
+#[test]
+fn a_version_one_record_is_refused_by_version() {
+    let f = Fixture::new();
+    let operation = plan(ChapterId::new(), inputs("version"));
+    let folder = f.folder(&operation);
+    fs::create_dir_all(&folder).unwrap();
+    // Same bytes, only the version differs: the refusal must name the version rather than
+    // fail on the M4 shape as an unknown field.
+    let mut json = serde_json::to_value(&operation).unwrap();
+    json["format_version"] = serde_json::json!(1);
+    fs::write(
+        folder.join("operation.json"),
+        serde_json::to_vec(&json).unwrap(),
+    )
+    .unwrap();
+    let error = f.store().lease().unwrap().load(operation.id).unwrap_err();
+    assert!(
+        error.to_string().contains("Unsupported format version 1"),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_batch_scope_round_trips_without_reinterpretation() {
+    let f = Fixture::new();
+    let operation = plan(ChapterId::new(), inputs("scope"));
+    f.store().lease().unwrap().save_new(&operation).unwrap();
+    let loaded = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert_eq!(loaded.batches[0].scope.as_source_passages(), Some((0, 2)));
+    assert_eq!(loaded.batches[1].scope.as_source_passages(), Some((2, 4)));
 }

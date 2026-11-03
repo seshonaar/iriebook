@@ -9,8 +9,8 @@ use crate::resource_access::translation_provider::{
     CancellationSignal, FinishReason, ModelDescriptor, ProviderCapabilities, ProviderError,
     ProviderErrorKind, TranslationProvider, TranslationRequest, TranslationResponse,
 };
-use crate::utilities::translation_operations::ReasoningEffort;
-use crate::utilities::translation_operations::TokenUsage;
+use crate::utilities::chapter_operations::ReasoningEffort;
+use crate::utilities::chapter_operations::TokenUsage;
 use async_trait::async_trait;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

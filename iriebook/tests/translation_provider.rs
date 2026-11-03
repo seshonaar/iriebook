@@ -6,7 +6,7 @@ use iriebook::{
         ProviderError, ProviderErrorKind, TranslationProvider, TranslationRequest,
         TranslationResponse,
     },
-    utilities::translation_operations::TokenUsage,
+    utilities::chapter_operations::TokenUsage,
 };
 use iriebook_test_support::ScriptedProvider;
 

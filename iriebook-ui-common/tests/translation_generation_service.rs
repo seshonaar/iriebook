@@ -4,10 +4,10 @@
 use iriebook::managers::{
     editorial_manager::EditorialManager, generation_locks::ChapterGenerationLocks,
 };
+use iriebook::resource_access::chapter_operations::OperationStore;
 use iriebook::resource_access::translation_connections::{
     ConnectionRecord, CredentialVault, TranslationConnections,
 };
-use iriebook::resource_access::translation_operations::OperationStore;
 use iriebook::resource_access::translation_providers::ProviderKind;
 use iriebook::resource_access::translation_store::TranslationStore;
 use iriebook::utilities::translation::EditionManifest;
@@ -266,10 +266,8 @@ async fn an_unknown_outcome_must_be_acknowledged_before_any_resend() {
         .lease()
         .unwrap()
         .load(
-            iriebook::utilities::translation_operations::OperationId::try_from(
-                operation.id.as_str(),
-            )
-            .unwrap(),
+            iriebook::utilities::chapter_operations::OperationId::try_from(operation.id.as_str())
+                .unwrap(),
         )
         .unwrap();
     store

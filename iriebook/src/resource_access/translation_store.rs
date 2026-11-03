@@ -252,8 +252,9 @@ impl VersionedFile for SourceProject {
 impl VersionedFile for EditionManifest {
     const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
 }
-impl VersionedFile for crate::utilities::translation_operations::TranslationOperation {
-    const FORMAT_VERSION: u32 = crate::utilities::translation_operations::OPERATION_FORMAT_VERSION;
+impl VersionedFile for crate::utilities::chapter_operations::ChapterOperation {
+    const FORMAT_VERSION: u32 =
+        crate::utilities::chapter_operations::CHAPTER_OPERATION_FORMAT_VERSION;
 }
 impl VersionedFile for crate::utilities::editorial::EditorialState {
     const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
