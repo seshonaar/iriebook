@@ -1055,3 +1055,48 @@ async fn a_run_sends_the_effort_the_plan_recorded_and_keeps_the_planned_spans() 
         "a resume must not re-derive batches from a different budget"
     );
 }
+
+#[tokio::test]
+async fn regenerating_during_a_live_run_is_refused_without_touching_its_record() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let manager = Arc::new(f.manager());
+    let provider = Arc::new(HoldingProvider::default());
+
+    let mut running = tokio::spawn({
+        let manager = manager.clone();
+        let provider = provider.clone();
+        let edition = f.edition.clone();
+        let id = operation.id;
+        async move { manager.run(&edition, id, &*provider).await }
+    });
+    await_dispatch(&mut running, &provider).await;
+
+    let error = manager
+        .regenerate(&f.edition, operation.id, f.request(f.chapter()))
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("already being generated"),
+        "{error}"
+    );
+
+    let during = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert!(
+        during.unacknowledged_unknown().is_empty(),
+        "regeneration must not declare a live request's outcome unknown"
+    );
+    assert!(
+        matches!(
+            during.batches[0].outcome,
+            iriebook::utilities::translation_operations::BatchOutcome::Dispatched { .. }
+        ),
+        "the live dispatch must still be in flight"
+    );
+
+    provider.release.add_permits(1);
+    let outcome = running.await.unwrap().unwrap();
+    assert!(
+        !matches!(outcome, GenerationOutcome::AlreadyFinished(_)),
+        "the live run must still settle on its own terms"
+    );
+}

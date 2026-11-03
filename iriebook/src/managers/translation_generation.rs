@@ -147,6 +147,13 @@ impl TranslationGenerationManager {
     ) -> Result<GenerationPreview> {
         let store = OperationStore::new(edition);
         let mut prior = store.lease()?.load(superseded)?;
+        // Ownership before recovery, as everywhere else. This site predates the rule. Without it,
+        // regenerating during a live run would mark that run's dispatch marker as an unknown
+        // outcome, block the regeneration on the acknowledgement gate, and then fail the live run
+        // on its next save — after a request that may already have been billed. The guard is held
+        // through the plan step because planning writes both the prior and its successor, and both
+        // belong to this chapter.
+        let _owned = self.locks.acquire(prior.edition_id, prior.chapter)?;
         if let Some(recovered) = store.lease()?.recover(&prior, Utc::now())? {
             prior = recovered;
         }

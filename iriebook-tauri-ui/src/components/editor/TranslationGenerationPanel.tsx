@@ -25,7 +25,13 @@ export function TranslationGenerationPanel({
   const running = view?.status === "running" || generation.busy;
   const canResume = view && (view.status === "planned" || view.status === "incomplete") && view.resumable_batches.length > 0;
   const canStop = view && (view.status === "running" || view.status === "planned" || view.status === "incomplete");
-  const canRegenerate = view && view.status !== "superseded";
+  // A regeneration supersedes the attempt it targets, so it must not be offered while that
+  // attempt is running: the backend refuses it on ownership, and the surface should not invite
+  // an act it will refuse.
+  const canRegenerate = view
+    && view.status !== "superseded"
+    && view.status !== "running"
+    && view.status !== "cancel_requested";
 
   return (
     <section aria-label={t("translation.generation.title")} data-testid="generation-section" className="flex flex-col gap-3">

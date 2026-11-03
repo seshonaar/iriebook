@@ -218,6 +218,24 @@ describe("TranslationGenerationPanel", () => {
     ));
   });
 
+  it("does not offer regeneration while the attempt is running", async () => {
+    mocked.translationGenerationOperations.mockResolvedValue({
+      status: "ok",
+      data: [operation({ status: "running" })],
+    });
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    await screen.findByTestId("generation-status");
+    expect(screen.queryByRole("button", { name: "translation.generation.regenerate" })).toBeNull();
+    // An incomplete attempt can still be regenerated explicitly.
+    cleanup();
+    mocked.translationGenerationOperations.mockResolvedValue({
+      status: "ok",
+      data: [operation({ status: "incomplete" })],
+    });
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    expect(await screen.findByRole("button", { name: "translation.generation.regenerate" })).toBeInTheDocument();
+  });
+
   it("keeps Stop available while a settlement blocks the other acts", async () => {
     mocked.translationGenerationOperations.mockResolvedValue({
       status: "ok",
