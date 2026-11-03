@@ -123,6 +123,23 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     }
     await waitWorkspaceVisible();
   };
+  /** Planning is a click whose effect is a summary or a refusal alert; verify it and retry
+   *  once, because a click can land on an auto-dismissing toast overlay and vanish. */
+  const planChapter = async () => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await press(planButton, 15000, "Plan this chapter button missing");
+      const outcome = await driver.wait(async () => {
+        if ((await driver.findElements(planSummary)).length) return "summary";
+        const alerts = await driver.findElements(By.css("[data-testid='generation-section'] p[role='alert']"));
+        if (alerts.length) return `alert: ${(await alerts[0].getText()).trim()}`;
+        return false;
+      }, 8000).catch(() => false);
+      if (outcome === "summary") return;
+      if (outcome) assert.fail(`planning failed: ${outcome}`);
+      console.log(`RETRY: plan click attempt ${attempt} had no observable effect`);
+    }
+    assert.fail("planning never produced a summary");
+  };
   const summaryValues = async () => {
     const dl = await locate(planSummary);
     const pairs = await dl.findElements(By.css("dt"));
@@ -214,7 +231,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       return connection && settings.roles.translator === connection.id;
     }, 15000, `the backend never recorded ${name} as the translator role`);
   };
-  return { locate, press, text, rows, settleToasts, openTranslations, summaryValues, batches,
+  return { locate, press, text, rows, settleToasts, openTranslations, planChapter, summaryValues, batches,
     createEdition, openEdition, openConnections, openAdvanced, addConnection, assignTranslator };
 }
 
@@ -286,7 +303,7 @@ try {
     await helpers.assignTranslator("Offline echo");
 
     // ---- Attempt 1 completes ----------------------------------------------
-    await helpers.press(planButton);
+    await helpers.planChapter();
     const summary = await helpers.summaryValues();
     await helpers.press(startButton);
     await helpers.locate(generationOutcome, 90000, "attempt 1 never reported an outcome");

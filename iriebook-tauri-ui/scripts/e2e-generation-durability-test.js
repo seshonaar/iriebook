@@ -136,6 +136,23 @@ function locatorHelpers(driver, connectionsFile) {
     }
     await waitWorkspaceVisible();
   };
+  /** Planning is a click whose effect is a summary or a refusal alert; verify it and retry
+   *  once, because a click can land on an auto-dismissing toast overlay and vanish. */
+  const planChapter = async () => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await press(planButton, 15000, "Plan this chapter button missing");
+      const outcome = await driver.wait(async () => {
+        if ((await driver.findElements(planSummary)).length) return "summary";
+        const alerts = await driver.findElements(By.css("[data-testid='generation-section'] p[role='alert']"));
+        if (alerts.length) return `alert: ${(await alerts[0].getText()).trim()}`;
+        return false;
+      }, 8000).catch(() => false);
+      if (outcome === "summary") return;
+      if (outcome) assert.fail(`planning failed: ${outcome}`);
+      console.log(`RETRY: plan click attempt ${attempt} had no observable effect`);
+    }
+    assert.fail("planning never produced a summary");
+  };
   const summaryValues = async () => {
     const dl = await locate(planSummary);
     const pairs = await dl.findElements(By.css("dt"));
@@ -358,7 +375,7 @@ try {
     console.log("CONNECTION ok: deterministic connection saved with an addressable row, credential absent, translator assigned");
 
     // ---- Plan and run chapter one -----------------------------------------
-    await helpers.press(planButton);
+    await helpers.planChapter();
     const summary = await helpers.summaryValues();
     assert.equal(summary.Provider, "deterministic", "the plan must name the deterministic provider");
     assert.equal(summary.Model, "deterministic/echo", "the plan must name the configured model");
@@ -421,7 +438,7 @@ try {
     // for it goes away. The panel is deliberately kept mounted when the tab changes, so
     // this is the strongest surface-level unmount reachable without a process boundary.
     await helpers.selectChapter(chapterTwo);
-    await helpers.press(planButton);
+    await helpers.planChapter();
     const detachSummary = await helpers.summaryValues();
     assert.equal(detachSummary.Model, "deterministic/slow", "the detached run must use the slow model");
     await helpers.press(startButton);
@@ -458,7 +475,7 @@ try {
     // so it is the strongest unmount reachable without a process restart. If the owner
     // flow's own machinery proves flaky here, this phase is dropped rather than fought.
     await helpers.selectChapter(chapterFour);
-    await helpers.press(planButton);
+    await helpers.planChapter();
     const switchSummary = await helpers.summaryValues();
     await helpers.press(startButton);
     await driver.wait(async () => (await helpers.text(generationStatus)) === "Translating", 30000,
@@ -492,7 +509,7 @@ try {
 
     // ---- Stop under a live run --------------------------------------------
     await helpers.selectChapter(chapterThree);
-    await helpers.press(planButton);
+    await helpers.planChapter();
     const slowSummary = await helpers.summaryValues();
     assert.equal(slowSummary.Model, "deterministic/slow", "the slow model must be recorded as the plan's model");
 
