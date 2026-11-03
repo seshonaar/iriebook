@@ -21,6 +21,10 @@ macro_rules! identity {
                 Self(Uuid::new_v4())
             }
 
+            pub fn is_nil(self) -> bool {
+                self.0.is_nil()
+            }
+
             fn validate(self) -> Result<()> {
                 ensure!(!self.0.is_nil(), "Translation identity must not be nil");
                 Ok(())

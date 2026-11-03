@@ -8,3 +8,5 @@ pub mod google_docs_sync;
 pub mod repository_manager;
 pub mod source_structure;
 pub mod translation_generation;
+pub mod translation_guidance;
+pub mod translation_knowledge;
