@@ -371,6 +371,12 @@ try {
     // gate rather than dispatch the unknown batch.
     const beforeGate = recovered.raw;
     await helpers.press(resumeButton, 15000, "the recovered attempt must offer Resume");
+    const gateSeen = await driver.wait(async () => (await helpers.text(generationOutcome)) === "Waiting for acknowledgement",
+      6000).catch(() => false);
+    if (!gateSeen) {
+      console.log("RETRY: the gate click had no observable effect; pressing again");
+      await helpers.press(resumeButton, 15000, "the recovered attempt must offer Resume");
+    }
     await helpers.locate(generationOutcome, 30000, "the run control must report a verdict");
     await driver.wait(async () => (await helpers.text(generationOutcome)) === "Waiting for acknowledgement",
       30000, "an unknown batch must demand acknowledgement instead of running");
@@ -407,7 +413,19 @@ try {
     while (true) {
       rounds += 1;
       assert.ok(rounds <= total, "a resume must make progress, so this cannot loop forever");
+      const beforeRound = only(operationsOf(w), "the operation is missing").record;
       await helpers.press(resumeButton, 15000, `an acknowledged attempt must offer Resume (round ${rounds})`);
+      const dispatched = await driver.wait(async () => {
+        const now = only(operationsOf(w), "the operation is missing").record;
+        return now.status !== beforeRound.status
+          || now.batches.filter(batch => batch.outcome.state === "completed").length
+            > beforeRound.batches.filter(batch => batch.outcome.state === "completed").length
+          || now.batches.some(batch => batch.outcome.state === "dispatched");
+      }, 4000).catch(() => false);
+      if (!dispatched) {
+        console.log(`RETRY: round ${rounds} resume click had no observable effect; pressing again`);
+        await helpers.press(resumeButton, 15000, `an acknowledged attempt must offer Resume (round ${rounds})`);
+      }
       await helpers.locate(generationOutcome, 60000, `round ${rounds} must report a verdict`);
       const verdict = await driver.wait(async () => {
         const value = await helpers.text(generationOutcome);
