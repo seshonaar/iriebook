@@ -412,7 +412,21 @@ try {
     while (resumed.record.status !== "completed") {
       rounds += 1;
       assert.ok(rounds <= total, "a resume must make progress, so this cannot loop forever");
+      const beforeRound = only(operationsOf(clone), "the operation is missing").record;
       await helpers.press(resumeButton, 15000, `the incomplete attempt must offer Resume (round ${rounds})`);
+      // A click can land on an auto-dismissing toast overlay and vanish silently. Verify an
+      // observable effect before waiting on the verdict, and press again once if there is none.
+      const dispatched = await driver.wait(async () => {
+        const now = only(operationsOf(clone), "the operation is missing").record;
+        return now.status !== beforeRound.status
+          || now.batches.filter(batch => batch.outcome.state === "completed").length
+            > beforeRound.batches.filter(batch => batch.outcome.state === "completed").length
+          || now.batches.some(batch => batch.outcome.state === "dispatched");
+      }, 4000).catch(() => false);
+      if (!dispatched) {
+        console.log(`RETRY: round ${rounds} resume click had no observable effect; pressing again`);
+        await helpers.press(resumeButton, 15000, `the incomplete attempt must offer Resume (round ${rounds})`);
+      }
       await helpers.locate(generationOutcome, 90000, `round ${rounds} never reported an outcome`);
       const verdict = await driver.wait(async () => {
         const value = await helpers.text(generationOutcome);
