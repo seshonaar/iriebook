@@ -87,6 +87,10 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     try {
       await driver.wait(until.elementIsVisible(element), 5000);
+      // A disabled control swallows a click without an error, which looks exactly like a
+      // presentation flake later on; wait for it to be actionable and name it if it never is.
+      await driver.wait(until.elementIsEnabled(element), 20000,
+        `control never became enabled: ${loc}`);
       await element.click();
     } catch (error) {
       if (error.name !== "ElementNotInteractableError") throw error;

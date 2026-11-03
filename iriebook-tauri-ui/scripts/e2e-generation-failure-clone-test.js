@@ -112,6 +112,10 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     try {
       await driver.wait(until.elementIsVisible(element), 5000);
+      // A disabled control swallows a click without an error, which looks exactly like a
+      // presentation flake later on; wait for it to be actionable and name it if it never is.
+      await driver.wait(until.elementIsEnabled(element), 20000,
+        `control never became enabled: ${loc}`);
       await element.click();
     } catch (error) {
       if (error.name !== "ElementNotInteractableError") throw error;
@@ -122,6 +126,10 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     const elements = await driver.findElements(loc);
     return elements.length ? (await elements[0].getText()).trim() : null;
   };
+  /** A reopened panel renders the record after its own load; wait for it instead of
+   *  reading whatever happens to be on screen at that instant. */
+  const awaitStatus = (expected, t = 30000) => driver.wait(async () => (await text(generationStatus)) === expected, t,
+    `the panel never reported ${expected}`);
   const rows = async () => {
     try { return (await driver.findElements(By.css("li[data-testid='book-item']"))).length; } catch { return -1; }
   };
@@ -252,7 +260,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     assert.equal((await driver.findElements(dialogInput)).length, 0, "Commit dialog did not close on success");
     await settleToasts();
   };
-  return { locate, press, text, rows, settleToasts, openTranslations, summaryValues, batches,
+  return { locate, press, text, awaitStatus, rows, settleToasts, openTranslations, summaryValues, batches,
     createEdition, openEdition, openConnections, addConnection, assignTranslator, selectedTranslator, storeGitHubToken, saveToGitHub };
 }
 
@@ -310,6 +318,15 @@ try {
 
     // ---- Fail midway ------------------------------------------------------
     await helpers.press(planButton);
+    // Distinguish "the click did nothing" from "the backend refused": an unexplained
+    // timeout here is worth naming rather than guessing at later.
+    const planned = await driver.wait(async () => {
+      if ((await driver.findElements(planSummary)).length) return "summary";
+      const alerts = await driver.findElements(By.css("[data-testid='generation-section'] p[role='alert']"));
+      if (alerts.length) return `alert: ${(await alerts[0].getText()).trim()}`;
+      return false;
+    }, 20000, "planning neither produced a summary nor an error");
+    assert.equal(planned, "summary", `planning failed: ${planned}`);
     const summary = await helpers.summaryValues();
     assert.equal(summary.Model, "deterministic/fail-batch-2", "the plan must record the scripted model");
     assert.ok(Number(summary.Batches) >= 2,
@@ -374,6 +391,7 @@ try {
     await helpers.openEdition();
     assert.equal(await helpers.selectedTranslator(), "Offline fail-2",
       "the clone must open with the translator role this machine already has");
+    await helpers.awaitStatus("Incomplete");
     assert.equal(await helpers.text(generationStatus), "Incomplete",
       "the cloned attempt must show its durable incomplete state");
     assert.equal(await helpers.text(generationProgress), `1 of ${failedTotal} batches completed`,
@@ -438,6 +456,7 @@ try {
   helpers = locatorHelpers(driver, clone, connectionsFile);
   try {
     await helpers.openEdition();
+    await helpers.awaitStatus("Completed");
     assert.equal(await helpers.text(generationStatus), "Completed", "the reopened clone must show the completed attempt");
     assert.equal(await helpers.text(generationProgress), `${failedTotal} of ${failedTotal} batches completed`,
       "the reopened clone must show every batch completed");
