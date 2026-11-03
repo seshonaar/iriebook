@@ -285,7 +285,7 @@ try {
   start(process.execPath, [path.join(ui, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", "1420", "--strictPort"], { cwd: ui });
   for (let i = 0; i < 100; i++) { try { if ((await fetch("http://127.0.0.1:1420")).ok) break; } catch {} await new Promise(r => setTimeout(r, 100)); }
 
-  const w = makeLibrary("generation-regenerate", 8);
+  const w = makeLibrary("generation-regenerate", 30);
   const connectionsFile = () => path.join(scratch, "data-gen", "iriebook", "connections", "connections.json");
   let driver = await bootSession(port, w.library, "gen");
   let helpers = locatorHelpers(driver, w, connectionsFile);
@@ -293,6 +293,9 @@ try {
   let firstOutputs;
   let secondId;
   let secondRaw;
+  let thirdRaw;
+  let thirdId;
+  let secondContent;
   try {
     await helpers.createEdition("generation-regenerate-en");
     await helpers.addConnection("Offline echo", "deterministic/echo");
@@ -365,13 +368,50 @@ try {
     const done = finished.find(entry => entry.id === secondId);
     assert.equal(done.record.status, "completed", "attempt 2 must be durably complete");
     assert.deepEqual(done.record.batches.map(batch => batch.outcome.state),
-      Array(summary.Batches).fill("completed"), "every batch of attempt 2 must be completed");
+      Array(Number(summary.Batches)).fill("completed"), "every batch of attempt 2 must be completed");
     secondRaw = only(finished.filter(entry => entry.id === secondId), "attempt 2 is missing").raw;
+    secondContent = contentOf(only(finished.filter(entry => entry.id === secondId), "attempt 2 is missing").record);
     const retainedAgain = finished.find(entry => entry.id === first[0].id);
     assert.equal(retainedAgain.record.status, "superseded", "attempt 1 must stay superseded after attempt 2 runs");
     assert.deepEqual(contentOf(retainedAgain.record), contentOf(firstRaw),
       "attempt 2 running must not rewrite attempt 1");
     console.log("ATTEMPT 2 ok: the regenerated attempt ran to completion without touching the retained attempt");
+
+    // ---- The fix for regenerating a LIVE attempt ---------------------------
+    // The panel must not invite the act, and the backend must refuse it on ownership
+    // instead of recovering the live dispatch. Confirmation, not coverage: the manager
+    // half is pinned by a Rust test.
+    await helpers.addConnection("Offline slow", "deterministic/slow");
+    await helpers.assignTranslator("Offline slow");
+    await helpers.press(regenerateButton, 15000, "a completed attempt must offer Regenerate");
+    await driver.wait(async () => (await helpers.text(generationAttempt)) === "Attempt 3", 30000,
+      "regenerating must show the third attempt");
+    const third = only(operationsOf(w).filter(entry => entry.record.attempt === 3), "attempt 3 is missing");
+    thirdId = third.id;
+    await helpers.press(startButton);
+    await driver.wait(async () => (await helpers.text(generationStatus)) === "Translating", 30000,
+      "the slow attempt never reported a live state");
+    assert.equal((await driver.findElements(regenerateButton)).length, 0,
+      "Regenerate must not be offered while an attempt is running");
+    const chapterOne = JSON.parse(readFileSync(w.chaptersJson, "utf8")).chapters[0].id;
+    const liveRegenerate = await driver.executeScript(
+      "return window.__TAURI_INTERNALS__.invoke('translation_generation_regenerate', { bookPath: arguments[0], superseded: arguments[1],"
+      + " request: { chapter: arguments[2], connection: null, instructions: null } })"
+      + ".then(v => 'OK:' + JSON.stringify(v)).catch(e => 'ERR:' + e);",
+      w.editionBookPath, third.id, chapterOne);
+    assert.ok(String(liveRegenerate).startsWith("ERR"),
+      `regenerating a live attempt must be refused; saw ${String(liveRegenerate).slice(0, 200)}`);
+    assert.equal(operationsOf(w).length, 3, "a refused regeneration must not write a record");
+    await driver.wait(async () => (await helpers.text(generationOutcome)) === "Completed", 60000,
+      "the live run must still settle normally after the refused regeneration");
+    assert.equal((await driver.findElements(regenerateButton)).length, 1,
+      "Regenerate must return once the attempt is complete");
+    const thirdFinished = only(operationsOf(w).filter(entry => entry.id === third.id), "attempt 3 is missing");
+    assert.equal(thirdFinished.record.status, "completed", "the live run must complete durably");
+    assert.ok(thirdFinished.record.batches.every(batch => batch.outcome.state === "completed"),
+      "every batch of the live run must be completed");
+    console.log("LIVE REGENERATE ok: the control was absent mid-run, the backend refused the act, nothing was written and the run settled");
+    thirdRaw = thirdFinished.raw;
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
@@ -383,17 +423,19 @@ try {
   helpers = locatorHelpers(driver, w, connectionsFile);
   try {
     await helpers.openEdition();
-    assert.equal(await helpers.text(generationAttempt), "Attempt 2", "the reopened panel must show the live attempt");
+    assert.equal(await helpers.text(generationAttempt), "Attempt 3", "the reopened panel must show the live attempt");
     assert.equal(await helpers.text(generationStatus), "Completed", "the live attempt must be completed");
     const reopened = operationsOf(w);
-    assert.equal(reopened.length, 2, "reopening must not create or drop an attempt");
-    assert.equal(reopened.find(entry => entry.id === secondId).raw, secondRaw,
+    assert.equal(reopened.length, 3, "reopening must not create or drop an attempt");
+    assert.equal(reopened.find(entry => entry.id === thirdId).raw, thirdRaw,
       "reopening must not rewrite the live attempt");
-    const retained = reopened.find(entry => entry.id !== secondId);
-    assert.equal(retained.record.status, "superseded", "the superseded attempt must stay retained on disk");
-    assert.deepEqual(contentOf(retained.record), contentOf(firstRaw),
-      "the superseded attempt must be untouched by a reopen");
-    console.log("REOPEN ok: the live attempt is attempt 2 and attempt 1 is still retained, untouched");
+    const first = reopened.find(entry => entry.id === firstRaw.id);
+    const second = reopened.find(entry => entry.id === secondId);
+    assert.equal(first.record.status, "superseded", "attempt 1 must stay superseded");
+    assert.equal(second.record.status, "superseded", "attempt 2 must stay superseded");
+    assert.deepEqual(contentOf(first.record), contentOf(firstRaw), "attempt 1 must be untouched by a reopen");
+    assert.deepEqual(contentOf(second.record), secondContent, "attempt 2 must keep its content across supersession");
+    console.log("REOPEN ok: the live attempt is attempt 3, and both retained attempts keep their content");
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
