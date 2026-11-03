@@ -190,17 +190,28 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await openTranslations();
     await locate(generationSection, 20000, "generation section missing");
   };
+  const advancedSettings = By.css("[data-testid='advanced-settings']");
+  /** Advanced fields exist in the DOM while collapsed but are not interactable. */
+  const openAdvanced = async () => {
+    const details = await locate(advancedSettings, 10000, "advanced settings disclosure missing");
+    if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
+      await press(By.css("[data-testid='advanced-settings'] > summary"));
+    }
+    await driver.wait(async () => (await driver.executeScript("return arguments[0].open", await locate(advancedSettings))) === true,
+      5000, "advanced settings must be open before its fields are filled");
+  };
   const openConnections = async () => {
     const details = await locate(connectionsDisclosure, 15000, "connections disclosure missing");
     if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
       await press(connectionsSummary);
     }
   };
-  const addConnection = async (name, model) => {
+  const addConnection = async (name, model, expectedModel = model) => {
     await openConnections();
     await (await locate(nameInput, 10000, "connection name input missing")).sendKeys(name);
     await setSelectValue(kindSelect, "deterministic", "connection kind select missing");
-    await (await locate(modelInput, 10000, "connection model input missing")).sendKeys(model);
+    if (model) await (await locate(modelInput, 10000, "connection model input missing")).sendKeys(model);
+    await openAdvanced();
     await (await locate(contextWindowInput, 10000, "context window input missing")).sendKeys("8192");
     await settleToasts();
     await press(saveConnection, 10000, "Save connection button missing");
