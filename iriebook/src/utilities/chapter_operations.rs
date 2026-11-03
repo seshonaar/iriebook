@@ -900,8 +900,13 @@ impl ChapterOperation {
                     ResumeVerdict::Matches
                 }
             }
-            // A different kind is never the same work, whatever its fields say.
-            _ => ResumeVerdict::EvidenceChanged,
+            // A different kind is never the same work, whatever its fields say. These arms are
+            // deliberately asymmetric and wildcard-free: with one kind they are exhaustive, and
+            // when a second kind lands, a pair of that kind is left uncovered so the compiler
+            // forces its resume rule to be written instead of silently refusing forever.
+            (OperationWork::TranslateChapter(_), _) | (_, OperationWork::TranslateChapter(_)) => {
+                ResumeVerdict::EvidenceChanged
+            }
         }
     }
 
