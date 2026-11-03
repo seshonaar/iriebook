@@ -141,6 +141,16 @@ pub enum OperationStatus {
     Superseded,
 }
 
+/// Whether a resume is honest against the work a caller would send now. The two failure
+/// kinds stay distinct because they mean different things to a person: the evidence moved,
+/// or the same evidence would be divided differently.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResumeVerdict {
+    Matches,
+    EvidenceChanged,
+    PartitionChanged,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TokenUsage {
@@ -779,6 +789,13 @@ impl ChapterOperation {
             successor.supersedes == Some(prior.id),
             "A successor must name the attempt it supersedes"
         );
+        // A chain is chapter history of one kind. Assessment cannot supersede a translation
+        // attempt, even if the ids and attempts line up: the retained history would then
+        // describe two different jobs as one lineage.
+        ensure!(
+            successor.kind() == prior.kind(),
+            "A successor must be the same kind of work as the attempt it supersedes"
+        );
         ensure!(
             successor.edition_id == prior.edition_id && successor.chapter == prior.chapter,
             "A regeneration must stay within the same edition and chapter as the attempt it              supersedes"
@@ -864,10 +881,27 @@ impl ChapterOperation {
         Ok(())
     }
 
-    /// Resume is honest only against exactly the evidence the plan was made from.
-    pub fn resumes_with(&self, inputs: &TranslationInputs) -> bool {
-        match &self.work {
-            OperationWork::TranslateChapter(work) => &work.inputs == inputs,
+    /// Resume is honest only against exactly the evidence the plan was made from. The
+    /// comparison covers the whole work — inputs *and* partition — because a resume that
+    /// sends the same text divided differently is a different request. It lives here, over
+    /// the kind-exhaustive pair, so a new kind must write this rule once rather than each
+    /// manager comparing half of it.
+    pub fn resume_verdict(&self, work: &OperationWork) -> ResumeVerdict {
+        match (&self.work, work) {
+            (
+                OperationWork::TranslateChapter(planned),
+                OperationWork::TranslateChapter(current),
+            ) => {
+                if planned.inputs != current.inputs {
+                    ResumeVerdict::EvidenceChanged
+                } else if planned.partition != current.partition {
+                    ResumeVerdict::PartitionChanged
+                } else {
+                    ResumeVerdict::Matches
+                }
+            }
+            // A different kind is never the same work, whatever its fields say.
+            _ => ResumeVerdict::EvidenceChanged,
         }
     }
 
@@ -965,11 +999,33 @@ mod tests {
         assert!(error.to_string().contains("at least one batch"));
     }
 
+    fn work_of(tag: u8, algorithm: &str, digest: &str) -> OperationWork {
+        OperationWork::TranslateChapter(TranslationWork {
+            inputs: inputs(tag),
+            partition: Partition::new(algorithm, digest).unwrap(),
+        })
+    }
+
     #[test]
-    fn resume_requires_identical_inputs() {
+    fn resume_compares_the_whole_work() {
         let operation = operation();
-        assert!(operation.resumes_with(&inputs(1)));
-        assert!(!operation.resumes_with(&inputs(2)));
+        assert_eq!(
+            operation.resume_verdict(&work_of(1, "blank_line_paragraphs/v1", "sha256:test")),
+            ResumeVerdict::Matches
+        );
+        assert_eq!(
+            operation.resume_verdict(&work_of(2, "blank_line_paragraphs/v1", "sha256:test")),
+            ResumeVerdict::EvidenceChanged
+        );
+        // The partition is a pair: neither the algorithm nor the boundaries may drift.
+        assert_eq!(
+            operation.resume_verdict(&work_of(1, "blank_line_paragraphs/v2", "sha256:test")),
+            ResumeVerdict::PartitionChanged
+        );
+        assert_eq!(
+            operation.resume_verdict(&work_of(1, "blank_line_paragraphs/v1", "sha256:other")),
+            ResumeVerdict::PartitionChanged
+        );
     }
 
     #[test]
