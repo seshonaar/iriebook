@@ -520,12 +520,27 @@ try {
       if (state) observedStates.push(state);
       return state === "Translating";
     }, 30000, "the slow run never reported a live state");
-    assert.ok(await (await helpers.locate(stopButton)).isEnabled(),
-      "Stop must stay enabled while a run is in flight");
-    for (const [label, locator] of [["Plan", planButton], ["Translate", startButton], ["Regenerate", regenerateButton]]) {
-      assert.ok(!(await (await helpers.locate(locator)).isEnabled()),
-        `${label} must be disabled while a run is in flight`);
-    }
+    // One snapshot, taken while the run is live: the panel no longer offers Regenerate
+    // during a run, so absence is the expected shape and a disabled-but-present control
+    // is the tolerant alternative.
+    const live = await driver.executeScript(`
+      const buttons = [...document.querySelectorAll("button")];
+      const byLabel = label => buttons.find(button => (button.getAttribute("aria-label") || button.textContent).trim() === label);
+      const regen = byLabel("Regenerate this attempt");
+      return {
+        state: document.querySelector("[data-testid='generation-status']")?.textContent?.trim(),
+        stopDisabled: byLabel("Stop")?.disabled ?? null,
+        planDisabled: byLabel("Plan this chapter")?.disabled ?? null,
+        translateDisabled: byLabel("Translate this chapter")?.disabled ?? null,
+        regeneratePresent: !!regen,
+        regenerateDisabled: regen?.disabled ?? null,
+      };`);
+    assert.ok(live.state === "Translating", `the snapshot must be taken during the run; saw ${live.state}`);
+    assert.equal(live.stopDisabled, false, "Stop must stay enabled while a run is in flight");
+    assert.equal(live.planDisabled, true, "Plan must be disabled while a run is in flight");
+    assert.equal(live.translateDisabled, true, "Translate must be disabled while a run is in flight");
+    assert.ok(live.regeneratePresent === false || live.regenerateDisabled === true,
+      `Regenerate must not be offered while a run is in flight; saw present=${live.regeneratePresent} disabled=${live.regenerateDisabled}`);
     await helpers.press(stopButton);
     await driver.wait(async () => {
       const state = await helpers.text(generationStatus);
@@ -573,7 +588,7 @@ try {
     assert.equal(forChapter(operationsOf(w), chapterThree).raw, unchangedRaw,
       "an unacknowledged attempt must not dispatch anything or rewrite its record");
     stoppedRaw = stoppedRecord.raw;
-    console.log(`STOP ok: Stop stayed enabled while Plan/Translate/Regenerate were disabled; the run settled as ${stoppedState}, never claimed completion, and its in-flight batch recovered as ${stoppedBatch.outcome.state}`);
+    console.log(`STOP ok: Stop stayed enabled while Plan and Translate were disabled and Regenerate was not offered; the run settled as ${stoppedState}, never claimed completion, and its in-flight batch recovered as ${stoppedBatch.outcome.state}`);
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
     driver = null;
