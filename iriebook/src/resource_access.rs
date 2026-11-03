@@ -38,6 +38,8 @@ pub mod pandoc;
 pub mod series_metadata;
 pub mod traits;
 pub mod translation_connections;
+pub mod translation_instructions;
+pub mod translation_knowledge;
 pub mod translation_provider;
 pub mod translation_providers;
 pub mod translation_store;
