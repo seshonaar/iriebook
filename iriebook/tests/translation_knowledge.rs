@@ -253,3 +253,45 @@ fn a_manual_edit_marks_learned_provenance_once() {
         .unwrap();
     assert_eq!(entry.evidence.len(), 2, "the marker is not repeated");
 }
+
+#[test]
+fn a_rationale_only_edit_does_not_mark_learned_wording() {
+    let now = chrono::Utc::now();
+    let mut entry = KnowledgeEntry::new(voice("Model wording."), "learned", now).unwrap();
+    entry.evidence.push(KnowledgeEvidence::Acceptance {
+        chapter: ChapterId::new(),
+        acceptance: uuid::Uuid::new_v4(),
+    });
+    // Same wording, better explanation: the text is still exactly what was learned.
+    entry
+        .replace(voice("Model wording."), "clearer reason", now)
+        .unwrap();
+    assert_eq!(entry.evidence.len(), 1);
+    assert!(matches!(
+        entry.evidence[0],
+        KnowledgeEvidence::Acceptance { .. }
+    ));
+
+    // Wording changes: now the marker is true.
+    entry
+        .replace(voice("Hand wording."), "clearer reason", now)
+        .unwrap();
+    assert_eq!(entry.evidence.len(), 2);
+    assert!(matches!(
+        entry.evidence[1],
+        KnowledgeEvidence::ManualEdit { .. }
+    ));
+}
+
+#[test]
+fn a_manual_entry_never_claims_to_have_been_learned() {
+    let now = chrono::Utc::now();
+    let mut entry = KnowledgeEntry::new(voice("Written by hand."), "direct", now).unwrap();
+    entry
+        .replace(voice("Rewritten by hand."), "direct", now)
+        .unwrap();
+    assert!(
+        entry.evidence.is_empty(),
+        "nothing was learned, so there is no learned wording to revise"
+    );
+}

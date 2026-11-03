@@ -241,8 +241,10 @@ impl KnowledgeEntry {
         rationale: impl Into<String>,
         at: DateTime<Utc>,
     ) -> Result<()> {
-        // A learned or imported entry edited by hand no longer says exactly what was learned.
-        // Mark it once, so provenance stays truthful without growing on every keystroke.
+        // A learned or imported entry whose *wording* is edited by hand no longer says exactly
+        // what was learned. Mark it once, so provenance stays truthful without growing on every
+        // keystroke. A rationale-only edit changes no wording and must not mark, because M4.7
+        // will read this marker as a claim about the text rather than about attention paid.
         let learned = self
             .evidence
             .iter()
@@ -251,7 +253,8 @@ impl KnowledgeEntry {
             .evidence
             .iter()
             .any(|evidence| matches!(evidence, KnowledgeEvidence::ManualEdit { .. }));
-        if learned && !already_marked {
+        let wording_changed = self.kind != kind;
+        if learned && !already_marked && wording_changed {
             self.evidence.push(KnowledgeEvidence::ManualEdit { at });
         }
         self.kind = kind;
