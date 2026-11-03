@@ -13,7 +13,7 @@ use iriebook::resource_access::{
     translation_provider::ProviderCapabilities,
     translation_providers::ProviderKind,
 };
-use iriebook::utilities::translation_operations::ReasoningEffort;
+use iriebook::utilities::chapter_operations::ReasoningEffort;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use specta::Type;

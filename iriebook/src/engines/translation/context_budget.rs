@@ -6,7 +6,7 @@
 //! safe operation summary rather than silently dropped.
 
 use crate::engines::traits::TranslationContextEngine;
-use crate::utilities::translation_operations::ReasoningEffort;
+use crate::utilities::chapter_operations::ReasoningEffort;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 

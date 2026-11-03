@@ -1019,7 +1019,12 @@ export type EditorWriteResult = { workspace: EditorWorkspace; operation_error: s
  * NewType wrapper for folder path in session
  */
 export type FolderPath = string
-export type GenerationBatchView = { index: number; passage_start: number; passage_end: number; estimated_input_tokens: number; reserved_output_tokens: number;
+export type GenerationBatchView = { index: number;
+/**
+ * Present only for translation batches: half-open source passage range. Other kinds scope
+ * their batches differently and must not be handed a made-up range.
+ */
+passage_start: number | null; passage_end: number | null; estimated_input_tokens: number; reserved_output_tokens: number;
 /**
  * `planned | dispatched | completed | failed | rejected | outcome_unknown`
  */

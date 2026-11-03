@@ -19,6 +19,7 @@
 
 pub mod archive;
 pub mod calibre;
+pub mod chapter_operations;
 pub mod command;
 pub mod config;
 pub mod credential_storage;
@@ -37,7 +38,6 @@ pub mod pandoc;
 pub mod series_metadata;
 pub mod traits;
 pub mod translation_connections;
-pub mod translation_operations;
 pub mod translation_provider;
 pub mod translation_providers;
 pub mod translation_store;

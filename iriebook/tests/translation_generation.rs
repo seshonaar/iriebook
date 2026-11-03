@@ -16,8 +16,8 @@ use iriebook::{
         },
     },
     resource_access::{
+        chapter_operations::OperationStore,
         editorial_store::EditorialStore,
-        translation_operations::OperationStore,
         translation_provider::{
             CancellationSignal, ModelDescriptor, ProviderCapabilities, ProviderError,
             ProviderErrorKind, TranslationProvider, TranslationRequest, TranslationResponse,
@@ -25,9 +25,9 @@ use iriebook::{
         translation_store::TranslationStore,
     },
     utilities::{
+        chapter_operations::{ModelProvenance, OperationStatus},
         translation::EditionManifest,
         translation_chapters::ChapterId,
-        translation_operations::{ModelProvenance, OperationStatus},
     },
 };
 use iriebook_test_support::ScriptedProvider;
@@ -45,7 +45,7 @@ fn framed(index: u32, body: &str) -> String {
 /// preserve them.
 fn framed_batch(
     f: &Fixture,
-    operation: &iriebook::utilities::translation_operations::TranslationOperation,
+    operation: &iriebook::utilities::chapter_operations::ChapterOperation,
     batch: usize,
     label: &str,
 ) -> String {
@@ -61,9 +61,10 @@ fn framed_batch(
         .clone();
     let segmented = ContextBudgetEngine.segment(&source);
     let planned = &operation.batches[batch];
-    (planned.passage_start..planned.passage_end)
+    let (start, end) = planned.scope.as_source_passages().unwrap();
+    (start..end)
         .map(|position| {
-            let index = position - planned.passage_start + 1;
+            let index = position - start + 1;
             // Append the marker rather than prepend it: a heading must stay at line start.
             framed(
                 index,
@@ -145,12 +146,12 @@ impl Fixture {
             chapter,
             model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
             budget,
-            effort: iriebook::utilities::translation_operations::ReasoningEffort::None,
+            effort: iriebook::utilities::chapter_operations::ReasoningEffort::None,
             instructions: "Keep the narrator dry.".into(),
         }
     }
 
-    fn preview(&self) -> iriebook::utilities::translation_operations::TranslationOperation {
+    fn preview(&self) -> iriebook::utilities::chapter_operations::ChapterOperation {
         let chapter = self.chapter();
         match self
             .manager()
@@ -178,7 +179,13 @@ async fn preview_persists_a_bounded_plan_and_its_durable_inputs() {
     assert_eq!(operation.estimator, summary.estimator);
     assert_eq!(operation.budget.context_window, 8192);
     // The frozen guidance is durable, not a transient string.
-    let instructions = operation.inputs.instructions.clone().unwrap();
+    let instructions = operation
+        .translation()
+        .unwrap()
+        .inputs
+        .instructions
+        .clone()
+        .unwrap();
     assert_eq!(
         EditorialStore::read_snapshot(&f.edition, &instructions).unwrap(),
         "Keep the narrator dry."
@@ -560,7 +567,9 @@ async fn a_plan_resumed_under_a_different_segmentation_is_refused() {
     let tampered = {
         let lease = store.lease().unwrap();
         let mut tampered = lease.load(operation.id).unwrap();
-        tampered.segmentation_digest = "sha256:different-boundaries".into();
+        let iriebook::utilities::chapter_operations::OperationWork::TranslateChapter(work) =
+            &mut tampered.work;
+        work.partition.digest = "sha256:different-boundaries".into();
         tampered.revision = uuid::Uuid::new_v4();
         lease.save(&operation, &tampered).unwrap();
         tampered
@@ -594,7 +603,7 @@ async fn malformed_output_is_retained_and_blocks_completion() {
     let GenerationOutcome::Incomplete(failed) = outcome else {
         panic!("malformed output must not complete the operation");
     };
-    let iriebook::utilities::translation_operations::BatchOutcome::Failed { detail, output } =
+    let iriebook::utilities::chapter_operations::BatchOutcome::Failed { detail, output } =
         &failed.batches[0].outcome
     else {
         panic!("the rejected batch must be recorded as failed");
@@ -655,7 +664,7 @@ async fn regeneration_creates_a_new_attempt_and_retains_the_previous_record() {
     let previous = stored.iter().find(|op| op.id == done.id).unwrap();
     assert_eq!(
         previous.status,
-        iriebook::utilities::translation_operations::OperationStatus::Superseded
+        iriebook::utilities::chapter_operations::OperationStatus::Superseded
     );
     assert_eq!(previous.completed_outputs().len(), done.batches.len());
     for (_, output) in previous.completed_outputs() {
@@ -764,7 +773,7 @@ async fn an_infeasible_regeneration_persists_nothing_and_leaves_the_prior_attemp
     assert_eq!(stored.len(), 1);
     assert_eq!(
         stored[0].status,
-        iriebook::utilities::translation_operations::OperationStatus::Completed
+        iriebook::utilities::chapter_operations::OperationStatus::Completed
     );
 }
 
@@ -814,20 +823,18 @@ async fn an_interrupted_regeneration_cannot_produce_two_attempts_with_one_number
 
     // Stand in for a crash after the successor was published but before the prior was marked
     // superseded: a live successor sits beside a still-Completed predecessor.
-    let orphan = iriebook::utilities::translation_operations::TranslationOperation::plan(
-        iriebook::utilities::translation_operations::OperationPlan {
-            kind: iriebook::utilities::translation_operations::OperationKind::TranslateChapter,
+    let orphan = iriebook::utilities::chapter_operations::ChapterOperation::translate(
+        iriebook::utilities::chapter_operations::TranslationPlan {
             edition_id: done.edition_id,
             chapter: done.chapter,
             attempt: done.attempt + 1,
             supersedes: Some(done.id),
             model: done.model.clone(),
             budget: done.budget,
-            inputs: done.inputs.clone(),
+            inputs: done.translation().unwrap().inputs.clone(),
             batches: done.batches.clone(),
             estimator: done.estimator.clone(),
-            segmenter: done.segmenter.clone(),
-            segmentation_digest: done.segmentation_digest.clone(),
+            partition: done.translation().unwrap().partition.clone(),
         },
         chrono::Utc::now(),
     )
@@ -862,22 +869,20 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
     };
 
     // Crash window: the successor A exists, the predecessor's status write was lost.
-    let build = |prior: &iriebook::utilities::translation_operations::TranslationOperation,
+    let build = |prior: &iriebook::utilities::chapter_operations::ChapterOperation,
                  attempt: u32| {
-        iriebook::utilities::translation_operations::TranslationOperation::plan(
-            iriebook::utilities::translation_operations::OperationPlan {
-                kind: iriebook::utilities::translation_operations::OperationKind::TranslateChapter,
+        iriebook::utilities::chapter_operations::ChapterOperation::translate(
+            iriebook::utilities::chapter_operations::TranslationPlan {
                 edition_id: prior.edition_id,
                 chapter: prior.chapter,
                 attempt,
                 supersedes: Some(prior.id),
                 model: prior.model.clone(),
                 budget: prior.budget,
-                inputs: prior.inputs.clone(),
+                inputs: prior.translation().unwrap().inputs.clone(),
                 batches: prior.batches.clone(),
                 estimator: prior.estimator.clone(),
-                segmenter: prior.segmenter.clone(),
-                segmentation_digest: prior.segmentation_digest.clone(),
+                partition: prior.translation().unwrap().partition.clone(),
             },
             chrono::Utc::now(),
         )
@@ -899,7 +904,7 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
     let healed = f.store().lease().unwrap().load(done.id).unwrap();
     assert_eq!(
         healed.status,
-        iriebook::utilities::translation_operations::OperationStatus::Superseded
+        iriebook::utilities::chapter_operations::OperationStatus::Superseded
     );
 
     // Following the advice to the child is legitimate and continues the line.
@@ -927,8 +932,7 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
     let live: Vec<_> = stored
         .iter()
         .filter(|operation| {
-            operation.status
-                != iriebook::utilities::translation_operations::OperationStatus::Superseded
+            operation.status != iriebook::utilities::chapter_operations::OperationStatus::Superseded
         })
         .collect();
     assert_eq!(live.len(), 1, "exactly one attempt may remain in play");
@@ -1012,7 +1016,7 @@ async fn cancelling_a_chapter_owned_by_another_attempt_is_refused_rather_than_wr
 
 #[tokio::test]
 async fn a_run_sends_the_effort_the_plan_recorded_and_keeps_the_planned_spans() {
-    use iriebook::utilities::translation_operations::ReasoningEffort;
+    use iriebook::utilities::chapter_operations::ReasoningEffort;
 
     let f = Fixture::new();
     let mut request = f.request(f.chapter());
@@ -1025,7 +1029,7 @@ async fn a_run_sends_the_effort_the_plan_recorded_and_keeps_the_planned_spans() 
     let spans_before: Vec<(u32, u32)> = operation
         .batches
         .iter()
-        .map(|batch| (batch.passage_start, batch.passage_end))
+        .map(|batch| batch.scope.as_source_passages().unwrap())
         .collect();
 
     // The connection's effort is nowhere on the run path: the record is the only source.
@@ -1048,7 +1052,7 @@ async fn a_run_sends_the_effort_the_plan_recorded_and_keeps_the_planned_spans() 
     let spans_after: Vec<(u32, u32)> = after
         .batches
         .iter()
-        .map(|batch| (batch.passage_start, batch.passage_end))
+        .map(|batch| batch.scope.as_source_passages().unwrap())
         .collect();
     assert_eq!(
         spans_before, spans_after,
@@ -1088,7 +1092,7 @@ async fn regenerating_during_a_live_run_is_refused_without_touching_its_record()
     assert!(
         matches!(
             during.batches[0].outcome,
-            iriebook::utilities::translation_operations::BatchOutcome::Dispatched { .. }
+            iriebook::utilities::chapter_operations::BatchOutcome::Dispatched { .. }
         ),
         "the live dispatch must still be in flight"
     );

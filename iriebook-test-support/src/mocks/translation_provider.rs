@@ -123,7 +123,7 @@ impl TranslationProvider for ScriptedProvider {
             .unwrap_or_default();
         Ok(TranslationResponse {
             text: format!("[fake] {echoed}"),
-            usage: Some(iriebook::utilities::translation_operations::TokenUsage {
+            usage: Some(iriebook::utilities::chapter_operations::TokenUsage {
                 input_tokens: 1,
                 output_tokens: 1,
             }),

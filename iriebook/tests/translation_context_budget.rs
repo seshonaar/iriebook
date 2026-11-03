@@ -10,13 +10,13 @@ use iriebook::{
         },
     },
     utilities::{
+        chapter_operations::{
+            ChapterOperation, ModelProvenance, OperationBudget, Partition,
+            PlannedBatch as OperationBatch, TranslationInputs, TranslationPlan,
+        },
         editorial::SnapshotId,
         translation::EditionId,
         translation_chapters::ChapterId,
-        translation_operations::{
-            ModelProvenance, OperationBudget, OperationInputs, OperationKind, OperationPlan,
-            PlannedBatch as OperationBatch, TranslationOperation,
-        },
     },
 };
 
@@ -208,9 +208,8 @@ fn a_planned_context_maps_onto_a_durable_operation() {
             .assemble(&request(&source, "", &[]))
             .unwrap(),
     );
-    let operation = TranslationOperation::plan(
-        OperationPlan {
-            kind: OperationKind::TranslateChapter,
+    let operation = ChapterOperation::translate(
+        TranslationPlan {
             edition_id: EditionId::new(),
             chapter: ChapterId::new(),
             attempt: 1,
@@ -221,10 +220,9 @@ fn a_planned_context_maps_onto_a_durable_operation() {
                 reserved_output: BUDGET.reserved_output,
                 safety_headroom: BUDGET.safety_headroom,
                 protocol_overhead: BUDGET.protocol_overhead,
-                reasoning_effort:
-                    iriebook::utilities::translation_operations::ReasoningEffort::None,
+                reasoning_effort: iriebook::utilities::chapter_operations::ReasoningEffort::None,
             },
-            inputs: OperationInputs {
+            inputs: TranslationInputs {
                 source_manuscript: SnapshotId::for_text("manuscript"),
                 chapter_source: SnapshotId::for_text(&source),
                 previous_source: None,
@@ -246,8 +244,7 @@ fn a_planned_context_maps_onto_a_durable_operation() {
                 })
                 .collect(),
             estimator: ESTIMATOR.into(),
-            segmenter: "blank_line_paragraphs/v1".into(),
-            segmentation_digest: "sha256:fixture".into(),
+            partition: Partition::new("blank_line_paragraphs/v1", "sha256:fixture").unwrap(),
         },
         chrono::Utc::now(),
     )

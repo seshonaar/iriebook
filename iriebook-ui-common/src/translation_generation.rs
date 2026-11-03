@@ -18,8 +18,8 @@ use iriebook::resource_access::translation_connections::{
 };
 use iriebook::resource_access::translation_providers::{ProviderConfig, ProviderKind, build};
 use iriebook::utilities::{
+    chapter_operations::{BatchOutcome, ChapterOperation, OperationId, OperationStatus},
     translation_chapters::ChapterId,
-    translation_operations::{BatchOutcome, OperationId, OperationStatus, TranslationOperation},
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -31,8 +31,10 @@ const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct GenerationBatchView {
     pub index: u32,
-    pub passage_start: u32,
-    pub passage_end: u32,
+    /// Present only for translation batches: half-open source passage range. Other kinds scope
+    /// their batches differently and must not be handed a made-up range.
+    pub passage_start: Option<u32>,
+    pub passage_end: Option<u32>,
     pub estimated_input_tokens: u32,
     pub reserved_output_tokens: u32,
     /// `planned | dispatched | completed | failed | rejected | outcome_unknown`
@@ -307,7 +309,7 @@ impl TranslationGenerationService {
         let effort = config.reasoning_effort.unwrap_or_default();
         let request = GenerationRequest {
             chapter,
-            model: iriebook::utilities::translation_operations::ModelProvenance::new(
+            model: iriebook::utilities::chapter_operations::ModelProvenance::new(
                 kind_label(config.kind),
                 config.model.clone(),
             )?,
@@ -381,7 +383,7 @@ fn batch_label(outcome: &BatchOutcome) -> &'static str {
     }
 }
 
-fn operation_view(operation: &TranslationOperation) -> GenerationOperationView {
+fn operation_view(operation: &ChapterOperation) -> GenerationOperationView {
     let resumable = operation.resumable_batches();
     GenerationOperationView {
         id: operation.id.to_string(),
@@ -415,8 +417,8 @@ fn operation_view(operation: &TranslationOperation) -> GenerationOperationView {
             .iter()
             .map(|batch| GenerationBatchView {
                 index: batch.index,
-                passage_start: batch.passage_start,
-                passage_end: batch.passage_end,
+                passage_start: batch.scope.as_source_passages().map(|(start, _)| start),
+                passage_end: batch.scope.as_source_passages().map(|(_, end)| end),
                 estimated_input_tokens: batch.estimated_input_tokens,
                 reserved_output_tokens: batch.reserved_output_tokens,
                 state: batch_label(&batch.outcome).into(),
@@ -425,10 +427,7 @@ fn operation_view(operation: &TranslationOperation) -> GenerationOperationView {
     }
 }
 
-fn indices(
-    operation: &TranslationOperation,
-    predicate: impl Fn(&BatchOutcome) -> bool,
-) -> Vec<u32> {
+fn indices(operation: &ChapterOperation, predicate: impl Fn(&BatchOutcome) -> bool) -> Vec<u32> {
     operation
         .batches
         .iter()
