@@ -266,7 +266,7 @@ function locatorHelpers(driver, connectionsFile) {
       return connection && settings.roles.translator === connection.id;
     }, 10000, `the backend never recorded ${name} as the translator role`);
   };
-  return { locate, press, text, rows, settleToasts, waitWorkspaceVisible, openTranslations, summaryValues, batches,
+  return { locate, press, text, rows, settleToasts, waitWorkspaceVisible, openTranslations, planChapter, summaryValues, batches,
     createEdition, openEdition, chapterIds, selectChapter, openConnections, addConnection, assignTranslator,
     setSelectValue };
 }
