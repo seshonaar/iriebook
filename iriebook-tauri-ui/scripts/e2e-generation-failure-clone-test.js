@@ -152,6 +152,23 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     }
     await waitWorkspaceVisible();
   };
+  /** Planning is a click whose effect is a summary or a refusal alert; verify it and retry
+   *  once, because a click can land on an auto-dismissing toast overlay and vanish. */
+  const planChapter = async () => {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      await press(planButton, 15000, "Plan this chapter button missing");
+      const outcome = await driver.wait(async () => {
+        if ((await driver.findElements(planSummary)).length) return "summary";
+        const alerts = await driver.findElements(By.css("[data-testid='generation-section'] p[role='alert']"));
+        if (alerts.length) return `alert: ${(await alerts[0].getText()).trim()}`;
+        return false;
+      }, 8000).catch(() => false);
+      if (outcome === "summary") return;
+      if (outcome) assert.fail(`planning failed: ${outcome}`);
+      console.log(`RETRY: plan click attempt ${attempt} had no observable effect`);
+    }
+    assert.fail("planning never produced a summary");
+  };
   const summaryValues = async () => {
     const dl = await locate(planSummary);
     const pairs = await dl.findElements(By.css("dt"));
@@ -260,7 +277,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     assert.equal((await driver.findElements(dialogInput)).length, 0, "Commit dialog did not close on success");
     await settleToasts();
   };
-  return { locate, press, text, awaitStatus, rows, settleToasts, openTranslations, summaryValues, batches,
+  return { locate, press, text, awaitStatus, rows, settleToasts, openTranslations, planChapter, summaryValues, batches,
     createEdition, openEdition, openConnections, addConnection, assignTranslator, selectedTranslator, storeGitHubToken, saveToGitHub };
 }
 
@@ -317,16 +334,7 @@ try {
     await helpers.assignTranslator("Offline fail-2");
 
     // ---- Fail midway ------------------------------------------------------
-    await helpers.press(planButton);
-    // Distinguish "the click did nothing" from "the backend refused": an unexplained
-    // timeout here is worth naming rather than guessing at later.
-    const planned = await driver.wait(async () => {
-      if ((await driver.findElements(planSummary)).length) return "summary";
-      const alerts = await driver.findElements(By.css("[data-testid='generation-section'] p[role='alert']"));
-      if (alerts.length) return `alert: ${(await alerts[0].getText()).trim()}`;
-      return false;
-    }, 20000, "planning neither produced a summary nor an error");
-    assert.equal(planned, "summary", `planning failed: ${planned}`);
+    await helpers.planChapter();
     const summary = await helpers.summaryValues();
     assert.equal(summary.Model, "deterministic/fail-batch-2", "the plan must record the scripted model");
     assert.ok(Number(summary.Batches) >= 2,
@@ -491,7 +499,7 @@ try {
     await helpers.createEdition("generation-malformed-en");
     await helpers.addConnection("Offline malformed", "deterministic/malformed-batch-1");
     await helpers.assignTranslator("Offline malformed");
-    await helpers.press(planButton);
+    await helpers.planChapter();
     const summary = await helpers.summaryValues();
     assert.equal(summary.Model, "deterministic/malformed-batch-1", "the plan must record the scripted model");
     assert.ok(Number(summary.Batches) >= 1, "this chapter must plan at least one batch");
