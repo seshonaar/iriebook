@@ -216,6 +216,82 @@ pub fn verdict(coverage: &Coverage, findings: &[Finding]) -> Option<Verdict> {
     Some(Verdict::NeedsAttention)
 }
 
+/// The evidence a live assessment should still match. It is derived from current state, never
+/// stored on the report; the report names the same inputs in its provenance.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssessmentEvidence {
+    pub chapter_source: SnapshotId,
+    pub translation: SnapshotId,
+    pub instructions: Option<SnapshotId>,
+    pub knowledge: Option<SnapshotId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangedAssessmentFact {
+    ChapterSource,
+    Translation,
+    Instructions,
+    Knowledge,
+}
+
+/// Which assessed facts moved. Outdated is not invalid: findings stay readable and each one's
+/// applicability is checked separately.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssessmentStaleness {
+    changed: Vec<ChangedAssessmentFact>,
+}
+
+impl AssessmentStaleness {
+    pub fn current() -> Self {
+        Self { changed: Vec::new() }
+    }
+
+    pub fn is_stale(&self) -> bool {
+        !self.changed.is_empty()
+    }
+
+    pub fn changed(&self) -> &[ChangedAssessmentFact] {
+        &self.changed
+    }
+}
+
+pub fn staleness(
+    report: &AssessmentReport,
+    current: &AssessmentEvidence,
+) -> AssessmentStaleness {
+    let mut changed = Vec::new();
+    if report.provenance.chapter_source != current.chapter_source {
+        changed.push(ChangedAssessmentFact::ChapterSource);
+    }
+    if report.provenance.translation != current.translation {
+        changed.push(ChangedAssessmentFact::Translation);
+    }
+    if report.provenance.instructions != current.instructions {
+        changed.push(ChangedAssessmentFact::Instructions);
+    }
+    if report.provenance.knowledge != current.knowledge {
+        changed.push(ChangedAssessmentFact::Knowledge);
+    }
+    AssessmentStaleness { changed }
+}
+
+/// The newest report for one chapter by creation time, with the operation id as a deterministic
+/// tie-break. File times are never consulted; creation is a fact in the report.
+pub fn latest_report(
+    reports: &[AssessmentReport],
+    chapter: ChapterId,
+) -> Option<&AssessmentReport> {
+    reports
+        .iter()
+        .filter(|report| report.provenance.chapter == chapter)
+        .max_by_key(|report| {
+            (
+                report.provenance.created_at,
+                report.provenance.operation.to_string(),
+            )
+        })
+}
+
 fn context_before(translation: &str, start: usize) -> String {
     let mut from = start.saturating_sub(CONTEXT_CHARS);
     while from < start && !translation.is_char_boundary(from) {
@@ -753,5 +829,63 @@ mod tests {
             self::ASSESSMENT_PROMPT
         );
         report.validate().unwrap();
+    }
+
+    fn report_with(provenance: AssessmentProvenance) -> AssessmentReport {
+        AssessmentReport::consolidate(provenance, 1, &[BatchOutcome::Valid(Vec::new())])
+    }
+
+    #[test]
+    fn staleness_names_every_changed_fact() {
+        let report = report_with(provenance());
+        let evidence = AssessmentEvidence {
+            chapter_source: report.provenance.chapter_source.clone(),
+            translation: report.provenance.translation.clone(),
+            instructions: report.provenance.instructions.clone(),
+            knowledge: report.provenance.knowledge.clone(),
+        };
+        assert!(!staleness(&report, &evidence).is_stale());
+
+        let mut changed = evidence.clone();
+        changed.translation = SnapshotId::for_text("other translation");
+        assert_eq!(
+            staleness(&report, &changed).changed(),
+            &[ChangedAssessmentFact::Translation]
+        );
+
+        let mut changed = evidence.clone();
+        changed.chapter_source = SnapshotId::for_text("other source");
+        changed.instructions = Some(SnapshotId::for_text("new guidance"));
+        changed.knowledge = Some(SnapshotId::for_text("new knowledge"));
+        assert_eq!(
+            staleness(&report, &changed).changed(),
+            &[
+                ChangedAssessmentFact::ChapterSource,
+                ChangedAssessmentFact::Instructions,
+                ChangedAssessmentFact::Knowledge
+            ]
+        );
+    }
+
+    #[test]
+    fn latest_report_is_creation_ordered_and_chapter_scoped() {
+        let chapter = ChapterId::new();
+        let mut older = provenance();
+        older.chapter = chapter;
+        older.created_at = Utc::now() - chrono::Duration::minutes(5);
+        let older = report_with(older);
+        let mut newer = provenance();
+        newer.chapter = chapter;
+        newer.created_at = Utc::now();
+        let newer = report_with(newer);
+        let mut elsewhere = provenance();
+        elsewhere.chapter = ChapterId::new();
+        elsewhere.created_at = Utc::now() + chrono::Duration::minutes(5);
+        let elsewhere = report_with(elsewhere);
+
+        let reports = vec![older, newer, elsewhere];
+        let latest = latest_report(&reports, chapter).unwrap();
+        assert_eq!(latest.provenance.operation, reports[1].provenance.operation);
+        assert!(latest_report(&reports, ChapterId::new()).is_none());
     }
 }
