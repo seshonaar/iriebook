@@ -379,8 +379,10 @@ try {
 
     // ---- The fix for regenerating a LIVE attempt ---------------------------
     // The panel must not invite the act, and the backend must refuse it on ownership
-    // instead of recovering the live dispatch. Confirmation, not coverage: the manager
-    // half is pinned by a Rust test.
+    // instead of recovering the live dispatch. The command is called directly at its shipped
+    // boundary and the refusal is matched by its ownership message, so this check fails if
+    // the guard is removed rather than merely failing to deserialise. The manager half is
+    // also pinned by a Rust test.
     await helpers.addConnection("Offline slow", "deterministic/slow");
     await helpers.assignTranslator("Offline slow");
     await helpers.press(regenerateButton, 15000, "a completed attempt must offer Regenerate");
@@ -394,13 +396,22 @@ try {
     assert.equal((await driver.findElements(regenerateButton)).length, 0,
       "Regenerate must not be offered while an attempt is running");
     const chapterOne = JSON.parse(readFileSync(w.chaptersJson, "utf8")).chapters[0].id;
+    // The request shape is the contract the command deserialises: `deny_unknown_fields` plus a
+    // required library_path. Sending the old shape would fail during deserialisation, before the
+    // ownership guard runs, and a bare "it errored" assertion would pass while proving nothing.
     const liveRegenerate = await driver.executeScript(
       "return window.__TAURI_INTERNALS__.invoke('translation_generation_regenerate', { bookPath: arguments[0], superseded: arguments[1],"
-      + " request: { chapter: arguments[2], connection: null, instructions: null } })"
+      + " request: { chapter: arguments[2], connection: null, library_path: arguments[3] } })"
       + ".then(v => 'OK:' + JSON.stringify(v)).catch(e => 'ERR:' + e);",
-      w.editionBookPath, third.id, chapterOne);
+      w.editionBookPath, third.id, chapterOne, w.library);
     assert.ok(String(liveRegenerate).startsWith("ERR"),
       `regenerating a live attempt must be refused; saw ${String(liveRegenerate).slice(0, 200)}`);
+    // It must be the OWNERSHIP refusal specifically: a deserialisation failure or a lineage
+    // failure would also start with ERR, and only ownership proves the guard ran before recovery.
+    assert.ok(String(liveRegenerate).includes(
+      "This chapter is already being generated; wait for it to finish or cancel it"),
+      `regenerating a live attempt must be refused on ownership; saw ${String(liveRegenerate).slice(0, 300)}`);
+    console.log(`LIVE REGENERATE refusal: ${String(liveRegenerate).slice(0, 400)}`);
     assert.equal(operationsOf(w).length, 3, "a refused regeneration must not write a record");
     await driver.wait(async () => (await helpers.text(generationOutcome)) === "Completed", 60000,
       "the live run must still settle normally after the refused regeneration");
@@ -410,7 +421,7 @@ try {
     assert.equal(thirdFinished.record.status, "completed", "the live run must complete durably");
     assert.ok(thirdFinished.record.batches.every(batch => batch.outcome.state === "completed"),
       "every batch of the live run must be completed");
-    console.log("LIVE REGENERATE ok: the control was absent mid-run, the backend refused the act, nothing was written and the run settled");
+    console.log("LIVE REGENERATE ok: the control was absent mid-run, the backend refused it on ownership, nothing was written and the run settled");
     thirdRaw = thirdFinished.raw;
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
