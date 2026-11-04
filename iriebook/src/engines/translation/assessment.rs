@@ -298,10 +298,14 @@ impl AssessmentReport {
     /// batch-relative anchors; duplicates within one batch (same span, category and rationale)
     /// collapse to one. No model call is involved, and no finding is moved between batches.
     pub fn consolidate(
-        provenance: AssessmentProvenance,
+        mut provenance: AssessmentProvenance,
         planned: u32,
         outcomes: &[BatchOutcome],
     ) -> Self {
+        // The prompt identity is a build fact, not a caller input: this build produced these
+        // findings, so this build stamps the policy they were made under.
+        provenance.prompt =
+            crate::engines::translation::assessment_prompt::ASSESSMENT_PROMPT.to_string();
         let coverage = coverage(planned, outcomes);
         let mut findings: Vec<Finding> = outcomes
             .iter()
@@ -734,5 +738,17 @@ mod tests {
         let mut missing_prompt = provenance();
         missing_prompt.prompt.clear();
         assert!(missing_prompt.validate().is_err());
+    }
+
+    #[test]
+    fn the_build_stamps_the_prompt_identity_rather_than_the_caller() {
+        let mut stale = provenance();
+        stale.prompt = "assessment_prompt/stale".into();
+        let report = AssessmentReport::consolidate(stale, 1, &[BatchOutcome::Valid(Vec::new())]);
+        assert_eq!(
+            report.provenance.prompt,
+            crate::engines::translation::assessment_prompt::ASSESSMENT_PROMPT
+        );
+        report.validate().unwrap();
     }
 }
