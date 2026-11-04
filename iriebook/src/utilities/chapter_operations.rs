@@ -214,6 +214,8 @@ pub enum BatchOutcome {
 pub enum BatchScope {
     /// Half-open passage range inside the captured chapter source.
     SourcePassages { start: u32, end: u32 },
+    /// Half-open passage range covered on both sides of an assessment pair.
+    PairedPassages { start: u32, end: u32 },
 }
 
 impl BatchScope {
@@ -221,17 +223,30 @@ impl BatchScope {
         Self::SourcePassages { start, end }
     }
 
+    pub fn paired_passages(start: u32, end: u32) -> Self {
+        Self::PairedPassages { start, end }
+    }
+
     /// The passage range, when this batch is a translation batch. Callers that need
     /// translation-specific numbers ask for them rather than assuming every batch has them.
     pub fn as_source_passages(&self) -> Option<(u32, u32)> {
         match self {
             Self::SourcePassages { start, end } => Some((*start, *end)),
+            Self::PairedPassages { .. } => None,
+        }
+    }
+
+    /// The passage range, when this batch is an assessment batch.
+    pub fn as_paired_passages(&self) -> Option<(u32, u32)> {
+        match self {
+            Self::PairedPassages { start, end } => Some((*start, *end)),
+            Self::SourcePassages { .. } => None,
         }
     }
 
     fn validate(&self) -> Result<()> {
         match self {
-            Self::SourcePassages { start, end } => {
+            Self::SourcePassages { start, end } | Self::PairedPassages { start, end } => {
                 ensure!(end > start, "A batch must cover at least one passage");
             }
         }
@@ -321,6 +336,13 @@ impl PlannedBatch {
 
     pub fn with_knowledge_facts(mut self, facts: Option<BatchKnowledge>) -> Self {
         self.knowledge_facts = facts;
+        self
+    }
+
+    /// Replace the scope. The scope variant must match the operation kind; validation refuses
+    /// a mismatch rather than letting a batch describe work its record cannot do.
+    pub fn with_scope(mut self, scope: BatchScope) -> Self {
+        self.scope = scope;
         self
     }
 }
@@ -725,6 +747,24 @@ impl ChapterOperation {
                 "Batch indexes must be contiguous from zero"
             );
             batch.scope.validate()?;
+            // The scope names the kind's own geometry. A translation batch that claimed to
+            // cover both sides, or an assessment batch that claimed only the source, would
+            // describe work the record cannot do.
+            let scope_matches_kind = matches!(
+                (self.kind(), &batch.scope),
+                (
+                    OperationKind::TranslateChapter,
+                    BatchScope::SourcePassages { .. }
+                ) | (
+                    OperationKind::AssessChapter,
+                    BatchScope::PairedPassages { .. }
+                )
+            );
+            ensure!(
+                scope_matches_kind,
+                "Batch {} scope does not match the operation kind",
+                batch.index
+            );
             ensure!(
                 batch.estimated_input_tokens > 0 && batch.reserved_output_tokens > 0,
                 "Batch {} needs a positive token budget",
@@ -1427,7 +1467,10 @@ mod tests {
                 model: ModelProvenance::new("openrouter", "example/model").unwrap(),
                 budget: budget(),
                 inputs,
-                batches: vec![PlannedBatch::planned(0, 0, 2, 100, 400)],
+                batches: vec![
+                    PlannedBatch::planned(0, 0, 2, 100, 400)
+                        .with_scope(BatchScope::paired_passages(0, 2)),
+                ],
                 estimator: "test-estimator".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
                 knowledge_selector,
@@ -1481,6 +1524,44 @@ mod tests {
         assert_eq!(
             translation.resume_verdict(&assessment_work(1)),
             ResumeVerdict::EvidenceChanged
+        );
+    }
+
+    #[test]
+    fn a_batch_scope_must_match_the_operation_kind() {
+        let wrong_for_assessment = ChapterOperation::assess(
+            AssessmentPlan {
+                edition_id: EditionId::new(),
+                chapter: ChapterId::new(),
+                attempt: 1,
+                supersedes: None,
+                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+                budget: budget(),
+                inputs: assessment_inputs(1),
+                batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
+                estimator: "test-estimator".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
+                knowledge_selector: None,
+            },
+            Utc::now(),
+        )
+        .unwrap_err();
+        assert!(
+            wrong_for_assessment.to_string().contains("scope does not match"),
+            "{wrong_for_assessment}"
+        );
+
+        let wrong_for_translation = plan_of(
+            vec![
+                PlannedBatch::planned(0, 0, 1, 100, 200)
+                    .with_scope(BatchScope::paired_passages(0, 1)),
+            ],
+            inputs(1),
+        )
+        .unwrap_err();
+        assert!(
+            wrong_for_translation.to_string().contains("scope does not match"),
+            "{wrong_for_translation}"
         );
     }
 
