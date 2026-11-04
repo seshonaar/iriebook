@@ -28,6 +28,9 @@ pub enum FindingCategory {
     Phrasing,
 }
 
+/// The declaration order **is** the severity order (`Minor < Major < Critical`), because `Ord`
+/// is derived from it. Consolidation takes the maximum, so reordering these variants would
+/// silently change which reading survives a duplicate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
@@ -274,7 +277,11 @@ impl AssessmentReport {
                 && last.anchor.end == finding.anchor.end
                 && last.rationale == finding.rationale
             {
-                last.severity = last.severity.max(finding.severity);
+                // Keep a finding the resolver actually produced rather than mixing one
+                // resolution's severity with another's id or suggestion.
+                if finding.severity > last.severity {
+                    *last = finding;
+                }
                 continue;
             }
             merged.push(finding);
@@ -583,10 +590,12 @@ mod tests {
         let mut critical = minor.clone();
         critical.id = Uuid::new_v4();
         critical.severity = Severity::Critical;
+        let critical_id = critical.id;
         let report =
             AssessmentReport::consolidate(1, &[BatchOutcome::Valid(vec![minor, critical])]);
         assert_eq!(report.findings.len(), 1);
         assert_eq!(report.findings[0].severity, Severity::Critical);
+        assert_eq!(report.findings[0].id, critical_id);
         assert_eq!(report.verdict, Some(Verdict::SeriousIssues));
         report.validate().unwrap();
     }
