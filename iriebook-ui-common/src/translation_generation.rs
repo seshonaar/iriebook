@@ -78,6 +78,8 @@ pub struct PlanSummaryView {
     pub batch_count: u32,
     pub instructions_tokens: u32,
     pub previous_accepted_tokens: u32,
+    /// Input space this plan reserved for per-batch knowledge.
+    pub knowledge_reserve_tokens: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -100,7 +102,7 @@ pub struct GenerationPreviewView {
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct GenerationOutcomeView {
     /// `completed | incomplete | cancelled | needs_acknowledgement | inputs_changed |
-    /// segmentation_changed | already_finished`
+    /// segmentation_changed | knowledge_selection_changed | already_finished`
     pub state: String,
     pub operation: GenerationOperationView,
     /// Batches whose outcome is unknown and which still need a human acknowledgement.
@@ -460,6 +462,7 @@ fn summary_view(summary: &ContextSummary) -> PlanSummaryView {
         batch_count: summary.batches.len() as u32,
         instructions_tokens: summary.instructions_tokens,
         previous_accepted_tokens: summary.previous_accepted_tokens,
+        knowledge_reserve_tokens: summary.knowledge_reserve_tokens,
     }
 }
 
@@ -492,6 +495,8 @@ fn refusal_reason(
         PassageExceedsBudget { .. } => "passage_exceeds_budget",
         WindowTooSmall { .. } => "window_too_small",
         EmptyChapter => "empty_chapter",
+        KnowledgeReserveExceedsBudget { .. } => "knowledge_reserve_exceeds_budget",
+        KnowledgeExceedsReserve { .. } => "knowledge_exceeds_reserve",
     }
     .into()
 }
@@ -506,6 +511,9 @@ fn outcome_view(outcome: GenerationOutcome) -> Result<GenerationOutcomeView> {
         }
         GenerationOutcome::InputsChanged { operation } => ("inputs_changed", operation),
         GenerationOutcome::SegmentationChanged { operation } => ("segmentation_changed", operation),
+        GenerationOutcome::KnowledgeSelectionChanged { operation } => {
+            ("knowledge_selection_changed", operation)
+        }
         GenerationOutcome::AlreadyFinished(operation) => ("already_finished", operation),
     };
     let view = operation_view(&operation);

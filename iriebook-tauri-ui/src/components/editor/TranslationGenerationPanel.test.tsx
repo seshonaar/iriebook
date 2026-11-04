@@ -51,6 +51,7 @@ function planned(overrides: Partial<GenerationPreviewView> = {}): GenerationPrev
       batch_count: 2,
       instructions_tokens: 0,
       previous_accepted_tokens: 0,
+      knowledge_reserve_tokens: 0,
     },
     refusal: null,
     ...overrides,

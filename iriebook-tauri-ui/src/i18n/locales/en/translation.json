@@ -82,7 +82,9 @@
       "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window. Reduce them or use a connection with a larger window.",
       "passage_exceeds_budget": "One paragraph cannot fit a single batch. Split the paragraph in the source.",
       "window_too_small": "The connection's context window leaves no room for the chapter.",
-      "empty_chapter": "This chapter has no translatable text."
+      "empty_chapter": "This chapter has no translatable text.",
+      "knowledge_reserve_exceeds_budget": "The instructions, required baseline and knowledge reserve leave no room for the chapter. Disable knowledge entries, reduce the instructions, or use a connection with a larger window.",
+      "knowledge_exceeds_reserve": "The active authorial guidance needs more room than one batch allows for knowledge. Disable knowledge entries or use a connection with a larger window."
     },
     "state": {
       "planned": "Planned",
@@ -95,6 +97,7 @@
       "needs_acknowledgement": "Waiting for acknowledgement",
       "inputs_changed": "The chapter changed since this plan was made",
       "segmentation_changed": "The chapter is divided differently now",
+      "knowledge_selection_changed": "This build would select knowledge differently; plan a new attempt",
       "already_finished": "This attempt is already finished"
     },
     "batchState": {

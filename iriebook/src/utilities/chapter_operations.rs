@@ -149,6 +149,9 @@ pub enum ResumeVerdict {
     Matches,
     EvidenceChanged,
     PartitionChanged,
+    /// The build would select knowledge differently for the same frozen evidence. Refuse
+    /// rather than silently send a different block.
+    KnowledgeSelectionChanged,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -349,6 +352,11 @@ pub struct TranslationInputs {
 pub struct TranslationWork {
     pub inputs: TranslationInputs,
     pub partition: Partition,
+    /// Identity of the knowledge selection rules this work was planned under. Absent when the
+    /// plan used no knowledge. Optional so a field added after format 2 does not invalidate
+    /// records that honestly have no selector.
+    #[serde(default)]
+    pub knowledge_selector: Option<String>,
 }
 
 /// The kind-specific evidence an operation names. New kinds are added as variants beside their
@@ -447,6 +455,9 @@ pub struct TranslationPlan {
     pub batches: Vec<PlannedBatch>,
     pub estimator: String,
     pub partition: Partition,
+    /// Identity of the selection rules this attempt was planned under; `None` when it used no
+    /// knowledge. A resume by a build with a different selector refuses.
+    pub knowledge_selector: Option<String>,
 }
 
 impl ChapterOperation {
@@ -472,6 +483,7 @@ impl ChapterOperation {
             work: OperationWork::TranslateChapter(TranslationWork {
                 inputs: plan.inputs,
                 partition: plan.partition,
+                knowledge_selector: plan.knowledge_selector,
             }),
         };
         operation.validate()?;
@@ -894,6 +906,8 @@ impl ChapterOperation {
             ) => {
                 if planned.inputs != current.inputs {
                     ResumeVerdict::EvidenceChanged
+                } else if planned.knowledge_selector != current.knowledge_selector {
+                    ResumeVerdict::KnowledgeSelectionChanged
                 } else if planned.partition != current.partition {
                     ResumeVerdict::PartitionChanged
                 } else {
@@ -989,6 +1003,7 @@ mod tests {
                 batches,
                 estimator: "test-estimator".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
+                knowledge_selector: None,
             },
             Utc::now(),
         )
@@ -1008,6 +1023,7 @@ mod tests {
         OperationWork::TranslateChapter(TranslationWork {
             inputs: inputs(tag),
             partition: Partition::new(algorithm, digest).unwrap(),
+            knowledge_selector: None,
         })
     }
 
@@ -1030,6 +1046,17 @@ mod tests {
         assert_eq!(
             operation.resume_verdict(&work_of(1, "blank_line_paragraphs/v1", "sha256:other")),
             ResumeVerdict::PartitionChanged
+        );
+    }
+
+    #[test]
+    fn a_different_knowledge_selector_is_not_the_same_work() {
+        let operation = operation();
+        let mut current = operation.translation().unwrap().clone();
+        current.knowledge_selector = Some("knowledge_selection/v2".into());
+        assert_eq!(
+            operation.resume_verdict(&OperationWork::TranslateChapter(current)),
+            ResumeVerdict::KnowledgeSelectionChanged
         );
     }
 
@@ -1063,6 +1090,7 @@ mod tests {
                 batches: prior.batches.clone(),
                 estimator: prior.estimator.clone(),
                 partition: prior.translation().unwrap().partition.clone(),
+                knowledge_selector: None,
             },
             Utc::now(),
         )
@@ -1200,6 +1228,7 @@ mod provenance_tests {
                 batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
                 estimator: "utf8_bytes/3_round_up".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
+                knowledge_selector: None,
             },
             Utc::now(),
         )

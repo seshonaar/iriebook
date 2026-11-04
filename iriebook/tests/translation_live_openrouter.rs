@@ -83,6 +83,7 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
     let target_language = std::env::var("LIVE_TARGET_LANG").unwrap_or_else(|_| "en".into());
     let messages = PromptAssembler.messages(&BatchPrompt {
         instructions: "",
+        knowledge: "",
         source_language: &source_language,
         target_language: &target_language,
         previous_accepted: None,

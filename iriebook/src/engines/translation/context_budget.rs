@@ -253,6 +253,8 @@ pub struct ContextSummary {
     pub available_input: u32,
     pub instructions_tokens: u32,
     pub previous_accepted_tokens: u32,
+    /// Input space the plan reserved for per-batch knowledge. A cap, decided before packing.
+    pub knowledge_reserve_tokens: u32,
     pub passage_count: u32,
     pub included_neighbour_tokens: u32,
     pub omitted_neighbour_count: u32,
@@ -275,6 +277,16 @@ pub enum RefusalReason {
     },
     /// The window leaves no room for context at all.
     WindowTooSmall { context_window: u32, reserved: u32 },
+    /// Required context plus the declared knowledge reserve leaves no room for source.
+    KnowledgeReserveExceedsBudget {
+        required_tokens: u32,
+        available_input: u32,
+    },
+    /// Active guidance alone needs more than one batch's knowledge allowance.
+    KnowledgeExceedsReserve {
+        knowledge_tokens: u32,
+        allowance_tokens: u32,
+    },
     /// The chapter has no translatable passages.
     EmptyChapter,
 }
@@ -299,6 +311,9 @@ pub struct ContextRequest<'a> {
     pub previous_accepted: Option<&'a str>,
     /// Surrounding material, most relevant first. Elastic: included only as it fits.
     pub neighbours: &'a [&'a str],
+    /// Input space reserved for the batch's selected knowledge. Elastic material with a
+    /// declared cap: packing accounts for it before source, so selection can never overflow.
+    pub knowledge_reserve_tokens: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -355,8 +370,15 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
     let essential = instructions_tokens.saturating_add(previous_tokens);
 
     let parsed = passages(request.chapter_source);
-    let (selected_neighbours, included_neighbour_tokens) =
-        select_neighbours(request.neighbours, available.saturating_sub(essential));
+    // Knowledge is reserved before neighbours and source so the selector can never be handed
+    // more space than the request has left.
+    let knowledge_reserve = request.knowledge_reserve_tokens;
+    let (selected_neighbours, included_neighbour_tokens) = select_neighbours(
+        request.neighbours,
+        available
+            .saturating_sub(essential)
+            .saturating_sub(knowledge_reserve),
+    );
     let neighbour_tokens = included_neighbour_tokens;
 
     if parsed.is_empty() {
@@ -392,7 +414,29 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
         });
     }
 
-    let capacity = available - per_batch_essential;
+    let with_reserve = per_batch_essential.saturating_add(knowledge_reserve);
+    if with_reserve >= available {
+        return Assembly::Refused(ContextRefusal {
+            message: format!(
+                "Frozen instructions, required baseline and the {knowledge_reserve}-token \
+                 knowledge reserve need {with_reserve} tokens but only {available} fit. Disable \
+                 knowledge entries, shorten the instructions, or choose a model with a larger \
+                 window; nothing is shortened automatically."
+            ),
+            reason: RefusalReason::KnowledgeReserveExceedsBudget {
+                required_tokens: with_reserve,
+                available_input: available,
+            },
+            summary: ContextSummary {
+                included_neighbour_tokens: neighbour_tokens,
+                omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len())
+                    as u32,
+                ..empty_summary(budget, request)
+            },
+        });
+    }
+
+    let capacity = available - with_reserve;
     let mut batches: Vec<PlannedBatch> = Vec::new();
     let mut current_start = 0u32;
     let mut current_tokens = 0u32;
@@ -427,7 +471,7 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
                 current_start,
                 passage.index,
                 current_tokens,
-                per_batch_essential,
+                with_reserve,
                 budget,
             ));
             current_start = passage.index;
@@ -439,7 +483,7 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
         current_start,
         parsed.len() as u32,
         current_tokens,
-        per_batch_essential,
+        with_reserve,
         budget,
     ));
 
@@ -456,6 +500,7 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
         available_input: available,
         instructions_tokens,
         previous_accepted_tokens: previous_tokens,
+        knowledge_reserve_tokens: knowledge_reserve,
         passage_count: parsed.len() as u32,
         included_neighbour_tokens: neighbour_tokens,
         omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len()) as u32,
@@ -514,6 +559,7 @@ fn empty_summary(budget: ContextBudget, request: &ContextRequest<'_>) -> Context
             .filter(|text| !text.trim().is_empty())
             .map(estimate_tokens)
             .unwrap_or(0),
+        knowledge_reserve_tokens: request.knowledge_reserve_tokens,
         passage_count: passages(request.chapter_source).len() as u32,
         included_neighbour_tokens: 0,
         omitted_neighbour_count: request.neighbours.len() as u32,
