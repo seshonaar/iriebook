@@ -6,6 +6,7 @@
 //! verified is rejected, and a batch with a rejected finding does not count as covered. Coverage
 //! and verdict are engine values; the model never supplies either.
 
+use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -217,6 +218,108 @@ fn context_after(translation: &str, end: usize) -> String {
     translation[end..to].to_owned()
 }
 
+/// The chapter-level report: the engine's consolidated result. It owns its format version and
+/// validates that its verdict follows from its own coverage and findings, so a durable report
+/// cannot carry a reassuring value its facts do not support.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssessmentReport {
+    pub format_version: u32,
+    pub planned_batches: u32,
+    pub coverage: Coverage,
+    pub verdict: Option<Verdict>,
+    pub findings: Vec<Finding>,
+}
+
+impl AssessmentReport {
+    /// Consolidate the batches that contributed. Findings stay in batch order and keep their
+    /// batch-relative anchors; duplicates within one batch (same span, category and rationale)
+    /// collapse to one. No model call is involved, and no finding is moved between batches.
+    pub fn consolidate(planned: u32, outcomes: &[BatchOutcome]) -> Self {
+        let coverage = coverage(planned, outcomes);
+        let mut findings: Vec<Finding> = outcomes
+            .iter()
+            .take(planned as usize)
+            .filter_map(|outcome| match outcome {
+                BatchOutcome::Valid(findings) => Some(findings.iter().cloned()),
+                BatchOutcome::Invalid(_) => None,
+            })
+            .flatten()
+            .collect();
+        findings.sort_by_key(|finding| {
+            (finding.batch, finding.anchor.start, finding.anchor.end)
+        });
+        findings.dedup_by(|a, b| {
+            a.batch == b.batch
+                && a.category == b.category
+                && a.anchor.start == b.anchor.start
+                && a.anchor.end == b.anchor.end
+                && a.rationale == b.rationale
+        });
+        let verdict = verdict(&coverage, &findings);
+        Self {
+            format_version: ASSESSMENT_FORMAT_VERSION,
+            planned_batches: planned,
+            coverage,
+            verdict,
+            findings,
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            self.format_version == ASSESSMENT_FORMAT_VERSION,
+            "Unsupported assessment format {}; this build understands {}",
+            self.format_version,
+            ASSESSMENT_FORMAT_VERSION
+        );
+        ensure!(
+            self.planned_batches >= 1,
+            "An assessment plan needs at least one batch"
+        );
+        for finding in &self.findings {
+            ensure!(
+                finding.batch < self.planned_batches,
+                "Finding batch {} is outside the plan",
+                finding.batch
+            );
+            ensure!(
+                finding.anchor.start < finding.anchor.end,
+                "A finding anchor must cover a non-empty span"
+            );
+            ensure!(
+                !finding.anchor.target.trim().is_empty(),
+                "A finding anchor needs a target"
+            );
+            ensure!(
+                !finding.rationale.trim().is_empty(),
+                "A finding needs a rationale"
+            );
+        }
+        if let Coverage::Partial { batches } = &self.coverage {
+            ensure!(
+                !batches.is_empty(),
+                "Partial coverage must name the batches that did not contribute"
+            );
+            ensure!(
+                batches.iter().all(|batch| *batch < self.planned_batches),
+                "Partial coverage names a batch outside the plan"
+            );
+            for finding in &self.findings {
+                ensure!(
+                    !batches.contains(&finding.batch),
+                    "A finding cannot come from an uncovered batch"
+                );
+            }
+        }
+        ensure!(
+            self.verdict == verdict(&self.coverage, &self.findings),
+            "The report verdict does not follow from its coverage and findings"
+        );
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -334,5 +437,110 @@ mod tests {
             verdict(&Coverage::Complete, &findings),
             Some(Verdict::NeedsAttention)
         );
+    }
+
+    fn finding(
+        batch: u32,
+        target: &str,
+        category: FindingCategory,
+        severity: Severity,
+    ) -> Finding {
+        Finding {
+            id: Uuid::new_v4(),
+            batch,
+            category,
+            severity,
+            anchor: ResolvedAnchor {
+                target: target.to_string(),
+                start: 0,
+                end: target.len(),
+                context_before: String::new(),
+                context_after: String::new(),
+            },
+            rationale: "because".into(),
+            suggestion: None,
+        }
+    }
+
+    #[test]
+    fn consolidation_merges_valid_batches_and_names_the_invalid_one() {
+        let outcomes = vec![
+            BatchOutcome::Valid(vec![finding(0, "a", FindingCategory::Meaning, Severity::Major)]),
+            BatchOutcome::Invalid(Violation::Malformed("no response".into())),
+            BatchOutcome::Valid(vec![finding(2, "b", FindingCategory::Phrasing, Severity::Minor)]),
+        ];
+        let report = AssessmentReport::consolidate(3, &outcomes);
+        assert_eq!(report.coverage, Coverage::Partial { batches: vec![1] });
+        assert_eq!(report.verdict, None);
+        assert_eq!(report.findings.len(), 2);
+        assert_eq!(report.findings[0].batch, 0);
+        assert_eq!(report.findings[1].batch, 2);
+        report.validate().unwrap();
+    }
+
+    #[test]
+    fn duplicate_findings_within_a_batch_collapse_to_one() {
+        let duplicate = finding(0, "a", FindingCategory::Voice, Severity::Minor);
+        let report = AssessmentReport::consolidate(
+            1,
+            &[BatchOutcome::Valid(vec![duplicate.clone(), duplicate])],
+        );
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(report.verdict, Some(Verdict::NeedsAttention));
+        report.validate().unwrap();
+    }
+
+    #[test]
+    fn a_complete_clean_report_is_acceptable_and_validates() {
+        let report = AssessmentReport::consolidate(1, &[BatchOutcome::Valid(Vec::new())]);
+        assert_eq!(report.coverage, Coverage::Complete);
+        assert_eq!(report.verdict, Some(Verdict::Acceptable));
+        report.validate().unwrap();
+    }
+
+    #[test]
+    fn a_partial_report_cannot_carry_a_verdict() {
+        let mut report = AssessmentReport::consolidate(
+            2,
+            &[
+                BatchOutcome::Valid(Vec::new()),
+                BatchOutcome::Invalid(Violation::Malformed("no response".into())),
+            ],
+        );
+        report.verdict = Some(Verdict::NeedsAttention);
+        let error = report.validate().unwrap_err();
+        assert!(error.to_string().contains("verdict does not follow"), "{error}");
+    }
+
+    #[test]
+    fn a_version_or_a_verdict_that_does_not_follow_is_refused() {
+        let mut report = AssessmentReport::consolidate(1, &[BatchOutcome::Valid(Vec::new())]);
+        report.format_version = ASSESSMENT_FORMAT_VERSION + 1;
+        assert!(report.validate().is_err());
+
+        let mut report = AssessmentReport::consolidate(1, &[BatchOutcome::Valid(Vec::new())]);
+        report.verdict = Some(Verdict::NeedsAttention);
+        assert!(report.validate().is_err());
+    }
+
+    #[test]
+    fn a_finding_cannot_come_from_an_uncovered_batch_or_outside_the_plan() {
+        let mut report = AssessmentReport::consolidate(
+            2,
+            &[
+                BatchOutcome::Valid(Vec::new()),
+                BatchOutcome::Invalid(Violation::Malformed("no response".into())),
+            ],
+        );
+        report
+            .findings
+            .push(finding(1, "a", FindingCategory::Meaning, Severity::Major));
+        assert!(report.validate().is_err());
+
+        let mut report = AssessmentReport::consolidate(1, &[BatchOutcome::Valid(Vec::new())]);
+        report
+            .findings
+            .push(finding(7, "a", FindingCategory::Meaning, Severity::Major));
+        assert!(report.validate().is_err());
     }
 }
