@@ -1041,7 +1041,7 @@ unknown_batches: number[]; acknowledged_batches: number[]; batches: GenerationBa
 export type GenerationOutcomeView = {
 /**
  * `completed | incomplete | cancelled | needs_acknowledgement | inputs_changed |
- * segmentation_changed | already_finished`
+ * segmentation_changed | knowledge_selection_changed | already_finished`
  */
 state: string; operation: GenerationOperationView;
 /**
@@ -1161,7 +1161,11 @@ export type PdfPageProfile =
 export type PdfPageProfileInfo = { profile: PdfPageProfile; label: string; width: string; height: string; identifier_display: IdentifierDisplayMode }
 export type PdfProfileImageKind = "cover" | "print_cover"
 export type PdfProfileState = { active_profile: PdfPageProfile; available_profiles: PdfPageProfileInfo[]; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string; cover_path: string | null; print_cover_path: string | null }
-export type PlanSummaryView = { estimator: string; context_window: number; reserved_output_per_batch: number; available_input: number; passage_count: number; batch_count: number; instructions_tokens: number; previous_accepted_tokens: number }
+export type PlanSummaryView = { estimator: string; context_window: number; reserved_output_per_batch: number; available_input: number; passage_count: number; batch_count: number; instructions_tokens: number; previous_accepted_tokens: number;
+/**
+ * Input space this plan reserved for per-batch knowledge.
+ */
+knowledge_reserve_tokens: number }
 /**
  * Events emitted during book processing (serializable for Tauri events)
  */

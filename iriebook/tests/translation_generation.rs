@@ -16,6 +16,7 @@ use iriebook::{
             GenerationOutcome, GenerationPreview, GenerationRequest, TranslationGenerationManager,
         },
         translation_guidance::TranslationGuidanceManager,
+        translation_knowledge::TranslationKnowledgeManager,
     },
     resource_access::{
         chapter_operations::OperationStore,
@@ -31,6 +32,7 @@ use iriebook::{
         chapter_operations::{ModelProvenance, OperationStatus},
         translation::EditionManifest,
         translation_chapters::ChapterId,
+        translation_knowledge::{Guidance, KnowledgeFile, KnowledgeKind, KnowledgeStatus, Terminology},
     },
 };
 use iriebook_test_support::ScriptedProvider;
@@ -128,6 +130,23 @@ impl Fixture {
 
     fn chapter(&self) -> ChapterId {
         self.editorial.open(&self.edition).unwrap().state.chapters[0].id
+    }
+
+    fn knowledge(&self) -> TranslationKnowledgeManager {
+        TranslationKnowledgeManager
+    }
+
+    fn add_knowledge(&self, kind: KnowledgeKind) -> iriebook::utilities::translation_knowledge::KnowledgeId {
+        let expected = self
+            .knowledge()
+            .read(&self.edition)
+            .unwrap()
+            .map(|file| file.revision);
+        let file = self
+            .knowledge()
+            .add(&self.edition, expected, kind, "reviewed rationale")
+            .unwrap();
+        file.entries.last().unwrap().id
     }
 
     fn store(&self) -> OperationStore {
@@ -885,6 +904,7 @@ async fn an_interrupted_regeneration_cannot_produce_two_attempts_with_one_number
             batches: done.batches.clone(),
             estimator: done.estimator.clone(),
             partition: done.translation().unwrap().partition.clone(),
+            knowledge_selector: None,
         },
         chrono::Utc::now(),
     )
@@ -933,6 +953,7 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
                 batches: prior.batches.clone(),
                 estimator: prior.estimator.clone(),
                 partition: prior.translation().unwrap().partition.clone(),
+                knowledge_selector: None,
             },
             chrono::Utc::now(),
         )
@@ -1153,4 +1174,122 @@ async fn regenerating_during_a_live_run_is_refused_without_touching_its_record()
         !matches!(outcome, GenerationOutcome::AlreadyFinished(_)),
         "the live run must still settle on its own terms"
     );
+}
+
+#[test]
+fn preview_freezes_active_knowledge_and_records_the_selector() {
+    let f = Fixture::new();
+    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
+        text: "Dry wit.".into(),
+    }));
+    let chapter = f.chapter();
+    let preview = f.manager().preview(&f.edition, f.request(chapter)).unwrap();
+    let (operation, summary) = match preview {
+        GenerationPreview::Planned { operation, summary } => (operation, summary),
+        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+    };
+    let work = operation.translation().unwrap();
+    assert_eq!(
+        work.knowledge_selector.as_deref(),
+        Some(iriebook::engines::translation::knowledge_selection::SELECTOR)
+    );
+    assert!(summary.knowledge_reserve_tokens > 0);
+    let snapshot = work
+        .inputs
+        .knowledge
+        .as_ref()
+        .expect("active knowledge must be frozen");
+    let frozen = EditorialStore::read_snapshot(&f.edition, snapshot).unwrap();
+    let file: KnowledgeFile = serde_json::from_str(&frozen).unwrap();
+    assert_eq!(file.active().count(), 1);
+}
+
+#[tokio::test]
+async fn a_run_renders_selected_knowledge_and_never_a_disabled_entry() {
+    let f = Fixture::new();
+    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
+        text: "Dry wit.".into(),
+    }));
+    f.add_knowledge(KnowledgeKind::Terminology(Terminology {
+        source: "Paragraph".into(),
+        preferred: "Secțiune".into(),
+    }));
+    let disabled = f.add_knowledge(KnowledgeKind::Terminology(Terminology {
+        source: "AbsentWord".into(),
+        preferred: "Nicăieri".into(),
+    }));
+    let file = f.knowledge().read(&f.edition).unwrap().unwrap();
+    f.knowledge()
+        .set_status(&f.edition, file.revision, disabled, KnowledgeStatus::Disabled)
+        .unwrap();
+
+    let operation = f.preview();
+    let provider = ScriptedProvider::new();
+    f.manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    let calls = provider.calls();
+    assert!(!calls.is_empty());
+    let system = &calls[0].messages[0].content;
+    assert!(system.contains("Dry wit."));
+    assert!(system.contains("Secțiune"), "{system}");
+    assert!(!system.contains("Nicăieri"), "{system}");
+}
+
+#[tokio::test]
+async fn knowledge_edited_after_planning_does_not_change_that_run() {
+    let f = Fixture::new();
+    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
+        text: "First wording.".into(),
+    }));
+    let operation = f.preview();
+    // Edited after the plan: the next attempt may see it, this one must not.
+    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
+        text: "Second wording.".into(),
+    }));
+
+    let provider = ScriptedProvider::new();
+    f.manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    let system = &provider.calls()[0].messages[0].content;
+    assert!(system.contains("First wording."));
+    assert!(!system.contains("Second wording."));
+}
+
+#[test]
+fn guidance_that_exceeds_the_knowledge_allowance_refuses_before_persisting() {
+    let f = Fixture::new();
+    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
+        text: "x".repeat(200),
+    }));
+    let chapter = f.chapter();
+    let preview = f
+        .manager()
+        .preview(
+            &f.edition,
+            f.request_with(
+                chapter,
+                ContextBudget {
+                    context_window: 200,
+                    reserved_output: 40,
+                    safety_headroom: 20,
+                    protocol_overhead: 10,
+                },
+            ),
+        )
+        .unwrap();
+    match preview {
+        GenerationPreview::Refused(refusal) => assert!(
+            matches!(
+                refusal.reason,
+                iriebook::engines::translation::context_budget::RefusalReason::KnowledgeExceedsReserve { .. }
+            ),
+            "{refusal:?}"
+        ),
+        GenerationPreview::Planned { .. } => panic!("guidance must not be shortened silently"),
+    }
+    assert!(f.store().list().unwrap().is_empty());
 }

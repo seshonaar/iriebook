@@ -16,6 +16,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BatchPrompt<'a> {
     pub instructions: &'a str,
+    /// Knowledge selected for this batch, already bounded by the plan's reserve. Bind, like
+    /// instructions; empty means the plan selected none.
+    pub knowledge: &'a str,
     pub source_language: &'a str,
     pub target_language: &'a str,
     pub previous_accepted: Option<&'a str>,
@@ -51,6 +54,10 @@ pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
     if !prompt.instructions.trim().is_empty() {
         system.push_str("\n\nAuthorial guidance (binding, apply consistently):\n");
         system.push_str(prompt.instructions);
+    }
+    if !prompt.knowledge.trim().is_empty() {
+        system.push_str("\n\nLearned knowledge from this edition (binding, apply consistently):\n");
+        system.push_str(prompt.knowledge);
     }
 
     let mut user = String::new();
@@ -114,6 +121,7 @@ pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
 pub struct PromptSummary {
     pub passage_count: u32,
     pub instructions_chars: u32,
+    pub knowledge_chars: u32,
     pub previous_accepted_chars: u32,
     pub neighbour_count: u32,
 }
@@ -122,6 +130,7 @@ pub fn summary(prompt: &BatchPrompt<'_>) -> PromptSummary {
     PromptSummary {
         passage_count: prompt.passages.len() as u32,
         instructions_chars: prompt.instructions.chars().count() as u32,
+        knowledge_chars: prompt.knowledge.chars().count() as u32,
         previous_accepted_chars: prompt
             .previous_accepted
             .map(|text| text.chars().count() as u32)
@@ -137,6 +146,7 @@ mod tests {
     fn prompt<'a>(passages: &'a [&'a str]) -> BatchPrompt<'a> {
         BatchPrompt {
             instructions: "Keep the narrator's irony.",
+            knowledge: "",
             source_language: "ro",
             target_language: "en",
             previous_accepted: None,
@@ -170,6 +180,22 @@ mod tests {
     }
 
     #[test]
+    fn knowledge_is_rendered_as_binding_and_never_when_empty() {
+        let with = messages(&BatchPrompt {
+            knowledge: "Authorial voice:\n- Dry wit.\n",
+            ..prompt(&["Source."])
+        });
+        assert!(
+            with[0]
+                .content
+                .contains("Learned knowledge from this edition (binding, apply consistently):")
+        );
+        assert!(with[0].content.contains("Dry wit."));
+        let without = messages(&prompt(&["Source."]));
+        assert!(!without[0].content.contains("Learned knowledge"));
+    }
+
+    #[test]
     fn assembly_is_deterministic() {
         let first = messages(&prompt(&["A.", "B."]));
         let second = messages(&prompt(&["A.", "B."]));
@@ -185,5 +211,6 @@ mod tests {
         assert_eq!(summary.passage_count, 2);
         assert_eq!(summary.previous_accepted_chars, 3);
         assert_eq!(summary.instructions_chars, 26);
+        assert_eq!(summary.knowledge_chars, 0);
     }
 }

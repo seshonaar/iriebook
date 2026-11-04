@@ -10,9 +10,10 @@ use crate::{
         translation::{
             context_budget::{
                 Assembly, ContextBudget, ContextRefusal, ContextRequest, ContextSummary,
-                segmentation_digest,
+                RefusalReason, segmentation_digest,
             },
             generation_validation::ValidationRequest,
+            knowledge_selection,
             prompt_assembly::BatchPrompt,
         },
     },
@@ -20,6 +21,7 @@ use crate::{
         editorial_manager::EditorialManager,
         generation_locks::{ChapterGenerationLease, ChapterGenerationLocks},
         translation_guidance::TranslationGuidanceManager,
+        translation_knowledge::TranslationKnowledgeManager,
     },
     resource_access::{
         chapter_operations::OperationStore,
@@ -38,6 +40,7 @@ use crate::{
         editorial::{EditorialWorkspace, SnapshotId},
         translation::EditionId,
         translation_chapters::ChapterId,
+        translation_knowledge::{KnowledgeEntry, KnowledgeFile},
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -108,6 +111,11 @@ pub enum GenerationOutcome {
     /// A different segmentation would send different text for the same plan. Refuse rather
     /// than silently translating a different division of the source.
     SegmentationChanged {
+        operation: ChapterOperation,
+    },
+    /// The build would select knowledge differently for the same frozen evidence. Refuse
+    /// rather than silently send a different block.
+    KnowledgeSelectionChanged {
         operation: ChapterOperation,
     },
     AlreadyFinished(ChapterOperation),
@@ -224,6 +232,15 @@ impl TranslationGenerationManager {
         // Both homes, labelled and verbatim. The callers supply no guidance text: the plan
         // reads what is durable now, so what it snapshots is what it saw.
         let guidance = TranslationGuidanceManager.read(&request.source, edition)?;
+        // Edition knowledge is read now and frozen by the plan. A later edit changes the next
+        // attempt, never this one; the snapshot is what a resume selects from.
+        let knowledge = TranslationKnowledgeManager.read(edition)?;
+        let active: Vec<KnowledgeEntry> = knowledge
+            .as_ref()
+            .map(|file| file.active().cloned().collect())
+            .unwrap_or_default();
+        let knowledge_allowance =
+            knowledge_selection::allowance(request.budget.available_input(), &active);
 
         let workspace = self.editorial.open(edition)?;
         let chapter_source = workspace
@@ -252,11 +269,29 @@ impl TranslationGenerationManager {
             // Surrounding material is optional and currently omitted: the workspace cannot
             // yet offer adjacent chapters without inventing relevance.
             neighbours: &[],
+            knowledge_reserve_tokens: knowledge_allowance,
         })?;
         let plan = match assembly {
             Assembly::Refused(refusal) => return Ok(GenerationPreview::Refused(refusal)),
             Assembly::Fits(plan) => plan,
         };
+        // Guidance goes in first and refuses if it cannot fit. Terminology is trimmed instead,
+        // and the trim is disclosed by the preview. Never the other way round.
+        let guidance_tokens = knowledge_selection::guidance_tokens(&active);
+        if guidance_tokens > knowledge_allowance {
+            return Ok(GenerationPreview::Refused(ContextRefusal {
+                message: format!(
+                    "Active authorial guidance needs {guidance_tokens} tokens but one batch's \
+                     knowledge allowance is {knowledge_allowance}. Disable knowledge entries or \
+                     choose a model with a larger window; guidance is never shortened silently."
+                ),
+                reason: RefusalReason::KnowledgeExceedsReserve {
+                    knowledge_tokens: guidance_tokens,
+                    allowance_tokens: knowledge_allowance,
+                },
+                summary: plan.summary,
+            }));
+        }
 
         let store = OperationStore::new(edition);
         let lease = store.lease()?;
@@ -266,8 +301,26 @@ impl TranslationGenerationManager {
         } else {
             Some(lease.store_snapshot(&guidance.composed.text)?)
         };
+        // Only active knowledge is worth freezing: a file whose entries are all disabled
+        // selects nothing, and "nothing" has one representation.
+        let knowledge_snapshot = if active.is_empty() {
+            None
+        } else {
+            let file = knowledge
+                .as_ref()
+                .context("Active knowledge has no file to freeze")?;
+            Some(lease.store_snapshot(&serde_json::to_string(file)?)?)
+        };
+        let knowledge_selector = knowledge_snapshot
+            .as_ref()
+            .map(|_| knowledge_selection::SELECTOR.to_string());
         let inputs = self
-            .evidence(&workspace, request.chapter, instructions, None)?
+            .evidence(
+                &workspace,
+                request.chapter,
+                instructions,
+                knowledge_snapshot,
+            )?
             .context("Chapter does not belong to this edition")?;
         let segmented = self.contexts.segment(&chapter_source);
 
@@ -308,6 +361,7 @@ impl TranslationGenerationManager {
                     self.contexts.segmenter(),
                     segmentation_digest(&segmented),
                 )?,
+                knowledge_selector,
             },
             Utc::now(),
         )?;
@@ -370,9 +424,18 @@ impl TranslationGenerationManager {
         let segmented = self.contexts.segment(&source_text);
         // The whole resume decision is one call: inputs and partition together, compared by
         // the aggregate over the kind-exhaustive pair. This loop holds no half of the rule.
+        // The selector is part of the work identity: a build that would choose differently must
+        // refuse the resume rather than send a block the plan never saw.
+        let knowledge_selector = operation
+            .translation()?
+            .inputs
+            .knowledge
+            .is_some()
+            .then(|| knowledge_selection::SELECTOR.to_string());
         let current_work = OperationWork::TranslateChapter(TranslationWork {
             inputs: current,
             partition: Partition::new(self.contexts.segmenter(), segmentation_digest(&segmented))?,
+            knowledge_selector,
         });
         match operation.resume_verdict(&current_work) {
             ResumeVerdict::Matches => {}
@@ -382,11 +445,38 @@ impl TranslationGenerationManager {
             ResumeVerdict::PartitionChanged => {
                 return Ok(GenerationOutcome::SegmentationChanged { operation });
             }
+            ResumeVerdict::KnowledgeSelectionChanged => {
+                return Ok(GenerationOutcome::KnowledgeSelectionChanged { operation });
+            }
         }
         let instructions = match &operation.translation()?.inputs.instructions {
             Some(id) => EditorialStore::read_snapshot(edition, id)?,
             None => String::new(),
         };
+        // Selection is recomputed from the frozen file, never from today's knowledge: the plan
+        // decided what this attempt may see.
+        let knowledge = match &operation.translation()?.inputs.knowledge {
+            Some(id) => {
+                let file: KnowledgeFile =
+                    serde_json::from_str(&EditorialStore::read_snapshot(edition, id)?)
+                        .context("The frozen knowledge is unreadable")?;
+                file.validate()?;
+                Some(file)
+            }
+            None => None,
+        };
+        let active: Vec<KnowledgeEntry> = knowledge
+            .as_ref()
+            .map(|file| file.active().cloned().collect())
+            .unwrap_or_default();
+        let planned_budget = ContextBudget {
+            context_window: operation.budget.context_window,
+            reserved_output: operation.budget.reserved_output,
+            safety_headroom: operation.budget.safety_headroom,
+            protocol_overhead: operation.budget.protocol_overhead,
+        };
+        let knowledge_allowance =
+            knowledge_selection::allowance(planned_budget.available_input(), &active);
         let accepted = operation
             .translation()?
             .inputs
@@ -425,8 +515,18 @@ impl TranslationGenerationManager {
                 .iter()
                 .map(|passage| passage.text)
                 .collect();
+            let selected = knowledge_selection::select(&active, &slice, knowledge_allowance)
+                .map_err(|refusal| {
+                    anyhow::anyhow!(
+                        "The planned knowledge needs {} tokens but its reserve holds {}; this \
+                         attempt cannot be resumed safely",
+                        refusal.guidance_tokens,
+                        refusal.allowance_tokens
+                    )
+                })?;
             let messages = self.prompts.messages(&BatchPrompt {
                 instructions: &instructions,
+                knowledge: &selected.text,
                 source_language: manifest.source_language.as_str(),
                 target_language: manifest.target_language.as_str(),
                 previous_accepted: accepted.as_deref(),
