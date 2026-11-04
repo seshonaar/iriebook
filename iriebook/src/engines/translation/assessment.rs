@@ -6,7 +6,14 @@
 //! verified is rejected, and a batch with a rejected finding does not count as covered. Coverage
 //! and verdict are engine values; the model never supplies either.
 
+use crate::utilities::{
+    chapter_operations::{ModelProvenance, OperationBudget, OperationId},
+    editorial::SnapshotId,
+    translation::EditionId,
+    translation_chapters::ChapterId,
+};
 use anyhow::{Result, ensure};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -221,6 +228,38 @@ fn context_after(translation: &str, end: usize) -> String {
     translation[end..to].to_owned()
 }
 
+/// What an assessment was made from. The report binds itself to its operation and its assessed
+/// evidence, so it can be interpreted without ambient state: the operation supplies the batch
+/// scopes, the snapshots supply the text those scopes address.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssessmentProvenance {
+    pub operation: OperationId,
+    pub edition_id: EditionId,
+    pub chapter: ChapterId,
+    pub model: ModelProvenance,
+    pub budget: OperationBudget,
+    pub source_manuscript: SnapshotId,
+    pub chapter_source: SnapshotId,
+    pub translation: SnapshotId,
+    pub instructions: Option<SnapshotId>,
+    pub knowledge: Option<SnapshotId>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl AssessmentProvenance {
+    fn validate(&self) -> Result<()> {
+        ensure!(!self.operation.is_nil(), "Assessment needs a real operation");
+        ensure!(!self.edition_id.is_nil(), "Assessment needs a real edition");
+        ensure!(!self.chapter.is_nil(), "Assessment needs a real chapter");
+        ensure!(
+            !self.model.provider.trim().is_empty() && !self.model.model.trim().is_empty(),
+            "Assessment provenance needs a provider and a model"
+        );
+        Ok(())
+    }
+}
+
 /// The chapter-level report: the engine's consolidated result. It owns its format version and
 /// validates that its verdict follows from its own coverage and findings, so a durable report
 /// cannot carry a reassuring value its facts do not support.
@@ -228,6 +267,7 @@ fn context_after(translation: &str, end: usize) -> String {
 #[serde(deny_unknown_fields)]
 pub struct AssessmentReport {
     pub format_version: u32,
+    pub provenance: AssessmentProvenance,
     pub planned_batches: u32,
     pub coverage: Coverage,
     pub verdict: Option<Verdict>,
@@ -238,7 +278,11 @@ impl AssessmentReport {
     /// Consolidate the batches that contributed. Findings stay in batch order and keep their
     /// batch-relative anchors; duplicates within one batch (same span, category and rationale)
     /// collapse to one. No model call is involved, and no finding is moved between batches.
-    pub fn consolidate(planned: u32, outcomes: &[BatchOutcome]) -> Self {
+    pub fn consolidate(
+        provenance: AssessmentProvenance,
+        planned: u32,
+        outcomes: &[BatchOutcome],
+    ) -> Self {
         let coverage = coverage(planned, outcomes);
         let mut findings: Vec<Finding> = outcomes
             .iter()
@@ -290,6 +334,7 @@ impl AssessmentReport {
         let verdict = verdict(&coverage, &findings);
         Self {
             format_version: ASSESSMENT_FORMAT_VERSION,
+            provenance,
             planned_batches: planned,
             coverage,
             verdict,
@@ -304,6 +349,7 @@ impl AssessmentReport {
             self.format_version,
             ASSESSMENT_FORMAT_VERSION
         );
+        self.provenance.validate()?;
         ensure!(
             self.planned_batches >= 1,
             "An assessment plan needs at least one batch"
@@ -479,6 +525,28 @@ mod tests {
         );
     }
 
+    fn provenance() -> AssessmentProvenance {
+        AssessmentProvenance {
+            operation: OperationId::new(),
+            edition_id: EditionId::new(),
+            chapter: ChapterId::new(),
+            model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+            budget: OperationBudget {
+                context_window: 8192,
+                reserved_output: 400,
+                safety_headroom: 200,
+                protocol_overhead: 50,
+                reasoning_effort: crate::utilities::chapter_operations::ReasoningEffort::None,
+            },
+            source_manuscript: SnapshotId::for_text("manuscript"),
+            chapter_source: SnapshotId::for_text("source"),
+            translation: SnapshotId::for_text("translation"),
+            instructions: None,
+            knowledge: None,
+            created_at: Utc::now(),
+        }
+    }
+
     fn finding(
         batch: u32,
         target: &str,
@@ -509,7 +577,7 @@ mod tests {
             BatchOutcome::Invalid(Violation::Malformed("no response".into())),
             BatchOutcome::Valid(vec![finding(2, "b", FindingCategory::Phrasing, Severity::Minor)]),
         ];
-        let report = AssessmentReport::consolidate(3, &outcomes);
+        let report = AssessmentReport::consolidate(provenance(), 3, &outcomes);
         assert_eq!(report.coverage, Coverage::Partial { batches: vec![1] });
         assert_eq!(report.verdict, None);
         assert_eq!(report.findings.len(), 2);
@@ -521,7 +589,7 @@ mod tests {
     #[test]
     fn duplicate_findings_within_a_batch_collapse_to_one() {
         let duplicate = finding(0, "a", FindingCategory::Voice, Severity::Minor);
-        let report = AssessmentReport::consolidate(
+        let report = AssessmentReport::consolidate(provenance(), 
             1,
             &[BatchOutcome::Valid(vec![duplicate.clone(), duplicate])],
         );
@@ -532,7 +600,7 @@ mod tests {
 
     #[test]
     fn a_complete_clean_report_is_acceptable_and_validates() {
-        let report = AssessmentReport::consolidate(1, &[BatchOutcome::Valid(Vec::new())]);
+        let report = AssessmentReport::consolidate(provenance(), 1, &[BatchOutcome::Valid(Vec::new())]);
         assert_eq!(report.coverage, Coverage::Complete);
         assert_eq!(report.verdict, Some(Verdict::Acceptable));
         report.validate().unwrap();
@@ -540,7 +608,7 @@ mod tests {
 
     #[test]
     fn a_partial_report_cannot_carry_a_verdict() {
-        let mut report = AssessmentReport::consolidate(
+        let mut report = AssessmentReport::consolidate(provenance(), 
             2,
             &[
                 BatchOutcome::Valid(Vec::new()),
@@ -554,18 +622,18 @@ mod tests {
 
     #[test]
     fn a_version_or_a_verdict_that_does_not_follow_is_refused() {
-        let mut report = AssessmentReport::consolidate(1, &[BatchOutcome::Valid(Vec::new())]);
+        let mut report = AssessmentReport::consolidate(provenance(), 1, &[BatchOutcome::Valid(Vec::new())]);
         report.format_version = ASSESSMENT_FORMAT_VERSION + 1;
         assert!(report.validate().is_err());
 
-        let mut report = AssessmentReport::consolidate(1, &[BatchOutcome::Valid(Vec::new())]);
+        let mut report = AssessmentReport::consolidate(provenance(), 1, &[BatchOutcome::Valid(Vec::new())]);
         report.verdict = Some(Verdict::NeedsAttention);
         assert!(report.validate().is_err());
     }
 
     #[test]
     fn a_finding_cannot_come_from_an_uncovered_batch_or_outside_the_plan() {
-        let mut report = AssessmentReport::consolidate(
+        let mut report = AssessmentReport::consolidate(provenance(), 
             2,
             &[
                 BatchOutcome::Valid(Vec::new()),
@@ -577,7 +645,7 @@ mod tests {
             .push(finding(1, "a", FindingCategory::Meaning, Severity::Major));
         assert!(report.validate().is_err());
 
-        let mut report = AssessmentReport::consolidate(1, &[BatchOutcome::Valid(Vec::new())]);
+        let mut report = AssessmentReport::consolidate(provenance(), 1, &[BatchOutcome::Valid(Vec::new())]);
         report
             .findings
             .push(finding(7, "a", FindingCategory::Meaning, Severity::Major));
@@ -592,7 +660,7 @@ mod tests {
         critical.severity = Severity::Critical;
         let critical_id = critical.id;
         let report =
-            AssessmentReport::consolidate(1, &[BatchOutcome::Valid(vec![minor, critical])]);
+            AssessmentReport::consolidate(provenance(), 1, &[BatchOutcome::Valid(vec![minor, critical])]);
         assert_eq!(report.findings.len(), 1);
         assert_eq!(report.findings[0].severity, Severity::Critical);
         assert_eq!(report.findings[0].id, critical_id);
@@ -602,7 +670,7 @@ mod tests {
 
     #[test]
     fn validate_refuses_a_span_that_does_not_match_its_target() {
-        let mut report = AssessmentReport::consolidate(
+        let mut report = AssessmentReport::consolidate(provenance(), 
             1,
             &[BatchOutcome::Valid(vec![finding(
                 0,
@@ -620,7 +688,7 @@ mod tests {
     fn validate_refuses_a_repeated_finding_identity() {
         let finding = finding(0, "abc", FindingCategory::Meaning, Severity::Minor);
         let mut report =
-            AssessmentReport::consolidate(1, &[BatchOutcome::Valid(vec![finding.clone()])]);
+            AssessmentReport::consolidate(provenance(), 1, &[BatchOutcome::Valid(vec![finding.clone()])]);
         report.findings.push(finding);
         let error = report.validate().unwrap_err();
         assert!(error.to_string().contains("repeat"), "{error}");
