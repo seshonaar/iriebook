@@ -56,6 +56,9 @@ pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
         system.push_str(prompt.instructions);
     }
     if !prompt.knowledge.trim().is_empty() {
+        // Fixed prompt scaffolding, emitted only when a block exists. Its cost is owned by
+        // ContextBudget::PROTOCOL_OVERHEAD, not by the knowledge reserve; the reserve bounds
+        // the selected text alone.
         system.push_str("\n\nLearned knowledge from this edition (binding, apply consistently):\n");
         system.push_str(prompt.knowledge);
     }
