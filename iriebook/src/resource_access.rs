@@ -42,6 +42,7 @@ pub mod translation_instructions;
 pub mod translation_knowledge;
 pub mod translation_provider;
 pub mod translation_providers;
+pub mod assessment_store;
 pub mod translation_store;
 
 // Re-export commonly used types for convenience
