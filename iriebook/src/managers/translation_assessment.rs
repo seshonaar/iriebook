@@ -1,0 +1,745 @@
+//! Assessment orchestration over durable operations.
+//!
+//! The manager plans a bounded set of aligned source/translation pairs, runs or resumes the
+//! missing batches through the shared operation lifecycle, consolidates only after every batch
+//! has an outcome, and publishes one immutable report. It holds no edition lease across a
+//! provider call and never renders a finding itself: discovery goes through the gate.
+
+use crate::{
+    engines::{
+        traits::TranslationContextEngine,
+        translation::{
+            assessment_prompt::{self, AssessmentPrompt},
+            assessment_verification::{Uninterpretable, VerifiedReport, verify},
+            context_budget::{
+                Assembly, ContextBudget, ContextRefusal, ContextRequest, ContextSummary,
+                RefusalReason, segmentation_digest,
+            },
+            packing::{AlignmentRefusal, aligned_units},
+        },
+    },
+    managers::{
+        editorial_manager::EditorialManager,
+        generation_locks::{ChapterGenerationLease, ChapterGenerationLocks},
+        operation_runs::{OperationRuns, RunSignal},
+        translation_evidence,
+    },
+    resource_access::{
+        assessment_store::AssessmentStore,
+        chapter_operations::OperationStore,
+        editorial_store::EditorialStore,
+        translation_provider::{ProviderErrorKind, TranslationProvider, TranslationRequest},
+        translation_store::TranslationStore,
+    },
+    utilities::{
+        assessment::{
+            self, AssessmentEvidence, AssessmentProvenance, AssessmentReport, AssessmentStaleness,
+            resolve_batch,
+        },
+        chapter_operations::{
+            AssessmentInputs, AssessmentPlan, AssessmentWork, BatchScope, ChapterOperation,
+            ModelProvenance, OperationBudget, OperationId, OperationKind, OperationStatus,
+            OperationWork, Partition, PlannedBatch, ReasoningEffort, ResumeVerdict,
+        },
+        editorial::{EditorialWorkspace, SnapshotId},
+        translation::{EditionId, LanguageTag},
+        translation_chapters::ChapterId,
+    },
+};
+use anyhow::{Context, Result, ensure};
+use chrono::Utc;
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+
+pub struct TranslationAssessmentManager {
+    editorial: Arc<EditorialManager>,
+    contexts: Arc<dyn TranslationContextEngine>,
+    locks: Arc<ChapterGenerationLocks>,
+    /// Live assessment runs in this process, through the shared registry.
+    runs: OperationRuns,
+}
+
+/// What the caller asks for. The assessor role is resolved by the caller; this manager records
+/// the resolved model rather than choosing one.
+pub struct AssessmentRequest {
+    pub chapter: ChapterId,
+    pub model: ModelProvenance,
+    pub budget: ContextBudget,
+    pub effort: ReasoningEffort,
+    /// The language rationales must be written in, independent of the target language.
+    pub review_language: String,
+    /// The original book this edition descends from. Validated against durable lineage before
+    /// shared guidance is read, so a wrong path refuses rather than silently dropping it.
+    pub source: PathBuf,
+}
+
+// Shaped for one call at a time; boxing would only add indirection.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug)]
+pub enum AssessmentPreview {
+    Planned {
+        operation: ChapterOperation,
+        summary: ContextSummary,
+    },
+    Refused(ContextRefusal),
+    /// The source and working translation do not divide into the same number of passages.
+    /// Assessment cannot invent an alignment, so nothing is persisted.
+    Unaligned(AlignmentRefusal),
+}
+
+// Shaped for one call at a time; boxing would only add indirection.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug)]
+pub enum AssessmentOutcome {
+    Completed {
+        operation: ChapterOperation,
+        report: AssessmentReport,
+    },
+    /// The operation was already complete; the report is returned or published if a crash
+    /// happened between settlement and publication.
+    AlreadyFinished {
+        operation: ChapterOperation,
+        report: AssessmentReport,
+    },
+    Incomplete(ChapterOperation),
+    Cancelled(ChapterOperation),
+    NeedsAcknowledgement {
+        operation: ChapterOperation,
+        batches: Vec<u32>,
+    },
+    InputsChanged(ChapterOperation),
+    SegmentationChanged(ChapterOperation),
+    KnowledgeSelectionChanged(ChapterOperation),
+}
+
+/// What a reader is allowed to do with a stored report. Only `Applicable` carries findings, and
+/// it can only be produced by the gate.
+#[derive(Debug)]
+pub enum ReportReading {
+    Applicable(VerifiedReport),
+    Uninterpretable {
+        report: AssessmentReport,
+        reason: Uninterpretable,
+    },
+}
+
+impl TranslationAssessmentManager {
+    pub fn new(
+        editorial: Arc<EditorialManager>,
+        contexts: Arc<dyn TranslationContextEngine>,
+        locks: Arc<ChapterGenerationLocks>,
+    ) -> Self {
+        Self {
+            editorial,
+            contexts,
+            locks,
+            runs: OperationRuns::new(),
+        }
+    }
+
+    pub fn locks(&self) -> &Arc<ChapterGenerationLocks> {
+        &self.locks
+    }
+
+    /// Plan one bounded assessment attempt and persist it. A refusal or misalignment persists
+    /// nothing: there is no half-planned assessment to clean up.
+    pub fn preview(&self, edition: &Path, request: AssessmentRequest) -> Result<AssessmentPreview> {
+        let manifest =
+            TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
+        let source = TranslationStore::load_source(&request.source).with_context(|| {
+            format!(
+                "The source book for this edition is unavailable: {}",
+                request.source.display()
+            )
+        })?;
+        let source = source.context("The source book is not registered")?;
+        ensure!(
+            source.source_id == manifest.source_id,
+            "The source book does not belong to this edition's lineage"
+        );
+        let review_language = LanguageTag::parse(&request.review_language)?
+            .as_str()
+            .to_owned();
+
+        let sources = translation_evidence::read(edition, &request.source)?;
+        let knowledge_allowance = sources.allowance(request.budget);
+        let workspace = self.editorial.open(edition)?;
+        let chapter = workspace
+            .state
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == request.chapter)
+            .context("Chapter source text is unavailable")?;
+        let source_text = EditorialStore::read_snapshot(edition, &chapter.source)?;
+        let translation_text = EditorialStore::read_snapshot(edition, &chapter.working)?;
+        let units = match aligned_units(&source_text, &translation_text) {
+            Ok(units) => units,
+            Err(refusal) => return Ok(AssessmentPreview::Unaligned(refusal)),
+        };
+        let assembly = self.contexts.assemble_units(
+            &ContextRequest {
+                budget: request.budget,
+                instructions: &sources.instructions,
+                chapter_source: &source_text,
+                previous_accepted: None,
+                neighbours: &[],
+                knowledge_reserve_tokens: knowledge_allowance,
+            },
+            &units,
+        )?;
+        let plan = match assembly {
+            Assembly::Refused(refusal) => return Ok(AssessmentPreview::Refused(refusal)),
+            Assembly::Fits(plan) => plan,
+        };
+        let guidance_tokens = sources.guidance_tokens();
+        if guidance_tokens > knowledge_allowance {
+            return Ok(AssessmentPreview::Refused(ContextRefusal {
+                message: format!(
+                    "Active authorial guidance needs {guidance_tokens} tokens but one batch's \
+                     knowledge allowance is {knowledge_allowance}. Disable knowledge entries or \
+                     choose a model with a larger window; guidance is never shortened silently."
+                ),
+                reason: RefusalReason::KnowledgeExceedsReserve {
+                    knowledge_tokens: guidance_tokens,
+                    allowance_tokens: knowledge_allowance,
+                },
+                summary: plan.summary,
+            }));
+        }
+
+        let store = OperationStore::new(edition);
+        let lease = store.lease()?;
+        let frozen = translation_evidence::freeze(&lease, &sources)?;
+        let inputs = self.evidence(
+            &workspace,
+            request.chapter,
+            frozen.instructions,
+            frozen.knowledge,
+            manifest.source_language.as_str(),
+            manifest.target_language.as_str(),
+            &review_language,
+        )?;
+        let knowledge_selector = sources.selector(self.contexts.estimator());
+        let segmented = self.contexts.segment(&source_text);
+        let mut batches = Vec::with_capacity(plan.batches.len());
+        for batch in &plan.batches {
+            let slice: Vec<&str> = segmented
+                .get(batch.passage_start as usize..batch.passage_end as usize)
+                .context("Planned passage range is outside the captured chapter")?
+                .iter()
+                .map(|passage| passage.text)
+                .collect();
+            let frozen =
+                translation_evidence::freeze_batch(&lease, &sources, knowledge_allowance, &slice)?;
+            batches.push(
+                PlannedBatch::planned(
+                    batch.index,
+                    batch.passage_start,
+                    batch.passage_end,
+                    batch.estimated_input_tokens,
+                    batch.reserved_output_tokens,
+                )
+                .with_scope(BatchScope::paired_passages(
+                    batch.passage_start,
+                    batch.passage_end,
+                ))
+                .with_knowledge(frozen.knowledge)
+                .with_knowledge_facts(frozen.facts),
+            );
+        }
+
+        let operation = ChapterOperation::assess(
+            AssessmentPlan {
+                edition_id: manifest.edition_id,
+                chapter: request.chapter,
+                attempt: 1,
+                supersedes: None,
+                model: request.model,
+                budget: OperationBudget {
+                    context_window: request.budget.context_window,
+                    reserved_output: request.budget.reserved_output,
+                    safety_headroom: request.budget.safety_headroom,
+                    protocol_overhead: request.budget.protocol_overhead,
+                    reasoning_effort: request.effort,
+                },
+                inputs,
+                batches,
+                estimator: plan.summary.estimator.clone(),
+                partition: Partition::new(
+                    self.contexts.segmenter(),
+                    segmentation_digest(&segmented),
+                )?,
+                knowledge_selector,
+            },
+            Utc::now(),
+        )?;
+        lease.save_new(&operation)?;
+        Ok(AssessmentPreview::Planned {
+            operation,
+            summary: plan.summary,
+        })
+    }
+
+    /// Run or resume the missing batches of one assessment.
+    pub async fn run(
+        &self,
+        edition: &Path,
+        id: OperationId,
+        provider: &dyn TranslationProvider,
+    ) -> Result<AssessmentOutcome> {
+        let store = OperationStore::new(edition);
+        let mut operation = store.lease()?.load(id)?;
+        ensure!(
+            operation.kind() == OperationKind::AssessChapter,
+            "This operation is not an assessment"
+        );
+        let (_owned, signal) = self.begin_run(operation.edition_id, operation.chapter, id)?;
+
+        let recovered = store.lease()?.recover(&operation, Utc::now())?;
+        if let Some(recovered) = recovered {
+            operation = recovered;
+        }
+        if operation.status == OperationStatus::Completed {
+            let report = self.publish_report(edition, &operation)?;
+            return Ok(AssessmentOutcome::AlreadyFinished { operation, report });
+        }
+        if operation.status == OperationStatus::Superseded {
+            anyhow::bail!("This assessment attempt has been superseded");
+        }
+        let unknown = operation.unacknowledged_unknown();
+        if !unknown.is_empty() {
+            return Ok(AssessmentOutcome::NeedsAcknowledgement {
+                operation,
+                batches: unknown,
+            });
+        }
+        let current = self
+            .current_inputs(edition, &operation)?
+            .context("The chapter no longer exists in this edition")?;
+        let source_text = EditorialStore::read_snapshot(edition, &current.chapter_source)?;
+        let segmented = self.contexts.segment(&source_text);
+        let knowledge_selector = operation.assessment()?.inputs.knowledge.is_some().then(|| {
+            crate::engines::translation::knowledge_selection::selector_identity(
+                self.contexts.estimator(),
+            )
+        });
+        let current_work = OperationWork::AssessChapter(AssessmentWork {
+            inputs: current,
+            partition: Partition::new(self.contexts.segmenter(), segmentation_digest(&segmented))?,
+            knowledge_selector,
+        });
+        match operation.resume_verdict(&current_work) {
+            ResumeVerdict::Matches => {}
+            ResumeVerdict::EvidenceChanged => {
+                return Ok(AssessmentOutcome::InputsChanged(operation));
+            }
+            ResumeVerdict::PartitionChanged => {
+                return Ok(AssessmentOutcome::SegmentationChanged(operation));
+            }
+            ResumeVerdict::KnowledgeSelectionChanged => {
+                return Ok(AssessmentOutcome::KnowledgeSelectionChanged(operation));
+            }
+        }
+
+        let work = operation.assessment()?.clone();
+        let instructions = match &work.inputs.instructions {
+            Some(snapshot) => EditorialStore::read_snapshot(edition, snapshot)?,
+            None => String::new(),
+        };
+        let translation_text = EditorialStore::read_snapshot(edition, &work.inputs.translation)?;
+        let translation_passages = self.contexts.segment(&translation_text);
+
+        let resumable = operation.resumable_batches();
+        if resumable.iter().any(|index| operation.needs_reset(*index)) {
+            let mut reset = operation.clone();
+            for index in &resumable {
+                if reset.needs_reset(*index) {
+                    reset.reset_for_retry(*index, Utc::now())?;
+                }
+            }
+            store.lease()?.save(&operation, &reset)?;
+            operation = reset;
+        }
+
+        for index in operation.resumable_batches() {
+            if signal.signal().is_cancelled() {
+                operation = crate::managers::operation_runs::cancel_owned(edition, operation)?;
+                return Ok(AssessmentOutcome::Cancelled(operation));
+            }
+            let batch = operation.batch(index)?;
+            let (start, end) = batch
+                .scope
+                .as_paired_passages()
+                .context("An assessment runner cannot dispatch a batch without paired passages")?;
+            let source_slice: Vec<&str> = segmented
+                .get(start as usize..end as usize)
+                .context("Planned passage range is outside the captured chapter")?
+                .iter()
+                .map(|passage| passage.text)
+                .collect();
+            let translation_slice: Vec<&str> = translation_passages
+                .get(start as usize..end as usize)
+                .context("The working translation no longer pairs with the captured chapter")?
+                .iter()
+                .map(|passage| passage.text)
+                .collect();
+            let knowledge = match &batch.knowledge {
+                Some(snapshot) => EditorialStore::read_snapshot(edition, snapshot)?,
+                None => String::new(),
+            };
+            let messages = assessment_prompt::messages(&AssessmentPrompt {
+                source_language: &work.inputs.source_language,
+                target_language: &work.inputs.target_language,
+                review_language: &work.inputs.review_language,
+                instructions: &instructions,
+                knowledge: &knowledge,
+                source: &source_slice,
+                translation: &translation_slice,
+            });
+            let request = TranslationRequest {
+                model: operation.model.model.clone(),
+                messages,
+                reserved_output_tokens: batch.reserved_output_tokens,
+                reasoning_effort: Some(operation.budget.reasoning_effort),
+            };
+            let digest = format!(
+                "sha256:{}",
+                SnapshotId::for_text(
+                    &serde_json::to_string(&request).context("Cannot digest the request")?
+                )
+                .as_str()
+            );
+
+            operation = store
+                .lease()?
+                .dispatch(&operation, index, digest, Utc::now())?;
+            match provider.translate(request, signal.signal().clone()).await {
+                Ok(response) => {
+                    // The raw response is the durable output. Structural resolution happens
+                    // once, at consolidation: a malformed response is an assessed batch with
+                    // no contribution, never a reason to discard what the model said.
+                    operation = store.lease()?.record_output(
+                        &operation,
+                        index,
+                        &response.text,
+                        response.usage,
+                        Utc::now(),
+                    )?;
+                }
+                Err(error) if error.kind == ProviderErrorKind::Cancelled => {
+                    operation = crate::managers::operation_runs::cancel_owned(edition, operation)?;
+                    return Ok(AssessmentOutcome::Cancelled(operation));
+                }
+                Err(error) => {
+                    operation = store.lease()?.record_failure(
+                        &operation,
+                        index,
+                        error.to_string(),
+                        Utc::now(),
+                    )?;
+                    break;
+                }
+            }
+        }
+
+        let mut settled = operation.clone();
+        settled.settle(Utc::now())?;
+        store.lease()?.save(&operation, &settled)?;
+        operation = settled;
+        if operation.status == OperationStatus::Completed {
+            let report = self.publish_report(edition, &operation)?;
+            Ok(AssessmentOutcome::Completed { operation, report })
+        } else {
+            Ok(AssessmentOutcome::Incomplete(operation))
+        }
+    }
+
+    /// A plain read: no recovery, no writes.
+    pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
+        OperationStore::new(edition).lease()?.load(id)
+    }
+
+    /// Read one assessment, disclosing any outcome a crash left unknown first, but only when
+    /// nothing in this process still owns the chapter.
+    pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
+        let operation = self.read(edition, id)?;
+        let Ok(_owned) = self.locks.acquire(operation.edition_id, operation.chapter) else {
+            return Ok(operation);
+        };
+        let store = OperationStore::new(edition);
+        match store.lease()?.recover(&operation, Utc::now())? {
+            Some(recovered) => Ok(recovered),
+            None => Ok(operation),
+        }
+    }
+
+    /// Every assessment attempt this edition remembers, newest first.
+    pub fn operations(&self, edition: &Path) -> Result<Vec<ChapterOperation>> {
+        let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
+            .list()?
+            .into_iter()
+            .filter(|operation| operation.kind() == OperationKind::AssessChapter)
+            .collect();
+        for operation in &mut operations {
+            *operation = self.inspect(edition, operation.id)?;
+        }
+        operations.sort_by(|left, right| {
+            right
+                .created_at
+                .cmp(&left.created_at)
+                .then(right.attempt.cmp(&left.attempt))
+        });
+        Ok(operations)
+    }
+
+    /// Record that a human accepted the possible cost of an assessment batch whose outcome is
+    /// unknown. Nothing is resent here; this only unlocks an explicit retry.
+    pub fn acknowledge(
+        &self,
+        edition: &Path,
+        id: OperationId,
+        batches: &[u32],
+    ) -> Result<ChapterOperation> {
+        let store = OperationStore::new(edition);
+        let mut operation = store.lease()?.load(id)?;
+        let _owned = self
+            .locks
+            .acquire(operation.edition_id, operation.chapter)?;
+        if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
+            operation = recovered;
+        }
+        let mut acknowledged = operation.clone();
+        for index in batches {
+            acknowledged.acknowledge_unknown(*index, Utc::now())?;
+        }
+        store.lease()?.save(&operation, &acknowledged)?;
+        Ok(acknowledged)
+    }
+
+    /// Stop new dispatch. Active requests observe the shared cancellation signal.
+    pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
+        let store = OperationStore::new(edition);
+        let current = store.lease()?.load(id)?;
+        self.runs.cancel(&self.locks, edition, current)
+    }
+
+    pub fn running_operations(&self) -> Vec<OperationId> {
+        self.runs.ids()
+    }
+
+    /// The stored report for one operation, without interpreting it.
+    pub fn report(&self, edition: &Path, id: OperationId) -> Result<Option<AssessmentReport>> {
+        AssessmentStore::new(edition).read(id)
+    }
+
+    /// Read one report through the gate. Missing operation or snapshots are gate refusals, not
+    /// surface decisions.
+    pub fn verified(&self, edition: &Path, id: OperationId) -> Result<Option<ReportReading>> {
+        let Some(report) = self.report(edition, id)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.read_with_gate(edition, report)))
+    }
+
+    /// The newest report for one chapter, by creation time with the operation id as tie-break.
+    pub fn latest_report(
+        &self,
+        edition: &Path,
+        chapter: ChapterId,
+    ) -> Result<Option<AssessmentReport>> {
+        Ok(assessment::latest_report(&AssessmentStore::new(edition).list()?, chapter).cloned())
+    }
+
+    /// Discovery feeds the gate: the newest report is returned as applicable findings only when
+    /// it re-establishes its text, plan, segmentation and anchors against durable truth.
+    pub fn latest(&self, edition: &Path, chapter: ChapterId) -> Result<Option<ReportReading>> {
+        let Some(report) = self.latest_report(edition, chapter)? else {
+            return Ok(None);
+        };
+        Ok(Some(self.read_with_gate(edition, report)))
+    }
+
+    /// Whether a stored report still reflects the four text facts it assessed. Languages and the
+    /// prompt policy are recorded but are not staleness facts (D5); a build update must not
+    /// stale every report.
+    pub fn staleness(
+        &self,
+        edition: &Path,
+        source: &Path,
+        report: &AssessmentReport,
+    ) -> Result<AssessmentStaleness> {
+        let sources = translation_evidence::read(edition, source)?;
+        let workspace = self.editorial.open(edition)?;
+        let chapter = workspace
+            .state
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == report.provenance.chapter)
+            .context("The assessed chapter no longer exists in this edition")?;
+        Ok(assessment::staleness(
+            report,
+            &AssessmentEvidence {
+                chapter_source: chapter.source.clone(),
+                translation: chapter.working.clone(),
+                instructions: sources.instructions_snapshot(),
+                knowledge: sources.knowledge_snapshot(),
+            },
+        ))
+    }
+
+    fn read_with_gate(&self, edition: &Path, report: AssessmentReport) -> ReportReading {
+        let operation = OperationStore::new(edition)
+            .lease()
+            .ok()
+            .and_then(|lease| lease.load(report.provenance.operation).ok());
+        let source = EditorialStore::read_snapshot(edition, &report.provenance.chapter_source).ok();
+        let translation =
+            EditorialStore::read_snapshot(edition, &report.provenance.translation).ok();
+        match verify(
+            &report,
+            operation.as_ref(),
+            source.as_deref(),
+            translation.as_deref(),
+            self.contexts.as_ref(),
+        ) {
+            Ok(verified) => ReportReading::Applicable(verified),
+            Err(reason) => ReportReading::Uninterpretable { report, reason },
+        }
+    }
+
+    /// Build and publish the report for a completed assessment. If a crash published it before
+    /// the run returned, the immutable copy wins and is returned unchanged.
+    fn publish_report(
+        &self,
+        edition: &Path,
+        operation: &ChapterOperation,
+    ) -> Result<AssessmentReport> {
+        let store = AssessmentStore::new(edition);
+        if let Some(existing) = store.read(operation.id)? {
+            return Ok(existing);
+        }
+        let work = operation.assessment()?;
+        let translation_text = EditorialStore::read_snapshot(edition, &work.inputs.translation)?;
+        let passages = self.contexts.segment(&translation_text);
+        let mut outcomes = Vec::with_capacity(operation.batches.len());
+        for batch in &operation.batches {
+            let (start, end) = batch
+                .scope
+                .as_paired_passages()
+                .context("An assessment report needs paired batch scopes")?;
+            let slice: String = passages
+                .get(start as usize..end as usize)
+                .context("The working translation no longer pairs with the planned batch")?
+                .iter()
+                .map(|passage| passage.text)
+                .collect();
+            let output = match &batch.outcome {
+                crate::utilities::chapter_operations::BatchOutcome::Completed {
+                    output, ..
+                } => output,
+                _ => anyhow::bail!(
+                    "Assessment batch {} has no outcome; a report needs every batch",
+                    batch.index
+                ),
+            };
+            let response = EditorialStore::read_snapshot(edition, output)?;
+            outcomes.push(resolve_batch(batch.index, &slice, &response));
+        }
+        let report = AssessmentReport::consolidate(
+            AssessmentProvenance {
+                operation: operation.id,
+                edition_id: operation.edition_id,
+                chapter: operation.chapter,
+                model: operation.model.clone(),
+                budget: operation.budget,
+                source_manuscript: work.inputs.source_manuscript.clone(),
+                chapter_source: work.inputs.chapter_source.clone(),
+                translation: work.inputs.translation.clone(),
+                instructions: work.inputs.instructions.clone(),
+                knowledge: work.inputs.knowledge.clone(),
+                source_language: work.inputs.source_language.clone(),
+                target_language: work.inputs.target_language.clone(),
+                review_language: work.inputs.review_language.clone(),
+                // Stamped by consolidation from this build; never caller-supplied.
+                prompt: String::new(),
+                created_at: Utc::now(),
+            },
+            operation.batches.len() as u32,
+            &outcomes,
+        );
+        store.publish(&report)?;
+        Ok(report)
+    }
+
+    /// The one place editorial facts become assessment evidence. Preview and resume both use it.
+    #[allow(clippy::too_many_arguments)]
+    fn evidence(
+        &self,
+        workspace: &EditorialWorkspace,
+        chapter: ChapterId,
+        instructions: Option<SnapshotId>,
+        knowledge: Option<SnapshotId>,
+        source_language: &str,
+        target_language: &str,
+        review_language: &str,
+    ) -> Result<AssessmentInputs> {
+        let found = workspace
+            .state
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == chapter)
+            .context("Chapter does not belong to this edition")?;
+        Ok(AssessmentInputs {
+            source_manuscript: workspace.state.manuscript.clone(),
+            chapter_source: found.source.clone(),
+            translation: found.working.clone(),
+            instructions,
+            knowledge,
+            source_language: source_language.to_owned(),
+            target_language: target_language.to_owned(),
+            review_language: review_language.to_owned(),
+        })
+    }
+
+    /// Recompute the evidence a resume must still match. Instructions, knowledge and the review
+    /// language are pinned by the plan; editorial state and the manifest can drift.
+    fn current_inputs(
+        &self,
+        edition: &Path,
+        operation: &ChapterOperation,
+    ) -> Result<Option<AssessmentInputs>> {
+        let manifest =
+            TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
+        let planned = &operation.assessment()?.inputs;
+        let workspace = self.editorial.open(edition)?;
+        let Some(found) = workspace
+            .state
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == operation.chapter)
+        else {
+            return Ok(None);
+        };
+        Ok(Some(AssessmentInputs {
+            source_manuscript: workspace.state.manuscript.clone(),
+            chapter_source: found.source.clone(),
+            translation: found.working.clone(),
+            instructions: planned.instructions.clone(),
+            knowledge: planned.knowledge.clone(),
+            source_language: manifest.source_language.as_str().to_owned(),
+            target_language: manifest.target_language.as_str().to_owned(),
+            review_language: planned.review_language.clone(),
+        }))
+    }
+
+    fn begin_run(
+        &self,
+        edition: EditionId,
+        chapter: ChapterId,
+        id: OperationId,
+    ) -> Result<(ChapterGenerationLease<'_>, RunSignal<'_>)> {
+        self.runs.begin(&self.locks, edition, chapter, id)
+    }
+}

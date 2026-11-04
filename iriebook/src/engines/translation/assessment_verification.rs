@@ -219,6 +219,9 @@ mod tests {
                     translation: SnapshotId::for_text(TRANSLATION),
                     instructions: None,
                     knowledge: None,
+                    source_language: "ro".into(),
+                    target_language: "en".into(),
+                    review_language: "en".into(),
                 },
                 batches: vec![
                     PlannedBatch::planned(0, 0, 2, 100, 400)

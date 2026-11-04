@@ -1450,6 +1450,9 @@ async fn regenerating_a_translation_ignores_an_assessment_record() {
                 translation: iriebook::utilities::editorial::SnapshotId::for_text("working translation"),
                 instructions: None,
                 knowledge: None,
+                source_language: "ro".into(),
+                target_language: "en".into(),
+                review_language: "en".into(),
             },
             batches: vec![
                 PlannedBatch::planned(0, 0, 1, 100, 200)
