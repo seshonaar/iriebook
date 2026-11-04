@@ -1451,7 +1451,10 @@ async fn regenerating_a_translation_ignores_an_assessment_record() {
                 instructions: None,
                 knowledge: None,
             },
-            batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
+            batches: vec![
+                PlannedBatch::planned(0, 0, 1, 100, 200)
+                    .with_scope(iriebook::utilities::chapter_operations::BatchScope::paired_passages(0, 1)),
+            ],
             estimator: "utf8_bytes/3_round_up".into(),
             partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
             knowledge_selector: None,

@@ -37,6 +37,8 @@ pub mod comparison {
 }
 
 pub mod translation {
+    pub mod assessment;
+    pub mod assessment_prompt;
     pub mod chapters;
     pub mod context_budget;
     pub mod contracts;
