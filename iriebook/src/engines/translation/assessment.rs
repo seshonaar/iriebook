@@ -65,8 +65,10 @@ pub struct ModelResponse {
     pub findings: Vec<ModelFinding>,
 }
 
-/// The engine's resolved anchor. The target is the model's quote; the span and context are the
-/// engine's facts about the assessed translation.
+/// The engine's resolved anchor. `start` and `end` are byte offsets into the **batch**
+/// translation text handed to [`resolve_batch`], not into the chapter. Consolidation must not
+/// move a finding to another batch without recomputing them, and a surface must slice the batch
+/// text with these offsets rather than the whole chapter translation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ResolvedAnchor {
@@ -98,7 +100,7 @@ pub enum Violation {
     EmptyTarget { index: usize },
     EmptyRationale { index: usize },
     TargetAbsent { index: usize },
-    TargetAmbiguous { index: usize, occurrences: usize },
+    TargetAmbiguous { index: usize },
 }
 
 /// What one batch contributed. A valid batch may legitimately contribute no findings; that is
@@ -131,16 +133,14 @@ pub fn resolve_batch(batch: u32, translation: &str, response: &str) -> BatchOutc
         if finding.rationale.trim().is_empty() {
             return BatchOutcome::Invalid(Violation::EmptyRationale { index });
         }
-        let occurrences = translation.match_indices(&finding.target).count();
-        if occurrences == 0 {
+        let Some(start) = translation.find(&finding.target) else {
             return BatchOutcome::Invalid(Violation::TargetAbsent { index });
+        };
+        // `find == rfind` is the exact uniqueness test, including overlapping occurrences that
+        // a non-overlapping match count would miss ("aa" in "aaa").
+        if translation.rfind(&finding.target) != Some(start) {
+            return BatchOutcome::Invalid(Violation::TargetAmbiguous { index });
         }
-        if occurrences > 1 {
-            return BatchOutcome::Invalid(Violation::TargetAmbiguous { index, occurrences });
-        }
-        let start = translation
-            .find(&finding.target)
-            .expect("a unique occurrence has a find position");
         let end = start + finding.target.len();
         findings.push(Finding {
             id: Uuid::new_v4(),
@@ -161,17 +161,21 @@ pub fn resolve_batch(batch: u32, translation: &str, response: &str) -> BatchOutc
     BatchOutcome::Valid(findings)
 }
 
-/// Coverage from the batches that did not contribute. Complete means every planned batch
-/// produced a usable response; a partial report names the batches that did not.
-pub fn coverage(planned: u32, invalid: &[u32]) -> Coverage {
+/// Coverage from the batches' own outcomes, in plan order. `Complete` means every planned batch
+/// produced a usable response; a partial report names the batches that did not. There is no
+/// separate `planned` argument, so a batch cannot be omitted from the accounting: every outcome
+/// has a slot, and every invalid slot is named.
+pub fn coverage(outcomes: &[BatchOutcome]) -> Coverage {
+    let invalid: Vec<u32> = outcomes
+        .iter()
+        .enumerate()
+        .filter(|(_, outcome)| matches!(outcome, BatchOutcome::Invalid(_)))
+        .map(|(index, _)| index as u32)
+        .collect();
     if invalid.is_empty() {
         Coverage::Complete
     } else {
-        let mut batches = invalid.to_vec();
-        batches.sort_unstable();
-        batches.dedup();
-        debug_assert!(batches.iter().all(|batch| *batch < planned));
-        Coverage::Partial { batches }
+        Coverage::Partial { batches: invalid }
     }
 }
 
@@ -263,10 +267,12 @@ mod tests {
         );
         assert_eq!(
             resolve_batch(0, "Ana and Ana walked.", &response("Ana", Severity::Minor)),
-            BatchOutcome::Invalid(Violation::TargetAmbiguous {
-                index: 0,
-                occurrences: 2
-            })
+            BatchOutcome::Invalid(Violation::TargetAmbiguous { index: 0 })
+        );
+        // Overlapping occurrences: a non-overlapping match count would call this unique.
+        assert_eq!(
+            resolve_batch(0, "aaa", &response("aa", Severity::Minor)),
+            BatchOutcome::Invalid(Violation::TargetAmbiguous { index: 0 })
         );
     }
 
@@ -279,10 +285,13 @@ mod tests {
     }
 
     #[test]
-    fn coverage_names_invalid_batches_and_partial_has_no_verdict() {
-        let coverage = coverage(3, &[2, 2]);
-        assert_eq!(coverage, Coverage::Partial { batches: vec![2] });
-        assert_eq!(verdict(&coverage, &[]), None);
+    fn coverage_is_derived_from_every_batch_outcome() {
+        let valid = || BatchOutcome::Valid(Vec::new());
+        let invalid = || BatchOutcome::Invalid(Violation::Malformed("no response".into()));
+        let partial = coverage(&[valid(), valid(), invalid()]);
+        assert_eq!(partial, Coverage::Partial { batches: vec![2] });
+        assert_eq!(verdict(&partial, &[]), None);
+        assert_eq!(coverage(&[valid(), valid()]), Coverage::Complete);
         assert_eq!(
             verdict(&Coverage::Complete, &[]),
             Some(Verdict::Acceptable)
