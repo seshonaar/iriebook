@@ -1189,9 +1189,12 @@ fn preview_freezes_active_knowledge_and_records_the_selector() {
         GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
     };
     let work = operation.translation().unwrap();
+    let expected_selector = iriebook::engines::translation::knowledge_selection::selector_identity(
+        iriebook::engines::translation::context_budget::ESTIMATOR,
+    );
     assert_eq!(
         work.knowledge_selector.as_deref(),
-        Some(iriebook::engines::translation::knowledge_selection::SELECTOR)
+        Some(expected_selector.as_str())
     );
     assert!(summary.knowledge_reserve_tokens > 0);
     let snapshot = work

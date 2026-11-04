@@ -6,13 +6,20 @@
 //! Nothing here rewrites an entry: selection decides *what* is sent, never what it says.
 
 use crate::utilities::translation_knowledge::{
-    Guidance, KnowledgeEntry, KnowledgeKind, Terminology,
+    Guidance, KnowledgeCategory, KnowledgeEntry, KnowledgeKind, Terminology,
 };
 use crate::engines::translation::context_budget::estimate_tokens;
 
 /// Identity of these selection rules. A plan records it and a resume refuses when the build
-/// would select differently, exactly as it does for segmentation.
+/// would select differently, exactly as it does for segmentation. The estimator is part of the
+/// identity because every fit decision is measured with it: changing the measurement changes
+/// the selection even when the rules and the frozen file are unchanged.
 pub const SELECTOR: &str = "knowledge_selection/v1";
+
+/// The recorded identity of one build's selection: rules plus measurement.
+pub fn selector_identity(estimator: &str) -> String {
+    format!("{SELECTOR}/{estimator}")
+}
 
 /// Share of per-batch input reserved for knowledge. A cap, not a target: the reserve is the
 /// smaller of this share and the rendered active knowledge, so a small knowledge file does not
@@ -32,7 +39,10 @@ pub struct SelectedKnowledge {
     /// Rendered, labelled block. Empty when nothing was selected.
     pub text: String,
     pub guidance_tokens: u32,
+    /// The terminology section including its header, when it exists.
     pub terminology_tokens: u32,
+    /// Tokens of the finished block. This is the number the allowance bounds.
+    pub rendered_tokens: u32,
     pub guidance_entries: u32,
     pub terminology_included: u32,
     /// Relevant to this batch but did not fit the allowance.
@@ -43,7 +53,7 @@ pub struct SelectedKnowledge {
 
 impl SelectedKnowledge {
     pub fn tokens(&self) -> u32 {
-        self.guidance_tokens.saturating_add(self.terminology_tokens)
+        self.rendered_tokens
     }
 }
 
@@ -58,10 +68,11 @@ pub fn allowance(available_input: u32, active: &[KnowledgeEntry]) -> u32 {
 /// Tokens the guidance entries alone need. The plan refuses when this exceeds the allowance:
 /// guidance is never silently shortened or dropped.
 pub fn guidance_tokens(active: &[KnowledgeEntry]) -> u32 {
-    if guidance_text(active).is_empty() {
+    let text = guidance_text(active);
+    if text.is_empty() {
         0
     } else {
-        estimate_tokens(&guidance_text(active))
+        estimate_tokens(&text)
     }
 }
 
@@ -98,13 +109,9 @@ pub fn select(
         .iter()
         .filter(|entry| !matches!(entry.kind, KnowledgeKind::Terminology(_)))
         .count() as u32;
-    // Terminology shares the allowance with the guidance it follows; it may only use what is
-    // left, never the whole cap again.
-    let remaining = allowance_tokens.saturating_sub(guidance_tokens);
 
     let lower: Vec<String> = passages.iter().map(|passage| passage.to_lowercase()).collect();
     let mut terminology = String::new();
-    let mut terminology_tokens = 0u32;
     let mut included = 0u32;
     let mut omitted = 0u32;
     let mut irrelevant = 0u32;
@@ -120,28 +127,34 @@ pub fn select(
             continue;
         }
         let line = terminology_line(term);
-        let line_tokens = estimate_tokens(&line);
-        if terminology_tokens.saturating_add(line_tokens) > remaining {
+        let mut candidate = terminology.clone();
+        candidate.push_str(&line);
+        // The decision is made on the finished block, header included. The estimate is not
+        // additive, so only the whole text can honestly answer "does this fit?".
+        if estimate_tokens(&render(&guidance, &candidate)) > allowance_tokens {
             omitted += 1;
             continue;
         }
-        terminology_tokens = terminology_tokens.saturating_add(line_tokens);
-        terminology.push_str(&line);
+        terminology = candidate;
         included += 1;
     }
 
-    let mut text = guidance;
-    if !terminology.is_empty() {
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        text.push_str("Terminology for this batch:\n");
-        text.push_str(&terminology);
-    }
+    let text = render(&guidance, &terminology);
+    let rendered_tokens = if text.is_empty() {
+        0
+    } else {
+        estimate_tokens(&text)
+    };
+    let terminology_tokens = if terminology.is_empty() {
+        0
+    } else {
+        estimate_tokens(&render("", &terminology))
+    };
     Ok(SelectedKnowledge {
         text,
         guidance_tokens,
         terminology_tokens,
+        rendered_tokens,
         guidance_entries,
         terminology_included: included,
         terminology_omitted: omitted,
@@ -149,22 +162,30 @@ pub fn select(
     })
 }
 
+/// The one rendering used by both the selection and its upper bound. Keeping a single path is
+/// what makes "the allowance bounds the finished block" true rather than approximate.
+const TERMINOLOGY_HEADER: &str = "Terminology for this batch:\n";
+
+fn render(guidance: &str, terminology: &str) -> String {
+    let mut text = String::from(guidance);
+    if !terminology.is_empty() {
+        if !text.is_empty() {
+            text.push('\n');
+        }
+        text.push_str(TERMINOLOGY_HEADER);
+        text.push_str(terminology);
+    }
+    text
+}
+
 fn render_all(active: &[KnowledgeEntry]) -> String {
-    let mut text = guidance_text(active);
     let mut terminology = String::new();
     for entry in active {
         if let KnowledgeKind::Terminology(term) = &entry.kind {
             terminology.push_str(&terminology_line(term));
         }
     }
-    if !terminology.is_empty() {
-        if !text.is_empty() {
-            text.push('\n');
-        }
-        text.push_str("Terminology:\n");
-        text.push_str(&terminology);
-    }
-    text
+    render(&guidance_text(active), &terminology)
 }
 
 /// Guidance in a fixed category order, each entry verbatim. The order is a presentation rule,
@@ -172,13 +193,13 @@ fn render_all(active: &[KnowledgeEntry]) -> String {
 fn guidance_text(active: &[KnowledgeEntry]) -> String {
     let mut text = String::new();
     for (category, label) in [
-        (KnowledgeCategoryLabel::Voice, "Authorial voice:"),
-        (KnowledgeCategoryLabel::World, "World facts:"),
-        (KnowledgeCategoryLabel::Edition, "Edition guidance:"),
+        (KnowledgeCategory::AuthorialVoice, "Authorial voice:"),
+        (KnowledgeCategory::WorldFact, "World facts:"),
+        (KnowledgeCategory::EditionGuidance, "Edition guidance:"),
     ] {
         let mut any = false;
         for entry in active {
-            if category.matches(&entry.kind) {
+            if entry.kind.category() == category {
                 if !any {
                     if !text.is_empty() {
                         text.push('\n');
@@ -192,23 +213,6 @@ fn guidance_text(active: &[KnowledgeEntry]) -> String {
         }
     }
     text
-}
-
-enum KnowledgeCategoryLabel {
-    Voice,
-    World,
-    Edition,
-}
-
-impl KnowledgeCategoryLabel {
-    fn matches(&self, kind: &KnowledgeKind) -> bool {
-        matches!(
-            (self, kind),
-            (Self::Voice, KnowledgeKind::AuthorialVoice(_))
-                | (Self::World, KnowledgeKind::WorldFact(_))
-                | (Self::Edition, KnowledgeKind::EditionGuidance(_))
-        )
-    }
 }
 
 fn guidance(entry: &KnowledgeEntry) -> &Guidance {
@@ -322,5 +326,80 @@ mod tests {
         let first = select(&active, &["A hut."], 1_000).unwrap();
         let second = select(&active, &["A hut."], 1_000).unwrap();
         assert_eq!(first, second);
+    }
+}
+
+#[cfg(test)]
+mod bound_tests {
+    use super::*;
+    use crate::utilities::translation_knowledge::{Guidance, Terminology};
+    use chrono::Utc;
+
+    fn entry(kind: KnowledgeKind) -> KnowledgeEntry {
+        KnowledgeEntry::new(kind, "reviewed rationale", Utc::now()).unwrap()
+    }
+
+    fn active() -> Vec<KnowledgeEntry> {
+        vec![
+            entry(KnowledgeKind::AuthorialVoice(Guidance {
+                text: "Dry wit.".into(),
+            })),
+            entry(KnowledgeKind::Terminology(Terminology {
+                source: "hut".into(),
+                preferred: "colibă".into(),
+            })),
+            entry(KnowledgeKind::Terminology(Terminology {
+                source: "village".into(),
+                preferred: "sat".into(),
+            })),
+        ]
+    }
+
+    #[test]
+    fn every_successful_selection_is_bounded_by_its_allowance() {
+        let active = active();
+        let ceiling = rendered_active_tokens(&active);
+        for allowance in 0..=ceiling + 5 {
+            if let Ok(selected) = select(&active, &["A hut in the village."], allowance) {
+                assert!(
+                    selected.rendered_tokens <= allowance,
+                    "allowance {allowance} produced {} tokens: {:?}",
+                    selected.rendered_tokens,
+                    selected.text
+                );
+                assert_eq!(selected.rendered_tokens, estimate_tokens(&selected.text));
+            }
+        }
+    }
+
+    #[test]
+    fn the_upper_bound_is_the_same_rendering_as_the_selection() {
+        let active = active();
+        let selected = select(&active, &["A hut in the village."], u32::MAX).unwrap();
+        assert_eq!(rendered_active_tokens(&active), selected.rendered_tokens);
+    }
+
+    #[test]
+    fn the_terminology_header_is_counted_before_a_line_is_admitted() {
+        let active = vec![entry(KnowledgeKind::Terminology(Terminology {
+            source: "hut".into(),
+            preferred: "colibă".into(),
+        }))];
+        let line = terminology_line(match &active[0].kind {
+            KnowledgeKind::Terminology(term) => term,
+            _ => unreachable!(),
+        });
+        // The line alone fits this allowance; the finished block (header included) does not.
+        let allowance = estimate_tokens(&line);
+        let selected = select(&active, &["A hut."], allowance).unwrap();
+        assert_eq!(selected.terminology_included, 0);
+        assert_eq!(selected.terminology_omitted, 1);
+        assert_eq!(selected.rendered_tokens, 0);
+    }
+
+    #[test]
+    fn the_selector_names_its_measurement() {
+        assert!(selector_identity("utf8_bytes/3_round_up").starts_with(SELECTOR));
+        assert_ne!(selector_identity("a"), selector_identity("b"));
     }
 }
