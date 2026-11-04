@@ -33,14 +33,14 @@ use crate::{
     },
     utilities::{
         chapter_operations::{
-            ChapterOperation, ModelProvenance, OperationBudget, OperationId, OperationKind,
-            OperationStatus, OperationWork, Partition, PlannedBatch, ReasoningEffort,
-            ResumeVerdict, TranslationInputs, TranslationPlan, TranslationWork,
+            BatchKnowledge, ChapterOperation, ModelProvenance, OperationBudget, OperationId,
+            OperationKind, OperationStatus, OperationWork, Partition, PlanKnowledge, PlannedBatch,
+            ReasoningEffort, ResumeVerdict, TranslationInputs, TranslationPlan, TranslationWork,
         },
         editorial::{EditorialWorkspace, SnapshotId},
         translation::EditionId,
         translation_chapters::ChapterId,
-        translation_knowledge::KnowledgeEntry,
+        translation_knowledge::{KnowledgeEntry, KnowledgeKind},
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -241,6 +241,19 @@ impl TranslationGenerationManager {
             .unwrap_or_default();
         let knowledge_allowance =
             knowledge_selection::allowance(request.budget.available_input(), &active);
+        let guidance_entries = active
+            .iter()
+            .filter(|entry| !matches!(entry.kind, KnowledgeKind::Terminology(_)))
+            .count() as u32;
+        let plan_knowledge = if active.is_empty() {
+            None
+        } else {
+            Some(PlanKnowledge {
+                allowance_tokens: knowledge_allowance,
+                guidance_entries,
+                active_terminology: active.len() as u32 - guidance_entries,
+            })
+        };
 
         let workspace = self.editorial.open(edition)?;
         let chapter_source = workspace
@@ -348,6 +361,13 @@ impl TranslationGenerationManager {
             } else {
                 Some(lease.store_snapshot(&selected.text)?)
             };
+            let facts = BatchKnowledge {
+                selected_tokens: selected.rendered_tokens,
+                guidance_entries: selected.guidance_entries,
+                terminology_included: selected.terminology_included,
+                terminology_omitted: selected.terminology_omitted,
+                terminology_irrelevant: selected.terminology_irrelevant,
+            };
             planned_batches.push(
                 PlannedBatch::planned(
                     batch.index,
@@ -356,7 +376,8 @@ impl TranslationGenerationManager {
                     batch.estimated_input_tokens,
                     batch.reserved_output_tokens,
                 )
-                .with_knowledge(knowledge),
+                .with_knowledge(knowledge)
+                .with_knowledge_facts((!active.is_empty()).then_some(facts)),
             );
         }
 
@@ -386,6 +407,7 @@ impl TranslationGenerationManager {
                     segmentation_digest(&segmented),
                 )?,
                 knowledge_selector,
+                knowledge_facts: plan_knowledge,
             },
             Utc::now(),
         )?;
@@ -456,10 +478,14 @@ impl TranslationGenerationManager {
             .knowledge
             .is_some()
             .then(|| knowledge_selection::selector_identity(self.contexts.estimator()));
+        // The facts are frozen plan state, not something a resume recomputes; carry the
+        // recorded value so the comparison stays about evidence and partition.
+        let knowledge_facts = operation.translation()?.knowledge_facts;
         let current_work = OperationWork::TranslateChapter(TranslationWork {
             inputs: current,
             partition: Partition::new(self.contexts.segmenter(), segmentation_digest(&segmented))?,
             knowledge_selector,
+            knowledge_facts,
         });
         match operation.resume_verdict(&current_work) {
             ResumeVerdict::Matches => {}

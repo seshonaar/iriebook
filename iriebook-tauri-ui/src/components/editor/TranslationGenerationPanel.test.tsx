@@ -31,9 +31,10 @@ function operation(overrides: Partial<GenerationOperationView> = {}): Generation
     rejected_batches: [],
     unknown_batches: [],
     acknowledged_batches: [],
+    knowledge: null,
     batches: [
-      { index: 0, passage_start: 0, passage_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" },
-      { index: 1, passage_start: 1, passage_end: 2, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" },
+      { index: 0, passage_start: 0, passage_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, knowledge: null, state: "planned" },
+      { index: 1, passage_start: 1, passage_end: 2, estimated_input_tokens: 10, reserved_output_tokens: 5, knowledge: null, state: "planned" },
     ],
     ...overrides,
   };
@@ -52,6 +53,7 @@ function planned(overrides: Partial<GenerationPreviewView> = {}): GenerationPrev
       instructions_tokens: 0,
       previous_accepted_tokens: 0,
       knowledge_reserve_tokens: 0,
+      protocol_overhead: 512,
     },
     refusal: null,
     ...overrides,
@@ -138,6 +140,29 @@ describe("TranslationGenerationPanel", () => {
       "operation-1",
       null,
     ));
+  });
+
+  it("discloses the reserve and the frozen selection without inventing a total", async () => {
+    const view = planned();
+    view.summary!.knowledge_reserve_tokens = 20;
+    view.operation!.knowledge = { allowance_tokens: 20, guidance_entries: 1, active_terminology: 3 };
+    view.operation!.batches[0].knowledge = {
+      selected_tokens: 17,
+      guidance_entries: 1,
+      terminology_included: 1,
+      terminology_omitted: 1,
+      terminology_irrelevant: 1,
+    };
+    mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: view });
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
+
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    expect(await screen.findByTestId("knowledge-disclosure")).toHaveTextContent("20");
+    expect(screen.getByTestId("knowledge-disclosure")).toHaveTextContent("translation.generation.knowledge.activeTerminology");
+    // The batch line names the frozen facts; it does not compute a plan-wide "used" total.
+    expect(screen.getByTestId("batch-knowledge-0")).toHaveTextContent("translation.generation.knowledge.batch");
+    expect(screen.queryByTestId("batch-knowledge-1")).toBeNull();
   });
 
   it("renders progress and the verdict carried by events, not by prediction", async () => {

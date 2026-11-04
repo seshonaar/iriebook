@@ -33,6 +33,15 @@ use tauri_specta::Event;
 const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
 
 #[derive(Debug, Clone, Serialize, Type)]
+pub struct BatchKnowledgeView {
+    pub selected_tokens: u32,
+    pub guidance_entries: u32,
+    pub terminology_included: u32,
+    pub terminology_omitted: u32,
+    pub terminology_irrelevant: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
 pub struct GenerationBatchView {
     pub index: u32,
     /// Present only for translation batches: half-open source passage range. Other kinds scope
@@ -41,8 +50,18 @@ pub struct GenerationBatchView {
     pub passage_end: Option<u32>,
     pub estimated_input_tokens: u32,
     pub reserved_output_tokens: u32,
+    /// The selection actually frozen with this batch; `None` when the plan used no knowledge.
+    pub knowledge: Option<BatchKnowledgeView>,
     /// `planned | dispatched | completed | failed | rejected | outcome_unknown`
     pub state: String,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct PlanKnowledgeView {
+    /// The per-batch cap the plan reserved for knowledge.
+    pub allowance_tokens: u32,
+    pub guidance_entries: u32,
+    pub active_terminology: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -65,6 +84,8 @@ pub struct GenerationOperationView {
     /// Dispatched but unresolved: may already have run and been billed.
     pub unknown_batches: Vec<u32>,
     pub acknowledged_batches: Vec<u32>,
+    /// The cap and active population this attempt's selection was drawn from.
+    pub knowledge: Option<PlanKnowledgeView>,
     pub batches: Vec<GenerationBatchView>,
 }
 
@@ -80,6 +101,8 @@ pub struct PlanSummaryView {
     pub previous_accepted_tokens: u32,
     /// Input space this plan reserved for per-batch knowledge.
     pub knowledge_reserve_tokens: u32,
+    /// Fixed prompt scaffolding, including the knowledge section label. Not part of the reserve.
+    pub protocol_overhead: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -428,6 +451,15 @@ fn operation_view(operation: &ChapterOperation) -> GenerationOperationView {
         }),
         unknown_batches: operation.unacknowledged_unknown(),
         acknowledged_batches: operation.acknowledged_unknown.clone(),
+        knowledge: operation
+            .translation()
+            .ok()
+            .and_then(|work| work.knowledge_facts)
+            .map(|facts| PlanKnowledgeView {
+                allowance_tokens: facts.allowance_tokens,
+                guidance_entries: facts.guidance_entries,
+                active_terminology: facts.active_terminology,
+            }),
         batches: operation
             .batches
             .iter()
@@ -437,6 +469,13 @@ fn operation_view(operation: &ChapterOperation) -> GenerationOperationView {
                 passage_end: batch.scope.as_source_passages().map(|(_, end)| end),
                 estimated_input_tokens: batch.estimated_input_tokens,
                 reserved_output_tokens: batch.reserved_output_tokens,
+                knowledge: batch.knowledge_facts.map(|facts| BatchKnowledgeView {
+                    selected_tokens: facts.selected_tokens,
+                    guidance_entries: facts.guidance_entries,
+                    terminology_included: facts.terminology_included,
+                    terminology_omitted: facts.terminology_omitted,
+                    terminology_irrelevant: facts.terminology_irrelevant,
+                }),
                 state: batch_label(&batch.outcome).into(),
             })
             .collect(),
@@ -463,6 +502,7 @@ fn summary_view(summary: &ContextSummary) -> PlanSummaryView {
         instructions_tokens: summary.instructions_tokens,
         previous_accepted_tokens: summary.previous_accepted_tokens,
         knowledge_reserve_tokens: summary.knowledge_reserve_tokens,
+        protocol_overhead: summary.protocol_overhead,
     }
 }
 

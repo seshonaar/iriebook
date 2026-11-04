@@ -67,6 +67,14 @@
     "batches": "Batches",
     "availableInput": "Available input tokens",
     "estimator": "Estimator",
+    "knowledge": {
+      "title": "Knowledge selection",
+      "reserve": "Knowledge reserve per batch",
+      "guidanceEntries": "Active guidance entries",
+      "activeTerminology": "Active terminology",
+      "protocolOverhead": "Protocol overhead (includes the knowledge label)",
+      "batch": "knowledge: {{selected}} tokens, {{included}} terms used, {{omitted}} out of room, {{irrelevant}} not in this batch"
+    },
     "provider": "Provider",
     "model": "Model",
     "modelHint": "Leave empty to use the recommended model",

@@ -817,6 +817,7 @@ was_cached: boolean;
  * Unix timestamp when the analysis was performed/cached (as f64 for JS compatibility)
  */
 cache_timestamp: number }
+export type BatchKnowledgeView = { selected_tokens: number; guidance_entries: number; terminology_included: number; terminology_omitted: number; terminology_irrelevant: number }
 /**
  * Book-local operational settings stored in config.json.
  */
@@ -1026,6 +1027,10 @@ export type GenerationBatchView = { index: number;
  */
 passage_start: number | null; passage_end: number | null; estimated_input_tokens: number; reserved_output_tokens: number;
 /**
+ * The selection actually frozen with this batch; `None` when the plan used no knowledge.
+ */
+knowledge: BatchKnowledgeView | null;
+/**
  * `planned | dispatched | completed | failed | rejected | outcome_unknown`
  */
 state: string }
@@ -1037,7 +1042,11 @@ status: string; provider: string; model: string; created_at: string; updated_at:
 /**
  * Dispatched but unresolved: may already have run and been billed.
  */
-unknown_batches: number[]; acknowledged_batches: number[]; batches: GenerationBatchView[] }
+unknown_batches: number[]; acknowledged_batches: number[];
+/**
+ * The cap and active population this attempt's selection was drawn from.
+ */
+knowledge: PlanKnowledgeView | null; batches: GenerationBatchView[] }
 export type GenerationOutcomeView = {
 /**
  * `completed | incomplete | cancelled | needs_acknowledgement | inputs_changed |
@@ -1161,11 +1170,20 @@ export type PdfPageProfile =
 export type PdfPageProfileInfo = { profile: PdfPageProfile; label: string; width: string; height: string; identifier_display: IdentifierDisplayMode }
 export type PdfProfileImageKind = "cover" | "print_cover"
 export type PdfProfileState = { active_profile: PdfPageProfile; available_profiles: PdfPageProfileInfo[]; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string; cover_path: string | null; print_cover_path: string | null }
+export type PlanKnowledgeView = {
+/**
+ * The per-batch cap the plan reserved for knowledge.
+ */
+allowance_tokens: number; guidance_entries: number; active_terminology: number }
 export type PlanSummaryView = { estimator: string; context_window: number; reserved_output_per_batch: number; available_input: number; passage_count: number; batch_count: number; instructions_tokens: number; previous_accepted_tokens: number;
 /**
  * Input space this plan reserved for per-batch knowledge.
  */
-knowledge_reserve_tokens: number }
+knowledge_reserve_tokens: number;
+/**
+ * Fixed prompt scaffolding, including the knowledge section label. Not part of the reserve.
+ */
+protocol_overhead: number }
 /**
  * Events emitted during book processing (serializable for Tauri events)
  */
