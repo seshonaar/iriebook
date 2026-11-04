@@ -17,7 +17,7 @@ pub const ASSESSMENT_FORMAT_VERSION: u32 = 1;
 /// How much context the engine records on either side of a resolved target.
 const CONTEXT_CHARS: usize = 80;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FindingCategory {
     Meaning,
@@ -28,7 +28,7 @@ pub enum FindingCategory {
     Phrasing,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Severity {
     Minor,
@@ -246,16 +246,40 @@ impl AssessmentReport {
             })
             .flatten()
             .collect();
-        findings.sort_by_key(|finding| {
-            (finding.batch, finding.anchor.start, finding.anchor.end)
+        // Identity includes category and rationale so identical findings are adjacent, and the
+        // merge takes the highest severity. Severity is the only input to SeriousIssues; letting
+        // list order decide it would under-report the one direction that matters.
+        findings.sort_by(|a, b| {
+            (
+                a.batch,
+                a.anchor.start,
+                a.anchor.end,
+                a.category,
+                a.rationale.as_str(),
+            )
+                .cmp(&(
+                    b.batch,
+                    b.anchor.start,
+                    b.anchor.end,
+                    b.category,
+                    b.rationale.as_str(),
+                ))
         });
-        findings.dedup_by(|a, b| {
-            a.batch == b.batch
-                && a.category == b.category
-                && a.anchor.start == b.anchor.start
-                && a.anchor.end == b.anchor.end
-                && a.rationale == b.rationale
-        });
+        let mut merged: Vec<Finding> = Vec::with_capacity(findings.len());
+        for finding in findings {
+            if let Some(last) = merged.last_mut()
+                && last.batch == finding.batch
+                && last.category == finding.category
+                && last.anchor.start == finding.anchor.start
+                && last.anchor.end == finding.anchor.end
+                && last.rationale == finding.rationale
+            {
+                last.severity = last.severity.max(finding.severity);
+                continue;
+            }
+            merged.push(finding);
+        }
+        let findings = merged;
         let verdict = verdict(&coverage, &findings);
         Self {
             format_version: ASSESSMENT_FORMAT_VERSION,
@@ -277,7 +301,12 @@ impl AssessmentReport {
             self.planned_batches >= 1,
             "An assessment plan needs at least one batch"
         );
+        let mut ids = std::collections::HashSet::new();
         for finding in &self.findings {
+            ensure!(
+                ids.insert(finding.id),
+                "A report cannot repeat a finding identity"
+            );
             ensure!(
                 finding.batch < self.planned_batches,
                 "Finding batch {} is outside the plan",
@@ -286,6 +315,10 @@ impl AssessmentReport {
             ensure!(
                 finding.anchor.start < finding.anchor.end,
                 "A finding anchor must cover a non-empty span"
+            );
+            ensure!(
+                finding.anchor.end - finding.anchor.start == finding.anchor.target.len(),
+                "A finding anchor span must match its target length"
             );
             ensure!(
                 !finding.anchor.target.trim().is_empty(),
@@ -542,5 +575,45 @@ mod tests {
             .findings
             .push(finding(7, "a", FindingCategory::Meaning, Severity::Major));
         assert!(report.validate().is_err());
+    }
+
+    #[test]
+    fn duplicate_findings_take_the_highest_severity() {
+        let minor = finding(0, "a", FindingCategory::Meaning, Severity::Minor);
+        let mut critical = minor.clone();
+        critical.id = Uuid::new_v4();
+        critical.severity = Severity::Critical;
+        let report =
+            AssessmentReport::consolidate(1, &[BatchOutcome::Valid(vec![minor, critical])]);
+        assert_eq!(report.findings.len(), 1);
+        assert_eq!(report.findings[0].severity, Severity::Critical);
+        assert_eq!(report.verdict, Some(Verdict::SeriousIssues));
+        report.validate().unwrap();
+    }
+
+    #[test]
+    fn validate_refuses_a_span_that_does_not_match_its_target() {
+        let mut report = AssessmentReport::consolidate(
+            1,
+            &[BatchOutcome::Valid(vec![finding(
+                0,
+                "abc",
+                FindingCategory::Meaning,
+                Severity::Minor,
+            )])],
+        );
+        report.findings[0].anchor.end += 1;
+        let error = report.validate().unwrap_err();
+        assert!(error.to_string().contains("span must match"), "{error}");
+    }
+
+    #[test]
+    fn validate_refuses_a_repeated_finding_identity() {
+        let finding = finding(0, "abc", FindingCategory::Meaning, Severity::Minor);
+        let mut report =
+            AssessmentReport::consolidate(1, &[BatchOutcome::Valid(vec![finding.clone()])]);
+        report.findings.push(finding);
+        let error = report.validate().unwrap_err();
+        assert!(error.to_string().contains("repeat"), "{error}");
     }
 }
