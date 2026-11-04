@@ -244,6 +244,13 @@ pub struct AssessmentProvenance {
     pub translation: SnapshotId,
     pub instructions: Option<SnapshotId>,
     pub knowledge: Option<SnapshotId>,
+    /// The language pair the assessment read and the language its rationales were written in.
+    /// Findings such as voice and terminology are meaningful only under these.
+    pub source_language: String,
+    pub target_language: String,
+    pub review_language: String,
+    /// Identity of the prompt policy the findings were produced under.
+    pub prompt: String,
     pub created_at: DateTime<Utc>,
 }
 
@@ -252,9 +259,21 @@ impl AssessmentProvenance {
         ensure!(!self.operation.is_nil(), "Assessment needs a real operation");
         ensure!(!self.edition_id.is_nil(), "Assessment needs a real edition");
         ensure!(!self.chapter.is_nil(), "Assessment needs a real chapter");
+        self.model.validate()?;
+        self.budget.validate()?;
+        for (label, language) in [
+            ("source", &self.source_language),
+            ("target", &self.target_language),
+            ("review", &self.review_language),
+        ] {
+            ensure!(
+                !language.trim().is_empty(),
+                "Assessment provenance needs a {label} language"
+            );
+        }
         ensure!(
-            !self.model.provider.trim().is_empty() && !self.model.model.trim().is_empty(),
-            "Assessment provenance needs a provider and a model"
+            !self.prompt.trim().is_empty(),
+            "Assessment provenance needs a prompt identity"
         );
         Ok(())
     }
@@ -543,6 +562,10 @@ mod tests {
             translation: SnapshotId::for_text("translation"),
             instructions: None,
             knowledge: None,
+            source_language: "ro".into(),
+            target_language: "en".into(),
+            review_language: "en".into(),
+            prompt: crate::engines::translation::assessment_prompt::ASSESSMENT_PROMPT.into(),
             created_at: Utc::now(),
         }
     }
@@ -692,5 +715,24 @@ mod tests {
         report.findings.push(finding);
         let error = report.validate().unwrap_err();
         assert!(error.to_string().contains("repeat"), "{error}");
+    }
+
+    #[test]
+    fn provenance_calls_the_shared_model_budget_and_framing_rules() {
+        let mut invalid_model = provenance();
+        invalid_model.model.provider = "http://example.com".into();
+        assert!(invalid_model.validate().is_err());
+
+        let mut invalid_budget = provenance();
+        invalid_budget.budget.context_window = 1;
+        assert!(invalid_budget.validate().is_err());
+
+        let mut missing_language = provenance();
+        missing_language.source_language.clear();
+        assert!(missing_language.validate().is_err());
+
+        let mut missing_prompt = provenance();
+        missing_prompt.prompt.clear();
+        assert!(missing_prompt.validate().is_err());
     }
 }

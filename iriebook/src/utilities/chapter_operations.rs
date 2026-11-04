@@ -366,7 +366,7 @@ impl ModelProvenance {
         Ok(provenance)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             !self.provider.trim().is_empty() && !self.model.trim().is_empty(),
             "Model provenance needs a provider and a model"
@@ -547,7 +547,7 @@ pub struct OperationBudget {
 }
 
 impl OperationBudget {
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.context_window
                 > self
