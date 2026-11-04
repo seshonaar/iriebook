@@ -43,7 +43,6 @@ pub struct SelectedKnowledge {
     pub terminology_tokens: u32,
     /// Tokens of the finished block. This is the number the allowance bounds.
     pub rendered_tokens: u32,
-    pub guidance_entries: u32,
     pub terminology_included: u32,
     /// Relevant to this batch but did not fit the allowance.
     pub terminology_omitted: u32,
@@ -105,10 +104,6 @@ pub fn select(
             allowance_tokens,
         });
     }
-    let guidance_entries = active
-        .iter()
-        .filter(|entry| !matches!(entry.kind, KnowledgeKind::Terminology(_)))
-        .count() as u32;
 
     let lower: Vec<String> = passages.iter().map(|passage| passage.to_lowercase()).collect();
     let mut terminology = String::new();
@@ -155,7 +150,6 @@ pub fn select(
         guidance_tokens,
         terminology_tokens,
         rendered_tokens,
-        guidance_entries,
         terminology_included: included,
         terminology_omitted: omitted,
         terminology_irrelevant: irrelevant,
@@ -274,7 +268,6 @@ mod tests {
         assert!(selected.text.contains("Dry wit."));
         assert!(selected.text.contains("The village is inland."));
         assert!(selected.text.contains("British spelling."));
-        assert_eq!(selected.guidance_entries, 3);
     }
 
     #[test]
