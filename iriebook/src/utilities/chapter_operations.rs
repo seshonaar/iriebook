@@ -230,6 +230,11 @@ pub struct PlannedBatch {
     pub scope: BatchScope,
     pub estimated_input_tokens: u32,
     pub reserved_output_tokens: u32,
+    /// The exact knowledge block this batch was planned to send, when the plan used any.
+    /// The text is frozen here so the record says *what* was selected, not merely how to
+    /// re-derive it. Optional so a record that used no knowledge stays readable.
+    #[serde(default)]
+    pub knowledge: Option<SnapshotId>,
     pub outcome: BatchOutcome,
 }
 
@@ -259,8 +264,16 @@ impl PlannedBatch {
             scope: BatchScope::source_passages(passage_start, passage_end),
             estimated_input_tokens,
             reserved_output_tokens,
+            knowledge: None,
             outcome: BatchOutcome::Planned,
         }
+    }
+
+    /// Attach the frozen selection this batch will send. A batch with no selected knowledge
+    /// keeps `None`, which is the one representation of "nothing".
+    pub fn with_knowledge(mut self, knowledge: Option<SnapshotId>) -> Self {
+        self.knowledge = knowledge;
+        self
     }
 }
 
