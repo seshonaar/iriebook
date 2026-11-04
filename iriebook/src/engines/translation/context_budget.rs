@@ -366,6 +366,10 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
 
 /// Pack units into batches without ever splitting one or exceeding capacity. The packer never
 /// learns which shape a unit holds: the rule is identical for single text and aligned pairs.
+///
+/// Units must be contiguous and ascending by [`PackUnit::index`]; the public constructors
+/// (`single_units`, `aligned_units`) produce exactly that. A future producer that cannot promise
+/// it must add an ascending check here rather than hand the packer a range that describes nothing.
 pub fn assemble_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>]) -> Assembly {
     let budget = request.budget;
     if let Err(error) = budget.validate() {
