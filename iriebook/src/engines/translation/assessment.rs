@@ -161,16 +161,19 @@ pub fn resolve_batch(batch: u32, translation: &str, response: &str) -> BatchOutc
     BatchOutcome::Valid(findings)
 }
 
-/// Coverage from the batches' own outcomes, in plan order. `Complete` means every planned batch
-/// produced a usable response; a partial report names the batches that did not. There is no
-/// separate `planned` argument, so a batch cannot be omitted from the accounting: every outcome
-/// has a slot, and every invalid slot is named.
-pub fn coverage(outcomes: &[BatchOutcome]) -> Coverage {
-    let invalid: Vec<u32> = outcomes
-        .iter()
-        .enumerate()
-        .filter(|(_, outcome)| matches!(outcome, BatchOutcome::Invalid(_)))
-        .map(|(index, _)| index as u32)
+/// Coverage from the plan's count and the outcomes that exist. Every index in `0..planned` must
+/// have a valid outcome; a missing outcome is **not covered**, so a truncated slice from a
+/// cancelled or failed run names its missing batches instead of declaring complete. Extra
+/// outcomes beyond the plan are ignored. `Complete` therefore means every planned batch
+/// contributed, which is now a fact the function can check rather than a caller's promise.
+pub fn coverage(planned: u32, outcomes: &[BatchOutcome]) -> Coverage {
+    let invalid: Vec<u32> = (0..planned)
+        .filter(|index| {
+            !matches!(
+                outcomes.get(*index as usize),
+                Some(BatchOutcome::Valid(_))
+            )
+        })
         .collect();
     if invalid.is_empty() {
         Coverage::Complete
@@ -285,13 +288,22 @@ mod tests {
     }
 
     #[test]
-    fn coverage_is_derived_from_every_batch_outcome() {
+    fn coverage_is_derived_from_the_plan_and_every_outcome() {
         let valid = || BatchOutcome::Valid(Vec::new());
         let invalid = || BatchOutcome::Invalid(Violation::Malformed("no response".into()));
-        let partial = coverage(&[valid(), valid(), invalid()]);
+
+        let partial = coverage(3, &[valid(), valid(), invalid()]);
         assert_eq!(partial, Coverage::Partial { batches: vec![2] });
         assert_eq!(verdict(&partial, &[]), None);
-        assert_eq!(coverage(&[valid(), valid()]), Coverage::Complete);
+
+        // A truncated slice from a cancelled or failed run is partial, not complete.
+        assert_eq!(
+            coverage(3, &[valid(), valid()]),
+            Coverage::Partial { batches: vec![2] }
+        );
+        assert_eq!(coverage(2, &[valid(), valid()]), Coverage::Complete);
+        // Outcomes beyond the plan are not part of the chapter's coverage.
+        assert_eq!(coverage(2, &[valid(), valid(), invalid()]), Coverage::Complete);
         assert_eq!(
             verdict(&Coverage::Complete, &[]),
             Some(Verdict::Acceptable)
