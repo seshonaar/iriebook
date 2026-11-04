@@ -19,6 +19,10 @@ impl TranslationContextEngine for ContextBudgetEngine {
         "blank_line_paragraphs/v1"
     }
 
+    fn estimator(&self) -> &'static str {
+        ESTIMATOR
+    }
+
     fn segment<'a>(&self, source: &'a str) -> Vec<Passage<'a>> {
         passages(source)
     }

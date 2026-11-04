@@ -313,7 +313,7 @@ impl TranslationGenerationManager {
         };
         let knowledge_selector = knowledge_snapshot
             .as_ref()
-            .map(|_| knowledge_selection::SELECTOR.to_string());
+            .map(|_| knowledge_selection::selector_identity(self.contexts.estimator()));
         let inputs = self
             .evidence(
                 &workspace,
@@ -455,7 +455,7 @@ impl TranslationGenerationManager {
             .inputs
             .knowledge
             .is_some()
-            .then(|| knowledge_selection::SELECTOR.to_string());
+            .then(|| knowledge_selection::selector_identity(self.contexts.estimator()));
         let current_work = OperationWork::TranslateChapter(TranslationWork {
             inputs: current,
             partition: Partition::new(self.contexts.segmenter(), segmentation_digest(&segmented))?,

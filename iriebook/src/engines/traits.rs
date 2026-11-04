@@ -77,6 +77,11 @@ pub trait TranslationContextEngine: Send + Sync {
     /// refuse when a different build would divide the same source differently.
     fn segmenter(&self) -> &'static str;
 
+    /// Identity of the token estimate this engine uses. Selection is measured with it, so it
+    /// is part of the knowledge selector identity; a changed measurement must refuse a resume
+    /// rather than silently choose a different block.
+    fn estimator(&self) -> &'static str;
+
     fn segment<'a>(
         &self,
         source: &'a str,
