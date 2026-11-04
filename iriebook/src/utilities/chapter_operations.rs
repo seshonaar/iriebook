@@ -449,17 +449,38 @@ pub struct AssessmentWork {
     pub knowledge_selector: Option<String>,
 }
 
+impl TranslationWork {
+    fn validate(&self) -> Result<()> {
+        self.partition.validate()?;
+        ensure_selector_explains_knowledge(
+            self.inputs.knowledge.is_some(),
+            &self.knowledge_selector,
+        )
+    }
+}
+
 impl AssessmentWork {
     fn validate(&self) -> Result<()> {
         self.partition.validate()?;
-        // The selector is evidence of how the frozen knowledge was chosen. A selector without
-        // knowledge, or knowledge without a selector, is a record that cannot explain itself.
-        ensure!(
-            self.inputs.knowledge.is_some() == self.knowledge_selector.is_some(),
-            "An assessment must record its knowledge selector exactly when it used knowledge"
-        );
-        Ok(())
+        ensure_selector_explains_knowledge(
+            self.inputs.knowledge.is_some(),
+            &self.knowledge_selector,
+        )
     }
+}
+
+/// Shared spine invariant: a record carries a knowledge selector exactly when it used
+/// knowledge. A record that cannot explain how its frozen knowledge was chosen is wrong for
+/// every kind, not just assessment.
+fn ensure_selector_explains_knowledge(
+    has_knowledge: bool,
+    selector: &Option<String>,
+) -> Result<()> {
+    ensure!(
+        has_knowledge == selector.is_some(),
+        "A record must carry a knowledge selector exactly when it used knowledge"
+    );
+    Ok(())
 }
 
 /// The kind-specific evidence an operation names. New kinds are added as variants beside their
@@ -481,7 +502,7 @@ impl OperationWork {
 
     fn validate(&self) -> Result<()> {
         match self {
-            Self::TranslateChapter(work) => work.partition.validate(),
+            Self::TranslateChapter(work) => work.validate(),
             Self::AssessChapter(work) => work.validate(),
         }
     }
@@ -1178,6 +1199,29 @@ mod tests {
         )
     }
 
+    fn translation_plan_with(
+        inputs: TranslationInputs,
+        knowledge_selector: Option<String>,
+    ) -> Result<ChapterOperation> {
+        ChapterOperation::translate(
+            TranslationPlan {
+                edition_id: EditionId::new(),
+                chapter: ChapterId::new(),
+                attempt: 1,
+                supersedes: None,
+                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+                budget: budget(),
+                inputs,
+                batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
+                estimator: "test-estimator".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
+                knowledge_selector,
+                knowledge_facts: None,
+            },
+            Utc::now(),
+        )
+    }
+
     fn operation() -> ChapterOperation {
         plan_of(vec![PlannedBatch::planned(0, 0, 3, 120, 400)], inputs(1)).unwrap()
     }
@@ -1438,6 +1482,19 @@ mod tests {
             translation.resume_verdict(&assessment_work(1)),
             ResumeVerdict::EvidenceChanged
         );
+    }
+
+    #[test]
+    fn a_translation_selector_must_match_its_knowledge_snapshot() {
+        let selector = Some("knowledge_selection/v1/test".to_string());
+        let mut with_knowledge = inputs(1);
+        with_knowledge.knowledge = Some(SnapshotId::for_text("frozen knowledge"));
+
+        let error = translation_plan_with(inputs(1), selector.clone()).unwrap_err();
+        assert!(error.to_string().contains("knowledge selector"), "{error}");
+        let error = translation_plan_with(with_knowledge.clone(), None).unwrap_err();
+        assert!(error.to_string().contains("knowledge selector"), "{error}");
+        translation_plan_with(with_knowledge, selector).unwrap();
     }
 
     #[test]
