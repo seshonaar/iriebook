@@ -126,6 +126,7 @@ impl TryFrom<&str> for OperationId {
 #[serde(rename_all = "snake_case")]
 pub enum OperationKind {
     TranslateChapter,
+    AssessChapter,
 }
 
 /// Coarse operation lifecycle. Editorial chapter status is a different axis: an
@@ -152,6 +153,21 @@ pub enum ResumeVerdict {
     /// The build would select knowledge differently for the same frozen evidence. Refuse
     /// rather than silently send a different block.
     KnowledgeSelectionChanged,
+}
+
+/// The one resume rule, applied per kind by `resume_verdict`. Order is meaningful: changed
+/// evidence outranks a changed selector, which outranks changed boundaries. Each kind supplies
+/// its own fields, but the rule itself has one home.
+fn same_work(inputs_match: bool, selector_matches: bool, partition_matches: bool) -> ResumeVerdict {
+    if !inputs_match {
+        ResumeVerdict::EvidenceChanged
+    } else if !selector_matches {
+        ResumeVerdict::KnowledgeSelectionChanged
+    } else if !partition_matches {
+        ResumeVerdict::PartitionChanged
+    } else {
+        ResumeVerdict::Matches
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,24 +424,65 @@ pub struct TranslationWork {
     pub knowledge_facts: Option<PlanKnowledge>,
 }
 
+/// Immutable evidence an assessment was computed against. Its own shape, not translation
+/// inputs renamed: an assessment reads a captured source against a working translation, and
+/// owns no "previous accepted" or "previous source" concept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssessmentInputs {
+    pub source_manuscript: SnapshotId,
+    pub chapter_source: SnapshotId,
+    /// The working translation this assessment reads.
+    pub translation: SnapshotId,
+    pub instructions: Option<SnapshotId>,
+    pub knowledge: Option<SnapshotId>,
+}
+
+/// Everything an assessment attempt was planned against, beyond the shared spine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AssessmentWork {
+    pub inputs: AssessmentInputs,
+    pub partition: Partition,
+    /// Identity of the knowledge selection rules used, when knowledge was selected.
+    #[serde(default)]
+    pub knowledge_selector: Option<String>,
+}
+
+impl AssessmentWork {
+    fn validate(&self) -> Result<()> {
+        self.partition.validate()?;
+        // The selector is evidence of how the frozen knowledge was chosen. A selector without
+        // knowledge, or knowledge without a selector, is a record that cannot explain itself.
+        ensure!(
+            self.inputs.knowledge.is_some() == self.knowledge_selector.is_some(),
+            "An assessment must record its knowledge selector exactly when it used knowledge"
+        );
+        Ok(())
+    }
+}
+
 /// The kind-specific evidence an operation names. New kinds are added as variants beside their
 /// own evidence, so a kind can never be read with another kind's fields.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum OperationWork {
     TranslateChapter(TranslationWork),
+    AssessChapter(AssessmentWork),
 }
 
 impl OperationWork {
     pub fn kind(&self) -> OperationKind {
         match self {
             Self::TranslateChapter(_) => OperationKind::TranslateChapter,
+            Self::AssessChapter(_) => OperationKind::AssessChapter,
         }
     }
 
     fn validate(&self) -> Result<()> {
         match self {
             Self::TranslateChapter(work) => work.partition.validate(),
+            Self::AssessChapter(work) => work.validate(),
         }
     }
 }
@@ -511,9 +568,25 @@ pub struct TranslationPlan {
     pub knowledge_facts: Option<PlanKnowledge>,
 }
 
+/// Everything the plan step must supply to create a durable assessment attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssessmentPlan {
+    pub edition_id: EditionId,
+    pub chapter: ChapterId,
+    pub attempt: u32,
+    pub supersedes: Option<OperationId>,
+    pub model: ModelProvenance,
+    pub budget: OperationBudget,
+    pub inputs: AssessmentInputs,
+    pub batches: Vec<PlannedBatch>,
+    pub estimator: String,
+    pub partition: Partition,
+    pub knowledge_selector: Option<String>,
+}
+
 impl ChapterOperation {
-    /// Create a durable translation attempt. The only public constructor: every kind gets
-    /// its own, so a record cannot be built with another kind's evidence.
+    /// Create a durable translation attempt. The only constructor for this kind, so a record
+    /// cannot be built with another kind's evidence.
     pub fn translate(plan: TranslationPlan, at: DateTime<Utc>) -> Result<Self> {
         let operation = Self {
             format_version: CHAPTER_OPERATION_FORMAT_VERSION,
@@ -542,6 +615,35 @@ impl ChapterOperation {
         Ok(operation)
     }
 
+    /// Create a durable assessment attempt. The only constructor for this kind, so an
+    /// assessment cannot be built out of translation evidence.
+    pub fn assess(plan: AssessmentPlan, at: DateTime<Utc>) -> Result<Self> {
+        let operation = Self {
+            format_version: CHAPTER_OPERATION_FORMAT_VERSION,
+            id: OperationId::new(),
+            edition_id: plan.edition_id,
+            chapter: plan.chapter,
+            attempt: plan.attempt,
+            supersedes: plan.supersedes,
+            revision: Uuid::new_v4(),
+            model: plan.model,
+            budget: plan.budget,
+            status: OperationStatus::Planned,
+            estimator: plan.estimator,
+            created_at: at,
+            updated_at: at,
+            acknowledged_unknown: Vec::new(),
+            batches: plan.batches,
+            work: OperationWork::AssessChapter(AssessmentWork {
+                inputs: plan.inputs,
+                partition: plan.partition,
+                knowledge_selector: plan.knowledge_selector,
+            }),
+        };
+        operation.validate()?;
+        Ok(operation)
+    }
+
     pub fn kind(&self) -> OperationKind {
         self.work.kind()
     }
@@ -551,6 +653,19 @@ impl ChapterOperation {
     pub fn translation(&self) -> Result<&TranslationWork> {
         match &self.work {
             OperationWork::TranslateChapter(work) => Ok(work),
+            OperationWork::AssessChapter(_) => {
+                anyhow::bail!("This operation is an assessment, not a translation")
+            }
+        }
+    }
+
+    /// The assessment evidence, or an error when this record is another kind.
+    pub fn assessment(&self) -> Result<&AssessmentWork> {
+        match &self.work {
+            OperationWork::AssessChapter(work) => Ok(work),
+            OperationWork::TranslateChapter(_) => {
+                anyhow::bail!("This operation is a translation, not an assessment")
+            }
         }
     }
 
@@ -955,22 +1070,23 @@ impl ChapterOperation {
             (
                 OperationWork::TranslateChapter(planned),
                 OperationWork::TranslateChapter(current),
-            ) => {
-                if planned.inputs != current.inputs {
-                    ResumeVerdict::EvidenceChanged
-                } else if planned.knowledge_selector != current.knowledge_selector {
-                    ResumeVerdict::KnowledgeSelectionChanged
-                } else if planned.partition != current.partition {
-                    ResumeVerdict::PartitionChanged
-                } else {
-                    ResumeVerdict::Matches
-                }
+            ) => same_work(
+                planned.inputs == current.inputs,
+                planned.knowledge_selector == current.knowledge_selector,
+                planned.partition == current.partition,
+            ),
+            (OperationWork::AssessChapter(planned), OperationWork::AssessChapter(current)) => {
+                same_work(
+                    planned.inputs == current.inputs,
+                    planned.knowledge_selector == current.knowledge_selector,
+                    planned.partition == current.partition,
+                )
             }
-            // A different kind is never the same work, whatever its fields say. These arms are
-            // deliberately asymmetric and wildcard-free: with one kind they are exhaustive, and
-            // when a second kind lands, a pair of that kind is left uncovered so the compiler
-            // forces its resume rule to be written instead of silently refusing forever.
-            (OperationWork::TranslateChapter(_), _) | (_, OperationWork::TranslateChapter(_)) => {
+            // A different kind is never the same work, whatever its fields say. The cross-kind
+            // pairs stay explicit rather than wildcarded: a third kind will leave a pair
+            // uncovered, so the compiler forces its rule instead of silently refusing forever.
+            (OperationWork::TranslateChapter(_), OperationWork::AssessChapter(_))
+            | (OperationWork::AssessChapter(_), OperationWork::TranslateChapter(_)) => {
                 ResumeVerdict::EvidenceChanged
             }
         }
@@ -1242,6 +1358,138 @@ mod tests {
         assert!(operation.resumable_batches().is_empty());
         assert!(operation.dispatch(0, "again", at).is_err());
     }
+    fn assessment_inputs(tag: u8) -> AssessmentInputs {
+        AssessmentInputs {
+            source_manuscript: SnapshotId::for_text(&format!("assessment manuscript {tag}")),
+            chapter_source: SnapshotId::for_text(&format!("assessment chapter {tag}")),
+            translation: SnapshotId::for_text(&format!("assessment translation {tag}")),
+            instructions: None,
+            knowledge: None,
+        }
+    }
+
+    fn assessment_plan_with(
+        supersedes: Option<OperationId>,
+        attempt: u32,
+        inputs: AssessmentInputs,
+        knowledge_selector: Option<String>,
+    ) -> Result<ChapterOperation> {
+        ChapterOperation::assess(
+            AssessmentPlan {
+                edition_id: EditionId::new(),
+                chapter: ChapterId::new(),
+                attempt,
+                supersedes,
+                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+                budget: budget(),
+                inputs,
+                batches: vec![PlannedBatch::planned(0, 0, 2, 100, 400)],
+                estimator: "test-estimator".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
+                knowledge_selector,
+            },
+            Utc::now(),
+        )
+    }
+
+    fn assessment_operation() -> ChapterOperation {
+        assessment_plan_with(None, 1, assessment_inputs(1), None).unwrap()
+    }
+
+    fn assessment_work(tag: u8) -> OperationWork {
+        OperationWork::AssessChapter(AssessmentWork {
+            inputs: assessment_inputs(tag),
+            partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
+            knowledge_selector: None,
+        })
+    }
+
+    #[test]
+    fn an_assessment_carries_its_own_evidence_and_cannot_be_read_as_translation() {
+        let operation = assessment_operation();
+        assert_eq!(operation.kind(), OperationKind::AssessChapter);
+        assert!(operation.translation().is_err());
+        assert_eq!(
+            operation.assessment().unwrap().inputs.translation,
+            assessment_inputs(1).translation
+        );
+        assert_eq!(
+            assessment_operation().resume_verdict(&assessment_work(1)),
+            ResumeVerdict::Matches
+        );
+        assert_eq!(
+            assessment_operation().resume_verdict(&assessment_work(2)),
+            ResumeVerdict::EvidenceChanged
+        );
+    }
+
+    #[test]
+    fn a_cross_kind_work_value_is_evidence_changed_specifically() {
+        // Both directions pin the exact verdict, not merely "not Matches": a future arm
+        // returning a different refusal would give the user the wrong reason while passing
+        // a negative assertion.
+        let assessment = assessment_operation();
+        assert_eq!(
+            assessment.resume_verdict(&work_of(1, "blank_line_paragraphs/v1", "sha256:assess")),
+            ResumeVerdict::EvidenceChanged
+        );
+        let translation = operation();
+        assert_eq!(
+            translation.resume_verdict(&assessment_work(1)),
+            ResumeVerdict::EvidenceChanged
+        );
+    }
+
+    #[test]
+    fn an_assessment_selector_must_match_its_knowledge_snapshot() {
+        let selector = Some("knowledge_selection/v1/test".to_string());
+        let error =
+            assessment_plan_with(None, 1, assessment_inputs(1), selector.clone()).unwrap_err();
+        assert!(error.to_string().contains("knowledge selector"), "{error}");
+
+        let mut with_knowledge = assessment_inputs(2);
+        with_knowledge.knowledge = Some(SnapshotId::for_text("frozen knowledge"));
+        let error = assessment_plan_with(None, 1, with_knowledge.clone(), None).unwrap_err();
+        assert!(error.to_string().contains("knowledge selector"), "{error}");
+        assessment_plan_with(None, 1, with_knowledge, selector).unwrap();
+    }
+
+    #[test]
+    fn an_assessment_cannot_supersede_a_translation_and_the_reverse() {
+        let translation = operation();
+        let assessment = assessment_plan_with(
+            Some(translation.id),
+            2,
+            assessment_inputs(1),
+            None,
+        )
+        .unwrap();
+        let error = ChapterOperation::ensure_supersedes(&assessment, &translation).unwrap_err();
+        assert!(error.to_string().contains("same kind"), "{error}");
+
+        let translation_successor = ChapterOperation::translate(
+            TranslationPlan {
+                edition_id: assessment.edition_id,
+                chapter: assessment.chapter,
+                attempt: 2,
+                supersedes: Some(assessment.id),
+                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+                budget: budget(),
+                inputs: inputs(1),
+                batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
+                estimator: "test-estimator".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
+                knowledge_selector: None,
+                knowledge_facts: None,
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        let error =
+            ChapterOperation::ensure_supersedes(&translation_successor, &assessment).unwrap_err();
+        assert!(error.to_string().contains("same kind"), "{error}");
+    }
+
 }
 
 #[cfg(test)]

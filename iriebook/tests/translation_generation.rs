@@ -639,7 +639,10 @@ async fn a_plan_resumed_under_a_different_segmentation_is_refused() {
         let lease = store.lease().unwrap();
         let mut tampered = lease.load(operation.id).unwrap();
         let iriebook::utilities::chapter_operations::OperationWork::TranslateChapter(work) =
-            &mut tampered.work;
+            &mut tampered.work
+        else {
+            panic!("expected a translation operation");
+        };
         work.partition.digest = "sha256:different-boundaries".into();
         tampered.revision = uuid::Uuid::new_v4();
         lease.save(&operation, &tampered).unwrap();
@@ -1418,4 +1421,57 @@ fn a_record_without_knowledge_facts_still_loads_and_resumes() {
         loaded.resume_verdict(&current),
         iriebook::utilities::chapter_operations::ResumeVerdict::Matches
     );
+}
+
+#[tokio::test]
+async fn regenerating_a_translation_ignores_an_assessment_record() {
+    use iriebook::utilities::chapter_operations::{
+        AssessmentInputs, AssessmentPlan, ChapterOperation, Partition, PlannedBatch,
+    };
+
+    let f = Fixture::new();
+    let operation = f.preview();
+    let work = operation.translation().unwrap();
+    let manifest = TranslationStore::load_edition(&f.edition).unwrap().unwrap();
+    // A synthetic shape the managers would never create: an assessment naming the translation
+    // as its predecessor. The store can hold it, so the filter must still keep translation
+    // history translation-only.
+    let assessment = ChapterOperation::assess(
+        AssessmentPlan {
+            edition_id: manifest.edition_id,
+            chapter: operation.chapter,
+            attempt: 1,
+            supersedes: Some(operation.id),
+            model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+            budget: operation.budget,
+            inputs: AssessmentInputs {
+                source_manuscript: work.inputs.source_manuscript.clone(),
+                chapter_source: work.inputs.chapter_source.clone(),
+                translation: iriebook::utilities::editorial::SnapshotId::for_text("working translation"),
+                instructions: None,
+                knowledge: None,
+            },
+            batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
+            estimator: "utf8_bytes/3_round_up".into(),
+            partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
+            knowledge_selector: None,
+        },
+        chrono::Utc::now(),
+    )
+    .unwrap();
+    f.store().lease().unwrap().save_new(&assessment).unwrap();
+
+    let preview = f
+        .manager()
+        .regenerate(&f.edition, operation.id, f.request(operation.chapter))
+        .unwrap();
+    let successor = match preview {
+        GenerationPreview::Planned { operation, .. } => operation,
+        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+    };
+    assert_eq!(successor.attempt, 2);
+    // The assessment was neither treated as a successor nor superseded by this act.
+    let settled = f.store().lease().unwrap().load(assessment.id).unwrap();
+    assert_eq!(settled.status, OperationStatus::Planned);
+    assert_eq!(settled.supersedes, Some(operation.id));
 }
