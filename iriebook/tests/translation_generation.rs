@@ -194,7 +194,9 @@ async fn preview_persists_a_bounded_plan_and_its_durable_inputs() {
     let chapter = f.chapter();
     let preview = f.manager().preview(&f.edition, f.request(chapter)).unwrap();
     let (operation, summary) = match preview {
-        GenerationPreview::Planned { operation, summary } => (operation, summary),
+        GenerationPreview::Planned {
+            operation, summary, ..
+        } => (operation, summary),
         GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
     };
     assert_eq!(operation.status, OperationStatus::Planned);
@@ -905,6 +907,7 @@ async fn an_interrupted_regeneration_cannot_produce_two_attempts_with_one_number
             estimator: done.estimator.clone(),
             partition: done.translation().unwrap().partition.clone(),
             knowledge_selector: None,
+            knowledge_facts: None,
         },
         chrono::Utc::now(),
     )
@@ -954,6 +957,7 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
                 estimator: prior.estimator.clone(),
                 partition: prior.translation().unwrap().partition.clone(),
                 knowledge_selector: None,
+                knowledge_facts: None,
             },
             chrono::Utc::now(),
         )
@@ -1188,6 +1192,31 @@ fn preview_freezes_active_knowledge_and_records_the_selector() {
         GenerationPreview::Planned { operation, summary } => (operation, summary),
         GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
     };
+    let knowledge = operation
+        .translation()
+        .unwrap()
+        .knowledge_facts
+        .expect("the plan used knowledge");
+    assert_eq!(knowledge.guidance_entries, 1);
+    assert_eq!(knowledge.active_terminology, 0);
+    assert!(knowledge.allowance_tokens > 0);
+    assert_eq!(
+        summary.knowledge_reserve_tokens,
+        knowledge.allowance_tokens
+    );
+    let batch = operation
+        .batches
+        .iter()
+        .find(|batch| batch.knowledge.is_some())
+        .unwrap();
+    let text = EditorialStore::read_snapshot(&f.edition, batch.knowledge.as_ref().unwrap())
+        .unwrap();
+    let facts = batch.knowledge_facts.expect("facts must be frozen with the block");
+    assert_eq!(
+        facts.selected_tokens,
+        iriebook::engines::translation::context_budget::estimate_tokens(&text)
+    );
+    assert!(facts.selected_tokens <= knowledge.allowance_tokens);
     let work = operation.translation().unwrap();
     let expected_selector = iriebook::engines::translation::knowledge_selection::selector_identity(
         iriebook::engines::translation::context_budget::ESTIMATOR,
@@ -1206,13 +1235,6 @@ fn preview_freezes_active_knowledge_and_records_the_selector() {
     let file: KnowledgeFile = serde_json::from_str(&frozen).unwrap();
     assert_eq!(file.active().count(), 1);
     // The record also says what was selected, not only where it came from.
-    let selected = operation
-        .batches
-        .iter()
-        .find(|batch| batch.knowledge.is_some())
-        .expect("a batch must freeze its selection");
-    let text = EditorialStore::read_snapshot(&f.edition, selected.knowledge.as_ref().unwrap())
-        .unwrap();
     assert!(text.contains("Dry wit."));
 }
 
@@ -1304,4 +1326,59 @@ fn guidance_that_exceeds_the_knowledge_allowance_refuses_before_persisting() {
         GenerationPreview::Planned { .. } => panic!("guidance must not be shortened silently"),
     }
     assert!(f.store().list().unwrap().is_empty());
+}
+
+#[test]
+fn preview_discloses_omitted_and_not_applicable_terminology_from_the_plan() {
+    let f = Fixture::new();
+    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
+        text: "Dry wit.".into(),
+    }));
+    f.add_knowledge(KnowledgeKind::Terminology(Terminology {
+        source: "Paragraph".into(),
+        preferred: "Secțiune foarte lungă pentru a nu încăpea".into(),
+    }));
+    f.add_knowledge(KnowledgeKind::Terminology(Terminology {
+        source: "text".into(),
+        preferred: "Text foarte lung pentru a nu încăpea deloc".into(),
+    }));
+    f.add_knowledge(KnowledgeKind::Terminology(Terminology {
+        source: "AbsentWord".into(),
+        preferred: "Nicăieri".into(),
+    }));
+    let chapter = f.chapter();
+    let preview = f
+        .manager()
+        .preview(
+            &f.edition,
+            f.request_with(
+                chapter,
+                ContextBudget {
+                    context_window: 200,
+                    reserved_output: 40,
+                    safety_headroom: 20,
+                    protocol_overhead: 10,
+                },
+            ),
+        )
+        .unwrap();
+    let (operation, summary) = match preview {
+        GenerationPreview::Planned { operation, summary } => (operation, summary),
+        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
+    };
+    let knowledge = operation
+        .translation()
+        .unwrap()
+        .knowledge_facts
+        .expect("the plan used knowledge");
+    assert_eq!(knowledge.active_terminology, 3);
+    assert_eq!(knowledge.allowance_tokens, summary.knowledge_reserve_tokens);
+    // The first batch contains both real terms; the third occurs nowhere in the chapter.
+    let facts = operation.batches[0]
+        .knowledge_facts
+        .expect("facts must be frozen with the plan");
+    assert_eq!(facts.terminology_included, 0);
+    assert_eq!(facts.terminology_omitted, 2);
+    assert_eq!(facts.terminology_irrelevant, 1);
+    assert!(facts.selected_tokens <= knowledge.allowance_tokens);
 }

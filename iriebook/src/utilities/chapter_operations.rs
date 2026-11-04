@@ -223,6 +223,30 @@ impl BatchScope {
     }
 }
 
+/// What the selection chose for one batch, frozen with it. Counts only: the text itself lives
+/// in the batch's knowledge snapshot, so a preview never has to parse prose to report facts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BatchKnowledge {
+    /// Tokens of the exact frozen block.
+    pub selected_tokens: u32,
+    pub guidance_entries: u32,
+    pub terminology_included: u32,
+    /// Relevant to this batch but did not fit the allowance.
+    pub terminology_omitted: u32,
+    /// Active terminology that does not occur in this batch.
+    pub terminology_irrelevant: u32,
+}
+
+/// Plan-level knowledge facts: the cap and the population the selection was drawn from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlanKnowledge {
+    pub allowance_tokens: u32,
+    pub guidance_entries: u32,
+    pub active_terminology: u32,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlannedBatch {
@@ -235,6 +259,9 @@ pub struct PlannedBatch {
     /// re-derive it. Optional so a record that used no knowledge stays readable.
     #[serde(default)]
     pub knowledge: Option<SnapshotId>,
+    /// The selection's counts, frozen beside the text. Optional for the same reason.
+    #[serde(default)]
+    pub knowledge_facts: Option<BatchKnowledge>,
     pub outcome: BatchOutcome,
 }
 
@@ -265,6 +292,7 @@ impl PlannedBatch {
             estimated_input_tokens,
             reserved_output_tokens,
             knowledge: None,
+            knowledge_facts: None,
             outcome: BatchOutcome::Planned,
         }
     }
@@ -273,6 +301,11 @@ impl PlannedBatch {
     /// keeps `None`, which is the one representation of "nothing".
     pub fn with_knowledge(mut self, knowledge: Option<SnapshotId>) -> Self {
         self.knowledge = knowledge;
+        self
+    }
+
+    pub fn with_knowledge_facts(mut self, facts: Option<BatchKnowledge>) -> Self {
+        self.knowledge_facts = facts;
         self
     }
 }
@@ -370,6 +403,10 @@ pub struct TranslationWork {
     /// records that honestly have no selector.
     #[serde(default)]
     pub knowledge_selector: Option<String>,
+    /// The cap and population the selection was drawn from, frozen with the plan. Optional for
+    /// the same reason as the selector.
+    #[serde(default)]
+    pub knowledge_facts: Option<PlanKnowledge>,
 }
 
 /// The kind-specific evidence an operation names. New kinds are added as variants beside their
@@ -471,6 +508,8 @@ pub struct TranslationPlan {
     /// Identity of the selection rules this attempt was planned under; `None` when it used no
     /// knowledge. A resume by a build with a different selector refuses.
     pub knowledge_selector: Option<String>,
+    /// The cap and population the selection was drawn from; `None` when it used no knowledge.
+    pub knowledge_facts: Option<PlanKnowledge>,
 }
 
 impl ChapterOperation {
@@ -497,6 +536,7 @@ impl ChapterOperation {
                 inputs: plan.inputs,
                 partition: plan.partition,
                 knowledge_selector: plan.knowledge_selector,
+                knowledge_facts: plan.knowledge_facts,
             }),
         };
         operation.validate()?;
@@ -1017,6 +1057,7 @@ mod tests {
                 estimator: "test-estimator".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
                 knowledge_selector: None,
+                knowledge_facts: None,
             },
             Utc::now(),
         )
@@ -1037,6 +1078,7 @@ mod tests {
             inputs: inputs(tag),
             partition: Partition::new(algorithm, digest).unwrap(),
             knowledge_selector: None,
+            knowledge_facts: None,
         })
     }
 
@@ -1104,6 +1146,7 @@ mod tests {
                 estimator: prior.estimator.clone(),
                 partition: prior.translation().unwrap().partition.clone(),
                 knowledge_selector: None,
+                knowledge_facts: None,
             },
             Utc::now(),
         )
@@ -1242,6 +1285,7 @@ mod provenance_tests {
                 estimator: "utf8_bytes/3_round_up".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
                 knowledge_selector: None,
+                knowledge_facts: None,
             },
             Utc::now(),
         )

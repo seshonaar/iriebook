@@ -96,6 +96,7 @@ fn plan(chapter: ChapterId, inputs: TranslationInputs) -> ChapterOperation {
             estimator: "utf8_bytes/3_round_up".into(),
             partition: Partition::new("blank_line_paragraphs/v1", "sha256:fixture").unwrap(),
             knowledge_selector: None,
+            knowledge_facts: None,
         },
         chrono::Utc::now(),
     )
@@ -330,6 +331,7 @@ fn explicit_regeneration_retains_the_previous_attempt() {
             estimator: done.estimator.clone(),
             partition: done.translation().unwrap().partition.clone(),
             knowledge_selector: None,
+            knowledge_facts: None,
         },
         chrono::Utc::now(),
     )

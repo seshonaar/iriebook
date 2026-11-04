@@ -257,6 +257,7 @@ fn a_planned_context_maps_onto_a_durable_operation() {
             estimator: ESTIMATOR.into(),
             partition: Partition::new("blank_line_paragraphs/v1", "sha256:fixture").unwrap(),
             knowledge_selector: None,
+            knowledge_facts: None,
         },
         chrono::Utc::now(),
     )
