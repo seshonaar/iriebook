@@ -6,6 +6,7 @@
 //! safe operation summary rather than silently dropped.
 
 use crate::engines::traits::TranslationContextEngine;
+use crate::engines::translation::packing::{PackUnit, single_units};
 use crate::utilities::chapter_operations::ReasoningEffort;
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
@@ -29,6 +30,16 @@ impl TranslationContextEngine for ContextBudgetEngine {
 
     fn assemble(&self, request: &ContextRequest<'_>) -> Result<Assembly> {
         Ok(assemble(request))
+    }
+
+    fn assemble_units(
+        &self,
+        request: &ContextRequest<'_>,
+        units: &[crate::engines::translation::packing::PackUnit<'_>],
+    ) -> Result<Assembly> {
+        Ok(super::super::translation::context_budget::assemble_units(
+            request, units,
+        ))
     }
 }
 
@@ -346,8 +357,16 @@ pub enum Assembly {
     Refused(ContextRefusal),
 }
 
-/// Pack passages into batches without ever splitting a paragraph or exceeding capacity.
+/// Pack one text into batches. The translation planner's entry point; assessment supplies
+/// aligned units to [`assemble_units`] instead.
 pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
+    let units = single_units(request.chapter_source);
+    assemble_units(request, &units)
+}
+
+/// Pack units into batches without ever splitting one or exceeding capacity. The packer never
+/// learns which shape a unit holds: the rule is identical for single text and aligned pairs.
+pub fn assemble_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>]) -> Assembly {
     let budget = request.budget;
     if let Err(error) = budget.validate() {
         return Assembly::Refused(ContextRefusal {
@@ -359,7 +378,7 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
                     .saturating_add(budget.safety_headroom)
                     .saturating_add(budget.protocol_overhead),
             },
-            summary: empty_summary(budget, request),
+            summary: empty_summary(budget, request, units.len() as u32),
         });
     }
 
@@ -376,7 +395,6 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
         .unwrap_or(0);
     let essential = instructions_tokens.saturating_add(previous_tokens);
 
-    let parsed = passages(request.chapter_source);
     // Knowledge is reserved before neighbours and source so the selector can never be handed
     // more space than the request has left.
     let knowledge_reserve = request.knowledge_reserve_tokens;
@@ -388,14 +406,14 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
     );
     let neighbour_tokens = included_neighbour_tokens;
 
-    if parsed.is_empty() {
+    if units.is_empty() {
         return Assembly::Refused(ContextRefusal {
             message: "This chapter has no translatable passages; nothing was sent.".into(),
             reason: RefusalReason::EmptyChapter,
             summary: ContextSummary {
                 included_neighbour_tokens: neighbour_tokens,
                 omitted_neighbour_count: request.neighbours.len() as u32,
-                ..empty_summary(budget, request)
+                ..empty_summary(budget, request, units.len() as u32)
             },
         });
     }
@@ -416,7 +434,7 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
                 included_neighbour_tokens: neighbour_tokens,
                 omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len())
                     as u32,
-                ..empty_summary(budget, request)
+                ..empty_summary(budget, request, units.len() as u32)
             },
         });
     }
@@ -438,7 +456,7 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
                 included_neighbour_tokens: neighbour_tokens,
                 omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len())
                     as u32,
-                ..empty_summary(budget, request)
+                ..empty_summary(budget, request, units.len() as u32)
             },
         });
     }
@@ -448,47 +466,47 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
     let mut current_start = 0u32;
     let mut current_tokens = 0u32;
 
-    for passage in &parsed {
-        if passage.estimated_tokens > capacity {
+    for unit in units {
+        if unit.estimated_tokens() > capacity {
             return Assembly::Refused(ContextRefusal {
                 message: format!(
                     "Passage {} needs {} tokens but a batch has only {} left after required \
                      context. Nothing is split or dropped automatically: split the paragraph in \
                      the source, or choose a model with a larger window.",
-                    passage.index, passage.estimated_tokens, capacity
+                    unit.index(), unit.estimated_tokens(), capacity
                 ),
                 reason: RefusalReason::PassageExceedsBudget {
-                    passage: passage.index,
-                    passage_tokens: passage.estimated_tokens,
+                    passage: unit.index(),
+                    passage_tokens: unit.estimated_tokens(),
                     available_input: capacity,
                 },
                 summary: ContextSummary {
-                    passage_count: parsed.len() as u32,
+                    passage_count: units.len() as u32,
                     included_neighbour_tokens: neighbour_tokens,
                     omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len())
                         as u32,
-                    ..empty_summary(budget, request)
+                    ..empty_summary(budget, request, units.len() as u32)
                 },
             });
         }
-        if current_tokens.saturating_add(passage.estimated_tokens) > capacity
-            && passage.index > current_start
+        if current_tokens.saturating_add(unit.estimated_tokens()) > capacity
+            && unit.index() > current_start
         {
             batches.push(batch(
                 current_start,
-                passage.index,
+                unit.index(),
                 current_tokens,
                 with_reserve,
                 budget,
             ));
-            current_start = passage.index;
+            current_start = unit.index();
             current_tokens = 0;
         }
-        current_tokens = current_tokens.saturating_add(passage.estimated_tokens);
+        current_tokens = current_tokens.saturating_add(unit.estimated_tokens());
     }
     batches.push(batch(
         current_start,
-        parsed.len() as u32,
+        units.len() as u32,
         current_tokens,
         with_reserve,
         budget,
@@ -508,7 +526,7 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
         instructions_tokens,
         previous_accepted_tokens: previous_tokens,
         knowledge_reserve_tokens: knowledge_reserve,
-        passage_count: parsed.len() as u32,
+        passage_count: units.len() as u32,
         included_neighbour_tokens: neighbour_tokens,
         omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len()) as u32,
         batches: batches
@@ -548,7 +566,11 @@ fn batch(
     }
 }
 
-fn empty_summary(budget: ContextBudget, request: &ContextRequest<'_>) -> ContextSummary {
+fn empty_summary(
+    budget: ContextBudget,
+    request: &ContextRequest<'_>,
+    unit_count: u32,
+) -> ContextSummary {
     ContextSummary {
         estimator: ESTIMATOR.into(),
         context_window: budget.context_window,
@@ -567,7 +589,7 @@ fn empty_summary(budget: ContextBudget, request: &ContextRequest<'_>) -> Context
             .map(estimate_tokens)
             .unwrap_or(0),
         knowledge_reserve_tokens: request.knowledge_reserve_tokens,
-        passage_count: passages(request.chapter_source).len() as u32,
+        passage_count: unit_count,
         included_neighbour_tokens: 0,
         omitted_neighbour_count: request.neighbours.len() as u32,
         batches: Vec::new(),
