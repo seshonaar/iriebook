@@ -20,35 +20,31 @@ use crate::{
     managers::{
         editorial_manager::EditorialManager,
         generation_locks::{ChapterGenerationLease, ChapterGenerationLocks},
-        translation_guidance::TranslationGuidanceManager,
-        translation_knowledge::TranslationKnowledgeManager,
+        operation_runs::{OperationRuns, RunSignal},
+        translation_evidence,
     },
     resource_access::{
         chapter_operations::OperationStore,
         editorial_store::EditorialStore,
-        translation_provider::{
-            CancellationSignal, ProviderErrorKind, TranslationProvider, TranslationRequest,
-        },
+        translation_provider::{ProviderErrorKind, TranslationProvider, TranslationRequest},
         translation_store::TranslationStore,
     },
     utilities::{
         chapter_operations::{
-            BatchKnowledge, ChapterOperation, ModelProvenance, OperationBudget, OperationId,
-            OperationKind, OperationStatus, OperationWork, Partition, PlanKnowledge, PlannedBatch,
-            ReasoningEffort, ResumeVerdict, TranslationInputs, TranslationPlan, TranslationWork,
+            ChapterOperation, ModelProvenance, OperationBudget, OperationId, OperationKind,
+            OperationStatus, OperationWork, Partition, PlannedBatch, ReasoningEffort,
+            ResumeVerdict, TranslationInputs, TranslationPlan, TranslationWork,
         },
         editorial::{EditorialWorkspace, SnapshotId},
         translation::EditionId,
         translation_chapters::ChapterId,
-        translation_knowledge::{KnowledgeEntry, KnowledgeKind},
     },
 };
 use anyhow::{Context, Result, ensure};
 use chrono::Utc;
 use std::{
-    collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 pub struct TranslationGenerationManager {
@@ -57,14 +53,9 @@ pub struct TranslationGenerationManager {
     prompts: Arc<dyn TranslationPromptEngine>,
     validator: Arc<dyn TranslationValidationEngine>,
     locks: Arc<ChapterGenerationLocks>,
-    /// Runs this process is executing right now, by operation. A live handle, never
-    /// reconstructed from disk and never persisted: it exists so that "what is running here
-    /// and how do I stop it" has one owner instead of one owner per host.
-    ///
-    /// **Lock order: this map first, then the chapter registry. Never the reverse.** The
-    /// compiler does not enforce it and the failure would be a deadlock rather than an error, so
-    /// any new site that needs both must follow `begin_run` and `cancel` exactly.
-    running: Mutex<HashMap<OperationId, CancellationSignal>>,
+    /// Live translation runs in this process. Shared with assessment through one registry;
+    /// no durable fact is reconstructed from it.
+    runs: OperationRuns,
 }
 
 /// What the caller asks for. Role and model selection arrive resolved; the manager records
@@ -135,7 +126,7 @@ impl TranslationGenerationManager {
             prompts,
             validator,
             locks,
-            running: Mutex::new(HashMap::new()),
+            runs: OperationRuns::new(),
         }
     }
 
@@ -229,31 +220,11 @@ impl TranslationGenerationManager {
             source.source_id == manifest.source_id,
             "The source book does not belong to this edition's lineage"
         );
-        // Both homes, labelled and verbatim. The callers supply no guidance text: the plan
-        // reads what is durable now, so what it snapshots is what it saw.
-        let guidance = TranslationGuidanceManager.read(&request.source, edition)?;
-        // Edition knowledge is read now and frozen by the plan. A later edit changes the next
-        // attempt, never this one; the snapshot is what a resume selects from.
-        let knowledge = TranslationKnowledgeManager.read(edition)?;
-        let active: Vec<KnowledgeEntry> = knowledge
-            .as_ref()
-            .map(|file| file.active().cloned().collect())
-            .unwrap_or_default();
-        let knowledge_allowance =
-            knowledge_selection::allowance(request.budget.available_input(), &active);
-        let guidance_entries = active
-            .iter()
-            .filter(|entry| !matches!(entry.kind, KnowledgeKind::Terminology(_)))
-            .count() as u32;
-        let plan_knowledge = if active.is_empty() {
-            None
-        } else {
-            Some(PlanKnowledge {
-                allowance_tokens: knowledge_allowance,
-                guidance_entries,
-                active_terminology: active.len() as u32 - guidance_entries,
-            })
-        };
+        // Both homes, labelled and verbatim, through the one canonical reader assessment also
+        // uses. Callers supply no guidance text: the plan reads what is durable now.
+        let sources = translation_evidence::read(edition, &request.source)?;
+        let knowledge_allowance = sources.allowance(request.budget);
+        let plan_knowledge = sources.plan_knowledge(knowledge_allowance);
 
         let workspace = self.editorial.open(edition)?;
         let chapter_source = workspace
@@ -276,7 +247,7 @@ impl TranslationGenerationManager {
 
         let assembly = self.contexts.assemble(&ContextRequest {
             budget: request.budget,
-            instructions: &guidance.composed.text,
+            instructions: &sources.instructions,
             chapter_source: &chapter_source,
             previous_accepted: previous_text.as_deref(),
             // Surrounding material is optional and currently omitted: the workspace cannot
@@ -290,7 +261,7 @@ impl TranslationGenerationManager {
         };
         // Guidance goes in first and refuses if it cannot fit. Terminology is trimmed instead,
         // and the trim is disclosed by the preview. Never the other way round.
-        let guidance_tokens = knowledge_selection::guidance_tokens(&active);
+        let guidance_tokens = sources.guidance_tokens();
         if guidance_tokens > knowledge_allowance {
             return Ok(GenerationPreview::Refused(ContextRefusal {
                 message: format!(
@@ -309,24 +280,10 @@ impl TranslationGenerationManager {
         let store = OperationStore::new(edition);
         let lease = store.lease()?;
 
-        let instructions = if guidance.composed.text.trim().is_empty() {
-            None
-        } else {
-            Some(lease.store_snapshot(&guidance.composed.text)?)
-        };
-        // Only active knowledge is worth freezing: a file whose entries are all disabled
-        // selects nothing, and "nothing" has one representation.
-        let knowledge_snapshot = if active.is_empty() {
-            None
-        } else {
-            let file = knowledge
-                .as_ref()
-                .context("Active knowledge has no file to freeze")?;
-            Some(lease.store_snapshot(&serde_json::to_string(file)?)?)
-        };
-        let knowledge_selector = knowledge_snapshot
-            .as_ref()
-            .map(|_| knowledge_selection::selector_identity(self.contexts.estimator()));
+        let frozen = translation_evidence::freeze(&lease, &sources)?;
+        let instructions = frozen.instructions;
+        let knowledge_snapshot = frozen.knowledge;
+        let knowledge_selector = sources.selector(self.contexts.estimator());
         let inputs = self
             .evidence(
                 &workspace,
@@ -347,26 +304,8 @@ impl TranslationGenerationManager {
                 .iter()
                 .map(|passage| passage.text)
                 .collect();
-            let selected = knowledge_selection::select(&active, &slice, knowledge_allowance)
-                .map_err(|refusal| {
-                    anyhow::anyhow!(
-                        "The planned knowledge needs {} tokens but one batch allows {}; the plan \
-                         should have refused earlier",
-                        refusal.guidance_tokens,
-                        refusal.allowance_tokens
-                    )
-                })?;
-            let knowledge = if selected.text.is_empty() {
-                None
-            } else {
-                Some(lease.store_snapshot(&selected.text)?)
-            };
-            let facts = BatchKnowledge {
-                selected_tokens: selected.rendered_tokens,
-                terminology_included: selected.terminology_included,
-                terminology_omitted: selected.terminology_omitted,
-                terminology_irrelevant: selected.terminology_irrelevant,
-            };
+            let frozen =
+                translation_evidence::freeze_batch(&lease, &sources, knowledge_allowance, &slice)?;
             planned_batches.push(
                 PlannedBatch::planned(
                     batch.index,
@@ -375,8 +314,8 @@ impl TranslationGenerationManager {
                     batch.estimated_input_tokens,
                     batch.reserved_output_tokens,
                 )
-                .with_knowledge(knowledge)
-                .with_knowledge_facts((!active.is_empty()).then_some(facts)),
+                .with_knowledge(frozen.knowledge)
+                .with_knowledge_facts(frozen.facts),
             );
         }
 
@@ -528,7 +467,7 @@ impl TranslationGenerationManager {
 
         for index in operation.resumable_batches() {
             if signal.signal().is_cancelled() {
-                operation = self.cancel_locked(edition, operation)?;
+                operation = crate::managers::operation_runs::cancel_owned(edition, operation)?;
                 return Ok(GenerationOutcome::Cancelled(operation));
             }
             let batch = operation.batch(index)?;
@@ -604,7 +543,7 @@ impl TranslationGenerationManager {
                     }
                 }
                 Err(error) if error.kind == ProviderErrorKind::Cancelled => {
-                    operation = self.cancel_locked(edition, operation)?;
+                    operation = crate::managers::operation_runs::cancel_owned(edition, operation)?;
                     return Ok(GenerationOutcome::Cancelled(operation));
                 }
                 Err(error) => {
@@ -714,74 +653,21 @@ impl TranslationGenerationManager {
         // nothing is running and settling is safe. If it cannot, the live run owns the record,
         // so it observes the signal and settles itself — writing here would invalidate the
         // revision it holds and could fail it after a request was already billed.
-        let running = self.running.lock().unwrap();
-        match self.locks.acquire(current.edition_id, current.chapter) {
-            Ok(_owned) => {
-                drop(running);
-                self.cancel_locked(edition, current)
-            }
-            Err(_busy) => {
-                let signal = running.get(&id).cloned();
-                drop(running);
-                match signal {
-                    Some(signal) => {
-                        signal.cancel();
-                        // Report the freshest read rather than the copy taken before the signal:
-                        // the run may have advanced while we were deciding, and the record is
-                        // the truth. It settles the record itself; this only avoids showing a
-                        // progress count older than one the panel already has.
-                        self.read(edition, id)
-                    }
-                    // Busy without a handle can only mean a different attempt owns the chapter.
-                    // Say so rather than pretend the stop was accepted.
-                    None => anyhow::bail!(
-                        "This chapter is being generated by another attempt; stop that attempt instead"
-                    ),
-                }
-            }
-        }
+        self.runs.cancel(&self.locks, edition, current)
     }
 
     /// What this process is running right now, and the handle that stops it.
     pub fn running_operations(&self) -> Vec<OperationId> {
-        let mut running: Vec<OperationId> = self.running.lock().unwrap().keys().copied().collect();
-        running.sort();
-        running
+        self.runs.ids()
     }
 
-    /// Take ownership of the chapter and the stop handle together. Both critical sections are
-    /// entered in the same order everywhere (signals, then registry), so the pair cannot drift
-    /// apart and cancel cannot observe one without the other.
     fn begin_run(
         &self,
         edition: EditionId,
         chapter: ChapterId,
         id: OperationId,
     ) -> Result<(ChapterGenerationLease<'_>, RunSignal<'_>)> {
-        let mut running = self.running.lock().unwrap();
-        let owned = self.locks.acquire(edition, chapter)?;
-        let signal = CancellationSignal::new();
-        running.insert(id, signal.clone());
-        drop(running);
-        Ok((
-            owned,
-            RunSignal {
-                running: &self.running,
-                id,
-                signal,
-            },
-        ))
-    }
-
-    fn cancel_locked(&self, edition: &Path, current: ChapterOperation) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let mut cancelled = current.clone();
-        cancelled.request_cancel(Utc::now())?;
-        store.lease()?.save(&current, &cancelled)?;
-        let mut settled = cancelled.clone();
-        settled.settle(Utc::now())?;
-        store.lease()?.save(&cancelled, &settled)?;
-        Ok(settled)
+        self.runs.begin(&self.locks, edition, chapter, id)
     }
 
     /// The one place editorial facts become operation evidence. Preview and resume both use
@@ -825,27 +711,5 @@ impl TranslationGenerationManager {
             operation.translation()?.inputs.instructions.clone(),
             operation.translation()?.inputs.knowledge.clone(),
         )
-    }
-}
-
-/// One run this process holds. Dropping it clears the registration on every path — success,
-/// error and panic — so a finished operation never keeps looking stoppable.
-struct RunSignal<'a> {
-    running: &'a Mutex<HashMap<OperationId, CancellationSignal>>,
-    id: OperationId,
-    signal: CancellationSignal,
-}
-
-impl RunSignal<'_> {
-    fn signal(&self) -> &CancellationSignal {
-        &self.signal
-    }
-}
-
-impl Drop for RunSignal<'_> {
-    fn drop(&mut self) {
-        if let Ok(mut running) = self.running.lock() {
-            running.remove(&self.id);
-        }
     }
 }

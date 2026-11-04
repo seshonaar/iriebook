@@ -11,7 +11,9 @@
 //! and knowledge revision join it in M4 without copying this lifecycle.
 
 use crate::utilities::{
-    editorial::SnapshotId, translation::EditionId, translation_chapters::ChapterId,
+    editorial::SnapshotId,
+    translation::{EditionId, LanguageTag},
+    translation_chapters::ChapterId,
 };
 use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
@@ -458,6 +460,13 @@ pub struct AssessmentInputs {
     pub translation: SnapshotId,
     pub instructions: Option<SnapshotId>,
     pub knowledge: Option<SnapshotId>,
+    /// The framing the prompt and the report were planned under. Frozen here rather than read
+    /// from the manifest at report time: a language edit after planning must refuse a resume, and
+    /// a report must name the languages its findings were actually produced under. Staleness
+    /// deliberately stays about text (D5), so these are work identity, not staleness facts.
+    pub source_language: String,
+    pub target_language: String,
+    pub review_language: String,
 }
 
 /// Everything an assessment attempt was planned against, beyond the shared spine.
@@ -484,6 +493,14 @@ impl TranslationWork {
 impl AssessmentWork {
     fn validate(&self) -> Result<()> {
         self.partition.validate()?;
+        for (label, language) in [
+            ("source", &self.inputs.source_language),
+            ("target", &self.inputs.target_language),
+            ("review", &self.inputs.review_language),
+        ] {
+            LanguageTag::parse(language)
+                .map_err(|error| anyhow::anyhow!("Assessment {label} language: {error}"))?;
+        }
         ensure_selector_explains_knowledge(
             self.inputs.knowledge.is_some(),
             &self.knowledge_selector,
@@ -1449,6 +1466,9 @@ mod tests {
             translation: SnapshotId::for_text(&format!("assessment translation {tag}")),
             instructions: None,
             knowledge: None,
+            source_language: "ro".into(),
+            target_language: "en".into(),
+            review_language: "en".into(),
         }
     }
 

@@ -1,0 +1,571 @@
+//! Assessment orchestration: paired planning, durable run/resume, immutable report, staleness,
+//! and discovery through the gate.
+
+use iriebook::{
+    engines::translation::{
+        assessment::Coverage,
+        assessment_verification::Uninterpretable,
+        context_budget::{ContextBudget, ContextBudgetEngine},
+        guidance::compose,
+    },
+    managers::{
+        editorial_drafts::EditorialDraftManager,
+        editorial_manager::EditorialManager,
+        generation_locks::ChapterGenerationLocks,
+        translation_assessment::{
+            AssessmentOutcome, AssessmentPreview, AssessmentRequest, ReportReading,
+            TranslationAssessmentManager,
+        },
+        translation_guidance::TranslationGuidanceManager,
+        translation_knowledge::TranslationKnowledgeManager,
+    },
+    resource_access::{
+        chapter_operations::OperationStore,
+        editorial_store::EditorialStore,
+        translation_instructions::InstructionLevel,
+        translation_provider::{ProviderError, ProviderErrorKind},
+        translation_store::TranslationStore,
+    },
+    utilities::{
+        chapter_operations::{ModelProvenance, OperationKind, OperationStatus, ReasoningEffort},
+        translation::EditionManifest,
+        translation_chapters::ChapterId,
+        translation_knowledge::{Guidance, KnowledgeKind},
+    },
+};
+use iriebook_test_support::ScriptedProvider;
+use std::{fs, path::PathBuf, sync::Arc, time::Duration};
+use tempfile::TempDir;
+
+const SOURCE: &str = "Prima propoziție stă pe masă.\n\nA doua propoziție arde lin.\n\nA treia propoziție se termină.\n";
+const TRANSLATION: &str = "One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n";
+
+struct Fixture {
+    _root: TempDir,
+    source: PathBuf,
+    edition: PathBuf,
+    editorial: Arc<EditorialManager>,
+    locks: Arc<ChapterGenerationLocks>,
+    chapter: ChapterId,
+}
+
+impl Fixture {
+    fn new(source_text: &str, translation: &str) -> Self {
+        let root = TempDir::new().unwrap();
+        let source = root.path().join("source.md");
+        fs::write(&source, source_text).unwrap();
+        let project = TranslationStore::initialize_source(&source).unwrap();
+        let edition = root.path().join("english");
+        fs::create_dir(&edition).unwrap();
+        fs::write(edition.join("manuscript.md"), "").unwrap();
+        TranslationStore::create_edition(
+            &edition,
+            &EditionManifest::new(project.source_id, "English", "ro", "en").unwrap(),
+        )
+        .unwrap();
+        let editorial = Arc::new(EditorialManager::default());
+        editorial.initialize(&source, &edition).unwrap();
+        let chapter = editorial.open(&edition).unwrap().state.chapters[0].id;
+        if !translation.is_empty() {
+            let drafts = EditorialDraftManager::new(editorial.clone());
+            let checkpoint = drafts.start(&edition).unwrap();
+            let checkpoint = drafts
+                .edit(&edition, &checkpoint, chapter, translation)
+                .unwrap();
+            drafts.flush(&edition, &checkpoint).unwrap();
+        }
+        Self {
+            _root: root,
+            source: source.parent().unwrap().to_path_buf(),
+            edition,
+            editorial,
+            locks: Arc::new(ChapterGenerationLocks::new()),
+            chapter,
+        }
+    }
+
+    fn manager(&self) -> TranslationAssessmentManager {
+        TranslationAssessmentManager::new(
+            self.editorial.clone(),
+            Arc::new(ContextBudgetEngine),
+            self.locks.clone(),
+        )
+    }
+
+    fn request(&self) -> AssessmentRequest {
+        self.request_with(ContextBudget {
+            context_window: 8192,
+            reserved_output: 400,
+            safety_headroom: 200,
+            protocol_overhead: 50,
+        })
+    }
+
+    fn request_with(&self, budget: ContextBudget) -> AssessmentRequest {
+        AssessmentRequest {
+            chapter: self.chapter,
+            model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
+            budget,
+            effort: ReasoningEffort::None,
+            review_language: "en".into(),
+            source: self.source.clone(),
+        }
+    }
+
+    fn preview(&self) -> iriebook::utilities::chapter_operations::ChapterOperation {
+        match self
+            .manager()
+            .preview(&self.edition, self.request())
+            .unwrap()
+        {
+            AssessmentPreview::Planned { operation, .. } => operation,
+            other => panic!("unexpected preview: {other:?}"),
+        }
+    }
+
+    fn set_translation(&self, text: &str) {
+        let drafts = EditorialDraftManager::new(self.editorial.clone());
+        let checkpoint = drafts.start(&self.edition).unwrap();
+        let checkpoint = drafts
+            .edit(&self.edition, &checkpoint, self.chapter, text)
+            .unwrap();
+        drafts.flush(&self.edition, &checkpoint).unwrap();
+    }
+}
+
+fn empty_response() -> String {
+    r#"{"findings":[]}"#.into()
+}
+
+fn one_finding() -> String {
+    r#"{"findings":[{"category":"voice","severity":"major","target":"The lantern burned low.","rationale":"The dry tone turned lyrical.","suggestion":"The lantern guttered."}]}"#.into()
+}
+
+#[test]
+fn preview_persists_paired_batches_and_freezes_the_framing() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    assert_eq!(operation.kind(), OperationKind::AssessChapter);
+    assert_eq!(operation.status, OperationStatus::Planned);
+    let work = operation.assessment().unwrap();
+    assert_eq!(
+        work.inputs.translation,
+        iriebook::utilities::editorial::SnapshotId::for_text(TRANSLATION)
+    );
+    assert_eq!(work.inputs.source_language, "ro");
+    assert_eq!(work.inputs.target_language, "en");
+    assert_eq!(work.inputs.review_language, "en");
+    assert!(work.inputs.instructions.is_none());
+    assert!(work.inputs.knowledge.is_none());
+    assert!(operation.translation().is_err());
+    for (index, batch) in operation.batches.iter().enumerate() {
+        assert_eq!(batch.index as usize, index);
+        assert!(batch.scope.as_paired_passages().is_some());
+        assert!(batch.scope.as_source_passages().is_none());
+    }
+    let stored = OperationStore::new(&f.edition)
+        .lease()
+        .unwrap()
+        .load(operation.id)
+        .unwrap();
+    assert_eq!(stored, operation);
+    assert!(f.locks.generating(operation.edition_id).is_empty());
+}
+
+#[test]
+fn preview_snapshots_the_same_canonical_forms_as_generation() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    TranslationGuidanceManager
+        .save(
+            &f.source,
+            &f.edition,
+            InstructionLevel::Book,
+            None,
+            "Keep the narrator dry.",
+        )
+        .unwrap();
+    TranslationGuidanceManager
+        .save(
+            &f.source,
+            &f.edition,
+            InstructionLevel::Edition,
+            None,
+            "British spelling.",
+        )
+        .unwrap();
+    let expected = TranslationKnowledgeManager
+        .read(&f.edition)
+        .unwrap()
+        .map(|file| file.revision);
+    TranslationKnowledgeManager
+        .add(
+            &f.edition,
+            expected,
+            KnowledgeKind::AuthorialVoice(Guidance {
+                text: "The narrator is dry.".into(),
+            }),
+            "reviewed",
+        )
+        .unwrap();
+    let file = TranslationKnowledgeManager
+        .read(&f.edition)
+        .unwrap()
+        .unwrap();
+
+    let operation = f.preview();
+    let work = operation.assessment().unwrap();
+    let instructions =
+        EditorialStore::read_snapshot(&f.edition, work.inputs.instructions.as_ref().unwrap())
+            .unwrap();
+    assert_eq!(
+        instructions,
+        compose(Some("Keep the narrator dry."), Some("British spelling.")).text
+    );
+    let knowledge =
+        EditorialStore::read_snapshot(&f.edition, work.inputs.knowledge.as_ref().unwrap()).unwrap();
+    assert_eq!(knowledge, serde_json::to_string(&file).unwrap());
+    assert!(!knowledge.contains('\n'));
+    assert!(work.knowledge_selector.is_some());
+}
+
+#[test]
+fn an_unaligned_working_translation_refuses_before_persisting() {
+    let f = Fixture::new(SOURCE, "Only one paragraph.\n");
+    let outcome = f.manager().preview(&f.edition, f.request()).unwrap();
+    let AssessmentPreview::Unaligned(refusal) = outcome else {
+        panic!("expected an alignment refusal");
+    };
+    assert_eq!(refusal.source_passages, 3);
+    assert_eq!(refusal.translation_passages, 1);
+    assert!(OperationStore::new(&f.edition).list().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_run_publishes_one_report_and_verifies_through_the_gate() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    let provider = ScriptedProvider::new().succeed(one_finding());
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    let AssessmentOutcome::Completed { operation, report } = outcome else {
+        panic!("expected completion");
+    };
+    assert_eq!(provider.calls().len(), operation.batches.len());
+    assert_eq!(report.planned_batches, operation.batches.len() as u32);
+    assert_eq!(report.coverage, Coverage::Complete);
+    assert_eq!(report.findings.len(), 1);
+    assert_eq!(report.findings[0].batch, 0);
+    assert_eq!(report.provenance.operation, operation.id);
+    assert_eq!(report.provenance.review_language, "en");
+
+    let stored = f
+        .manager()
+        .report(&f.edition, operation.id)
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored, report);
+    let reading = f
+        .manager()
+        .verified(&f.edition, operation.id)
+        .unwrap()
+        .unwrap();
+    let ReportReading::Applicable(verified) = reading else {
+        panic!("expected the gate to accept its own report");
+    };
+    assert_eq!(verified.findings().len(), 1);
+    assert_eq!(
+        verified.report().findings[0].anchor.target,
+        "The lantern burned low."
+    );
+
+    // A second run does not call the model again and returns the immutable copy.
+    let second = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &second)
+        .await
+        .unwrap();
+    let AssessmentOutcome::AlreadyFinished { report: again, .. } = outcome else {
+        panic!("expected an already finished assessment");
+    };
+    assert_eq!(again, report);
+    assert!(second.calls().is_empty());
+    assert!(f.locks.generating(operation.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn a_malformed_response_is_partial_coverage_not_a_failed_run() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    let provider = ScriptedProvider::new().succeed("not json");
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    let AssessmentOutcome::Completed { report, .. } = outcome else {
+        panic!("expected a completed assessment with partial coverage");
+    };
+    assert_eq!(report.coverage, Coverage::Partial { batches: vec![0] });
+    assert_eq!(report.verdict, None);
+    assert!(report.findings.is_empty());
+    report.validate().unwrap();
+}
+
+#[tokio::test]
+async fn a_failed_batch_resumes_without_rerunning_finished_work() {
+    let long_source = "Prima propoziție lungă pentru buget. ".repeat(20)
+        + "\n\n"
+        + &"A doua propoziție lungă pentru buget. ".repeat(20)
+        + "\n\n"
+        + &"A treia propoziție lungă pentru buget. ".repeat(20)
+        + "\n";
+    let long_translation = "A long first sentence for the budget. ".repeat(20)
+        + "\n\n"
+        + &"A long second sentence for the budget. ".repeat(20)
+        + "\n\n"
+        + &"A long third sentence for the budget. ".repeat(20)
+        + "\n";
+    let f = Fixture::new(&long_source, &long_translation);
+    let operation = f
+        .manager()
+        .preview(
+            &f.edition,
+            f.request_with(ContextBudget {
+                context_window: 900,
+                reserved_output: 100,
+                safety_headroom: 50,
+                protocol_overhead: 10,
+            }),
+        )
+        .unwrap();
+    let AssessmentPreview::Planned { operation, .. } = operation else {
+        panic!("expected a plan");
+    };
+    assert!(
+        operation.batches.len() >= 2,
+        "fixture must produce multiple batches"
+    );
+
+    let first = ScriptedProvider::new()
+        .succeed(empty_response())
+        .then(Err(ProviderError::new(
+            ProviderErrorKind::Transport,
+            "connection lost",
+        )));
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &first)
+        .await
+        .unwrap();
+    let AssessmentOutcome::Incomplete(partial) = outcome else {
+        panic!("expected an incomplete run");
+    };
+    assert_eq!(partial.completed_outputs().len(), 1);
+    let finished = partial.completed_outputs()[0].1.clone();
+    assert!(
+        f.manager()
+            .report(&f.edition, operation.id)
+            .unwrap()
+            .is_none()
+    );
+
+    let mut second = ScriptedProvider::new();
+    for _ in 0..partial.batches.len().saturating_sub(1) {
+        second = second.succeed(empty_response());
+    }
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &second)
+        .await
+        .unwrap();
+    let AssessmentOutcome::Completed { report, .. } = outcome else {
+        panic!("expected completion after resume");
+    };
+    assert_eq!(report.coverage, Coverage::Complete);
+    // The failed batch and the untouched tail ran; the first batch did not.
+    assert_eq!(
+        second.calls().len(),
+        partial.batches.len().saturating_sub(1)
+    );
+    assert_eq!(partial.completed_outputs()[0].1, finished);
+}
+
+#[test]
+fn cancelling_a_planned_assessment_settles_it_without_a_report() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    let cancelled = f.manager().cancel(&f.edition, operation.id).unwrap();
+    assert_eq!(cancelled.status, OperationStatus::Incomplete);
+    assert!(
+        f.manager()
+            .report(&f.edition, operation.id)
+            .unwrap()
+            .is_none()
+    );
+    assert!(f.locks.generating(operation.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn changed_working_text_refuses_resume() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    f.set_translation("One quiet sentence.\n\nThe lantern burned low.\n\nThree changed.\n");
+    let provider = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    assert!(matches!(outcome, AssessmentOutcome::InputsChanged(_)));
+    assert!(provider.calls().is_empty());
+    assert!(f.locks.generating(operation.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn latest_discovery_is_chapter_scoped_and_ordered_by_creation() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let first = f.preview();
+    f.manager()
+        .run(
+            &f.edition,
+            first.id,
+            &ScriptedProvider::new().succeed(empty_response()),
+        )
+        .await
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(5));
+    let second = f.preview();
+    f.manager()
+        .run(
+            &f.edition,
+            second.id,
+            &ScriptedProvider::new().succeed(one_finding()),
+        )
+        .await
+        .unwrap();
+
+    let latest = f
+        .manager()
+        .latest_report(&f.edition, f.chapter)
+        .unwrap()
+        .unwrap();
+    assert_eq!(latest.provenance.operation, second.id);
+
+    let reading = f.manager().latest(&f.edition, f.chapter).unwrap().unwrap();
+    assert!(matches!(reading, ReportReading::Applicable(_)));
+}
+
+#[tokio::test]
+async fn discovery_refuses_a_report_whose_snapshot_is_gone() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    f.manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &ScriptedProvider::new().succeed(empty_response()),
+        )
+        .await
+        .unwrap();
+    let report = f
+        .manager()
+        .report(&f.edition, operation.id)
+        .unwrap()
+        .unwrap();
+    let snapshot = f
+        .edition
+        .join(".iriebook/translation/snapshots")
+        .join(format!("{}.md", report.provenance.translation.as_str()));
+    fs::remove_file(snapshot).unwrap();
+    let reading = f.manager().latest(&f.edition, f.chapter).unwrap().unwrap();
+    let ReportReading::Uninterpretable { reason, .. } = reading else {
+        panic!("expected the gate to refuse the missing snapshot");
+    };
+    assert_eq!(reason, Uninterpretable::MissingSnapshot);
+}
+
+#[tokio::test]
+async fn staleness_names_changed_text_facts_and_ignores_framing() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    f.manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &ScriptedProvider::new().succeed(empty_response()),
+        )
+        .await
+        .unwrap();
+    let report = f
+        .manager()
+        .report(&f.edition, operation.id)
+        .unwrap()
+        .unwrap();
+    let current = f
+        .manager()
+        .staleness(&f.edition, &f.source, &report)
+        .unwrap();
+    assert!(!current.is_stale());
+
+    f.set_translation("One quiet sentence.\n\nThe lantern burned low.\n\nThree changed.\n");
+    let changed = f
+        .manager()
+        .staleness(&f.edition, &f.source, &report)
+        .unwrap();
+    assert!(changed.is_stale());
+
+    let with_guidance = Fixture::new(SOURCE, TRANSLATION);
+    let operation = with_guidance.preview();
+    with_guidance
+        .manager()
+        .run(
+            &with_guidance.edition,
+            operation.id,
+            &ScriptedProvider::new().succeed(empty_response()),
+        )
+        .await
+        .unwrap();
+    let report = with_guidance
+        .manager()
+        .report(&with_guidance.edition, operation.id)
+        .unwrap()
+        .unwrap();
+    TranslationGuidanceManager
+        .save(
+            &with_guidance.source,
+            &with_guidance.edition,
+            InstructionLevel::Book,
+            None,
+            "Keep the narrator dry.",
+        )
+        .unwrap();
+    let changed = with_guidance
+        .manager()
+        .staleness(&with_guidance.edition, &with_guidance.source, &report)
+        .unwrap();
+    assert!(changed.is_stale());
+
+    let expected = TranslationKnowledgeManager
+        .read(&with_guidance.edition)
+        .unwrap()
+        .map(|file| file.revision);
+    TranslationKnowledgeManager
+        .add(
+            &with_guidance.edition,
+            expected,
+            KnowledgeKind::AuthorialVoice(Guidance {
+                text: "The narrator is dry.".into(),
+            }),
+            "reviewed",
+        )
+        .unwrap();
+    let changed = with_guidance
+        .manager()
+        .staleness(&with_guidance.edition, &with_guidance.source, &report)
+        .unwrap();
+    assert!(changed.is_stale());
+}
