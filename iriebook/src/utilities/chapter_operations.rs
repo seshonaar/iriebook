@@ -230,7 +230,6 @@ impl BatchScope {
 pub struct BatchKnowledge {
     /// Tokens of the exact frozen block.
     pub selected_tokens: u32,
-    pub guidance_entries: u32,
     pub terminology_included: u32,
     /// Relevant to this batch but did not fit the allowance.
     pub terminology_omitted: u32,

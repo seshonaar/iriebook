@@ -1382,3 +1382,40 @@ fn preview_discloses_omitted_and_not_applicable_terminology_from_the_plan() {
     assert_eq!(facts.terminology_irrelevant, 1);
     assert!(facts.selected_tokens <= knowledge.allowance_tokens);
 }
+
+#[test]
+fn a_record_without_knowledge_facts_still_loads_and_resumes() {
+    let f = Fixture::new();
+    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
+        text: "Dry wit.".into(),
+    }));
+    let operation = f.preview();
+    // A record written before M4.3c carried the snapshot and selector but no facts.
+    let mut json = serde_json::to_value(&operation).unwrap();
+    assert!(json["work"]["knowledge_facts"].is_object());
+    assert!(json["batches"][0]["knowledge_facts"].is_object());
+    json["work"].as_object_mut().unwrap().remove("knowledge_facts");
+    for batch in json["batches"].as_array_mut().unwrap() {
+        batch.as_object_mut().unwrap().remove("knowledge_facts");
+    }
+    let loaded: iriebook::utilities::chapter_operations::ChapterOperation =
+        serde_json::from_value(json).unwrap();
+    loaded.validate().unwrap();
+    let work = loaded.translation().unwrap();
+    assert!(work.knowledge_selector.is_some());
+    assert!(work.knowledge_facts.is_none());
+    assert!(loaded.batches.iter().all(|batch| batch.knowledge_facts.is_none()));
+    // The run reconstructs the work with the recorded (absent) facts, so nothing refuses.
+    let current = iriebook::utilities::chapter_operations::OperationWork::TranslateChapter(
+        iriebook::utilities::chapter_operations::TranslationWork {
+            inputs: work.inputs.clone(),
+            partition: work.partition.clone(),
+            knowledge_selector: work.knowledge_selector.clone(),
+            knowledge_facts: work.knowledge_facts,
+        },
+    );
+    assert_eq!(
+        loaded.resume_verdict(&current),
+        iriebook::utilities::chapter_operations::ResumeVerdict::Matches
+    );
+}

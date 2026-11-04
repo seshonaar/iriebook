@@ -363,7 +363,6 @@ impl TranslationGenerationManager {
             };
             let facts = BatchKnowledge {
                 selected_tokens: selected.rendered_tokens,
-                guidance_entries: selected.guidance_entries,
                 terminology_included: selected.terminology_included,
                 terminology_omitted: selected.terminology_omitted,
                 terminology_irrelevant: selected.terminology_irrelevant,
