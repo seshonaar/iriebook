@@ -1,7 +1,6 @@
 //! Library-bound ownership for portable editor branches. Navigation never reloads
 //! an existing session; external observations enter only through explicit Refresh.
 
-use crate::{book_catalog::BookIdentity, book_scanner::scan_for_books};
 use anyhow::{Context, Result, bail, ensure};
 use iriebook::{
     managers::{
@@ -525,37 +524,7 @@ impl EditorialSessions {
     }
 
     fn resolve_paths(&self, edition: &Path) -> Result<(PathBuf, PathBuf)> {
-        let root = self
-            .library
-            .canonicalize()
-            .context("Library folder is unavailable")?;
-        let edition = edition
-            .canonicalize()
-            .context("Edition folder is unavailable")?;
-        ensure!(
-            edition.starts_with(&root) && edition != root,
-            "Edition must be inside the active library"
-        );
-        let books = scan_for_books(&root)?;
-        let book = books
-            .iter()
-            .find(|b| b.path.as_path().parent() == Some(edition.as_path()))
-            .context("Edition is not a discovered book in the active library")?;
-        match &book.identity {
-            BookIdentity::Translation {
-                source_path: Some(source),
-                issues,
-                ..
-            } if issues.is_empty() => {
-                let source = source.canonicalize()?;
-                ensure!(
-                    source.starts_with(&root),
-                    "Source must remain inside the active library"
-                );
-                Ok((edition, source))
-            }
-            _ => bail!("Editorial work requires an edition with unambiguous library lineage"),
-        }
+        crate::edition_lineage::resolve_edition_source(&self.library, edition)
     }
 }
 

@@ -110,7 +110,7 @@ describe("TranslationGenerationPanel", () => {
       },
     });
     const user = userEvent.setup();
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
 
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
     expect(await screen.findByText("The chapter has no translatable passages.")).toBeInTheDocument();
@@ -121,14 +121,14 @@ describe("TranslationGenerationPanel", () => {
   it("plans a chapter, reports the plan, and starts the planned operation", async () => {
     mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
     const user = userEvent.setup();
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
 
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
     expect(await screen.findByText("deterministic/echo")).toBeInTheDocument();
     expect(mocked.translationGenerationPreview).toHaveBeenCalledWith("/library/book/manuscript.md", {
       chapter: "chapter-1",
       connection: null,
-      instructions: null,
+      library_path: "/library",
     });
 
     await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
@@ -142,7 +142,7 @@ describe("TranslationGenerationPanel", () => {
   it("renders progress and the verdict carried by events, not by prediction", async () => {
     mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
     const user = userEvent.setup();
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
     await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
 
@@ -160,7 +160,7 @@ describe("TranslationGenerationPanel", () => {
       data: operation({ status: "incomplete", unknown_batches: [0] }),
     });
     const user = userEvent.setup();
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
     await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
 
@@ -178,7 +178,7 @@ describe("TranslationGenerationPanel", () => {
     // break it is if the panel cancelled on teardown, so that is the property worth pinning.
     mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
     const user = userEvent.setup();
-    const view = render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    const view = render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
     await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
     await waitFor(() => expect(mocked.translationGenerationStart).toHaveBeenCalled());
@@ -188,11 +188,11 @@ describe("TranslationGenerationPanel", () => {
   });
 
   it("re-reads the record on remount instead of relying on an event it may have missed", async () => {
-    const first = render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    const first = render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     await waitFor(() => expect(mocked.translationGenerationOperations).toHaveBeenCalledTimes(1));
     first.unmount();
 
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     await waitFor(() => expect(mocked.translationGenerationOperations).toHaveBeenCalledTimes(2));
   });
 
@@ -206,7 +206,7 @@ describe("TranslationGenerationPanel", () => {
       data: operation({ unknown_batches: [], acknowledged_batches: [1] }),
     });
     const user = userEvent.setup();
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
     expect(await screen.findByText("translation.generation.unknownExplanation")).toBeInTheDocument();
 
@@ -223,7 +223,7 @@ describe("TranslationGenerationPanel", () => {
       status: "ok",
       data: [operation({ status: "running" })],
     });
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     await screen.findByTestId("generation-status");
     expect(screen.queryByRole("button", { name: "translation.generation.regenerate" })).toBeNull();
     // An incomplete attempt can still be regenerated explicitly.
@@ -232,7 +232,7 @@ describe("TranslationGenerationPanel", () => {
       status: "ok",
       data: [operation({ status: "incomplete" })],
     });
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     expect(await screen.findByRole("button", { name: "translation.generation.regenerate" })).toBeInTheDocument();
   });
 
@@ -243,7 +243,7 @@ describe("TranslationGenerationPanel", () => {
     });
     mocked.translationGenerationCancel.mockResolvedValue({ status: "ok", data: operation({ status: "incomplete" }) });
     const user = userEvent.setup();
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One"
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One"
       disabled={true} stopDisabled={false} />);
 
     expect(await screen.findByRole("button", { name: "translation.generation.stop" })).toBeEnabled();
@@ -262,7 +262,7 @@ describe("TranslationGenerationPanel", () => {
     });
     mocked.translationGenerationCancel.mockResolvedValue({ status: "ok", data: operation({ status: "incomplete" }) });
     const user = userEvent.setup();
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" chapterId="chapter-1" heading="One" disabled={false} />);
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
     await user.click(screen.getByRole("button", { name: "translation.generation.stop" }));
     await waitFor(() => expect(mocked.translationGenerationCancel).toHaveBeenCalledWith(

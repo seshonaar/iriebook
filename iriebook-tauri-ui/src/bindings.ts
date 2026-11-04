@@ -1066,7 +1066,12 @@ export type GenerationStartRequest = { chapter: string;
 /**
  * `None` uses the translator role. An explicit identity is never silently replaced.
  */
-connection: string | null; instructions: string | null }
+connection: string | null;
+/**
+ * The active library. The service resolves this edition's source through it before the
+ * plan reads shared guidance; without it there is no honest way to find the book half.
+ */
+library_path: string }
 /**
  * Git commit information
  */

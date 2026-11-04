@@ -5,6 +5,7 @@
 //! so a status shown here is the status on disk. The only process-local state is the set of
 //! cancellation signals for runs that are actually in flight — a live handle, not a cache.
 
+use crate::edition_lineage::resolve_edition_source;
 use anyhow::{Context, Result, ensure};
 use iriebook::engines::translation::{
     context_budget::ContextSummary, generation_validation::StructuralValidator,
@@ -23,7 +24,10 @@ use iriebook::utilities::{
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::{path::Path, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tauri_specta::Event;
 
 const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
@@ -111,7 +115,9 @@ pub struct GenerationStartRequest {
     pub chapter: String,
     /// `None` uses the translator role. An explicit identity is never silently replaced.
     pub connection: Option<String>,
-    pub instructions: Option<String>,
+    /// The active library. The service resolves this edition's source through it before the
+    /// plan reads shared guidance; without it there is no honest way to find the book half.
+    pub library_path: String,
 }
 
 /// Emitted while a run is in flight, with the durable record as it stands.
@@ -158,7 +164,7 @@ impl TranslationGenerationService {
         request: GenerationStartRequest,
     ) -> Result<GenerationPreviewView> {
         let (edition, request) = self.resolve(book_path, request)?;
-        preview_view(self.manager.preview(edition, request)?)
+        preview_view(self.manager.preview(&edition, request)?)
     }
 
     /// Start an attempt that supersedes a previous one. The previous record is retained.
@@ -170,7 +176,7 @@ impl TranslationGenerationService {
     ) -> Result<GenerationPreviewView> {
         let (edition, request) = self.resolve(book_path, request)?;
         let superseded = OperationId::try_from(superseded)?;
-        preview_view(self.manager.regenerate(edition, superseded, request)?)
+        preview_view(self.manager.regenerate(&edition, superseded, request)?)
     }
 
     /// Run or resume the missing batches of one operation. `progress` is called with the
@@ -299,16 +305,25 @@ impl TranslationGenerationService {
 
     /// Resolve the request against the connection settings as they are *now*. Nothing is
     /// remembered between calls: an endpoint or model edited a second ago is what this reads.
-    fn resolve<'a>(
+    fn resolve(
         &self,
-        book_path: &'a str,
+        book_path: &str,
         request: GenerationStartRequest,
-    ) -> Result<(&'a Path, GenerationRequest)> {
+    ) -> Result<(PathBuf, GenerationRequest)> {
         let config = self.compose(request.connection.as_deref())?;
         let chapter = ChapterId::try_from(request.chapter.as_str())?;
         let effort = config.reasoning_effort.unwrap_or_default();
+        // Lineage is resolved where discovery lives, through the same function the editorial
+        // workspace uses. The core manager validates the IDs again before reading guidance.
+        let (edition, source_manuscript) =
+            resolve_edition_source(Path::new(&request.library_path), edition(book_path)?)?;
+        let source = source_manuscript
+            .parent()
+            .context("Source manuscript has no book folder")?
+            .to_path_buf();
         let request = GenerationRequest {
             chapter,
+            source,
             model: iriebook::utilities::chapter_operations::ModelProvenance::new(
                 kind_label(config.kind),
                 config.model.clone(),
@@ -320,9 +335,8 @@ impl TranslationGenerationService {
                 effort,
             ),
             effort,
-            instructions: request.instructions.unwrap_or_default(),
         };
-        Ok((edition(book_path)?, request))
+        Ok((edition, request))
     }
 
     fn compose(&self, connection: Option<&str>) -> Result<ProviderConfig> {

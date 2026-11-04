@@ -19,6 +19,7 @@ use crate::{
     managers::{
         editorial_manager::EditorialManager,
         generation_locks::{ChapterGenerationLease, ChapterGenerationLocks},
+        translation_guidance::TranslationGuidanceManager,
     },
     resource_access::{
         chapter_operations::OperationStore,
@@ -39,11 +40,11 @@ use crate::{
         translation_chapters::ChapterId,
     },
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use chrono::Utc;
 use std::{
     collections::HashMap,
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
 
@@ -72,7 +73,10 @@ pub struct GenerationRequest {
     /// The effort this plan is made under. Recorded on the budget so a resume uses the number
     /// the plan reserved against rather than whatever the connection says today.
     pub effort: ReasoningEffort,
-    pub instructions: String,
+    /// The original book this edition descends from. Caller-supplied context, not durable
+    /// evidence: the manager validates it against the edition manifest before reading shared
+    /// guidance from it, so a wrong path refuses rather than silently dropping book guidance.
+    pub source: PathBuf,
 }
 
 // Shaped for one call at a time; boxing would only add indirection.
@@ -201,6 +205,26 @@ impl TranslationGenerationManager {
         request: GenerationRequest,
         prior: Option<ChapterOperation>,
     ) -> Result<GenerationPreview> {
+        let manifest =
+            TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
+        // Lineage before reading. Shared guidance belongs to exactly one source book, so a
+        // caller-supplied path that does not match the edition's durable lineage must refuse:
+        // quietly planning with edition guidance alone would hide the missing half.
+        let source = TranslationStore::load_source(&request.source).with_context(|| {
+            format!(
+                "The source book for this edition is unavailable: {}",
+                request.source.display()
+            )
+        })?;
+        let source = source.context("The source book is not registered")?;
+        ensure!(
+            source.source_id == manifest.source_id,
+            "The source book does not belong to this edition's lineage"
+        );
+        // Both homes, labelled and verbatim. The callers supply no guidance text: the plan
+        // reads what is durable now, so what it snapshots is what it saw.
+        let guidance = TranslationGuidanceManager.read(&request.source, edition)?;
+
         let workspace = self.editorial.open(edition)?;
         let chapter_source = workspace
             .chapters
@@ -222,7 +246,7 @@ impl TranslationGenerationManager {
 
         let assembly = self.contexts.assemble(&ContextRequest {
             budget: request.budget,
-            instructions: &request.instructions,
+            instructions: &guidance.composed.text,
             chapter_source: &chapter_source,
             previous_accepted: previous_text.as_deref(),
             // Surrounding material is optional and currently omitted: the workspace cannot
@@ -234,15 +258,13 @@ impl TranslationGenerationManager {
             Assembly::Fits(plan) => plan,
         };
 
-        let manifest =
-            TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
         let store = OperationStore::new(edition);
         let lease = store.lease()?;
 
-        let instructions = if request.instructions.trim().is_empty() {
+        let instructions = if guidance.composed.text.trim().is_empty() {
             None
         } else {
-            Some(lease.store_snapshot(&request.instructions)?)
+            Some(lease.store_snapshot(&guidance.composed.text)?)
         };
         let inputs = self
             .evidence(&workspace, request.chapter, instructions, None)?

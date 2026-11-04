@@ -7,12 +7,14 @@ import { useTranslationGeneration } from "../../hooks/useTranslationGeneration";
  */
 export function TranslationGenerationPanel({
   bookPath,
+  libraryPath,
   chapterId,
   heading,
   disabled,
   stopDisabled,
 }: {
   bookPath: string;
+  libraryPath: string;
   chapterId: string;
   heading: string;
   disabled: boolean;
@@ -20,7 +22,7 @@ export function TranslationGenerationPanel({
   stopDisabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const generation = useTranslationGeneration(bookPath, chapterId, !disabled);
+  const generation = useTranslationGeneration(bookPath, libraryPath, chapterId, !disabled);
   const view = generation.view;
   const running = view?.status === "running" || generation.busy;
   const canResume = view && (view.status === "planned" || view.status === "incomplete") && view.resumable_batches.length > 0;

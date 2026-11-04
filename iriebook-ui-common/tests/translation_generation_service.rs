@@ -39,6 +39,8 @@ impl CredentialVault for MemoryVault {
 
 struct Fixture {
     _root: TempDir,
+    /// The library the edition and its source live in.
+    library: std::path::PathBuf,
     /// The manuscript file, as the presentation layer knows it.
     manuscript: std::path::PathBuf,
     edition: std::path::PathBuf,
@@ -50,7 +52,10 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let root = TempDir::new().unwrap();
-        let source = root.path().join("source.md");
+        // Both books live at scanning depth: the source in its own folder, the edition in a
+        // sibling folder, so lineage is discovered the way it is in a real library.
+        let source = root.path().join("book/source.md");
+        std::fs::create_dir(source.parent().unwrap()).unwrap();
         let paragraph = "Paragraph text long enough to occupy a measurable budget. ".repeat(2);
         std::fs::write(
             &source,
@@ -72,6 +77,7 @@ impl Fixture {
         let connections_root = root.path().join("machine");
         std::fs::create_dir(&connections_root).unwrap();
         Self {
+            library: root.path().to_path_buf(),
             _root: root,
             manuscript: edition.join("manuscript.md"),
             edition,
@@ -116,9 +122,23 @@ impl Fixture {
         GenerationStartRequest {
             chapter: self.chapter(),
             connection,
-            instructions: None,
+            library_path: self.library.to_string_lossy().into_owned(),
         }
     }
+}
+
+#[test]
+fn a_plan_without_discoverable_lineage_is_refused_before_it_persists() {
+    let fixture = Fixture::new();
+    let service = fixture.service();
+    fixture.add_connection("deterministic/echo");
+    let elsewhere = TempDir::new().unwrap();
+    let mut request = fixture.request(None);
+    request.library_path = elsewhere.path().to_string_lossy().into_owned();
+
+    let error = service.preview(&fixture.book(), request).unwrap_err();
+    assert!(format!("{error:#}").contains("active library"));
+    assert!(OperationStore::new(&fixture.edition).list().unwrap().is_empty());
 }
 
 #[test]
