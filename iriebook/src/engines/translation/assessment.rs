@@ -9,7 +9,7 @@
 use crate::utilities::{
     chapter_operations::{ModelProvenance, OperationBudget, OperationId},
     editorial::SnapshotId,
-    translation::EditionId,
+    translation::{EditionId, LanguageTag},
     translation_chapters::ChapterId,
 };
 use anyhow::{Result, ensure};
@@ -266,10 +266,9 @@ impl AssessmentProvenance {
             ("target", &self.target_language),
             ("review", &self.review_language),
         ] {
-            ensure!(
-                !language.trim().is_empty(),
-                "Assessment provenance needs a {label} language"
-            );
+            LanguageTag::parse(language).map_err(|error| {
+                anyhow::anyhow!("Assessment provenance {label} language: {error}")
+            })?;
         }
         ensure!(
             !self.prompt.trim().is_empty(),
