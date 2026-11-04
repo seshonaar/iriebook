@@ -322,3 +322,31 @@ fn a_reserve_that_leaves_no_room_for_source_refuses_with_its_own_reason() {
     );
     assert!(refusal.message.contains("knowledge reserve"), "{refusal:?}");
 }
+
+#[test]
+fn paired_units_are_packed_by_both_halves_and_never_split() {
+    use iriebook::engines::translation::packing::aligned_units;
+
+    let source = [paragraph('a'), paragraph('b'), paragraph('c')].concat();
+    let translation = [paragraph('x'), paragraph('y'), paragraph('z')].concat();
+    let units = aligned_units(&source, &translation).unwrap();
+    let plan = fits(
+        ContextBudgetEngine
+            .assemble_units(&request(&source, "", &[]), &units)
+            .unwrap(),
+    );
+    // One paired unit is two paragraphs of ~40 tokens; two would already exceed the 130-token
+    // capacity, so the packer must split between pairs and never inside one.
+    assert_eq!(plan.batches.len(), 3);
+    assert_eq!(plan.summary.passage_count, 3);
+    assert_eq!(plan.batches[0].estimated_input_tokens, 40 + 40 + 10);
+    assert_eq!(plan.batches[0].passage_start, 0);
+    assert_eq!(plan.batches[0].passage_end, 1);
+    // The single-text packer still puts the same three paragraphs in one batch.
+    let single = fits(
+        ContextBudgetEngine
+            .assemble(&request(&source, "", &[]))
+            .unwrap(),
+    );
+    assert_eq!(single.batches.len(), 1);
+}

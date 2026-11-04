@@ -91,6 +91,14 @@ pub trait TranslationContextEngine: Send + Sync {
         &self,
         request: &crate::engines::translation::context_budget::ContextRequest<'_>,
     ) -> anyhow::Result<crate::engines::translation::context_budget::Assembly>;
+
+    /// Pack pre-built units. The assessment planner supplies aligned pairs; translation uses
+    /// `assemble`. Both share one packing rule.
+    fn assemble_units(
+        &self,
+        request: &crate::engines::translation::context_budget::ContextRequest<'_>,
+        units: &[crate::engines::translation::packing::PackUnit<'_>],
+    ) -> anyhow::Result<crate::engines::translation::context_budget::Assembly>;
 }
 
 /// Prompt policy rendered above the provider boundary: stable editorial policy, not
