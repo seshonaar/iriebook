@@ -888,4 +888,36 @@ mod tests {
         assert_eq!(latest.provenance.operation, reports[1].provenance.operation);
         assert!(latest_report(&reports, ChapterId::new()).is_none());
     }
+
+    #[test]
+    fn equal_creation_times_are_tie_broken_by_operation_identity() {
+        let chapter = ChapterId::new();
+        let created_at = Utc::now();
+        let mut first = provenance();
+        first.chapter = chapter;
+        first.created_at = created_at;
+        let first = report_with(first);
+        let mut second = provenance();
+        second.chapter = chapter;
+        second.created_at = created_at;
+        let second = report_with(second);
+
+        let expected = if first.provenance.operation.to_string()
+            > second.provenance.operation.to_string()
+        {
+            first.provenance.operation
+        } else {
+            second.provenance.operation
+        };
+        let reports = vec![first, second];
+        let latest = latest_report(&reports, chapter).unwrap();
+        assert_eq!(latest.provenance.operation, expected);
+
+        // The winner does not depend on the slice order.
+        let reversed: Vec<_> = reports.into_iter().rev().collect();
+        assert_eq!(
+            latest_report(&reversed, chapter).unwrap().provenance.operation,
+            expected
+        );
+    }
 }
