@@ -14,7 +14,10 @@ use crate::{
             context_budget::segmentation_digest,
         },
     },
-    utilities::chapter_operations::{ChapterOperation, OperationKind},
+    utilities::{
+        chapter_operations::{ChapterOperation, OperationKind},
+        editorial::SnapshotId,
+    },
 };
 
 /// Why a report cannot be interpreted. All causes come from the same [`verify`] call, so a caller
@@ -27,6 +30,10 @@ pub enum Uninterpretable {
     MissingOperation,
     /// The assessed source or translation snapshot text is unavailable.
     MissingSnapshot,
+    /// The supplied text is not the one the report assessed (snapshot identity mismatch).
+    WrongText,
+    /// The report does not validate, or does not belong to this operation.
+    InvalidReport,
     /// The current build would segment the source differently than the recorded partition.
     PartitionDiverged,
     /// The source and translation no longer segment to the same passage count.
@@ -80,17 +87,34 @@ pub fn verify(
     translation: Option<&str>,
     segmenter: &dyn TranslationContextEngine,
 ) -> Result<VerifiedReport, Uninterpretable> {
+    report
+        .validate()
+        .map_err(|_| Uninterpretable::InvalidReport)?;
     let operation = operation.ok_or(Uninterpretable::MissingOperation)?;
     if operation.id != report.provenance.operation
         || operation.kind() != OperationKind::AssessChapter
     {
         return Err(Uninterpretable::MissingOperation);
     }
+    // The report must belong to this operation, not merely name its id.
+    if operation.edition_id != report.provenance.edition_id
+        || operation.chapter != report.provenance.chapter
+        || operation.batches.len() as u32 != report.planned_batches
+    {
+        return Err(Uninterpretable::InvalidReport);
+    }
     let work = operation
         .assessment()
         .map_err(|_| Uninterpretable::MissingOperation)?;
     let source = source.ok_or(Uninterpretable::MissingSnapshot)?;
     let translation = translation.ok_or(Uninterpretable::MissingSnapshot)?;
+    // Boundary identity is not text identity: hash the supplied text against the snapshots the
+    // report names before trusting any slice derived from it.
+    if SnapshotId::for_text(source) != report.provenance.chapter_source
+        || SnapshotId::for_text(translation) != report.provenance.translation
+    {
+        return Err(Uninterpretable::WrongText);
+    }
 
     let source_passages = segmenter.segment(source);
     if segmenter.segmenter() != work.partition.algorithm
@@ -262,8 +286,10 @@ mod tests {
 
     #[test]
     fn a_changed_partition_is_reported_before_any_anchor() {
-        let (report, operation) = fixture();
+        let (mut report, operation) = fixture();
         let changed = "One.\n\nTwo.\n\nThree.\n";
+        // Name the text being verified so identity passes and the build cause is isolated.
+        report.provenance.chapter_source = SnapshotId::for_text(changed);
         assert_eq!(
             verify(&report, Some(&operation), Some(changed), Some(TRANSLATION), &ContextBudgetEngine),
             Err(Uninterpretable::PartitionDiverged)
@@ -272,9 +298,11 @@ mod tests {
 
     #[test]
     fn a_pair_that_no_longer_aligns_is_reported_before_any_anchor() {
-        let (report, operation) = fixture();
+        let (mut report, operation) = fixture();
+        let one = "Unu.\n";
+        report.provenance.translation = SnapshotId::for_text(one);
         assert_eq!(
-            verify(&report, Some(&operation), Some(SOURCE), Some("Unu.\n"), &ContextBudgetEngine),
+            verify(&report, Some(&operation), Some(SOURCE), Some(one), &ContextBudgetEngine),
             Err(Uninterpretable::PairDiverged)
         );
     }
@@ -282,10 +310,51 @@ mod tests {
     #[test]
     fn a_stored_anchor_that_does_not_match_the_slice_is_refused() {
         let (mut report, operation) = fixture();
-        report.findings[0].anchor.end += 1;
+        // Same length, so the report still validates; the slice no longer contains this target.
+        report.findings[0].anchor.target = "Xnu.".into();
         assert_eq!(
             verify(&report, Some(&operation), Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
             Err(Uninterpretable::AnchorUnverifiable { batch: 0 })
+        );
+    }
+
+    #[test]
+    fn text_that_is_not_the_assessed_snapshot_is_refused() {
+        let (report, operation) = fixture();
+        // Same paragraph structure, different text: boundaries alone cannot catch this.
+        assert_eq!(
+            verify(
+                &report,
+                Some(&operation),
+                Some(SOURCE),
+                Some("Altu.\n\nDoi.\n"),
+                &ContextBudgetEngine
+            ),
+            Err(Uninterpretable::WrongText)
+        );
+    }
+
+    #[test]
+    fn an_invalid_report_or_one_for_another_operation_is_refused() {
+        let (mut invalid, operation) = fixture();
+        invalid.format_version += 1;
+        assert_eq!(
+            verify(&invalid, Some(&operation), Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
+            Err(Uninterpretable::InvalidReport)
+        );
+
+        let (mut wrong_chapter, operation) = fixture();
+        wrong_chapter.provenance.chapter = ChapterId::new();
+        assert_eq!(
+            verify(&wrong_chapter, Some(&operation), Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
+            Err(Uninterpretable::InvalidReport)
+        );
+
+        let (mut wrong_plan, operation) = fixture();
+        wrong_plan.planned_batches = 2;
+        assert_eq!(
+            verify(&wrong_plan, Some(&operation), Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
+            Err(Uninterpretable::InvalidReport)
         );
     }
 
