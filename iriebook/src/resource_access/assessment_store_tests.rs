@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    engines::translation::assessment::{
+    utilities::assessment::{
         AssessmentProvenance, BatchOutcome,
     },
     utilities::{
@@ -106,4 +106,20 @@ fn an_unreadable_entry_makes_the_directory_an_error_rather_than_empty() {
     std::fs::create_dir_all(&folder).unwrap();
     std::fs::write(folder.join("broken.json"), "{not json").unwrap();
     assert!(store.list().is_err());
+}
+
+#[test]
+fn list_uses_the_read_path_and_refuses_a_misfiled_report() {
+    let (root, store) = store();
+    let filed = OperationId::new();
+    store.publish(&report(filed)).unwrap();
+    let folder = root.path().join(".iriebook/translation/assessments");
+    let renamed = OperationId::new();
+    std::fs::copy(
+        folder.join(format!("{filed}.json")),
+        folder.join(format!("{renamed}.json")),
+    )
+    .unwrap();
+    let error = store.list().unwrap_err();
+    assert!(error.to_string().contains("different operation"), "{error}");
 }

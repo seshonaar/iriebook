@@ -6,9 +6,7 @@
 
 use crate::resource_access::translation_provider::{Message, MessageRole};
 
-/// Identity of the assessment prompt policy. Recorded with a report, so a report made under an
-/// older policy is distinguishable from one made under the current rules.
-pub const ASSESSMENT_PROMPT: &str = "assessment_prompt/v1";
+pub use crate::utilities::assessment::ASSESSMENT_PROMPT;
 
 /// One batch to assess. Source and translation are aligned by position: item `n` of each slice is
 /// the same passage, established before this prompt exists.
