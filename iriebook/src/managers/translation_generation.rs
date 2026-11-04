@@ -40,7 +40,7 @@ use crate::{
         editorial::{EditorialWorkspace, SnapshotId},
         translation::EditionId,
         translation_chapters::ChapterId,
-        translation_knowledge::{KnowledgeEntry, KnowledgeFile},
+        translation_knowledge::KnowledgeEntry,
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -323,6 +323,42 @@ impl TranslationGenerationManager {
             )?
             .context("Chapter does not belong to this edition")?;
         let segmented = self.contexts.segment(&chapter_source);
+        // Freeze what each batch will send. The selection is computed once, here, from the
+        // snapshot and the planned passage range; a resume reads it instead of asking a later
+        // build to agree.
+        let mut planned_batches = Vec::with_capacity(plan.batches.len());
+        for batch in &plan.batches {
+            let slice: Vec<&str> = segmented
+                .get(batch.passage_start as usize..batch.passage_end as usize)
+                .context("Planned passage range is outside the captured chapter")?
+                .iter()
+                .map(|passage| passage.text)
+                .collect();
+            let selected = knowledge_selection::select(&active, &slice, knowledge_allowance)
+                .map_err(|refusal| {
+                    anyhow::anyhow!(
+                        "The planned knowledge needs {} tokens but one batch allows {}; the plan \
+                         should have refused earlier",
+                        refusal.guidance_tokens,
+                        refusal.allowance_tokens
+                    )
+                })?;
+            let knowledge = if selected.text.is_empty() {
+                None
+            } else {
+                Some(lease.store_snapshot(&selected.text)?)
+            };
+            planned_batches.push(
+                PlannedBatch::planned(
+                    batch.index,
+                    batch.passage_start,
+                    batch.passage_end,
+                    batch.estimated_input_tokens,
+                    batch.reserved_output_tokens,
+                )
+                .with_knowledge(knowledge),
+            );
+        }
 
         let (attempt, supersedes) = match &prior {
             Some(prior) => (prior.regeneration_attempt()?, Some(prior.id)),
@@ -343,19 +379,7 @@ impl TranslationGenerationManager {
                     reasoning_effort: request.effort,
                 },
                 inputs,
-                batches: plan
-                    .batches
-                    .iter()
-                    .map(|batch| {
-                        PlannedBatch::planned(
-                            batch.index,
-                            batch.passage_start,
-                            batch.passage_end,
-                            batch.estimated_input_tokens,
-                            batch.reserved_output_tokens,
-                        )
-                    })
-                    .collect(),
+                batches: planned_batches,
                 estimator: plan.summary.estimator.clone(),
                 partition: Partition::new(
                     self.contexts.segmenter(),
@@ -453,30 +477,8 @@ impl TranslationGenerationManager {
             Some(id) => EditorialStore::read_snapshot(edition, id)?,
             None => String::new(),
         };
-        // Selection is recomputed from the frozen file, never from today's knowledge: the plan
-        // decided what this attempt may see.
-        let knowledge = match &operation.translation()?.inputs.knowledge {
-            Some(id) => {
-                let file: KnowledgeFile =
-                    serde_json::from_str(&EditorialStore::read_snapshot(edition, id)?)
-                        .context("The frozen knowledge is unreadable")?;
-                file.validate()?;
-                Some(file)
-            }
-            None => None,
-        };
-        let active: Vec<KnowledgeEntry> = knowledge
-            .as_ref()
-            .map(|file| file.active().cloned().collect())
-            .unwrap_or_default();
-        let planned_budget = ContextBudget {
-            context_window: operation.budget.context_window,
-            reserved_output: operation.budget.reserved_output,
-            safety_headroom: operation.budget.safety_headroom,
-            protocol_overhead: operation.budget.protocol_overhead,
-        };
-        let knowledge_allowance =
-            knowledge_selection::allowance(planned_budget.available_input(), &active);
+        // The selection is frozen with the plan: the run reads exactly the block the plan
+        // recorded, never today's knowledge and never a fresh recomputation.
         let accepted = operation
             .translation()?
             .inputs
@@ -515,18 +517,13 @@ impl TranslationGenerationManager {
                 .iter()
                 .map(|passage| passage.text)
                 .collect();
-            let selected = knowledge_selection::select(&active, &slice, knowledge_allowance)
-                .map_err(|refusal| {
-                    anyhow::anyhow!(
-                        "The planned knowledge needs {} tokens but its reserve holds {}; this \
-                         attempt cannot be resumed safely",
-                        refusal.guidance_tokens,
-                        refusal.allowance_tokens
-                    )
-                })?;
+            let knowledge = match &batch.knowledge {
+                Some(id) => EditorialStore::read_snapshot(edition, id)?,
+                None => String::new(),
+            };
             let messages = self.prompts.messages(&BatchPrompt {
                 instructions: &instructions,
-                knowledge: &selected.text,
+                knowledge: &knowledge,
                 source_language: manifest.source_language.as_str(),
                 target_language: manifest.target_language.as_str(),
                 previous_accepted: accepted.as_deref(),

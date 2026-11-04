@@ -1202,6 +1202,15 @@ fn preview_freezes_active_knowledge_and_records_the_selector() {
     let frozen = EditorialStore::read_snapshot(&f.edition, snapshot).unwrap();
     let file: KnowledgeFile = serde_json::from_str(&frozen).unwrap();
     assert_eq!(file.active().count(), 1);
+    // The record also says what was selected, not only where it came from.
+    let selected = operation
+        .batches
+        .iter()
+        .find(|batch| batch.knowledge.is_some())
+        .expect("a batch must freeze its selection");
+    let text = EditorialStore::read_snapshot(&f.edition, selected.knowledge.as_ref().unwrap())
+        .unwrap();
+    assert!(text.contains("Dry wit."));
 }
 
 #[tokio::test]
