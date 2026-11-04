@@ -68,7 +68,10 @@ impl ContextBudget {
     pub const FALLBACK_CONTEXT_WINDOW: u32 = 128_000;
 
     /// Fixed per-batch protocol cost, independent of window size: role instructions and frame
-    /// scaffolding do not grow with the model.
+    /// scaffolding do not grow with the model. This also owns the fixed label that introduces a
+    /// non-empty knowledge block ("Learned knowledge from this edition..."), which is prompt
+    /// scaffolding rather than selected knowledge: the knowledge reserve bounds the selected
+    /// text alone.
     pub const PROTOCOL_OVERHEAD: u32 = 512;
 
     /// Translation output length relative to the source it translates, in percent.
