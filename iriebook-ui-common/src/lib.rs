@@ -17,6 +17,7 @@ pub mod collection_management;
 pub mod default_paths;
 pub mod diff_commands;
 mod edition_discovery;
+pub mod edition_lineage;
 pub mod edition_operations;
 pub mod editorial_commands;
 pub mod editorial_git;

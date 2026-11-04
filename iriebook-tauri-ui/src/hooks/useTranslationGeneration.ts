@@ -12,7 +12,12 @@ import {
  * carried by an event. The hook never predicts a status and never keeps a second copy of the
  * plan; after any doubt it asks the backend for the record again.
  */
-export function useTranslationGeneration(bookPath: string, chapterId: string, active: boolean) {
+export function useTranslationGeneration(
+  bookPath: string,
+  libraryPath: string,
+  chapterId: string,
+  active: boolean,
+) {
   const [operations, setOperations] = useState<GenerationOperationView[]>([]);
   const [preview, setPreview] = useState<GenerationPreviewView | null>(null);
   const [live, setLive] = useState<GenerationOperationView | null>(null);
@@ -88,12 +93,12 @@ export function useTranslationGeneration(bookPath: string, chapterId: string, ac
   const view = live ?? latest;
 
   const plan = useCallback(
-    async (instructions?: string) => {
+    async () => {
       setBusy(true);
       const result = await commands.translationGenerationPreview(bookPath, {
         chapter: chapterId,
         connection: null,
-        instructions: instructions?.trim() ? instructions : null,
+        library_path: libraryPath,
       });
       setBusy(false);
       if (result.status === "error") {
@@ -108,7 +113,7 @@ export function useTranslationGeneration(bookPath: string, chapterId: string, ac
       }
       return result.data;
     },
-    [bookPath, chapterId, reload],
+    [bookPath, libraryPath, chapterId, reload],
   );
 
   const start = useCallback(
@@ -155,12 +160,12 @@ export function useTranslationGeneration(bookPath: string, chapterId: string, ac
   );
 
   const regenerate = useCallback(
-    async (superseded: string, instructions?: string) => {
+    async (superseded: string) => {
       setBusy(true);
       const result = await commands.translationGenerationRegenerate(bookPath, superseded, {
         chapter: chapterId,
         connection: null,
-        instructions: instructions?.trim() ? instructions : null,
+        library_path: libraryPath,
       });
       setBusy(false);
       if (result.status === "error") {
@@ -175,7 +180,7 @@ export function useTranslationGeneration(bookPath: string, chapterId: string, ac
       }
       return result.data;
     },
-    [bookPath, chapterId, reload],
+    [bookPath, libraryPath, chapterId, reload],
   );
 
   return { view, latest, preview, outcome, error, busy, plan, start, cancel, acknowledge, regenerate, reload };

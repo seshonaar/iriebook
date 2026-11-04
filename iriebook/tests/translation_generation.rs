@@ -5,6 +5,7 @@ use iriebook::{
     engines::translation::{
         context_budget::{ContextBudget, ContextBudgetEngine},
         generation_validation::StructuralValidator,
+        guidance::{BOOK_LABEL, EDITION_LABEL, compose},
         prompt_assembly::PromptAssembler,
     },
     managers::{
@@ -14,10 +15,12 @@ use iriebook::{
         translation_generation::{
             GenerationOutcome, GenerationPreview, GenerationRequest, TranslationGenerationManager,
         },
+        translation_guidance::TranslationGuidanceManager,
     },
     resource_access::{
         chapter_operations::OperationStore,
         editorial_store::EditorialStore,
+        translation_instructions::InstructionLevel,
         translation_provider::{
             CancellationSignal, ModelDescriptor, ProviderCapabilities, ProviderError,
             ProviderErrorKind, TranslationProvider, TranslationRequest, TranslationResponse,
@@ -76,6 +79,7 @@ fn framed_batch(
 
 struct Fixture {
     _root: TempDir,
+    source: PathBuf,
     edition: PathBuf,
     editorial: Arc<EditorialManager>,
     locks: Arc<ChapterGenerationLocks>,
@@ -105,6 +109,7 @@ impl Fixture {
         editorial.initialize(&source, &edition).unwrap();
         Self {
             _root: root,
+            source: source.parent().unwrap().to_path_buf(),
             edition,
             editorial,
             locks: Arc::new(ChapterGenerationLocks::new()),
@@ -144,10 +149,10 @@ impl Fixture {
     fn request_with(&self, chapter: ChapterId, budget: ContextBudget) -> GenerationRequest {
         GenerationRequest {
             chapter,
+            source: self.source.clone(),
             model: ModelProvenance::new("fake", "deterministic/echo").unwrap(),
             budget,
             effort: iriebook::utilities::chapter_operations::ReasoningEffort::None,
-            instructions: "Keep the narrator dry.".into(),
         }
     }
 
@@ -178,7 +183,37 @@ async fn preview_persists_a_bounded_plan_and_its_durable_inputs() {
     assert_eq!(operation.batches.len(), summary.batches.len());
     assert_eq!(operation.estimator, summary.estimator);
     assert_eq!(operation.budget.context_window, 8192);
-    // The frozen guidance is durable, not a transient string.
+    // No guidance was written, so no instruction snapshot exists: absence is real.
+    assert!(operation.translation().unwrap().inputs.instructions.is_none());
+    let stored = f.store().lease().unwrap().load(operation.id).unwrap();
+    assert_eq!(stored, operation);
+    // Preview holds no chapter lock: nothing is running yet.
+    assert!(f.locks.generating(operation.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn preview_snapshots_the_composed_durable_guidance_not_a_caller_string() {
+    let f = Fixture::new();
+    TranslationGuidanceManager
+        .save(
+            &f.source,
+            &f.edition,
+            InstructionLevel::Book,
+            None,
+            "Keep the narrator dry.",
+        )
+        .unwrap();
+    TranslationGuidanceManager
+        .save(
+            &f.source,
+            &f.edition,
+            InstructionLevel::Edition,
+            None,
+            "British spelling.",
+        )
+        .unwrap();
+
+    let operation = f.preview();
     let instructions = operation
         .translation()
         .unwrap()
@@ -186,14 +221,29 @@ async fn preview_persists_a_bounded_plan_and_its_durable_inputs() {
         .instructions
         .clone()
         .unwrap();
+    let snapshot = EditorialStore::read_snapshot(&f.edition, &instructions).unwrap();
     assert_eq!(
-        EditorialStore::read_snapshot(&f.edition, &instructions).unwrap(),
-        "Keep the narrator dry."
+        snapshot,
+        compose(Some("Keep the narrator dry."), Some("British spelling.")).text
     );
-    let stored = f.store().lease().unwrap().load(operation.id).unwrap();
-    assert_eq!(stored, operation);
-    // Preview holds no chapter lock: nothing is running yet.
-    assert!(f.locks.generating(operation.edition_id).is_empty());
+    // Both homes are labelled and present: composition never chose one over the other.
+    assert!(snapshot.contains(BOOK_LABEL));
+    assert!(snapshot.contains(EDITION_LABEL));
+}
+
+#[test]
+fn a_source_outside_the_edition_lineage_is_refused_and_persists_nothing() {
+    let f = Fixture::new();
+    let elsewhere = TempDir::new().unwrap();
+    let manuscript = elsewhere.path().join("other.md");
+    fs::write(&manuscript, "# Other\nUnrelated source.\n").unwrap();
+    TranslationStore::initialize_source(&manuscript).unwrap();
+    let mut request = f.request(f.chapter());
+    request.source = elsewhere.path().to_path_buf();
+
+    let error = f.manager().preview(&f.edition, request).unwrap_err();
+    assert!(format!("{error:#}").contains("lineage"));
+    assert!(f.store().list().unwrap().is_empty());
 }
 
 #[tokio::test]

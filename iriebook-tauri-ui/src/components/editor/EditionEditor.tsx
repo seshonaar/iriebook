@@ -83,7 +83,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
         {editor.view.review && <EditorialSourceAdoption key={`structure:${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
           libraryPath={libraryPath}
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
-        <TranslationGenerationPanel bookPath={bookPath} chapterId={chapter.id}
+        <TranslationGenerationPanel bookPath={bookPath} libraryPath={libraryPath ?? ""} chapterId={chapter.id}
           heading={chapter.heading ?? t(`editor.kind.${chapter.kind}`)}
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
           stopDisabled={editor.needsReconnect || durablePaused || !attached} />
