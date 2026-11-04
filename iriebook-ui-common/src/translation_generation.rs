@@ -35,7 +35,6 @@ const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct BatchKnowledgeView {
     pub selected_tokens: u32,
-    pub guidance_entries: u32,
     pub terminology_included: u32,
     pub terminology_omitted: u32,
     pub terminology_irrelevant: u32,
@@ -471,7 +470,6 @@ fn operation_view(operation: &ChapterOperation) -> GenerationOperationView {
                 reserved_output_tokens: batch.reserved_output_tokens,
                 knowledge: batch.knowledge_facts.map(|facts| BatchKnowledgeView {
                     selected_tokens: facts.selected_tokens,
-                    guidance_entries: facts.guidance_entries,
                     terminology_included: facts.terminology_included,
                     terminology_omitted: facts.terminology_omitted,
                     terminology_irrelevant: facts.terminology_irrelevant,

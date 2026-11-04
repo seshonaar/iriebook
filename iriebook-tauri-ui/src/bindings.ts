@@ -817,7 +817,7 @@ was_cached: boolean;
  * Unix timestamp when the analysis was performed/cached (as f64 for JS compatibility)
  */
 cache_timestamp: number }
-export type BatchKnowledgeView = { selected_tokens: number; guidance_entries: number; terminology_included: number; terminology_omitted: number; terminology_irrelevant: number }
+export type BatchKnowledgeView = { selected_tokens: number; terminology_included: number; terminology_omitted: number; terminology_irrelevant: number }
 /**
  * Book-local operational settings stored in config.json.
  */

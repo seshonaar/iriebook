@@ -148,7 +148,6 @@ describe("TranslationGenerationPanel", () => {
     view.operation!.knowledge = { allowance_tokens: 20, guidance_entries: 1, active_terminology: 3 };
     view.operation!.batches[0].knowledge = {
       selected_tokens: 17,
-      guidance_entries: 1,
       terminology_included: 1,
       terminology_omitted: 1,
       terminology_irrelevant: 1,
