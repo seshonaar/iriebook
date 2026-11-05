@@ -120,7 +120,10 @@ mod tests {
     fn a_single_text_yields_one_unit_per_passage() {
         let units = single_units("One.\n\nTwo.\n\nThree.\n");
         assert_eq!(units.len(), 3);
-        assert_eq!(units.iter().map(PackUnit::index).collect::<Vec<_>>(), vec![0, 1, 2]);
+        assert_eq!(
+            units.iter().map(PackUnit::index).collect::<Vec<_>>(),
+            vec![0, 1, 2]
+        );
         assert!(units.iter().all(|unit| unit.translation().is_none()));
         assert_eq!(units[0].source().text, "One.\n\n");
     }

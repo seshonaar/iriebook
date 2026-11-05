@@ -18,6 +18,7 @@
 //! - Makes testing easier through mocking/stubbing
 
 pub mod archive;
+pub mod assessment_store;
 pub mod calibre;
 pub mod chapter_operations;
 pub mod command;
@@ -34,6 +35,7 @@ pub mod git;
 pub mod github_auth;
 pub mod google_auth;
 pub mod google_docs;
+pub mod knowledge_revision_store;
 pub mod pandoc;
 pub mod series_metadata;
 pub mod traits;
@@ -42,7 +44,6 @@ pub mod translation_instructions;
 pub mod translation_knowledge;
 pub mod translation_provider;
 pub mod translation_providers;
-pub mod assessment_store;
 pub mod translation_store;
 
 // Re-export commonly used types for convenience

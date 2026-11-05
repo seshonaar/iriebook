@@ -49,6 +49,7 @@ pub mod translation {
     pub mod editorial_validation;
     pub mod generation_validation;
     pub mod guidance;
+    pub mod knowledge_revision_prompt;
     pub mod knowledge_selection;
     pub mod packing;
     pub mod prompt_assembly;

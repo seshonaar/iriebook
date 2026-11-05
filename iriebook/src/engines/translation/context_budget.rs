@@ -477,7 +477,9 @@ pub fn assemble_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>]) -> A
                     "Passage {} needs {} tokens but a batch has only {} left after required \
                      context. Nothing is split or dropped automatically: split the paragraph in \
                      the source, or choose a model with a larger window.",
-                    unit.index(), unit.estimated_tokens(), capacity
+                    unit.index(),
+                    unit.estimated_tokens(),
+                    capacity
                 ),
                 reason: RefusalReason::PassageExceedsBudget {
                     passage: unit.index(),

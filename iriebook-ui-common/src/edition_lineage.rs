@@ -15,7 +15,9 @@ use std::path::{Path, PathBuf};
 /// a fallback. The returned source is the original's manuscript file, the same path the
 /// editorial workspace uses; callers that need the source book folder take its parent.
 pub fn resolve_edition_source(library: &Path, edition: &Path) -> Result<(PathBuf, PathBuf)> {
-    let root = library.canonicalize().context("Library folder is unavailable")?;
+    let root = library
+        .canonicalize()
+        .context("Library folder is unavailable")?;
     let edition = edition
         .canonicalize()
         .context("Edition folder is unavailable")?;

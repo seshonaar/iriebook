@@ -32,7 +32,9 @@ use iriebook::{
         chapter_operations::{ModelProvenance, OperationStatus},
         translation::EditionManifest,
         translation_chapters::ChapterId,
-        translation_knowledge::{Guidance, KnowledgeFile, KnowledgeKind, KnowledgeStatus, Terminology},
+        translation_knowledge::{
+            Guidance, KnowledgeFile, KnowledgeKind, KnowledgeStatus, Terminology,
+        },
     },
 };
 use iriebook_test_support::ScriptedProvider;
@@ -136,7 +138,10 @@ impl Fixture {
         TranslationKnowledgeManager
     }
 
-    fn add_knowledge(&self, kind: KnowledgeKind) -> iriebook::utilities::translation_knowledge::KnowledgeId {
+    fn add_knowledge(
+        &self,
+        kind: KnowledgeKind,
+    ) -> iriebook::utilities::translation_knowledge::KnowledgeId {
         let expected = self
             .knowledge()
             .read(&self.edition)
@@ -205,7 +210,14 @@ async fn preview_persists_a_bounded_plan_and_its_durable_inputs() {
     assert_eq!(operation.estimator, summary.estimator);
     assert_eq!(operation.budget.context_window, 8192);
     // No guidance was written, so no instruction snapshot exists: absence is real.
-    assert!(operation.translation().unwrap().inputs.instructions.is_none());
+    assert!(
+        operation
+            .translation()
+            .unwrap()
+            .inputs
+            .instructions
+            .is_none()
+    );
     let stored = f.store().lease().unwrap().load(operation.id).unwrap();
     assert_eq!(stored, operation);
     // Preview holds no chapter lock: nothing is running yet.
@@ -1203,18 +1215,17 @@ fn preview_freezes_active_knowledge_and_records_the_selector() {
     assert_eq!(knowledge.guidance_entries, 1);
     assert_eq!(knowledge.active_terminology, 0);
     assert!(knowledge.allowance_tokens > 0);
-    assert_eq!(
-        summary.knowledge_reserve_tokens,
-        knowledge.allowance_tokens
-    );
+    assert_eq!(summary.knowledge_reserve_tokens, knowledge.allowance_tokens);
     let batch = operation
         .batches
         .iter()
         .find(|batch| batch.knowledge.is_some())
         .unwrap();
-    let text = EditorialStore::read_snapshot(&f.edition, batch.knowledge.as_ref().unwrap())
-        .unwrap();
-    let facts = batch.knowledge_facts.expect("facts must be frozen with the block");
+    let text =
+        EditorialStore::read_snapshot(&f.edition, batch.knowledge.as_ref().unwrap()).unwrap();
+    let facts = batch
+        .knowledge_facts
+        .expect("facts must be frozen with the block");
     assert_eq!(
         facts.selected_tokens,
         iriebook::engines::translation::context_budget::estimate_tokens(&text)
@@ -1257,7 +1268,12 @@ async fn a_run_renders_selected_knowledge_and_never_a_disabled_entry() {
     }));
     let file = f.knowledge().read(&f.edition).unwrap().unwrap();
     f.knowledge()
-        .set_status(&f.edition, file.revision, disabled, KnowledgeStatus::Disabled)
+        .set_status(
+            &f.edition,
+            file.revision,
+            disabled,
+            KnowledgeStatus::Disabled,
+        )
         .unwrap();
 
     let operation = f.preview();
@@ -1397,7 +1413,10 @@ fn a_record_without_knowledge_facts_still_loads_and_resumes() {
     let mut json = serde_json::to_value(&operation).unwrap();
     assert!(json["work"]["knowledge_facts"].is_object());
     assert!(json["batches"][0]["knowledge_facts"].is_object());
-    json["work"].as_object_mut().unwrap().remove("knowledge_facts");
+    json["work"]
+        .as_object_mut()
+        .unwrap()
+        .remove("knowledge_facts");
     for batch in json["batches"].as_array_mut().unwrap() {
         batch.as_object_mut().unwrap().remove("knowledge_facts");
     }
@@ -1407,7 +1426,12 @@ fn a_record_without_knowledge_facts_still_loads_and_resumes() {
     let work = loaded.translation().unwrap();
     assert!(work.knowledge_selector.is_some());
     assert!(work.knowledge_facts.is_none());
-    assert!(loaded.batches.iter().all(|batch| batch.knowledge_facts.is_none()));
+    assert!(
+        loaded
+            .batches
+            .iter()
+            .all(|batch| batch.knowledge_facts.is_none())
+    );
     // The run reconstructs the work with the recorded (absent) facts, so nothing refuses.
     let current = iriebook::utilities::chapter_operations::OperationWork::TranslateChapter(
         iriebook::utilities::chapter_operations::TranslationWork {
@@ -1447,17 +1471,18 @@ async fn regenerating_a_translation_ignores_an_assessment_record() {
             inputs: AssessmentInputs {
                 source_manuscript: work.inputs.source_manuscript.clone(),
                 chapter_source: work.inputs.chapter_source.clone(),
-                translation: iriebook::utilities::editorial::SnapshotId::for_text("working translation"),
+                translation: iriebook::utilities::editorial::SnapshotId::for_text(
+                    "working translation",
+                ),
                 instructions: None,
                 knowledge: None,
                 source_language: "ro".into(),
                 target_language: "en".into(),
                 review_language: "en".into(),
             },
-            batches: vec![
-                PlannedBatch::planned(0, 0, 1, 100, 200)
-                    .with_scope(iriebook::utilities::chapter_operations::BatchScope::paired_passages(0, 1)),
-            ],
+            batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200).with_scope(
+                iriebook::utilities::chapter_operations::BatchScope::paired_passages(0, 1),
+            )],
             estimator: "utf8_bytes/3_round_up".into(),
             partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
             knowledge_selector: None,

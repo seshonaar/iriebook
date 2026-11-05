@@ -245,22 +245,27 @@ impl KnowledgeEntry {
         // what was learned. Mark it once, so provenance stays truthful without growing on every
         // keystroke. A rationale-only edit changes no wording and must not mark, because M4.7
         // will read this marker as a claim about the text rather than about attention paid.
-        let learned = self
+        let mut candidate = self.clone();
+        let learned = candidate
             .evidence
             .iter()
             .any(|evidence| !matches!(evidence, KnowledgeEvidence::ManualEdit { .. }));
-        let already_marked = self
+        let already_marked = candidate
             .evidence
             .iter()
             .any(|evidence| matches!(evidence, KnowledgeEvidence::ManualEdit { .. }));
-        let wording_changed = self.kind != kind;
+        let wording_changed = candidate.kind != kind;
         if learned && !already_marked && wording_changed {
-            self.evidence.push(KnowledgeEvidence::ManualEdit { at });
+            candidate
+                .evidence
+                .push(KnowledgeEvidence::ManualEdit { at });
         }
-        self.kind = kind;
-        self.rationale = rationale.into();
-        self.updated_at = at;
-        self.validate()
+        candidate.kind = kind;
+        candidate.rationale = rationale.into();
+        candidate.updated_at = at;
+        candidate.validate()?;
+        *self = candidate;
+        Ok(())
     }
 
     pub fn set_status(&mut self, status: KnowledgeStatus, at: DateTime<Utc>) {
@@ -406,5 +411,66 @@ impl KnowledgeFile {
 
     fn touch(&mut self) {
         self.revision = Uuid::new_v4();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::{TimeZone, Utc};
+
+    fn at(second: u32) -> DateTime<Utc> {
+        Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, second).unwrap()
+    }
+
+    fn learned() -> KnowledgeEntry {
+        let mut entry = KnowledgeEntry::new(
+            KnowledgeKind::AuthorialVoice(Guidance {
+                text: "Dry.".into(),
+            }),
+            "reviewed",
+            at(0),
+        )
+        .unwrap();
+        entry.evidence.push(KnowledgeEvidence::Acceptance {
+            chapter: ChapterId::new(),
+            acceptance: Uuid::new_v4(),
+        });
+        entry
+    }
+
+    #[test]
+    fn a_refused_edit_leaves_the_entry_untouched() {
+        let mut entry = learned();
+        let before = entry.clone();
+        let error = entry
+            .replace(
+                KnowledgeKind::AuthorialVoice(Guidance { text: "  ".into() }),
+                "changed",
+                at(1),
+            )
+            .unwrap_err();
+        assert!(error.to_string().contains("guidance text"));
+        assert_eq!(entry, before);
+    }
+
+    #[test]
+    fn a_rationale_only_edit_does_not_claim_the_wording_was_edited_by_hand() {
+        let mut entry = learned();
+        entry
+            .replace(
+                KnowledgeKind::AuthorialVoice(Guidance {
+                    text: "Dry.".into(),
+                }),
+                "a better reason",
+                at(1),
+            )
+            .unwrap();
+        assert!(
+            !entry
+                .evidence
+                .iter()
+                .any(|evidence| matches!(evidence, KnowledgeEvidence::ManualEdit { .. }))
+        );
     }
 }
