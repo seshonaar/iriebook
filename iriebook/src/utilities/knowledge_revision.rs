@@ -28,6 +28,10 @@ pub const KNOWLEDGE_REVISION_FORMAT_VERSION: u32 = 1;
 /// Identity of the prompt policy a proposal was produced under.
 pub const KNOWLEDGE_REVISION_PROMPT: &str = "knowledge_revision_prompt/v1";
 
+mod checks;
+
+pub use checks::{ChangedKnowledgeBaseline, KnowledgeReconciliationConflict};
+
 /// A stable proposal-item identity. Decisions name this, never a list position.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(transparent)]
@@ -502,6 +506,12 @@ pub fn apply_changes(
 /// recorded: the revision is the concurrency token, the snapshot is the exact bytes the model
 /// reviewed. Manual instructions are bound too, because a proposal reviewed under different
 /// guidance is not silently reusable.
+///
+/// This intentionally mirrors `KnowledgeRevisionInputs` minus the acceptance id. The record is
+/// readable and reviewable without the operation store, and the manager verifies both that the
+/// two evidence values agree and that the copied entries agree with the immutable snapshot. That
+/// is the explicit price of two homes; a new input field must update this shape and the manager's
+/// rebuild path together.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KnowledgeRevisionBaseline {

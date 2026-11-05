@@ -119,9 +119,11 @@ pub(crate) enum RunPreparation<'a> {
         guard: RunGuard<'a>,
         operation: ChapterOperation,
     },
-    Superseded {
-        operation: ChapterOperation,
-    },
+    /// Terminal, but each kind maps it to its own outcome. Translation returns
+    /// `AlreadyFinished` because supersession is a normal retained history; assessment and
+    /// knowledge revision currently refuse it because they have no supersession producer.
+    /// A future superseding kind must choose explicitly rather than copy another manager's arm.
+    Superseded { operation: ChapterOperation },
     NeedsAcknowledgement {
         guard: RunGuard<'a>,
         operation: ChapterOperation,

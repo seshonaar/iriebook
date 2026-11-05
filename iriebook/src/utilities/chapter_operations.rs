@@ -173,6 +173,18 @@ fn same_work(inputs_match: bool, selector_matches: bool, partition_matches: bool
     }
 }
 
+/// The same ordering for kinds that carry explicit evidence and no selectable knowledge block.
+/// Encoding "no selector half" in the signature keeps a boolean constant out of the call site.
+fn same_work_without_selector(inputs_match: bool, partition_matches: bool) -> ResumeVerdict {
+    if !inputs_match {
+        ResumeVerdict::EvidenceChanged
+    } else if !partition_matches {
+        ResumeVerdict::PartitionChanged
+    } else {
+        ResumeVerdict::Matches
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TokenUsage {
@@ -1275,11 +1287,8 @@ impl ChapterOperation {
                 )
             }
             (OperationWork::ReviseKnowledge(planned), OperationWork::ReviseKnowledge(current)) => {
-                same_work(
+                same_work_without_selector(
                     planned.inputs == current.inputs,
-                    // Knowledge revision carries its baseline as explicit evidence, not a
-                    // re-selectable block, so there is no selector half to compare.
-                    true,
                     planned.partition == current.partition,
                 )
             }

@@ -18,9 +18,9 @@ use crate::{
         chapter_operations::{OperationId, OperationKind, OperationStatus},
         editorial::SnapshotId,
         knowledge_revision::{
-            KnowledgeChangeAction, KnowledgeChangeId, KnowledgeDecision, KnowledgeReconciliation,
-            KnowledgeRevisionRecord, KnowledgeRevisionStatus, PendingKnowledgeApplication,
-            RevisionOrigin, apply_changes,
+            ChangedKnowledgeBaseline, KnowledgeChangeId, KnowledgeDecision,
+            KnowledgeReconciliation, KnowledgeRevisionRecord, KnowledgeRevisionStatus,
+            PendingKnowledgeApplication, RevisionOrigin, apply_changes,
         },
         translation_knowledge::{KnowledgeFile, KnowledgeId},
     },
@@ -28,12 +28,6 @@ use crate::{
 use anyhow::{Result, ensure};
 use chrono::Utc;
 use std::path::Path;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChangedKnowledgeBaseline {
-    Knowledge,
-    Instructions,
-}
 
 #[derive(Debug)]
 pub enum KnowledgeRevisionApproval {
@@ -121,7 +115,10 @@ impl TranslationKnowledgeRevisionManager {
             "Every proposed knowledge change needs a decision before approval"
         );
         let current = self.current_baseline(edition, source)?;
-        let changed = changed_baseline(&record, &current);
+        let changed = record.baseline.changed_against(
+            current.knowledge_snapshot.as_ref(),
+            current.instructions.as_ref(),
+        );
         if !changed.is_empty() {
             return Ok(KnowledgeRevisionApproval::NeedsReconciliation { record, changed });
         }
@@ -171,33 +168,11 @@ impl TranslationKnowledgeRevisionManager {
             .knowledge
             .clone()
             .unwrap_or_else(|| KnowledgeFile::empty(record.edition_id));
-        let mut conflict = None;
-        for change in &record.changes {
-            let accepted = record
-                .decisions
-                .iter()
-                .find(|decision| decision.change == change.id)
-                .is_some_and(|decision| decision.accepted);
-            if !accepted {
-                continue;
-            }
-            for target in change_targets(&change.action) {
-                let baseline = record.baseline_knowledge.entry(target);
-                let now = current_file.entry(target);
-                if baseline.is_none() || now != baseline {
-                    conflict = Some((change.id, target));
-                    break;
-                }
-            }
-            if conflict.is_some() {
-                break;
-            }
-        }
-        if let Some((change, target)) = conflict {
+        if let Some(conflict) = record.reconciliation_conflict(&current_file) {
             return Ok(KnowledgeRevisionApproval::Conflict {
                 record,
-                change,
-                target,
+                change: conflict.change,
+                target: conflict.target,
             });
         }
         let note = KnowledgeReconciliation {
@@ -349,32 +324,4 @@ struct CurrentBaseline {
     knowledge: Option<KnowledgeFile>,
     knowledge_snapshot: Option<SnapshotId>,
     instructions: Option<SnapshotId>,
-}
-
-fn changed_baseline(
-    record: &KnowledgeRevisionRecord,
-    current: &CurrentBaseline,
-) -> Vec<ChangedKnowledgeBaseline> {
-    let mut changed = Vec::new();
-    if record.baseline.knowledge != current.knowledge_snapshot {
-        changed.push(ChangedKnowledgeBaseline::Knowledge);
-    }
-    if record.baseline.instructions != current.instructions {
-        changed.push(ChangedKnowledgeBaseline::Instructions);
-    }
-    changed
-}
-
-fn change_targets(action: &KnowledgeChangeAction) -> Vec<KnowledgeId> {
-    use KnowledgeChangeAction::*;
-    match action {
-        Add { .. } => Vec::new(),
-        Revise { target, .. } | Remove { target, .. } => vec![*target],
-        Merge { keep, remove, .. } => {
-            let mut targets = Vec::with_capacity(remove.len() + 1);
-            targets.push(*keep);
-            targets.extend(remove.iter().copied());
-            targets
-        }
-    }
 }

@@ -53,7 +53,8 @@ use std::{
 
 mod approval;
 
-pub use approval::{ChangedKnowledgeBaseline, KnowledgeRevisionApproval};
+pub use crate::utilities::knowledge_revision::ChangedKnowledgeBaseline;
+pub use approval::KnowledgeRevisionApproval;
 
 pub struct TranslationKnowledgeRevisionManager {
     editorial: Arc<EditorialManager>,
@@ -392,6 +393,8 @@ impl TranslationKnowledgeRevisionManager {
                 return Ok(KnowledgeRevisionOutcome::AlreadyFinished { operation, record });
             }
             RunPreparation::Superseded { .. } => {
+                // No knowledge-revision producer creates successors today. Refuse rather than
+                // invent a terminal outcome; a future superseding flow must make this decision.
                 anyhow::bail!("This knowledge revision has been superseded");
             }
             RunPreparation::NeedsAcknowledgement {
