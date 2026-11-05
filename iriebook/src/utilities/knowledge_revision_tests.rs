@@ -307,3 +307,104 @@ fn an_empty_proposal_is_a_valid_no_change_review() {
     assert!(record.finished());
     assert!(record.all_decided());
 }
+
+#[test]
+fn the_baseline_names_every_changed_fact_itself() {
+    let baseline = KnowledgeRevisionBaseline {
+        knowledge_revision: Some(Uuid::new_v4()),
+        knowledge: Some(SnapshotId::for_text("knowledge")),
+        instructions: Some(SnapshotId::for_text("instructions")),
+        source_manuscript: SnapshotId::for_text("source"),
+        chapter_source: SnapshotId::for_text("chapter"),
+        accepted: SnapshotId::for_text("accepted"),
+        proposal: None,
+        source_language: "ro".into(),
+        target_language: "en".into(),
+        review_language: "en".into(),
+    };
+    assert!(
+        baseline
+            .changed_against(
+                Some(&SnapshotId::for_text("knowledge")),
+                Some(&SnapshotId::for_text("instructions"))
+            )
+            .is_empty()
+    );
+    assert_eq!(
+        baseline.changed_against(
+            Some(&SnapshotId::for_text("other knowledge")),
+            Some(&SnapshotId::for_text("instructions"))
+        ),
+        vec![ChangedKnowledgeBaseline::Knowledge]
+    );
+    assert_eq!(
+        baseline.changed_against(
+            Some(&SnapshotId::for_text("knowledge")),
+            Some(&SnapshotId::for_text("other instructions"))
+        ),
+        vec![ChangedKnowledgeBaseline::Instructions]
+    );
+}
+
+#[test]
+fn reconciliation_conflict_is_derived_from_accepted_targets_only() {
+    let target = voice("Dry.", "reviewed");
+    let baseline = file(vec![target.clone()]);
+    let change = change(KnowledgeChangeAction::Revise {
+        target: target.id,
+        kind: KnowledgeKind::AuthorialVoice(Guidance {
+            text: "Drier.".into(),
+        }),
+        rationale: "The editor removed the warmth.".into(),
+    });
+    let mut record = KnowledgeRevisionRecord::new(
+        OperationId::new(),
+        baseline.edition_id,
+        ChapterId::new(),
+        Uuid::new_v4(),
+        KnowledgeRevisionBaseline {
+            knowledge_revision: Some(baseline.revision),
+            knowledge: Some(SnapshotId::for_text("knowledge")),
+            instructions: None,
+            source_manuscript: SnapshotId::for_text("source"),
+            chapter_source: SnapshotId::for_text("chapter"),
+            accepted: SnapshotId::for_text("accepted"),
+            proposal: None,
+            source_language: "ro".into(),
+            target_language: "en".into(),
+            review_language: "en".into(),
+        },
+        baseline.clone(),
+        at(0),
+    )
+    .unwrap();
+    record.propose(vec![change.clone()], at(1)).unwrap();
+    record
+        .decide(
+            &[KnowledgeDecision {
+                change: change.id,
+                accepted: true,
+            }],
+            at(2),
+        )
+        .unwrap();
+    let mut current = baseline.clone();
+    assert!(record.reconciliation_conflict(&current).is_none());
+    current.entries[0].kind = KnowledgeKind::AuthorialVoice(Guidance {
+        text: "Warm and lyrical.".into(),
+    });
+    let conflict = record.reconciliation_conflict(&current).unwrap();
+    assert_eq!(conflict.change, change.id);
+    assert_eq!(conflict.target, target.id);
+
+    record
+        .decide(
+            &[KnowledgeDecision {
+                change: change.id,
+                accepted: false,
+            }],
+            at(3),
+        )
+        .unwrap();
+    assert!(record.reconciliation_conflict(&current).is_none());
+}
