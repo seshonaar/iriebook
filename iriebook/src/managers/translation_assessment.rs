@@ -320,11 +320,10 @@ impl TranslationAssessmentManager {
             .context("The chapter no longer exists in this edition")?;
         let source_text = EditorialStore::read_snapshot(edition, &current.chapter_source)?;
         let segmented = self.contexts.segment(&source_text);
-        let knowledge_selector = operation.assessment()?.inputs.knowledge.is_some().then(|| {
-            crate::engines::translation::knowledge_selection::selector_identity(
-                self.contexts.estimator(),
-            )
-        });
+        let knowledge_selector = translation_evidence::selector_identity(
+            operation.assessment()?.inputs.knowledge.is_some(),
+            self.contexts.estimator(),
+        );
         let current_work = OperationWork::AssessChapter(AssessmentWork {
             inputs: current,
             partition: Partition::new(self.contexts.segmenter(), segmentation_digest(&segmented))?,
@@ -489,7 +488,9 @@ impl TranslationAssessmentManager {
             right
                 .created_at
                 .cmp(&left.created_at)
-                .then(right.attempt.cmp(&left.attempt))
+                // Same tie-break as report discovery: newest creation, then operation identity,
+                // so the top of this list and `latest` cannot name different operations.
+                .then(right.id.cmp(&left.id))
         });
         Ok(operations)
     }
@@ -529,7 +530,8 @@ impl TranslationAssessmentManager {
         self.runs.ids()
     }
 
-    /// The stored report for one operation, without interpreting it.
+    /// The stored report's durable facts: provenance, coverage, verdict. Findings outside this
+    /// crate are reachable only through [`Self::verified`] and [`Self::latest`].
     pub fn report(&self, edition: &Path, id: OperationId) -> Result<Option<AssessmentReport>> {
         AssessmentStore::new(edition).read(id)
     }
@@ -540,10 +542,10 @@ impl TranslationAssessmentManager {
         let Some(report) = self.report(edition, id)? else {
             return Ok(None);
         };
-        Ok(Some(self.read_with_gate(edition, report)))
+        Ok(Some(self.read_with_gate(edition, report)?))
     }
 
-    /// The newest report for one chapter, by creation time with the operation id as tie-break.
+    /// The newest report's durable facts for one chapter. Same visibility rule as [`Self::report`].
     pub fn latest_report(
         &self,
         edition: &Path,
@@ -558,7 +560,7 @@ impl TranslationAssessmentManager {
         let Some(report) = self.latest_report(edition, chapter)? else {
             return Ok(None);
         };
-        Ok(Some(self.read_with_gate(edition, report)))
+        Ok(Some(self.read_with_gate(edition, report)?))
     }
 
     /// Whether a stored report still reflects the four text facts it assessed. Languages and the
@@ -589,24 +591,28 @@ impl TranslationAssessmentManager {
         ))
     }
 
-    fn read_with_gate(&self, edition: &Path, report: AssessmentReport) -> ReportReading {
+    fn read_with_gate(&self, edition: &Path, report: AssessmentReport) -> Result<ReportReading> {
+        // Absence is a gate refusal; an unreadable store or snapshot is an I/O error and must
+        // not be reported as if the durable fact were gone.
         let operation = OperationStore::new(edition)
-            .lease()
-            .ok()
-            .and_then(|lease| lease.load(report.provenance.operation).ok());
-        let source = EditorialStore::read_snapshot(edition, &report.provenance.chapter_source).ok();
+            .lease()?
+            .load_optional(report.provenance.operation)?;
+        let source =
+            EditorialStore::read_snapshot_optional(edition, &report.provenance.chapter_source)?;
         let translation =
-            EditorialStore::read_snapshot(edition, &report.provenance.translation).ok();
-        match verify(
-            &report,
-            operation.as_ref(),
-            source.as_deref(),
-            translation.as_deref(),
-            self.contexts.as_ref(),
-        ) {
-            Ok(verified) => ReportReading::Applicable(verified),
-            Err(reason) => ReportReading::Uninterpretable { report, reason },
-        }
+            EditorialStore::read_snapshot_optional(edition, &report.provenance.translation)?;
+        Ok(
+            match verify(
+                &report,
+                operation.as_ref(),
+                source.as_deref(),
+                translation.as_deref(),
+                self.contexts.as_ref(),
+            ) {
+                Ok(verified) => ReportReading::Applicable(verified),
+                Err(reason) => ReportReading::Uninterpretable { report, reason },
+            },
+        )
     }
 
     /// Build and publish the report for a completed assessment. If a crash published it before

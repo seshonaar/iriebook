@@ -256,8 +256,6 @@ async fn a_run_publishes_one_report_and_verifies_through_the_gate() {
     assert_eq!(provider.calls().len(), operation.batches.len());
     assert_eq!(report.planned_batches, operation.batches.len() as u32);
     assert_eq!(report.coverage, Coverage::Complete);
-    assert_eq!(report.findings.len(), 1);
-    assert_eq!(report.findings[0].batch, 0);
     assert_eq!(report.provenance.operation, operation.id);
     assert_eq!(report.provenance.review_language, "en");
 
@@ -276,10 +274,12 @@ async fn a_run_publishes_one_report_and_verifies_through_the_gate() {
         panic!("expected the gate to accept its own report");
     };
     assert_eq!(verified.findings().len(), 1);
+    assert_eq!(verified.findings()[0].finding().batch, 0);
     assert_eq!(
-        verified.report().findings[0].anchor.target,
+        verified.findings()[0].finding().anchor.target,
         "The lantern burned low."
     );
+    assert_eq!(verified.report(), &report);
 
     // A second run does not call the model again and returns the immutable copy.
     let second = ScriptedProvider::new();
@@ -311,8 +311,16 @@ async fn a_malformed_response_is_partial_coverage_not_a_failed_run() {
     };
     assert_eq!(report.coverage, Coverage::Partial { batches: vec![0] });
     assert_eq!(report.verdict, None);
-    assert!(report.findings.is_empty());
     report.validate().unwrap();
+    let reading = f
+        .manager()
+        .verified(&f.edition, operation.id)
+        .unwrap()
+        .unwrap();
+    let ReportReading::Applicable(verified) = reading else {
+        panic!("a structural report with partial coverage must still verify");
+    };
+    assert!(verified.findings().is_empty());
 }
 
 #[tokio::test]
@@ -486,6 +494,58 @@ async fn discovery_refuses_a_report_whose_snapshot_is_gone() {
         panic!("expected the gate to refuse the missing snapshot");
     };
     assert_eq!(reason, Uninterpretable::MissingSnapshot);
+}
+
+#[tokio::test]
+async fn discovery_propagates_an_unreadable_snapshot_instead_of_claiming_absence() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    f.manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &ScriptedProvider::new().succeed(empty_response()),
+        )
+        .await
+        .unwrap();
+    let report = f
+        .manager()
+        .report(&f.edition, operation.id)
+        .unwrap()
+        .unwrap();
+    let snapshot = f
+        .edition
+        .join(".iriebook/translation/snapshots")
+        .join(format!("{}.md", report.provenance.translation.as_str()));
+    // The file exists but no longer matches its identity: an I/O-class failure, not absence.
+    fs::write(&snapshot, "tampered").unwrap();
+    let error = f.manager().latest(&f.edition, f.chapter).unwrap_err();
+    assert!(
+        format!("{error:#}").contains("content hash does not match"),
+        "{error:#}"
+    );
+}
+
+#[tokio::test]
+async fn discovery_propagates_an_unreadable_operation_instead_of_claiming_absence() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    f.manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &ScriptedProvider::new().succeed(empty_response()),
+        )
+        .await
+        .unwrap();
+    let record = f
+        .edition
+        .join(".iriebook/translation/operations")
+        .join(operation.id.to_string())
+        .join("operation.json");
+    fs::write(&record, "not a record").unwrap();
+    let error = f.manager().latest(&f.edition, f.chapter).unwrap_err();
+    assert!(format!("{error:#}").contains("expected"), "{error:#}");
 }
 
 #[tokio::test]

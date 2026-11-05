@@ -72,10 +72,19 @@ impl OperationStore {
     }
 
     fn read(&self, folder: &Path) -> Result<ChapterOperation> {
-        let operation: ChapterOperation = read_manifest(&folder.join(RECORD))?
-            .context("Operation record is missing; preserve the folder and reconcile")?;
+        self.read_optional(folder)?
+            .context("Operation record is missing; preserve the folder and reconcile")
+    }
+
+    /// Distinguish an absent operation folder or record from an unreadable one. A caller that
+    /// may refuse on absence (the assessment gate) must not turn a decoding or permission error
+    /// into "the operation does not exist".
+    fn read_optional(&self, folder: &Path) -> Result<Option<ChapterOperation>> {
+        let Some(operation) = read_manifest::<ChapterOperation>(&folder.join(RECORD))? else {
+            return Ok(None);
+        };
         operation.validate()?;
-        Ok(operation)
+        Ok(Some(operation))
     }
 }
 
@@ -132,10 +141,16 @@ impl OperationLease<'_> {
     }
 
     pub fn load(&self, id: OperationId) -> Result<ChapterOperation> {
-        let folder = self
-            .folder(id, false)?
-            .context("Operation does not exist in this edition")?;
-        self.store.read(&folder)
+        self.load_optional(id)?
+            .context("Operation does not exist in this edition")
+    }
+
+    /// Read one operation when present, without turning an unreadable record into absence.
+    pub fn load_optional(&self, id: OperationId) -> Result<Option<ChapterOperation>> {
+        let Some(folder) = self.folder(id, false)? else {
+            return Ok(None);
+        };
+        self.store.read_optional(&folder)
     }
 
     /// Publish one durable transition. The expected record must still be on disk, and a

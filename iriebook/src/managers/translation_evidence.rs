@@ -62,9 +62,7 @@ impl ContextSources {
     }
 
     pub fn selector(&self, estimator: &str) -> Option<String> {
-        self.knowledge_text
-            .as_ref()
-            .map(|_| knowledge_selection::selector_identity(estimator))
+        selector_identity(self.knowledge_text.is_some(), estimator)
     }
 
     /// The snapshot id the planner would assign to today's guidance.
@@ -108,6 +106,12 @@ pub fn read(edition: &Path, source: &Path) -> Result<ContextSources> {
         knowledge_text,
         active,
     })
+}
+
+/// The one expression of "a record carries a selector exactly when it used knowledge". The
+/// spine refuses the biconditional; planners and resumes should not restate it in two shapes.
+pub fn selector_identity(has_knowledge: bool, estimator: &str) -> Option<String> {
+    has_knowledge.then(|| knowledge_selection::selector_identity(estimator))
 }
 
 /// The immutable ids a plan records for the context it read.
