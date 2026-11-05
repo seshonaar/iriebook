@@ -212,6 +212,10 @@ impl TranslationKnowledgeRevisionManager {
 
     fn current_baseline(&self, edition: &Path, source: &Path) -> Result<CurrentBaseline> {
         let knowledge = TranslationKnowledgeManager.read(edition)?;
+        let knowledge_snapshot = knowledge
+            .as_ref()
+            .map(|file| Ok::<_, anyhow::Error>(SnapshotId::for_text(&serde_json::to_string(file)?)))
+            .transpose()?;
         let guidance = TranslationGuidanceManager.read(source, edition)?;
         let instructions = if guidance.composed.text.trim().is_empty() {
             None
@@ -220,6 +224,7 @@ impl TranslationKnowledgeRevisionManager {
         };
         Ok(CurrentBaseline {
             knowledge,
+            knowledge_snapshot,
             instructions,
         })
     }
@@ -342,6 +347,7 @@ impl TranslationKnowledgeRevisionManager {
 
 struct CurrentBaseline {
     knowledge: Option<KnowledgeFile>,
+    knowledge_snapshot: Option<SnapshotId>,
     instructions: Option<SnapshotId>,
 }
 
@@ -350,7 +356,7 @@ fn changed_baseline(
     current: &CurrentBaseline,
 ) -> Vec<ChangedKnowledgeBaseline> {
     let mut changed = Vec::new();
-    if record.baseline.knowledge_revision != current.knowledge.as_ref().map(|file| file.revision) {
+    if record.baseline.knowledge != current.knowledge_snapshot {
         changed.push(ChangedKnowledgeBaseline::Knowledge);
     }
     if record.baseline.instructions != current.instructions {
