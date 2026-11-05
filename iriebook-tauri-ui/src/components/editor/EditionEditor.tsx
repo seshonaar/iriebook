@@ -6,6 +6,7 @@ import { EditorialOpeningPrompt } from "./EditorialOpeningPrompt";
 import { EditorialResolution } from "./EditorialResolution";
 import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 import { TranslationGenerationPanel } from "./TranslationGenerationPanel";
+import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
 export function EditionEditor({ bookPath, active, libraryPath, attached = true }: { bookPath: string; active: boolean; libraryPath?: string; attached?: boolean }) {
@@ -87,6 +88,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           heading={chapter.heading ?? t(`editor.kind.${chapter.kind}`)}
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
           stopDisabled={editor.needsReconnect || durablePaused || !attached} />
+        {libraryPath && <TranslationKnowledgePanel bookPath={bookPath} libraryPath={libraryPath}
+          active={active} attached={attached && !editor.needsReconnect && !durablePaused} />}
       </>}
     </section>
   );

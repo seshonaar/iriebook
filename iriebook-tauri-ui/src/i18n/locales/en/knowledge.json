@@ -1,0 +1,53 @@
+{
+  "title": "Instructions and knowledge",
+  "explanation": "Manual instructions are binding and never rewritten by AI. Learned knowledge is reviewed guidance; disabling an entry keeps its evidence but removes it from prompts.",
+  "manualInstructions": {
+    "title": "Manual instructions",
+    "explanation": "Book guidance is shared by every edition of this source. Edition guidance specialises it. Both are passed verbatim; contradictions are surfaced for review, not resolved silently.",
+    "book": "Book guidance",
+    "edition": "Edition guidance",
+    "none": "No guidance recorded.",
+    "hash": "Read at {{hash}}",
+    "save": {
+      "book": "Save book guidance",
+      "edition": "Save edition guidance"
+    }
+  },
+  "entries": {
+    "title": "Learned knowledge",
+    "explanation": "Entries are reviewed one at a time. Evidence stays attached; disabling is reversible, removing is explicit.",
+    "revision": "Knowledge revision",
+    "none": "none yet",
+    "empty": "No knowledge entries yet.",
+    "add": "Add entry",
+    "edit": "Edit",
+    "save": "Save entry",
+    "cancel": "Cancel",
+    "remove": "Remove",
+    "enable": "Enable",
+    "disable": "Disable",
+    "category": "Category",
+    "text": "Guidance text",
+    "source": "Source term",
+    "preferred": "Preferred wording",
+    "rationale": "Rationale",
+    "evidence": "Evidence",
+    "noEvidence": "No evidence recorded.",
+    "terminology": "{{source}} → {{preferred}}"
+  },
+  "status": {
+    "active": "Active",
+    "disabled": "Disabled"
+  },
+  "category": {
+    "authorial_voice": "Authorial voice",
+    "world_fact": "World fact",
+    "edition_guidance": "Edition guidance",
+    "terminology": "Terminology"
+  },
+  "evidence": {
+    "acceptance": "Learned from acceptance",
+    "import": "Imported from donor",
+    "manual_edit": "Edited by hand"
+  }
+}

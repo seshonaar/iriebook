@@ -3640,6 +3640,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+ "uuid",
  "walkdir",
 ]
 

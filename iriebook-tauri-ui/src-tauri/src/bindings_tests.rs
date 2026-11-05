@@ -29,6 +29,20 @@ fn export_typescript_bindings() {
             "Missing generated editor command {command}"
         );
     }
+    for command in [
+        "translationInstructionsView",
+        "translationInstructionsSave",
+        "translationKnowledgeView",
+        "translationKnowledgeAdd",
+        "translationKnowledgeReplace",
+        "translationKnowledgeSetStatus",
+        "translationKnowledgeRemove",
+    ] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated knowledge command {command}"
+        );
+    }
     assert!(bindings.contains("export type EditorRequest = { edition_id: string; expected_revision: string; action: EditorAction }"));
     assert!(bindings.contains(
         "export type EditorAssignment = { section_index: number; previous: string | null }"

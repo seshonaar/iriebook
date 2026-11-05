@@ -543,6 +543,62 @@ async translationGenerationOperation(bookPath: string, operation: string) : Prom
     else return { status: "error", error: e  as any };
 }
 },
+async translationInstructionsView(bookPath: string, libraryPath: string) : Promise<Result<InstructionsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_instructions_view", { bookPath, libraryPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationInstructionsSave(bookPath: string, libraryPath: string, level: string, expectedHash: string | null, text: string) : Promise<Result<InstructionsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_instructions_save", { bookPath, libraryPath, level, expectedHash, text }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeView(bookPath: string) : Promise<Result<KnowledgeView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_view", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeAdd(bookPath: string, expectedRevision: string | null, draft: KnowledgeEntryDraft) : Promise<Result<KnowledgeView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_add", { bookPath, expectedRevision, draft }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeReplace(bookPath: string, expectedRevision: string | null, id: string, draft: KnowledgeEntryDraft) : Promise<Result<KnowledgeView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_replace", { bookPath, expectedRevision, id, draft }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeSetStatus(bookPath: string, expectedRevision: string | null, id: string, status: string) : Promise<Result<KnowledgeView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_set_status", { bookPath, expectedRevision, id, status }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeRemove(bookPath: string, expectedRevision: string | null, id: string) : Promise<Result<KnowledgeView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_remove", { bookPath, expectedRevision, id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async githubDeviceFlowStart() : Promise<Result<DeviceFlowInfo, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("github_device_flow_start") };
@@ -1154,6 +1210,41 @@ export type GoogleDocsSyncInfo = { "google-doc-id": string; "sync-status": strin
  */
 export type Identifier = { scheme?: string | null; text?: string | null }
 export type IdentifierDisplayMode = "simple" | "biblioteca_nationala_romaniei"
+export type InstructionTextView = { text: string; hash: string }
+export type InstructionsView = { book: InstructionTextView | null; edition: InstructionTextView | null }
+export type KnowledgeEntryDraft = { kind: KnowledgeKindInput; rationale: string }
+export type KnowledgeEntryView = { id: string;
+/**
+ * `active | disabled`
+ */
+status: string;
+/**
+ * `authorial_voice | world_fact | edition_guidance | terminology`
+ */
+category: string;
+/**
+ * Present for guidance categories.
+ */
+text: string | null;
+/**
+ * Present for terminology.
+ */
+source_term: string | null; preferred: string | null; rationale: string; evidence: KnowledgeEvidenceView[]; created_at: string; updated_at: string }
+export type KnowledgeEvidenceView = {
+/**
+ * `acceptance | import | manual_edit`
+ */
+source: string; chapter: string | null; acceptance: string | null; donor_edition: string | null; donor_entry: string | null; donor_revision: string | null; donor_target_language: string | null; at: string | null }
+export type KnowledgeKindInput = {
+/**
+ * `authorial_voice | world_fact | edition_guidance | terminology`
+ */
+category: string; text: string | null; source_term: string | null; preferred: string | null }
+export type KnowledgeView = {
+/**
+ * `None` means no knowledge file has been recorded yet.
+ */
+revision: string | null; entries: KnowledgeEntryView[] }
 export type LineageIssue = "missing_source" | "ambiguous_source" | "duplicate_edition_id" | "duplicate_source_id"
 /**
  * Read-only PDF output profiles exposed in the UI.

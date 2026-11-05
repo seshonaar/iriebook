@@ -14,6 +14,7 @@ import analysis from './analysis.json';
 import help from './help.json';
 import editor from './editor.json';
 import translation from './translation.json';
+import knowledge from './knowledge.json';
 
 export default {
   common,
@@ -32,4 +33,5 @@ export default {
   help,
   editor,
   translation,
+  knowledge,
 };
