@@ -3,7 +3,7 @@
 
 use iriebook::{
     engines::translation::{
-        application::{ApplicationPreview, preview_application},
+        application::{ApplicationPreview, FindingLocation, locate, preview_application},
         assessment::Coverage,
         assessment_verification::Uninterpretable,
         context_budget::{ContextBudget, ContextBudgetEngine},
@@ -309,15 +309,22 @@ async fn a_verified_finding_previews_and_applies_to_current_text() {
         )
         .await
         .unwrap();
-    let ReportReading::Applicable(verified) =
-        f.manager().verified(&f.edition, operation.id).unwrap().unwrap()
+    let ReportReading::Applicable(verified) = f
+        .manager()
+        .verified(&f.edition, operation.id)
+        .unwrap()
+        .unwrap()
     else {
         panic!("expected verified findings");
     };
     let finding = verified.findings()[0].finding();
-    let ApplicationPreview::Ready(edit) = preview_application(finding, TRANSLATION) else {
+    let FindingLocation::ExactlyOnce(located) = locate(finding, TRANSLATION) else {
+        panic!("expected the verified finding to resolve in the assessed text");
+    };
+    let ApplicationPreview::Ready(edit) = preview_application(finding, located) else {
         panic!("expected the verified finding to be applicable to the assessed text");
     };
+    assert!(edit.context_matches());
     assert_eq!(edit.target(), "The lantern burned low.");
     let applied = edit.apply(TRANSLATION).unwrap();
     assert_eq!(
