@@ -16,6 +16,7 @@ pub mod diff_trimmer;
 pub mod editorial;
 pub mod editorial_drafts;
 pub mod error;
+pub mod knowledge_import;
 pub mod knowledge_revision;
 pub mod source_structure;
 pub mod translation;

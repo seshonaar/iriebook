@@ -6,7 +6,10 @@
 //! inheritance. A category travels with its own payload, so a terminology entry cannot exist
 //! without the pair it is about and a guidance entry cannot pretend to be terminology.
 
-use crate::utilities::{translation::EditionId, translation_chapters::ChapterId};
+use crate::utilities::{
+    translation::{EditionId, LanguageTag},
+    translation_chapters::ChapterId,
+};
 use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -78,6 +81,10 @@ pub enum KnowledgeEvidence {
         donor_edition: EditionId,
         donor_entry: KnowledgeId,
         donor_revision: Uuid,
+        /// The donor edition's target language at import time. Optional only so pre-import
+        /// evidence remains readable; every import made by M4.8 writes it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        donor_target_language: Option<String>,
     },
     /// The entry was learned or imported, then changed by hand. Recorded once, so provenance
     /// cannot keep claiming the current wording is exactly what a model proposed.
@@ -184,6 +191,7 @@ impl KnowledgeEvidence {
                 donor_edition,
                 donor_entry,
                 donor_revision,
+                donor_target_language,
             } => {
                 ensure!(
                     !donor_edition.is_nil(),
@@ -194,6 +202,11 @@ impl KnowledgeEvidence {
                     !donor_revision.is_nil(),
                     "Evidence needs a real donor revision"
                 );
+                if let Some(language) = donor_target_language {
+                    LanguageTag::parse(language).map_err(|error| {
+                        anyhow::anyhow!("Evidence donor target language: {error}")
+                    })?;
+                }
             }
             Self::ManualEdit { .. } => {}
         }
