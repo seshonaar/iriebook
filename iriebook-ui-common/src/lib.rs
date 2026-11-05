@@ -37,6 +37,7 @@ pub mod processing;
 pub mod session;
 pub mod translation_connections;
 pub mod translation_generation;
+pub mod translation_knowledge;
 pub mod ui_state;
 
 // Re-export commonly used types

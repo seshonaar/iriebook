@@ -191,6 +191,17 @@ vi.mock("../bindings", () => ({
       Promise.resolve({ status: "ok" as const, data: [] })
     ),
     translationGenerationOperation: vi.fn(),
+    translationInstructionsView: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: { book: null, edition: null } })
+    ),
+    translationInstructionsSave: vi.fn(),
+    translationKnowledgeView: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: { revision: null, entries: [] } })
+    ),
+    translationKnowledgeAdd: vi.fn(),
+    translationKnowledgeReplace: vi.fn(),
+    translationKnowledgeSetStatus: vi.fn(),
+    translationKnowledgeRemove: vi.fn(),
   },
   events: {
     processingUpdateEvent: {

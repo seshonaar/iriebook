@@ -12,6 +12,7 @@ mod git;
 mod infrastructure;
 mod state;
 mod translation_generation;
+mod translation_knowledge;
 mod translations;
 mod updater;
 
@@ -143,6 +144,14 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_generation::translation_generation_acknowledge,
             translation_generation::translation_generation_operations,
             translation_generation::translation_generation_operation,
+            // Translation: manual instructions and knowledge entries
+            translation_knowledge::translation_instructions_view,
+            translation_knowledge::translation_instructions_save,
+            translation_knowledge::translation_knowledge_view,
+            translation_knowledge::translation_knowledge_add,
+            translation_knowledge::translation_knowledge_replace,
+            translation_knowledge::translation_knowledge_set_status,
+            translation_knowledge::translation_knowledge_remove,
             // Cloud: GitHub auth
             cloud::github_device_flow_start,
             cloud::github_device_flow_poll,

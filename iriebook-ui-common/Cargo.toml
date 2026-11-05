@@ -18,6 +18,7 @@ tokio = { workspace = true }  # For async batch processing
 # Serialization
 serde = { workspace = true }
 serde_json = "1.0"
+uuid = { version = "1", features = ["v4", "serde"] }
 
 # Filesystem utilities
 walkdir = "2.5"       # book_scanner.rs
