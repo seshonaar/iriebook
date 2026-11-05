@@ -1786,6 +1786,50 @@ mod tests {
     }
 
     #[test]
+    fn a_knowledge_revision_resume_prefers_evidence_over_partition() {
+        let operation = ChapterOperation::revise_knowledge(
+            KnowledgeRevisionPlan {
+                edition_id: EditionId::new(),
+                chapter: ChapterId::new(),
+                attempt: 1,
+                supersedes: None,
+                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+                budget: budget(),
+                inputs: KnowledgeRevisionInputs {
+                    source_manuscript: SnapshotId::for_text("manuscript"),
+                    chapter_source: SnapshotId::for_text("chapter"),
+                    acceptance: Uuid::new_v4(),
+                    accepted: SnapshotId::for_text("accepted"),
+                    proposal: None,
+                    instructions: None,
+                    knowledge: None,
+                    knowledge_revision: None,
+                    source_language: "ro".into(),
+                    target_language: "en".into(),
+                    review_language: "en".into(),
+                },
+                batches: vec![
+                    PlannedBatch::planned(0, 0, 1, 100, 200)
+                        .with_scope(BatchScope::paired_passages(0, 1)),
+                ],
+                estimator: "test-estimator".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        let mut changed = operation.knowledge_revision().unwrap().clone();
+        changed.inputs.proposal = Some(SnapshotId::for_text("another proposal"));
+        changed.partition = Partition::new("blank_line_paragraphs/v2", "sha256:test").unwrap();
+        // Evidence outranks partition in both resume helpers. If the shared prefix drifts, this
+        // names the ordering failure instead of presenting it as a boundary change.
+        assert_eq!(
+            operation.resume_verdict(&OperationWork::ReviseKnowledge(changed)),
+            ResumeVerdict::EvidenceChanged
+        );
+    }
+
+    #[test]
     fn a_knowledge_revision_resume_compares_its_partition() {
         let operation = ChapterOperation::revise_knowledge(
             KnowledgeRevisionPlan {
