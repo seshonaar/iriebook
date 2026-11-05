@@ -596,6 +596,9 @@ pub struct KnowledgeRevisionRecord {
     pub changes: Vec<KnowledgeChange>,
     pub decisions: Vec<KnowledgeDecision>,
     pub status: KnowledgeRevisionStatus,
+    /// Identity of the prompt policy that produced the proposal. Empty in `Draft`; stamped by
+    /// [`Self::propose`] so a later policy change cannot rewrite what an old review was based on.
+    pub prompt: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending: Option<PendingKnowledgeApplication>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -628,6 +631,7 @@ impl KnowledgeRevisionRecord {
             changes: Vec::new(),
             decisions: Vec::new(),
             status: KnowledgeRevisionStatus::Draft,
+            prompt: String::new(),
             pending: None,
             applied: None,
             reconciled: None,
@@ -676,6 +680,7 @@ impl KnowledgeRevisionRecord {
         self.changes = changes;
         self.decisions.clear();
         self.status = KnowledgeRevisionStatus::Proposed;
+        self.prompt = KNOWLEDGE_REVISION_PROMPT.to_string();
         self.updated_at = at;
         self.touch();
         self.validate()
@@ -888,11 +893,19 @@ impl KnowledgeRevisionRecord {
                     self.pending.is_none() && self.applied.is_none(),
                     "A draft knowledge revision has no publication state"
                 );
+                ensure!(
+                    self.prompt.is_empty(),
+                    "A draft knowledge revision has no prompt identity"
+                );
             }
             KnowledgeRevisionStatus::Proposed => {
                 ensure!(
                     self.pending.is_none() && self.applied.is_none(),
                     "A proposed knowledge revision has no publication state"
+                );
+                ensure!(
+                    !self.prompt.trim().is_empty(),
+                    "A proposed knowledge revision needs its prompt identity"
                 );
             }
             KnowledgeRevisionStatus::Applying => {
@@ -903,6 +916,10 @@ impl KnowledgeRevisionRecord {
                 ensure!(
                     self.all_decided(),
                     "An applying revision needs every item decided"
+                );
+                ensure!(
+                    !self.prompt.trim().is_empty(),
+                    "An applying knowledge revision needs its prompt identity"
                 );
                 ensure!(
                     pending.next.edition_id == self.edition_id,
@@ -927,6 +944,10 @@ impl KnowledgeRevisionRecord {
                     "An applied knowledge revision needs a real revision"
                 );
                 ensure!(
+                    !self.prompt.trim().is_empty(),
+                    "An applied knowledge revision needs its prompt identity"
+                );
+                ensure!(
                     self.all_decided(),
                     "An applied revision needs every item decided"
                 );
@@ -939,6 +960,10 @@ impl KnowledgeRevisionRecord {
                 ensure!(
                     self.pending.is_none() && self.applied.is_none(),
                     "A no-change revision has no publication state"
+                );
+                ensure!(
+                    !self.prompt.trim().is_empty(),
+                    "A finished no-change review needs its prompt identity"
                 );
                 ensure!(
                     self.all_decided(),
