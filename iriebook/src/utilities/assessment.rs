@@ -27,7 +27,7 @@ pub const ASSESSMENT_PROMPT: &str = "assessment_prompt/v1";
 
 /// How much current text is recorded or shown on either side of a resolved target. Bytes, not
 /// characters: the same window is used by the recorded anchor and the application preview.
-pub(crate) const CONTEXT_BYTES: usize = 80;
+const CONTEXT_BYTES: usize = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -158,6 +158,7 @@ pub fn resolve_batch(batch: u32, translation: &str, response: &str) -> BatchOutc
             return BatchOutcome::Invalid(Violation::TargetAmbiguous { index });
         }
         let end = start + finding.target.len();
+        let (context_before, context_after) = context_around(translation, start, end);
         findings.push(Finding {
             id: Uuid::new_v4(),
             batch,
@@ -167,8 +168,8 @@ pub fn resolve_batch(batch: u32, translation: &str, response: &str) -> BatchOutc
                 target: finding.target,
                 start,
                 end,
-                context_before: context_before(translation, start),
-                context_after: context_after(translation, end),
+                context_before,
+                context_after,
             },
             rationale: finding.rationale,
             suggestion: finding.suggestion,
@@ -280,6 +281,11 @@ pub fn latest_report(
         .iter()
         .filter(|report| report.provenance.chapter == chapter)
         .max_by_key(|report| (report.provenance.created_at, report.provenance.operation))
+}
+
+/// The recorded and previewed context share one slicing rule, not only one size.
+pub(crate) fn context_around(text: &str, start: usize, end: usize) -> (String, String) {
+    (context_before(text, start), context_after(text, end))
 }
 
 fn context_before(translation: &str, start: usize) -> String {
