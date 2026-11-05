@@ -3,6 +3,7 @@
 
 use iriebook::{
     engines::translation::{
+        application::{ApplicationPreview, preview_application},
         assessment::Coverage,
         assessment_verification::Uninterpretable,
         context_budget::{ContextBudget, ContextBudgetEngine},
@@ -294,6 +295,35 @@ async fn a_run_publishes_one_report_and_verifies_through_the_gate() {
     assert_eq!(again, report);
     assert!(second.calls().is_empty());
     assert!(f.locks.generating(operation.edition_id).is_empty());
+}
+
+#[tokio::test]
+async fn a_verified_finding_previews_and_applies_to_current_text() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    f.manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &ScriptedProvider::new().succeed(one_finding()),
+        )
+        .await
+        .unwrap();
+    let ReportReading::Applicable(verified) =
+        f.manager().verified(&f.edition, operation.id).unwrap().unwrap()
+    else {
+        panic!("expected verified findings");
+    };
+    let finding = verified.findings()[0].finding();
+    let ApplicationPreview::Ready(edit) = preview_application(finding, TRANSLATION) else {
+        panic!("expected the verified finding to be applicable to the assessed text");
+    };
+    assert_eq!(edit.target(), "The lantern burned low.");
+    let applied = edit.apply(TRANSLATION).unwrap();
+    assert_eq!(
+        applied.text(),
+        "One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n"
+    );
 }
 
 #[tokio::test]
