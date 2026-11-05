@@ -3,16 +3,14 @@
 //! A finding's anchor is bound to the translation it assessed: a quoted target plus the context
 //! around it. Current text is a different snapshot, so an anchor is not an offset claim. Resolve
 //! it against the current text first; only an occurrence that can be identified exactly once is
-//! offered as an edit. The text is re-checked at apply time, so a preview cannot overwrite text
-//! that changed after it was shown. Nothing here mutates a report or records an application: the
+//! offered as an edit. A unique target keeps resolving when its recorded surroundings moved, but the
+//! value reports that drift so a preview can say so. The text is re-checked at apply time, so a
+//! preview cannot overwrite text that changed after it was shown. Nothing here mutates a report or records an application: the
 //! chapter text remains the one source of truth, and undo belongs to the editor.
 
-use crate::utilities::assessment::{Finding, ResolvedAnchor};
+use crate::utilities::assessment::{CONTEXT_BYTES, Finding, ResolvedAnchor};
 use anyhow::{Result, ensure};
 use std::ops::Range;
-
-/// How much current text is shown on either side of a resolved target.
-const CONTEXT_BYTES: usize = 80;
 
 /// Where a finding's anchor currently resolves.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,6 +34,10 @@ impl FindingLocation {
 pub struct LocatedTarget {
     range: Range<usize>,
     target: String,
+    /// Whether the surroundings recorded with the finding still surround this occurrence.
+    /// A unique target still resolves when this is false; the flag lets a preview disclose the
+    /// drift instead of silently treating the surviving occurrence as the assessed one.
+    context_matches: bool,
 }
 
 impl LocatedTarget {
@@ -45,6 +47,10 @@ impl LocatedTarget {
 
     pub fn target(&self) -> &str {
         &self.target
+    }
+
+    pub fn context_matches(&self) -> bool {
+        self.context_matches
     }
 }
 
@@ -70,6 +76,7 @@ pub struct ApplicableEdit {
     range: Range<usize>,
     target: String,
     replacement: String,
+    context_matches: bool,
 }
 
 impl ApplicableEdit {
@@ -85,6 +92,11 @@ impl ApplicableEdit {
         &self.replacement
     }
 
+    /// Whether the finding's recorded surroundings still matched when the edit was resolved.
+    pub fn context_matches(&self) -> bool {
+        self.context_matches
+    }
+
     /// A display preview against the current text. Refuses if the range no longer holds the
     /// target, so the preview does not describe one span while apply would replace another.
     pub fn preview(&self, current: &str) -> Result<EditPreview> {
@@ -93,6 +105,7 @@ impl ApplicableEdit {
             range: self.range.clone(),
             target: self.target.clone(),
             replacement: self.replacement.clone(),
+            context_matches: self.context_matches,
             before: context_before(current, self.range.start),
             after: context_after(current, self.range.end),
         })
@@ -130,6 +143,8 @@ pub struct EditPreview {
     pub range: Range<usize>,
     pub target: String,
     pub replacement: String,
+    /// False means the recorded surroundings moved; the preview shows the current ones.
+    pub context_matches: bool,
     pub before: String,
     pub after: String,
 }
@@ -156,51 +171,49 @@ impl AppliedEdit {
 }
 
 /// Resolve a finding's anchor against current text for navigation. A unique target resolves
-/// directly; a repeated target is disambiguated by the recorded context. A target that occurs
-/// once but whose context has changed still resolves: the context identifies which occurrence
-/// when the target is repeated, and the target itself is the safety check for a unique one.
+/// directly; a repeated target is disambiguated by the recorded context. Resolution also reports
+/// whether the recorded surroundings still match, so a caller can disclose drift without
+/// re-deriving it. Uniqueness is the content check; the human preview is the identity check for a
+/// unique target whose surroundings changed.
 pub fn locate(finding: &Finding, current: &str) -> FindingLocation {
     match resolve(finding, current) {
-        ResolvedSpan::One(start) => FindingLocation::ExactlyOnce(located(
-            finding,
+        ResolvedSpan::One {
             start,
-        )),
+            context_matches,
+        } => FindingLocation::ExactlyOnce(located(finding, start, context_matches)),
         ResolvedSpan::Many => FindingLocation::Ambiguous,
         ResolvedSpan::None => FindingLocation::Absent,
     }
 }
 
-/// Resolve and, when the finding carries a correction, offer the checked edit. This is the only
-/// producer of [`ApplicableEdit`].
-pub fn preview_application(finding: &Finding, current: &str) -> ApplicationPreview {
-    match resolve(finding, current) {
-        ResolvedSpan::None => ApplicationPreview::Absent,
-        ResolvedSpan::Many => ApplicationPreview::Ambiguous,
-        ResolvedSpan::One(start) => {
-            let located = located(finding, start);
-            match &finding.suggestion {
-                Some(replacement) => ApplicationPreview::Ready(ApplicableEdit {
-                    range: located.range.clone(),
-                    target: located.target.clone(),
-                    replacement: replacement.clone(),
-                }),
-                None => ApplicationPreview::NoSuggestion(located),
-            }
-        }
+/// Offer the checked edit for a target already resolved by [`locate`]. Taking the located value
+/// means one search feeds navigation, preview and apply; there is no second resolution that could
+/// answer differently after the text moved. `preview_application` is the only producer of
+/// [`ApplicableEdit`].
+pub fn preview_application(finding: &Finding, located: LocatedTarget) -> ApplicationPreview {
+    match &finding.suggestion {
+        Some(replacement) => ApplicationPreview::Ready(ApplicableEdit {
+            range: located.range.clone(),
+            target: located.target.clone(),
+            replacement: replacement.clone(),
+            context_matches: located.context_matches,
+        }),
+        None => ApplicationPreview::NoSuggestion(located),
     }
 }
 
-fn located(finding: &Finding, start: usize) -> LocatedTarget {
+fn located(finding: &Finding, start: usize, context_matches: bool) -> LocatedTarget {
     let target = finding.anchor.target.clone();
     let end = start + target.len();
     LocatedTarget {
         range: start..end,
         target,
+        context_matches,
     }
 }
 
 enum ResolvedSpan {
-    One(usize),
+    One { start: usize, context_matches: bool },
     Many,
     None,
 }
@@ -210,14 +223,23 @@ fn resolve(finding: &Finding, current: &str) -> ResolvedSpan {
     let occurrences = occurrences(current, target);
     match occurrences.len() {
         0 => ResolvedSpan::None,
-        1 => ResolvedSpan::One(occurrences[0]),
+        1 => {
+            let start = occurrences[0];
+            ResolvedSpan::One {
+                start,
+                context_matches: context_matches(current, start, target.len(), &finding.anchor),
+            }
+        }
         _ => {
             let matching: Vec<usize> = occurrences
                 .into_iter()
                 .filter(|start| context_matches(current, *start, target.len(), &finding.anchor))
                 .collect();
             if matching.len() == 1 {
-                ResolvedSpan::One(matching[0])
+                ResolvedSpan::One {
+                    start: matching[0],
+                    context_matches: true,
+                }
             } else {
                 ResolvedSpan::Many
             }
@@ -232,11 +254,7 @@ fn occurrences(text: &str, needle: &str) -> Vec<usize> {
     if needle.is_empty() {
         return Vec::new();
     }
-    let step = needle
-        .chars()
-        .next()
-        .map(char::len_utf8)
-        .unwrap_or(1);
+    let step = needle.chars().next().map(char::len_utf8).unwrap_or(1);
     let mut starts = Vec::new();
     let mut from = 0;
     while from <= text.len() {
@@ -250,12 +268,7 @@ fn occurrences(text: &str, needle: &str) -> Vec<usize> {
     starts
 }
 
-fn context_matches(
-    text: &str,
-    start: usize,
-    target_len: usize,
-    anchor: &ResolvedAnchor,
-) -> bool {
+fn context_matches(text: &str, start: usize, target_len: usize, anchor: &ResolvedAnchor) -> bool {
     let before = &text[..start];
     let after = &text[start + target_len..];
     (anchor.context_before.is_empty() || before.ends_with(&anchor.context_before))
@@ -304,6 +317,14 @@ mod tests {
             },
             rationale: "The sense shifted.".into(),
             suggestion: suggestion.map(str::to_owned),
+        }
+    }
+
+    fn preview(finding: &Finding, current: &str) -> ApplicationPreview {
+        match locate(finding, current) {
+            FindingLocation::ExactlyOnce(located) => preview_application(finding, located),
+            FindingLocation::Ambiguous => ApplicationPreview::Ambiguous,
+            FindingLocation::Absent => ApplicationPreview::Absent,
         }
     }
 
@@ -362,22 +383,25 @@ mod tests {
     }
 
     #[test]
-    fn a_unique_target_applies_even_when_its_context_moved() {
+    fn a_unique_target_with_drifted_context_resolves_and_reports_drift() {
         let current = "A new sentence. Ana walked home.";
-        let preview = preview_application(
-            &finding("walked home", "Ana ", ".", Some("went home")),
-            current,
-        );
-        let ApplicationPreview::Ready(edit) = preview else {
+        let finding = finding("walked home", "Zzzz", ".", Some("went home"));
+        let FindingLocation::ExactlyOnce(located) = locate(&finding, current) else {
+            panic!("uniqueness is the content check, so the target still resolves");
+        };
+        assert!(!located.context_matches());
+        let ApplicationPreview::Ready(edit) = preview_application(&finding, located) else {
             panic!("expected an applicable edit");
         };
         assert_eq!(edit.range(), 20..31);
         assert_eq!(edit.replacement(), "went home");
+        assert!(!edit.context_matches());
+        assert!(!edit.preview(current).unwrap().context_matches);
     }
 
     #[test]
     fn a_finding_without_a_suggestion_is_navigable_but_not_applicable() {
-        let preview = preview_application(&finding("walked home", "", "", None), "Ana walked home.");
+        let preview = preview(&finding("walked home", "", "", None), "Ana walked home.");
         let ApplicationPreview::NoSuggestion(located) = preview else {
             panic!("expected a located finding with no suggestion");
         };
@@ -387,7 +411,7 @@ mod tests {
     #[test]
     fn preview_and_apply_replace_only_the_checked_target() {
         let current = "Ana walked home. The village was quiet.";
-        let ApplicationPreview::Ready(edit) = preview_application(
+        let ApplicationPreview::Ready(edit) = preview(
             &finding("walked home", "Ana ", ". The", Some("went home")),
             current,
         ) else {
@@ -407,7 +431,7 @@ mod tests {
     #[test]
     fn apply_refuses_a_preview_overtaken_by_an_edit() {
         let finding = finding("walked home", "Ana ", ".", Some("went home"));
-        let ApplicationPreview::Ready(edit) = preview_application(&finding, "Ana walked home.") else {
+        let ApplicationPreview::Ready(edit) = preview(&finding, "Ana walked home.") else {
             panic!("expected an applicable edit");
         };
         let error = edit.apply("Yesterday, Ana walked home.").unwrap_err();
@@ -419,7 +443,7 @@ mod tests {
         let current = "Și Ana a mers acasă. Satul era liniștit.";
         let target = "a mers acasă";
         let start = current.find(target).unwrap();
-        let ApplicationPreview::Ready(edit) = preview_application(
+        let ApplicationPreview::Ready(edit) = preview(
             &finding(target, "Și Ana ", ". Satul", Some("a plecat acasă")),
             current,
         ) else {

@@ -25,8 +25,9 @@ pub const ASSESSMENT_FORMAT_VERSION: u32 = 1;
 /// older policy is distinguishable from one made under the current rules.
 pub const ASSESSMENT_PROMPT: &str = "assessment_prompt/v1";
 
-/// How much context the engine records on either side of a resolved target.
-const CONTEXT_CHARS: usize = 80;
+/// How much current text is recorded or shown on either side of a resolved target. Bytes, not
+/// characters: the same window is used by the recorded anchor and the application preview.
+pub(crate) const CONTEXT_BYTES: usize = 80;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -282,7 +283,7 @@ pub fn latest_report(
 }
 
 fn context_before(translation: &str, start: usize) -> String {
-    let mut from = start.saturating_sub(CONTEXT_CHARS);
+    let mut from = start.saturating_sub(CONTEXT_BYTES);
     while from < start && !translation.is_char_boundary(from) {
         from += 1;
     }
@@ -290,7 +291,7 @@ fn context_before(translation: &str, start: usize) -> String {
 }
 
 fn context_after(translation: &str, end: usize) -> String {
-    let mut to = (end + CONTEXT_CHARS).min(translation.len());
+    let mut to = (end + CONTEXT_BYTES).min(translation.len());
     while to > end && !translation.is_char_boundary(to) {
         to -= 1;
     }
