@@ -321,7 +321,7 @@ async fn a_verified_finding_previews_and_applies_to_current_text() {
     let FindingLocation::ExactlyOnce(located) = locate(finding, TRANSLATION) else {
         panic!("expected the verified finding to resolve in the assessed text");
     };
-    let ApplicationPreview::Ready(edit) = preview_application(finding, located) else {
+    let ApplicationPreview::Ready(edit) = preview_application(located) else {
         panic!("expected the verified finding to be applicable to the assessed text");
     };
     assert!(edit.context_matches());
