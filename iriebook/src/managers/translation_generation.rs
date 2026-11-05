@@ -19,8 +19,8 @@ use crate::{
     },
     managers::{
         editorial_manager::EditorialManager,
-        generation_locks::{ChapterGenerationLease, ChapterGenerationLocks},
-        operation_runs::{OperationRuns, RunSignal},
+        generation_locks::ChapterGenerationLocks,
+        operation_runs::{self, OperationRuns, RunPreparation},
         translation_evidence,
     },
     resource_access::{
@@ -36,7 +36,6 @@ use crate::{
             ResumeVerdict, TranslationInputs, TranslationPlan, TranslationWork,
         },
         editorial::{EditorialWorkspace, SnapshotId},
-        translation::EditionId,
         translation_chapters::ChapterId,
     },
 };
@@ -372,32 +371,32 @@ impl TranslationGenerationManager {
         provider: &dyn TranslationProvider,
     ) -> Result<GenerationOutcome> {
         let store = OperationStore::new(edition);
-        let mut operation = store.lease()?.load(id)?;
         // Ownership and the stop handle begin together. A dispatch marker can only be abandoned
         // if no live run owns the chapter, and ownership is the only thing that proves that: a
         // second run for a busy chapter fails here, before it can mark a live request's outcome
         // unknown. Registering inside the same critical section means there is no instant where
         // the chapter is owned but nothing can stop it.
-        let (_owned, signal) = self.begin_run(operation.edition_id, operation.chapter, id)?;
-
-        // Disclose an outcome a crash left unknown before anything else happens.
-        let recovered = store.lease()?.recover(&operation, Utc::now())?;
-        if let Some(recovered) = recovered {
-            operation = recovered;
-        }
-        if matches!(
-            operation.status,
-            OperationStatus::Completed | OperationStatus::Superseded
-        ) {
-            return Ok(GenerationOutcome::AlreadyFinished(operation));
-        }
-        let unknown = operation.unacknowledged_unknown();
-        if !unknown.is_empty() {
-            return Ok(GenerationOutcome::NeedsAcknowledgement {
-                operation,
-                batches: unknown,
-            });
-        }
+        let (mut operation, guard) = match operation_runs::prepare(
+            &self.runs,
+            &self.locks,
+            &store,
+            id,
+            OperationKind::TranslateChapter,
+            "translation",
+        )? {
+            RunPreparation::Completed { operation, .. } => {
+                return Ok(GenerationOutcome::AlreadyFinished(operation));
+            }
+            RunPreparation::Superseded { operation } => {
+                return Ok(GenerationOutcome::AlreadyFinished(operation));
+            }
+            RunPreparation::NeedsAcknowledgement {
+                operation, batches, ..
+            } => {
+                return Ok(GenerationOutcome::NeedsAcknowledgement { operation, batches });
+            }
+            RunPreparation::Ready { guard, operation } => (operation, guard),
+        };
         let current = self
             .current_inputs(edition, &operation)?
             .context("The chapter no longer exists in this edition")?;
@@ -453,20 +452,12 @@ impl TranslationGenerationManager {
 
         // A resume dispatches only what the record says is missing. Explicitly retryable
         // batches are returned to `Planned` here; nothing else is ever re-queued.
-        let resumable = operation.resumable_batches();
-        if resumable.iter().any(|index| operation.needs_reset(*index)) {
-            let mut reset = operation.clone();
-            for index in &resumable {
-                if reset.needs_reset(*index) {
-                    reset.reset_for_retry(*index, Utc::now())?;
-                }
-            }
-            store.lease()?.save(&operation, &reset)?;
+        if let Some(reset) = operation_runs::reset_retryable(&store, &operation)? {
             operation = reset;
         }
 
         for index in operation.resumable_batches() {
-            if signal.signal().is_cancelled() {
+            if guard.signal().is_cancelled() {
                 operation = crate::managers::operation_runs::cancel_owned(edition, operation)?;
                 return Ok(GenerationOutcome::Cancelled(operation));
             }
@@ -512,7 +503,7 @@ impl TranslationGenerationManager {
             operation = store
                 .lease()?
                 .dispatch(&operation, index, digest, Utc::now())?;
-            match provider.translate(request, signal.signal().clone()).await {
+            match provider.translate(request, guard.signal().clone()).await {
                 Ok(response) => {
                     // The response contract numbers the passages of this batch from one;
                     // the batch index itself is not part of what a model sees.
@@ -558,10 +549,7 @@ impl TranslationGenerationManager {
             }
         }
 
-        let mut settled = operation.clone();
-        settled.settle(Utc::now())?;
-        store.lease()?.save(&operation, &settled)?;
-        operation = settled;
+        operation = operation_runs::settle(&store, &operation)?;
         Ok(match operation.status {
             OperationStatus::Completed => GenerationOutcome::Completed(operation),
             _ => GenerationOutcome::Incomplete(operation),
@@ -659,15 +647,6 @@ impl TranslationGenerationManager {
     /// What this process is running right now, and the handle that stops it.
     pub fn running_operations(&self) -> Vec<OperationId> {
         self.runs.ids()
-    }
-
-    fn begin_run(
-        &self,
-        edition: EditionId,
-        chapter: ChapterId,
-        id: OperationId,
-    ) -> Result<(ChapterGenerationLease<'_>, RunSignal<'_>)> {
-        self.runs.begin(&self.locks, edition, chapter, id)
     }
 
     /// The one place editorial facts become operation evidence. Preview and resume both use

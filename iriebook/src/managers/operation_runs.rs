@@ -13,12 +13,12 @@ use crate::{
         chapter_operations::OperationStore, translation_provider::CancellationSignal,
     },
     utilities::{
-        chapter_operations::{ChapterOperation, OperationId},
+        chapter_operations::{ChapterOperation, OperationId, OperationKind, OperationStatus},
         translation::EditionId,
         translation_chapters::ChapterId,
     },
 };
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use chrono::Utc;
 use std::{collections::HashMap, path::Path, sync::Mutex};
 
@@ -94,6 +94,114 @@ impl OperationRuns {
         running.sort();
         running
     }
+}
+
+/// One run's ownership and stop handle. The lease is kept solely so the chapter remains owned
+/// for the run's lifetime; dropping the guard releases both facts on every exit path.
+pub(crate) struct RunGuard<'a> {
+    // Drop order matters: remove the stop handle before releasing the chapter, so a concurrent
+    // cancel never sees a free chapter while this run still looks stoppable.
+    signal: RunSignal<'a>,
+    _owned: ChapterGenerationLease<'a>,
+}
+
+impl RunGuard<'_> {
+    pub(crate) fn signal(&self) -> &CancellationSignal {
+        self.signal.signal()
+    }
+}
+
+/// The part of a run that is the same for every operation kind: load, validate kind, take
+/// ownership, recover a crashed dispatch, disclose an unknown outcome, and decide whether the
+/// record is already terminal. Kinds supply their own dispatch and finish behaviour.
+pub(crate) enum RunPreparation<'a> {
+    Completed {
+        guard: RunGuard<'a>,
+        operation: ChapterOperation,
+    },
+    Superseded {
+        operation: ChapterOperation,
+    },
+    NeedsAcknowledgement {
+        guard: RunGuard<'a>,
+        operation: ChapterOperation,
+        batches: Vec<u32>,
+    },
+    Ready {
+        guard: RunGuard<'a>,
+        operation: ChapterOperation,
+    },
+}
+
+/// Prepare a run without ever holding the edition lease across a provider call. The guard is
+/// returned even for `Completed` and `NeedsAcknowledgement` because the caller may still need
+/// to publish a derived result or release the chapter only after that write.
+pub(crate) fn prepare<'a>(
+    runs: &'a OperationRuns,
+    locks: &'a ChapterGenerationLocks,
+    store: &OperationStore,
+    id: OperationId,
+    kind: OperationKind,
+    label: &str,
+) -> Result<RunPreparation<'a>> {
+    let mut operation = store.lease()?.load(id)?;
+    ensure!(operation.kind() == kind, "This operation is not a {label}");
+    let (owned, signal) = runs.begin(locks, operation.edition_id, operation.chapter, id)?;
+    let guard = RunGuard {
+        signal,
+        _owned: owned,
+    };
+    if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
+        operation = recovered;
+    }
+    if operation.status == OperationStatus::Completed {
+        return Ok(RunPreparation::Completed { guard, operation });
+    }
+    if operation.status == OperationStatus::Superseded {
+        return Ok(RunPreparation::Superseded { operation });
+    }
+    let batches = operation.unacknowledged_unknown();
+    if !batches.is_empty() {
+        return Ok(RunPreparation::NeedsAcknowledgement {
+            guard,
+            operation,
+            batches,
+        });
+    }
+    Ok(RunPreparation::Ready { guard, operation })
+}
+
+/// Return explicitly retryable batches to `Planned` and persist the reset. Completed work is
+/// never touched, and unknown outcomes only reset after acknowledgement. `None` means the record
+/// was already ready to dispatch.
+pub(crate) fn reset_retryable(
+    store: &OperationStore,
+    operation: &ChapterOperation,
+) -> Result<Option<ChapterOperation>> {
+    let resumable = operation.resumable_batches();
+    if !resumable.iter().any(|index| operation.needs_reset(*index)) {
+        return Ok(None);
+    }
+    let mut reset = operation.clone();
+    for index in &resumable {
+        if reset.needs_reset(*index) {
+            reset.reset_for_retry(*index, Utc::now())?;
+        }
+    }
+    store.lease()?.save(operation, &reset)?;
+    Ok(Some(reset))
+}
+
+/// Derive the durable outcome from the batches and publish it. One suffix for every kind, so
+/// the settlement order cannot drift between managers.
+pub(crate) fn settle(
+    store: &OperationStore,
+    operation: &ChapterOperation,
+) -> Result<ChapterOperation> {
+    let mut settled = operation.clone();
+    settled.settle(Utc::now())?;
+    store.lease()?.save(operation, &settled)?;
+    Ok(settled)
 }
 
 /// Settle a cancellation when the caller already owns the chapter. Called by a live run that

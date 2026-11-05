@@ -20,8 +20,8 @@ use crate::{
     },
     managers::{
         editorial_manager::EditorialManager,
-        generation_locks::{ChapterGenerationLease, ChapterGenerationLocks},
-        operation_runs::{OperationRuns, RunSignal},
+        generation_locks::ChapterGenerationLocks,
+        operation_runs::{self, OperationRuns, RunPreparation},
         translation_evidence,
     },
     resource_access::{
@@ -42,7 +42,7 @@ use crate::{
             OperationWork, Partition, PlannedBatch, ReasoningEffort, ResumeVerdict,
         },
         editorial::{EditorialWorkspace, SnapshotId},
-        translation::{EditionId, LanguageTag},
+        translation::LanguageTag,
         translation_chapters::ChapterId,
     },
 };
@@ -290,31 +290,32 @@ impl TranslationAssessmentManager {
         provider: &dyn TranslationProvider,
     ) -> Result<AssessmentOutcome> {
         let store = OperationStore::new(edition);
-        let mut operation = store.lease()?.load(id)?;
-        ensure!(
-            operation.kind() == OperationKind::AssessChapter,
-            "This operation is not an assessment"
-        );
-        let (_owned, signal) = self.begin_run(operation.edition_id, operation.chapter, id)?;
-
-        let recovered = store.lease()?.recover(&operation, Utc::now())?;
-        if let Some(recovered) = recovered {
-            operation = recovered;
-        }
-        if operation.status == OperationStatus::Completed {
-            let report = self.publish_report(edition, &operation)?;
-            return Ok(AssessmentOutcome::AlreadyFinished { operation, report });
-        }
-        if operation.status == OperationStatus::Superseded {
-            anyhow::bail!("This assessment attempt has been superseded");
-        }
-        let unknown = operation.unacknowledged_unknown();
-        if !unknown.is_empty() {
-            return Ok(AssessmentOutcome::NeedsAcknowledgement {
+        let (mut operation, guard) = match operation_runs::prepare(
+            &self.runs,
+            &self.locks,
+            &store,
+            id,
+            OperationKind::AssessChapter,
+            "assessment",
+        )? {
+            RunPreparation::Completed { guard, operation } => {
+                let report = self.publish_report(edition, &operation)?;
+                drop(guard);
+                return Ok(AssessmentOutcome::AlreadyFinished { operation, report });
+            }
+            RunPreparation::Superseded { .. } => {
+                anyhow::bail!("This assessment attempt has been superseded");
+            }
+            RunPreparation::NeedsAcknowledgement {
                 operation,
-                batches: unknown,
-            });
-        }
+                batches,
+                guard,
+            } => {
+                drop(guard);
+                return Ok(AssessmentOutcome::NeedsAcknowledgement { operation, batches });
+            }
+            RunPreparation::Ready { guard, operation } => (operation, guard),
+        };
         let current = self
             .current_inputs(edition, &operation)?
             .context("The chapter no longer exists in this edition")?;
@@ -350,20 +351,12 @@ impl TranslationAssessmentManager {
         let translation_text = EditorialStore::read_snapshot(edition, &work.inputs.translation)?;
         let translation_passages = self.contexts.segment(&translation_text);
 
-        let resumable = operation.resumable_batches();
-        if resumable.iter().any(|index| operation.needs_reset(*index)) {
-            let mut reset = operation.clone();
-            for index in &resumable {
-                if reset.needs_reset(*index) {
-                    reset.reset_for_retry(*index, Utc::now())?;
-                }
-            }
-            store.lease()?.save(&operation, &reset)?;
+        if let Some(reset) = operation_runs::reset_retryable(&store, &operation)? {
             operation = reset;
         }
 
         for index in operation.resumable_batches() {
-            if signal.signal().is_cancelled() {
+            if guard.signal().is_cancelled() {
                 operation = crate::managers::operation_runs::cancel_owned(edition, operation)?;
                 return Ok(AssessmentOutcome::Cancelled(operation));
             }
@@ -414,7 +407,7 @@ impl TranslationAssessmentManager {
             operation = store
                 .lease()?
                 .dispatch(&operation, index, digest, Utc::now())?;
-            match provider.translate(request, signal.signal().clone()).await {
+            match provider.translate(request, guard.signal().clone()).await {
                 Ok(response) => {
                     // The raw response is the durable output. Structural resolution happens
                     // once, at consolidation: a malformed response is an assessed batch with
@@ -443,10 +436,7 @@ impl TranslationAssessmentManager {
             }
         }
 
-        let mut settled = operation.clone();
-        settled.settle(Utc::now())?;
-        store.lease()?.save(&operation, &settled)?;
-        operation = settled;
+        operation = operation_runs::settle(&store, &operation)?;
         if operation.status == OperationStatus::Completed {
             let report = self.publish_report(edition, &operation)?;
             Ok(AssessmentOutcome::Completed { operation, report })
@@ -738,14 +728,5 @@ impl TranslationAssessmentManager {
             target_language: manifest.target_language.as_str().to_owned(),
             review_language: planned.review_language.clone(),
         }))
-    }
-
-    fn begin_run(
-        &self,
-        edition: EditionId,
-        chapter: ChapterId,
-        id: OperationId,
-    ) -> Result<(ChapterGenerationLease<'_>, RunSignal<'_>)> {
-        self.runs.begin(&self.locks, edition, chapter, id)
     }
 }

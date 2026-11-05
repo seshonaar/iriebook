@@ -131,17 +131,19 @@ pub fn verify(
 
     let mut findings = Vec::with_capacity(report.findings.len());
     for finding in &report.findings {
-        let batch = operation
-            .batch(finding.batch)
-            .map_err(|_| Uninterpretable::AnchorUnverifiable {
-                batch: finding.batch,
-            })?;
-        let (start, end) = batch
-            .scope
-            .as_paired_passages()
-            .ok_or(Uninterpretable::AnchorUnverifiable {
-                batch: finding.batch,
-            })?;
+        let batch =
+            operation
+                .batch(finding.batch)
+                .map_err(|_| Uninterpretable::AnchorUnverifiable {
+                    batch: finding.batch,
+                })?;
+        let (start, end) =
+            batch
+                .scope
+                .as_paired_passages()
+                .ok_or(Uninterpretable::AnchorUnverifiable {
+                    batch: finding.batch,
+                })?;
         let slice: String = translation_passages
             .get(start as usize..end as usize)
             .ok_or(Uninterpretable::AnchorUnverifiable {
@@ -225,10 +227,9 @@ mod tests {
                     target_language: "en".into(),
                     review_language: "en".into(),
                 },
-                batches: vec![
-                    PlannedBatch::planned(0, 0, 2, 100, 400)
-                        .with_scope(crate::utilities::chapter_operations::BatchScope::paired_passages(0, 2)),
-                ],
+                batches: vec![PlannedBatch::planned(0, 0, 2, 100, 400).with_scope(
+                    crate::utilities::chapter_operations::BatchScope::paired_passages(0, 2),
+                )],
                 estimator: "utf8_bytes/3_round_up".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", digest).unwrap(),
                 knowledge_selector: None,
@@ -280,11 +281,23 @@ mod tests {
     fn missing_operation_or_snapshot_is_the_gates_refusal() {
         let (report, operation) = fixture();
         assert_eq!(
-            verify(&report, None, Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
+            verify(
+                &report,
+                None,
+                Some(SOURCE),
+                Some(TRANSLATION),
+                &ContextBudgetEngine
+            ),
             Err(Uninterpretable::MissingOperation)
         );
         assert_eq!(
-            verify(&report, Some(&operation), None, Some(TRANSLATION), &ContextBudgetEngine),
+            verify(
+                &report,
+                Some(&operation),
+                None,
+                Some(TRANSLATION),
+                &ContextBudgetEngine
+            ),
             Err(Uninterpretable::MissingSnapshot)
         );
     }
@@ -296,7 +309,13 @@ mod tests {
         // Name the text being verified so identity passes and the build cause is isolated.
         report.provenance.chapter_source = SnapshotId::for_text(changed);
         assert_eq!(
-            verify(&report, Some(&operation), Some(changed), Some(TRANSLATION), &ContextBudgetEngine),
+            verify(
+                &report,
+                Some(&operation),
+                Some(changed),
+                Some(TRANSLATION),
+                &ContextBudgetEngine
+            ),
             Err(Uninterpretable::PartitionDiverged)
         );
     }
@@ -307,7 +326,13 @@ mod tests {
         let one = "Unu.\n";
         report.provenance.translation = SnapshotId::for_text(one);
         assert_eq!(
-            verify(&report, Some(&operation), Some(SOURCE), Some(one), &ContextBudgetEngine),
+            verify(
+                &report,
+                Some(&operation),
+                Some(SOURCE),
+                Some(one),
+                &ContextBudgetEngine
+            ),
             Err(Uninterpretable::PairDiverged)
         );
     }
@@ -318,7 +343,13 @@ mod tests {
         // Same length, so the report still validates; the slice no longer contains this target.
         report.findings[0].anchor.target = "Xnu.".into();
         assert_eq!(
-            verify(&report, Some(&operation), Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
+            verify(
+                &report,
+                Some(&operation),
+                Some(SOURCE),
+                Some(TRANSLATION),
+                &ContextBudgetEngine
+            ),
             Err(Uninterpretable::AnchorUnverifiable { batch: 0 })
         );
     }
@@ -344,21 +375,39 @@ mod tests {
         let (mut invalid, operation) = fixture();
         invalid.format_version += 1;
         assert_eq!(
-            verify(&invalid, Some(&operation), Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
+            verify(
+                &invalid,
+                Some(&operation),
+                Some(SOURCE),
+                Some(TRANSLATION),
+                &ContextBudgetEngine
+            ),
             Err(Uninterpretable::InvalidReport)
         );
 
         let (mut wrong_chapter, operation) = fixture();
         wrong_chapter.provenance.chapter = ChapterId::new();
         assert_eq!(
-            verify(&wrong_chapter, Some(&operation), Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
+            verify(
+                &wrong_chapter,
+                Some(&operation),
+                Some(SOURCE),
+                Some(TRANSLATION),
+                &ContextBudgetEngine
+            ),
             Err(Uninterpretable::InvalidReport)
         );
 
         let (mut wrong_plan, operation) = fixture();
         wrong_plan.planned_batches = 2;
         assert_eq!(
-            verify(&wrong_plan, Some(&operation), Some(SOURCE), Some(TRANSLATION), &ContextBudgetEngine),
+            verify(
+                &wrong_plan,
+                Some(&operation),
+                Some(SOURCE),
+                Some(TRANSLATION),
+                &ContextBudgetEngine
+            ),
             Err(Uninterpretable::InvalidReport)
         );
     }

@@ -129,6 +129,7 @@ impl TryFrom<&str> for OperationId {
 pub enum OperationKind {
     TranslateChapter,
     AssessChapter,
+    ReviseKnowledge,
 }
 
 /// Coarse operation lifecycle. Editorial chapter status is a different axis: an
@@ -216,7 +217,8 @@ pub enum BatchOutcome {
 pub enum BatchScope {
     /// Half-open passage range inside the captured chapter source.
     SourcePassages { start: u32, end: u32 },
-    /// Half-open passage range covered on both sides of an assessment pair.
+    /// Half-open passage range covered on both sides of an assessment or knowledge-revision
+    /// pair. The kind decides which texts the pair names.
     PairedPassages { start: u32, end: u32 },
 }
 
@@ -480,6 +482,36 @@ pub struct AssessmentWork {
     pub knowledge_selector: Option<String>,
 }
 
+/// Immutable evidence a knowledge revision was computed against. The revision is being
+/// consolidated against the accepted chapter and whatever AI proposal informed it, not against
+/// today's working text; the current working text may have moved on without invalidating the
+/// lesson. The knowledge snapshot and revision are both present exactly when a file existed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeRevisionInputs {
+    pub source_manuscript: SnapshotId,
+    pub chapter_source: SnapshotId,
+    /// The acceptance whose editorial result is being learned from.
+    pub acceptance: Uuid,
+    pub accepted: SnapshotId,
+    /// The AI proposal the editor began from, when one was retained.
+    pub proposal: Option<SnapshotId>,
+    pub instructions: Option<SnapshotId>,
+    pub knowledge: Option<SnapshotId>,
+    pub knowledge_revision: Option<Uuid>,
+    pub source_language: String,
+    pub target_language: String,
+    pub review_language: String,
+}
+
+/// Everything a knowledge revision attempt was planned against, beyond the shared spine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeRevisionWork {
+    pub inputs: KnowledgeRevisionInputs,
+    pub partition: Partition,
+}
+
 impl TranslationWork {
     fn validate(&self) -> Result<()> {
         self.partition.validate()?;
@@ -508,6 +540,29 @@ impl AssessmentWork {
     }
 }
 
+impl KnowledgeRevisionWork {
+    fn validate(&self) -> Result<()> {
+        self.partition.validate()?;
+        ensure!(
+            !self.inputs.acceptance.is_nil(),
+            "A knowledge revision needs a real acceptance"
+        );
+        ensure!(
+            self.inputs.knowledge_revision.is_some() == self.inputs.knowledge.is_some(),
+            "A knowledge revision names both its knowledge snapshot and revision, or neither"
+        );
+        for (label, language) in [
+            ("source", &self.inputs.source_language),
+            ("target", &self.inputs.target_language),
+            ("review", &self.inputs.review_language),
+        ] {
+            LanguageTag::parse(language)
+                .map_err(|error| anyhow::anyhow!("Knowledge revision {label} language: {error}"))?;
+        }
+        Ok(())
+    }
+}
+
 /// Shared spine invariant: a record carries a knowledge selector exactly when it used
 /// knowledge. A record that cannot explain how its frozen knowledge was chosen is wrong for
 /// every kind, not just assessment.
@@ -529,6 +584,7 @@ fn ensure_selector_explains_knowledge(
 pub enum OperationWork {
     TranslateChapter(TranslationWork),
     AssessChapter(AssessmentWork),
+    ReviseKnowledge(KnowledgeRevisionWork),
 }
 
 impl OperationWork {
@@ -536,6 +592,7 @@ impl OperationWork {
         match self {
             Self::TranslateChapter(_) => OperationKind::TranslateChapter,
             Self::AssessChapter(_) => OperationKind::AssessChapter,
+            Self::ReviseKnowledge(_) => OperationKind::ReviseKnowledge,
         }
     }
 
@@ -543,6 +600,7 @@ impl OperationWork {
         match self {
             Self::TranslateChapter(work) => work.validate(),
             Self::AssessChapter(work) => work.validate(),
+            Self::ReviseKnowledge(work) => work.validate(),
         }
     }
 }
@@ -644,6 +702,21 @@ pub struct AssessmentPlan {
     pub knowledge_selector: Option<String>,
 }
 
+/// Everything the plan step must supply to create a durable knowledge-revision attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnowledgeRevisionPlan {
+    pub edition_id: EditionId,
+    pub chapter: ChapterId,
+    pub attempt: u32,
+    pub supersedes: Option<OperationId>,
+    pub model: ModelProvenance,
+    pub budget: OperationBudget,
+    pub inputs: KnowledgeRevisionInputs,
+    pub batches: Vec<PlannedBatch>,
+    pub estimator: String,
+    pub partition: Partition,
+}
+
 impl ChapterOperation {
     /// Create a durable translation attempt. The only constructor for this kind, so a record
     /// cannot be built with another kind's evidence.
@@ -704,6 +777,34 @@ impl ChapterOperation {
         Ok(operation)
     }
 
+    /// Create a durable knowledge-revision attempt. The only constructor for this kind, so a
+    /// proposal cannot be built out of another kind's evidence.
+    pub fn revise_knowledge(plan: KnowledgeRevisionPlan, at: DateTime<Utc>) -> Result<Self> {
+        let operation = Self {
+            format_version: CHAPTER_OPERATION_FORMAT_VERSION,
+            id: OperationId::new(),
+            edition_id: plan.edition_id,
+            chapter: plan.chapter,
+            attempt: plan.attempt,
+            supersedes: plan.supersedes,
+            revision: Uuid::new_v4(),
+            model: plan.model,
+            budget: plan.budget,
+            status: OperationStatus::Planned,
+            estimator: plan.estimator,
+            created_at: at,
+            updated_at: at,
+            acknowledged_unknown: Vec::new(),
+            batches: plan.batches,
+            work: OperationWork::ReviseKnowledge(KnowledgeRevisionWork {
+                inputs: plan.inputs,
+                partition: plan.partition,
+            }),
+        };
+        operation.validate()?;
+        Ok(operation)
+    }
+
     pub fn kind(&self) -> OperationKind {
         self.work.kind()
     }
@@ -713,8 +814,8 @@ impl ChapterOperation {
     pub fn translation(&self) -> Result<&TranslationWork> {
         match &self.work {
             OperationWork::TranslateChapter(work) => Ok(work),
-            OperationWork::AssessChapter(_) => {
-                anyhow::bail!("This operation is an assessment, not a translation")
+            OperationWork::AssessChapter(_) | OperationWork::ReviseKnowledge(_) => {
+                anyhow::bail!("This operation is not a translation")
             }
         }
     }
@@ -723,8 +824,18 @@ impl ChapterOperation {
     pub fn assessment(&self) -> Result<&AssessmentWork> {
         match &self.work {
             OperationWork::AssessChapter(work) => Ok(work),
-            OperationWork::TranslateChapter(_) => {
-                anyhow::bail!("This operation is a translation, not an assessment")
+            OperationWork::TranslateChapter(_) | OperationWork::ReviseKnowledge(_) => {
+                anyhow::bail!("This operation is not an assessment")
+            }
+        }
+    }
+
+    /// The knowledge-revision evidence, or an error when this record is another kind.
+    pub fn knowledge_revision(&self) -> Result<&KnowledgeRevisionWork> {
+        match &self.work {
+            OperationWork::ReviseKnowledge(work) => Ok(work),
+            OperationWork::TranslateChapter(_) | OperationWork::AssessChapter(_) => {
+                anyhow::bail!("This operation is a knowledge revision, not the requested kind")
             }
         }
     }
@@ -774,6 +885,9 @@ impl ChapterOperation {
                     BatchScope::SourcePassages { .. }
                 ) | (
                     OperationKind::AssessChapter,
+                    BatchScope::PairedPassages { .. }
+                ) | (
+                    OperationKind::ReviseKnowledge,
                     BatchScope::PairedPassages { .. }
                 )
             );
@@ -1160,11 +1274,24 @@ impl ChapterOperation {
                     planned.partition == current.partition,
                 )
             }
+            (OperationWork::ReviseKnowledge(planned), OperationWork::ReviseKnowledge(current)) => {
+                same_work(
+                    planned.inputs == current.inputs,
+                    // Knowledge revision carries its baseline as explicit evidence, not a
+                    // re-selectable block, so there is no selector half to compare.
+                    true,
+                    planned.partition == current.partition,
+                )
+            }
             // A different kind is never the same work, whatever its fields say. The cross-kind
-            // pairs stay explicit rather than wildcarded: a third kind will leave a pair
+            // pairs stay explicit rather than wildcarded: a fourth kind will leave a pair
             // uncovered, so the compiler forces its rule instead of silently refusing forever.
             (OperationWork::TranslateChapter(_), OperationWork::AssessChapter(_))
-            | (OperationWork::AssessChapter(_), OperationWork::TranslateChapter(_)) => {
+            | (OperationWork::AssessChapter(_), OperationWork::TranslateChapter(_))
+            | (OperationWork::TranslateChapter(_), OperationWork::ReviseKnowledge(_))
+            | (OperationWork::ReviseKnowledge(_), OperationWork::TranslateChapter(_))
+            | (OperationWork::AssessChapter(_), OperationWork::ReviseKnowledge(_))
+            | (OperationWork::ReviseKnowledge(_), OperationWork::AssessChapter(_)) => {
                 ResumeVerdict::EvidenceChanged
             }
         }
@@ -1567,7 +1694,9 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            wrong_for_assessment.to_string().contains("scope does not match"),
+            wrong_for_assessment
+                .to_string()
+                .contains("scope does not match"),
             "{wrong_for_assessment}"
         );
 
@@ -1580,7 +1709,9 @@ mod tests {
         )
         .unwrap_err();
         assert!(
-            wrong_for_translation.to_string().contains("scope does not match"),
+            wrong_for_translation
+                .to_string()
+                .contains("scope does not match"),
             "{wrong_for_translation}"
         );
     }
@@ -1596,6 +1727,99 @@ mod tests {
         let error = translation_plan_with(with_knowledge.clone(), None).unwrap_err();
         assert!(error.to_string().contains("knowledge selector"), "{error}");
         translation_plan_with(with_knowledge, selector).unwrap();
+    }
+
+    #[test]
+    fn a_knowledge_revision_owns_its_evidence_and_its_paired_scope() {
+        let operation = ChapterOperation::revise_knowledge(
+            KnowledgeRevisionPlan {
+                edition_id: EditionId::new(),
+                chapter: ChapterId::new(),
+                attempt: 1,
+                supersedes: None,
+                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+                budget: budget(),
+                inputs: KnowledgeRevisionInputs {
+                    source_manuscript: SnapshotId::for_text("manuscript"),
+                    chapter_source: SnapshotId::for_text("chapter"),
+                    acceptance: Uuid::new_v4(),
+                    accepted: SnapshotId::for_text("accepted"),
+                    proposal: Some(SnapshotId::for_text("proposal")),
+                    instructions: None,
+                    knowledge: None,
+                    knowledge_revision: None,
+                    source_language: "ro".into(),
+                    target_language: "en".into(),
+                    review_language: "en".into(),
+                },
+                batches: vec![
+                    PlannedBatch::planned(0, 0, 2, 100, 200)
+                        .with_scope(BatchScope::paired_passages(0, 2)),
+                ],
+                estimator: "test-estimator".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        assert_eq!(operation.kind(), OperationKind::ReviseKnowledge);
+        assert!(operation.knowledge_revision().is_ok());
+        assert!(operation.assessment().is_err());
+        assert!(operation.translation().is_err());
+        assert_eq!(
+            operation.batches[0].scope.as_paired_passages(),
+            Some((0, 2))
+        );
+
+        let mut wrong_scope = operation.clone();
+        wrong_scope.batches[0].scope = BatchScope::source_passages(0, 2);
+        assert!(wrong_scope.validate().is_err());
+    }
+
+    #[test]
+    fn a_knowledge_revision_resume_compares_its_partition() {
+        let operation = ChapterOperation::revise_knowledge(
+            KnowledgeRevisionPlan {
+                edition_id: EditionId::new(),
+                chapter: ChapterId::new(),
+                attempt: 1,
+                supersedes: None,
+                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
+                budget: budget(),
+                inputs: KnowledgeRevisionInputs {
+                    source_manuscript: SnapshotId::for_text("manuscript"),
+                    chapter_source: SnapshotId::for_text("chapter"),
+                    acceptance: Uuid::new_v4(),
+                    accepted: SnapshotId::for_text("accepted"),
+                    proposal: None,
+                    instructions: None,
+                    knowledge: None,
+                    knowledge_revision: None,
+                    source_language: "ro".into(),
+                    target_language: "en".into(),
+                    review_language: "en".into(),
+                },
+                batches: vec![
+                    PlannedBatch::planned(0, 0, 1, 100, 200)
+                        .with_scope(BatchScope::paired_passages(0, 1)),
+                ],
+                estimator: "test-estimator".into(),
+                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
+            },
+            Utc::now(),
+        )
+        .unwrap();
+        let work = operation.knowledge_revision().unwrap();
+        assert_eq!(
+            operation.resume_verdict(&OperationWork::ReviseKnowledge(work.clone())),
+            ResumeVerdict::Matches
+        );
+        let mut changed = work.clone();
+        changed.partition = Partition::new("blank_line_paragraphs/v2", "sha256:test").unwrap();
+        assert_eq!(
+            operation.resume_verdict(&OperationWork::ReviseKnowledge(changed)),
+            ResumeVerdict::PartitionChanged
+        );
     }
 
     #[test]
@@ -1615,13 +1839,8 @@ mod tests {
     #[test]
     fn an_assessment_cannot_supersede_a_translation_and_the_reverse() {
         let translation = operation();
-        let assessment = assessment_plan_with(
-            Some(translation.id),
-            2,
-            assessment_inputs(1),
-            None,
-        )
-        .unwrap();
+        let assessment =
+            assessment_plan_with(Some(translation.id), 2, assessment_inputs(1), None).unwrap();
         let error = ChapterOperation::ensure_supersedes(&assessment, &translation).unwrap_err();
         assert!(error.to_string().contains("same kind"), "{error}");
 
@@ -1647,7 +1866,6 @@ mod tests {
             ChapterOperation::ensure_supersedes(&translation_successor, &assessment).unwrap_err();
         assert!(error.to_string().contains("same kind"), "{error}");
     }
-
 }
 
 #[cfg(test)]

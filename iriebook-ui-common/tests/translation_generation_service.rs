@@ -138,7 +138,12 @@ fn a_plan_without_discoverable_lineage_is_refused_before_it_persists() {
 
     let error = service.preview(&fixture.book(), request).unwrap_err();
     assert!(format!("{error:#}").contains("active library"));
-    assert!(OperationStore::new(&fixture.edition).list().unwrap().is_empty());
+    assert!(
+        OperationStore::new(&fixture.edition)
+            .list()
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]

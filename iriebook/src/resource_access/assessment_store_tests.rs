@@ -1,8 +1,6 @@
 use super::*;
 use crate::{
-    utilities::assessment::{
-        AssessmentProvenance, BatchOutcome,
-    },
+    utilities::assessment::{AssessmentProvenance, BatchOutcome},
     utilities::{
         chapter_operations::{ModelProvenance, ReasoningEffort},
         editorial::SnapshotId,
@@ -40,11 +38,7 @@ fn provenance(operation: OperationId) -> AssessmentProvenance {
 }
 
 fn report(operation: OperationId) -> AssessmentReport {
-    AssessmentReport::consolidate(
-        provenance(operation),
-        1,
-        &[BatchOutcome::Valid(Vec::new())],
-    )
+    AssessmentReport::consolidate(provenance(operation), 1, &[BatchOutcome::Valid(Vec::new())])
 }
 
 fn store() -> (TempDir, AssessmentStore) {
@@ -87,7 +81,10 @@ fn a_report_with_an_unsupported_version_is_refused() {
     )
     .unwrap();
     let error = store.read(operation).unwrap_err();
-    assert!(error.to_string().contains("Unsupported format version"), "{error}");
+    assert!(
+        error.to_string().contains("Unsupported format version"),
+        "{error}"
+    );
 }
 
 #[test]

@@ -5,10 +5,10 @@
 //! terminology enters only where its source term occurs in the batch and only while it fits.
 //! Nothing here rewrites an entry: selection decides *what* is sent, never what it says.
 
+use crate::engines::translation::context_budget::estimate_tokens;
 use crate::utilities::translation_knowledge::{
     Guidance, KnowledgeCategory, KnowledgeEntry, KnowledgeKind, Terminology,
 };
-use crate::engines::translation::context_budget::estimate_tokens;
 
 /// Identity of these selection rules. A plan records it and a resume refuses when the build
 /// would select differently, exactly as it does for segmentation. The estimator is part of the
@@ -105,7 +105,10 @@ pub fn select(
         });
     }
 
-    let lower: Vec<String> = passages.iter().map(|passage| passage.to_lowercase()).collect();
+    let lower: Vec<String> = passages
+        .iter()
+        .map(|passage| passage.to_lowercase())
+        .collect();
     let mut terminology = String::new();
     let mut included = 0u32;
     let mut omitted = 0u32;
@@ -183,30 +186,53 @@ fn render_all(active: &[KnowledgeEntry]) -> String {
 }
 
 /// Guidance in a fixed category order, each entry verbatim. The order is a presentation rule,
-/// not a priority vote: all of it is binding.
+/// not a priority vote: all of it is binding. Both the rank and the label match the category
+/// exhaustively, so a new kind cannot compile while rendering nowhere.
 fn guidance_text(active: &[KnowledgeEntry]) -> String {
+    let mut entries: Vec<(KnowledgeCategory, &Guidance)> = active
+        .iter()
+        .filter_map(|entry| match &entry.kind {
+            KnowledgeKind::Terminology(_) => None,
+            kind => Some((kind.category(), guidance(entry))),
+        })
+        .collect();
+    entries.sort_by_key(|(category, _)| guidance_rank(*category));
     let mut text = String::new();
-    for (category, label) in [
-        (KnowledgeCategory::AuthorialVoice, "Authorial voice:"),
-        (KnowledgeCategory::WorldFact, "World facts:"),
-        (KnowledgeCategory::EditionGuidance, "Edition guidance:"),
-    ] {
-        let mut any = false;
-        for entry in active {
-            if entry.kind.category() == category {
-                if !any {
-                    if !text.is_empty() {
-                        text.push('\n');
-                    }
-                    text.push_str(label);
-                    text.push('\n');
-                    any = true;
-                }
-                text.push_str(&guidance_line(guidance(entry)));
+    let mut current = None;
+    for (category, guidance) in entries {
+        if current != Some(category) {
+            if !text.is_empty() {
+                text.push('\n');
             }
+            text.push_str(guidance_label(category));
+            text.push('\n');
+            current = Some(category);
         }
+        text.push_str(&guidance_line(guidance));
     }
     text
+}
+
+fn guidance_rank(category: KnowledgeCategory) -> u8 {
+    match category {
+        KnowledgeCategory::AuthorialVoice => 0,
+        KnowledgeCategory::WorldFact => 1,
+        KnowledgeCategory::EditionGuidance => 2,
+        KnowledgeCategory::Terminology => {
+            unreachable!("terminology never enters the guidance section")
+        }
+    }
+}
+
+fn guidance_label(category: KnowledgeCategory) -> &'static str {
+    match category {
+        KnowledgeCategory::AuthorialVoice => "Authorial voice:",
+        KnowledgeCategory::WorldFact => "World facts:",
+        KnowledgeCategory::EditionGuidance => "Edition guidance:",
+        KnowledgeCategory::Terminology => {
+            unreachable!("terminology never enters the guidance section")
+        }
+    }
 }
 
 fn guidance(entry: &KnowledgeEntry) -> &Guidance {
@@ -223,7 +249,10 @@ fn guidance_line(guidance: &Guidance) -> String {
 }
 
 fn terminology_line(terminology: &Terminology) -> String {
-    format!("- {:?} -> {:?}\n", terminology.source, terminology.preferred)
+    format!(
+        "- {:?} -> {:?}\n",
+        terminology.source, terminology.preferred
+    )
 }
 
 #[cfg(test)]
@@ -272,7 +301,10 @@ mod tests {
 
     #[test]
     fn terminology_enters_only_where_its_source_term_occurs() {
-        let active = vec![entry(term("Miorița", "Miorița")), entry(term("hut", "colibă"))];
+        let active = vec![
+            entry(term("Miorița", "Miorița")),
+            entry(term("hut", "colibă")),
+        ];
         let selected = select(&active, &["The MIORIȚA ballad."], 10_000).unwrap();
         assert!(selected.text.contains("Miorița")); // case-insensitive relevance
         assert!(!selected.text.contains("colibă"));

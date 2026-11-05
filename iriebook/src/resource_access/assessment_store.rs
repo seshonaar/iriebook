@@ -5,10 +5,10 @@
 //! and the operation it is filed under, so an untrusted directory cannot smuggle a verdict.
 
 use crate::{
-    utilities::assessment::{ASSESSMENT_FORMAT_VERSION, AssessmentReport},
     resource_access::translation_store::{
         VersionedFile, atomic_write, lock, read_manifest, state_folder,
     },
+    utilities::assessment::{ASSESSMENT_FORMAT_VERSION, AssessmentReport},
     utilities::chapter_operations::OperationId,
 };
 use anyhow::{Context, Result, ensure};
@@ -83,7 +83,10 @@ impl AssessmentStore {
             // One definition of "a report this store returns": the per-operation read path,
             // including its filing-name check. A renamed or copied file cannot enter here.
             let operation = OperationId::try_from(stem).with_context(|| {
-                format!("Assessment file name is not an operation id: {}", path.display())
+                format!(
+                    "Assessment file name is not an operation id: {}",
+                    path.display()
+                )
             })?;
             if let Some(report) = self.read(operation)? {
                 reports.push(report);
