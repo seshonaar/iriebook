@@ -419,6 +419,24 @@ mod tests {
     }
 
     #[test]
+    fn an_edit_after_the_target_does_not_block_apply() {
+        let current = "Ana walked home. The village was quiet.";
+        let finding = finding("walked home", "Ana ", ". The", Some("went home"));
+        let FindingLocation::ExactlyOnce(located) = locate(&finding, current) else {
+            panic!("expected one target");
+        };
+        let ApplicationPreview::Ready(edit) = preview_application(located) else {
+            panic!("expected an applicable edit");
+        };
+        // The surroundings changed after the target, but the previewed range still holds it.
+        let edited = "Ana walked home. The village was silent.";
+        assert_eq!(
+            edit.apply(edited).unwrap().text(),
+            "Ana went home. The village was silent."
+        );
+    }
+
+    #[test]
     fn apply_refuses_a_preview_overtaken_by_an_edit() {
         let finding = finding("walked home", "Ana ", ".", Some("went home"));
         let ApplicationPreview::Ready(edit) = preview(&finding, "Ana walked home.") else {
