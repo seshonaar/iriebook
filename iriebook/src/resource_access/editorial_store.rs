@@ -85,14 +85,29 @@ impl EditorialStore {
     }
 
     pub fn read_snapshot(edition: &Path, id: &SnapshotId) -> Result<String> {
-        let snapshots = state_folder(edition, &[".iriebook", "translation", "snapshots"], false)?
-            .context("Editorial snapshots are missing")?;
-        let text = read_text(&snapshots.join(format!("{}.md", id.as_str())))?;
+        Self::read_snapshot_optional(edition, id)?
+            .context("Editorial snapshot is missing; preserve files and restore it from history")
+    }
+
+    /// Read a snapshot while distinguishing absence from unreadability. A caller that may
+    /// refuse on a missing snapshot (the assessment gate) must not turn a permission or
+    /// corruption error into "it is gone".
+    pub fn read_snapshot_optional(edition: &Path, id: &SnapshotId) -> Result<Option<String>> {
+        let Some(snapshots) =
+            state_folder(edition, &[".iriebook", "translation", "snapshots"], false)?
+        else {
+            return Ok(None);
+        };
+        let path = snapshots.join(format!("{}.md", id.as_str()));
+        if !path.try_exists()? {
+            return Ok(None);
+        }
+        let text = read_text(&path)?;
         ensure!(
             SnapshotId::for_text(&text) == *id,
             "Editorial snapshot content hash does not match; preserve files and resolve externally"
         );
-        Ok(text)
+        Ok(Some(text))
     }
 
     pub(super) fn prepare_locked(

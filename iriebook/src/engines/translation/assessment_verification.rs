@@ -4,7 +4,9 @@
 //! re-establishing the batch slice with the current build and checking the anchor against that
 //! slice. [`VerifiedReport`] and [`ApplicableFinding`] have private fields and [`verify`] is their
 //! only producer, so a surface cannot invent an applicable finding or wrap checked findings in an
-//! unchecked container.
+//! unchecked container. `AssessmentReport::findings` is crate-visible for exactly this reason:
+//! outside the crate a report exposes its durable facts, and the gate is the only way to obtain a
+//! stored finding.
 
 use crate::{
     engines::{
