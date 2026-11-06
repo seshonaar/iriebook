@@ -240,6 +240,8 @@ fn a_planned_context_maps_onto_a_durable_operation() {
                 previous_accepted: None,
                 instructions: None,
                 knowledge: None,
+                source_language: Some("ro".into()),
+                target_language: Some("en".into()),
             },
             batches: plan
                 .batches

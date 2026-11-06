@@ -443,6 +443,35 @@ pub struct TranslationInputs {
     pub previous_accepted: Option<SnapshotId>,
     pub instructions: Option<SnapshotId>,
     pub knowledge: Option<SnapshotId>,
+    /// The framing this attempt was planned under. Optional only for records written before the
+    /// pair was frozen; a new plan always fills both. A resume treats `None` as a legacy wildcard
+    /// for these two fields, never for any source or partition fact.
+    #[serde(default)]
+    pub source_language: Option<String>,
+    #[serde(default)]
+    pub target_language: Option<String>,
+}
+
+impl TranslationInputs {
+    /// Resume comparison for translation evidence. The language wildcard is deliberately here,
+    /// beside the fields it names, and applies only to legacy records that have no frozen pair.
+    pub fn resume_matches(&self, current: &Self) -> bool {
+        self.source_manuscript == current.source_manuscript
+            && self.chapter_source == current.chapter_source
+            && self.previous_source == current.previous_source
+            && self.previous_accepted == current.previous_accepted
+            && self.instructions == current.instructions
+            && self.knowledge == current.knowledge
+            && language_matches(&self.source_language, &current.source_language)
+            && language_matches(&self.target_language, &current.target_language)
+    }
+}
+
+fn language_matches(planned: &Option<String>, current: &Option<String>) -> bool {
+    match planned {
+        None => true,
+        Some(value) => current.as_ref() == Some(value),
+    }
 }
 
 /// Everything a translation attempt was planned against, beyond the shared spine.
@@ -527,6 +556,15 @@ pub struct KnowledgeRevisionWork {
 impl TranslationWork {
     fn validate(&self) -> Result<()> {
         self.partition.validate()?;
+        for (label, language) in [
+            ("source", &self.inputs.source_language),
+            ("target", &self.inputs.target_language),
+        ] {
+            if let Some(language) = language {
+                LanguageTag::parse(language)
+                    .map_err(|error| anyhow::anyhow!("Translation {label} language: {error}"))?;
+            }
+        }
         ensure_selector_explains_knowledge(
             self.inputs.knowledge.is_some(),
             &self.knowledge_selector,
@@ -1275,7 +1313,7 @@ impl ChapterOperation {
                 OperationWork::TranslateChapter(planned),
                 OperationWork::TranslateChapter(current),
             ) => same_work(
-                planned.inputs == current.inputs,
+                planned.inputs.resume_matches(&current.inputs),
                 planned.knowledge_selector == current.knowledge_selector,
                 planned.partition == current.partition,
             ),
@@ -1359,6 +1397,8 @@ mod tests {
             previous_accepted: None,
             instructions: None,
             knowledge: None,
+            source_language: Some("ro".into()),
+            target_language: Some("en".into()),
         }
     }
 
@@ -1453,6 +1493,29 @@ mod tests {
         assert_eq!(
             operation.resume_verdict(&work_of(1, "blank_line_paragraphs/v1", "sha256:other")),
             ResumeVerdict::PartitionChanged
+        );
+    }
+
+    #[test]
+    fn a_changed_translation_language_refuses_resume() {
+        let operation = operation();
+        let mut current = operation.translation().unwrap().clone();
+        current.inputs.target_language = Some("fr".into());
+        assert_eq!(
+            operation.resume_verdict(&OperationWork::TranslateChapter(current)),
+            ResumeVerdict::EvidenceChanged
+        );
+    }
+
+    #[test]
+    fn a_legacy_translation_without_languages_stays_resumable() {
+        let mut legacy = inputs(1);
+        legacy.source_language = None;
+        legacy.target_language = None;
+        let operation = plan_of(vec![PlannedBatch::planned(0, 0, 3, 120, 400)], legacy).unwrap();
+        assert_eq!(
+            operation.resume_verdict(&work_of(1, "blank_line_paragraphs/v1", "sha256:test")),
+            ResumeVerdict::Matches
         );
     }
 
@@ -1956,6 +2019,8 @@ mod provenance_tests {
                     previous_accepted: None,
                     instructions: None,
                     knowledge: None,
+                    source_language: None,
+                    target_language: None,
                 },
                 batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
                 estimator: "utf8_bytes/3_round_up".into(),

@@ -66,6 +66,8 @@ fn inputs(tag: &str) -> TranslationInputs {
         previous_accepted: None,
         instructions: None,
         knowledge: None,
+        source_language: Some("ro".into()),
+        target_language: Some("en".into()),
     }
 }
 
