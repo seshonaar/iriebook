@@ -146,14 +146,14 @@ pub(crate) fn prepare<'a>(
     kind: OperationKind,
     label: &str,
 ) -> Result<RunPreparation<'a>> {
-    let mut operation = store.lease()?.load(id)?;
+    let mut operation = store.lease_wait()?.load(id)?;
     ensure!(operation.kind() == kind, "This operation is not a {label}");
     let (owned, signal) = runs.begin(locks, operation.edition_id, operation.chapter, id)?;
     let guard = RunGuard {
         signal,
         _owned: owned,
     };
-    if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
+    if let Some(recovered) = store.lease_wait()?.recover(&operation, Utc::now())? {
         operation = recovered;
     }
     if operation.status == OperationStatus::Completed {

@@ -9,6 +9,8 @@ use crate::utilities::translation::{EditionManifest, SourceProject, TRANSLATION_
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
+    error::Error,
+    fmt,
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -166,6 +168,25 @@ pub(super) fn state_folder(book: &Path, parts: &[&str], create: bool) -> Result<
     Ok(Some(folder))
 }
 
+/// The writer lease is held by another cooperating operation. This is a typed, retryable
+/// condition, not a storage failure; readers and writers both currently take the same lease.
+#[derive(Debug)]
+pub(crate) struct TranslationLockBusy {
+    path: PathBuf,
+}
+
+impl fmt::Display for TranslationLockBusy {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "Translation state is being written by another operation; retry after it finishes: {}",
+            self.path.display()
+        )
+    }
+}
+
+impl Error for TranslationLockBusy {}
+
 pub(super) struct TranslationWriteLock(File);
 
 impl Drop for TranslationWriteLock {
@@ -192,12 +213,13 @@ pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
         .read(true)
         .write(true)
         .open(&path)?;
-    file.try_lock().with_context(|| {
-        format!(
-            "Translation state is being written by another operation; retry after it finishes: {}",
-            path.display()
-        )
-    })?;
+    match file.try_lock() {
+        Ok(()) => {}
+        Err(std::fs::TryLockError::WouldBlock) => {
+            return Err(TranslationLockBusy { path }.into());
+        }
+        Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+    }
     let guard = TranslationWriteLock(file);
     // Local-only artifacts are ignored even when the surrounding library is cloned.
     let ignore = folder.join(".gitignore");

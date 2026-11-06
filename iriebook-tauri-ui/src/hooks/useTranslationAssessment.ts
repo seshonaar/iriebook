@@ -38,6 +38,7 @@ export function useTranslationAssessment(
   const runningRef = useRef<string | null>(null);
   runningRef.current = running;
   const startingRef = useRef(false);
+  const failedStart = useRef<string | null>(null);
   const revisionRef = useRef(revision);
 
   const reload = useCallback(async (text = currentTextRef.current) => {
@@ -92,12 +93,14 @@ export function useTranslationAssessment(
       }),
     );
     unlisteners.push(
-      events.translationAssessmentFailedEvent.listen(() => {
+      events.translationAssessmentFailedEvent.listen(event => {
+        failedStart.current = event.payload;
         startingRef.current = false;
         setRunning(null);
         setBusy(false);
-        setError("The assessment run could not be completed");
-        void reload();
+        // Reload the durable state first, then restore the failure reason; reload normally
+        // clears the error when the read itself succeeds.
+        void reload().then(() => setError(event.payload));
       }),
     );
     return () => {
@@ -110,6 +113,7 @@ export function useTranslationAssessment(
     setError(null);
     setStartResult(null);
     startingRef.current = true;
+    failedStart.current = null;
     const result = await commands.translationAssessmentStart(bookPath, {
       chapter: chapterId,
       connection: null,
@@ -122,6 +126,14 @@ export function useTranslationAssessment(
       return null;
     }
     setStartResult(result.data);
+    const failure = failedStart.current;
+    failedStart.current = null;
+    if (failure) {
+      // The run settled before the start command returned. Do not re-enable the run control
+      // from the planned view or erase the actual reason with a successful reload.
+      setError(failure);
+      return result.data;
+    }
     if (result.data.state === "planned" && result.data.operation) {
       setRunning(result.data.operation.id);
     }
