@@ -64,15 +64,19 @@ const THIRD = "Mara counted the coins twice.";
 const BODY = `${FIRST} ${SECOND} ${THIRD}`;
 
 // Terminology is seeded as the edition's own durable file: entries the projection reads the same
-// way the knowledge panel does. Both terms occur EXACTLY ONCE per side, so the expectations below
-// hold whether the projection decorates every occurrence or only unique ones - the repeated-term
-// rule is deliberately NOT asserted here, because it changed twice inside the M4.11 window
-// (af79d39 unique, then c039a5d every occurrence). One term sits inside a finding (suppressed on
-// that side, visible on the source side); one sits outside every finding (visible on both).
+// way the knowledge panel does. Three entries cover the whole rule at this revision:
+// - a term outside every finding, so it renders on both sides;
+// - a term whose only occurrence sits inside a finding, so it is absent on that side and still
+//   present on the source side (suppression by absence, not by ranking);
+// - a term that occurs TWICE per side, so the every-occurrence rule is pinned: both occurrences
+//   are decorated on the source side, and on the translation side only the one outside the
+//   finding survives. A rule that collapsed or omitted repeated terms would fail here.
 const VISIBLE_TERM = { source: "watched", preferred: "watched",
   rationale: "Keep the watching as the fixed action of the sentence." };
 const OVERLAP_TERM = { source: "Mara", preferred: "Mara",
   rationale: "The name is never translated." };
+const REPEATED_TERM = { source: "harbour", preferred: "harbour",
+  rationale: "The harbour keeps one wording throughout the chapter." };
 
 function makeLibrary(name) {
   const library = path.join(scratch, name);
@@ -397,8 +401,8 @@ try {
     assert.ok(typed.includes(FIRST) && typed.includes(SECOND) && typed.includes(THIRD),
       `the working translation must hold the fixture text; saw ${JSON.stringify(typed)}`);
 
-    const terms = writeKnowledge(w, [VISIBLE_TERM, OVERLAP_TERM]);
-    const [visibleTerm, overlapTerm] = terms;
+    const terms = writeKnowledge(w, [VISIBLE_TERM, OVERLAP_TERM, REPEATED_TERM]);
+    const [visibleTerm, overlapTerm, repeatedTerm] = terms;
 
     const connection = await helpers.addStubConnection("Stub assessor", endpoint);
     await helpers.assignRole("Assessor", connection.id);
@@ -462,12 +466,27 @@ try {
     const findings = marks.filter(mark => mark.kind === "finding");
     const terminology = marks.filter(mark => mark.kind === "terminology");
     assert.equal(findings.length, 2, `expected both findings as overlays, saw ${findings.length}`);
-    // Source: "watched" and "Mara", neither overlapped by a finding.
-    // Translation: only "watched"; "Mara" sits inside a finding and is absent, not hidden.
-    assert.equal(terminology.filter(mark => mark.side === "source").length, 2,
-      `the source side must render both unique terminology terms; saw ${JSON.stringify(terminology.map(mark => mark.id))}`);
-    assert.equal(terminology.filter(mark => mark.side === "translation").length, 1,
-      `the translation side must render only the terminology outside every finding; saw ${JSON.stringify(terminology.map(mark => mark.id))}`);
+    // Source: "watched", "Mara", and BOTH "harbour" occurrences - no finding overlaps anything.
+    // Translation: "watched" and the first "harbour"; "Mara" and the second "harbour" sit inside
+    // findings and are absent, not hidden.
+    assert.equal(terminology.filter(mark => mark.side === "source").length, 4,
+      `the source side must render every occurrence of every term; saw ${JSON.stringify(terminology.map(mark => mark.id))}`);
+    assert.equal(terminology.filter(mark => mark.side === "translation").length, 2,
+      `the translation side must render only the occurrences outside every finding; saw ${JSON.stringify(terminology.map(mark => mark.id))}`);
+    const sourceRepeated = terminology.filter(mark =>
+      mark.side === "source" && mark.knowledgeId === repeatedTerm.id);
+    assert.equal(sourceRepeated.length, 2,
+      "a term that occurs twice must be decorated twice, not collapsed to one occurrence");
+    assert.notEqual(sourceRepeated[0].id, sourceRepeated[1].id,
+      "each occurrence must carry its own span id");
+    assert.notEqual(sourceRepeated[0].start, sourceRepeated[1].start,
+      "each occurrence must keep its own range");
+    assert.equal(new Set(marks.map(mark => mark.id)).size, marks.length,
+      "every span id must be unique across both sides");
+    const translationRepeated = terminology.filter(mark =>
+      mark.side === "translation" && mark.knowledgeId === repeatedTerm.id);
+    assert.equal(translationRepeated.length, 1,
+      "the occurrence inside a finding must be absent, the one outside must remain");
     for (const mark of marks) {
       assert.equal(mark.editor, mark.side === "source" ? "Source Markdown" : "Translation Markdown",
         `a ${mark.side} mark must be decorated in its own editor; ${mark.id} was in ${mark.editor}`);
@@ -535,6 +554,12 @@ try {
       mark.kind === "terminology" && mark.side === "translation" && mark.knowledgeId === visibleTerm.id);
     assert.equal(visibleOnTranslation.length, 1,
       "terminology outside every finding must render on the translation side");
+    // No surviving translation terminology may sit inside a finding: suppression is by absence.
+    for (const mark of terminology.filter(candidate => candidate.side === "translation")) {
+      const inside = findings.some(finding =>
+        Number(finding.start) < Number(mark.end) && Number(mark.start) < Number(finding.end));
+      assert.ok(!inside, `a translation terminology span overlaps a finding and should be absent: ${mark.id}`);
+    }
     console.log("SUPPRESSION ok: the overlapping term is absent on that side and present on the other");
 
     // ---- Comboboxes follow spans -------------------------------------------
