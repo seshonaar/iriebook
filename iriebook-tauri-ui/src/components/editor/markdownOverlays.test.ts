@@ -11,12 +11,17 @@ const span: OverlaySpan = {
   start: 4,
   end: 11,
   snapshot_id: "snapshot-current",
-  label: "Assessment finding, voice major. lantern. Applicability: ready.",
   detail: "Dry tone. Suggestion: lamp.",
   finding_id: "finding-1",
   knowledge_id: null,
+  category: "voice",
+  severity: "major",
+  target: "lantern",
   applicability: "ready",
+  source_term: null,
+  preferred: null,
 };
+const labels = { [span.id]: "Assessment finding label" };
 
 function editor(text = "The lantern burned low.") {
   return new EditorView({ state: createMarkdownState(text, false, markdownOverlays) });
@@ -25,7 +30,7 @@ function editor(text = "The lantern burned low.") {
 describe("markdown overlay projection", () => {
   it("consumes Rust UTF-16 ranges once and exposes accessible activation data", () => {
     const view = editor();
-    applyOverlays(view, [span]);
+    applyOverlays(view, [span], labels);
     const mark = view.dom.querySelector<HTMLElement>("[data-overlay-id='finding:finding-1']");
     expect(mark).not.toBeNull();
     expect(mark).toHaveAttribute("data-overlay-kind", "finding");
@@ -34,14 +39,14 @@ describe("markdown overlay projection", () => {
     expect(mark).toHaveAttribute("data-overlay-start", "4");
     expect(mark).toHaveAttribute("data-overlay-end", "11");
     expect(mark).toHaveAttribute("data-overlay-offset-unit", "utf16");
-    expect(mark).toHaveAttribute("aria-label", span.label);
+    expect(mark).toHaveAttribute("aria-label", "Assessment finding label");
     expect(overlaySpanAt(mark, [span])).toEqual(span);
     view.destroy();
   });
 
   it("clears snapshot-specific marks when the document changes", () => {
     const view = editor();
-    applyOverlays(view, [span]);
+    applyOverlays(view, [span], labels);
     expect(view.state.field(markdownOverlays).size).toBe(1);
     view.dispatch({ changes: { from: 0, insert: "New " } });
     expect(view.state.field(markdownOverlays).size).toBe(0);
@@ -50,7 +55,7 @@ describe("markdown overlay projection", () => {
 
   it("does not place a range beyond the current document", () => {
     const view = editor("short");
-    applyOverlays(view, [span]);
+    applyOverlays(view, [span], labels);
     expect(view.state.field(markdownOverlays).size).toBe(0);
     view.destroy();
   });

@@ -4,6 +4,10 @@
   "redo": "Redo",
   "search": "Find / replace",
   "overlays": "Overlays",
+  "overlay": {
+    "finding": "Assessment finding: {{category}} {{severity}}. {{target}} Applicability: {{applicability}}.",
+    "terminology": "Terminology: {{preferred}} (source: {{source}})"
+  },
   "find": "Find",
   "replaceLabel": "Replace",
   "next": "Next",

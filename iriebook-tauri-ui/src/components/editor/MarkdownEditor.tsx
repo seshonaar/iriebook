@@ -7,6 +7,7 @@ import { EditorView, type Command } from "@codemirror/view";
 import type { OverlaySpan } from "../../bindings";
 import { createMarkdownState, markdownLock } from "./markdownState";
 import { applyOverlays, markdownOverlays, overlaySpanAt } from "./markdownOverlays";
+import { overlayLabel } from "./overlayText";
 import { markdownTarget, navigateMarkdown, type MarkdownTarget } from "./markdownNavigation";
 
 interface MarkdownEditorProps {
@@ -96,8 +97,10 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
   }, [target, documentKey]);
 
   useLayoutEffect(() => {
-    if (view.current) applyOverlays(view.current, overlays);
-  }, [overlays, documentKey]);
+    if (!view.current) return;
+    const labels = Object.fromEntries(overlays.map(span => [span.id, overlayLabel(span, t)]));
+    applyOverlays(view.current, overlays, labels);
+  }, [overlays, documentKey, t]);
 
   useLayoutEffect(() => {
     const editor = view.current;
@@ -140,11 +143,11 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
             onChange={event => {
               const span = overlays.find(candidate => candidate.id === event.target.value);
               if (!span || !view.current) return;
-              navigateMarkdown(view.current, { from: span.start, to: span.end, label: span.label });
+              navigateMarkdown(view.current, { from: span.start, to: span.end, label: overlayLabel(span, t) });
               current.current.onOverlayActivate?.(span);
             }}>
             <option value="">{t("editor.overlays")}</option>
-            {overlays.map(span => <option key={span.id} value={span.id}>{span.label}</option>)}
+            {overlays.map(span => <option key={span.id} value={span.id}>{overlayLabel(span, t)}</option>)}
           </select>
         )}
       </div>

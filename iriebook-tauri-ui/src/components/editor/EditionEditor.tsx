@@ -9,6 +9,7 @@ import { TranslationGenerationPanel } from "./TranslationGenerationPanel";
 import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget } from "./TranslationAssessmentPanel";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
+import { overlayLabel } from "./overlayText";
 import type { OverlaySpan } from "../../bindings";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
@@ -95,7 +96,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
             data-finding-id={activeOverlay.finding_id ?? undefined}
             data-knowledge-id={activeOverlay.knowledge_id ?? undefined}
             className="rounded border p-2">
-            <p>{activeOverlay.label}</p>
+            <p>{overlayLabel(activeOverlay, t)}</p>
             {activeOverlay.detail && <p>{activeOverlay.detail}</p>}
           </div>
         )}

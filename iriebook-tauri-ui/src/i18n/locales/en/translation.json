@@ -107,6 +107,12 @@
     "after": "After",
     "suggestion": "Suggestion",
     "apply": "Apply correction",
+    "applicability": {
+      "ready": "Ready",
+      "no-suggestion": "No suggestion",
+      "ambiguous": "Ambiguous",
+      "absent": "Absent"
+    },
     "applyState": {
       "applied": "Applied and saved",
       "stale": "The preview is stale; the text changed before this range. Preview the finding again.",

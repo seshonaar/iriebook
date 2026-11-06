@@ -1407,17 +1407,21 @@ start: number; end: number;
  */
 snapshot_id: string;
 /**
- * Accessible name; includes kind, text and the underlying applicability/disclosure.
- */
-label: string;
-/**
  * Rationale / source-to-preferred detail, never a second status source.
  */
 detail: string | null; finding_id: string | null; knowledge_id: string | null;
 /**
+ * Findings only: structured facts the presentation layer composes into its i18n sentence.
+ */
+category: string | null; severity: string | null; target: string | null;
+/**
  * Findings only: `ready | no-suggestion | ambiguous | absent`.
  */
-applicability: string | null }
+applicability: string | null;
+/**
+ * Terminology only: structured source and preferred forms.
+ */
+source_term: string | null; preferred: string | null }
 export type OverlayView = { source_snapshot_id: string; translation_snapshot_id: string; spans: OverlaySpan[] }
 /**
  * Read-only PDF output profiles exposed in the UI.

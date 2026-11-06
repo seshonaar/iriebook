@@ -5,7 +5,12 @@ import type { OverlaySpan } from "../../bindings";
 /** Overlay ranges are UTF-16 offsets produced by the shared Rust projection. The widget
  * does not search or re-resolve text; a changed document clears them until the next save
  * revision supplies fresh ranges. */
-const setOverlaySpans = StateEffect.define<OverlaySpan[]>();
+interface OverlayInput {
+  spans: OverlaySpan[];
+  labels: Record<string, string>;
+}
+
+const setOverlaySpans = StateEffect.define<OverlayInput>();
 
 export const markdownOverlays = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -13,8 +18,10 @@ export const markdownOverlays = StateField.define<DecorationSet>({
     if (transaction.docChanged) return Decoration.none;
     for (const effect of transaction.effects) {
       if (!effect.is(setOverlaySpans)) continue;
-      const marks = effect.value
+      const marks = effect.value.spans
         .filter(span => span.start >= 0 && span.end > span.start && span.end <= transaction.state.doc.length)
+        // CodeMirror requires sorted decoration ranges. Priority was already resolved in Rust;
+        // this sort is a widget requirement, not a second policy decision.
         .sort((left, right) => left.start - right.start || left.end - right.end || left.id.localeCompare(right.id))
         .map(span => Decoration.mark({
           class: `cm-overlay cm-overlay-${span.kind}`,
@@ -29,8 +36,10 @@ export const markdownOverlays = StateField.define<DecorationSet>({
             "data-overlay-end": String(span.end),
             "data-overlay-offset-unit": "utf16",
             "data-testid": `overlay-${span.id}`,
-            "aria-label": span.label,
-            title: span.detail ?? span.label,
+            "aria-label": effect.value.labels[span.id] ?? span.kind,
+            title: span.detail
+              ? `${effect.value.labels[span.id] ?? span.kind} — ${span.detail}`
+              : effect.value.labels[span.id] ?? span.kind,
           },
         }).range(span.start, span.end));
       return Decoration.set(marks, true);
@@ -40,8 +49,12 @@ export const markdownOverlays = StateField.define<DecorationSet>({
   provide: field => EditorView.decorations.from(field),
 });
 
-export function applyOverlays(view: EditorView, spans: OverlaySpan[]): void {
-  view.dispatch({ effects: setOverlaySpans.of(spans) });
+export function applyOverlays(
+  view: EditorView,
+  spans: OverlaySpan[],
+  labels: Record<string, string>,
+): void {
+  view.dispatch({ effects: setOverlaySpans.of({ spans, labels }) });
 }
 
 export function overlaySpanAt(target: EventTarget | null, spans: OverlaySpan[]): OverlaySpan | undefined {
