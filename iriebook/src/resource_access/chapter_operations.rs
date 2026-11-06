@@ -63,11 +63,12 @@ impl OperationStore {
         })
     }
 
-    /// A run start may arrive while a short editor/read operation holds the writer lease.
-    /// Wait briefly for that transient holder instead of turning a normal collision into a
-    /// failed run before any dispatch. Other storage errors return immediately.
+    /// A run start may arrive while a short editor operation holds the writer lease.
+    /// Wait up to two seconds for that transient holder instead of turning a normal
+    /// collision into a failed run before any dispatch. Other storage errors return
+    /// immediately.
     pub fn lease_wait(&self) -> Result<OperationLease<'_>> {
-        const ATTEMPTS: usize = 20;
+        const ATTEMPTS: usize = 200;
         for attempt in 0..ATTEMPTS {
             match self.lease() {
                 Ok(lease) => return Ok(lease),
@@ -83,25 +84,95 @@ impl OperationStore {
         unreachable!("lease_wait returns on success or a non-retryable/terminal error")
     }
 
-    /// Listing reads several folders, so it takes the same writer lock as a
-    /// transition instead of observing a half-published plan.
+    /// Read the last atomically published record without taking writer ownership. Every
+    /// operation record is replaced by atomic rename, so a reader sees a whole old or new
+    /// record; a plain read must not make the editor wait behind a view projection.
+    pub fn read(&self, id: OperationId) -> Result<ChapterOperation> {
+        self.read_optional(id)?
+            .context("Operation does not exist in this edition")
+    }
+
+    /// Optional form of [`Self::read`], for gates that must distinguish absence from an
+    /// unreadable record.
+    pub fn read_optional(&self, id: OperationId) -> Result<Option<ChapterOperation>> {
+        let Some(folder) = self.folder(id, false)? else {
+            return Ok(None);
+        };
+        self.read_record_optional(&folder)
+    }
+
+    /// List published records without taking writer ownership. A plan folder is created
+    /// before its record, so an in-progress publish can be visible without a record; skip
+    /// that folder rather than reporting a half-published plan. The next read includes it.
     pub fn list(&self) -> Result<Vec<ChapterOperation>> {
-        self.lease()?.list()
+        let Some(root) = self.root(false)? else {
+            return Ok(Vec::new());
+        };
+        let mut operations = Vec::new();
+        for entry in fs::read_dir(&root)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let Ok(id) = OperationId::try_from(name) else {
+                continue;
+            };
+            if let Some(operation) = self.read_optional(id)? {
+                operations.push(operation);
+            }
+        }
+        operations.sort_by_key(|operation| operation.created_at);
+        Ok(operations)
+    }
+
+    /// Whether a dispatch marker is present. Callers that only need a plain read can check
+    /// this without taking the writer lease; recovery itself still takes it.
+    pub fn has_pending(&self, id: OperationId) -> Result<bool> {
+        let Some(folder) = self.folder(id, false)? else {
+            return Ok(false);
+        };
+        Ok(folder.join(PENDING).try_exists()?)
     }
 
     fn root(&self, create: bool) -> Result<Option<PathBuf>> {
         state_folder(&self.edition, PARTS, create)
     }
 
-    fn read(&self, folder: &Path) -> Result<ChapterOperation> {
-        self.read_optional(folder)?
+    fn folder(&self, id: OperationId, create: bool) -> Result<Option<PathBuf>> {
+        ensure!(!id.is_nil(), "Operation identity must not be nil");
+        let Some(root) = self.root(create)? else {
+            return Ok(None);
+        };
+        let folder = root.join(id.to_string());
+        match fs::symlink_metadata(&folder) {
+            Ok(metadata) => ensure!(
+                metadata.file_type().is_dir(),
+                "Operation storage must be a directory, not a symlink: {}",
+                folder.display()
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if !create {
+                    return Ok(None);
+                }
+                fs::create_dir(&folder)?;
+                #[cfg(unix)]
+                fs::File::open(&root)?.sync_all()?;
+            }
+            Err(error) => return Err(error.into()),
+        }
+        Ok(Some(folder))
+    }
+
+    fn read_record(&self, folder: &Path) -> Result<ChapterOperation> {
+        self.read_record_optional(folder)?
             .context("Operation record is missing; preserve the folder and reconcile")
     }
 
     /// Distinguish an absent operation folder or record from an unreadable one. A caller that
     /// may refuse on absence (the assessment gate) must not turn a decoding or permission error
     /// into "the operation does not exist".
-    fn read_optional(&self, folder: &Path) -> Result<Option<ChapterOperation>> {
+    fn read_record_optional(&self, folder: &Path) -> Result<Option<ChapterOperation>> {
         let Some(operation) = read_manifest::<ChapterOperation>(&folder.join(RECORD))? else {
             return Ok(None);
         };
@@ -126,6 +197,7 @@ impl OperationLease<'_> {
     pub fn save_new(&self, operation: &ChapterOperation) -> Result<()> {
         operation.validate()?;
         let folder = self
+            .store
             .folder(operation.id, true)?
             .context("Missing storage")?;
         atomic_write(&folder.join(RECORD), operation, false)
@@ -146,7 +218,7 @@ impl OperationLease<'_> {
             let Ok(id) = OperationId::try_from(name) else {
                 continue;
             };
-            operations.push(self.store.read(&root.join(id.to_string()))?);
+            operations.push(self.store.read_record(&root.join(id.to_string()))?);
         }
         operations.sort_by_key(|operation| operation.created_at);
         Ok(operations)
@@ -169,10 +241,10 @@ impl OperationLease<'_> {
 
     /// Read one operation when present, without turning an unreadable record into absence.
     pub fn load_optional(&self, id: OperationId) -> Result<Option<ChapterOperation>> {
-        let Some(folder) = self.folder(id, false)? else {
+        let Some(folder) = self.store.folder(id, false)? else {
             return Ok(None);
         };
-        self.store.read_optional(&folder)
+        self.store.read_record_optional(&folder)
     }
 
     /// Publish one durable transition. The expected record must still be on disk, and a
@@ -187,7 +259,10 @@ impl OperationLease<'_> {
             "An operation transition must name a fresh revision"
         );
         updated.validate()?;
-        let folder = self.folder(updated.id, true)?.context("Missing storage")?;
+        let folder = self
+            .store
+            .folder(updated.id, true)?
+            .context("Missing storage")?;
         let path = folder.join(RECORD);
         let current: Option<ChapterOperation> = read_manifest(&path)?;
         ensure!(
@@ -209,7 +284,10 @@ impl OperationLease<'_> {
         let request_digest = request_digest.into();
         let mut updated = current.clone();
         updated.dispatch(index, request_digest.clone(), at)?;
-        let folder = self.folder(current.id, true)?.context("Missing storage")?;
+        let folder = self
+            .store
+            .folder(current.id, true)?
+            .context("Missing storage")?;
         let marker = DispatchMarker {
             batch: index,
             started_at: at,
@@ -307,7 +385,7 @@ impl OperationLease<'_> {
     }
 
     fn read_pending(&self, id: OperationId) -> Result<Option<DispatchMarker>> {
-        let Some(folder) = self.folder(id, false)? else {
+        let Some(folder) = self.store.folder(id, false)? else {
             return Ok(None);
         };
         let path = folder.join(PENDING);
@@ -324,7 +402,7 @@ impl OperationLease<'_> {
     }
 
     fn clear_pending(&self, id: OperationId) -> Result<()> {
-        let Some(folder) = self.folder(id, false)? else {
+        let Some(folder) = self.store.folder(id, false)? else {
             return Ok(());
         };
         match fs::remove_file(folder.join(PENDING)) {
@@ -332,30 +410,5 @@ impl OperationLease<'_> {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(error) => Err(error.into()),
         }
-    }
-
-    fn folder(&self, id: OperationId, create: bool) -> Result<Option<PathBuf>> {
-        ensure!(!id.is_nil(), "Operation identity must not be nil");
-        let Some(root) = self.store.root(create)? else {
-            return Ok(None);
-        };
-        let folder = root.join(id.to_string());
-        match fs::symlink_metadata(&folder) {
-            Ok(metadata) => ensure!(
-                metadata.file_type().is_dir(),
-                "Operation storage must be a directory, not a symlink: {}",
-                folder.display()
-            ),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                if !create {
-                    return Ok(None);
-                }
-                fs::create_dir(&folder)?;
-                #[cfg(unix)]
-                fs::File::open(&root)?.sync_all()?;
-            }
-            Err(error) => return Err(error.into()),
-        }
-        Ok(Some(folder))
     }
 }

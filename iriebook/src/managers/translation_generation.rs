@@ -561,7 +561,7 @@ impl TranslationGenerationManager {
     /// marker of a crashed one. Recovery belongs to `inspect`, which knows whether anything
     /// owns the chapter.
     pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        OperationStore::new(edition).lease()?.load(id)
+        OperationStore::new(edition).read(id)
     }
 
     /// Read one operation, disclosing any outcome a crash left unknown first. Recovery is
@@ -578,7 +578,10 @@ impl TranslationGenerationManager {
             return Ok(operation);
         };
         let store = OperationStore::new(edition);
-        match store.lease()?.recover(&operation, Utc::now())? {
+        if !store.has_pending(id)? {
+            return Ok(operation);
+        }
+        match store.lease_wait()?.recover(&operation, Utc::now())? {
             Some(recovered) => Ok(recovered),
             None => Ok(operation),
         }

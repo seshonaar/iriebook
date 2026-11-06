@@ -69,6 +69,28 @@ impl EditorialStore {
         Self::lease(edition)?.load()
     }
 
+    /// Read the canonical state without taking writer ownership. Files are published by
+    /// atomic rename; a pending editorial transaction is still refused. This is for view
+    /// projections, which must not make a run wait behind their snapshot reads.
+    pub fn read_state(edition: &Path) -> Result<EditorialState> {
+        let manifest = edition_manifest(edition)?;
+        let folder = folder(edition)?;
+        ensure_no_pending(&folder)?;
+        let state: EditorialState = read_manifest(&folder.join(STATE))?
+            .context("Editorial workspace has not been initialized")?;
+        validate_state(edition, &manifest, &state)?;
+        ensure_manuscript(edition, &manifest, &state.manuscript)?;
+        Ok(state)
+    }
+
+    /// Snapshot contents referenced by a state, read without writer ownership.
+    pub fn read_state_snapshots(
+        edition: &Path,
+        state: &EditorialState,
+    ) -> Result<SnapshotContents> {
+        read_state_snapshots(edition, state)
+    }
+
     /// Explicit inspection tolerates a changed canonical manuscript, but never
     /// invalid manifests, missing snapshots, or an unfinished write transaction.
     pub fn inspect(edition: &Path) -> Result<(EditorialState, String)> {

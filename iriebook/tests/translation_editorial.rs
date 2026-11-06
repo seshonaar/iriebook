@@ -73,6 +73,17 @@ fn initialize_captures_dirty_source_without_filling_the_translation() {
 }
 
 #[test]
+fn readonly_open_does_not_take_the_writer_lease_while_reading_snapshots() {
+    let f = Fixture::new();
+    let state = f.initialize();
+    let _writer = EditorialStore::lease(&f.edition).unwrap();
+    let opened = EditorialManager::default()
+        .open_readonly(&f.edition)
+        .unwrap();
+    assert_eq!(opened.state, state);
+}
+
+#[test]
 fn save_chapter_updates_publishable_manuscript_and_survives_restart() {
     let f = Fixture::new();
     let state = f.initialize();
