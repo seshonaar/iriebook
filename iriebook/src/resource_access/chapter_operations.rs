@@ -76,9 +76,14 @@ impl OperationStore {
     /// collision into a failed run before any dispatch. Other storage errors return
     /// immediately.
     pub fn lease_wait(&self) -> Result<OperationLease<'_>> {
+        self.lease_wait_tagged("operation-store")
+    }
+
+    /// Tagged waiting lease for a run transition that can lose a short read/write race.
+    pub fn lease_wait_tagged(&self, tag: &str) -> Result<OperationLease<'_>> {
         const ATTEMPTS: usize = 200;
         for attempt in 0..ATTEMPTS {
-            match self.lease() {
+            match self.lease_tagged(tag) {
                 Ok(lease) => return Ok(lease),
                 Err(error)
                     if error.downcast_ref::<TranslationLockBusy>().is_some()
