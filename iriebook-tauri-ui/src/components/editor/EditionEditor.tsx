@@ -137,6 +137,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
             if (adoptText && saved) setAssessmentText({ chapterId: chapter.id, text: saved.text });
           }} />}
         {libraryPath && <TranslationKnowledgePanel bookPath={bookPath} libraryPath={libraryPath}
+          chapterId={chapter.id}
+          acceptanceId={chapter.acceptances[chapter.acceptances.length - 1]?.id ?? null}
           active={active} attached={attached && !editor.needsReconnect && !durablePaused}
           onChanged={() => void overlays.reload()} />}
       </>}
