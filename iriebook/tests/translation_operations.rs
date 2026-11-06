@@ -125,6 +125,21 @@ fn read_views_do_not_take_the_writer_lease() {
 }
 
 #[test]
+fn waiting_lease_absorbs_a_transient_writer() {
+    let f = Fixture::new();
+    let store = f.store();
+    let held = store.lease().unwrap();
+    std::thread::scope(|scope| {
+        scope.spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(held);
+        });
+        let lease = store.lease_wait_tagged("test").unwrap();
+        drop(lease);
+    });
+}
+
+#[test]
 fn listing_skips_a_plan_folder_whose_record_is_not_published_yet() {
     let f = Fixture::new();
     let operations = f.edition.join(".iriebook/translation/operations");
