@@ -655,6 +655,78 @@ async translationKnowledgeRemove(bookPath: string, expectedRevision: string | nu
     else return { status: "error", error: e  as any };
 }
 },
+async translationKnowledgeRevisionView(bookPath: string, chapter: string) : Promise<Result<KnowledgeRevisionView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_view", { bookPath, chapter }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeRevisionStart(bookPath: string, request: KnowledgeRevisionStartRequest) : Promise<Result<KnowledgeRevisionStartView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_start", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeRevisionApply(bookPath: string, libraryPath: string, operation: string, decisions: KnowledgeDecisionInput[]) : Promise<Result<KnowledgeRevisionApprovalView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_apply", { bookPath, libraryPath, operation, decisions }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeRevisionReconcile(bookPath: string, libraryPath: string, operation: string) : Promise<Result<KnowledgeRevisionApprovalView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_reconcile", { bookPath, libraryPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeRevisionCancel(bookPath: string, operation: string) : Promise<Result<KnowledgeRevisionOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_cancel", { bookPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeRevisionAcknowledge(bookPath: string, operation: string, batches: number[]) : Promise<Result<KnowledgeRevisionOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_acknowledge", { bookPath, operation, batches }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeImportPreview(bookPath: string, donorPath: string) : Promise<Result<KnowledgeImportPreviewView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_import_preview", { bookPath, donorPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeImportAdopt(bookPath: string, donorPath: string, expectedDonorRevision: string | null, expectedReceiverRevision: string | null, decisions: KnowledgeImportDecisionInput[]) : Promise<Result<KnowledgeImportOutcomeView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_import_adopt", { bookPath, donorPath, expectedDonorRevision, expectedReceiverRevision, decisions }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationKnowledgeImportCopyInstructions(bookPath: string, libraryPath: string, donorPath: string, expectedReceiver: string | null) : Promise<Result<ManualInstructionCopyView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_import_copy_instructions", { bookPath, libraryPath, donorPath, expectedReceiver }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async githubDeviceFlowStart() : Promise<Result<DeviceFlowInfo, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("github_device_flow_start") };
@@ -885,6 +957,9 @@ coverReloadEvent: CoverReloadEvent,
 gitOperationProgressEvent: GitOperationProgressEvent,
 googleDocsBatchSyncUpdateEvent: GoogleDocsBatchSyncUpdateEvent,
 googleDocsProgressEvent: GoogleDocsProgressEvent,
+knowledgeRevisionFailedEvent: KnowledgeRevisionFailedEvent,
+knowledgeRevisionFinishedEvent: KnowledgeRevisionFinishedEvent,
+knowledgeRevisionProgressEvent: KnowledgeRevisionProgressEvent,
 processingUpdateEvent: ProcessingUpdateEvent,
 translationAssessmentFailedEvent: TranslationAssessmentFailedEvent,
 translationAssessmentFinishedEvent: TranslationAssessmentFinishedEvent,
@@ -899,6 +974,9 @@ coverReloadEvent: "cover-reload-event",
 gitOperationProgressEvent: "git-operation-progress-event",
 googleDocsBatchSyncUpdateEvent: "google-docs-batch-sync-update-event",
 googleDocsProgressEvent: "google-docs-progress-event",
+knowledgeRevisionFailedEvent: "knowledge-revision-failed-event",
+knowledgeRevisionFinishedEvent: "knowledge-revision-finished-event",
+knowledgeRevisionProgressEvent: "knowledge-revision-progress-event",
 processingUpdateEvent: "processing-update-event",
 translationAssessmentFailedEvent: "translation-assessment-failed-event",
 translationAssessmentFinishedEvent: "translation-assessment-finished-event",
@@ -1351,6 +1429,22 @@ export type Identifier = { scheme?: string | null; text?: string | null }
 export type IdentifierDisplayMode = "simple" | "biblioteca_nationala_romaniei"
 export type InstructionTextView = { text: string; hash: string }
 export type InstructionsView = { book: InstructionTextView | null; edition: InstructionTextView | null }
+export type KnowledgeChangeView = { id: string;
+/**
+ * `add | revise | merge | remove`
+ */
+action: string;
+/**
+ * `authorial_voice | world_fact | edition_guidance | terminology`; absent for a removal,
+ * which has no new kind of its own.
+ */
+category: string | null; text: string | null; source_term: string | null; preferred: string | null; rationale: string;
+/**
+ * Entries this change revises, keeps or removes, as they stood in the frozen baseline.
+ */
+targets: KnowledgeEntryView[] }
+export type KnowledgeDecisionInput = { change: string; accepted: boolean }
+export type KnowledgeDecisionView = { change: string; accepted: boolean }
 export type KnowledgeEntryDraft = { kind: KnowledgeKindInput; rationale: string }
 export type KnowledgeEntryView = { id: string;
 /**
@@ -1374,17 +1468,73 @@ export type KnowledgeEvidenceView = {
  * `acceptance | import | manual_edit`
  */
 source: string; chapter: string | null; acceptance: string | null; donor_edition: string | null; donor_entry: string | null; donor_revision: string | null; donor_target_language: string | null; at: string | null }
+export type KnowledgeImportCandidateView = { id: string;
+/**
+ * `active | disabled`
+ */
+status: string;
+/**
+ * `authorial_voice | world_fact | edition_guidance | terminology`
+ */
+category: string; text: string | null; source_term: string | null; preferred: string | null; rationale: string; evidence: KnowledgeEvidenceView[]; language_specific: boolean }
+export type KnowledgeImportDecisionInput = { entry: string; accepted: boolean }
+export type KnowledgeImportOutcomeView = {
+/**
+ * `imported | no_change | donor_changed | receiver_changed | unknown_entry`
+ */
+state: string; knowledge: KnowledgeView | null; imported: string[]; unknown_entry: string | null }
+export type KnowledgeImportPreviewView = { donor_edition: string; donor_revision: string | null; receiver_revision: string | null; donor_target_language: string; receiver_target_language: string; entries: KnowledgeImportCandidateView[] }
 export type KnowledgeKindInput = {
 /**
  * `authorial_voice | world_fact | edition_guidance | terminology`
  */
 category: string; text: string | null; source_term: string | null; preferred: string | null }
+export type KnowledgeRevisionApprovalView = {
+/**
+ * `applied | no_change | already_finished | already_learned | needs_reconciliation | conflict`
+ */
+state: string; record: KnowledgeRevisionRecordView | null; knowledge_revision: string | null; changed: string[]; conflict_change: string | null; conflict_target: string | null }
+export type KnowledgeRevisionFailedEvent = string
+export type KnowledgeRevisionFinishedEvent = KnowledgeRevisionOutcomeView
+export type KnowledgeRevisionOperationView = { id: string; chapter: string; acceptance: string;
+/**
+ * `planned | running | cancel_requested | incomplete | completed | superseded`
+ */
+status: string; provider: string; model: string; created_at: string; updated_at: string; total_batches: number; completed_batches: number; failed_batches: number[]; rejected_batches: number[]; unknown_batches: number[]; acknowledged_batches: number[] }
+export type KnowledgeRevisionOutcomeView = { state: string; operation: KnowledgeRevisionOperationView }
+export type KnowledgeRevisionProgressEvent = KnowledgeRevisionOperationView
+export type KnowledgeRevisionRecordView = { revision: string;
+/**
+ * `draft | proposed | applying | applied | no_change`
+ */
+status: string; acceptance: string; baseline_knowledge_revision: string | null; changes: KnowledgeChangeView[]; decisions: KnowledgeDecisionView[]; applied_knowledge_revision: string | null; reconciled: boolean; can_review: boolean }
+export type KnowledgeRevisionStartRequest = { chapter: string; acceptance: string; library_path: string; connection: string | null }
+export type KnowledgeRevisionStartView = {
+/**
+ * `planned | refused | existing | finished`
+ */
+state: string; operation: KnowledgeRevisionOperationView | null; message: string | null; reason: string | null; summary: KnowledgeRevisionSummaryView | null }
+export type KnowledgeRevisionSummaryView = { estimator: string; context_window: number; available_input: number; estimated_input: number; knowledge_entries: number; active_entries: number }
+export type KnowledgeRevisionView = { chapter: string;
+/**
+ * Every revision operation for this chapter, newest first.
+ */
+operations: KnowledgeRevisionOperationView[];
+/**
+ * The newest operation and its durable review record.
+ */
+latest: KnowledgeRevisionRecordView | null }
 export type KnowledgeView = {
 /**
  * `None` means no knowledge file has been recorded yet.
  */
 revision: string | null; entries: KnowledgeEntryView[] }
 export type LineageIssue = "missing_source" | "ambiguous_source" | "duplicate_edition_id" | "duplicate_source_id"
+export type ManualInstructionCopyView = {
+/**
+ * `copied | no_donor_instructions | no_change`
+ */
+state: string; text: string | null; hash: string | null }
 export type OverlaySpan = {
 /**
  * Stable within the snapshot: finding id or knowledge entry id plus occurrence.

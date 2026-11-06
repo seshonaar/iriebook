@@ -66,6 +66,8 @@ pub struct AppState {
     translation_connections: Arc<TranslationConnections>,
     translation_generation: Arc<crate::translation_generation::TranslationGenerationService>,
     translation_assessment: Arc<crate::translation_assessment::TranslationAssessmentService>,
+    translation_knowledge_revision:
+        Arc<crate::translation_knowledge_revision::TranslationKnowledgeRevisionService>,
     edition_manager: Arc<EditionManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
@@ -475,7 +477,7 @@ impl AppStateBuilder {
             ));
         let assessment_manager = Arc::new(
             iriebook::managers::translation_assessment::TranslationAssessmentManager::new(
-                editorial,
+                editorial.clone(),
                 Arc::new(iriebook::engines::translation::context_budget::ContextBudgetEngine),
                 generation_locks.clone(),
             ),
@@ -487,12 +489,26 @@ impl AppStateBuilder {
                 translation_connections.clone(),
             ),
         );
+        let knowledge_revision_manager = Arc::new(
+            iriebook::managers::translation_knowledge_revision::TranslationKnowledgeRevisionManager::new(
+                editorial,
+                Arc::new(iriebook::engines::translation::context_budget::ContextBudgetEngine),
+                generation_locks.clone(),
+            ),
+        );
+        let translation_knowledge_revision = Arc::new(
+            crate::translation_knowledge_revision::TranslationKnowledgeRevisionService::new(
+                knowledge_revision_manager,
+                translation_connections.clone(),
+            ),
+        );
         AppState {
             editorial_sessions,
             generation_locks,
             translation_connections,
             translation_generation,
             translation_assessment,
+            translation_knowledge_revision,
             edition_manager: Arc::new(EditionManager),
             workspace_path,
             repository_manager,
@@ -534,6 +550,12 @@ impl AppState {
         &self,
     ) -> Arc<crate::translation_assessment::TranslationAssessmentService> {
         self.translation_assessment.clone()
+    }
+
+    pub fn translation_knowledge_revision(
+        &self,
+    ) -> Arc<crate::translation_knowledge_revision::TranslationKnowledgeRevisionService> {
+        self.translation_knowledge_revision.clone()
     }
 
     pub fn edition_manager(&self) -> Arc<EditionManager> {

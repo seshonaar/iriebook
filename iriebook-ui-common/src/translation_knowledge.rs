@@ -184,7 +184,7 @@ pub fn remove(book_path: &str, expected_revision: Option<&str>, id: &str) -> Res
     )))
 }
 
-fn view(file: Option<KnowledgeFile>) -> KnowledgeView {
+pub(crate) fn view(file: Option<KnowledgeFile>) -> KnowledgeView {
     match file {
         Some(file) => KnowledgeView {
             revision: Some(file.revision.to_string()),
@@ -197,7 +197,7 @@ fn view(file: Option<KnowledgeFile>) -> KnowledgeView {
     }
 }
 
-fn entry_view(entry: &KnowledgeEntry) -> KnowledgeEntryView {
+pub(crate) fn entry_view(entry: &KnowledgeEntry) -> KnowledgeEntryView {
     let (text, source_term, preferred) = match &entry.kind {
         KnowledgeKind::AuthorialVoice(guidance)
         | KnowledgeKind::WorldFact(guidance)
