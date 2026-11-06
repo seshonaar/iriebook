@@ -489,7 +489,17 @@ impl TranslationKnowledgeRevisionManager {
                 batch = index,
                 "knowledge revision dispatch lease acquiring"
             );
-            let lease = store.lease()?;
+            // Attribute every write-lock trace line emitted during this synchronous acquisition
+            // to the operation that is waiting, so interleaved commands are distinguishable.
+            let lease_span = tracing::info_span!(
+                "knowledge_revision_dispatch_lease",
+                operation = %id,
+                batch = index
+            );
+            let lease = {
+                let _entered = lease_span.enter();
+                store.lease()?
+            };
             tracing::info!(
                 operation = %id,
                 batch = index,
