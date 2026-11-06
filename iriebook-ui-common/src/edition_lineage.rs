@@ -46,3 +46,23 @@ pub fn resolve_edition_source(library: &Path, edition: &Path) -> Result<(PathBuf
         _ => bail!("An edition must have unambiguous library lineage to resolve its source"),
     }
 }
+
+/// The folder containing an edition manuscript. The path is supplied by the surface as the
+/// manuscript file; this is the one interpretation used by presentation seams.
+pub fn edition_folder(book_path: &str) -> Result<PathBuf> {
+    Path::new(book_path)
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .context("An edition manuscript path is required")
+}
+
+/// The source book folder for a resolved edition. This is the parent of the source manuscript,
+/// not another lineage lookup.
+pub fn source_folder(library_path: &str, edition: &Path) -> Result<PathBuf> {
+    let (_, source_manuscript) = resolve_edition_source(Path::new(library_path), edition)?;
+    source_manuscript
+        .parent()
+        .map(Path::to_path_buf)
+        .context("Source manuscript has no book folder")
+}

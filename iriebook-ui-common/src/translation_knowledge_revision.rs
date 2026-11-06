@@ -5,11 +5,11 @@
 //! parses the small decision vocabulary and detaches the run through the shared progress driver.
 
 use crate::{
-    edition_lineage::resolve_edition_source,
+    edition_lineage::{edition_folder, resolve_edition_source, source_folder},
     translation_generation::{kind_label, status_label},
-    translation_knowledge::{KnowledgeEntryView, entry_view},
+    translation_knowledge::{KnowledgeEntryView, entry_view, kind_fields},
 };
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, ensure};
 use iriebook::{
     managers::translation_knowledge_revision::{
         KnowledgeRevisionApproval, KnowledgeRevisionOutcome, KnowledgeRevisionPreview,
@@ -22,7 +22,9 @@ use iriebook::{
         translation_store::TranslationStore,
     },
     utilities::{
-        chapter_operations::{BatchOutcome, ChapterOperation, ModelProvenance, OperationId},
+        chapter_operations::{
+            BatchOutcome, ChapterOperation, ModelProvenance, OperationId, OperationKind,
+        },
         knowledge_revision::{
             KnowledgeChange, KnowledgeChangeAction, KnowledgeChangeId, KnowledgeDecision,
             KnowledgeRevisionRecord, KnowledgeRevisionStatus,
@@ -32,10 +34,7 @@ use iriebook::{
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::Path, sync::Arc};
 use tauri_specta::Event;
 use uuid::Uuid;
 
@@ -83,6 +82,7 @@ pub struct KnowledgeDecisionView {
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct KnowledgeRevisionRecordView {
     pub revision: String,
+    pub operation: String,
     /// `draft | proposed | applying | applied | no_change`
     pub status: String,
     pub acceptance: String,
@@ -183,7 +183,7 @@ impl TranslationKnowledgeRevisionService {
     }
 
     pub fn view(&self, book_path: &str, chapter: &str) -> Result<KnowledgeRevisionView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let chapter = ChapterId::try_from(chapter)?;
         let operations: Vec<ChapterOperation> = self
             .manager
@@ -217,7 +217,7 @@ impl TranslationKnowledgeRevisionService {
     ) -> Result<KnowledgeRevisionStartView> {
         let runtime = tokio::runtime::Handle::try_current()
             .context("Knowledge revision must be started from an async host context")?;
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let config = self.compose(request.connection.as_deref())?;
         let effort = config.reasoning_effort.unwrap_or_default();
         let (_, source_manuscript) =
@@ -329,7 +329,7 @@ impl TranslationKnowledgeRevisionService {
         operation: &str,
         decisions: Vec<KnowledgeDecisionInput>,
     ) -> Result<KnowledgeRevisionApprovalView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let source = source_folder(library_path, &edition)?;
         let id = OperationId::try_from(operation)?;
         // A crash between decision persistence and publication leaves the record Applying.
@@ -357,7 +357,7 @@ impl TranslationKnowledgeRevisionService {
         library_path: &str,
         operation: &str,
     ) -> Result<KnowledgeRevisionApprovalView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let source = source_folder(library_path, &edition)?;
         let id = OperationId::try_from(operation)?;
         approval_view(self.manager.reconcile(&edition, &source, id)?)
@@ -368,7 +368,7 @@ impl TranslationKnowledgeRevisionService {
         book_path: &str,
         operation: &str,
     ) -> Result<KnowledgeRevisionOperationView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         Ok(operation_view(&self.manager.cancel(&edition, id)?))
     }
@@ -379,11 +379,14 @@ impl TranslationKnowledgeRevisionService {
         operation: &str,
         batches: &[u32],
     ) -> Result<KnowledgeRevisionOperationView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
-        Ok(operation_view(
-            &self.manager.acknowledge(&edition, id, batches)?,
-        ))
+        let operation = self.manager.acknowledge(&edition, id, batches)?;
+        ensure!(
+            operation.kind() == OperationKind::ReviseKnowledge,
+            "This operation is not a knowledge revision"
+        );
+        Ok(operation_view(&operation))
     }
 
     async fn drive(
@@ -471,6 +474,7 @@ fn batch_indices(
 fn record_view(record: &KnowledgeRevisionRecord) -> Result<KnowledgeRevisionRecordView> {
     Ok(KnowledgeRevisionRecordView {
         revision: record.revision.to_string(),
+        operation: record.operation.to_string(),
         status: revision_status(record.status),
         acceptance: record.acceptance.to_string(),
         baseline_knowledge_revision: record.baseline.knowledge_revision.map(|id| id.to_string()),
@@ -512,7 +516,7 @@ fn change_view(change: &KnowledgeChange, record: &KnowledgeRevisionRecord) -> Kn
     };
     let (category, text, source_term, preferred) = match kind {
         Some(kind) => {
-            let (category, text, source_term, preferred) = kind_parts(kind);
+            let (category, text, source_term, preferred) = kind_fields(kind);
             (Some(category), text, source_term, preferred)
         }
         None => (None, None, None, None),
@@ -539,35 +543,6 @@ fn change_rationale(action: &KnowledgeChangeAction) -> &str {
         | KnowledgeChangeAction::Revise { rationale, .. }
         | KnowledgeChangeAction::Merge { rationale, .. }
         | KnowledgeChangeAction::Remove { rationale, .. } => rationale,
-    }
-}
-
-fn kind_parts(
-    kind: &iriebook::utilities::translation_knowledge::KnowledgeKind,
-) -> (String, Option<String>, Option<String>, Option<String>) {
-    use iriebook::utilities::translation_knowledge::KnowledgeKind;
-    match kind {
-        KnowledgeKind::AuthorialVoice(guidance) => (
-            "authorial_voice".into(),
-            Some(guidance.text.clone()),
-            None,
-            None,
-        ),
-        KnowledgeKind::WorldFact(guidance) => {
-            ("world_fact".into(), Some(guidance.text.clone()), None, None)
-        }
-        KnowledgeKind::EditionGuidance(guidance) => (
-            "edition_guidance".into(),
-            Some(guidance.text.clone()),
-            None,
-            None,
-        ),
-        KnowledgeKind::Terminology(terminology) => (
-            "terminology".into(),
-            None,
-            Some(terminology.source.clone()),
-            Some(terminology.preferred.clone()),
-        ),
     }
 }
 
@@ -697,20 +672,4 @@ fn refusal_reason(reason: KnowledgeRevisionRefusalReason) -> String {
         }
     }
     .into()
-}
-
-fn edition_path(book_path: &str) -> Result<PathBuf> {
-    Path::new(book_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .context("An edition manuscript path is required")
-}
-
-fn source_folder(library_path: &str, edition: &Path) -> Result<PathBuf> {
-    let (_, source_manuscript) = resolve_edition_source(Path::new(library_path), edition)?;
-    source_manuscript
-        .parent()
-        .map(Path::to_path_buf)
-        .context("Source manuscript has no book folder")
 }

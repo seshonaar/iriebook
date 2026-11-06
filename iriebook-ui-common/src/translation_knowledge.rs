@@ -198,20 +198,11 @@ pub(crate) fn view(file: Option<KnowledgeFile>) -> KnowledgeView {
 }
 
 pub(crate) fn entry_view(entry: &KnowledgeEntry) -> KnowledgeEntryView {
-    let (text, source_term, preferred) = match &entry.kind {
-        KnowledgeKind::AuthorialVoice(guidance)
-        | KnowledgeKind::WorldFact(guidance)
-        | KnowledgeKind::EditionGuidance(guidance) => (Some(guidance.text.clone()), None, None),
-        KnowledgeKind::Terminology(terminology) => (
-            None,
-            Some(terminology.source.clone()),
-            Some(terminology.preferred.clone()),
-        ),
-    };
+    let (category, text, source_term, preferred) = kind_fields(&entry.kind);
     KnowledgeEntryView {
         id: entry.id.to_string(),
         status: status_label(entry.status).into(),
-        category: category_label(entry.kind.category()).into(),
+        category,
         text,
         source_term,
         preferred,
@@ -343,6 +334,26 @@ fn status_label(status: KnowledgeStatus) -> &'static str {
     match status {
         KnowledgeStatus::Active => "active",
         KnowledgeStatus::Disabled => "disabled",
+    }
+}
+
+/// The one kind-to-display-fields mapping shared by the entries panel and reviewed changes.
+pub(crate) fn kind_fields(
+    kind: &KnowledgeKind,
+) -> (String, Option<String>, Option<String>, Option<String>) {
+    let category = category_label(kind.category()).to_owned();
+    match kind {
+        KnowledgeKind::AuthorialVoice(guidance)
+        | KnowledgeKind::WorldFact(guidance)
+        | KnowledgeKind::EditionGuidance(guidance) => {
+            (category, Some(guidance.text.clone()), None, None)
+        }
+        KnowledgeKind::Terminology(terminology) => (
+            category,
+            None,
+            Some(terminology.source.clone()),
+            Some(terminology.preferred.clone()),
+        ),
     }
 }
 

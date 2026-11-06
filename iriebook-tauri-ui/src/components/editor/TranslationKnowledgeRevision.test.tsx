@@ -15,7 +15,7 @@ function view(): KnowledgeRevisionView {
     chapter: "chapter-1",
     operations: [operation],
     latest: {
-      revision: "record-1", status: "proposed", acceptance: "acceptance-1",
+      revision: "record-1", operation: "revision-op", status: "proposed", acceptance: "acceptance-1",
       baseline_knowledge_revision: null,
       changes: [{
         id: "change-1", action: "add", category: "world_fact", text: "Lanterns burn blue.",

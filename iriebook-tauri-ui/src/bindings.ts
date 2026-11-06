@@ -695,14 +695,6 @@ async translationKnowledgeRevisionCancel(bookPath: string, operation: string) : 
     else return { status: "error", error: e  as any };
 }
 },
-async translationKnowledgeRevisionAcknowledge(bookPath: string, operation: string, batches: number[]) : Promise<Result<KnowledgeRevisionOperationView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_acknowledge", { bookPath, operation, batches }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async translationKnowledgeImportPreview(bookPath: string, donorPath: string) : Promise<Result<KnowledgeImportPreviewView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_import_preview", { bookPath, donorPath }) };
@@ -1488,7 +1480,12 @@ export type KnowledgeImportOutcomeView = {
  * `imported | no_change | donor_changed | receiver_changed | unknown_entry`
  */
 state: string; knowledge: KnowledgeView | null; imported: string[]; unknown_entry: string | null }
-export type KnowledgeImportPreviewView = { donor_edition: string; donor_revision: string | null; receiver_revision: string | null; donor_target_language: string; receiver_target_language: string; entries: KnowledgeImportCandidateView[] }
+export type KnowledgeImportPreviewView = {
+/**
+ * The donor manuscript path this preview was produced from. Adoption sends this identity,
+ * not a mutable field from the dialog.
+ */
+donor_path: string; donor_edition: string; donor_revision: string | null; receiver_revision: string | null; donor_target_language: string; receiver_target_language: string; entries: KnowledgeImportCandidateView[] }
 export type KnowledgeKindInput = {
 /**
  * `authorial_voice | world_fact | edition_guidance | terminology`
@@ -1508,7 +1505,7 @@ export type KnowledgeRevisionOperationView = { id: string; chapter: string; acce
 status: string; provider: string; model: string; created_at: string; updated_at: string; total_batches: number; completed_batches: number; failed_batches: number[]; rejected_batches: number[]; unknown_batches: number[]; acknowledged_batches: number[] }
 export type KnowledgeRevisionOutcomeView = { state: string; operation: KnowledgeRevisionOperationView }
 export type KnowledgeRevisionProgressEvent = KnowledgeRevisionOperationView
-export type KnowledgeRevisionRecordView = { revision: string;
+export type KnowledgeRevisionRecordView = { revision: string; operation: string;
 /**
  * `draft | proposed | applying | applied | no_change`
  */

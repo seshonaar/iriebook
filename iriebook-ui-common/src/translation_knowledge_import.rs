@@ -4,7 +4,10 @@
 //! separate manual-instruction copy. This module projects donor candidates into owned review
 //! values and parses the decision vocabulary; it never merges or writes knowledge itself.
 
-use crate::translation_knowledge::{KnowledgeEvidenceView, KnowledgeView, entry_view, view};
+use crate::{
+    edition_lineage::{edition_folder, source_folder},
+    translation_knowledge::{KnowledgeEvidenceView, KnowledgeView, entry_view, view},
+};
 use anyhow::{Context, Result};
 use iriebook::{
     managers::translation_knowledge_import::{
@@ -19,7 +22,6 @@ use iriebook::{
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -39,6 +41,9 @@ pub struct KnowledgeImportCandidateView {
 
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct KnowledgeImportPreviewView {
+    /// The donor manuscript path this preview was produced from. Adoption sends this identity,
+    /// not a mutable field from the dialog.
+    pub donor_path: String,
     pub donor_edition: String,
     pub donor_revision: Option<String>,
     pub receiver_revision: Option<String>,
@@ -71,8 +76,8 @@ pub struct ManualInstructionCopyView {
 }
 
 pub fn preview(book_path: &str, donor_path: &str) -> Result<KnowledgeImportPreviewView> {
-    let receiver = edition_path(book_path)?;
-    let donor = edition_path(donor_path)?;
+    let receiver = edition_folder(book_path)?;
+    let donor = edition_folder(donor_path)?;
     let manager = TranslationKnowledgeImportManager;
     let preview = manager.preview(&receiver, &donor)?;
     let receiver_knowledge =
@@ -80,6 +85,7 @@ pub fn preview(book_path: &str, donor_path: &str) -> Result<KnowledgeImportPrevi
     Ok(preview_view(
         preview,
         receiver_knowledge.map(|file| file.revision),
+        donor.to_string_lossy().into_owned(),
     ))
 }
 
@@ -90,8 +96,8 @@ pub fn adopt(
     expected_receiver_revision: Option<&str>,
     decisions: Vec<KnowledgeImportDecisionInput>,
 ) -> Result<KnowledgeImportOutcomeView> {
-    let receiver = edition_path(book_path)?;
-    let donor = edition_path(donor_path)?;
+    let receiver = edition_folder(book_path)?;
+    let donor = edition_folder(donor_path)?;
     let manager = TranslationKnowledgeImportManager;
     let decisions = decisions
         .into_iter()
@@ -118,8 +124,8 @@ pub fn copy_manual_instructions(
     donor_path: &str,
     expected_receiver: Option<&str>,
 ) -> Result<ManualInstructionCopyView> {
-    let receiver = edition_path(book_path)?;
-    let donor = edition_path(donor_path)?;
+    let receiver = edition_folder(book_path)?;
+    let donor = edition_folder(donor_path)?;
     let source = source_folder(library_path, &receiver)?;
     let expected = expected_receiver
         .filter(|value| !value.is_empty())
@@ -150,8 +156,10 @@ pub fn copy_manual_instructions(
 fn preview_view(
     preview: KnowledgeImportPreview,
     receiver_revision: Option<Uuid>,
+    donor_path: String,
 ) -> KnowledgeImportPreviewView {
     KnowledgeImportPreviewView {
+        donor_path,
         donor_edition: preview.donor_edition.to_string(),
         donor_revision: preview.donor_revision.map(|revision| revision.to_string()),
         receiver_revision: receiver_revision.map(|revision| revision.to_string()),
@@ -219,21 +227,4 @@ fn parse_uuid(value: Option<&str>) -> Result<Option<Uuid>> {
         .filter(|value| !value.is_empty())
         .map(|value| Uuid::parse_str(value).with_context(|| format!("Invalid revision {value:?}")))
         .transpose()
-}
-
-fn edition_path(book_path: &str) -> Result<PathBuf> {
-    Path::new(book_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .context("An edition manuscript path is required")
-}
-
-fn source_folder(library_path: &str, edition: &Path) -> Result<PathBuf> {
-    let (_, source_manuscript) =
-        crate::edition_lineage::resolve_edition_source(Path::new(library_path), edition)?;
-    source_manuscript
-        .parent()
-        .map(Path::to_path_buf)
-        .context("Source manuscript has no book folder")
 }

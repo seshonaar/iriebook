@@ -56,7 +56,6 @@ fn export_typescript_bindings() {
         "translationKnowledgeRevisionApply",
         "translationKnowledgeRevisionReconcile",
         "translationKnowledgeRevisionCancel",
-        "translationKnowledgeRevisionAcknowledge",
         "translationKnowledgeImportPreview",
         "translationKnowledgeImportAdopt",
         "translationKnowledgeImportCopyInstructions",

@@ -223,7 +223,6 @@ vi.mock("../bindings", () => ({
     translationKnowledgeRevisionApply: vi.fn(),
     translationKnowledgeRevisionReconcile: vi.fn(),
     translationKnowledgeRevisionCancel: vi.fn(),
-    translationKnowledgeRevisionAcknowledge: vi.fn(),
     translationKnowledgeImportPreview: vi.fn(),
     translationKnowledgeImportAdopt: vi.fn(),
     translationKnowledgeImportCopyInstructions: vi.fn(),

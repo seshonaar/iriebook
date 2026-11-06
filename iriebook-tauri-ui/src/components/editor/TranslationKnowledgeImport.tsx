@@ -115,7 +115,7 @@ export function TranslationKnowledgeImport({
               </ul>
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={importer.busy || !allDecided}
-                  onClick={() => void importer.adopt(donorPath, adoptDecisions())}>
+                  onClick={() => void importer.adopt(adoptDecisions())}>
                   {t("knowledge.import.adopt")}
                 </button>
               </div>
