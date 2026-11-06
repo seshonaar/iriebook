@@ -289,6 +289,8 @@ impl TranslationGenerationManager {
                 request.chapter,
                 instructions,
                 knowledge_snapshot,
+                manifest.source_language.as_str(),
+                manifest.target_language.as_str(),
             )?
             .context("Chapter does not belong to this edition")?;
         let segmented = self.contexts.segment(&chapter_source);
@@ -660,6 +662,8 @@ impl TranslationGenerationManager {
         chapter: ChapterId,
         instructions: Option<SnapshotId>,
         knowledge: Option<SnapshotId>,
+        source_language: &str,
+        target_language: &str,
     ) -> Result<Option<TranslationInputs>> {
         let Some(found) = workspace
             .state
@@ -676,6 +680,8 @@ impl TranslationGenerationManager {
             previous_accepted: found.acceptances.last().map(|a| a.translation.clone()),
             instructions,
             knowledge,
+            source_language: Some(source_language.to_owned()),
+            target_language: Some(target_language.to_owned()),
         }))
     }
 
@@ -686,12 +692,16 @@ impl TranslationGenerationManager {
         edition: &Path,
         operation: &ChapterOperation,
     ) -> Result<Option<TranslationInputs>> {
+        let manifest =
+            TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
         let workspace = self.editorial.open(edition)?;
         self.evidence(
             &workspace,
             operation.chapter,
             operation.translation()?.inputs.instructions.clone(),
             operation.translation()?.inputs.knowledge.clone(),
+            manifest.source_language.as_str(),
+            manifest.target_language.as_str(),
         )
     }
 }
