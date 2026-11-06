@@ -65,6 +65,8 @@ export function TranslationKnowledgePanel({
           </button>
         </div>
         <p>{t("knowledge.entries.explanation")}</p>
+        {/* A durability token, not a human revision label: it is the only visible proof that
+            knowledge changed under the reviewer. Hide it only with an explicit replacement. */}
         <p data-testid="knowledge-revision">
           {t("knowledge.entries.revision")}: {knowledge.knowledge.revision ?? t("knowledge.entries.none")}
         </p>

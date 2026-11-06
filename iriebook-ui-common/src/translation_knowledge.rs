@@ -273,14 +273,6 @@ fn instruction_view(text: &InstructionText) -> InstructionTextView {
 }
 
 fn kind(input: KnowledgeKindInput) -> Result<KnowledgeKind> {
-    ensure!(
-        input
-            .text
-            .as_deref()
-            .is_some_and(|text| !text.trim().is_empty())
-            || input.category == "terminology",
-        "A guidance entry needs text"
-    );
     Ok(match input.category.as_str() {
         "authorial_voice" => KnowledgeKind::AuthorialVoice(Guidance {
             text: input.text.unwrap_or_default(),
