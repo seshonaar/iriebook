@@ -575,9 +575,9 @@ async translationAssessmentAcknowledge(bookPath: string, operation: string, batc
     else return { status: "error", error: e  as any };
 }
 },
-async translationAssessmentPreview(bookPath: string, chapter: string, findingId: string, currentText: string) : Promise<Result<AssessmentPreviewView, string>> {
+async translationAssessmentPreview(bookPath: string, chapter: string, reportOperation: string, findingId: string, currentText: string) : Promise<Result<AssessmentPreviewView, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_assessment_preview", { bookPath, chapter, findingId, currentText }) };
+    return { status: "ok", data: await TAURI_INVOKE("translation_assessment_preview", { bookPath, chapter, reportOperation, findingId, currentText }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1015,7 +1015,7 @@ was_cached: boolean;
 cache_timestamp: number }
 export type AssessmentApplyView = { finding_id: string;
 /**
- * `applied | stale | refused`
+ * `applied | stale | refused | report_changed`
  */
 state: string;
 /**
@@ -1054,9 +1054,14 @@ unknown_batches: number[]; acknowledged_batches: number[] }
 export type AssessmentOutcomeView = { state: string; operation: AssessmentOperationView }
 export type AssessmentPreviewView = { finding_id: string;
 /**
- * `ready | no-suggestion | ambiguous | absent`
+ * `ready | no-suggestion | ambiguous | absent | report_changed`
  */
-state: string; token: string | null; target: string | null; replacement: string | null; range_start: number | null; range_end: number | null; navigation_start: number | null; navigation_end: number | null; context_matches: boolean | null; before: string | null; after: string | null; snapshot_id: string }
+state: string;
+/**
+ * The report operation the preview was checked against. A newer report invalidates the
+ * displayed one rather than re-resolving the same finding id against different content.
+ */
+report_operation: string; token: string | null; target: string | null; replacement: string | null; range_start: number | null; range_end: number | null; navigation_start: number | null; navigation_end: number | null; context_matches: boolean | null; before: string | null; after: string | null; snapshot_id: string }
 export type AssessmentReportView = { operation: string; provider: string; model: string; created_at: string;
 /**
  * `complete | partial`

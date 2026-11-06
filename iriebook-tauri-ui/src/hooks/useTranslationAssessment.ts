@@ -10,7 +10,7 @@ import {
 } from "../bindings";
 
 export interface AssessmentApplyState {
-  state: "idle" | "applied" | "stale" | "refused";
+  state: "idle" | "applied" | "stale" | "refused" | "report_changed";
   message: string | null;
 }
 
@@ -170,10 +170,14 @@ export function useTranslationAssessment(
     void reload();
   }, [bookPath, reload]);
 
-  const preview = useCallback(async (findingId: string): Promise<AssessmentPreviewView | null> => {
+  const preview = useCallback(async (
+    findingId: string,
+    reportOperation: string,
+  ): Promise<AssessmentPreviewView | null> => {
     const result = await commands.translationAssessmentPreview(
       bookPath,
       chapterId,
+      reportOperation,
       findingId,
       currentTextRef.current,
     );
@@ -182,8 +186,16 @@ export function useTranslationAssessment(
       return null;
     }
     setError(null);
+    if (result.data.state === "report_changed") {
+      setApplyStates(previous => ({
+        ...previous,
+        [findingId]: { state: "report_changed", message: null },
+      }));
+      void reload();
+      return null;
+    }
     return result.data;
-  }, [bookPath, chapterId]);
+  }, [bookPath, chapterId, reload]);
 
   const apply = useCallback(async (
     findingId: string,

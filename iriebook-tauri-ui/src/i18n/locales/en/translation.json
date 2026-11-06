@@ -116,7 +116,8 @@
     "applyState": {
       "applied": "Applied and saved",
       "stale": "The preview is stale; the text changed before this range. Preview the finding again.",
-      "refused": "The correction was not saved. The editor kept the pending change."
+      "refused": "The correction was not saved. The editor kept the pending change.",
+      "report_changed": "A newer assessment report is now current. The finding was not applied; reload the report and review it again."
     },
     "state": {
       "planned": "Planned",

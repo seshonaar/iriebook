@@ -44,7 +44,7 @@ export function TranslationAssessmentPanel({
   const [previews, setPreviews] = useState<Record<string, AssessmentPreviewView>>({});
 
   const previewFinding = async (finding: AssessmentFindingView) => {
-    const preview = await assessment.preview(finding.id);
+    const preview = await assessment.preview(finding.id, report?.operation ?? "");
     if (preview) setPreviews(previous => ({ ...previous, [finding.id]: preview }));
   };
 
@@ -129,7 +129,8 @@ export function TranslationAssessmentPanel({
       )}
 
       {report && (
-        <section aria-label={t("translation.assessment.report")} data-testid="assessment-report" className="flex flex-col gap-2">
+        <section aria-label={t("translation.assessment.report")} data-testid="assessment-report"
+            data-report-operation={report.operation} className="flex flex-col gap-2">
           <div role="status" className="flex flex-wrap gap-3">
             <span>{t("translation.assessment.coverage")}: {t(`translation.assessment.coverageState.${report.coverage}`)}</span>
             {report.verdict && <span data-testid="assessment-verdict">{t(`translation.assessment.verdict.${report.verdict}`)}</span>}
