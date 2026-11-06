@@ -146,9 +146,12 @@ pub(crate) fn prepare<'a>(
     kind: OperationKind,
     label: &str,
 ) -> Result<RunPreparation<'a>> {
+    tracing::info!(operation = %id, "operation prepare lease waiting");
     let mut operation = store.lease_wait()?.load(id)?;
+    tracing::info!(operation = %id, "operation prepare lease returned");
     ensure!(operation.kind() == kind, "This operation is not a {label}");
     let (owned, signal) = runs.begin(locks, operation.edition_id, operation.chapter, id)?;
+    tracing::info!(operation = %id, "operation prepare chapter ownership acquired");
     let guard = RunGuard {
         signal,
         _owned: owned,
