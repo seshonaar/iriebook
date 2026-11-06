@@ -371,12 +371,15 @@ impl TranslationAssessmentService {
         provider: &dyn iriebook::resource_access::translation_provider::TranslationProvider,
         progress: Option<&(dyn Fn(AssessmentOperationView) + Send + Sync)>,
     ) -> Result<AssessmentOutcomeView> {
+        tracing::info!(operation = %id, "assessment run driver entered");
         let future = self.manager.run(edition, id, provider);
         tokio::pin!(future);
         if let Some(progress) = progress
             && let Ok(operation) = self.manager.read(edition, id)
         {
+            tracing::info!(operation = %id, "assessment progress emitting");
             progress(operation_view(&operation));
+            tracing::info!(operation = %id, "assessment progress emitted");
         }
         loop {
             tokio::select! {

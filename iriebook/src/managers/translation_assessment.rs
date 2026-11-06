@@ -319,6 +319,10 @@ impl TranslationAssessmentManager {
         let current = self
             .current_inputs(edition, &operation)?
             .context("The chapter no longer exists in this edition")?;
+        tracing::info!(
+            operation = %id,
+            "assessment run ownership acquired"
+        );
         let source_text = EditorialStore::read_snapshot(edition, &current.chapter_source)?;
         let segmented = self.contexts.segment(&source_text);
         let knowledge_selector = translation_evidence::selector_identity(
@@ -404,9 +408,19 @@ impl TranslationAssessmentManager {
                 .as_str()
             );
 
+            tracing::info!(
+                operation = %id,
+                batch = index,
+                "assessment dispatch beginning"
+            );
             operation = store
                 .lease()?
                 .dispatch(&operation, index, digest, Utc::now())?;
+            tracing::info!(
+                operation = %id,
+                batch = index,
+                "assessment dispatch recorded"
+            );
             match provider.translate(request, guard.signal().clone()).await {
                 Ok(response) => {
                     // The raw response is the durable output. Structural resolution happens
