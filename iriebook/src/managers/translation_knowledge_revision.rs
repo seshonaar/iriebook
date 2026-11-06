@@ -496,6 +496,9 @@ impl TranslationKnowledgeRevisionManager {
                 "knowledge revision dispatch lease acquired"
             );
             operation = lease.dispatch(&operation, index, digest, Utc::now())?;
+            // The writer lease covers only the durable dispatch transition. Holding it across the
+            // provider await would serialize every reader and writer for the request's lifetime.
+            drop(lease);
             tracing::info!(
                 operation = %id,
                 batch = index,
