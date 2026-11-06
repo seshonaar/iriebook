@@ -174,7 +174,6 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_knowledge::translation_knowledge_revision_apply,
             translation_knowledge::translation_knowledge_revision_reconcile,
             translation_knowledge::translation_knowledge_revision_cancel,
-            translation_knowledge::translation_knowledge_revision_acknowledge,
             translation_knowledge::translation_knowledge_import_preview,
             translation_knowledge::translation_knowledge_import_adopt,
             translation_knowledge::translation_knowledge_import_copy_instructions,

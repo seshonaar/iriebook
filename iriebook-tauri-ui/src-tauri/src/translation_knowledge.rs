@@ -194,20 +194,6 @@ pub fn translation_knowledge_revision_cancel(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_knowledge_revision_acknowledge(
-    state: State<'_, AppStateHolder>,
-    book_path: String,
-    operation: String,
-    batches: Vec<u32>,
-) -> Result<KnowledgeRevisionOperationView, String> {
-    app_state(&state)?
-        .translation_knowledge_revision()
-        .acknowledge(&book_path, &operation, &batches)
-        .map_err(|error| format!("{error:#}"))
-}
-
-#[tauri::command]
-#[specta::specta]
 pub fn translation_knowledge_import_preview(
     book_path: String,
     donor_path: String,

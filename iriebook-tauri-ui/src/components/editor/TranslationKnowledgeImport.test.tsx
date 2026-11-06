@@ -9,6 +9,7 @@ describe("donor import actions", () => {
     vi.mocked(commands.translationKnowledgeImportPreview).mockResolvedValue({
       status: "ok",
       data: {
+        donor_path: "/library/donor/manuscript.md",
         donor_edition: "donor-1", donor_revision: "donor-r1", receiver_revision: null,
         donor_target_language: "fr", receiver_target_language: "en",
         entries: [{

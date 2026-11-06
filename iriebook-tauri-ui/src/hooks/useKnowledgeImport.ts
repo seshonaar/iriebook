@@ -46,14 +46,14 @@ export function useKnowledgeImport(
   );
 
   const adopt = useCallback(
-    async (donorPath: string, decisions: KnowledgeImportDecisionInput[]) => {
+    async (decisions: KnowledgeImportDecisionInput[]) => {
       if (!preview) return null;
       setBusy(true);
       setError(null);
       try {
         const result = await commands.translationKnowledgeImportAdopt(
           bookPath,
-          donorPath,
+          preview.donor_path,
           preview.donor_revision,
           preview.receiver_revision,
           decisions,
