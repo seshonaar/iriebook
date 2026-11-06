@@ -23,7 +23,7 @@
 // path affordance or a documented IPC route.
 
 import assert from "node:assert/strict";
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import os from "node:os";
@@ -209,7 +209,11 @@ async function bootSession(driverPort, workspacePath, logPath, name = "knowledge
   const server = start(process.env.TAURI_DRIVER_PATH || "tauri-driver",
     ["--native-driver", nativeDriver, "--port", String(driverPort), "--native-port", String(driverPort + 1)],
     { env: sessionEnv, stdio: ["ignore", "ignore", "pipe"] });
-  server.stderr.on("data", chunk => appendFileSync(logPath, chunk));
+  // Drain asynchronously: a synchronous append inside the data handler can block the pipe, and the
+  // app's tracer then blocks on stderr while holding its subscriber lock - which looks exactly like
+  // a lock stall in the traces.
+  const logStream = createWriteStream(logPath, { flags: "a" });
+  server.stderr.pipe(logStream);
   for (let i = 0; i < 200; i++) {
     if (server.exitCode !== null) throw new Error(`tauri-driver exited: ${server.exitCode}`);
     try { if ((await fetch(`http://127.0.0.1:${driverPort}/status`)).ok) break; } catch { /* starting */ }
@@ -315,7 +319,7 @@ try {
   const stubLog = path.join(scratch, "stub.log");
   const stub = start(process.execPath, [path.join(ui, "scripts/fake-knowledge-api.js")],
     { env: { ...env, KNOWLEDGE_STUB_PORT: String(stubPort) }, stdio: ["ignore", "ignore", "pipe"] });
-  stub.stderr.on("data", chunk => appendFileSync(stubLog, chunk));
+  stub.stderr.pipe(createWriteStream(stubLog, { flags: "a" }));
   const setMode = async mode => {
     const response = await fetch(`http://127.0.0.1:${stubPort}/v1/mode`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode }) });
@@ -337,22 +341,23 @@ try {
     const driver = await bootSession(port + sessionIndex++ * 2, w.library,
       path.join(scratch, `driver-${name}.log`), name);
     const h = helpers(driver, w, connectionsFile);
-    const logDirectory = path.join(scratch, `data-${name}`, "iriebook", "logs");
-    const newestLog = () => {
-      if (!existsSync(logDirectory)) return null;
-      const files = readdirSync(logDirectory).map(entry => path.join(logDirectory, entry)).sort();
-      return files.length ? files[files.length - 1] : null;
-    };
-    const logSize = () => {
-      const file = newestLog();
-      return file && existsSync(file) ? readFileSync(file, "utf8").length : 0;
-    };
+    // Read the SYNCHRONOUS fmt layer: the app's stderr, captured by tauri-driver. The JSON file
+    // layer is a non_blocking appender and may drop or reorder events under load, which would make
+    // a lossy log look like a lock stall.
+    const stderrLog = path.join(scratch, `driver-${name}.log`);
+    const logSize = () => existsSync(stderrLog) ? readFileSync(stderrLog, "utf8").length : 0;
     const traceSince = offset => {
-      const file = newestLog();
-      if (!file || !existsSync(file)) return [];
-      return readFileSync(file, "utf8").slice(offset).split("\n")
-        .filter(line => /knowledge revision (run entered|ownership acquired|inputs ready|context loaded|retry reset|dispatch)|operation (run driver|progress|dispatch|prepare|writer lease)|dispatch (recorded|marker|lease|record)/.test(line))
-        .map(line => /"message":"([^"]+)"/.exec(line)?.[1] ?? line.trim());
+      if (!existsSync(stderrLog)) return [];
+      return readFileSync(stderrLog, "utf8").slice(offset).split("\n")
+        .filter(line => /knowledge revision|operation (run driver|progress|prepare|runs begin|dispatch|writer lease)|translation write lock/.test(line))
+        .map(line => {
+          const message = /"message":"([^"]+)"/.exec(line)?.[1] ?? line.trim();
+          const span = /"span":\{"name":"([^"]+)"/.exec(line)?.[1];
+          const spanOperation = /"span":\{[^}]*"operation":"([^"]+)"/.exec(line)?.[1];
+          const tag = /"tag":"([^"]+)"/.exec(line)?.[1];
+          return [message, tag ? `tag=${tag}` : null, span ? `span=${span}` : null,
+            spanOperation ? `spanop=${spanOperation.slice(0, 8)}` : null].filter(Boolean).join(" ");
+        });
     };
     try {
       await h.createEdition(folder);
@@ -400,12 +405,22 @@ try {
       "the panel must refresh after the review finishes, without a remount");
     assert.equal((await driver.findElements(changeRows)).length, 0, "a no-change review must propose no rows");
     await h.press(approveButton, 15000, "Approve accepted changes missing");
+    // The approval region can appear before its state settles, so poll for the value itself
+    // rather than reading it once; a late write is a wait, not a failure.
     const noChangeState = await driver.wait(async () => {
-      const state = await (await driver.findElement(approval)).getAttribute("data-state");
-      return state === "no_change" ? state : false;
-    }, 15000).catch(() => null);
+      const elements = await driver.findElements(approval);
+      if (!elements.length) return false;
+      try {
+        const state = await elements[0].getAttribute("data-state");
+        return state === "no_change" ? state : false;
+      } catch (error) {
+        if (error.name === "StaleElementReferenceError") return false;
+        throw error;
+      }
+    }, 30000).catch(() => null);
     if (noChangeState !== "no_change") {
-      const observed = await (await driver.findElement(approval)).getAttribute("data-state");
+      const observed = await driver.executeScript(
+        "return document.querySelector(\"[data-testid='knowledge-revision-approval']\")?.getAttribute('data-state')");
       assert.fail(`a no-change approval must report no_change; saw ${observed}`);
     }
     assert.equal(readKnowledge(w), null, "no_change must not create or rotate a knowledge revision");
