@@ -226,14 +226,17 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     openConnections, openAdvanced, addStubConnection, assignRole, setSelectValue };
 }
 
-async function bootSession(driverPort, workspacePath, sessionName) {
+async function bootSession(driverPort, workspacePath, sessionName, logPath) {
   const sessionEnv = { ...env,
     XDG_CONFIG_HOME: path.join(scratch, `config-${sessionName}`),
     XDG_DATA_HOME: path.join(scratch, `data-${sessionName}`),
     IRIEBOOK_WORKSPACE: workspacePath };
   const server = start(process.env.TAURI_DRIVER_PATH || "tauri-driver",
     ["--native-driver", nativeDriver, "--port", String(driverPort), "--native-port", String(driverPort + 1)],
-    { env: sessionEnv });
+    { env: sessionEnv, stdio: ["ignore", "ignore", logPath ? "pipe" : "ignore"] });
+  // The driver's stderr carries the app's own panics; a quiet task death is exactly the shape
+  // that looks like "the run never started", so keep it next to the fixture.
+  if (logPath) server.stderr.on("data", chunk => appendFileSync(logPath, chunk));
   for (let i = 0; i < 150; i++) {
     if (server.exitCode !== null) throw new Error(`tauri-driver exited: ${server.exitCode}`);
     try { if ((await fetch(`http://127.0.0.1:${driverPort}/status`)).ok) break; } catch { /* starting */ }
@@ -349,7 +352,8 @@ try {
 
   const w = makeLibrary("assessment");
   const connectionsFile = () => path.join(scratch, "data-assess", "iriebook", "connections", "connections.json");
-  let driver = await bootSession(port, w.library, "assess");
+  const driverLog = path.join(scratch, "driver.log");
+  let driver = await bootSession(port, w.library, "assess", driverLog);
   let helpers = locatorHelpers(driver, w, connectionsFile);
   let findings = [];
   let anchors = {};
@@ -380,8 +384,12 @@ try {
       return false;
     }, 60000).catch(error => `timeout: ${error.message}`);
     assert.ok(String(started).startsWith("state:"), `the assessment did not start: ${started}`);
-    await driver.wait(async () => (await helpers.text(statusState)) === "Completed", 60000,
-      "the assessment never completed");
+    await driver.wait(async () => {
+      if ((await helpers.text(statusState)) === "Completed") return true;
+      const errors = await helpers.text(By.css("[data-testid='assessment-section'] p[role='alert']"));
+      if (errors) throw new Error(`the assessment reported an error: ${errors}`);
+      return false;
+    }, 60000, "the assessment never completed");
     await helpers.locate(reportSection, 15000, "the assessment report never appeared");
 
     const reportText = await helpers.text(reportSection);
@@ -444,7 +452,7 @@ try {
   }
 
   // ---- A fresh process reads the same findings from disk -------------------
-  driver = await bootSession(port + 2, w.library, "assess");
+  driver = await bootSession(port + 2, w.library, "assess", driverLog);
   helpers = locatorHelpers(driver, w, connectionsFile);
   try {
     await helpers.openEdition();
