@@ -33,14 +33,19 @@ pub struct OverlaySpan {
     pub end: u32,
     /// Content identity of the side this span belongs to.
     pub snapshot_id: String,
-    /// Accessible name; includes kind, text and the underlying applicability/disclosure.
-    pub label: String,
     /// Rationale / source-to-preferred detail, never a second status source.
     pub detail: Option<String>,
     pub finding_id: Option<String>,
     pub knowledge_id: Option<String>,
+    /// Findings only: structured facts the presentation layer composes into its i18n sentence.
+    pub category: Option<String>,
+    pub severity: Option<String>,
+    pub target: Option<String>,
     /// Findings only: `ready | no-suggestion | ambiguous | absent`.
     pub applicability: Option<String>,
+    /// Terminology only: structured source and preferred forms.
+    pub source_term: Option<String>,
+    pub preferred: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -59,6 +64,8 @@ pub fn overlays(
     translation_text: &str,
 ) -> Result<OverlayView> {
     let edition = edition_path(book_path)?;
+    // This reuses the panel's full projection. If overlay fetches become frequent, narrow this to
+    // the latest verified report plus its findings instead of listing/inspecting every operation.
     let view = assessment.view(book_path, library_path, chapter, translation_text)?;
     let knowledge = TranslationKnowledgeManager.read(&edition)?;
     let mut spans = Vec::new();
@@ -77,11 +84,15 @@ pub fn overlays(
                 start,
                 end,
                 snapshot_id: finding.snapshot_id.clone(),
-                label: finding_label(finding),
                 detail: Some(finding_detail(finding)),
                 finding_id: Some(finding.id.clone()),
                 knowledge_id: None,
+                category: Some(finding.category.clone()),
+                severity: Some(finding.severity.clone()),
+                target: finding.target.clone(),
                 applicability: Some(finding.applicability.clone()),
+                source_term: None,
+                preferred: None,
             });
         }
     }
@@ -120,14 +131,15 @@ pub fn overlays(
                     start: navigation_start,
                     end: navigation_end,
                     snapshot_id: SnapshotId::for_text(text).as_str().to_owned(),
-                    label: format!(
-                        "Terminology: {} (source: {})",
-                        terminology.preferred, terminology.source
-                    ),
                     detail: Some(entry.rationale.clone()),
                     finding_id: None,
                     knowledge_id: Some(entry.id.to_string()),
+                    category: None,
+                    severity: None,
+                    target: None,
                     applicability: None,
+                    source_term: Some(terminology.source.clone()),
+                    preferred: Some(terminology.preferred.clone()),
                 });
             }
         }
@@ -139,16 +151,6 @@ pub fn overlays(
         translation_snapshot_id: SnapshotId::for_text(translation_text).as_str().to_owned(),
         spans,
     })
-}
-
-fn finding_label(finding: &crate::translation_assessment::AssessmentFindingView) -> String {
-    format!(
-        "Assessment finding, {} {}. {} Applicability: {}.",
-        finding.category,
-        finding.severity,
-        finding.target.as_deref().unwrap_or_default(),
-        finding.applicability
-    )
 }
 
 fn finding_detail(finding: &crate::translation_assessment::AssessmentFindingView) -> String {

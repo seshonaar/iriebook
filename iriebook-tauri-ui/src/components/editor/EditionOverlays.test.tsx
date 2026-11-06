@@ -7,7 +7,8 @@ const text = "One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n";
 const target = "The lantern burned low.";
 const start = text.indexOf(target);
 const end = start + target.length;
-const label = "Assessment finding, voice major. The lantern burned low. Applicability: ready.";
+const findingLabel = "editor.overlay.finding";
+const terminologyLabel = "editor.overlay.terminology";
 
 function workspace(): EditorWorkspace {
   return {
@@ -41,14 +42,16 @@ describe("editor overlays", () => {
         translation_snapshot_id: "translation-snapshot",
         spans: [{
           id: "finding:finding-1", kind: "finding", side: "translation",
-          start, end, snapshot_id: "translation-snapshot", label,
+          start, end, snapshot_id: "translation-snapshot",
           detail: "The dry tone turned lyrical. Suggestion: The lantern guttered.",
-          finding_id: "finding-1", knowledge_id: null, applicability: "ready",
+          finding_id: "finding-1", knowledge_id: null, category: "voice", severity: "major",
+          target, applicability: "ready", source_term: null, preferred: null,
         }, {
           id: "knowledge:term-1:source:0", kind: "terminology", side: "source",
           start: 0, end: 5, snapshot_id: "source-snapshot",
-          label: "Terminology: preferred (source: source)",
-          detail: "Reviewed terminology", finding_id: null, knowledge_id: "term-1", applicability: null,
+          detail: "Reviewed terminology", finding_id: null, knowledge_id: "term-1",
+          category: null, severity: null, target: null, applicability: null,
+          source_term: "source", preferred: "preferred",
         }],
       },
     });
@@ -63,14 +66,14 @@ describe("editor overlays", () => {
     });
     expect(mark).toHaveTextContent("The lantern burned low.");
     expect(mark).toHaveAttribute("data-overlay-kind", "finding");
-    expect(mark).toHaveAttribute("aria-label", label);
+    expect(mark).toHaveAttribute("aria-label", findingLabel);
 
     const translation = screen.getByRole("region", { name: "editor.translation" });
     const navigator = within(translation).getByTestId("overlay-select-translation");
     fireEvent.change(navigator, { target: { value: "finding:finding-1" } });
     const activated = await screen.findByTestId("overlay-activation");
     expect(activated).toHaveAttribute("data-finding-id", "finding-1");
-    expect(activated).toHaveTextContent(label);
+    expect(activated).toHaveTextContent(findingLabel);
     expect(activated).toHaveTextContent("The dry tone turned lyrical.");
 
     const source = screen.getByRole("region", { name: "editor.source" });
@@ -82,6 +85,6 @@ describe("editor overlays", () => {
     fireEvent.change(sourceNavigator, { target: { value: "knowledge:term-1:source:0" } });
     const termActivated = await screen.findByTestId("overlay-activation");
     expect(termActivated).toHaveAttribute("data-knowledge-id", "term-1");
-    expect(termActivated).toHaveTextContent("Terminology: preferred (source: source)");
+    expect(termActivated).toHaveTextContent(terminologyLabel);
   });
 });

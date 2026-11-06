@@ -373,13 +373,28 @@ async fn overlays_use_one_projection_and_findings_outrank_terminology() {
         finding_span.finding_id.as_deref(),
         Some(finding.id.as_str())
     );
-    assert!(finding_span.label.contains("Assessment finding"));
+    assert_eq!(finding_span.category.as_deref(), Some("voice"));
+    assert_eq!(finding_span.severity.as_deref(), Some("major"));
+    assert_eq!(
+        finding_span.target.as_deref(),
+        Some("The lantern burned low.")
+    );
+    assert_eq!(finding_span.applicability.as_deref(), Some("ready"));
 
     assert!(overlay.spans.iter().any(|span| {
-        span.kind == "terminology" && span.side == "translation" && span.label.contains("sentence")
+        span.kind == "terminology"
+            && span.side == "translation"
+            && span.preferred.as_deref() == Some("sentence")
     }));
     assert!(overlay.spans.iter().any(|span| {
-        span.kind == "terminology" && span.side == "source" && span.label.contains("propoziție")
+        span.kind == "terminology"
+            && span.side == "source"
+            && span.source_term.as_deref() == Some("Prima propoziție")
+    }));
+    assert!(!overlay.spans.iter().any(|span| {
+        span.kind == "terminology"
+            && span.side == "source"
+            && span.preferred.as_deref() == Some("sentence")
     }));
 
     let finding_start = finding.navigation_start.unwrap();
