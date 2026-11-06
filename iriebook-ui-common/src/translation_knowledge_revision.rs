@@ -5,7 +5,7 @@
 //! parses the small decision vocabulary and detaches the run through the shared progress driver.
 
 use crate::{
-    edition_lineage::{edition_folder, resolve_edition_source, source_folder},
+    edition_lineage::{edition_folder, source_folder},
     translation_generation::{kind_label, status_label},
     translation_knowledge::{KnowledgeEntryView, entry_view, kind_fields},
 };
@@ -220,12 +220,7 @@ impl TranslationKnowledgeRevisionService {
         let edition = edition_folder(book_path)?;
         let config = self.compose(request.connection.as_deref())?;
         let effort = config.reasoning_effort.unwrap_or_default();
-        let (_, source_manuscript) =
-            resolve_edition_source(Path::new(&request.library_path), &edition)?;
-        let source = source_manuscript
-            .parent()
-            .context("Source manuscript has no book folder")?
-            .to_path_buf();
+        let source = source_folder(&request.library_path, &edition)?;
         let manifest =
             TranslationStore::load_edition(&edition)?.context("Edition manifest is missing")?;
         let chapter = ChapterId::try_from(request.chapter.as_str())?;
@@ -370,7 +365,12 @@ impl TranslationKnowledgeRevisionService {
     ) -> Result<KnowledgeRevisionOperationView> {
         let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
-        Ok(operation_view(&self.manager.cancel(&edition, id)?))
+        let operation = self.manager.cancel(&edition, id)?;
+        ensure!(
+            operation.kind() == OperationKind::ReviseKnowledge,
+            "This operation is not a knowledge revision"
+        );
+        Ok(operation_view(&operation))
     }
 
     pub fn acknowledge(

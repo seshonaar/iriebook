@@ -21,8 +21,10 @@ export function TranslationKnowledgeRevision({
 }) {
   const { t } = useTranslation();
   const revision = useKnowledgeRevision(bookPath, libraryPath, chapter, active, onChanged);
-  const operation = revision.view.operations[0] ?? null;
   const record = revision.view.latest;
+  const operation = record
+    ? revision.view.operations.find(candidate => candidate.id === record.operation) ?? null
+    : revision.view.operations[0] ?? null;
   const [decisions, setDecisions] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
