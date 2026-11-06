@@ -253,6 +253,33 @@ try {
   const connectionsFile = () => path.join(scratch, "data-probe", "iriebook", "connections", "connections.json");
   const chatPosts = () => (existsSync(stubLog) ? (readFileSync(stubLog, "utf8").match(/POST \/v1\/chat\/completions/g) ?? []).length : 0);
 
+  // The app's own tracing goes to a rolling file under the shared data root; every session
+  // appends to it, so each iteration reads only the bytes written after it pressed start.
+  const logDirectory = path.join(scratch, "data-probe", "iriebook", "logs");
+  const newestLog = () => {
+    if (!existsSync(logDirectory)) return null;
+    const files = readdirSync(logDirectory).map(name => path.join(logDirectory, name)).sort();
+    return files.length ? files[files.length - 1] : null;
+  };
+  const logSize = () => {
+    const file = newestLog();
+    return file && existsSync(file) ? readFileSync(file, "utf8").length : 0;
+  };
+  const traceSince = offset => {
+    const file = newestLog();
+    if (!file || !existsSync(file)) return [];
+    return readFileSync(file, "utf8").slice(offset).split("\n")
+      .filter(line => /assessment (run|progress|dispatch|ownership)/.test(line))
+      .map(line => {
+        const message = /"message":"([^"]+)"/.exec(line)?.[1] ?? line.trim();
+        const operation = /"operation":"([^"]+)"/.exec(line)?.[1];
+        const batch = /"batch":(\d+)/.exec(line)?.[1];
+        const timestamp = /"timestamp":"([^"]+)"/.exec(line)?.[1] ?? "";
+        return [timestamp.slice(11, 23), message, operation ? `op=${operation.slice(0, 8)}` : null,
+          batch !== undefined ? `batch=${batch}` : null].filter(Boolean).join(" ");
+      });
+  };
+
   // ---- Setup: an edition with a translation and the stub assessor ----------
   {
     const driver = await bootSession(port, w.library, "probe", path.join(scratch, "driver-setup.log"));
@@ -292,6 +319,7 @@ try {
       await h.openEdition();
       await instrument(driver);
       const known = new Set(existsSync(w.operationsDir) ? readdirSync(w.operationsDir) : []);
+      const logOffset = logSize();
       await h.press(startButton, 15000, "Assess this chapter missing");
 
       // Observe for up to 12s: a dispatch or a settle ends the wait.
@@ -318,6 +346,7 @@ try {
       const moved = entry.newOperations.some(operation => operation && operation.status !== "planned");
       entry.dispatched = moved || entry.chatPosts > 0;
       entry.startState = entry.newOperations.length ? "planned" : null;
+      entry.trace = traceSince(logOffset);
       if (!entry.startState) {
         entry.startResult = await h.text(By.css("[data-testid='assessment-start-result']"));
         if (!entry.startResult) {
@@ -356,10 +385,13 @@ try {
         console.log(`  secondStart: ${entry.secondStart}`);
         console.log(`  secondDispatched: ${entry.secondDispatched}`);
         console.log(`  startState: ${entry.startState} newOperations: ${JSON.stringify(entry.newOperations)}`);
+        console.log("  trace:");
+        for (const line of entry.trace) console.log(`    ${line}`);
         break;
       }
       report.iterations.push(entry);
       console.log(`iteration ${iteration}: ${entry.dispatched ? "dispatched" : "settled"} (${entry.status}, ${entry.chatPosts} request)`);
+      for (const line of entry.trace) console.log(`    ${line}`);
     } finally {
       try { await driver.quit(); } catch { /* gone */ }
       await new Promise(resolve => setTimeout(resolve, 800));
