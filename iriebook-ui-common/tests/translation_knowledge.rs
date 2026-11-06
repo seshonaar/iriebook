@@ -170,6 +170,16 @@ fn a_stale_revision_is_refused_and_the_view_remains_recoverable() {
 }
 
 #[test]
+fn blank_guidance_is_refused_by_the_manager_not_the_adapter() {
+    let f = Fixture::new();
+    let mut draft = guidance("Dry.");
+    draft.kind.text = Some("   ".into());
+    let error = add(f.book(), None, draft).unwrap_err();
+    assert!(format!("{error:#}").contains("guidance text"), "{error:#}");
+    assert!(knowledge_view(f.book()).unwrap().entries.is_empty());
+}
+
+#[test]
 fn unknown_categories_are_refused_before_the_manager() {
     let f = Fixture::new();
     let mut draft = guidance("Dry.");
