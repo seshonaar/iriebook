@@ -156,9 +156,11 @@ pub(crate) fn prepare<'a>(
         signal,
         _owned: owned,
     };
+    tracing::info!(operation = %id, "operation prepare recovery checking");
     if let Some(recovered) = store.lease_wait()?.recover(&operation, Utc::now())? {
         operation = recovered;
     }
+    tracing::info!(operation = %id, "operation prepare recovery returned");
     if operation.status == OperationStatus::Completed {
         return Ok(RunPreparation::Completed { guard, operation });
     }
