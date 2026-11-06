@@ -221,7 +221,7 @@ async function instrument(driver) {
     for (const event of ["translation-assessment-finished-event", "translation-assessment-failed-event",
       "translation-assessment-progress-event"]) {
       const handler = window.__TAURI_INTERNALS__.transformCallback(payload => {
-        window.__probe.events.push({ event, payload });
+        window.__probe.events.push({ event, payload, at: Date.now() });
       });
       window.__TAURI_INTERNALS__.invoke("plugin:event|listen", { event, target: { kind: "Any" }, handler })
         .catch(error => window.__probe.errors.push(String(error)));
@@ -358,43 +358,141 @@ try {
       }
 
       if (!entry.dispatched && entry.status !== "Completed") {
-        // ---- Stuck: run the discriminators --------------------------------
+        // A start that did not dispatch. The sweep keeps going so the rate is measured; the full
+        // discriminators run once, on the first occurrence.
         entry.stuck = true;
-        const chapter = JSON.parse(readFileSync(w.chaptersJson, "utf8")).chapters[0].id;
-        entry.viewProbe = await driver.executeScript(`
-          const view = window.__TAURI_INTERNALS__.invoke("translation_assessment_view", {
-            bookPath: arguments[0], libraryPath: arguments[1], chapter: arguments[2],
-            currentText: arguments[3],
-          }).then(value => "ok:" + (value.operations?.[0]?.status ?? "none")).catch(error => "err:" + error);
-          const timeout = new Promise(resolve => setTimeout(() => resolve("timeout"), 5000));
-          return Promise.race([view, timeout]);`,
-        w.editionBookPath, w.library, chapter, readFileSync(w.editionBookPath, "utf8")).catch(error => `probe failed: ${error.message}`);
-        entry.secondStart = await driver.executeScript(`
-          const attempt = window.__TAURI_INTERNALS__.invoke("translation_assessment_start", {
-            bookPath: arguments[0],
-            request: { chapter: arguments[1], connection: null, library_path: arguments[2] },
-          }).then(value => "ok:" + value.state).catch(error => "err:" + error);
-          const timeout = new Promise(resolve => setTimeout(() => resolve("timeout"), 8000));
-          return Promise.race([attempt, timeout]);`,
-        w.editionBookPath, chapter, w.library).catch(error => `second start failed: ${error.message}`);
-        entry.secondDispatched = chatPosts() > postsBefore + entry.chatPosts;
-        report.stuck = entry;
+        report.failures = (report.failures ?? 0) + 1;
+        console.log(`FAILED START at iteration ${iteration}: status=${entry.status}`);
+        if (!report.stuck) {
+          const chapter = JSON.parse(readFileSync(w.chaptersJson, "utf8")).chapters[0].id;
+          entry.viewProbe = await driver.executeScript(`
+            const view = window.__TAURI_INTERNALS__.invoke("translation_assessment_view", {
+              bookPath: arguments[0], libraryPath: arguments[1], chapter: arguments[2],
+              currentText: arguments[3],
+            }).then(value => "ok:" + (value.operations?.[0]?.status ?? "none")).catch(error => "err:" + error);
+            const timeout = new Promise(resolve => setTimeout(() => resolve("timeout"), 5000));
+            return Promise.race([view, timeout]);`,
+          w.editionBookPath, w.library, chapter, readFileSync(w.editionBookPath, "utf8")).catch(error => `probe failed: ${error.message}`);
+          entry.secondStart = await driver.executeScript(`
+            const attempt = window.__TAURI_INTERNALS__.invoke("translation_assessment_start", {
+              bookPath: arguments[0],
+              request: { chapter: arguments[1], connection: null, library_path: arguments[2] },
+            }).then(value => "ok:" + value.state).catch(error => "err:" + error);
+            const timeout = new Promise(resolve => setTimeout(() => resolve("timeout"), 8000));
+            return Promise.race([attempt, timeout]);`,
+          w.editionBookPath, chapter, w.library).catch(error => `second start failed: ${error.message}`);
+          entry.secondDispatched = chatPosts() > postsBefore + entry.chatPosts;
+          report.stuck = entry;
+          console.log(`  viewProbe: ${entry.viewProbe}`);
+          console.log(`  secondStart: ${entry.secondStart} secondDispatched: ${entry.secondDispatched}`);
+          console.log(`  startState: ${entry.startState} newOperations: ${JSON.stringify(entry.newOperations)}`);
+          for (const line of entry.trace) console.log(`    ${line}`);
+          for (const event of entry.events) {
+            if (event.event.includes("failed")) console.log(`    FAILED EVENT: ${String(event.payload).slice(0, 220)}`);
+          }
+        }
         report.iterations.push(entry);
-        console.log(`STUCK at iteration ${iteration}: status=${entry.status} dispatched=${entry.dispatched}`);
-        console.log(`  viewProbe: ${entry.viewProbe}`);
-        console.log(`  secondStart: ${entry.secondStart}`);
-        console.log(`  secondDispatched: ${entry.secondDispatched}`);
-        console.log(`  startState: ${entry.startState} newOperations: ${JSON.stringify(entry.newOperations)}`);
-        console.log("  trace:");
-        for (const line of entry.trace) console.log(`    ${line}`);
-        break;
+        continue;
       }
+
       report.iterations.push(entry);
       console.log(`iteration ${iteration}: ${entry.dispatched ? "dispatched" : "settled"} (${entry.status}, ${entry.chatPosts} request)`);
       for (const line of entry.trace) console.log(`    ${line}`);
     } finally {
       try { await driver.quit(); } catch { /* gone */ }
       await new Promise(resolve => setTimeout(resolve, 800));
+    }
+  }
+
+  // ---- Deterministic recovery check -----------------------------------------
+  // Hold the edition's writer lock from outside the app, press Assess, and verify the surface
+  // does what the fix promises: the payload is visible, the start control re-enables, and a retry
+  // after the lock is gone runs to completion.
+  {
+    const driverLog = path.join(scratch, "driver-recovery.log");
+    const driver = await bootSession(port + 8, w.library, "recovery", driverLog);
+    const h = helpers(driver, w, connectionsFile);
+    const recovery = { held: false };
+    try {
+      await h.openEdition();
+      await instrument(driver);
+      // How long do the read paths hold the writer lease they share with the start? Measured
+      // through the same commands the surface calls on chapter open.
+      const chapter = JSON.parse(readFileSync(w.chaptersJson, "utf8")).chapters[0].id;
+      const currentText = readFileSync(w.editionBookPath, "utf8");
+      const sourceText = readFileSync(path.join(w.editionDir, ".iriebook", "translation", "snapshots",
+        `${JSON.parse(readFileSync(w.chaptersJson, "utf8")).chapters[0].source}.md`), "utf8");
+      recovery.readTimings = await driver.executeScript(`
+        const time = async (command, args) => {
+          const started = performance.now();
+          try { await window.__TAURI_INTERNALS__.invoke(command, args); }
+          catch (error) { return -1; }
+          return Math.round(performance.now() - started);
+        };
+        const overlays = [];
+        const views = [];
+        for (let index = 0; index < 5; index++) {
+          overlays.push(await time("translation_overlays", { bookPath: arguments[0], libraryPath: arguments[1],
+            chapter: arguments[2], sourceText: arguments[3], translationText: arguments[4] }));
+          views.push(await time("translation_assessment_view", { bookPath: arguments[0], libraryPath: arguments[1],
+            chapter: arguments[2], currentText: arguments[4] }));
+        }
+        return { overlays, views };`,
+      w.editionBookPath, w.library, chapter, sourceText, currentText).catch(error => `timing failed: ${error.message}`);
+      console.log(`READ TIMINGS: ${JSON.stringify(recovery.readTimings)}`);
+
+      const lockPath = path.join(w.editionDir, ".iriebook", ".write.lock");
+      assert.ok(existsSync(lockPath), "the writer lock must exist after the edition is created");
+      const holder = spawn("flock", ["--exclusive", lockPath, "--command", "sleep 6"], { stdio: "ignore" });
+      recovery.held = true;
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+      const postsBefore = chatPosts();
+      await h.press(startButton, 15000, "Assess this chapter missing");
+      const surfaced = await driver.wait(async () => {
+        const alert = await h.text(By.css("[data-testid='assessment-section'] p[role='alert']"));
+        return alert && alert.length ? alert : false;
+      }, 8000).catch(() => null);
+      recovery.errorText = surfaced;
+      recovery.payloadVisible = !!surfaced && /write\.lock|being written by another operation|lock/i.test(surfaced);
+      recovery.startEnabledAfterFailure = await driver.wait(async () => {
+        const buttons = await driver.findElements(startButton);
+        if (!buttons.length) return false;
+        return buttons[0].isEnabled();
+      }, 8000).catch(() => false);
+
+      // Wait for the holder PROCESS to exit, not for a guessed duration: killing flock while its
+      // child still holds the inherited descriptor leaves the lock held.
+      await new Promise(resolve => {
+        if (holder.exitCode !== null) return resolve();
+        const timer = setTimeout(() => { holder.kill("SIGTERM"); resolve(); }, 15000);
+        holder.once("exit", () => { clearTimeout(timer); resolve(); });
+      });
+      recovery.holderExited = holder.exitCode !== null;
+      await driver.wait(async () => {
+        const enabled = await driver.findElements(startButton);
+        return enabled.length && (await enabled[0].isEnabled());
+      }, 10000, "the start control never re-enabled after the lock was released");
+
+      await h.press(startButton, 15000, "Assess this chapter missing (retry)");
+      const recovered = await driver.wait(async () => {
+        if (await h.text(statusState) === "Completed") return "completed";
+        if (chatPosts() > postsBefore) return "dispatched";
+        return false;
+      }, 30000).catch(() => "not-dispatched");
+      // Let the surface settle so the retry's own outcome, not the earlier error, is read.
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      recovery.retryOutcome = recovered;
+      recovery.retryError = await h.text(By.css("[data-testid='assessment-section'] p[role='alert']"));
+      recovery.retryStatus = await h.text(statusState);
+      recovery.retryEvents = await driver.executeScript("return window.__probe.events.map(event => ({ event: event.event, at: event.at, payload: event.payload }))");
+      report.recovery = recovery;
+      console.log(`RECOVERY: payloadVisible=${recovery.payloadVisible} startEnabled=${recovery.startEnabledAfterFailure} retry=${recovery.retryOutcome}`);
+      console.log(`  surfaced: ${String(recovery.errorText).slice(0, 200)}`);
+      console.log(`  retryStatus: ${recovery.retryStatus} retryError: ${String(recovery.retryError).slice(0, 200)}`);
+      console.log(`  retryEvents: ${JSON.stringify((recovery.retryEvents ?? []).map(event => event.event))}`);
+    } finally {
+      try { await driver.quit(); } catch { /* gone */ }
     }
   }
 
