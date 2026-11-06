@@ -34,6 +34,7 @@ pub mod managers;
 pub mod metadata_utils;
 pub mod pdf_profiles;
 pub mod processing;
+mod run_progress;
 pub mod session;
 pub mod translation_assessment;
 pub mod translation_connections;

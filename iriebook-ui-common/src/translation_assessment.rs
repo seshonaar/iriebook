@@ -49,7 +49,6 @@ use tauri_specta::Event;
 use uuid::Uuid;
 
 const PREVIEW_CACHE_LIMIT: usize = 64;
-const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// One durable assessment operation, with the status facts the surface renders.
 #[derive(Debug, Clone, Serialize, Type)]
@@ -371,28 +370,19 @@ impl TranslationAssessmentService {
         provider: &dyn iriebook::resource_access::translation_provider::TranslationProvider,
         progress: Option<&(dyn Fn(AssessmentOperationView) + Send + Sync)>,
     ) -> Result<AssessmentOutcomeView> {
-        tracing::info!(operation = %id, "assessment run driver entered");
         let future = self.manager.run(edition, id, provider);
-        tokio::pin!(future);
-        if let Some(progress) = progress
-            && let Ok(operation) = self.manager.read(edition, id)
-        {
-            tracing::info!(operation = %id, "assessment progress emitting");
-            progress(operation_view(&operation));
-            tracing::info!(operation = %id, "assessment progress emitted");
-        }
-        loop {
-            tokio::select! {
-                result = &mut future => return outcome_view(result?),
-                _ = tokio::time::sleep(PROGRESS_INTERVAL) => {
-                    if let Some(progress) = progress
-                        && let Ok(operation) = self.manager.read(edition, id)
-                    {
-                        progress(operation_view(&operation));
-                    }
-                }
-            }
-        }
+        let outcome = crate::run_progress::drive(
+            &id.to_string(),
+            future,
+            || {
+                self.manager
+                    .read(edition, id)
+                    .map(|operation| operation_view(&operation))
+            },
+            progress,
+        )
+        .await?;
+        outcome_view(outcome)
     }
 
     pub fn cancel(&self, book_path: &str, operation: &str) -> Result<AssessmentOperationView> {
