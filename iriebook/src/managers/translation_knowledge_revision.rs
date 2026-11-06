@@ -378,6 +378,7 @@ impl TranslationKnowledgeRevisionManager {
         id: OperationId,
         provider: &dyn TranslationProvider,
     ) -> Result<KnowledgeRevisionOutcome> {
+        tracing::info!(operation = %id, "knowledge revision run entered");
         let store = OperationStore::new(edition);
         let (mut operation, guard) = match operation_runs::prepare(
             &self.runs,
@@ -407,7 +408,9 @@ impl TranslationKnowledgeRevisionManager {
             }
             RunPreparation::Ready { guard, operation } => (operation, guard),
         };
+        tracing::info!(operation = %id, "knowledge revision ownership acquired");
         let current_work = self.current_work(edition, &operation)?;
+        tracing::info!(operation = %id, "knowledge revision inputs ready");
         match operation.resume_verdict(&current_work) {
             ResumeVerdict::Matches => {}
             ResumeVerdict::EvidenceChanged => {
@@ -474,9 +477,19 @@ impl TranslationKnowledgeRevisionManager {
                 .as_str()
             );
 
+            tracing::info!(
+                operation = %id,
+                batch = index,
+                "knowledge revision dispatch beginning"
+            );
             operation = store
                 .lease()?
                 .dispatch(&operation, index, digest, Utc::now())?;
+            tracing::info!(
+                operation = %id,
+                batch = index,
+                "knowledge revision dispatch recorded"
+            );
             match provider.translate(request, guard.signal().clone()).await {
                 Ok(response) => {
                     let origin = RevisionOrigin {
