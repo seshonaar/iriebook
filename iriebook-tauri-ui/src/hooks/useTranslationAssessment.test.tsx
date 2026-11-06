@@ -1,6 +1,13 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
+import type { Event } from "@tauri-apps/api/event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, events, type AssessmentOperationView, type AssessmentStartView } from "../bindings";
+import {
+  commands,
+  events,
+  type AssessmentOperationView,
+  type AssessmentOutcomeView,
+  type AssessmentStartView,
+} from "../bindings";
 import { useTranslationAssessment } from "./useTranslationAssessment";
 
 function operation(): AssessmentOperationView {
@@ -21,12 +28,49 @@ describe("assessment start recovery", () => {
     });
   });
 
+  it("does not re-lock the start control when completion beats the planned response", async () => {
+    let finishStart!: (value: { status: "ok"; data: AssessmentStartView }) => void;
+    vi.mocked(commands.translationAssessmentStart).mockImplementation(() =>
+      new Promise(resolve => { finishStart = resolve; }),
+    );
+    let finishRun!: (event: Event<AssessmentOutcomeView>) => void;
+    vi.mocked(events.translationAssessmentFinishedEvent.listen).mockImplementation(callback => {
+      finishRun = callback;
+      return Promise.resolve(() => {});
+    });
+
+    const { result } = renderHook(() => useTranslationAssessment(
+      "/library/edition/manuscript.md", "/library", "chapter-1", "Text", "r1", true,
+    ));
+    await waitFor(() => expect(commands.translationAssessmentView).toHaveBeenCalled());
+
+    await act(async () => {
+      const starting = result.current.start();
+      const completed = operation();
+      completed.status = "completed";
+      finishRun({
+        payload: { state: "completed", operation: completed } satisfies AssessmentOutcomeView,
+        event: "translation-assessment-finished-event",
+        id: 0,
+      });
+      finishStart({
+        status: "ok",
+        data: { state: "planned", operation: operation(), message: null, reason: null,
+          source_passages: null, translation_passages: null },
+      });
+      await starting;
+    });
+
+    expect(result.current.running).toBeNull();
+    expect(result.current.busy).toBe(false);
+  });
+
   it("shows the real failed-event reason and does not re-lock the start control", async () => {
     let finishStart!: (value: { status: "ok"; data: AssessmentStartView }) => void;
     vi.mocked(commands.translationAssessmentStart).mockImplementation(() =>
       new Promise(resolve => { finishStart = resolve; }),
     );
-    let fail!: Parameters<typeof events.translationAssessmentFailedEvent.listen>[0];
+    let fail!: (event: Event<string>) => void;
     vi.mocked(events.translationAssessmentFailedEvent.listen).mockImplementation(callback => {
       fail = callback;
       return Promise.resolve(() => {});
