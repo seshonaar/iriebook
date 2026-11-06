@@ -459,9 +459,9 @@ impl TranslationAssessmentManager {
         }
     }
 
-    /// A plain read: no recovery, no writes.
+    /// A plain read: no recovery, no writes and no writer lease.
     pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        OperationStore::new(edition).lease()?.load(id)
+        OperationStore::new(edition).read(id)
     }
 
     /// Read one assessment, disclosing any outcome a crash left unknown first, but only when
@@ -472,7 +472,10 @@ impl TranslationAssessmentManager {
             return Ok(operation);
         };
         let store = OperationStore::new(edition);
-        match store.lease()?.recover(&operation, Utc::now())? {
+        if !store.has_pending(id)? {
+            return Ok(operation);
+        }
+        match store.lease_wait()?.recover(&operation, Utc::now())? {
             Some(recovered) => Ok(recovered),
             None => Ok(operation),
         }
@@ -577,7 +580,7 @@ impl TranslationAssessmentManager {
         report: &AssessmentReport,
     ) -> Result<AssessmentStaleness> {
         let sources = translation_evidence::read(edition, source)?;
-        let workspace = self.editorial.open(edition)?;
+        let workspace = self.editorial.open_readonly(edition)?;
         let chapter = workspace
             .state
             .chapters
@@ -598,9 +601,7 @@ impl TranslationAssessmentManager {
     fn read_with_gate(&self, edition: &Path, report: AssessmentReport) -> Result<ReportReading> {
         // Absence is a gate refusal; an unreadable store or snapshot is an I/O error and must
         // not be reported as if the durable fact were gone.
-        let operation = OperationStore::new(edition)
-            .lease()?
-            .load_optional(report.provenance.operation)?;
+        let operation = OperationStore::new(edition).read_optional(report.provenance.operation)?;
         let source =
             EditorialStore::read_snapshot_optional(edition, &report.provenance.chapter_source)?;
         let translation =

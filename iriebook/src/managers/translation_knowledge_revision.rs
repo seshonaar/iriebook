@@ -530,9 +530,9 @@ impl TranslationKnowledgeRevisionManager {
         }
     }
 
-    /// A plain read: no recovery, no writes.
+    /// A plain read: no recovery, no writes and no writer lease.
     pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        OperationStore::new(edition).lease()?.load(id)
+        OperationStore::new(edition).read(id)
     }
 
     /// Read one revision, disclosing an unknown outcome first when nothing owns the chapter.
@@ -542,7 +542,10 @@ impl TranslationKnowledgeRevisionManager {
             return Ok(operation);
         };
         let store = OperationStore::new(edition);
-        match store.lease()?.recover(&operation, Utc::now())? {
+        if !store.has_pending(id)? {
+            return Ok(operation);
+        }
+        match store.lease_wait()?.recover(&operation, Utc::now())? {
             Some(recovered) => Ok(recovered),
             None => Ok(operation),
         }

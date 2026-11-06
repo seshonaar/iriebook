@@ -111,6 +111,25 @@ fn persisted(f: &Fixture) -> ChapterOperation {
 }
 
 #[test]
+fn read_views_do_not_take_the_writer_lease() {
+    let f = Fixture::new();
+    let operation = persisted(&f);
+    // A view projection must remain readable while an editor save or run owns the writer
+    // lease; only mutations need that ownership.
+    let _held = f.store().lease().unwrap();
+    assert_eq!(f.store().read(operation.id).unwrap(), operation);
+    assert_eq!(f.store().list().unwrap(), vec![operation]);
+}
+
+#[test]
+fn listing_skips_a_plan_folder_whose_record_is_not_published_yet() {
+    let f = Fixture::new();
+    let operations = f.edition.join(".iriebook/translation/operations");
+    fs::create_dir_all(operations.join(uuid::Uuid::new_v4().to_string())).unwrap();
+    assert!(f.store().list().unwrap().is_empty());
+}
+
+#[test]
 fn a_planned_operation_is_durable_before_any_dispatch() {
     let f = Fixture::new();
     let operation = persisted(&f);

@@ -101,6 +101,16 @@ impl EditorialManager {
         workspace(edition, state)
     }
 
+    /// Read-only open for view projections. Same state and captured-snapshot validation,
+    /// without taking the edition's writer lease while the snapshots are read.
+    pub fn open_readonly(&self, edition: &Path) -> Result<EditorialWorkspace> {
+        let state = EditorialStore::read_state(edition)?;
+        let snapshots = EditorialStore::read_state_snapshots(edition, &state)?;
+        self.transitions
+            .validate_state(&state, &snapshots, self.chapters.as_ref())?;
+        workspace(edition, state)
+    }
+
     pub fn save_chapter(
         &self,
         edition: &Path,
