@@ -12,7 +12,8 @@ use crate::utilities::{translation::EditionId, translation_chapters::ChapterId};
 use anyhow::{Result, ensure};
 use std::{
     collections::{HashMap, HashSet},
-    sync::RwLock,
+    sync::{RwLock, TryLockError},
+    time::Duration,
 };
 
 #[derive(Debug, Default)]
@@ -34,7 +35,33 @@ impl ChapterGenerationLocks {
     ) -> Result<ChapterGenerationLease<'_>> {
         ensure!(!chapter.is_nil(), "Chapter identity must not be nil");
         tracing::info!(edition = %edition, chapter = %chapter, "chapter generation lock waiting");
-        let mut held = self.write()?;
+        const ATTEMPTS: usize = 200;
+        let mut attempt = 0;
+        let mut held = loop {
+            match self.held.try_write() {
+                Ok(held) => break held,
+                Err(TryLockError::WouldBlock) if attempt + 1 < ATTEMPTS => {
+                    attempt += 1;
+                    tracing::info!(
+                        edition = %edition,
+                        chapter = %chapter,
+                        attempt,
+                        "chapter generation lock would_block; retrying"
+                    );
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(TryLockError::WouldBlock) => {
+                    anyhow::bail!(
+                        "Chapter generation ownership bookkeeping is busy; retry the operation"
+                    );
+                }
+                Err(TryLockError::Poisoned(_)) => {
+                    anyhow::bail!(
+                        "Chapter generation ownership is unavailable; retry the operation"
+                    );
+                }
+            }
+        };
         tracing::info!(edition = %edition, chapter = %chapter, "chapter generation lock registry acquired");
         let entry = held.entry(edition).or_default();
         ensure!(
@@ -77,14 +104,6 @@ impl ChapterGenerationLocks {
     ) -> Result<std::sync::RwLockReadGuard<'_, HashMap<EditionId, HashSet<ChapterId>>>> {
         self.held
             .read()
-            .map_err(|_| anyhow::anyhow!("Chapter generation ownership is unavailable"))
-    }
-
-    fn write(
-        &self,
-    ) -> Result<std::sync::RwLockWriteGuard<'_, HashMap<EditionId, HashSet<ChapterId>>>> {
-        self.held
-            .write()
             .map_err(|_| anyhow::anyhow!("Chapter generation ownership is unavailable"))
     }
 
