@@ -16,10 +16,13 @@ interface MarkdownEditorProps {
   readOnly?: boolean;
   onChange?: (text: string) => void;
   target?: MarkdownTarget;
+  /** A checked external edit (for example an applied finding) to load as one undoable
+   * transaction. Same-key saves leave this undefined. */
+  externalText?: string;
 }
 
 /** Replaceable Markdown widget. Persistence and chapter workflows stay in Rust. */
-export function MarkdownEditor({ documentKey, initialText, label, readOnly = false, onChange, target }: MarkdownEditorProps) {
+export function MarkdownEditor({ documentKey, initialText, label, readOnly = false, onChange, target, externalText }: MarkdownEditorProps) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -27,6 +30,8 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
   const attributes = useRef(new Compartment());
   const phrases = useRef(new Compartment());
   const current = useRef({ initialText, label, readOnly, onChange });
+  const externalEdit = useRef(false);
+  const appliedExternal = useRef<string | undefined>(externalText);
 
   useLayoutEffect(() => {
     current.current = { initialText, label, readOnly, onChange };
@@ -41,7 +46,7 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
         phrases.current.of([]),
         markdownTarget,
         EditorView.updateListener.of(update => {
-          if (update.docChanged) current.current.onChange?.(update.state.sliceDoc());
+          if (update.docChanged && !externalEdit.current) current.current.onChange?.(update.state.sliceDoc());
         }),
         EditorView.theme({
           "&": { height: "100%", minHeight: "16rem", backgroundColor: "transparent" },
@@ -78,6 +83,20 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
   useLayoutEffect(() => {
     if (view.current && target) navigateMarkdown(view.current, target);
   }, [target, documentKey]);
+
+  useLayoutEffect(() => {
+    const editor = view.current;
+    if (!editor || externalText === undefined || externalText === appliedExternal.current) return;
+    appliedExternal.current = externalText;
+    if (editor.state.sliceDoc() === externalText) return;
+    // One transaction, so the user can undo the applied finding with the editor's own history.
+    // The service already saved this text; do not queue a second save for the same change.
+    externalEdit.current = true;
+    editor.dispatch({
+      changes: { from: 0, to: editor.state.doc.length, insert: externalText },
+    });
+    externalEdit.current = false;
+  }, [externalText]);
 
   const run = (command: Command) => {
     if (view.current) { view.current.focus(); command(view.current); }

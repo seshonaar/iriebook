@@ -53,6 +53,98 @@
       "unavailable": "Credential store unavailable"
     }
   },
+  "assessment": {
+    "title": "Assessment",
+    "forChapter": "Assessment for this chapter",
+    "start": "Assess this chapter",
+    "stop": "Stop assessment",
+    "status": "Assessment status",
+    "progress": "{{completed}} of {{total}} batches completed",
+    "unknown": "Batches {{batches}} may already have run and been billed. Acknowledge them before resuming.",
+    "acknowledge": "I understand these may have been billed",
+    "report": "Assessment report",
+    "coverage": "Coverage",
+    "coverageState": {
+      "complete": "complete",
+      "partial": "partial"
+    },
+    "partialCoverage": "Only some batches produced a usable response. Uncovered batches: {{batches}}.",
+    "findings": "{{count}} findings",
+    "findingsList": "Assessment findings",
+    "noFindings": "The assessed batches found nothing to report.",
+    "noReport": "No assessment report yet.",
+    "outdated": "This report is outdated: the chapter or its context changed after it was assessed. Findings remain readable and are checked against the current text.",
+    "changed": {
+      "chapter_source": "chapter source",
+      "translation": "working translation",
+      "instructions": "manual instructions",
+      "knowledge": "knowledge"
+    },
+    "verdict": {
+      "acceptable": "Acceptable",
+      "needs_attention": "Needs attention",
+      "serious_issues": "Serious issues"
+    },
+    "category": {
+      "meaning": "Meaning",
+      "omission": "Omission",
+      "addition": "Addition",
+      "voice": "Voice",
+      "terminology": "Terminology",
+      "phrasing": "Phrasing"
+    },
+    "severity": {
+      "minor": "minor",
+      "major": "major",
+      "critical": "critical"
+    },
+    "navigate": "Show in chapter",
+    "preview": "Preview correction",
+    "previewTitle": "Preview",
+    "before": "Before",
+    "target": "Target",
+    "replacement": "Replacement",
+    "after": "After",
+    "suggestion": "Suggestion",
+    "apply": "Apply correction",
+    "applyState": {
+      "applied": "Applied and saved",
+      "stale": "The preview is stale; the text changed before this range. Preview the finding again.",
+      "refused": "The correction was not saved. The editor kept the pending change."
+    },
+    "state": {
+      "planned": "Planned",
+      "running": "Assessing",
+      "cancel_requested": "Stopping",
+      "incomplete": "Incomplete",
+      "completed": "Completed",
+      "superseded": "Superseded",
+      "cancelled": "Stopped",
+      "needs_acknowledgement": "Waiting for acknowledgement",
+      "inputs_changed": "The chapter changed since this assessment was planned",
+      "segmentation_changed": "The chapter is divided differently now",
+      "knowledge_selection_changed": "This build would select knowledge differently; assess again",
+      "already_finished": "This assessment is already finished"
+    },
+    "unaligned": "The source and working translation cannot be paired: {{source}} source passages and {{translation}} translation passages.",
+    "reason": {
+      "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window.",
+      "passage_exceeds_budget": "One paragraph cannot fit a single batch.",
+      "window_too_small": "The connection's context window leaves no room for the chapter.",
+      "empty_chapter": "This chapter has no translatable text.",
+      "knowledge_reserve_exceeds_budget": "Knowledge reserve leaves no room for the chapter.",
+      "knowledge_exceeds_reserve": "Active guidance needs more room than one batch allows for knowledge."
+    },
+    "uninterpretable": {
+      "missing_operation": "The assessment operation is missing; this report cannot be read as findings.",
+      "missing_snapshot": "An assessed snapshot is missing; this report cannot be read as findings.",
+      "wrong_text": "The report does not match the text it names; this report cannot be read as findings.",
+      "invalid_report": "The stored report is invalid; this report cannot be read as findings.",
+      "partition_diverged": "This build divides the source differently; assess the chapter again.",
+      "pair_diverged": "The source and translation no longer pair; assess the chapter again.",
+      "anchor_unverifiable": "A finding anchor could not be re-established; assess the chapter again."
+    }
+  },
   "generation": {
     "title": "Translation generation",
     "forChapter": "Generation for {{heading}}",

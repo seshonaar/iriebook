@@ -383,7 +383,7 @@ fn edition(book_path: &str) -> Result<&Path> {
         .context("An edition manuscript path is required")
 }
 
-fn kind_label(kind: ProviderKind) -> &'static str {
+pub(crate) fn kind_label(kind: ProviderKind) -> &'static str {
     match kind {
         ProviderKind::OpenRouter => "open_router",
         ProviderKind::OpenCodeGo => "open_code_go",
@@ -392,7 +392,7 @@ fn kind_label(kind: ProviderKind) -> &'static str {
     }
 }
 
-fn status_label(status: OperationStatus) -> &'static str {
+pub(crate) fn status_label(status: OperationStatus) -> &'static str {
     match status {
         OperationStatus::Planned => "planned",
         OperationStatus::Running => "running",
@@ -524,7 +524,7 @@ fn preview_view(preview: GenerationPreview) -> Result<GenerationPreviewView> {
     })
 }
 
-fn refusal_reason(
+pub(crate) fn refusal_reason(
     reason: &iriebook::engines::translation::context_budget::RefusalReason,
 ) -> String {
     use iriebook::engines::translation::context_budget::RefusalReason::*;

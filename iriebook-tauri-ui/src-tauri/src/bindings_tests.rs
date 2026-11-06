@@ -30,6 +30,19 @@ fn export_typescript_bindings() {
         );
     }
     for command in [
+        "translationAssessmentView",
+        "translationAssessmentStart",
+        "translationAssessmentCancel",
+        "translationAssessmentAcknowledge",
+        "translationAssessmentPreview",
+        "translationAssessmentApply",
+    ] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated assessment command {command}"
+        );
+    }
+    for command in [
         "translationInstructionsView",
         "translationInstructionsSave",
         "translationKnowledgeView",

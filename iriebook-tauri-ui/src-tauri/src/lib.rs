@@ -11,6 +11,7 @@ mod external_open;
 mod git;
 mod infrastructure;
 mod state;
+mod translation_assessment;
 mod translation_generation;
 mod translation_knowledge;
 mod translations;
@@ -62,6 +63,10 @@ fn init_tracing() {
 use iriebook_ui_common::{
     BookListChangedEvent, CoverReloadEvent, GitOperationProgressEvent,
     GoogleDocsBatchSyncUpdateEvent, GoogleDocsProgressEvent, ProcessingUpdateEvent,
+    translation_assessment::{
+        TranslationAssessmentFailedEvent, TranslationAssessmentFinishedEvent,
+        TranslationAssessmentProgressEvent,
+    },
     translation_generation::{
         TranslationGenerationFailedEvent, TranslationGenerationFinishedEvent,
         TranslationGenerationProgressEvent,
@@ -144,6 +149,13 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_generation::translation_generation_acknowledge,
             translation_generation::translation_generation_operations,
             translation_generation::translation_generation_operation,
+            // Translation: assessment runs, reports, findings and apply
+            translation_assessment::translation_assessment_view,
+            translation_assessment::translation_assessment_start,
+            translation_assessment::translation_assessment_cancel,
+            translation_assessment::translation_assessment_acknowledge,
+            translation_assessment::translation_assessment_preview,
+            translation_assessment::translation_assessment_apply,
             // Translation: manual instructions and knowledge entries
             translation_knowledge::translation_instructions_view,
             translation_knowledge::translation_instructions_save,
@@ -196,6 +208,9 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             TranslationGenerationProgressEvent,
             TranslationGenerationFinishedEvent,
             TranslationGenerationFailedEvent,
+            TranslationAssessmentProgressEvent,
+            TranslationAssessmentFinishedEvent,
+            TranslationAssessmentFailedEvent,
             updater::UpdateProgressEvent
         ])
 }
