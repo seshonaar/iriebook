@@ -56,6 +56,10 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        Self::new_with(TRANSLATION)
+    }
+
+    fn new_with(translation: &str) -> Self {
         let root = TempDir::new().unwrap();
         let library = root.path().to_path_buf();
         let book_folder = library.join("book");
@@ -78,7 +82,7 @@ impl Fixture {
         let drafts = Arc::new(EditorialDraftManager::new(editor.clone()));
         let checkpoint = drafts.start(&edition).unwrap();
         let checkpoint = drafts
-            .edit(&edition, &checkpoint, chapter, TRANSLATION)
+            .edit(&edition, &checkpoint, chapter, translation)
             .unwrap();
         drafts.flush(&edition, &checkpoint).unwrap();
         let structures = Arc::new(SourceStructureManager::new(
@@ -330,6 +334,45 @@ async fn start_resolves_the_assessor_role_and_publishes_a_completed_attempt() {
         .view(f.book(), f.library(), &f.chapter.to_string(), TRANSLATION)
         .unwrap();
     assert_eq!(view.report.expect("published report").coverage, "partial");
+}
+
+#[tokio::test]
+async fn navigation_offsets_are_utf16_units_not_bytes_on_both_paths() {
+    let text = "Zori 🌅.\n\nThe lantern burned low.\n\nThree.\n";
+    let f = Fixture::new_with(text);
+    f.publish_finding().await;
+    let target = "The lantern burned low.";
+    let byte_start = text.find(target).unwrap();
+    let byte_end = byte_start + target.len();
+    let utf16_start = text[..byte_start].encode_utf16().count();
+    let utf16_end = text[..byte_end].encode_utf16().count();
+    assert_ne!(
+        byte_start, utf16_start,
+        "the fixture must have a non-ASCII prefix"
+    );
+
+    let service = f.service();
+    let finding = service
+        .view(f.book(), f.library(), &f.chapter.to_string(), text)
+        .unwrap()
+        .report
+        .expect("report")
+        .findings
+        .into_iter()
+        .next()
+        .expect("finding");
+    assert_eq!(finding.range_start, Some(byte_start as u32));
+    assert_eq!(finding.range_end, Some(byte_end as u32));
+    assert_eq!(finding.navigation_start, Some(utf16_start as u32));
+    assert_eq!(finding.navigation_end, Some(utf16_end as u32));
+
+    let preview = service
+        .preview_finding(f.book(), &f.chapter.to_string(), &finding.id, text)
+        .unwrap();
+    assert_eq!(preview.range_start, Some(byte_start as u32));
+    assert_eq!(preview.range_end, Some(byte_end as u32));
+    assert_eq!(preview.navigation_start, Some(utf16_start as u32));
+    assert_eq!(preview.navigation_end, Some(utf16_end as u32));
 }
 
 #[tokio::test]

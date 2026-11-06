@@ -316,6 +316,8 @@ impl TranslationAssessmentService {
             )?,
             budget: ContextBudget::for_window(config.context_window, effort),
             effort,
+            // Current product default: rationales are written in the target language. A
+            // user-chosen review language would enter here and be frozen by the manager.
             review_language: manifest.target_language.as_str().to_owned(),
             source,
         };
