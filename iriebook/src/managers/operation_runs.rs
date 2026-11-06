@@ -41,8 +41,12 @@ impl OperationRuns {
         chapter: ChapterId,
         id: OperationId,
     ) -> Result<(ChapterGenerationLease<'a>, RunSignal<'a>)> {
+        tracing::info!(operation = %id, "operation runs begin waiting registry");
         let mut running = self.running.lock().unwrap();
+        tracing::info!(operation = %id, "operation runs begin registry acquired");
+        tracing::info!(operation = %id, "operation runs begin chapter lease waiting");
         let owned = locks.acquire(edition, chapter)?;
+        tracing::info!(operation = %id, "operation runs begin chapter lease acquired");
         let signal = CancellationSignal::new();
         running.insert(id, signal.clone());
         drop(running);
@@ -240,8 +244,10 @@ impl RunSignal<'_> {
 
 impl Drop for RunSignal<'_> {
     fn drop(&mut self) {
+        tracing::info!(operation = %self.id, "operation run signal dropping");
         if let Ok(mut running) = self.runs.running.lock() {
             running.remove(&self.id);
         }
+        tracing::info!(operation = %self.id, "operation run signal dropped");
     }
 }

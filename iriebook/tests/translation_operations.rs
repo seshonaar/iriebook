@@ -118,8 +118,9 @@ fn read_views_do_not_take_the_writer_lease() {
     let operation = persisted(&f);
     // A view projection must remain readable while an editor save or run owns the writer
     // lease; only mutations need that ownership.
-    let _held = f.store().lease().unwrap();
-    assert_eq!(f.store().read(operation.id).unwrap(), operation);
+    let store = f.store();
+    let _held = store.lease().unwrap();
+    assert_eq!(store.read(operation.id).unwrap(), operation);
     assert_eq!(f.store().list().unwrap(), vec![operation]);
 }
 

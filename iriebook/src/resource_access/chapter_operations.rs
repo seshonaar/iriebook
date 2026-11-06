@@ -196,6 +196,12 @@ pub struct OperationLease<'a> {
     _lock: TranslationWriteLock,
 }
 
+impl Drop for OperationLease<'_> {
+    fn drop(&mut self) {
+        tracing::info!(edition = %self.store.edition.display(), "operation writer lease dropping");
+    }
+}
+
 impl OperationLease<'_> {
     pub fn save_new(&self, operation: &ChapterOperation) -> Result<()> {
         operation.validate()?;
