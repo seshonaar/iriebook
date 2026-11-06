@@ -251,7 +251,7 @@ async function recordState(driver) {
 
 /** Wait for a terminal record. If the surface never updates, remount the panel once and
  *  retry: that distinguishes "the run did not settle" from "the surface did not refresh". */
-async function waitForRecord(driver, helpers, label, remount, statuses = ["proposed", "applied", "no_change"]) {
+async function waitForRecord(driver, helpers, label, remount, statuses = ["proposed", "applied", "no_change"], trace = () => []) {
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
     const state = await recordState(driver);
@@ -274,7 +274,9 @@ async function waitForRecord(driver, helpers, label, remount, statuses = ["propo
     }
   }
   const events = await driver.executeScript("return window.__probe?.events ?? []");
-  assert.fail(`${label} never completed (operation ${operation}); events: ${JSON.stringify(events).slice(0, 500)}`);
+  const boundaries = trace();
+  assert.fail(`${label} never completed (operation ${operation}); events: ${JSON.stringify(events).slice(0, 400)}; `
+    + `trace boundaries: ${JSON.stringify(boundaries)}`);
 }
 
 async function typeTranslation(driver, helpers, workspace, lines) {
@@ -335,12 +337,31 @@ try {
     const driver = await bootSession(port + sessionIndex++ * 2, w.library,
       path.join(scratch, `driver-${name}.log`), name);
     const h = helpers(driver, w, connectionsFile);
+    const logDirectory = path.join(scratch, `data-${name}`, "iriebook", "logs");
+    const newestLog = () => {
+      if (!existsSync(logDirectory)) return null;
+      const files = readdirSync(logDirectory).map(entry => path.join(logDirectory, entry)).sort();
+      return files.length ? files[files.length - 1] : null;
+    };
+    const logSize = () => {
+      const file = newestLog();
+      return file && existsSync(file) ? readFileSync(file, "utf8").length : 0;
+    };
+    const traceSince = offset => {
+      const file = newestLog();
+      if (!file || !existsSync(file)) return [];
+      return readFileSync(file, "utf8").slice(offset).split("\n")
+        .filter(line => /knowledge revision (run entered|ownership acquired|inputs ready|context loaded|retry reset|dispatch)|operation (run driver|progress|dispatch)|dispatch (recorded|marker|lease|record)/.test(line))
+        .map(line => /"message":"([^"]+)"/.exec(line)?.[1] ?? line.trim());
+    };
     try {
       await h.createEdition(folder);
       await typeTranslation(driver, h, w, ["## Chapter One", "", `${FIRST} ${SECOND}`]);
       await h.locate(assessmentSection, 15000, "the workspace never finished opening");
       await instrument(driver);
-      await scenario({ driver, helpers: h, workspace: w });
+      const logOffset = logSize();
+      await scenario({ driver, helpers: h, workspace: w,
+        trace: () => traceSince(logOffset) });
     } finally {
       try { await driver.quit(); } catch { /* gone */ }
       await new Promise(resolve => setTimeout(resolve, 1500));
@@ -348,7 +369,7 @@ try {
   };
 
   // ---- Scenario 1: no acceptance, role refusal, a valid no-change review ----
-  await session("knowledge-nochange", "knowledge-nochange-en", async ({ driver, helpers: h, workspace: w }) => {
+  await session("knowledge-nochange", "knowledge-nochange-en", async ({ driver, helpers: h, workspace: w, trace }) => {
     assert.ok(await h.text(noAcceptance), "a chapter without acceptance must explain the missing input");
     const startButton = await driver.findElement(revisionStart);
     assert.equal(await startButton.isEnabled(), false, "the review must not start without an acceptance");
@@ -374,7 +395,7 @@ try {
     await h.press(revisionStart, 15000, "Review accepted chapter missing");
     await driver.wait(async () => (await h.text(revisionOperation)) !== null, 30000,
       "the review operation never appeared");
-    const noChange = await waitForRecord(driver, h, "the no-change review", () => h.openEdition(), ["proposed"]);
+    const noChange = await waitForRecord(driver, h, "the no-change review", () => h.openEdition(), ["proposed"], trace);
     assert.equal(noChange.remounted, false,
       "the panel must refresh after the review finishes, without a remount");
     assert.equal((await driver.findElements(changeRows)).length, 0, "a no-change review must propose no rows");
@@ -392,7 +413,7 @@ try {
   });
 
   // ---- Scenario 2: an answering review publishes exactly what was accepted --
-  await session("knowledge-applied", "knowledge-applied-en", async ({ driver, helpers: h, workspace: w }) => {
+  await session("knowledge-applied", "knowledge-applied-en", async ({ driver, helpers: h, workspace: w, trace }) => {
     await h.press(acceptChapter, 15000, "Accept chapter missing");
     await driver.wait(async () => !(await h.text(noAcceptance)), 20000,
       "accepting the chapter must clear the no-acceptance note");
@@ -404,7 +425,7 @@ try {
     await h.press(revisionStart, 15000, "Review accepted chapter missing");
     await driver.wait(async () => (await h.text(revisionOperation)) !== null, 30000,
       "the review operation never appeared");
-    const first = await waitForRecord(driver, h, "the review", () => h.openEdition(), ["proposed"]);
+    const first = await waitForRecord(driver, h, "the review", () => h.openEdition(), ["proposed"], trace);
     assert.equal(first.remounted, false,
       "the panel must refresh after the review finishes, without a remount");
 
