@@ -33,7 +33,7 @@
     "rationale": "Rationale",
     "evidence": "Evidence",
     "noEvidence": "No evidence recorded.",
-    "terminology": "{{source}} → {{preferred}}"
+    "terminology": "{{source}} \u2192 {{preferred}}"
   },
   "status": {
     "active": "Active",
@@ -49,5 +49,93 @@
     "acceptance": "Learned from acceptance",
     "import": "Imported from donor",
     "manual_edit": "Edited by hand"
+  },
+  "revision": {
+    "title": "Reviewed knowledge changes",
+    "explanation": "A completed review proposes additions, revisions, merges and removals. Accept or reject each item explicitly; accepted items publish as one knowledge revision.",
+    "noAcceptance": "Accept a translated chapter before asking for a knowledge review.",
+    "start": "Review accepted chapter",
+    "resume": "Resume knowledge review",
+    "cancel": "Stop review",
+    "operation": "Review {{status}} \u00b7 {{completed}}/{{total}} batches",
+    "status": "Review record: {{status}}",
+    "baseline": "Baseline knowledge revision: {{revision}}",
+    "empty": "The model proposed no knowledge changes. Approving records that this acceptance was reviewed without changing knowledge.",
+    "accept": "Accept item",
+    "reject": "Reject item",
+    "decisionAccepted": "Accepted",
+    "decisionRejected": "Rejected",
+    "targets": "Affected entries",
+    "approve": "Approve accepted changes",
+    "reconcile": "Reconcile with current knowledge",
+    "needsDecisions": "Decide every proposed item before approving.",
+    "startState": {
+      "refused": "The review could not be planned: {{reason}}",
+      "existing": "A review already exists for this acceptance.",
+      "finished": "This acceptance has already been reviewed."
+    },
+    "operationStatus": {
+      "planned": "planned",
+      "running": "running",
+      "cancel_requested": "stopping",
+      "incomplete": "incomplete",
+      "completed": "completed",
+      "superseded": "superseded"
+    },
+    "recordStatus": {
+      "draft": "draft",
+      "proposed": "proposed",
+      "applying": "applying",
+      "applied": "applied",
+      "no_change": "no change"
+    },
+    "action": {
+      "add": "Add",
+      "revise": "Revise",
+      "merge": "Merge",
+      "remove": "Remove"
+    },
+    "approvalState": {
+      "applied": "The accepted changes were published as one knowledge revision.",
+      "no_change": "The review completed without changing knowledge.",
+      "already_finished": "This review was already finished.",
+      "already_learned": "Another review for this acceptance already published knowledge.",
+      "needs_reconciliation": "Knowledge changed after the proposal: {{changed}}. Review the current state before reconciling.",
+      "conflict": "Accepted change {{target}} no longer matches the frozen entry; nothing was written."
+    },
+    "appliedRevision": "Knowledge revision: {{revision}}"
+  },
+  "import": {
+    "title": "Import from a donor edition",
+    "explanation": "A donor import is a one-time, explicitly reviewed proposal from another edition of the same source book. Later donor changes do not flow.",
+    "open": "Import from donor",
+    "close": "Close import",
+    "dialogTitle": "Donor import review",
+    "separateActions": "Adopting entries adds knowledge. Copying edition instructions replaces the receiver\u2019s edition guidance; they are separate actions.",
+    "donorPath": "Donor edition manuscript",
+    "donorPlaceholder": "Choose the donor edition\u2019s manuscript.md",
+    "choose": "Choose donor file",
+    "chooseTitle": "Choose the donor edition manuscript",
+    "preview": "Preview donor entries",
+    "donorSummary": "Donor target language: {{donor}} \u00b7 receiver: {{receiver}}",
+    "reimportWarning": "Importing the same donor entry again creates another local entry; there is no duplicate check.",
+    "empty": "The donor has no knowledge entries.",
+    "languageSpecific": "Different target language",
+    "acceptEntry": "Adopt this entry",
+    "adopt": "Adopt accepted entries",
+    "copyInstructions": "Copy donor edition instructions",
+    "importedCount": "{{count}} entries adopted.",
+    "outcome": {
+      "imported": "The accepted entries were published as one knowledge revision.",
+      "no_change": "No entries were adopted; knowledge was not changed.",
+      "donor_changed": "The donor changed after preview. Preview the donor again.",
+      "receiver_changed": "Receiver knowledge changed after preview. Preview again before adopting.",
+      "unknown_entry": "The donor entry {{entry}} is no longer part of the preview."
+    },
+    "copyOutcome": {
+      "copied": "Donor edition instructions were copied, replacing the receiver\u2019s edition instructions.",
+      "no_donor_instructions": "The donor has no edition instructions; the receiver was left unchanged.",
+      "no_change": "The receiver already has the donor\u2019s edition instructions."
+    }
   }
 }

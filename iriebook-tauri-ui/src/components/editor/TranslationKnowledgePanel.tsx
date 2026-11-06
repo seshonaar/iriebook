@@ -6,6 +6,8 @@ import type {
   KnowledgeKindInput,
 } from "../../bindings";
 import { useTranslationKnowledge } from "../../hooks/useTranslationKnowledge";
+import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
+import { TranslationKnowledgeImport } from "./TranslationKnowledgeImport";
 
 const CATEGORIES = [
   "authorial_voice",
@@ -20,12 +22,16 @@ type Category = (typeof CATEGORIES)[number];
 export function TranslationKnowledgePanel({
   bookPath,
   libraryPath,
+  chapterId,
+  acceptanceId,
   active,
   attached,
   onChanged,
 }: {
   bookPath: string;
   libraryPath: string;
+  chapterId?: string;
+  acceptanceId?: string | null;
   active: boolean;
   attached: boolean;
   onChanged?: () => void;
@@ -98,6 +104,29 @@ export function TranslationKnowledgePanel({
           ))}
         </ul>
       </section>
+
+      {chapterId && (
+        <TranslationKnowledgeRevision
+          bookPath={bookPath}
+          libraryPath={libraryPath}
+          chapter={chapterId}
+          acceptance={acceptanceId ?? null}
+          active={active && attached}
+          onChanged={onChanged}
+        />
+      )}
+
+      <TranslationKnowledgeImport
+        bookPath={bookPath}
+        libraryPath={libraryPath}
+        editionInstructionHash={knowledge.instructions.edition?.hash ?? null}
+        active={active && attached}
+        onKnowledgeChanged={() => {
+          void knowledge.reload();
+          onChanged?.();
+        }}
+        onInstructionsChanged={() => void knowledge.reload()}
+      />
     </section>
   );
 }
