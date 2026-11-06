@@ -351,7 +351,7 @@ try {
       const file = newestLog();
       if (!file || !existsSync(file)) return [];
       return readFileSync(file, "utf8").slice(offset).split("\n")
-        .filter(line => /knowledge revision (run entered|ownership acquired|inputs ready|context loaded|retry reset|dispatch)|operation (run driver|progress|dispatch)|dispatch (recorded|marker|lease|record)/.test(line))
+        .filter(line => /knowledge revision (run entered|ownership acquired|inputs ready|context loaded|retry reset|dispatch)|operation (run driver|progress|dispatch|prepare|writer lease)|dispatch (recorded|marker|lease|record)/.test(line))
         .map(line => /"message":"([^"]+)"/.exec(line)?.[1] ?? line.trim());
     };
     try {
@@ -413,7 +413,9 @@ try {
   });
 
   // ---- Scenario 2: an answering review publishes exactly what was accepted --
-  await session("knowledge-applied", "knowledge-applied-en", async ({ driver, helpers: h, workspace: w, trace }) => {
+  // A probe run can stop after the first review: the stall has always been the first start in a
+  // process, so the second scenario only doubles the time per boot.
+  if (process.env.KNOWLEDGE_ONLY_FIRST !== "1") await session("knowledge-applied", "knowledge-applied-en", async ({ driver, helpers: h, workspace: w, trace }) => {
     await h.press(acceptChapter, 15000, "Accept chapter missing");
     await driver.wait(async () => !(await h.text(noAcceptance)), 20000,
       "accepting the chapter must clear the no-acceptance note");
