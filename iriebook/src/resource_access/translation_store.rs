@@ -203,7 +203,7 @@ pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
 
 pub(super) fn lock_tagged(folder: &Path, tag: &str) -> Result<TranslationWriteLock> {
     let path = folder.join(".write.lock");
-    tracing::info!(tag, path = %path.display(), "translation write lock metadata checking");
+    tracing::info!(tag, path = %path.display(), "translation write lock metadata checking for {}", tag);
     match fs::symlink_metadata(&path) {
         Ok(m) => ensure!(
             m.file_type().is_file(),
@@ -212,14 +212,14 @@ pub(super) fn lock_tagged(folder: &Path, tag: &str) -> Result<TranslationWriteLo
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-    tracing::info!(tag, path = %path.display(), "translation write lock opening");
+    tracing::info!(tag, path = %path.display(), "translation write lock opening for {}", tag);
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
         .open(&path)?;
-    tracing::info!(tag, path = %path.display(), "translation write lock opened");
+    tracing::info!(tag, path = %path.display(), "translation write lock opened for {}", tag);
     match file.try_lock() {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => {
@@ -227,7 +227,7 @@ pub(super) fn lock_tagged(folder: &Path, tag: &str) -> Result<TranslationWriteLo
         }
         Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
     }
-    tracing::info!(tag, path = %path.display(), "translation write lock acquired");
+    tracing::info!(tag, path = %path.display(), "translation write lock acquired for {}", tag);
     let guard = TranslationWriteLock(file);
     // Local-only artifacts are ignored even when the surrounding library is cloned.
     let ignore = folder.join(".gitignore");

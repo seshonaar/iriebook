@@ -59,12 +59,12 @@ impl OperationStore {
 
     /// Tagged form used by a run that needs the lock trace attributed to its operation.
     pub fn lease_tagged(&self, tag: &str) -> Result<OperationLease<'_>> {
-        tracing::info!(tag, "operation writer lease opening");
+        tracing::info!(tag, "operation writer lease opening for {}", tag);
         let root = state_folder(&self.edition, &[".iriebook"], false)?
             .context("Edition storage is missing")?;
-        tracing::info!(tag, "operation writer lease root ready");
+        tracing::info!(tag, "operation writer lease root ready for {}", tag);
         let guard = lock_tagged(&root, tag)?;
-        tracing::info!(tag, "operation writer lease acquired");
+        tracing::info!(tag, "operation writer lease acquired for {}", tag);
         Ok(OperationLease {
             store: self,
             _lock: guard,
