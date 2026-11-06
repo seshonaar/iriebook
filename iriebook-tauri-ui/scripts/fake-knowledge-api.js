@@ -26,9 +26,15 @@ const CHANGE = {
   kind: { category: "terminology", source: "ferryman", preferred: "ferryman" },
   rationale: "The accepted chapter keeps the ferryman's trade in the wording, so keep that term fixed.",
 };
+/** A second proposal so the journey can reject one item and prove rejects are absent. */
+const REJECTED = {
+  action: "add",
+  kind: { category: "world_fact", text: "The harbour closes at dusk." },
+  rationale: "The chapter names the hour, so the setting can be recorded.",
+};
 
 function payload() {
-  return mode === "nochange" ? { changes: [] } : { changes: [CHANGE] };
+  return mode === "nochange" ? { changes: [] } : { changes: [CHANGE, REJECTED] };
 }
 
 const server = createServer((request, response) => {
