@@ -30,8 +30,6 @@ use std::{
 };
 use tauri_specta::Event;
 
-const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_millis(300);
-
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct BatchKnowledgeView {
     pub selected_tokens: u32,
@@ -227,27 +225,18 @@ impl TranslationGenerationService {
         progress: Option<&(dyn Fn(GenerationOperationView) + Send + Sync)>,
     ) -> Result<GenerationOutcomeView> {
         let future = self.manager.run(edition, id, provider);
-        tokio::pin!(future);
-        // Tell the caller what the record says before the first dispatch, so a slow adapter
-        // shows a truthful starting state instead of an empty panel.
-        if let Some(progress) = progress
-            && let Ok(operation) = self.manager.read(edition, id)
-        {
-            progress(operation_view(&operation));
-        }
-        loop {
-            tokio::select! {
-                result = &mut future => return outcome_view(result?),
-                _ = tokio::time::sleep(PROGRESS_INTERVAL) => {
-                    if let Some(progress) = progress {
-                        // A plain read: the live dispatch marker must not be mistaken for a crash.
-                        if let Ok(operation) = self.manager.read(edition, id) {
-                            progress(operation_view(&operation));
-                        }
-                    }
-                }
-            }
-        }
+        let outcome = crate::run_progress::drive(
+            &id.to_string(),
+            future,
+            || {
+                self.manager
+                    .read(edition, id)
+                    .map(|operation| operation_view(&operation))
+            },
+            progress,
+        )
+        .await?;
+        outcome_view(outcome)
     }
 
     /// Start a run and detach it from the caller.
