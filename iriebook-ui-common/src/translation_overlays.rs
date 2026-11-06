@@ -17,6 +17,9 @@ use serde::Serialize;
 use specta::Type;
 use std::path::Path;
 
+/// Declared overlay priority. A new kind is inserted here once; the widget never ranks.
+const OVERLAY_PRIORITY: [&str; 2] = ["finding", "terminology"];
+
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct OverlaySpan {
     /// Stable within the snapshot: finding id or knowledge entry id plus occurrence.
@@ -86,10 +89,6 @@ pub fn overlays(
     // Terminology is resolved in the same projection. Findings outrank terminology on overlap;
     // that decision happens once here, not in either widget.
     if let Some(file) = knowledge {
-        let findings: Vec<(String, u32, u32)> = spans
-            .iter()
-            .map(|span| (span.side.clone(), span.start, span.end))
-            .collect();
         for entry in file
             .entries
             .iter()
@@ -106,55 +105,35 @@ pub fn overlays(
                     terminology.preferred.as_str(),
                 ),
             ] {
-                for (start, end) in occurrences(text, term) {
-                    let (Some(navigation_start), Some(navigation_end)) =
-                        navigation_range(text, &(start..end))
-                    else {
-                        continue;
-                    };
-                    if findings
-                        .iter()
-                        .any(|(finding_side, finding_start, finding_end)| {
-                            overlaps(
-                                finding_side,
-                                *finding_start,
-                                *finding_end,
-                                side,
-                                navigation_start,
-                                navigation_end,
-                            )
-                        })
-                    {
-                        continue;
-                    }
-                    spans.push(OverlaySpan {
-                        id: format!("knowledge:{}:{}:{}", entry.id, side, navigation_start),
-                        kind: "terminology".into(),
-                        side: side.into(),
-                        start: navigation_start,
-                        end: navigation_end,
-                        snapshot_id: SnapshotId::for_text(text).as_str().to_owned(),
-                        label: format!(
-                            "Terminology: {} (source: {})",
-                            terminology.preferred, terminology.source
-                        ),
-                        detail: Some(entry.rationale.clone()),
-                        finding_id: None,
-                        knowledge_id: Some(entry.id.to_string()),
-                        applicability: None,
-                    });
-                }
+                let Some((start, end)) = unique_occurrence(text, term) else {
+                    continue;
+                };
+                let (Some(navigation_start), Some(navigation_end)) =
+                    navigation_range(text, &(start..end))
+                else {
+                    continue;
+                };
+                spans.push(OverlaySpan {
+                    id: format!("knowledge:{}:{}:{}", entry.id, side, navigation_start),
+                    kind: "terminology".into(),
+                    side: side.into(),
+                    start: navigation_start,
+                    end: navigation_end,
+                    snapshot_id: SnapshotId::for_text(text).as_str().to_owned(),
+                    label: format!(
+                        "Terminology: {} (source: {})",
+                        terminology.preferred, terminology.source
+                    ),
+                    detail: Some(entry.rationale.clone()),
+                    finding_id: None,
+                    knowledge_id: Some(entry.id.to_string()),
+                    applicability: None,
+                });
             }
         }
     }
 
-    spans.sort_by(|left, right| {
-        left.side
-            .cmp(&right.side)
-            .then(left.start.cmp(&right.start))
-            .then(left.end.cmp(&right.end))
-            .then(left.id.cmp(&right.id))
-    });
+    let spans = resolve_priority(spans);
     Ok(OverlayView {
         source_snapshot_id: SnapshotId::for_text(source_text).as_str().to_owned(),
         translation_snapshot_id: SnapshotId::for_text(translation_text).as_str().to_owned(),
@@ -181,30 +160,58 @@ fn finding_detail(finding: &crate::translation_assessment::AssessmentFindingView
     detail
 }
 
-fn occurrences(text: &str, needle: &str) -> Vec<(usize, usize)> {
+/// Same uniqueness discipline as finding application: one exact occurrence, or no range.
+/// A repeated term is ambiguous and produces no overlay rather than an arbitrary match.
+fn unique_occurrence(text: &str, needle: &str) -> Option<(usize, usize)> {
     if needle.is_empty() {
-        return Vec::new();
+        return None;
     }
-    let mut found = Vec::new();
-    let mut from = 0;
-    while let Some(offset) = text[from..].find(needle) {
-        let start = from + offset;
-        let end = start + needle.len();
-        found.push((start, end));
-        from = end;
+    let start = text.find(needle)?;
+    if text.rfind(needle) != Some(start) {
+        return None;
     }
-    found
+    Some((start, start + needle.len()))
 }
 
-fn overlaps(
-    left_side: &str,
-    left_start: u32,
-    left_end: u32,
-    right_side: &str,
-    right_start: u32,
-    right_end: u32,
-) -> bool {
-    left_side == right_side && left_start < right_end && right_start < left_end
+fn priority(kind: &str) -> usize {
+    OVERLAY_PRIORITY
+        .iter()
+        .position(|candidate| *candidate == kind)
+        .unwrap_or(usize::MAX)
+}
+
+fn resolve_priority(mut spans: Vec<OverlaySpan>) -> Vec<OverlaySpan> {
+    spans.sort_by(|left, right| {
+        priority(&left.kind)
+            .cmp(&priority(&right.kind))
+            .then(left.side.cmp(&right.side))
+            .then(left.start.cmp(&right.start))
+            .then(left.end.cmp(&right.end))
+            .then(left.id.cmp(&right.id))
+    });
+    let mut accepted: Vec<OverlaySpan> = Vec::new();
+    for span in spans {
+        let suppressed = accepted.iter().any(|existing| {
+            existing.side == span.side
+                && priority(&existing.kind) < priority(&span.kind)
+                && overlaps(existing, &span)
+        });
+        if !suppressed {
+            accepted.push(span);
+        }
+    }
+    accepted.sort_by(|left, right| {
+        left.side
+            .cmp(&right.side)
+            .then(left.start.cmp(&right.start))
+            .then(left.end.cmp(&right.end))
+            .then(left.id.cmp(&right.id))
+    });
+    accepted
+}
+
+fn overlaps(left: &OverlaySpan, right: &OverlaySpan) -> bool {
+    left.start < right.end && right.start < left.end
 }
 
 fn edition_path(book_path: &str) -> Result<std::path::PathBuf> {

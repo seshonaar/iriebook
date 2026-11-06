@@ -328,6 +328,8 @@ async fn a_refused_save_is_a_typed_terminal_outcome_without_a_workspace() {
 async fn overlays_use_one_projection_and_findings_outrank_terminology() {
     let f = Fixture::new();
     f.publish_finding().await;
+    f.add_terminology("Prima propoziție", "quiet");
+    // Repeated in the source and therefore ambiguous: no source overlay may be invented.
     f.add_terminology("propoziție", "sentence");
     // This terminology span exactly overlaps the finding on the translation side.
     f.add_terminology("A doua propoziție arde lin.", "The lantern burned low.");
