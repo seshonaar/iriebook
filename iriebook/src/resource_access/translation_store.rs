@@ -220,12 +220,19 @@ pub(super) fn lock_tagged(folder: &Path, tag: &str) -> Result<TranslationWriteLo
         .write(true)
         .open(&path)?;
     tracing::info!(tag, path = %path.display(), "translation write lock opened for {}", tag);
+    tracing::info!(tag, path = %path.display(), "translation write lock try_lock calling for {}", tag);
     match file.try_lock() {
-        Ok(()) => {}
+        Ok(()) => {
+            tracing::info!(tag, path = %path.display(), "translation write lock try_lock returned ok for {}", tag);
+        }
         Err(std::fs::TryLockError::WouldBlock) => {
+            tracing::info!(tag, path = %path.display(), "translation write lock try_lock returned would_block for {}", tag);
             return Err(TranslationLockBusy { path }.into());
         }
-        Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+        Err(std::fs::TryLockError::Error(error)) => {
+            tracing::info!(tag, path = %path.display(), "translation write lock try_lock returned error for {}", tag);
+            return Err(error.into());
+        }
     }
     tracing::info!(tag, path = %path.display(), "translation write lock acquired for {}", tag);
     let guard = TranslationWriteLock(file);
