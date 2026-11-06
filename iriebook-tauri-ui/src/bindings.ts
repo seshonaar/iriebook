@@ -1407,9 +1407,13 @@ start: number; end: number;
  */
 snapshot_id: string;
 /**
- * Rationale / source-to-preferred detail, never a second status source.
+ * Rationale / source-to-preferred content, never a second status source.
  */
-detail: string | null; finding_id: string | null; knowledge_id: string | null;
+detail: string | null;
+/**
+ * Finding suggestion as content; the presentation layer supplies the connector.
+ */
+suggested_text: string | null; finding_id: string | null; knowledge_id: string | null;
 /**
  * Findings only: structured facts the presentation layer composes into its i18n sentence.
  */

@@ -98,6 +98,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
             className="rounded border p-2">
             <p>{overlayLabel(activeOverlay, t)}</p>
             {activeOverlay.detail && <p>{activeOverlay.detail}</p>}
+            {activeOverlay.suggested_text && <p>{t("editor.overlay.suggestion", { suggestion: activeOverlay.suggested_text })}</p>}
           </div>
         )}
         <div className="flex gap-3">

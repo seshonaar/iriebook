@@ -6,7 +6,9 @@
   "overlays": "Overlays",
   "overlay": {
     "finding": "Assessment finding: {{category}} {{severity}}. {{target}} Applicability: {{applicability}}.",
-    "terminology": "Terminology: {{preferred}} (source: {{source}})"
+    "terminology": "Terminology: {{preferred}} (source: {{source}})",
+    "suggestion": "Suggestion: {{suggestion}}",
+    "unknown": "Unknown"
   },
   "find": "Find",
   "replaceLabel": "Replace",

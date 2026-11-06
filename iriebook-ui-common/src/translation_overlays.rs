@@ -33,8 +33,10 @@ pub struct OverlaySpan {
     pub end: u32,
     /// Content identity of the side this span belongs to.
     pub snapshot_id: String,
-    /// Rationale / source-to-preferred detail, never a second status source.
+    /// Rationale / source-to-preferred content, never a second status source.
     pub detail: Option<String>,
+    /// Finding suggestion as content; the presentation layer supplies the connector.
+    pub suggested_text: Option<String>,
     pub finding_id: Option<String>,
     pub knowledge_id: Option<String>,
     /// Findings only: structured facts the presentation layer composes into its i18n sentence.
@@ -84,7 +86,8 @@ pub fn overlays(
                 start,
                 end,
                 snapshot_id: finding.snapshot_id.clone(),
-                detail: Some(finding_detail(finding)),
+                detail: Some(finding.rationale.clone()),
+                suggested_text: finding.suggestion.clone(),
                 finding_id: Some(finding.id.clone()),
                 knowledge_id: None,
                 category: Some(finding.category.clone()),
@@ -130,6 +133,7 @@ pub fn overlays(
                         end: navigation_end,
                         snapshot_id: SnapshotId::for_text(text).as_str().to_owned(),
                         detail: Some(entry.rationale.clone()),
+                        suggested_text: None,
                         finding_id: None,
                         knowledge_id: Some(entry.id.to_string()),
                         category: None,
@@ -150,15 +154,6 @@ pub fn overlays(
         translation_snapshot_id: SnapshotId::for_text(translation_text).as_str().to_owned(),
         spans,
     })
-}
-
-fn finding_detail(finding: &crate::translation_assessment::AssessmentFindingView) -> String {
-    let mut detail = finding.rationale.clone();
-    if let Some(suggestion) = &finding.suggestion {
-        detail.push_str(" Suggestion: ");
-        detail.push_str(suggestion);
-    }
-    detail
 }
 
 /// Every non-overlapping occurrence is a separate highlight. A highlight is not an edit

@@ -7,7 +7,7 @@ import { EditorView, type Command } from "@codemirror/view";
 import type { OverlaySpan } from "../../bindings";
 import { createMarkdownState, markdownLock } from "./markdownState";
 import { applyOverlays, markdownOverlays, overlaySpanAt } from "./markdownOverlays";
-import { overlayLabel } from "./overlayText";
+import { overlayLabel, overlayTitle } from "./overlayText";
 import { markdownTarget, navigateMarkdown, type MarkdownTarget } from "./markdownNavigation";
 
 interface MarkdownEditorProps {
@@ -99,7 +99,8 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
   useLayoutEffect(() => {
     if (!view.current) return;
     const labels = Object.fromEntries(overlays.map(span => [span.id, overlayLabel(span, t)]));
-    applyOverlays(view.current, overlays, labels);
+    const titles = Object.fromEntries(overlays.map(span => [span.id, overlayTitle(span, t)]));
+    applyOverlays(view.current, overlays, labels, titles);
   }, [overlays, documentKey, t]);
 
   useLayoutEffect(() => {
