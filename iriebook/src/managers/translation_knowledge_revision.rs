@@ -504,14 +504,34 @@ impl TranslationKnowledgeRevisionManager {
                 batch = index,
                 "knowledge revision dispatch recorded"
             );
+            tracing::info!(
+                operation = %id,
+                batch = index,
+                "knowledge revision provider request awaiting"
+            );
             match provider.translate(request, guard.signal().clone()).await {
                 Ok(response) => {
+                    tracing::info!(
+                        operation = %id,
+                        batch = index,
+                        "knowledge revision provider response received"
+                    );
                     let origin = RevisionOrigin {
                         chapter: operation.chapter,
                         acceptance: work.inputs.acceptance,
                     };
+                    tracing::info!(
+                        operation = %id,
+                        batch = index,
+                        "knowledge revision response resolving"
+                    );
                     match resolve_changes(&baseline, &response.text, origin, Utc::now()) {
                         Ok(_) => {
+                            tracing::info!(
+                                operation = %id,
+                                batch = index,
+                                "knowledge revision record output lease acquiring"
+                            );
                             operation = store.lease()?.record_output(
                                 &operation,
                                 index,
@@ -519,6 +539,11 @@ impl TranslationKnowledgeRevisionManager {
                                 response.usage,
                                 Utc::now(),
                             )?;
+                            tracing::info!(
+                                operation = %id,
+                                batch = index,
+                                "knowledge revision record output written"
+                            );
                         }
                         Err(violation) => {
                             operation = store.lease()?.record_rejection(
@@ -533,10 +558,20 @@ impl TranslationKnowledgeRevisionManager {
                     }
                 }
                 Err(error) if error.kind == ProviderErrorKind::Cancelled => {
+                    tracing::info!(
+                        operation = %id,
+                        batch = index,
+                        "knowledge revision provider request cancelled"
+                    );
                     operation = crate::managers::operation_runs::cancel_owned(edition, operation)?;
                     return Ok(KnowledgeRevisionOutcome::Cancelled(operation));
                 }
                 Err(error) => {
+                    tracing::info!(
+                        operation = %id,
+                        batch = index,
+                        "knowledge revision provider request failed"
+                    );
                     operation = store.lease()?.record_failure(
                         &operation,
                         index,

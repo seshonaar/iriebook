@@ -54,9 +54,12 @@ impl OperationStore {
     /// Exclusive writer ownership over all translation state for this edition. Shared
     /// with editorial writes, so generation and settlement never interleave.
     pub fn lease(&self) -> Result<OperationLease<'_>> {
+        tracing::info!("operation writer lease opening");
         let root = state_folder(&self.edition, &[".iriebook"], false)?
             .context("Edition storage is missing")?;
+        tracing::info!("operation writer lease root ready");
         let guard = lock(&root)?;
+        tracing::info!("operation writer lease acquired");
         Ok(OperationLease {
             store: self,
             _lock: guard,
