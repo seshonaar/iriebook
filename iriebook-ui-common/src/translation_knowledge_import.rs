@@ -85,7 +85,7 @@ pub fn preview(book_path: &str, donor_path: &str) -> Result<KnowledgeImportPrevi
     Ok(preview_view(
         preview,
         receiver_knowledge.map(|file| file.revision),
-        donor.to_string_lossy().into_owned(),
+        donor_path.to_owned(),
     ))
 }
 

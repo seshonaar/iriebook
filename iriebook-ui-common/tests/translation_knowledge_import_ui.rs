@@ -89,6 +89,7 @@ fn donor_import_is_reviewed_per_entry_and_instructions_are_a_separate_action() {
     assert_eq!(review.receiver_target_language, "en");
     assert_eq!(review.entries.len(), 1);
     assert!(review.entries[0].language_specific);
+    assert_eq!(review.donor_path, f.donor_book());
     assert_eq!(review.entries[0].source_term.as_deref(), Some("râu"));
 
     // Reviewing writes nothing.
@@ -101,7 +102,7 @@ fn donor_import_is_reviewed_per_entry_and_instructions_are_a_separate_action() {
 
     let outcome = adopt(
         &f.receiver_book(),
-        &f.donor_book(),
+        &review.donor_path,
         review.donor_revision.as_deref(),
         review.receiver_revision.as_deref(),
         vec![KnowledgeImportDecisionInput {
@@ -139,7 +140,7 @@ fn no_entries_or_all_rejected_is_no_change() {
     let review = preview(&f.receiver_book(), &f.donor_book()).unwrap();
     let outcome = adopt(
         &f.receiver_book(),
-        &f.donor_book(),
+        &review.donor_path,
         review.donor_revision.as_deref(),
         review.receiver_revision.as_deref(),
         Vec::new(),
