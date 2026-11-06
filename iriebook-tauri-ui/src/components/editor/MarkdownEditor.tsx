@@ -4,7 +4,9 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView, type Command } from "@codemirror/view";
+import type { OverlaySpan } from "../../bindings";
 import { createMarkdownState, markdownLock } from "./markdownState";
+import { applyOverlays, markdownOverlays, overlaySpanAt } from "./markdownOverlays";
 import { markdownTarget, navigateMarkdown, type MarkdownTarget } from "./markdownNavigation";
 
 interface MarkdownEditorProps {
@@ -19,22 +21,26 @@ interface MarkdownEditorProps {
   /** A checked external edit (for example an applied finding) to load as one undoable
    * transaction. Same-key saves leave this undefined. */
   externalText?: string;
+  /** Ranges and labels from the shared Rust overlay projection. Never recomputed here. */
+  overlays?: OverlaySpan[];
+  overlaySide?: "source" | "translation";
+  onOverlayActivate?: (span: OverlaySpan) => void;
 }
 
 /** Replaceable Markdown widget. Persistence and chapter workflows stay in Rust. */
-export function MarkdownEditor({ documentKey, initialText, label, readOnly = false, onChange, target, externalText }: MarkdownEditorProps) {
+export function MarkdownEditor({ documentKey, initialText, label, readOnly = false, onChange, target, externalText, overlays = [], overlaySide, onOverlayActivate }: MarkdownEditorProps) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lock = useRef(new Compartment());
   const attributes = useRef(new Compartment());
   const phrases = useRef(new Compartment());
-  const current = useRef({ initialText, label, readOnly, onChange });
+  const current = useRef({ initialText, label, readOnly, onChange, overlays, onOverlayActivate });
   const externalEdit = useRef(false);
   const appliedExternal = useRef<string | undefined>(externalText);
 
   useLayoutEffect(() => {
-    current.current = { initialText, label, readOnly, onChange };
+    current.current = { initialText, label, readOnly, onChange, overlays, onOverlayActivate };
   });
 
   useLayoutEffect(() => {
@@ -45,6 +51,7 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
         attributes.current.of(EditorView.contentAttributes.of({ "aria-label": props.label, "aria-readonly": String(props.readOnly), tabindex: "0" })),
         phrases.current.of([]),
         markdownTarget,
+        markdownOverlays,
         EditorView.updateListener.of(update => {
           if (update.docChanged && !externalEdit.current) current.current.onChange?.(update.state.sliceDoc());
         }),
@@ -54,6 +61,10 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
           ".cm-content": { padding: "1rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
           "&.cm-focused": { outline: "2px solid currentColor", outlineOffset: "-2px" },
           ".cm-editor-target": { textDecoration: "underline", textDecorationStyle: "double", backgroundColor: "Highlight", color: "HighlightText" },
+          ".cm-overlay": { cursor: "pointer", borderRadius: "2px" },
+          ".cm-overlay:focus-visible": { outline: "2px solid currentColor", outlineOffset: "1px" },
+          ".cm-overlay-terminology": { textDecorationLine: "underline", textDecorationStyle: "dotted", textUnderlineOffset: "0.2em" },
+          ".cm-overlay-finding": { textDecorationLine: "underline", textDecorationStyle: "wavy", textDecorationColor: "var(--destructive, #b91c1c)" },
         }),
       ], lock.current),
     });
@@ -85,6 +96,10 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
   }, [target, documentKey]);
 
   useLayoutEffect(() => {
+    if (view.current) applyOverlays(view.current, overlays);
+  }, [overlays, documentKey]);
+
+  useLayoutEffect(() => {
     const editor = view.current;
     if (!editor || externalText === undefined || externalText === appliedExternal.current) return;
     appliedExternal.current = externalText;
@@ -102,12 +117,36 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
     if (view.current) { view.current.focus(); command(view.current); }
   };
 
+  const activateOverlay = (event: React.MouseEvent | React.KeyboardEvent) => {
+    const span = overlaySpanAt(event.target, current.current.overlays);
+    if (!span) return;
+    if ("key" in event) {
+      if (event.key !== "Enter" && event.key !== " ") return;
+      event.preventDefault();
+    }
+    current.current.onOverlayActivate?.(span);
+  };
+
   return (
-    <section className="flex min-w-0 flex-col rounded border" aria-label={label}>
+    <section className="flex min-w-0 flex-col rounded border" aria-label={label}
+      onClick={activateOverlay} onKeyDown={activateOverlay}>
       <div className="flex gap-2 border-b p-2" role="toolbar" aria-label={t("editor.tools")}>
         <button type="button" disabled={readOnly} onClick={() => run(undo)}>{t("editor.undo")}</button>
         <button type="button" disabled={readOnly} onClick={() => run(redo)}>{t("editor.redo")}</button>
         <button type="button" onClick={() => run(openSearchPanel)}>{t("editor.search")}</button>
+        {overlays.length > 0 && (
+          <select aria-label={t("editor.overlays")} data-testid={overlaySide ? `overlay-select-${overlaySide}` : "overlay-selector"}
+            data-overlay-side={overlaySide} defaultValue=""
+            onChange={event => {
+              const span = overlays.find(candidate => candidate.id === event.target.value);
+              if (!span || !view.current) return;
+              navigateMarkdown(view.current, { from: span.start, to: span.end, label: span.label });
+              current.current.onOverlayActivate?.(span);
+            }}>
+            <option value="">{t("editor.overlays")}</option>
+            {overlays.map(span => <option key={span.id} value={span.id}>{span.label}</option>)}
+          </select>
+        )}
       </div>
       <div className="min-h-0 flex-1" ref={host} />
     </section>

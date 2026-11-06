@@ -591,6 +591,14 @@ async translationAssessmentApply(bookPath: string, findingId: string, token: str
     else return { status: "error", error: e  as any };
 }
 },
+async translationOverlays(bookPath: string, libraryPath: string, chapter: string, sourceText: string, translationText: string) : Promise<Result<OverlayView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_overlays", { bookPath, libraryPath, chapter, sourceText, translationText }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationInstructionsView(bookPath: string, libraryPath: string) : Promise<Result<InstructionsView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_instructions_view", { bookPath, libraryPath }) };
@@ -1377,6 +1385,40 @@ export type KnowledgeView = {
  */
 revision: string | null; entries: KnowledgeEntryView[] }
 export type LineageIssue = "missing_source" | "ambiguous_source" | "duplicate_edition_id" | "duplicate_source_id"
+export type OverlaySpan = {
+/**
+ * Stable within the snapshot: finding id or knowledge entry id plus occurrence.
+ */
+id: string;
+/**
+ * `finding | terminology`
+ */
+kind: string;
+/**
+ * `source | translation`
+ */
+side: string;
+/**
+ * UTF-16 offsets into the text identified by `snapshot_id`.
+ */
+start: number; end: number;
+/**
+ * Content identity of the side this span belongs to.
+ */
+snapshot_id: string;
+/**
+ * Accessible name; includes kind, text and the underlying applicability/disclosure.
+ */
+label: string;
+/**
+ * Rationale / source-to-preferred detail, never a second status source.
+ */
+detail: string | null; finding_id: string | null; knowledge_id: string | null;
+/**
+ * Findings only: `ready | no-suggestion | ambiguous | absent`.
+ */
+applicability: string | null }
+export type OverlayView = { source_snapshot_id: string; translation_snapshot_id: string; spans: OverlaySpan[] }
 /**
  * Read-only PDF output profiles exposed in the UI.
  */

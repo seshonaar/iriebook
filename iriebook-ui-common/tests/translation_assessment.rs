@@ -14,6 +14,7 @@ use iriebook::{
         translation_assessment::{
             AssessmentPreview, AssessmentRequest, TranslationAssessmentManager,
         },
+        translation_knowledge::TranslationKnowledgeManager,
     },
     resource_access::{
         translation_connections::{ConnectionRecord, ConnectionSettings, TranslationConnections},
@@ -25,12 +26,14 @@ use iriebook::{
         editorial::SnapshotId,
         translation::EditionManifest,
         translation_chapters::ChapterId,
+        translation_knowledge::{KnowledgeKind, Terminology},
     },
 };
 use iriebook_test_support::ScriptedProvider;
 use iriebook_ui_common::{
     editorial_sessions::{EditorialOpeningState, EditorialSessions},
     translation_assessment::{AssessmentStartRequest, TranslationAssessmentService},
+    translation_overlays::overlays,
 };
 use std::{fs, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
@@ -204,6 +207,24 @@ impl Fixture {
             _ => panic!("editor did not open"),
         }
     }
+
+    fn add_terminology(&self, source: &str, preferred: &str) {
+        let revision = TranslationKnowledgeManager
+            .read(&self.edition)
+            .unwrap()
+            .map(|file| file.revision);
+        TranslationKnowledgeManager
+            .add(
+                &self.edition,
+                revision,
+                KnowledgeKind::Terminology(Terminology {
+                    source: source.into(),
+                    preferred: preferred.into(),
+                }),
+                "Reviewed terminology",
+            )
+            .unwrap();
+    }
 }
 
 #[tokio::test]
@@ -301,6 +322,86 @@ async fn a_refused_save_is_a_typed_terminal_outcome_without_a_workspace() {
     assert_eq!(refused.state, "refused");
     assert!(refused.workspace.is_none());
     assert_eq!(f.session_text(), TRANSLATION);
+}
+
+#[tokio::test]
+async fn overlays_use_one_projection_and_findings_outrank_terminology() {
+    let f = Fixture::new();
+    f.publish_finding().await;
+    f.add_terminology("propoziție", "sentence");
+    // This terminology span exactly overlaps the finding on the translation side.
+    f.add_terminology("A doua propoziție arde lin.", "The lantern burned low.");
+
+    let service = f.service();
+    let finding = service
+        .view(f.book(), f.library(), &f.chapter.to_string(), TRANSLATION)
+        .unwrap()
+        .report
+        .expect("report")
+        .findings
+        .into_iter()
+        .next()
+        .expect("finding");
+    let overlay = overlays(
+        &service,
+        f.book(),
+        f.library(),
+        &f.chapter.to_string(),
+        SOURCE,
+        TRANSLATION,
+    )
+    .unwrap();
+
+    assert_eq!(
+        overlay.source_snapshot_id,
+        SnapshotId::for_text(SOURCE).as_str()
+    );
+    assert_eq!(
+        overlay.translation_snapshot_id,
+        SnapshotId::for_text(TRANSLATION).as_str()
+    );
+    let finding_span = overlay
+        .spans
+        .iter()
+        .find(|span| span.kind == "finding")
+        .expect("finding overlay");
+    assert_eq!(finding_span.start, finding.navigation_start.unwrap());
+    assert_eq!(finding_span.end, finding.navigation_end.unwrap());
+    assert_eq!(
+        finding_span.finding_id.as_deref(),
+        Some(finding.id.as_str())
+    );
+    assert!(finding_span.label.contains("Assessment finding"));
+
+    assert!(overlay.spans.iter().any(|span| {
+        span.kind == "terminology" && span.side == "translation" && span.label.contains("sentence")
+    }));
+    assert!(overlay.spans.iter().any(|span| {
+        span.kind == "terminology" && span.side == "source" && span.label.contains("propoziție")
+    }));
+
+    let finding_start = finding.navigation_start.unwrap();
+    let finding_end = finding.navigation_end.unwrap();
+    assert!(!overlay.spans.iter().any(|span| {
+        span.kind == "terminology"
+            && span.side == "translation"
+            && span.start < finding_end
+            && finding_start < span.end
+    }));
+
+    // Removing the finding target from the current text removes its overlay; the projection is
+    // not allowed to keep a stale range merely because the report still names it.
+    let changed = TRANSLATION.replace("The lantern burned low.", "The lantern is gone.");
+    let changed = overlays(
+        &service,
+        f.book(),
+        f.library(),
+        &f.chapter.to_string(),
+        SOURCE,
+        &changed,
+    )
+    .unwrap();
+    assert!(!changed.spans.iter().any(|span| span.kind == "finding"));
 }
 
 #[tokio::test]

@@ -36,6 +36,7 @@ fn export_typescript_bindings() {
         "translationAssessmentAcknowledge",
         "translationAssessmentPreview",
         "translationAssessmentApply",
+        "translationOverlays",
     ] {
         assert!(
             bindings.contains(&format!("async {command}(")),

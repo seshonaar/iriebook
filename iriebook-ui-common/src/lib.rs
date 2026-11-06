@@ -39,6 +39,7 @@ pub mod translation_assessment;
 pub mod translation_connections;
 pub mod translation_generation;
 pub mod translation_knowledge;
+pub mod translation_overlays;
 pub mod ui_state;
 
 // Re-export commonly used types

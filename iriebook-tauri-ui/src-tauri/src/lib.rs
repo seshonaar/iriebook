@@ -156,6 +156,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_assessment::translation_assessment_acknowledge,
             translation_assessment::translation_assessment_preview,
             translation_assessment::translation_assessment_apply,
+            translation_assessment::translation_overlays,
             // Translation: manual instructions and knowledge entries
             translation_knowledge::translation_instructions_view,
             translation_knowledge::translation_instructions_save,

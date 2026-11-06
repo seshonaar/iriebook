@@ -22,14 +22,16 @@ export function TranslationKnowledgePanel({
   libraryPath,
   active,
   attached,
+  onChanged,
 }: {
   bookPath: string;
   libraryPath: string;
   active: boolean;
   attached: boolean;
+  onChanged?: () => void;
 }) {
   const { t } = useTranslation();
-  const knowledge = useTranslationKnowledge(bookPath, libraryPath, active && attached);
+  const knowledge = useTranslationKnowledge(bookPath, libraryPath, active && attached, onChanged);
   const [adding, setAdding] = useState(false);
 
   return (

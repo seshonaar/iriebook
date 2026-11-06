@@ -761,7 +761,10 @@ impl AssessmentPreviewView {
     }
 }
 
-fn navigation_range(text: &str, range: &std::ops::Range<usize>) -> (Option<u32>, Option<u32>) {
+pub(crate) fn navigation_range(
+    text: &str,
+    range: &std::ops::Range<usize>,
+) -> (Option<u32>, Option<u32>) {
     if !text.is_char_boundary(range.start) || !text.is_char_boundary(range.end) {
         return (None, None);
     }
