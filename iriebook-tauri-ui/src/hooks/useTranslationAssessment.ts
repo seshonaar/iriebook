@@ -39,6 +39,7 @@ export function useTranslationAssessment(
   runningRef.current = running;
   const startingRef = useRef(false);
   const failedStart = useRef<string | null>(null);
+  const settledStart = useRef(false);
   const revisionRef = useRef(revision);
 
   const reload = useCallback(async (text = currentTextRef.current) => {
@@ -86,6 +87,7 @@ export function useTranslationAssessment(
     unlisteners.push(
       events.translationAssessmentFinishedEvent.listen(event => {
         if (event.payload.operation.id !== runningRef.current && !startingRef.current) return;
+        settledStart.current = true;
         startingRef.current = false;
         setRunning(null);
         setBusy(false);
@@ -95,6 +97,7 @@ export function useTranslationAssessment(
     unlisteners.push(
       events.translationAssessmentFailedEvent.listen(event => {
         failedStart.current = event.payload;
+        settledStart.current = true;
         startingRef.current = false;
         setRunning(null);
         setBusy(false);
@@ -114,6 +117,7 @@ export function useTranslationAssessment(
     setStartResult(null);
     startingRef.current = true;
     failedStart.current = null;
+    settledStart.current = false;
     const result = await commands.translationAssessmentStart(bookPath, {
       chapter: chapterId,
       connection: null,
@@ -127,17 +131,19 @@ export function useTranslationAssessment(
     }
     setStartResult(result.data);
     const failure = failedStart.current;
+    const settled = settledStart.current;
     failedStart.current = null;
+    settledStart.current = false;
     if (failure) {
       // The run settled before the start command returned. Do not re-enable the run control
       // from the planned view or erase the actual reason with a successful reload.
       setError(failure);
       return result.data;
     }
-    if (result.data.state === "planned" && result.data.operation) {
+    if (!settled && result.data.state === "planned" && result.data.operation) {
       setRunning(result.data.operation.id);
     }
-    void reload();
+    if (!settled) void reload();
     return result.data;
   }, [bookPath, chapterId, libraryPath, reload]);
 
