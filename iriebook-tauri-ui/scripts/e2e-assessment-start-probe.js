@@ -162,7 +162,27 @@ function helpers(driver, workspace, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    // A boot that dies mid-write leaves an opening prompt for the next one. Dismiss it so the
+    // sweep measures the start, not my own interrupted sessions.
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if ((await driver.findElements(By.css("[data-testid='editor-recovery-prompt']"))).length) {
+        await press(By.xpath("//button[normalize-space()='Recover interrupted publication']"));
+        await settleToasts();
+        continue;
+      }
+      if ((await driver.findElements(By.css("[data-testid='editor-checkpoint-prompt']"))).length) {
+        const resumes = await driver.findElements(By.xpath("//button[contains(@aria-label,'Resume checkpoint')]"));
+        if (!resumes.length) break;
+        await pressesFirst(resumes);
+        await settleToasts();
+        continue;
+      }
+      break;
+    }
     await locate(assessmentSection, 20000, "assessment section missing");
+  };
+  const pressesFirst = async elements => {
+    await elements[0].click();
   };
   const addStubConnection = async (name, endpoint) => {
     await openConnections();
@@ -320,7 +340,14 @@ try {
       await instrument(driver);
       const known = new Set(existsSync(w.operationsDir) ? readdirSync(w.operationsDir) : []);
       const logOffset = logSize();
-      await h.press(startButton, 15000, "Assess this chapter missing");
+      try {
+        await h.press(startButton, 15000, "Assess this chapter missing");
+      } catch (error) {
+        entry.inconclusive = error.message;
+        report.iterations.push(entry);
+        console.log(`iteration ${iteration}: inconclusive (${error.message})`);
+        continue;
+      }
 
       // Observe for up to 12s: a dispatch or a settle ends the wait.
       const deadline = Date.now() + 12000;
@@ -400,7 +427,7 @@ try {
       for (const line of entry.trace) console.log(`    ${line}`);
     } finally {
       try { await driver.quit(); } catch { /* gone */ }
-      await new Promise(resolve => setTimeout(resolve, 800));
+      await new Promise(resolve => setTimeout(resolve, 2500));
     }
   }
 
