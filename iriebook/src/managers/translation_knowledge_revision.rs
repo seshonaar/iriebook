@@ -496,9 +496,10 @@ impl TranslationKnowledgeRevisionManager {
                 operation = %id,
                 batch = index
             );
+            let tag = format!("knowledge-revision:{id}:batch:{index}");
             let lease = {
                 let _entered = lease_span.enter();
-                store.lease()?
+                store.lease_tagged(&tag)?
             };
             tracing::info!(
                 operation = %id,
