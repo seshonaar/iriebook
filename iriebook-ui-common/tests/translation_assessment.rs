@@ -391,11 +391,16 @@ async fn overlays_use_one_projection_and_findings_outrank_terminology() {
             && span.side == "source"
             && span.source_term.as_deref() == Some("Prima propoziție")
     }));
-    assert!(!overlay.spans.iter().any(|span| {
-        span.kind == "terminology"
-            && span.side == "source"
-            && span.preferred.as_deref() == Some("sentence")
-    }));
+    let repeated_source_spans = overlay
+        .spans
+        .iter()
+        .filter(|span| {
+            span.kind == "terminology"
+                && span.side == "source"
+                && span.source_term.as_deref() == Some("propoziție")
+        })
+        .count();
+    assert_eq!(repeated_source_spans, 3, "every occurrence is highlighted");
 
     let finding_start = finding.navigation_start.unwrap();
     let finding_end = finding.navigation_end.unwrap();

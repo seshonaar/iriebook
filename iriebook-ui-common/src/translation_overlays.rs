@@ -116,31 +116,30 @@ pub fn overlays(
                     terminology.preferred.as_str(),
                 ),
             ] {
-                let Some((start, end)) = unique_occurrence(text, term) else {
-                    continue;
-                };
-                let (Some(navigation_start), Some(navigation_end)) =
-                    navigation_range(text, &(start..end))
-                else {
-                    continue;
-                };
-                spans.push(OverlaySpan {
-                    id: format!("knowledge:{}:{}:{}", entry.id, side, navigation_start),
-                    kind: "terminology".into(),
-                    side: side.into(),
-                    start: navigation_start,
-                    end: navigation_end,
-                    snapshot_id: SnapshotId::for_text(text).as_str().to_owned(),
-                    detail: Some(entry.rationale.clone()),
-                    finding_id: None,
-                    knowledge_id: Some(entry.id.to_string()),
-                    category: None,
-                    severity: None,
-                    target: None,
-                    applicability: None,
-                    source_term: Some(terminology.source.clone()),
-                    preferred: Some(terminology.preferred.clone()),
-                });
+                for (start, end) in occurrences(text, term) {
+                    let (Some(navigation_start), Some(navigation_end)) =
+                        navigation_range(text, &(start..end))
+                    else {
+                        continue;
+                    };
+                    spans.push(OverlaySpan {
+                        id: format!("knowledge:{}:{}:{}", entry.id, side, navigation_start),
+                        kind: "terminology".into(),
+                        side: side.into(),
+                        start: navigation_start,
+                        end: navigation_end,
+                        snapshot_id: SnapshotId::for_text(text).as_str().to_owned(),
+                        detail: Some(entry.rationale.clone()),
+                        finding_id: None,
+                        knowledge_id: Some(entry.id.to_string()),
+                        category: None,
+                        severity: None,
+                        target: None,
+                        applicability: None,
+                        source_term: Some(terminology.source.clone()),
+                        preferred: Some(terminology.preferred.clone()),
+                    });
+                }
             }
         }
     }
@@ -162,17 +161,22 @@ fn finding_detail(finding: &crate::translation_assessment::AssessmentFindingView
     detail
 }
 
-/// Same uniqueness discipline as finding application: one exact occurrence, or no range.
-/// A repeated term is ambiguous and produces no overlay rather than an arbitrary match.
-fn unique_occurrence(text: &str, needle: &str) -> Option<(usize, usize)> {
+/// Every non-overlapping occurrence is a separate highlight. A highlight is not an edit
+/// target, so there is no "which occurrence" decision to make; the span id carries the
+/// entry, side and start so each mark remains uniquely identified.
+fn occurrences(text: &str, needle: &str) -> Vec<(usize, usize)> {
     if needle.is_empty() {
-        return None;
+        return Vec::new();
     }
-    let start = text.find(needle)?;
-    if text.rfind(needle) != Some(start) {
-        return None;
+    let mut found = Vec::new();
+    let mut from = 0;
+    while let Some(offset) = text[from..].find(needle) {
+        let start = from + offset;
+        let end = start + needle.len();
+        found.push((start, end));
+        from = end;
     }
-    Some((start, start + needle.len()))
+    found
 }
 
 fn priority(kind: &str) -> usize {
