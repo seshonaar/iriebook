@@ -484,9 +484,18 @@ impl TranslationKnowledgeRevisionManager {
                 batch = index,
                 "knowledge revision dispatch beginning"
             );
-            operation = store
-                .lease()?
-                .dispatch(&operation, index, digest, Utc::now())?;
+            tracing::info!(
+                operation = %id,
+                batch = index,
+                "knowledge revision dispatch lease acquiring"
+            );
+            let lease = store.lease()?;
+            tracing::info!(
+                operation = %id,
+                batch = index,
+                "knowledge revision dispatch lease acquired"
+            );
+            operation = lease.dispatch(&operation, index, digest, Utc::now())?;
             tracing::info!(
                 operation = %id,
                 batch = index,

@@ -293,9 +293,13 @@ impl OperationLease<'_> {
             started_at: at,
             request_digest,
         };
+        tracing::info!(operation = %current.id, batch = index, "operation dispatch marker writing");
         write_journal(&folder.join(PENDING), &marker)
             .context("Failed to record the dispatch marker")?;
+        tracing::info!(operation = %current.id, batch = index, "operation dispatch marker written");
+        tracing::info!(operation = %current.id, batch = index, "operation dispatch record writing");
         self.save(current, &updated)?;
+        tracing::info!(operation = %current.id, batch = index, "operation dispatch record written");
         Ok(updated)
     }
 
