@@ -64,10 +64,11 @@ const THIRD = "Mara counted the coins twice.";
 const BODY = `${FIRST} ${SECOND} ${THIRD}`;
 
 // Terminology is seeded as the edition's own durable file: entries the projection reads the same
-// way the knowledge panel does. At this revision a term that occurs more than once is deliberately
-// NOT decorated - a repeated term is ambiguous and produces no overlay rather than an arbitrary
-// match - so both terms below occur exactly once. One sits inside a finding (suppressed on that
-// side, visible on the source side); one sits outside every finding (visible on both).
+// way the knowledge panel does. Both terms occur EXACTLY ONCE per side, so the expectations below
+// hold whether the projection decorates every occurrence or only unique ones - the repeated-term
+// rule is deliberately NOT asserted here, because it changed twice inside the M4.11 window
+// (af79d39 unique, then c039a5d every occurrence). One term sits inside a finding (suppressed on
+// that side, visible on the source side); one sits outside every finding (visible on both).
 const VISIBLE_TERM = { source: "watched", preferred: "watched",
   rationale: "Keep the watching as the fixed action of the sentence." };
 const OVERLAP_TERM = { source: "Mara", preferred: "Mara",
