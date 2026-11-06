@@ -8,6 +8,7 @@ import type { OverlaySpan } from "../../bindings";
 interface OverlayInput {
   spans: OverlaySpan[];
   labels: Record<string, string>;
+  titles: Record<string, string>;
 }
 
 const setOverlaySpans = StateEffect.define<OverlayInput>();
@@ -37,9 +38,7 @@ export const markdownOverlays = StateField.define<DecorationSet>({
             "data-overlay-offset-unit": "utf16",
             "data-testid": `overlay-${span.id}`,
             "aria-label": effect.value.labels[span.id] ?? span.kind,
-            title: span.detail
-              ? `${effect.value.labels[span.id] ?? span.kind} — ${span.detail}`
-              : effect.value.labels[span.id] ?? span.kind,
+            title: effect.value.titles[span.id] ?? effect.value.labels[span.id] ?? span.kind,
           },
         }).range(span.start, span.end));
       return Decoration.set(marks, true);
@@ -53,8 +52,9 @@ export function applyOverlays(
   view: EditorView,
   spans: OverlaySpan[],
   labels: Record<string, string>,
+  titles: Record<string, string>,
 ): void {
-  view.dispatch({ effects: setOverlaySpans.of({ spans, labels }) });
+  view.dispatch({ effects: setOverlaySpans.of({ spans, labels, titles }) });
 }
 
 export function overlaySpanAt(target: EventTarget | null, spans: OverlaySpan[]): OverlaySpan | undefined {

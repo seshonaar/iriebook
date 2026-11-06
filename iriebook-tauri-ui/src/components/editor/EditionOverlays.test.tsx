@@ -43,13 +43,13 @@ describe("editor overlays", () => {
         spans: [{
           id: "finding:finding-1", kind: "finding", side: "translation",
           start, end, snapshot_id: "translation-snapshot",
-          detail: "The dry tone turned lyrical. Suggestion: The lantern guttered.",
+          detail: "The dry tone turned lyrical.", suggested_text: "The lantern guttered.",
           finding_id: "finding-1", knowledge_id: null, category: "voice", severity: "major",
           target, applicability: "ready", source_term: null, preferred: null,
         }, {
           id: "knowledge:term-1:source:0", kind: "terminology", side: "source",
           start: 0, end: 5, snapshot_id: "source-snapshot",
-          detail: "Reviewed terminology", finding_id: null, knowledge_id: "term-1",
+          detail: "Reviewed terminology", suggested_text: null, finding_id: null, knowledge_id: "term-1",
           category: null, severity: null, target: null, applicability: null,
           source_term: "source", preferred: "preferred",
         }],
@@ -75,6 +75,7 @@ describe("editor overlays", () => {
     expect(activated).toHaveAttribute("data-finding-id", "finding-1");
     expect(activated).toHaveTextContent(findingLabel);
     expect(activated).toHaveTextContent("The dry tone turned lyrical.");
+    expect(activated).toHaveTextContent("editor.overlay.suggestion");
 
     const source = screen.getByRole("region", { name: "editor.source" });
     const sourceOverlay = source.querySelector<HTMLElement>("[data-overlay-kind='terminology']");
