@@ -73,14 +73,7 @@ impl EditorialStore {
     /// atomic rename; a pending editorial transaction is still refused. This is for view
     /// projections, which must not make a run wait behind their snapshot reads.
     pub fn read_state(edition: &Path) -> Result<EditorialState> {
-        let manifest = edition_manifest(edition)?;
-        let folder = folder(edition)?;
-        ensure_no_pending(&folder)?;
-        let state: EditorialState = read_manifest(&folder.join(STATE))?
-            .context("Editorial workspace has not been initialized")?;
-        validate_state(edition, &manifest, &state)?;
-        ensure_manuscript(edition, &manifest, &state.manuscript)?;
-        Ok(state)
+        read_current(edition)?.context("Editorial workspace has not been initialized")
     }
 
     /// Snapshot contents referenced by a state, read without writer ownership.
@@ -220,17 +213,21 @@ impl EditorialStore {
     }
 }
 
+fn read_current(edition: &Path) -> Result<Option<EditorialState>> {
+    let manifest = edition_manifest(edition)?;
+    let folder = folder(edition)?;
+    ensure_no_pending(&folder)?;
+    let state: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
+    if let Some(state) = &state {
+        validate_state(edition, &manifest, state)?;
+        ensure_manuscript(edition, &manifest, &state.manuscript)?;
+    }
+    Ok(state)
+}
+
 impl EditorialLease<'_> {
     pub fn load(&self) -> Result<Option<EditorialState>> {
-        let manifest = edition_manifest(self.edition)?;
-        let folder = folder(self.edition)?;
-        ensure_no_pending(&folder)?;
-        let state: Option<EditorialState> = read_manifest(&folder.join(STATE))?;
-        if let Some(state) = &state {
-            validate_state(self.edition, &manifest, state)?;
-            ensure_manuscript(self.edition, &manifest, &state.manuscript)?;
-        }
-        Ok(state)
+        read_current(self.edition)
     }
 
     pub fn inspect(&self) -> Result<(EditorialState, String)> {
