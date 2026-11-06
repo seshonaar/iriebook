@@ -438,9 +438,11 @@ impl TranslationKnowledgeRevisionManager {
             Some(snapshot) => Some(EditorialStore::read_snapshot(edition, snapshot)?),
             None => None,
         };
+        tracing::info!(operation = %id, "knowledge revision context loaded");
 
         if let Some(reset) = operation_runs::reset_retryable(&store, &operation)? {
             operation = reset;
+            tracing::info!(operation = %id, "knowledge revision retry reset");
         }
 
         for index in operation.resumable_batches() {
