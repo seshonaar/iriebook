@@ -51,6 +51,15 @@ fn export_typescript_bindings() {
         "translationKnowledgeReplace",
         "translationKnowledgeSetStatus",
         "translationKnowledgeRemove",
+        "translationKnowledgeRevisionView",
+        "translationKnowledgeRevisionStart",
+        "translationKnowledgeRevisionApply",
+        "translationKnowledgeRevisionReconcile",
+        "translationKnowledgeRevisionCancel",
+        "translationKnowledgeRevisionAcknowledge",
+        "translationKnowledgeImportPreview",
+        "translationKnowledgeImportAdopt",
+        "translationKnowledgeImportCopyInstructions",
     ] {
         assert!(
             bindings.contains(&format!("async {command}(")),

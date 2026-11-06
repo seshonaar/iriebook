@@ -71,6 +71,10 @@ use iriebook_ui_common::{
         TranslationGenerationFailedEvent, TranslationGenerationFinishedEvent,
         TranslationGenerationProgressEvent,
     },
+    translation_knowledge_revision::{
+        KnowledgeRevisionFailedEvent, KnowledgeRevisionFinishedEvent,
+        KnowledgeRevisionProgressEvent,
+    },
 };
 use state::{AppStateHolder, GoogleAuthState};
 
@@ -165,6 +169,15 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_knowledge::translation_knowledge_replace,
             translation_knowledge::translation_knowledge_set_status,
             translation_knowledge::translation_knowledge_remove,
+            translation_knowledge::translation_knowledge_revision_view,
+            translation_knowledge::translation_knowledge_revision_start,
+            translation_knowledge::translation_knowledge_revision_apply,
+            translation_knowledge::translation_knowledge_revision_reconcile,
+            translation_knowledge::translation_knowledge_revision_cancel,
+            translation_knowledge::translation_knowledge_revision_acknowledge,
+            translation_knowledge::translation_knowledge_import_preview,
+            translation_knowledge::translation_knowledge_import_adopt,
+            translation_knowledge::translation_knowledge_import_copy_instructions,
             // Cloud: GitHub auth
             cloud::github_device_flow_start,
             cloud::github_device_flow_poll,
@@ -212,6 +225,9 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             TranslationAssessmentProgressEvent,
             TranslationAssessmentFinishedEvent,
             TranslationAssessmentFailedEvent,
+            KnowledgeRevisionProgressEvent,
+            KnowledgeRevisionFinishedEvent,
+            KnowledgeRevisionFailedEvent,
             updater::UpdateProgressEvent
         ])
 }
