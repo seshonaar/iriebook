@@ -199,6 +199,9 @@ vi.mock("../bindings", () => ({
     translationAssessmentAcknowledge: vi.fn(),
     translationAssessmentPreview: vi.fn(),
     translationAssessmentApply: vi.fn(),
+    translationOverlays: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: { source_snapshot_id: "", translation_snapshot_id: "", spans: [] } })
+    ),
     translationInstructionsView: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: { book: null, edition: null } })
     ),

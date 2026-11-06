@@ -17,6 +17,7 @@ export function useTranslationKnowledge(
   bookPath: string,
   libraryPath: string,
   active: boolean,
+  onChanged?: () => void,
 ) {
   const [instructions, setInstructions] = useState<InstructionsView>(EMPTY_INSTRUCTIONS);
   const [knowledge, setKnowledge] = useState<KnowledgeView>(EMPTY_KNOWLEDGE);
@@ -63,13 +64,14 @@ export function useTranslationKnowledge(
         }
         setInstructions(result.data);
         setError(null);
+        onChanged?.();
       } catch (cause) {
         setError(String(cause));
       } finally {
         setBusy(false);
       }
     },
-    [bookPath, libraryPath],
+    [bookPath, libraryPath, onChanged],
   );
 
   const mutate = useCallback(
@@ -87,6 +89,7 @@ export function useTranslationKnowledge(
         }
         setKnowledge(result.data);
         setError(null);
+        onChanged?.();
         return true;
       } catch (cause) {
         setError(String(cause));
@@ -95,7 +98,7 @@ export function useTranslationKnowledge(
         setBusy(false);
       }
     },
-    [],
+    [onChanged],
   );
 
   const add = useCallback(

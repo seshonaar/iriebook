@@ -7,6 +7,7 @@ use iriebook_ui_common::translation_assessment::{
     AssessmentStartView, AssessmentView, TranslationAssessmentFailedEvent,
     TranslationAssessmentFinishedEvent, TranslationAssessmentProgressEvent,
 };
+use iriebook_ui_common::translation_overlays::OverlayView;
 use tauri::State;
 use tauri_specta::Event;
 
@@ -125,4 +126,26 @@ pub fn translation_assessment_apply(
             &current_text,
         )
         .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn translation_overlays(
+    state: State<'_, AppStateHolder>,
+    book_path: String,
+    library_path: String,
+    chapter: String,
+    source_text: String,
+    translation_text: String,
+) -> Result<OverlayView, String> {
+    let assessment = app_state(&state)?.translation_assessment();
+    iriebook_ui_common::translation_overlays::overlays(
+        &assessment,
+        &book_path,
+        &library_path,
+        &chapter,
+        &source_text,
+        &translation_text,
+    )
+    .map_err(|error| format!("{error:#}"))
 }

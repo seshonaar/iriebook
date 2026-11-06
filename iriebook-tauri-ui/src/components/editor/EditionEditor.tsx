@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { useEditorialWorkspace } from "../../hooks/useEditorialWorkspace";
@@ -8,6 +8,8 @@ import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 import { TranslationGenerationPanel } from "./TranslationGenerationPanel";
 import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget } from "./TranslationAssessmentPanel";
+import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
+import type { OverlaySpan } from "../../bindings";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
 export function EditionEditor({ bookPath, active, libraryPath, attached = true }: { bookPath: string; active: boolean; libraryPath?: string; attached?: boolean }) {
@@ -16,10 +18,23 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const [selected, setSelected] = useState<string | null>(null);
   const [assessmentText, setAssessmentText] = useState<{ chapterId: string; text: string } | null>(null);
   const [assessmentTarget, setAssessmentTarget] = useState<{ chapterId: string; target: AssessmentNavigationTarget } | null>(null);
+  const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
   const pendingHere = chapter !== undefined && editor.input?.id === chapter.id;
   const currentText = pendingHere && editor.input ? editor.input.text : chapter?.text ?? "";
+  const overlays = useTranslationOverlays(
+    bookPath,
+    libraryPath ?? "",
+    chapter?.id ?? "",
+    chapter?.source ?? "",
+    currentText,
+    editor.view?.revision ?? "",
+    active && !!chapter && !!libraryPath,
+  );
+  useEffect(() => { setActiveOverlay(null); }, [chapter?.id]);
   const durablePaused = editor.recoveryPaused || editor.statusPaused;
+  const sourceOverlays = overlays.view?.spans.filter(span => span.side === "source") ?? [];
+  const translationOverlays = overlays.view?.spans.filter(span => span.side === "translation") ?? [];
 
   return (
     <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-col gap-3">
@@ -70,6 +85,20 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           {chapter.observed_source_differs && <span data-testid="editor-source-differs">{t("editor.sourceDiffers")}</span>}
           {editor.view.source_matches_at_last_refresh === false && <span data-testid="editor-source-stale">{t("editor.sourceStale")}</span>}
         </div>
+        {overlays.error && <p role="alert" className="text-destructive">{overlays.error}</p>}
+        {activeOverlay && (
+          <div role="status" data-testid="overlay-activation" data-overlay-id={activeOverlay.id}
+            data-overlay-kind={activeOverlay.kind} data-overlay-side={activeOverlay.side}
+            data-snapshot-id={activeOverlay.snapshot_id}
+            data-overlay-start={activeOverlay.start} data-overlay-end={activeOverlay.end}
+            data-overlay-offset-unit="utf16"
+            data-finding-id={activeOverlay.finding_id ?? undefined}
+            data-knowledge-id={activeOverlay.knowledge_id ?? undefined}
+            className="rounded border p-2">
+            <p>{activeOverlay.label}</p>
+            {activeOverlay.detail && <p>{activeOverlay.detail}</p>}
+          </div>
+        )}
         <div className="flex gap-3">
           <button type="button" disabled={editor.busy || editor.needsReconnect || durablePaused || !attached} onClick={() => void editor.write({ type: "save" })}>{t("editor.save")}</button>
           <button type="button" disabled={editor.busy || editor.needsReconnect || durablePaused || !attached} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>{t("editor.accept")}</button>
@@ -78,11 +107,13 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
         {editor.pending && <p>{t("editor.settleBeforeNavigation")}</p>}
         {editor.view.chapters.map(item => (
           <div key={item.id} hidden={item.id !== chapter.id} className={item.id === chapter.id ? "grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-2" : "hidden"}>
-            <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly />
+            <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly
+              overlays={item.id === chapter.id ? sourceOverlays : []} overlaySide="source" onOverlayActivate={setActiveOverlay} />
             <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}:${editor.loadedDocuments[item.id] ?? ""}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
               label={t("editor.translation")} onChange={text => editor.change(item.id, text)}
               externalText={assessmentText?.chapterId === item.id ? assessmentText.text : undefined}
-              target={assessmentTarget?.chapterId === item.id ? assessmentTarget.target : undefined} />
+              target={assessmentTarget?.chapterId === item.id ? assessmentTarget.target : undefined}
+              overlays={item.id === chapter.id ? translationOverlays : []} overlaySide="translation" onOverlayActivate={setActiveOverlay} />
           </div>
         ))}
         {editor.view.review && <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
@@ -104,7 +135,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
             if (adoptText && saved) setAssessmentText({ chapterId: chapter.id, text: saved.text });
           }} />}
         {libraryPath && <TranslationKnowledgePanel bookPath={bookPath} libraryPath={libraryPath}
-          active={active} attached={attached && !editor.needsReconnect && !durablePaused} />}
+          active={active} attached={attached && !editor.needsReconnect && !durablePaused}
+          onChanged={() => void overlays.reload()} />}
       </>}
     </section>
   );
