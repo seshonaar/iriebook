@@ -1,0 +1,211 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  commands,
+  events,
+  type AssessmentApplyView,
+  type AssessmentOperationView,
+  type AssessmentPreviewView,
+  type AssessmentStartView,
+  type AssessmentView,
+} from "../bindings";
+
+export interface AssessmentApplyState {
+  state: "idle" | "applied" | "stale" | "refused";
+  message: string | null;
+}
+
+/**
+ * Assessment surfaces read the durable report from a command and re-read after every event.
+ * Preview tokens and apply states are presentation state only; the backend remains the sole
+ * owner of report truth, range checks and the editor save path.
+ */
+export function useTranslationAssessment(
+  bookPath: string,
+  libraryPath: string,
+  chapterId: string,
+  currentText: string,
+  revision: string,
+  active: boolean,
+) {
+  const [view, setView] = useState<AssessmentView | null>(null);
+  const [startResult, setStartResult] = useState<AssessmentStartView | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [running, setRunning] = useState<string | null>(null);
+  const [applyStates, setApplyStates] = useState<Record<string, AssessmentApplyState>>({});
+  const currentTextRef = useRef(currentText);
+  currentTextRef.current = currentText;
+  const runningRef = useRef<string | null>(null);
+  runningRef.current = running;
+  const startingRef = useRef(false);
+  const revisionRef = useRef(revision);
+
+  const reload = useCallback(async (text = currentTextRef.current) => {
+    const result = await commands.translationAssessmentView(bookPath, libraryPath, chapterId, text);
+    if (result.status === "error") {
+      setError(result.error);
+      return;
+    }
+    setView(result.data);
+    setError(null);
+    const tracked = runningRef.current;
+    if (tracked) {
+      const operation = result.data.operations.find(candidate => candidate.id === tracked);
+      if (operation && !["planned", "running", "cancel_requested"].includes(operation.status)) {
+        setRunning(null);
+      }
+    }
+  }, [bookPath, libraryPath, chapterId]);
+
+  useEffect(() => {
+    setStartResult(null);
+    setApplyStates({});
+    revisionRef.current = revision;
+    void reload();
+  }, [reload, chapterId]);
+
+  // An ordinary editor save is a durable fact change. Re-project applicability and the outdated
+  // facts against it without polling while the user is still typing.
+  useEffect(() => {
+    if (revisionRef.current === revision) return;
+    revisionRef.current = revision;
+    void reload();
+  }, [revision, reload]);
+
+  useEffect(() => {
+    if (!active) return;
+    const unlisteners: Array<Promise<() => void>> = [];
+    unlisteners.push(
+      events.translationAssessmentProgressEvent.listen(event => {
+        if (event.payload.id !== runningRef.current && !startingRef.current) return;
+        if (startingRef.current) setRunning(event.payload.id);
+        void reload();
+      }),
+    );
+    unlisteners.push(
+      events.translationAssessmentFinishedEvent.listen(event => {
+        if (event.payload.operation.id !== runningRef.current && !startingRef.current) return;
+        startingRef.current = false;
+        setRunning(null);
+        setBusy(false);
+        void reload();
+      }),
+    );
+    unlisteners.push(
+      events.translationAssessmentFailedEvent.listen(() => {
+        startingRef.current = false;
+        setRunning(null);
+        setBusy(false);
+        setError("The assessment run could not be completed");
+        void reload();
+      }),
+    );
+    return () => {
+      unlisteners.forEach(unlisten => void unlisten.then(off => off()));
+    };
+  }, [active, reload]);
+
+  const start = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    setStartResult(null);
+    startingRef.current = true;
+    const result = await commands.translationAssessmentStart(bookPath, {
+      chapter: chapterId,
+      connection: null,
+      library_path: libraryPath,
+    });
+    startingRef.current = false;
+    setBusy(false);
+    if (result.status === "error") {
+      setError(result.error);
+      return null;
+    }
+    setStartResult(result.data);
+    if (result.data.state === "planned" && result.data.operation) {
+      setRunning(result.data.operation.id);
+    }
+    void reload();
+    return result.data;
+  }, [bookPath, chapterId, libraryPath, reload]);
+
+  const cancel = useCallback(async (operation: AssessmentOperationView) => {
+    setBusy(true);
+    const result = await commands.translationAssessmentCancel(bookPath, operation.id);
+    setBusy(false);
+    if (result.status === "error") {
+      setError(result.error);
+      return;
+    }
+    setRunning(null);
+    void reload();
+  }, [bookPath, reload]);
+
+  const acknowledge = useCallback(async (operation: AssessmentOperationView, batches: number[]) => {
+    setBusy(true);
+    const result = await commands.translationAssessmentAcknowledge(bookPath, operation.id, batches);
+    setBusy(false);
+    if (result.status === "error") {
+      setError(result.error);
+      return;
+    }
+    void reload();
+  }, [bookPath, reload]);
+
+  const preview = useCallback(async (findingId: string): Promise<AssessmentPreviewView | null> => {
+    const result = await commands.translationAssessmentPreview(
+      bookPath,
+      chapterId,
+      findingId,
+      currentTextRef.current,
+    );
+    if (result.status === "error") {
+      setError(result.error);
+      return null;
+    }
+    setError(null);
+    return result.data;
+  }, [bookPath, chapterId]);
+
+  const apply = useCallback(async (
+    findingId: string,
+    token: string,
+    expectedRevision: string,
+  ): Promise<AssessmentApplyView | null> => {
+    setBusy(true);
+    const result = await commands.translationAssessmentApply(
+      bookPath,
+      findingId,
+      token,
+      expectedRevision,
+      currentTextRef.current,
+    );
+    setBusy(false);
+    if (result.status === "error") {
+      setError(result.error);
+      setApplyStates(previous => ({ ...previous, [findingId]: { state: "refused", message: result.error } }));
+      return null;
+    }
+    setError(null);
+    setApplyStates(previous => ({
+      ...previous,
+      [findingId]: { state: result.data.state as AssessmentApplyState["state"], message: result.data.message },
+    }));
+    return result.data;
+  }, [bookPath, reload]);
+
+  return {
+    view,
+    startResult,
+    busy,
+    error,
+    running,
+    applyStates,
+    start,
+    cancel,
+    acknowledge,
+    preview,
+    apply,
+    reload,
+  };
+}

@@ -543,6 +543,54 @@ async translationGenerationOperation(bookPath: string, operation: string) : Prom
     else return { status: "error", error: e  as any };
 }
 },
+async translationAssessmentView(bookPath: string, libraryPath: string, chapter: string, currentText: string) : Promise<Result<AssessmentView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_assessment_view", { bookPath, libraryPath, chapter, currentText }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationAssessmentStart(bookPath: string, request: AssessmentStartRequest) : Promise<Result<AssessmentStartView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_assessment_start", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationAssessmentCancel(bookPath: string, operation: string) : Promise<Result<AssessmentOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_assessment_cancel", { bookPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationAssessmentAcknowledge(bookPath: string, operation: string, batches: number[]) : Promise<Result<AssessmentOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_assessment_acknowledge", { bookPath, operation, batches }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationAssessmentPreview(bookPath: string, chapter: string, findingId: string, currentText: string) : Promise<Result<AssessmentPreviewView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_assessment_preview", { bookPath, chapter, findingId, currentText }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationAssessmentApply(bookPath: string, findingId: string, token: string, expectedRevision: string, currentText: string) : Promise<Result<AssessmentApplyView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_assessment_apply", { bookPath, findingId, token, expectedRevision, currentText }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationInstructionsView(bookPath: string, libraryPath: string) : Promise<Result<InstructionsView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_instructions_view", { bookPath, libraryPath }) };
@@ -830,6 +878,9 @@ gitOperationProgressEvent: GitOperationProgressEvent,
 googleDocsBatchSyncUpdateEvent: GoogleDocsBatchSyncUpdateEvent,
 googleDocsProgressEvent: GoogleDocsProgressEvent,
 processingUpdateEvent: ProcessingUpdateEvent,
+translationAssessmentFailedEvent: TranslationAssessmentFailedEvent,
+translationAssessmentFinishedEvent: TranslationAssessmentFinishedEvent,
+translationAssessmentProgressEvent: TranslationAssessmentProgressEvent,
 translationGenerationFailedEvent: TranslationGenerationFailedEvent,
 translationGenerationFinishedEvent: TranslationGenerationFinishedEvent,
 translationGenerationProgressEvent: TranslationGenerationProgressEvent,
@@ -841,6 +892,9 @@ gitOperationProgressEvent: "git-operation-progress-event",
 googleDocsBatchSyncUpdateEvent: "google-docs-batch-sync-update-event",
 googleDocsProgressEvent: "google-docs-progress-event",
 processingUpdateEvent: "processing-update-event",
+translationAssessmentFailedEvent: "translation-assessment-failed-event",
+translationAssessmentFinishedEvent: "translation-assessment-finished-event",
+translationAssessmentProgressEvent: "translation-assessment-progress-event",
 translationGenerationFailedEvent: "translation-generation-failed-event",
 translationGenerationFinishedEvent: "translation-generation-finished-event",
 translationGenerationProgressEvent: "translation-generation-progress-event",
@@ -873,6 +927,83 @@ was_cached: boolean;
  * Unix timestamp when the analysis was performed/cached (as f64 for JS compatibility)
  */
 cache_timestamp: number }
+export type AssessmentApplyView = { finding_id: string;
+/**
+ * `applied | stale | refused`
+ */
+state: string;
+/**
+ * Empty for `applied`; the surface translates the state itself.
+ */
+message: string | null; workspace: EditorWorkspace | null }
+/**
+ * A finding projected out of the verified report. `range` and `navigation` are present only
+ * when the target resolved exactly once in the current text.
+ */
+export type AssessmentFindingView = { id: string; batch: number; category: string; severity: string; rationale: string; suggestion: string | null;
+/**
+ * `ready | no-suggestion | ambiguous | absent`
+ */
+applicability: string; target: string | null; range_start: number | null; range_end: number | null;
+/**
+ * UTF-16 offsets for the CodeMirror widget; the durable/contract range stays in bytes.
+ */
+navigation_start: number | null; navigation_end: number | null; context_matches: boolean | null;
+/**
+ * Content identity of the current working text used for this projection.
+ */
+snapshot_id: string }
+/**
+ * One durable assessment operation, with the status facts the surface renders.
+ */
+export type AssessmentOperationView = { id: string; chapter: string; attempt: number;
+/**
+ * `planned | running | cancel_requested | incomplete | completed | superseded`
+ */
+status: string; provider: string; model: string; created_at: string; updated_at: string; total_batches: number; completed_batches: number; failed_batches: number[]; rejected_batches: number[];
+/**
+ * Dispatched but unresolved: may already have run and been billed.
+ */
+unknown_batches: number[]; acknowledged_batches: number[] }
+export type AssessmentOutcomeView = { state: string; operation: AssessmentOperationView }
+export type AssessmentPreviewView = { finding_id: string;
+/**
+ * `ready | no-suggestion | ambiguous | absent`
+ */
+state: string; token: string | null; target: string | null; replacement: string | null; range_start: number | null; range_end: number | null; navigation_start: number | null; navigation_end: number | null; context_matches: boolean | null; before: string | null; after: string | null; snapshot_id: string }
+export type AssessmentReportView = { operation: string; provider: string; model: string; created_at: string;
+/**
+ * `complete | partial`
+ */
+coverage: string; missing_batches: number[];
+/**
+ * `acceptable | needs_attention | serious_issues`; absent for partial coverage.
+ */
+verdict: string | null; planned_batches: number; stale: boolean;
+/**
+ * `chapter_source | translation | instructions | knowledge`
+ */
+changed_facts: string[]; findings: AssessmentFindingView[] }
+export type AssessmentStartRequest = { chapter: string;
+/**
+ * `None` uses the assessor role. An explicit identity is never silently replaced.
+ */
+connection: string | null; library_path: string }
+export type AssessmentStartView = {
+/**
+ * `planned | refused | unaligned`
+ */
+state: string; operation: AssessmentOperationView | null; message: string | null;
+/**
+ * Machine-readable reason for a context refusal.
+ */
+reason: string | null; source_passages: number | null; translation_passages: number | null }
+export type AssessmentView = { chapter: string; operations: AssessmentOperationView[]; report: AssessmentReportView | null;
+/**
+ * Present only when the report failed the verification gate. Findings are never shown in
+ * that case; the report's durable facts remain readable.
+ */
+uninterpretable: string | null }
 export type BatchKnowledgeView = { selected_tokens: number; terminology_included: number; terminology_omitted: number; terminology_irrelevant: number }
 /**
  * Book-local operational settings stored in config.json.
@@ -1354,6 +1485,9 @@ current_book_mode?: boolean;
  * Persisted publication preferences.
  */
 publication_options?: PublicationOptions }
+export type TranslationAssessmentFailedEvent = string
+export type TranslationAssessmentFinishedEvent = AssessmentOutcomeView
+export type TranslationAssessmentProgressEvent = AssessmentOperationView
 /**
  * Emitted when the run could not start or had to stop because of an error, never a verdict.
  */

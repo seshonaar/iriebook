@@ -7,14 +7,18 @@ import { EditorialResolution } from "./EditorialResolution";
 import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 import { TranslationGenerationPanel } from "./TranslationGenerationPanel";
 import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
+import { TranslationAssessmentPanel, type AssessmentNavigationTarget } from "./TranslationAssessmentPanel";
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
 export function EditionEditor({ bookPath, active, libraryPath, attached = true }: { bookPath: string; active: boolean; libraryPath?: string; attached?: boolean }) {
   const { t } = useTranslation();
   const editor = useEditorialWorkspace(bookPath, active, libraryPath, attached);
   const [selected, setSelected] = useState<string | null>(null);
+  const [assessmentText, setAssessmentText] = useState<{ chapterId: string; text: string } | null>(null);
+  const [assessmentTarget, setAssessmentTarget] = useState<{ chapterId: string; target: AssessmentNavigationTarget } | null>(null);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
-  const pendingHere = editor.input?.id === chapter?.id;
+  const pendingHere = chapter !== undefined && editor.input?.id === chapter.id;
+  const currentText = pendingHere && editor.input ? editor.input.text : chapter?.text ?? "";
   const durablePaused = editor.recoveryPaused || editor.statusPaused;
 
   return (
@@ -76,7 +80,9 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           <div key={item.id} hidden={item.id !== chapter.id} className={item.id === chapter.id ? "grid min-h-0 grid-cols-1 gap-4 lg:grid-cols-2" : "hidden"}>
             <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly />
             <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}:${editor.loadedDocuments[item.id] ?? ""}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
-              label={t("editor.translation")} onChange={text => editor.change(item.id, text)} />
+              label={t("editor.translation")} onChange={text => editor.change(item.id, text)}
+              externalText={assessmentText?.chapterId === item.id ? assessmentText.text : undefined}
+              target={assessmentTarget?.chapterId === item.id ? assessmentTarget.target : undefined} />
           </div>
         ))}
         {editor.view.review && <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
@@ -88,6 +94,15 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           heading={chapter.heading ?? t(`editor.kind.${chapter.kind}`)}
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
           stopDisabled={editor.needsReconnect || durablePaused || !attached} />
+        {libraryPath && <TranslationAssessmentPanel bookPath={bookPath} libraryPath={libraryPath}
+          chapterId={chapter.id} currentText={currentText} revision={editor.view.revision}
+          disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
+          onNavigate={target => setAssessmentTarget({ chapterId: chapter.id, target })}
+          onWorkspace={(workspace, refused) => {
+            const adoptText = editor.acceptAssessmentWrite(workspace, refused);
+            const saved = workspace.chapters.find(item => item.id === chapter.id);
+            if (adoptText && saved) setAssessmentText({ chapterId: chapter.id, text: saved.text });
+          }} />}
         {libraryPath && <TranslationKnowledgePanel bookPath={bookPath} libraryPath={libraryPath}
           active={active} attached={attached && !editor.needsReconnect && !durablePaused} />}
       </>}

@@ -3633,6 +3633,7 @@ dependencies = [
  "dirs 5.0.1",
  "image",
  "iriebook",
+ "iriebook-test-support",
  "serde",
  "serde_json",
  "specta",

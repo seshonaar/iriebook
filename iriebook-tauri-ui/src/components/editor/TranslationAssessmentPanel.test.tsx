@@ -1,0 +1,198 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { commands, type AssessmentView, type EditorWorkspace } from "../../bindings";
+import { TranslationAssessmentPanel } from "./TranslationAssessmentPanel";
+
+const finding = {
+  id: "finding-ready",
+  batch: 0,
+  category: "voice",
+  severity: "major",
+  rationale: "The dry tone turned lyrical.",
+  suggestion: "The lantern guttered.",
+  applicability: "ready",
+  target: "The lantern burned low.",
+  range_start: 23,
+  range_end: 45,
+  navigation_start: 23,
+  navigation_end: 45,
+  context_matches: true,
+  snapshot_id: "snapshot-current",
+};
+
+const ambiguous = {
+  ...finding,
+  id: "finding-ambiguous",
+  applicability: "ambiguous",
+  suggestion: null,
+  range_start: null,
+  range_end: null,
+  navigation_start: null,
+  navigation_end: null,
+  context_matches: null,
+};
+
+const operation = {
+  id: "operation-1",
+  chapter: "chapter-1",
+  attempt: 1,
+  status: "completed",
+  provider: "fake",
+  model: "deterministic",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  total_batches: 1,
+  completed_batches: 1,
+  failed_batches: [],
+  rejected_batches: [],
+  unknown_batches: [],
+  acknowledged_batches: [],
+};
+
+function assessment(overrides: Partial<AssessmentView["report"]> = {}): AssessmentView {
+  return {
+    chapter: "chapter-1",
+    operations: [operation],
+    report: {
+      operation: "operation-1",
+      provider: "fake",
+      model: "deterministic",
+      created_at: "2026-01-01T00:00:00Z",
+      coverage: "complete",
+      missing_batches: [],
+      verdict: "needs_attention",
+      planned_batches: 1,
+      stale: false,
+      changed_facts: [],
+      findings: [finding, ambiguous],
+      ...overrides,
+    },
+    uninterpretable: null,
+  };
+}
+
+function workspace(): EditorWorkspace {
+  return {
+    requires_reconnect: false,
+    edition_id: "edition",
+    checkpoint_id: "checkpoint",
+    revision: "revision-2",
+    saved_revision: "revision-2",
+    dirty: false,
+    source_matches_at_last_refresh: null,
+    chapters: [{
+      id: "chapter-1", heading: "One", kind: "chapter", source: "Sursă", text: "One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n",
+      saved_text: "One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n", saved: true, accepted: false,
+      edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [],
+    }],
+    review: null,
+  };
+}
+
+function renderPanel(onNavigate = vi.fn(), onWorkspace = vi.fn()) {
+  return render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
+    chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
+    revision="revision-1" disabled={false} onNavigate={onNavigate} onWorkspace={onWorkspace} />);
+}
+
+describe("assessment panel", () => {
+  beforeEach(() => {
+    vi.mocked(commands.translationAssessmentView).mockResolvedValue({ status: "ok", data: assessment() });
+    vi.mocked(commands.translationAssessmentPreview).mockReset();
+    vi.mocked(commands.translationAssessmentApply).mockReset();
+  });
+
+  it("renders the report, the gate states, and only a ready finding gets a preview", async () => {
+    const onNavigate = vi.fn();
+    renderPanel(onNavigate);
+    const ready = await screen.findByTestId("assessment-finding-finding-ready");
+    const ambiguousRow = screen.getByTestId("assessment-finding-finding-ambiguous");
+    expect(screen.getByTestId("assessment-verdict")).toHaveTextContent("translation.assessment.verdict.needs_attention");
+    expect(ready).toHaveAttribute("data-applicability", "ready");
+    expect(ready).toHaveAttribute("data-apply-state", "idle");
+    expect(ambiguousRow).toHaveAttribute("data-applicability", "ambiguous");
+    expect(within(ready).getByText("translation.assessment.preview")).toBeInTheDocument();
+    expect(within(ambiguousRow).queryByText("translation.assessment.preview")).not.toBeInTheDocument();
+    expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("");
+
+    fireEvent.click(within(ready).getByText("translation.assessment.navigate"));
+    expect(onNavigate).toHaveBeenCalledWith({ from: 23, to: 45, label: "The lantern burned low." });
+  });
+
+  it("previews an opaque token, applies through the returned workspace, and records applied", async () => {
+    vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
+      status: "ok",
+      data: { finding_id: finding.id, state: "ready", token: "opaque-token", target: finding.target,
+        replacement: finding.suggestion, range_start: 23, range_end: 45, navigation_start: 23, navigation_end: 45,
+        context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
+    });
+    const saved = workspace();
+    vi.mocked(commands.translationAssessmentApply).mockResolvedValue({
+      status: "ok", data: { finding_id: finding.id, state: "applied", message: null, workspace: saved },
+    });
+    const onWorkspace = vi.fn();
+    renderPanel(vi.fn(), onWorkspace);
+    const row = await screen.findByTestId("assessment-finding-finding-ready");
+    fireEvent.click(within(row).getByText("translation.assessment.preview"));
+    await screen.findByTestId("assessment-preview-finding-ready");
+    fireEvent.click(screen.getByText("translation.assessment.apply"));
+
+    await waitFor(() => expect(row).toHaveAttribute("data-apply-state", "applied"));
+    expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("translation.assessment.applyState.applied");
+    expect(commands.translationAssessmentApply).toHaveBeenCalledWith(
+      "/library/edition/manuscript.md",
+      "finding-ready",
+      "opaque-token",
+      "revision-1",
+      "One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n",
+    );
+    expect(onWorkspace).toHaveBeenCalledWith(saved, false);
+    await waitFor(() => expect(commands.translationAssessmentView).toHaveBeenLastCalledWith(
+      "/library/edition/manuscript.md", "/library", "chapter-1",
+      "One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n",
+    ));
+  });
+
+  it("records a stale preview as a no-op without a workspace", async () => {
+    vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
+      status: "ok",
+      data: { finding_id: finding.id, state: "ready", token: "opaque-token", target: finding.target,
+        replacement: finding.suggestion, range_start: 23, range_end: 45, navigation_start: 23, navigation_end: 45,
+        context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
+    });
+    vi.mocked(commands.translationAssessmentApply).mockResolvedValue({
+      status: "ok", data: { finding_id: finding.id, state: "stale", message: null, workspace: null },
+    });
+    const onWorkspace = vi.fn();
+    renderPanel(vi.fn(), onWorkspace);
+    const row = await screen.findByTestId("assessment-finding-finding-ready");
+    fireEvent.click(within(row).getByText("translation.assessment.preview"));
+    await screen.findByTestId("assessment-preview-finding-ready");
+    fireEvent.click(screen.getByText("translation.assessment.apply"));
+
+    await waitFor(() => expect(row).toHaveAttribute("data-apply-state", "stale"));
+    expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("translation.assessment.applyState.stale");
+    expect(onWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("shows the outdated banner with the facts that moved", async () => {
+    vi.mocked(commands.translationAssessmentView).mockResolvedValue({
+      status: "ok",
+      data: assessment({ stale: true, changed_facts: ["translation", "knowledge"] }),
+    });
+    renderPanel();
+    const banner = await screen.findByTestId("assessment-outdated");
+    expect(banner).toHaveTextContent("translation.assessment.outdated");
+    expect(banner).toHaveTextContent("translation.assessment.changed.translation, translation.assessment.changed.knowledge");
+  });
+
+  it("never renders findings when the gate refuses the report", async () => {
+    vi.mocked(commands.translationAssessmentView).mockResolvedValue({
+      status: "ok",
+      data: { ...assessment(), report: null, uninterpretable: "anchor_unverifiable" },
+    });
+    renderPanel();
+    expect(await screen.findByTestId("assessment-uninterpretable")).toHaveTextContent("translation.assessment.uninterpretable.anchor_unverifiable");
+    expect(screen.queryByTestId("assessment-finding-finding-ready")).not.toBeInTheDocument();
+  });
+});

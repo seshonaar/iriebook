@@ -191,6 +191,14 @@ vi.mock("../bindings", () => ({
       Promise.resolve({ status: "ok" as const, data: [] })
     ),
     translationGenerationOperation: vi.fn(),
+    translationAssessmentView: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: { chapter: "chapter-1", operations: [], report: null, uninterpretable: null } })
+    ),
+    translationAssessmentStart: vi.fn(),
+    translationAssessmentCancel: vi.fn(),
+    translationAssessmentAcknowledge: vi.fn(),
+    translationAssessmentPreview: vi.fn(),
+    translationAssessmentApply: vi.fn(),
     translationInstructionsView: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: { book: null, edition: null } })
     ),
@@ -245,6 +253,21 @@ vi.mock("../bindings", () => ({
       emit: vi.fn(),
     },
     translationGenerationFailedEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationAssessmentProgressEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationAssessmentFinishedEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationAssessmentFailedEvent: {
       listen: vi.fn(() => Promise.resolve(() => {})),
       once: vi.fn(() => Promise.resolve(() => {})),
       emit: vi.fn(),

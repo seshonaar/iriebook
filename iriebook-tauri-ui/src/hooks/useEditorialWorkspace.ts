@@ -311,6 +311,24 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
     });
   }, [libraryPath, write, t]);
 
+  // A finding was applied through the ordinary editor save path. Adopt the returned workspace,
+  // and acknowledge local input only when the saved text is the input we already hold.
+  const acceptAssessmentWrite = useCallback((workspace: EditorWorkspace, refused: boolean) => {
+    current.current = workspace;
+    setView(workspace);
+    const saved = pending.current
+      ? workspace.chapters.find(chapter => chapter.id === pending.current?.id)
+      : undefined;
+    if (pending.current && saved?.text === pending.current.text) {
+      pending.current = null;
+      setInput(null);
+    }
+    blocked.current = refused;
+    if (!refused) setError(null);
+    // A conflicting newer keystroke must not be replaced by the saved document.
+    return !(pending.current && saved?.text !== pending.current.text);
+  }, []);
+
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (pending.current) { event.preventDefault(); event.returnValue = ""; }
@@ -319,5 +337,5 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  return { view, opening, input, loadedDocuments, needsReconnect, reconnect, recoveryPaused, statusPaused, observedStatus, inspectStatus, confirmStatus, inspectLive, recoverLive, resumeLive, pending: input !== null, busy: busy || transportBusy, error, change, write, inspect, recover, resume, resolve, adopt };
+  return { view, opening, input, loadedDocuments, needsReconnect, reconnect, recoveryPaused, statusPaused, observedStatus, inspectStatus, confirmStatus, inspectLive, recoverLive, resumeLive, pending: input !== null, busy: busy || transportBusy, error, change, write, inspect, recover, resume, resolve, adopt, acceptAssessmentWrite };
 }
