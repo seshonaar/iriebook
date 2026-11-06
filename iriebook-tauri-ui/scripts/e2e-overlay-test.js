@@ -489,11 +489,14 @@ try {
     // UTF-16 unit offset from the overlay projection. For the same span their difference must
     // equal the bytes-minus-units of the text before it. If the overlay ever reported bytes,
     // the numbers would match and this fails instead of passing quietly.
+    // Applicability is read from the panel row, which is the command-owned value; the overlay's
+    // accessible name is composed for humans and is not a status source.
     const anchors = await driver.executeScript(`
       return [...document.querySelectorAll("li[data-testid^='assessment-finding-']")]
         .filter(row => row.offsetParent !== null)
         .map(row => ({
           id: row.getAttribute("data-testid").replace("assessment-finding-", ""),
+          applicability: row.getAttribute("data-applicability"),
           start: row.querySelector("[data-testid$='-anchor']")?.getAttribute("data-range-start") ?? null,
         }));`);
     for (const anchor of anchors) {
@@ -508,10 +511,11 @@ try {
     assert.ok(targetIndex > 0, "the fixture must place the loaded target after the astral characters");
     const delta = unitDelta(documentText.slice(0, targetIndex));
     assert.ok(delta > 0, "the fixture prefix must contain multi-byte characters");
-    const readyMark = findings.find(mark => mark.label.includes("Applicability: ready"));
+    const readyRow = anchors.find(anchor => anchor.applicability === "ready");
+    assert.ok(readyRow, "one finding must be ready");
+    const readyMark = findings.find(mark => mark.findingId === readyRow.id);
     assert.ok(readyMark, "the ready finding must be decorated");
-    const readyAnchor = anchors.find(anchor => anchor.id === readyMark.findingId);
-    assert.ok(readyAnchor && readyAnchor.start !== null, "the ready finding must expose a byte start");
+    const readyAnchor = readyRow;
     assert.equal(Number(readyAnchor.start) - Number(readyMark.start), delta,
       "the anchor start is bytes and the overlay start is UTF-16 units; their difference must be "
       + `exactly the unit delta of the preceding text (${delta})`);
