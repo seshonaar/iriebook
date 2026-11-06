@@ -271,6 +271,7 @@ async fn ambiguous_findings_are_values_without_a_range_or_apply_token() {
         .service()
         .view(f.book(), f.library(), &f.chapter.to_string(), &current)
         .unwrap();
+    let report_operation = view.report.as_ref().expect("report").operation.clone();
     let finding = view
         .report
         .expect("report")
@@ -285,10 +286,67 @@ async fn ambiguous_findings_are_values_without_a_range_or_apply_token() {
 
     let preview = f
         .service()
-        .preview_finding(f.book(), &f.chapter.to_string(), &finding.id, &current)
+        .preview_finding(
+            f.book(),
+            &f.chapter.to_string(),
+            &report_operation,
+            &finding.id,
+            &current,
+        )
         .unwrap();
     assert_eq!(preview.state, "ambiguous");
     assert!(preview.token.is_none());
+}
+
+#[tokio::test]
+async fn a_newer_report_invalidates_the_displayed_preview_and_apply() {
+    let f = Fixture::new();
+    f.publish_finding().await;
+    let service = f.service();
+    let view = service
+        .view(f.book(), f.library(), &f.chapter.to_string(), TRANSLATION)
+        .unwrap();
+    let report_operation = view.report.as_ref().expect("report").operation.clone();
+    let finding = view
+        .report
+        .expect("report")
+        .findings
+        .into_iter()
+        .next()
+        .expect("finding");
+    let revision = f.revision();
+    let token = service
+        .preview_finding(
+            f.book(),
+            &f.chapter.to_string(),
+            &report_operation,
+            &finding.id,
+            TRANSLATION,
+        )
+        .unwrap()
+        .token
+        .expect("ready preview has a token");
+
+    f.publish_finding().await;
+
+    let preview = service
+        .preview_finding(
+            f.book(),
+            &f.chapter.to_string(),
+            &report_operation,
+            &finding.id,
+            TRANSLATION,
+        )
+        .unwrap();
+    assert_eq!(preview.state, "report_changed");
+    assert!(preview.token.is_none());
+
+    let applied = service
+        .apply_finding(f.book(), &finding.id, &token, &revision, TRANSLATION)
+        .unwrap();
+    assert_eq!(applied.state, "report_changed");
+    assert!(applied.workspace.is_none());
+    assert_eq!(f.session_text(), TRANSLATION);
 }
 
 #[tokio::test]
@@ -296,9 +354,11 @@ async fn a_refused_save_is_a_typed_terminal_outcome_without_a_workspace() {
     let f = Fixture::new();
     f.publish_finding().await;
     let service = f.service();
-    let finding = service
+    let view = service
         .view(f.book(), f.library(), &f.chapter.to_string(), TRANSLATION)
-        .unwrap()
+        .unwrap();
+    let report_operation = view.report.as_ref().expect("report").operation.clone();
+    let finding = view
         .report
         .expect("report")
         .findings
@@ -306,7 +366,13 @@ async fn a_refused_save_is_a_typed_terminal_outcome_without_a_workspace() {
         .next()
         .expect("finding");
     let token = service
-        .preview_finding(f.book(), &f.chapter.to_string(), &finding.id, TRANSLATION)
+        .preview_finding(
+            f.book(),
+            &f.chapter.to_string(),
+            &report_operation,
+            &finding.id,
+            TRANSLATION,
+        )
         .unwrap()
         .token
         .expect("ready preview has a token");
@@ -475,9 +541,11 @@ async fn navigation_offsets_are_utf16_units_not_bytes_on_both_paths() {
     );
 
     let service = f.service();
-    let finding = service
+    let view = service
         .view(f.book(), f.library(), &f.chapter.to_string(), text)
-        .unwrap()
+        .unwrap();
+    let report_operation = view.report.as_ref().expect("report").operation.clone();
+    let finding = view
         .report
         .expect("report")
         .findings
@@ -490,7 +558,13 @@ async fn navigation_offsets_are_utf16_units_not_bytes_on_both_paths() {
     assert_eq!(finding.navigation_end, Some(utf16_end as u32));
 
     let preview = service
-        .preview_finding(f.book(), &f.chapter.to_string(), &finding.id, text)
+        .preview_finding(
+            f.book(),
+            &f.chapter.to_string(),
+            &report_operation,
+            &finding.id,
+            text,
+        )
         .unwrap();
     assert_eq!(preview.range_start, Some(byte_start as u32));
     assert_eq!(preview.range_end, Some(byte_end as u32));
@@ -502,10 +576,12 @@ async fn navigation_offsets_are_utf16_units_not_bytes_on_both_paths() {
 async fn a_stale_preview_is_a_no_op_and_an_after_anchor_edit_applies() {
     let f = Fixture::new();
     f.publish_finding().await;
-    let finding = f
+    let view = f
         .service()
         .view(f.book(), f.library(), &f.chapter.to_string(), TRANSLATION)
-        .unwrap()
+        .unwrap();
+    let report_operation = view.report.as_ref().expect("report").operation.clone();
+    let finding = view
         .report
         .expect("report")
         .findings
@@ -516,7 +592,13 @@ async fn a_stale_preview_is_a_no_op_and_an_after_anchor_edit_applies() {
     let service = f.service();
 
     let stale_token = service
-        .preview_finding(f.book(), &f.chapter.to_string(), &finding.id, TRANSLATION)
+        .preview_finding(
+            f.book(),
+            &f.chapter.to_string(),
+            &report_operation,
+            &finding.id,
+            TRANSLATION,
+        )
         .unwrap()
         .token
         .expect("ready preview has a token");
@@ -535,7 +617,13 @@ async fn a_stale_preview_is_a_no_op_and_an_after_anchor_edit_applies() {
     assert_eq!(f.session_text(), TRANSLATION);
 
     let token = service
-        .preview_finding(f.book(), &f.chapter.to_string(), &finding.id, TRANSLATION)
+        .preview_finding(
+            f.book(),
+            &f.chapter.to_string(),
+            &report_operation,
+            &finding.id,
+            TRANSLATION,
+        )
         .unwrap()
         .token
         .expect("ready preview has a token");

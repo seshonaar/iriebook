@@ -122,7 +122,7 @@ describe("assessment panel", () => {
   it("previews an opaque token, applies through the returned workspace, and records applied", async () => {
     vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
       status: "ok",
-      data: { finding_id: finding.id, state: "ready", token: "opaque-token", target: finding.target,
+      data: { finding_id: finding.id, report_operation: "operation-1", state: "ready", token: "opaque-token", target: finding.target,
         replacement: finding.suggestion, range_start: 23, range_end: 45, navigation_start: 23, navigation_end: 45,
         context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
     });
@@ -156,7 +156,7 @@ describe("assessment panel", () => {
   it("records a stale preview as a no-op without a workspace", async () => {
     vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
       status: "ok",
-      data: { finding_id: finding.id, state: "ready", token: "opaque-token", target: finding.target,
+      data: { finding_id: finding.id, report_operation: "operation-1", state: "ready", token: "opaque-token", target: finding.target,
         replacement: finding.suggestion, range_start: 23, range_end: 45, navigation_start: 23, navigation_end: 45,
         context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
     });

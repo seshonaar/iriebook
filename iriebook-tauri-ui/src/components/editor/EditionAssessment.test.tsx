@@ -58,7 +58,7 @@ describe("assessment apply in the mounted editor", () => {
     vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
       status: "ok",
       data: {
-        finding_id: "finding-1", state: "ready", token: "opaque-token", target: "The lantern burned low.",
+        finding_id: "finding-1", report_operation: "operation-1", state: "ready", token: "opaque-token", target: "The lantern burned low.",
         replacement: "The lantern guttered.", range_start: 23, range_end: 45, navigation_start: 23,
         navigation_end: 45, context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current",
       },

@@ -152,8 +152,11 @@ pub struct AssessmentOutcomeView {
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct AssessmentPreviewView {
     pub finding_id: String,
-    /// `ready | no-suggestion | ambiguous | absent`
+    /// `ready | no-suggestion | ambiguous | absent | report_changed`
     pub state: String,
+    /// The report operation the preview was checked against. A newer report invalidates the
+    /// displayed one rather than re-resolving the same finding id against different content.
+    pub report_operation: String,
     pub token: Option<String>,
     pub target: Option<String>,
     pub replacement: Option<String>,
@@ -170,7 +173,7 @@ pub struct AssessmentPreviewView {
 #[derive(Debug, Serialize, Type)]
 pub struct AssessmentApplyView {
     pub finding_id: String,
-    /// `applied | stale | refused`
+    /// `applied | stale | refused | report_changed`
     pub state: String,
     /// Empty for `applied`; the surface translates the state itself.
     pub message: Option<String>,
@@ -192,6 +195,7 @@ pub type FinishSink = Box<dyn FnOnce(Result<AssessmentOutcomeView, String>) + Se
 #[derive(Clone)]
 struct CachedPreview {
     finding_id: String,
+    report_operation: String,
     edition: PathBuf,
     edition_id: EditionId,
     chapter: ChapterId,
@@ -415,6 +419,7 @@ impl TranslationAssessmentService {
         &self,
         book_path: &str,
         chapter: &str,
+        report_operation: &str,
         finding_id: &str,
         current_text: &str,
     ) -> Result<AssessmentPreviewView> {
@@ -426,6 +431,14 @@ impl TranslationAssessmentService {
         let ReportReading::Applicable(verified) = reading else {
             bail!("The assessment report cannot be interpreted for findings");
         };
+        let current_report = verified.report().provenance.operation.to_string();
+        if current_report != report_operation {
+            return Ok(report_changed_preview(
+                finding_id,
+                &current_report,
+                current_text,
+            ));
+        }
         let finding = verified
             .findings()
             .iter()
@@ -440,20 +453,37 @@ impl TranslationAssessmentService {
         Ok(match location {
             ApplicationPreview::Ready(edit) => {
                 let preview = edit.preview(current_text)?;
-                let token = self.cache_preview(finding_id, edition, chapter, edit)?;
-                preview_view(finding, "ready", Some(token), Some(&preview), current_text)
-            }
-            ApplicationPreview::NoSuggestion(located) => {
-                preview_view(finding, "no-suggestion", None, None, current_text).located(
-                    located.range(),
-                    located.context_matches(),
+                let token =
+                    self.cache_preview(finding_id, &current_report, edition, chapter, edit)?;
+                preview_view(
+                    finding,
+                    "ready",
+                    &current_report,
+                    Some(token),
+                    Some(&preview),
                     current_text,
                 )
             }
-            ApplicationPreview::Ambiguous => {
-                preview_view(finding, "ambiguous", None, None, current_text)
+            ApplicationPreview::NoSuggestion(located) => preview_view(
+                finding,
+                "no-suggestion",
+                &current_report,
+                None,
+                None,
+                current_text,
+            )
+            .located(located.range(), located.context_matches(), current_text),
+            ApplicationPreview::Ambiguous => preview_view(
+                finding,
+                "ambiguous",
+                &current_report,
+                None,
+                None,
+                current_text,
+            ),
+            ApplicationPreview::Absent => {
+                preview_view(finding, "absent", &current_report, None, None, current_text)
             }
-            ApplicationPreview::Absent => preview_view(finding, "absent", None, None, current_text),
         })
     }
 
@@ -485,6 +515,23 @@ impl TranslationAssessmentService {
                 finding_id: finding_id.to_owned(),
                 state: "refused".into(),
                 message: Some("The preview token belongs to a different finding or edition".into()),
+                workspace: None,
+            });
+        }
+        let current_report = self
+            .manager
+            .latest(&cached.edition, cached.chapter)?
+            .and_then(|reading| match reading {
+                ReportReading::Applicable(verified) => {
+                    Some(verified.report().provenance.operation.to_string())
+                }
+                ReportReading::Uninterpretable { .. } => None,
+            });
+        if current_report.as_deref() != Some(cached.report_operation.as_str()) {
+            return Ok(AssessmentApplyView {
+                finding_id: finding_id.to_owned(),
+                state: "report_changed".into(),
+                message: None,
                 workspace: None,
             });
         }
@@ -545,6 +592,7 @@ impl TranslationAssessmentService {
     fn cache_preview(
         &self,
         finding_id: &str,
+        report_operation: &str,
         edition: PathBuf,
         chapter: ChapterId,
         edit: ApplicableEdit,
@@ -563,6 +611,7 @@ impl TranslationAssessmentService {
             id.clone(),
             CachedPreview {
                 finding_id: finding_id.to_owned(),
+                report_operation: report_operation.to_owned(),
                 edition,
                 edition_id: manifest.edition_id,
                 chapter,
@@ -704,9 +753,33 @@ fn finding_view(
     view
 }
 
+fn report_changed_preview(
+    finding_id: &str,
+    report_operation: &str,
+    current_text: &str,
+) -> AssessmentPreviewView {
+    AssessmentPreviewView {
+        finding_id: finding_id.to_owned(),
+        state: "report_changed".into(),
+        report_operation: report_operation.to_owned(),
+        token: None,
+        target: None,
+        replacement: None,
+        range_start: None,
+        range_end: None,
+        navigation_start: None,
+        navigation_end: None,
+        context_matches: None,
+        before: None,
+        after: None,
+        snapshot_id: SnapshotId::for_text(current_text).as_str().to_owned(),
+    }
+}
+
 fn preview_view(
     finding: &Finding,
     state: &str,
+    report_operation: &str,
     token: Option<String>,
     preview: Option<&application::EditPreview>,
     current_text: &str,
@@ -719,6 +792,7 @@ fn preview_view(
     AssessmentPreviewView {
         finding_id: finding.id.to_string(),
         state: state.to_owned(),
+        report_operation: report_operation.to_owned(),
         token,
         target: Some(finding.anchor.target.clone()),
         replacement: finding.suggestion.clone(),

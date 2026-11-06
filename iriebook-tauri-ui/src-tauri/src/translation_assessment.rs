@@ -97,12 +97,19 @@ pub fn translation_assessment_preview(
     state: State<'_, AppStateHolder>,
     book_path: String,
     chapter: String,
+    report_operation: String,
     finding_id: String,
     current_text: String,
 ) -> Result<AssessmentPreviewView, String> {
     app_state(&state)?
         .translation_assessment()
-        .preview_finding(&book_path, &chapter, &finding_id, &current_text)
+        .preview_finding(
+            &book_path,
+            &chapter,
+            &report_operation,
+            &finding_id,
+            &current_text,
+        )
         .map_err(|error| format!("{error:#}"))
 }
 
