@@ -376,10 +376,27 @@ try {
       entry.trace = traceSince(logOffset);
       if (entry.status === "Completed") {
         // The run finished; whether the operation was visible in this probe's snapshot is a
-        // listing race, not a product signal.
+        // listing race, not a product signal. What the completion-ordering fix is about is the
+        // control: after a start that finished before its response, it must be usable again.
         entry.dispatched = true;
+        entry.controlEnabled = await driver.wait(async () => {
+          const buttons = await driver.findElements(startButton);
+          return buttons.length ? buttons[0].isEnabled() : false;
+        }, 10000).catch(() => false);
+        if (entry.controlEnabled) {
+          const postsBeforeSecond = chatPosts();
+          try {
+            await h.press(startButton, 8000, "second assess press");
+            entry.secondPress = await driver.wait(async () => {
+              if (await h.text(statusState) === "Completed") return "completed";
+              if (chatPosts() > postsBeforeSecond) return "dispatched";
+              const alert = await h.text(By.css("[data-testid='assessment-section'] p[role='alert']"));
+              return alert ? `alert: ${alert.slice(0, 80)}` : false;
+            }, 20000).catch(() => "no effect");
+          } catch (error) { entry.secondPress = `blocked: ${error.message}`; }
+        }
         report.iterations.push(entry);
-        console.log(`iteration ${iteration}: completed (${entry.chatPosts} request)`);
+        console.log(`iteration ${iteration}: completed (${entry.chatPosts} request), control=${entry.controlEnabled}, second=${entry.secondPress ?? "-"}`);
         continue;
       }
       if (!entry.startState) {
