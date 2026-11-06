@@ -409,13 +409,18 @@ try {
       "the panel must refresh after the review finishes, without a remount");
 
     const rows = await driver.findElements(changeRows);
-    assert.equal(rows.length, 1, `expected one proposed change, saw ${rows.length}`);
+    assert.equal(rows.length, 2, `expected two proposed changes, saw ${rows.length}`);
     const row = rows[0];
     assert.equal(await row.getAttribute("data-action"), "add", "the row must carry the proposed action");
     const rowText = await row.getText();
     assert.match(rowText, /ferryman/, `the row must name the proposed target; saw ${rowText}`);
     assert.match(rowText, /terminology/i, `the row must name the category; saw ${rowText}`);
     const changeId = (await row.getAttribute("data-testid")).replace("knowledge-change-", "");
+    // Reject the other item explicitly: the approval must not publish it.
+    const rejectedRow = rows[1];
+    const rejectedId = (await rejectedRow.getAttribute("data-testid")).replace("knowledge-change-", "");
+    await h.press(By.xpath(`//li[@data-testid='knowledge-change-${rejectedId}']//button[normalize-space()='Reject item']`),
+      10000, "each row must offer a reject decision");
 
     await h.press(By.xpath(`//li[@data-testid='knowledge-change-${changeId}']//button[normalize-space()='Accept item']`),
       10000, "each row must offer an accept decision");
@@ -431,7 +436,11 @@ try {
     const after = readKnowledge(w);
     assert.ok(after, "an applied approval must write the knowledge file");
     assert.notEqual(after.revision, before?.revision ?? null, "the knowledge revision must rotate once");
-    assert.equal(after.entries.length, 1, `expected exactly one entry, saw ${after.entries.length}`);
+    assert.equal(after.entries.length, 1,
+      `expected exactly the accepted entry, saw ${after.entries.length}`);
+    assert.ok(!after.entries.some(candidate =>
+      candidate.kind.category === "world_fact"),
+    "a rejected proposal must be absent from the knowledge file");
     const entry = after.entries[0];
     assert.equal(entry.kind.category, "terminology", "the accepted entry must keep its category");
     assert.equal(entry.kind.source, "ferryman", "the accepted entry must keep its source term");
