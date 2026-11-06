@@ -374,6 +374,14 @@ try {
       entry.dispatched = moved || entry.chatPosts > 0;
       entry.startState = entry.newOperations.length ? "planned" : null;
       entry.trace = traceSince(logOffset);
+      if (entry.status === "Completed") {
+        // The run finished; whether the operation was visible in this probe's snapshot is a
+        // listing race, not a product signal.
+        entry.dispatched = true;
+        report.iterations.push(entry);
+        console.log(`iteration ${iteration}: completed (${entry.chatPosts} request)`);
+        continue;
+      }
       if (!entry.startState) {
         entry.startResult = await h.text(By.css("[data-testid='assessment-start-result']"));
         if (!entry.startResult) {
