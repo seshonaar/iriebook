@@ -453,24 +453,18 @@ pub struct TranslationInputs {
 }
 
 impl TranslationInputs {
-    /// Resume comparison for translation evidence. The language wildcard is deliberately here,
-    /// beside the fields it names, and applies only to legacy records that have no frozen pair.
+    /// Resume comparison for translation evidence. Normalize only the legacy language pair,
+    /// then use the derived equality: every other fact, including a field added later, remains
+    /// structural rather than being listed by hand here.
     pub fn resume_matches(&self, current: &Self) -> bool {
-        self.source_manuscript == current.source_manuscript
-            && self.chapter_source == current.chapter_source
-            && self.previous_source == current.previous_source
-            && self.previous_accepted == current.previous_accepted
-            && self.instructions == current.instructions
-            && self.knowledge == current.knowledge
-            && language_matches(&self.source_language, &current.source_language)
-            && language_matches(&self.target_language, &current.target_language)
-    }
-}
-
-fn language_matches(planned: &Option<String>, current: &Option<String>) -> bool {
-    match planned {
-        None => true,
-        Some(value) => current.as_ref() == Some(value),
+        let mut normalized = self.clone();
+        if normalized.source_language.is_none() {
+            normalized.source_language = current.source_language.clone();
+        }
+        if normalized.target_language.is_none() {
+            normalized.target_language = current.target_language.clone();
+        }
+        normalized == *current
     }
 }
 
@@ -556,6 +550,10 @@ pub struct KnowledgeRevisionWork {
 impl TranslationWork {
     fn validate(&self) -> Result<()> {
         self.partition.validate()?;
+        ensure!(
+            self.inputs.source_language.is_some() == self.inputs.target_language.is_some(),
+            "Translation languages are frozen as a pair: both or neither"
+        );
         for (label, language) in [
             ("source", &self.inputs.source_language),
             ("target", &self.inputs.target_language),
@@ -1505,6 +1503,14 @@ mod tests {
             operation.resume_verdict(&OperationWork::TranslateChapter(current)),
             ResumeVerdict::EvidenceChanged
         );
+    }
+
+    #[test]
+    fn a_half_filled_language_pair_is_refused() {
+        let mut inputs = inputs(1);
+        inputs.target_language = None;
+        let error = plan_of(vec![PlannedBatch::planned(0, 0, 3, 120, 400)], inputs).unwrap_err();
+        assert!(error.to_string().contains("both or neither"));
     }
 
     #[test]
