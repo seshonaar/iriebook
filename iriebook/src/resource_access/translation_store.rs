@@ -199,6 +199,7 @@ impl Drop for TranslationWriteLock {
 
 pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
     let path = folder.join(".write.lock");
+    tracing::info!(path = %path.display(), "translation write lock metadata checking");
     match fs::symlink_metadata(&path) {
         Ok(m) => ensure!(
             m.file_type().is_file(),
@@ -207,12 +208,14 @@ pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
+    tracing::info!(path = %path.display(), "translation write lock opening");
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
         .open(&path)?;
+    tracing::info!(path = %path.display(), "translation write lock opened");
     match file.try_lock() {
         Ok(()) => {}
         Err(std::fs::TryLockError::WouldBlock) => {
@@ -220,6 +223,7 @@ pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
         }
         Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
     }
+    tracing::info!(path = %path.display(), "translation write lock acquired");
     let guard = TranslationWriteLock(file);
     // Local-only artifacts are ignored even when the surrounding library is cloned.
     let ignore = folder.join(".gitignore");

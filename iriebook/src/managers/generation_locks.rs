@@ -33,7 +33,9 @@ impl ChapterGenerationLocks {
         chapter: ChapterId,
     ) -> Result<ChapterGenerationLease<'_>> {
         ensure!(!chapter.is_nil(), "Chapter identity must not be nil");
+        tracing::info!(edition = %edition, chapter = %chapter, "chapter generation lock waiting");
         let mut held = self.write()?;
+        tracing::info!(edition = %edition, chapter = %chapter, "chapter generation lock registry acquired");
         let entry = held.entry(edition).or_default();
         ensure!(
             entry.insert(chapter),
@@ -115,7 +117,9 @@ impl ChapterGenerationLease<'_> {
 
 impl Drop for ChapterGenerationLease<'_> {
     fn drop(&mut self) {
+        tracing::info!(edition = %self.edition, chapter = %self.chapter, "chapter generation lease dropping");
         self.locks.release(self.edition, self.chapter);
+        tracing::info!(edition = %self.edition, chapter = %self.chapter, "chapter generation lease dropped");
     }
 }
 
