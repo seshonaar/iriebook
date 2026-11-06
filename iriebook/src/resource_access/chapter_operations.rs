@@ -9,7 +9,8 @@ use crate::{
     resource_access::{
         editorial_store::EditorialStore,
         translation_store::{
-            TranslationWriteLock, atomic_write, lock, read_manifest, state_folder,
+            TranslationLockBusy, TranslationWriteLock, atomic_write, lock, read_manifest,
+            state_folder,
         },
     },
     utilities::{
@@ -20,6 +21,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use std::time::Duration;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -59,6 +61,26 @@ impl OperationStore {
             store: self,
             _lock: guard,
         })
+    }
+
+    /// A run start may arrive while a short editor/read operation holds the writer lease.
+    /// Wait briefly for that transient holder instead of turning a normal collision into a
+    /// failed run before any dispatch. Other storage errors return immediately.
+    pub fn lease_wait(&self) -> Result<OperationLease<'_>> {
+        const ATTEMPTS: usize = 20;
+        for attempt in 0..ATTEMPTS {
+            match self.lease() {
+                Ok(lease) => return Ok(lease),
+                Err(error)
+                    if error.downcast_ref::<TranslationLockBusy>().is_some()
+                        && attempt + 1 < ATTEMPTS =>
+                {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        unreachable!("lease_wait returns on success or a non-retryable/terminal error")
     }
 
     /// Listing reads several folders, so it takes the same writer lock as a
