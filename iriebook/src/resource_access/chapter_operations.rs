@@ -9,7 +9,7 @@ use crate::{
     resource_access::{
         editorial_store::EditorialStore,
         translation_store::{
-            TranslationLockBusy, TranslationWriteLock, atomic_write, lock, read_manifest,
+            TranslationLockBusy, TranslationWriteLock, atomic_write, lock_tagged, read_manifest,
             state_folder,
         },
     },
@@ -54,12 +54,17 @@ impl OperationStore {
     /// Exclusive writer ownership over all translation state for this edition. Shared
     /// with editorial writes, so generation and settlement never interleave.
     pub fn lease(&self) -> Result<OperationLease<'_>> {
-        tracing::info!("operation writer lease opening");
+        self.lease_tagged("operation-store")
+    }
+
+    /// Tagged form used by a run that needs the lock trace attributed to its operation.
+    pub fn lease_tagged(&self, tag: &str) -> Result<OperationLease<'_>> {
+        tracing::info!(tag, "operation writer lease opening");
         let root = state_folder(&self.edition, &[".iriebook"], false)?
             .context("Edition storage is missing")?;
-        tracing::info!("operation writer lease root ready");
-        let guard = lock(&root)?;
-        tracing::info!("operation writer lease acquired");
+        tracing::info!(tag, "operation writer lease root ready");
+        let guard = lock_tagged(&root, tag)?;
+        tracing::info!(tag, "operation writer lease acquired");
         Ok(OperationLease {
             store: self,
             _lock: guard,
