@@ -136,6 +136,10 @@
       "copied": "Donor edition instructions were copied, replacing the receiver\u2019s edition instructions.",
       "no_donor_instructions": "The donor has no edition instructions; the receiver was left unchanged.",
       "no_change": "The receiver already has the donor\u2019s edition instructions."
-    }
+    },
+    "copyOpen": "Copy donor instructions",
+    "closeCopy": "Close instruction copy",
+    "copyDialogTitle": "Copy donor edition instructions",
+    "copyExplanation": "This separate action replaces the receiver\u2019s edition guidance. It never adopts knowledge entries."
   }
 }

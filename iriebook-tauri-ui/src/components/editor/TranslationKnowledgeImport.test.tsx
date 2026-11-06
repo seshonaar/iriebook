@@ -54,8 +54,13 @@ describe("donor import actions", () => {
       [{ entry: "entry-1", accepted: true }],
     ));
 
+    fireEvent.click(screen.getByRole("button", { name: "knowledge.import.copyOpen" }));
+    const copyDialog = screen.getByRole("dialog", { name: "knowledge.import.copyDialogTitle" });
+    fireEvent.change(within(copyDialog).getByLabelText("knowledge.import.donorPath"), {
+      target: { value: "/library/donor/manuscript.md" },
+    });
     await act(async () => {
-      screen.getByRole("button", { name: "knowledge.import.copyInstructions" }).click();
+      within(copyDialog).getByRole("button", { name: "knowledge.import.copyInstructions" }).click();
     });
     expect(commands.translationKnowledgeImportCopyInstructions).toHaveBeenCalledWith(
       "/library/edition/manuscript.md", "/library", "/library/donor/manuscript.md", "receiver-hash",

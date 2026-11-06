@@ -25,14 +25,19 @@ export function TranslationKnowledgeImport({
   const { t } = useTranslation();
   const importer = useKnowledgeImport(bookPath, libraryPath, onKnowledgeChanged, onInstructionsChanged);
   const [open, setOpen] = useState(false);
+  const [copyOpen, setCopyOpen] = useState(false);
   const [donorPath, setDonorPath] = useState("");
+  const [copyDonorPath, setCopyDonorPath] = useState("");
   const [decisions, setDecisions] = useState<Record<string, boolean>>({});
 
-  const chooseDonor = async () => {
+  const chooseDonor = async (copy = false) => {
     const result = await commands.selectFile(t("knowledge.import.chooseTitle"), [["Markdown", ["md"]]]);
     if (result.status === "ok" && result.data) {
-      setDonorPath(result.data);
-      setDecisions({});
+      if (copy) setCopyDonorPath(result.data);
+      else {
+        setDonorPath(result.data);
+        setDecisions({});
+      }
     }
   };
 
@@ -54,6 +59,9 @@ export function TranslationKnowledgeImport({
         <h4>{t("knowledge.import.title")}</h4>
         <button type="button" disabled={!active} onClick={() => setOpen(value => !value)}>
           {open ? t("knowledge.import.close") : t("knowledge.import.open")}
+        </button>
+        <button type="button" disabled={!active} onClick={() => setCopyOpen(value => !value)}>
+          {copyOpen ? t("knowledge.import.closeCopy") : t("knowledge.import.copyOpen")}
         </button>
       </div>
       <p>{t("knowledge.import.explanation")}</p>
@@ -110,10 +118,6 @@ export function TranslationKnowledgeImport({
                   onClick={() => void importer.adopt(donorPath, adoptDecisions())}>
                   {t("knowledge.import.adopt")}
                 </button>
-                <button type="button" disabled={importer.busy}
-                  onClick={() => void importer.copyInstructions(donorPath, editionInstructionHash)}>
-                  {t("knowledge.import.copyInstructions")}
-                </button>
               </div>
             </div>
           )}
@@ -123,6 +127,25 @@ export function TranslationKnowledgeImport({
               {importer.outcome.imported.length > 0 && <p>{t("knowledge.import.importedCount", { count: importer.outcome.imported.length })}</p>}
             </div>
           )}
+        </div>
+      )}
+      {copyOpen && (
+        <div role="dialog" aria-label={t("knowledge.import.copyDialogTitle")} className="flex flex-col gap-3">
+          <p>{t("knowledge.import.copyExplanation")}</p>
+          <label className="flex flex-col gap-1">
+            <span>{t("knowledge.import.donorPath")}</span>
+            <input value={copyDonorPath} onChange={event => setCopyDonorPath(event.target.value)}
+              placeholder={t("knowledge.import.donorPlaceholder")} />
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={!active} onClick={() => void chooseDonor(true)}>
+              {t("knowledge.import.choose")}
+            </button>
+            <button type="button" disabled={!active || importer.busy || !copyDonorPath}
+              onClick={() => void importer.copyInstructions(copyDonorPath, editionInstructionHash)}>
+              {t("knowledge.import.copyInstructions")}
+            </button>
+          </div>
           {importer.copyOutcome && (
             <div role="status" data-testid="knowledge-instruction-copy-outcome" data-state={importer.copyOutcome.state}>
               <p>{t(`knowledge.import.copyOutcome.${importer.copyOutcome.state}`)}</p>
