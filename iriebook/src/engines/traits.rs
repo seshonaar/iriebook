@@ -144,7 +144,6 @@ pub trait SourceStructureEngine: Send + Sync {
 /// Deterministic source evolution between two captured source snapshots. The result is
 /// evidence for review; it never adopts a source or advances coverage by itself.
 pub trait SourceEvolutionEngine: Send + Sync {
-    fn algorithm(&self) -> &'static str;
     fn diff(
         &self,
         covered: &str,

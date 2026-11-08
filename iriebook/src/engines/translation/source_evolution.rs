@@ -4,12 +4,14 @@
 //! the live filesystem and never repairs source text. Paragraph boundaries are atomic
 //! because a half sentence is not a translatable unit.
 
-use crate::utilities::source_evolution::{
-    SOURCE_CHANGE_ALGORITHM, SourceChange, SourceChangeId, SourceChangeKind, SourceChangeSet,
-    SourceSpan,
+use crate::utilities::{
+    hash::{Sha256Digest, sha256_hex},
+    source_evolution::{
+        SOURCE_CHANGE_ALGORITHM, SourceChange, SourceChangeId, SourceChangeKind, SourceChangeSet,
+        SourceSpan,
+    },
 };
 use anyhow::Result;
-use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
 /// Derive ordered changes from the covered source to the observed source.
@@ -81,7 +83,7 @@ pub fn diff_sources(covered: &str, observed: &str) -> Result<SourceChangeSet> {
         })
         .collect::<Vec<_>>()
         .join("\u{1e}");
-    let digest = hex_digest(&format!("{SOURCE_CHANGE_ALGORITHM}\u{1e}{digest_material}"));
+    let digest = Sha256Digest::of(&format!("{SOURCE_CHANGE_ALGORITHM}\u{1e}{digest_material}"));
     let set = SourceChangeSet {
         algorithm: SOURCE_CHANGE_ALGORITHM.to_owned(),
         digest,
@@ -132,12 +134,12 @@ fn flush_region(
         before,
         after
     );
-    let base = hex_digest(&material);
+    let base = sha256_hex(&material);
     let occurrence = occurrences.entry(base.clone()).or_insert(0);
     let id = if *occurrence == 0 {
         base
     } else {
-        hex_digest(&format!("{base}#{occurrence}"))
+        sha256_hex(&format!("{base}#{occurrence}"))
     };
     *occurrence += 1;
 
@@ -179,13 +181,6 @@ fn paragraph_end(
     } else {
         paragraph_start(paragraphs, start, source_len)
     }
-}
-
-fn hex_digest(value: &str) -> String {
-    Sha256::digest(value.as_bytes())
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
 }
 
 #[derive(Debug, Clone, Copy)]

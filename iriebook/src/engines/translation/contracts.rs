@@ -123,9 +123,6 @@ impl SourceStructureEngine for SourceStructures {
 pub struct SourceChanges;
 
 impl SourceEvolutionEngine for SourceChanges {
-    fn algorithm(&self) -> &'static str {
-        crate::utilities::source_evolution::SOURCE_CHANGE_ALGORITHM
-    }
     fn diff(
         &self,
         covered: &str,
