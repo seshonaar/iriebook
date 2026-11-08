@@ -6,7 +6,8 @@
 use crate::utilities::{
     publication_language::PublicationLanguageSummary,
     publication_readiness::{
-        PublicationReadiness, ReadinessFactCode, ReadinessFingerprint, ReadinessLimitation,
+        PublicationReadiness, ReadinessError, ReadinessFactCode, ReadinessFingerprint,
+        ReadinessLimitation,
     },
     translation::EditionId,
     types::PublicationOptions,
@@ -45,6 +46,24 @@ impl std::fmt::Display for EbookPublicationAttemptId {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PublicationFormat {
+    Epub,
+    Pdf,
+    Azw3,
+}
+
+impl PublicationFormat {
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Epub => "epub",
+            Self::Pdf => "pdf",
+            Self::Azw3 => "azw3",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AttemptFailureReason {
@@ -73,6 +92,51 @@ impl AttemptState {
     }
 }
 
+/// The readiness evidence captured when the attempt was planned. Keeping this snapshot in the
+/// attempt makes resume/confirmation checks independent of a fresh UI/readiness read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttemptReadiness {
+    pub fingerprint: ReadinessFingerprint,
+    pub requires_confirmation: bool,
+}
+
+/// A typed reason why readiness could not be projected. This is stored on the attempt so M6.6
+/// can disclose the exact limitation rather than a prose placeholder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadinessUnavailableReason {
+    ContextMismatch,
+    MissingManuscript(String),
+    MissingChapterSnapshot { chapter: String, snapshot: String },
+    MissingCoverage(String),
+    ExtraCoverage(String),
+    DuplicateCoverage(String),
+    MissingSnapshot(String),
+    Evidence(String),
+}
+
+impl From<&ReadinessError> for ReadinessUnavailableReason {
+    fn from(error: &ReadinessError) -> Self {
+        match error {
+            ReadinessError::ContextMismatch => Self::ContextMismatch,
+            ReadinessError::MissingManuscript(manuscript) => {
+                Self::MissingManuscript(manuscript.clone())
+            }
+            ReadinessError::MissingChapterSnapshot { chapter, snapshot } => {
+                Self::MissingChapterSnapshot {
+                    chapter: chapter.clone(),
+                    snapshot: snapshot.clone(),
+                }
+            }
+            ReadinessError::MissingCoverage(chapter) => Self::MissingCoverage(chapter.clone()),
+            ReadinessError::ExtraCoverage(chapter) => Self::ExtraCoverage(chapter.clone()),
+            ReadinessError::DuplicateCoverage(chapter) => Self::DuplicateCoverage(chapter.clone()),
+            ReadinessError::MissingSnapshot(snapshot) => Self::MissingSnapshot(snapshot.clone()),
+            ReadinessError::Evidence(message) => Self::Evidence(message.clone()),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadinessConfirmation {
     pub attempt: EbookPublicationAttemptId,
@@ -89,8 +153,11 @@ pub struct EbookPublicationAttempt {
     pub request: PublicationOptions,
     pub state: AttemptState,
     pub confirmation: Option<ReadinessConfirmation>,
+    #[serde(default)]
+    pub readiness: Option<AttemptReadiness>,
     /// Present when the run is allowed to proceed without readiness.
-    pub readiness_unavailable: Option<String>,
+    #[serde(default)]
+    pub readiness_unavailable: Option<ReadinessUnavailableReason>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
@@ -103,6 +170,10 @@ pub enum ConfirmationStatus {
     Stale {
         confirmed: ReadinessFingerprint,
         current: ReadinessFingerprint,
+    },
+    WrongAttempt {
+        confirmed: EbookPublicationAttemptId,
+        attempt: EbookPublicationAttemptId,
     },
     Terminal,
     ReadinessUnavailable,
@@ -133,9 +204,9 @@ pub fn confirmation_required(readiness: &PublicationReadiness) -> bool {
 }
 
 /// Precedence: Terminal > Abandoned > ReadinessUnavailable > NotRequired/Missing/Stale/Matches.
+/// A supplied confirmation is always bound to the exact attempt id.
 pub fn confirmation_status(
     confirmation: Option<&ReadinessConfirmation>,
-    readiness: Option<&PublicationReadiness>,
     attempt: &EbookPublicationAttempt,
 ) -> ConfirmationStatus {
     if attempt.state.is_terminal_success() {
@@ -144,10 +215,22 @@ pub fn confirmation_status(
     if attempt.state == AttemptState::Abandoned {
         return ConfirmationStatus::Abandoned;
     }
-    let Some(readiness) = readiness else {
+    if let Some(confirmation) = confirmation
+        && confirmation.attempt != attempt.id
+    {
+        return ConfirmationStatus::WrongAttempt {
+            confirmed: confirmation.attempt,
+            attempt: attempt.id,
+        };
+    }
+    if attempt.readiness_unavailable.is_some() || attempt.readiness.is_none() {
         return ConfirmationStatus::ReadinessUnavailable;
-    };
-    if !confirmation_required(readiness) {
+    }
+    let readiness = attempt
+        .readiness
+        .as_ref()
+        .expect("readiness presence checked above");
+    if !readiness.requires_confirmation {
         return ConfirmationStatus::NotRequired;
     }
     let Some(confirmation) = confirmation else {
@@ -162,27 +245,58 @@ pub fn confirmation_status(
     ConfirmationStatus::Matches
 }
 
+pub fn requested_formats(request: &PublicationOptions) -> Vec<PublicationFormat> {
+    let mut formats = Vec::new();
+    if request.epub {
+        formats.push(PublicationFormat::Epub);
+    }
+    if request.pdf {
+        formats.push(PublicationFormat::Pdf);
+    }
+    if request.azw3 {
+        formats.push(PublicationFormat::Azw3);
+    }
+    formats
+}
+
 /// A typed publication outcome used to settle an attempt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PublicationAttemptOutcome {
     pub attempt: EbookPublicationAttemptId,
     pub requested: PublicationOptions,
-    pub produced: Vec<String>,
+    pub produced: Vec<PublicationFormat>,
     pub failure: Option<AttemptFailureReason>,
     pub language: Option<PublicationLanguageSummary>,
     pub limitations: Vec<ReadinessLimitation>,
 }
 
 impl PublicationAttemptOutcome {
+    pub fn missing_formats(&self) -> Vec<PublicationFormat> {
+        requested_formats(&self.requested)
+            .into_iter()
+            .filter(|format| !self.produced.contains(format))
+            .collect()
+    }
+
+    pub fn unexpected_formats(&self) -> Vec<PublicationFormat> {
+        self.produced
+            .iter()
+            .copied()
+            .filter(|format| !requested_formats(&self.requested).contains(format))
+            .collect()
+    }
+
+    /// Success requires no failure, a non-empty request, and the produced set to match exactly.
     pub fn is_complete(&self) -> bool {
         self.failure.is_none()
+            && !requested_formats(&self.requested).is_empty()
+            && self.produced.len() == requested_formats(&self.requested).len()
+            && self.missing_formats().is_empty()
+            && self.unexpected_formats().is_empty()
     }
 
     pub fn requested_count(&self) -> usize {
-        [self.requested.epub, self.requested.pdf, self.requested.azw3]
-            .into_iter()
-            .filter(|requested| *requested)
-            .count()
+        requested_formats(&self.requested).len()
     }
 }
 
