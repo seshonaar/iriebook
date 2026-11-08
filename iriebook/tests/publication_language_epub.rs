@@ -9,7 +9,9 @@ use iriebook::engines::{
     },
     validation::validator::Validator,
 };
-use iriebook::managers::ebook_publication::{EbookPublicationManager, PublishArgs};
+use iriebook::managers::ebook_publication::{
+    EbookPublicationManager, PublicationLimitation, PublishArgs,
+};
 use iriebook::resource_access::pandoc::PandocConverter;
 use iriebook::resource_access::translation_store::TranslationStore;
 use iriebook::resource_access::{
@@ -127,4 +129,44 @@ fn epub_uses_edition_target_over_stale_metadata() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     assert_eq!(epub_language(book, Some("ro-RO"), Some("de-DE")), "de-de");
+}
+
+#[test]
+fn pdf_with_romanian_language_succeeds_and_surfaces_the_limitation() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "# Book\n\nShe said \"hello\".").unwrap();
+    fs::write(
+        temp.path().join("metadata.yaml"),
+        "---\ntitle: Book\nauthor: Author\nlanguage: ro\n---\n",
+    )
+    .unwrap();
+
+    let manager = manager(temp.path().to_path_buf());
+    let options = PublicationOptions {
+        embed_cover: false,
+        epub: false,
+        pdf: true,
+        azw3: false,
+    };
+    let context = publication_context::for_book(&book, options).unwrap();
+    let result = manager
+        .publish(PublishArgs {
+            context,
+            output_path: None,
+            enable_word_stats: false,
+            enable_publishing: true,
+            config_root: None,
+            replace_pairs: None,
+        })
+        .unwrap();
+
+    let pdf = result.pdf_output_path.expect("expected PDF");
+    assert!(pdf.exists());
+    assert!(fs::metadata(&pdf).unwrap().len() > 0);
+    assert!(
+        result
+            .limitations
+            .contains(&PublicationLimitation::PdfLanguageHyphenation)
+    );
 }
