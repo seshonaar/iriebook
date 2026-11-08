@@ -1,10 +1,14 @@
 //! Default, stateless strategies. Managers depend on the traits, not these types.
 
 use super::{
-    chapters, editorial_adoption, editorial_state, editorial_validation, source_structure,
+    chapters, editorial_adoption, editorial_state, editorial_validation, source_evolution,
+    source_structure,
 };
 use crate::{
-    engines::traits::{EditorialTransitionEngine, SourceStructureEngine, TranslationChapterEngine},
+    engines::traits::{
+        EditorialTransitionEngine, SourceEvolutionEngine, SourceStructureEngine,
+        TranslationChapterEngine,
+    },
     utilities::{
         editorial::{EditorialState, Snapshot, SnapshotContents},
         editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
@@ -113,5 +117,20 @@ impl SourceStructureEngine for SourceStructures {
         assignments: &[SourceSectionAssignment],
     ) -> Result<SourceCorrespondencePlan> {
         source_structure::plan_correspondence(previous, section_count, assignments)
+    }
+}
+
+pub struct SourceChanges;
+
+impl SourceEvolutionEngine for SourceChanges {
+    fn algorithm(&self) -> &'static str {
+        crate::utilities::source_evolution::SOURCE_CHANGE_ALGORITHM
+    }
+    fn diff(
+        &self,
+        covered: &str,
+        observed: &str,
+    ) -> Result<crate::utilities::source_evolution::SourceChangeSet> {
+        source_evolution::diff_sources(covered, observed)
     }
 }

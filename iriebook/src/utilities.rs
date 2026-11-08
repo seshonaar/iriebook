@@ -18,6 +18,7 @@ pub mod editorial_drafts;
 pub mod error;
 pub mod knowledge_import;
 pub mod knowledge_revision;
+pub mod source_evolution;
 pub mod source_structure;
 pub mod translation;
 pub mod translation_chapters;

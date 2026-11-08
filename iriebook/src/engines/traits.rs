@@ -140,6 +140,17 @@ pub trait SourceStructureEngine: Send + Sync {
         assignments: &[SourceSectionAssignment],
     ) -> anyhow::Result<SourceCorrespondencePlan>;
 }
+
+/// Deterministic source evolution between two captured source snapshots. The result is
+/// evidence for review; it never adopts a source or advances coverage by itself.
+pub trait SourceEvolutionEngine: Send + Sync {
+    fn algorithm(&self) -> &'static str;
+    fn diff(
+        &self,
+        covered: &str,
+        observed: &str,
+    ) -> anyhow::Result<crate::utilities::source_evolution::SourceChangeSet>;
+}
 /// Trait for quote validation engines
 ///
 /// Implementations of this trait validate text content for proper quote usage,

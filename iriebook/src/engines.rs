@@ -54,5 +54,6 @@ pub mod translation {
     pub mod packing;
     pub mod prompt_assembly;
     pub mod protocol;
+    pub mod source_evolution;
     pub mod source_structure;
 }
