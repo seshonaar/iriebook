@@ -1,0 +1,65 @@
+use super::*;
+use crate::utilities::companion_proposal::CompanionTargetBaseline;
+use uuid::Uuid;
+
+fn context() -> CompanionGenerationContext {
+    CompanionGenerationContext {
+        source_edition: EditionId::new(),
+        target: CompanionTarget::Title,
+        target_baseline: CompanionTargetBaseline::from_text(CompanionTarget::Title, "Old title"),
+        source: CompanionSourceSnapshot::new("Source title"),
+        source_language: "ro".into(),
+        target_language: "en".into(),
+        review_language: "en".into(),
+        policy_version: 1,
+        model: CompanionModelIdentity {
+            provider: "stub".into(),
+            model: "local".into(),
+        },
+        reserved_output_tokens: 32,
+        reasoning_effort: None,
+    }
+}
+
+#[test]
+fn valid_context_passes() {
+    context().validate().unwrap();
+}
+
+#[test]
+fn invalid_contexts_are_distinct() {
+    let mut invalid = context();
+    invalid.source_edition = EditionId::from_uuid(Uuid::nil());
+    assert_eq!(
+        invalid.validate(),
+        Err(CompanionContextFailureCode::InvalidEdition)
+    );
+
+    let mut invalid = context();
+    invalid.source = CompanionSourceSnapshot::new("  ");
+    assert_eq!(
+        invalid.validate(),
+        Err(CompanionContextFailureCode::EmptySource)
+    );
+
+    let mut invalid = context();
+    invalid.target_baseline = CompanionTargetBaseline::from_text(CompanionTarget::Blurb, "Wrong");
+    assert_eq!(
+        invalid.validate(),
+        Err(CompanionContextFailureCode::InvalidTargetBaseline)
+    );
+
+    let mut invalid = context();
+    invalid.reserved_output_tokens = 0;
+    assert_eq!(
+        invalid.validate(),
+        Err(CompanionContextFailureCode::ZeroOutputBudget)
+    );
+
+    let mut invalid = context();
+    invalid.model.model = "https://provider.example/model".into();
+    assert_eq!(
+        invalid.validate(),
+        Err(CompanionContextFailureCode::InvalidModel)
+    );
+}

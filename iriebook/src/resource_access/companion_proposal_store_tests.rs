@@ -28,6 +28,8 @@ fn proposal(target: CompanionTarget, source: &str, proposed: &str) -> CompanionP
             provider: "stub".into(),
             model: "local".into(),
         },
+        reserved_output_tokens: 1024,
+        reasoning_effort: None,
         created_at: Utc::now(),
     };
     CompanionProposal::new(CompanionProposalId::new(), target, provenance, proposed).unwrap()
@@ -87,6 +89,52 @@ fn missing_and_corrupt_proposals_are_typed() {
         store.read_proposal(proposal.id).unwrap_err(),
         CompanionStoreError::Corrupt(_)
     ));
+}
+
+#[test]
+fn v1_proposal_is_refused_as_unsupported_not_corrupt() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    let proposal = proposal(CompanionTarget::Blurb, "source", "translated");
+    let proposals = temp
+        .path()
+        .join("book/.iriebook/translation/companion/proposals");
+    fs::create_dir_all(&proposals).unwrap();
+    let path = proposals.join(format!("{}.json", proposal.id));
+
+    // Hand-written v1: it lacks the v2 generation fields, so a typed deserialize would have
+    // produced Corrupt. The raw version peek must report the unsupported version instead.
+    let mut value = serde_json::to_value(&proposal).unwrap();
+    value["format_version"] = serde_json::json!(1);
+    value["provenance"]
+        .as_object_mut()
+        .unwrap()
+        .remove("reserved_output_tokens");
+    value["provenance"]
+        .as_object_mut()
+        .unwrap()
+        .remove("reasoning_effort");
+    let fixture = serde_json::to_string(&value).unwrap();
+    fs::write(&path, &fixture).unwrap();
+
+    assert_eq!(
+        store.read_proposal(proposal.id).unwrap_err(),
+        CompanionStoreError::UnsupportedFormat(1)
+    );
+    assert_eq!(
+        store
+            .append_application(&proposal, &record(&proposal))
+            .unwrap_err(),
+        CompanionStoreError::UnsupportedFormat(1)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), fixture);
+    assert!(
+        !temp
+            .path()
+            .join("book/.iriebook/translation/companion/applications")
+            .join(proposal.id.to_string())
+            .exists()
+    );
 }
 
 #[test]

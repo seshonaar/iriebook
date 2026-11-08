@@ -12,6 +12,7 @@
 
 pub mod assessment;
 pub mod chapter_operations;
+pub mod companion_generation;
 pub mod companion_proposal;
 pub mod diff_trimmer;
 pub mod editorial;

@@ -24,6 +24,8 @@ fn provenance(target: CompanionTarget, source: &str) -> CompanionProvenance {
             provider: "stub".into(),
             model: "local".into(),
         },
+        reserved_output_tokens: 1024,
+        reasoning_effort: None,
         created_at: Utc::now(),
     }
 }
