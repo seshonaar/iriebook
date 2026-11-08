@@ -146,18 +146,19 @@ impl LocalPublicationAttemptStore {
 
 impl PublicationAttemptStore for LocalPublicationAttemptStore {
     fn ensure_outside_book(&self, book_path: &Path) -> Result<(), PublicationAttemptStoreError> {
-        let canonical_book = book_path
+        let book_folder = book_path.parent().unwrap_or(book_path);
+        let canonical_folder = book_folder
             .canonicalize()
-            .unwrap_or_else(|_| book_path.to_path_buf());
+            .unwrap_or_else(|_| book_folder.to_path_buf());
         let root = self
             .root
             .canonicalize()
             .unwrap_or_else(|_| self.root.clone());
-        if root.starts_with(&canonical_book) {
+        if root.starts_with(&canonical_folder) || canonical_folder.starts_with(&root) {
             return Err(PublicationAttemptStoreError::UnsupportedLocation(format!(
-                "{} is inside the book path {}",
+                "{} overlaps the book folder {}",
                 self.root.display(),
-                book_path.display()
+                book_folder.display()
             )));
         }
         Ok(())

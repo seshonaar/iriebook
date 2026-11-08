@@ -73,6 +73,14 @@ fn complete_outcome(attempt: EbookPublicationAttemptId) -> PublicationAttemptOut
     )
 }
 
+fn book(temp: &TempDir) -> std::path::PathBuf {
+    let folder = temp.path().join("book");
+    fs::create_dir_all(&folder).unwrap();
+    let book = folder.join("book.md");
+    fs::write(&book, "book").unwrap();
+    book
+}
+
 fn manager(temp: &TempDir) -> (PublicationAttemptManager, Arc<LocalPublicationAttemptStore>) {
     let store = Arc::new(LocalPublicationAttemptStore::new(temp.path().join("store")).unwrap());
     (PublicationAttemptManager::new(store.clone()), store)
@@ -146,8 +154,7 @@ impl PublicationAttemptStore for FlakyStore {
 #[test]
 fn terminal_save_then_clear_failure_is_reconciled_on_next_begin() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let local = Arc::new(LocalPublicationAttemptStore::new(temp.path().join("store")).unwrap());
     let flaky = Arc::new(FlakyStore {
         inner: local,
@@ -194,8 +201,7 @@ fn terminal_save_then_clear_failure_is_reconciled_on_next_begin() {
 #[test]
 fn refused_start_persists_nothing() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
@@ -220,8 +226,7 @@ fn refused_start_persists_nothing() {
 #[test]
 fn complete_run_is_succeeded_and_releases_active_slot() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
@@ -248,8 +253,7 @@ fn complete_run_is_succeeded_and_releases_active_slot() {
 #[test]
 fn partial_run_without_failure_is_failed() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
@@ -298,8 +302,7 @@ fn partial_run_without_failure_is_failed() {
 #[test]
 fn outcome_request_mismatch_is_typed() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
@@ -328,8 +331,7 @@ fn outcome_request_mismatch_is_typed() {
 #[test]
 fn second_start_is_rejected_while_active() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
@@ -359,8 +361,7 @@ fn second_start_is_rejected_while_active() {
 #[test]
 fn stale_planned_attempt_reopens_as_interrupted_with_phase() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let key = store.instance_key(&book, edition).unwrap();
@@ -424,8 +425,7 @@ fn stale_planned_attempt_reopens_as_interrupted_with_phase() {
 #[test]
 fn abandon_is_typed_and_releases_active_slot() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
@@ -452,8 +452,7 @@ fn abandon_is_typed_and_releases_active_slot() {
 #[test]
 fn readiness_unavailable_is_allowed_with_typed_provenance() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let error = manager
@@ -490,8 +489,7 @@ fn readiness_unavailable_is_allowed_with_typed_provenance() {
 #[test]
 fn prepare_then_confirm_requires_same_attempt_id() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
@@ -536,8 +534,7 @@ fn prepare_then_confirm_requires_same_attempt_id() {
 #[test]
 fn warning_begin_cannot_reuse_an_unbound_confirmation() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
@@ -562,8 +559,7 @@ fn warning_begin_cannot_reuse_an_unbound_confirmation() {
 #[test]
 fn running_crash_is_interrupted_and_resumes_same_attempt() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
@@ -617,8 +613,7 @@ fn running_crash_is_interrupted_and_resumes_same_attempt() {
 #[test]
 fn terminal_active_record_self_heals_on_begin() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let key = store.instance_key(&book, edition).unwrap();
@@ -662,8 +657,7 @@ fn terminal_active_record_self_heals_on_begin() {
 #[test]
 fn abandon_by_id_clears_slot_and_requires_fresh_confirmation() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
@@ -712,8 +706,7 @@ fn abandon_by_id_clears_slot_and_requires_fresh_confirmation() {
 #[test]
 fn resume_with_different_edition_is_attempt_not_found() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
@@ -739,8 +732,7 @@ fn resume_with_different_edition_is_attempt_not_found() {
 #[test]
 fn resume_unknown_attempt_is_missing_not_corrupt() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let readiness = readiness(Vec::new(), "a");
     let error = manager
@@ -758,8 +750,7 @@ fn resume_unknown_attempt_is_missing_not_corrupt() {
 #[test]
 fn resume_refuses_stale_current_readiness() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let current = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
@@ -795,8 +786,7 @@ fn resume_refuses_stale_current_readiness() {
 #[test]
 fn resume_refuses_missing_confirmation_after_prepare() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
@@ -825,8 +815,7 @@ fn resume_refuses_missing_confirmation_after_prepare() {
 #[test]
 fn confirm_refuses_changed_readiness_between_prepare_and_start() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let prepared_readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
@@ -857,8 +846,7 @@ fn confirm_refuses_changed_readiness_between_prepare_and_start() {
 #[test]
 fn azw3_only_request_keeps_its_epub_intermediate() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
-    fs::write(&book, "book").unwrap();
+    let book = book(&temp);
     let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");

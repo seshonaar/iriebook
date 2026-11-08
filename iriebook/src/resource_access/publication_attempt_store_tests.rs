@@ -254,11 +254,28 @@ fn in_memory_adapter_can_be_injected_as_the_store_trait() {
 }
 
 #[test]
-fn store_root_inside_the_book_is_rejected() {
+fn store_root_inside_the_book_folder_is_rejected() {
     let temp = TempDir::new().unwrap();
-    let book = temp.path().join("book.md");
+    let folder = temp.path().join("book");
+    fs::create_dir(&folder).unwrap();
+    let book = folder.join("book.md");
     fs::write(&book, "book").unwrap();
-    let store = LocalPublicationAttemptStore::new(book.join("attempts")).unwrap();
+    let store = LocalPublicationAttemptStore::new(folder.join(".attempts")).unwrap();
+    let error = store.ensure_outside_book(&book).unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptStoreError::UnsupportedLocation(_)
+    ));
+}
+
+#[test]
+fn store_root_that_contains_the_book_folder_is_rejected() {
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("book");
+    fs::create_dir(&folder).unwrap();
+    let book = folder.join("book.md");
+    fs::write(&book, "book").unwrap();
+    let store = LocalPublicationAttemptStore::new(temp.path().to_path_buf()).unwrap();
     let error = store.ensure_outside_book(&book).unwrap_err();
     assert!(matches!(
         error,
