@@ -9,9 +9,7 @@ use iriebook::{
     },
     utilities::{
         editorial::{EditorialState, EditorialWorkspace},
-        editorial_drafts::{
-            ChapterEdit, DraftChapter, DraftCheckpoint, EditorialToken, RefreshReview,
-        },
+        editorial_drafts::{ChapterEdit, DraftCheckpoint, EditorialToken, RefreshReview},
         source_structure::{SourceSectionAssignment, SourceStructurePlan, SourceStructurePreview},
         translation::EditionId,
         translation_chapters::ChapterId,
@@ -500,8 +498,11 @@ impl EditorialSessions {
         );
         match transition(&session.edition, &session.checkpoint.baseline)? {
             SessionTransition::Published(workspace) => {
-                session.checkpoint =
-                    checkpoint_from_publication(&session.checkpoint, workspace.state)?;
+                session.checkpoint = self.drafts.adopt_published(
+                    &session.edition,
+                    &session.checkpoint,
+                    workspace.state,
+                )?;
             }
             SessionTransition::Unchanged => {}
         }
@@ -625,34 +626,6 @@ fn current(
         "Editor action is stale; pending work was not replaced"
     );
     Ok(session)
-}
-
-fn checkpoint_from_publication(
-    previous: &DraftCheckpoint,
-    state: EditorialState,
-) -> Result<DraftCheckpoint> {
-    ensure!(
-        previous.chapters.len() == state.chapters.len(),
-        "A publication transition cannot change the chapter count"
-    );
-    let mut chapters = Vec::with_capacity(state.chapters.len());
-    for (draft, chapter) in previous.chapters.iter().zip(&state.chapters) {
-        ensure!(
-            draft.id == chapter.id,
-            "A publication transition cannot reorder chapters"
-        );
-        chapters.push(DraftChapter {
-            id: chapter.id,
-            text: chapter.working.clone(),
-        });
-    }
-    Ok(DraftCheckpoint {
-        format_version: previous.format_version,
-        id: previous.id,
-        revision: EditorialToken::new_v4(),
-        baseline: state,
-        chapters,
-    })
 }
 
 fn view(session: &Session, drafts: &EditorialDraftManager) -> Result<EditorialSessionView> {
