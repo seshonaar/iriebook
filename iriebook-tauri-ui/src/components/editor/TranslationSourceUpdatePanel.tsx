@@ -26,7 +26,7 @@ export function TranslationSourceUpdatePanel({
   onWorkspace: (workspace: EditorWorkspace) => void;
 }) {
   const { t } = useTranslation();
-  const source = useTranslationSourceUpdate(bookPath, active);
+  const source = useTranslationSourceUpdate(bookPath, active, workspace.revision);
   const [selected, setSelected] = useState<string | null>(null);
   const coverage = source.coverage;
   const affected = coverage?.chapters.find(chapter => chapter.affected);

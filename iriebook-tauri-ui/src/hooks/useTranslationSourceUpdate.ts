@@ -14,7 +14,7 @@ import {
  * operation record. The hook never predicts a status and never keeps a second edge of the
  * change set; after any doubt it asks the backend for the record again.
  */
-export function useTranslationSourceUpdate(bookPath: string, active: boolean) {
+export function useTranslationSourceUpdate(bookPath: string, active: boolean, revision: string) {
   const [coverage, setCoverage] = useState<SourceCoverageView | null>(null);
   const [operations, setOperations] = useState<SourceUpdateOperationView[]>([]);
   const [preview, setPreview] = useState<SourceUpdatePreviewView | null>(null);
@@ -42,12 +42,16 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean) {
     setOperations(operationsResult.data);
   }, [bookPath]);
 
+  // Coverage is a projection of the last explicit observation. A settled editor
+  // revision is the one signal that the observation, adoption or working text moved;
+  // without this the force-mounted panel would keep its first snapshot forever.
   useEffect(() => {
+    if (!active) return;
     setPreview(null);
     setLive(null);
     setOutcome(null);
     void reload();
-  }, [reload]);
+  }, [active, reload, revision]);
 
   useEffect(() => {
     if (!active) return;
