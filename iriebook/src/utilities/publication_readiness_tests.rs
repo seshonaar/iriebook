@@ -293,7 +293,7 @@ fn extra_coverage_entry_is_typed() {
 }
 
 #[test]
-fn retained_pending_decision_is_information_only() {
+fn retained_pending_decision_is_reviewer_visible_and_changes_the_fingerprint() {
     let unretained = fixture(
         AcceptanceState::Current,
         SourceCoverageStatus::Current,
@@ -312,10 +312,32 @@ fn retained_pending_decision_is_information_only() {
             .facts
             .contains(&ReadinessFactCode::RetainedPendingDecision)
     );
-    assert_eq!(
+    assert!(retained_readiness.chapters[0].retained);
+    assert_ne!(
         unretained_readiness.fingerprint,
         retained_readiness.fingerprint
     );
+}
+
+#[test]
+fn markdown_structure_limitation_is_typed_and_not_fingerprinted() {
+    let fixture = fixture(
+        AcceptanceState::Current,
+        SourceCoverageStatus::Current,
+        "Book",
+        "working",
+        false,
+        false,
+    );
+    let readiness = project(&fixture);
+    assert_eq!(
+        readiness.limitations,
+        vec![ReadinessLimitation::ReadinessExcludesMarkdownStructure]
+    );
+
+    let mut other = fixture;
+    other.state.revision = Uuid::new_v4();
+    assert_eq!(readiness.fingerprint, project(&other).fingerprint);
 }
 
 #[test]
@@ -586,7 +608,7 @@ fn golden_fingerprint_is_exact_and_trailing_whitespace_is_exercised() {
     let readiness = project(&golden_fixture());
     assert_eq!(
         readiness.fingerprint.as_str(),
-        "3341634a44005784f68a2d60dad47d334a4bf311959852c5b6577aaa3a8cd70e"
+        "9df96af3242313cc8fb03ad287e30ef65ce2ffa6c2953ebf21fa0be5cbb2961d"
     );
 }
 
