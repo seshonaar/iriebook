@@ -89,6 +89,18 @@ pub struct EditorialChapter {
     pub source_resolutions: Vec<super::source_evolution::SourceResolution>,
 }
 
+impl EditorialChapter {
+    /// The source snapshot the accepted translation is current against. This is the
+    /// last acceptance's source, or the captured chapter source when no acceptance
+    /// exists. Coverage, transition policy, and projections must read this one fact,
+    /// not infer it from `source` independently.
+    pub fn covered_source(&self) -> &SnapshotId {
+        self.acceptances
+            .last()
+            .map_or(&self.source, |acceptance| &acceptance.source)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EditorialState {

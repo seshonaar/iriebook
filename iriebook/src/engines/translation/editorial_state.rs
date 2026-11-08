@@ -94,7 +94,7 @@ pub fn validate_transition(previous: Option<&EditorialState>, next: &EditorialSt
                 "Prior acceptance evidence cannot be removed or rewritten"
             );
             ensure!(
-                updated.source != old.source
+                updated.covered_source() != old.covered_source()
                     || updated
                         .source_resolutions
                         .starts_with(&old.source_resolutions),

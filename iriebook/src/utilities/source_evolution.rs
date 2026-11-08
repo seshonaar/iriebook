@@ -228,16 +228,6 @@ pub struct SourceChangeSet {
 }
 
 impl SourceChangeSet {
-    /// An exact no-change result for the current algorithm. The digest is the same one
-    /// `diff_sources` produces for two equal snapshots.
-    pub fn empty() -> Self {
-        Self {
-            algorithm: SOURCE_CHANGE_ALGORITHM.to_owned(),
-            digest: Sha256Digest::of(&format!("{SOURCE_CHANGE_ALGORITHM}\u{1e}")),
-            changes: Vec::new(),
-        }
-    }
-
     pub fn validate(&self) -> Result<()> {
         ensure!(
             !self.algorithm.trim().is_empty(),
