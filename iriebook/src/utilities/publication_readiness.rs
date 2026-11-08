@@ -47,6 +47,13 @@ impl ReadinessFactCode {
     }
 }
 
+/// Named readiness limitations. Constant policy metadata, never fingerprinted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReadinessLimitation {
+    ReadinessExcludesMarkdownStructure,
+}
+
 /// Optional assessment information. Never part of the fingerprint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AssessmentInfo {
@@ -60,6 +67,7 @@ pub struct ChapterReadiness {
     pub chapter: ChapterId,
     pub published: bool,
     pub excluded: bool,
+    pub retained: bool,
     pub acceptance: Option<AcceptanceState>,
     pub source_status: Option<SourceCoverageStatus>,
     pub affected: bool,
@@ -78,6 +86,7 @@ pub struct PublicationReadiness {
     pub assessment: Option<AssessmentInfo>,
     pub empty_publication_content: bool,
     pub facts: Vec<ReadinessFactCode>,
+    pub limitations: Vec<ReadinessLimitation>,
     pub fingerprint: ReadinessFingerprint,
 }
 
@@ -224,6 +233,7 @@ impl<'a> ReadinessEvidence<'a> {
             assessment,
             empty_publication_content,
             facts,
+            limitations: vec![ReadinessLimitation::ReadinessExcludesMarkdownStructure],
             fingerprint,
         })
     }
@@ -238,6 +248,7 @@ fn chapter_readiness(
             chapter: chapter.id,
             published: false,
             excluded: true,
+            retained: false,
             acceptance: None,
             source_status: None,
             affected: false,
@@ -273,6 +284,7 @@ fn chapter_readiness(
         chapter: chapter.id,
         published: true,
         excluded: false,
+        retained: coverage.retained,
         acceptance: Some(acceptance),
         source_status: Some(coverage.status),
         affected: coverage.is_affected(),
@@ -319,7 +331,7 @@ struct FingerprintFacts {
     empty_publication_content: bool,
     unknown_source_coverage: bool,
     chapters: Vec<FingerprintChapter>,
-    retired: Vec<FingerprintRetired>,
+    retired_chapter_ids: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -327,15 +339,9 @@ struct FingerprintChapter {
     chapter: String,
     acceptance: AcceptanceState,
     source_status: SourceCoverageStatus,
+    retained: bool,
     affected: bool,
     unresolved_change_ids: Vec<String>,
-}
-
-#[derive(Serialize)]
-struct FingerprintRetired {
-    chapter: String,
-    published: bool,
-    excluded: bool,
 }
 
 fn fingerprint(
@@ -356,22 +362,19 @@ fn fingerprint(
             source_status: chapter
                 .source_status
                 .expect("published chapter has source status"),
+            retained: chapter.retained,
             affected: chapter.affected,
             unresolved_change_ids: chapter.unresolved_change_ids.clone(),
         })
         .collect::<Vec<_>>();
     published.sort_by(|left, right| left.chapter.cmp(&right.chapter));
 
-    let mut retired = chapters
+    let mut retired_chapter_ids = chapters
         .iter()
         .filter(|chapter| chapter.excluded)
-        .map(|chapter| FingerprintRetired {
-            chapter: chapter.chapter.to_string(),
-            published: false,
-            excluded: true,
-        })
+        .map(|chapter| chapter.chapter.to_string())
         .collect::<Vec<_>>();
-    retired.sort_by(|left, right| left.chapter.cmp(&right.chapter));
+    retired_chapter_ids.sort();
 
     let unknown_source_coverage = chapters
         .iter()
@@ -387,7 +390,7 @@ fn fingerprint(
         empty_publication_content,
         unknown_source_coverage,
         chapters: published,
-        retired,
+        retired_chapter_ids,
     };
     let canonical = serde_json::to_vec(&facts).expect("fingerprint facts serialize");
     ReadinessFingerprint(sha256_hex(&String::from_utf8_lossy(&canonical)))
