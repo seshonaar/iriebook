@@ -1378,7 +1378,7 @@ identifier:
 
         match loaded {
             Some(metadata) => {
-                assert_eq!(metadata.language, Some("ro-RO".to_string()));
+                assert_eq!(metadata.language, None);
                 assert_eq!(metadata.cover_image, Some("cover.jpg".to_string()));
                 assert!(metadata.rights.is_some());
                 assert!(
@@ -1500,7 +1500,7 @@ identifier:
             Some(m) => {
                 assert_eq!(m.title, "test_book");
                 assert_eq!(m.author, "Unknown Author");
-                assert_eq!(m.language, Some("ro-RO".to_string()));
+                assert_eq!(m.language, None);
             }
             None => panic!("Expected metadata to exist"),
         }

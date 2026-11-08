@@ -9,6 +9,7 @@ use crate::utilities::types::{
 use crate::utilities::{
     editorial::{EditorialState, Snapshot, SnapshotContents},
     editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
+    publication_language::{PublicationLabels, QuoteConversion},
     source_structure::{
         SourceAdoptionInput, SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment,
     },
@@ -237,11 +238,16 @@ pub trait QuoteFixerEngine: Send + Sync {
     ///
     /// # Arguments
     /// * `content` - The text content to process
+    /// * `conversion` - The resolved language-specific quote policy or explicit preserve
     ///
     /// # Returns
     /// * `Ok(ConversionResult)` containing the converted content and conversion statistics
     /// * `Err(IrieBookError)` if conversion fails
-    fn convert(&self, content: &str) -> Result<ConversionResult, IrieBookError>;
+    fn convert(
+        &self,
+        content: &str,
+        conversion: QuoteConversion,
+    ) -> Result<ConversionResult, IrieBookError>;
 }
 
 /// Trait for whitespace cleaning engines
@@ -324,7 +330,7 @@ pub trait MarkdownTransformEngine: Send + Sync {
     fn generate_previous_books_page(
         &self,
         book_folder: &std::path::Path,
-        metadata: &BookMetadata,
+        labels: PublicationLabels,
         previous_books: &[SeriesBook],
     ) -> Result<Option<String>, IrieBookError>;
 }

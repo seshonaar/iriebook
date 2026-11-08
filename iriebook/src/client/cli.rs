@@ -60,6 +60,15 @@ pub fn display_results(result: &PublicationResult, verbose: bool) {
         return;
     }
 
+    if let Some(language) = &result.language {
+        println!(
+            "🌐 Publication language: {} ({}, {})",
+            language.language,
+            language.support.as_str(),
+            language.selection.as_str()
+        );
+    }
+
     // Show conversion stats
     println!(
         "✅ Converted {} quotes and {} apostrophes",
@@ -120,6 +129,14 @@ pub fn format_summary(result: &PublicationResult) -> String {
         return summary;
     }
 
+    if let Some(language) = &result.language {
+        summary.push_str(&format!(
+            "🌐 Publication language: {} ({}, {})\n",
+            language.language,
+            language.support.as_str(),
+            language.selection.as_str()
+        ));
+    }
     summary.push_str(&format!(
         "✅ Converted {} quotes and {} apostrophes\n",
         result.quotes_converted, result.apostrophes_converted

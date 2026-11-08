@@ -37,6 +37,7 @@ pub mod google_auth;
 pub mod google_docs;
 pub mod knowledge_revision_store;
 pub mod pandoc;
+pub mod publication_context;
 pub mod series_metadata;
 pub mod source_update_proposal_store;
 pub mod traits;

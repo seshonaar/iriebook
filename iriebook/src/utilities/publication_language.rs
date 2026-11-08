@@ -29,6 +29,15 @@ pub enum LanguageSupport {
     Generic,
 }
 
+impl LanguageSupport {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Tested => "tested",
+            Self::Generic => "generic",
+        }
+    }
+}
+
 /// Why the profile was selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
@@ -37,6 +46,17 @@ pub enum LanguageSelection {
     Metadata,
     Absent,
     Invalid,
+}
+
+impl LanguageSelection {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Edition => "edition",
+            Self::Metadata => "metadata",
+            Self::Absent => "absent",
+            Self::Invalid => "invalid",
+        }
+    }
 }
 
 /// The typography an engine applies to straight source quotes.
@@ -91,6 +111,24 @@ pub struct PublicationLanguageSelection {
     /// Present when metadata carried a language that is not a valid tag, even if an
     /// edition target supplied the profile.
     pub invalid_metadata_language: Option<String>,
+}
+
+/// The typed language fact carried out of publication.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct PublicationLanguageSummary {
+    pub language: String,
+    pub support: LanguageSupport,
+    pub selection: LanguageSelection,
+}
+
+impl PublicationLanguageSelection {
+    pub fn summary(&self) -> PublicationLanguageSummary {
+        PublicationLanguageSummary {
+            language: self.profile.language.clone(),
+            support: self.profile.support,
+            selection: self.selection,
+        }
+    }
 }
 
 /// The derived, pure language profile. It carries facts only.
