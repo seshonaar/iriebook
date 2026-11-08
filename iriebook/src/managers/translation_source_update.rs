@@ -728,6 +728,36 @@ impl TranslationSourceUpdateManager {
         self.editorial.open(edition)
     }
 
+    /// The newest completed proposal for this chapter whose change set still matches the
+    /// current source diff. Repeated previews can create several planned attempts; this is
+    /// the one an editor should present as the current offer.
+    pub fn current_proposal(
+        &self,
+        edition: &Path,
+        chapter: ChapterId,
+    ) -> Result<Option<SourceUpdateProposal>> {
+        let Some(current) = self.chapter_sources(edition, chapter)? else {
+            return Ok(None);
+        };
+        let store = SourceUpdateProposalStore::new(edition);
+        for operation in self.operations(edition)? {
+            if operation.chapter != chapter || operation.status != OperationStatus::Completed {
+                continue;
+            }
+            let Some(proposal) = store.read(operation.id)? else {
+                continue;
+            };
+            if proposal
+                .provenance
+                .inputs
+                .change_evidence_matches(&current.change_set)
+            {
+                return Ok(Some(proposal));
+            }
+        }
+        Ok(None)
+    }
+
     /// Advance a chapter's coverage to its current observation. Every current source change
     /// must be explicitly resolved and its resolution must still prove against the working
     /// text; the transition updates the covered source and appends one acceptance.
