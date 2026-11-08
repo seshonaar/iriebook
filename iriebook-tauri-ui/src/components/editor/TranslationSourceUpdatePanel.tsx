@@ -153,11 +153,11 @@ export function TranslationSourceUpdatePanel({
           )}
 
           <div className="flex flex-wrap gap-2">
-            <button type="button" aria-label={t("translation.sourceUpdate.plan")}
+            {selectedCoverage.affected && <button type="button" aria-label={t("translation.sourceUpdate.plan")}
               disabled={disabled || source.busy}
               onClick={() => void source.plan(selectedChapter, libraryPath)}>
               {t("translation.sourceUpdate.plan")}
-            </button>
+            </button>}
             <button type="button" aria-label={t("translation.sourceUpdate.start")}
               disabled={disabled || running || !visiblePreview?.operation}
               onClick={() => visiblePreview?.operation && void source.start(visiblePreview.operation.id)}>
