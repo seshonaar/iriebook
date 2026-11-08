@@ -6,7 +6,7 @@
 //! edit that produced it rather than being re-resolved from a finding id.
 
 use crate::{
-    edition_lineage::resolve_edition_source,
+    edition_lineage::{edition_folder, resolve_edition_source},
     editorial_commands::{
         self, EditorChapterInput, EditorWorkspace, EditorWriteIntent, EditorWriteRequest,
     },
@@ -25,7 +25,7 @@ use iriebook::{
         TranslationAssessmentManager,
     },
     resource_access::{
-        translation_connections::{ConnectionId, ConnectionSettings, TranslationConnections},
+        translation_connections::TranslationConnections,
         translation_providers::{ProviderConfig, build},
         translation_store::TranslationStore,
     },
@@ -233,7 +233,7 @@ impl TranslationAssessmentService {
         chapter: &str,
         current_text: &str,
     ) -> Result<AssessmentView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let chapter = ChapterId::try_from(chapter)?;
         let (_, source_manuscript) = resolve_edition_source(Path::new(library_path), &edition)?;
         let source = source_manuscript
@@ -296,9 +296,7 @@ impl TranslationAssessmentService {
         progress: ProgressSink,
         finish: FinishSink,
     ) -> Result<AssessmentStartView> {
-        let runtime = tokio::runtime::Handle::try_current()
-            .context("Assessment must be started from an async host context; no run has begun")?;
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let config = self.compose(request.connection.as_deref())?;
         let effort = config.reasoning_effort.unwrap_or_default();
         let (_, source_manuscript) =
@@ -330,13 +328,15 @@ impl TranslationAssessmentService {
                 let view = operation_view(&operation);
                 let id = operation.id;
                 let service = Arc::clone(self);
-                runtime.spawn(async move {
-                    let result = service
-                        .drive(&edition, id, &*provider, Some(progress.as_ref()))
-                        .await
-                        .map_err(|error| format!("{error:#}"));
-                    finish(result);
-                });
+                crate::run_progress::spawn_detached(
+                    "Assessment must be started from an async host context; no run has begun",
+                    async move {
+                        service
+                            .drive(&edition, id, &*provider, Some(progress.as_ref()))
+                            .await
+                    },
+                    finish,
+                )?;
                 Ok(AssessmentStartView {
                     state: "planned".into(),
                     operation: Some(view),
@@ -390,7 +390,7 @@ impl TranslationAssessmentService {
     }
 
     pub fn cancel(&self, book_path: &str, operation: &str) -> Result<AssessmentOperationView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         Ok(operation_view(&self.manager.cancel(&edition, id)?))
     }
@@ -405,7 +405,7 @@ impl TranslationAssessmentService {
             !batches.is_empty(),
             "Acknowledge at least one batch, or leave the operation alone"
         );
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         Ok(operation_view(
             &self.manager.acknowledge(&edition, id, batches)?,
@@ -423,7 +423,7 @@ impl TranslationAssessmentService {
         finding_id: &str,
         current_text: &str,
     ) -> Result<AssessmentPreviewView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let chapter = ChapterId::try_from(chapter)?;
         let Some(reading) = self.manager.latest(&edition, chapter)? else {
             bail!("No assessment report is available for this chapter");
@@ -498,7 +498,7 @@ impl TranslationAssessmentService {
         expected_revision: &str,
         current_text: &str,
     ) -> Result<AssessmentApplyView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let cached = self.take_preview(token);
         let Some(cached) = cached else {
             return Ok(AssessmentApplyView {
@@ -578,15 +578,11 @@ impl TranslationAssessmentService {
     }
 
     fn compose(&self, connection: Option<&str>) -> Result<ProviderConfig> {
-        let settings: ConnectionSettings = self.connections.load()?;
-        let id = match connection {
-            Some(id) => ConnectionId::try_from(id)?,
-            None => settings
-                .roles
-                .assessor
-                .context("Choose an assessor connection before assessing")?,
-        };
-        self.connections.compose(&settings, id)
+        self.connections.compose_for(
+            connection,
+            |settings| settings.roles.assessor,
+            "Choose an assessor connection before assessing",
+        )
     }
 
     fn cache_preview(
@@ -627,14 +623,6 @@ impl TranslationAssessmentService {
             .unwrap_or_else(|error| error.into_inner())
             .remove(token)
     }
-}
-
-fn edition_path(book_path: &str) -> Result<PathBuf> {
-    Path::new(book_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .context("An edition manuscript path is required")
 }
 
 fn operation_view(operation: &ChapterOperation) -> AssessmentOperationView {

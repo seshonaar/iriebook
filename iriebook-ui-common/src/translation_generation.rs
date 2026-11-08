@@ -5,7 +5,7 @@
 //! so a status shown here is the status on disk. The only process-local state is the set of
 //! cancellation signals for runs that are actually in flight — a live handle, not a cache.
 
-use crate::edition_lineage::resolve_edition_source;
+use crate::edition_lineage::{edition_folder, resolve_edition_source};
 use anyhow::{Context, Result, ensure};
 use iriebook::engines::translation::{
     context_budget::ContextSummary, generation_validation::StructuralValidator,
@@ -14,9 +14,7 @@ use iriebook::engines::translation::{
 use iriebook::managers::translation_generation::{
     GenerationOutcome, GenerationPreview, GenerationRequest, TranslationGenerationManager,
 };
-use iriebook::resource_access::translation_connections::{
-    ConnectionId, ConnectionSettings, TranslationConnections,
-};
+use iriebook::resource_access::translation_connections::TranslationConnections;
 use iriebook::resource_access::translation_providers::{ProviderConfig, ProviderKind, build};
 use iriebook::utilities::{
     chapter_operations::{BatchOutcome, ChapterOperation, OperationId, OperationStatus},
@@ -210,11 +208,11 @@ impl TranslationGenerationService {
         connection: Option<&str>,
         progress: Option<&(dyn Fn(GenerationOperationView) + Send + Sync)>,
     ) -> Result<GenerationOutcomeView> {
-        let edition = edition(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         let config = self.compose(connection)?;
         let provider = build(config).map_err(|error| anyhow::anyhow!(error.to_string()))?;
-        self.drive(edition, id, &*provider, progress).await
+        self.drive(&edition, id, &*provider, progress).await
     }
 
     async fn drive(
@@ -255,29 +253,28 @@ impl TranslationGenerationService {
     ) -> Result<tokio::task::JoinHandle<()>> {
         // Refuse rather than panic: a host that calls this outside a runtime would otherwise
         // abort the process, because a panic cannot unwind across the FFI/command boundary.
-        let runtime = tokio::runtime::Handle::try_current().context(
-            "Generation must be started from an async host context; the run has not begun",
-        )?;
         let service = Arc::clone(self);
-        Ok(runtime.spawn(async move {
-            let result = service
-                .run(
-                    &book_path,
-                    &operation,
-                    connection.as_deref(),
-                    Some(progress.as_ref()),
-                )
-                .await
-                .map_err(|error| format!("{error:#}"));
-            finish(result);
-        }))
+        crate::run_progress::spawn_detached(
+            "Generation must be started from an async host context; the run has not begun",
+            async move {
+                service
+                    .run(
+                        &book_path,
+                        &operation,
+                        connection.as_deref(),
+                        Some(progress.as_ref()),
+                    )
+                    .await
+            },
+            finish,
+        )
     }
 
     /// Stop new dispatch and let the adapter observe cancellation. Returns the settled record.
     pub fn cancel(&self, book_path: &str, operation: &str) -> Result<GenerationOperationView> {
-        let edition = edition(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
-        Ok(operation_view(&self.manager.cancel(edition, id)?))
+        Ok(operation_view(&self.manager.cancel(&edition, id)?))
     }
 
     /// Acknowledge batches whose outcome is unknown. This unlocks an explicit retry; it never
@@ -288,32 +285,32 @@ impl TranslationGenerationService {
         operation: &str,
         batches: &[u32],
     ) -> Result<GenerationOperationView> {
-        let edition = edition(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         ensure!(
             !batches.is_empty(),
             "Acknowledge at least one batch, or leave the operation alone"
         );
         Ok(operation_view(
-            &self.manager.acknowledge(edition, id, batches)?,
+            &self.manager.acknowledge(&edition, id, batches)?,
         ))
     }
 
     /// Every attempt this edition remembers, newest first. Resuming starts here.
     pub fn operations(&self, book_path: &str) -> Result<Vec<GenerationOperationView>> {
-        let edition = edition(book_path)?;
+        let edition = edition_folder(book_path)?;
         Ok(self
             .manager
-            .operations(edition)?
+            .operations(&edition)?
             .iter()
             .map(operation_view)
             .collect())
     }
 
     pub fn operation(&self, book_path: &str, operation: &str) -> Result<GenerationOperationView> {
-        let edition = edition(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
-        Ok(operation_view(&self.manager.inspect(edition, id)?))
+        Ok(operation_view(&self.manager.inspect(&edition, id)?))
     }
 
     /// Resolve the request against the connection settings as they are *now*. Nothing is
@@ -328,8 +325,9 @@ impl TranslationGenerationService {
         let effort = config.reasoning_effort.unwrap_or_default();
         // Lineage is resolved where discovery lives, through the same function the editorial
         // workspace uses. The core manager validates the IDs again before reading guidance.
-        let (edition, source_manuscript) =
-            resolve_edition_source(Path::new(&request.library_path), edition(book_path)?)?;
+        let edition = edition_folder(book_path)?;
+        let (_, source_manuscript) =
+            resolve_edition_source(Path::new(&request.library_path), &edition)?;
         let source = source_manuscript
             .parent()
             .context("Source manuscript has no book folder")?
@@ -353,23 +351,12 @@ impl TranslationGenerationService {
     }
 
     fn compose(&self, connection: Option<&str>) -> Result<ProviderConfig> {
-        let settings: ConnectionSettings = self.connections.load()?;
-        let id = match connection {
-            Some(id) => ConnectionId::try_from(id)?,
-            None => settings
-                .roles
-                .translator
-                .context("Choose a translator connection before generating")?,
-        };
-        self.connections.compose(&settings, id)
+        self.connections.compose_for(
+            connection,
+            |settings| settings.roles.translator,
+            "Choose a translator connection before generating",
+        )
     }
-}
-
-fn edition(book_path: &str) -> Result<&Path> {
-    Path::new(book_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .context("An edition manuscript path is required")
 }
 
 pub(crate) fn kind_label(kind: ProviderKind) -> &'static str {

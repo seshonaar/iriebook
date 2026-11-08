@@ -934,6 +934,21 @@ pub struct SourceUpdatePlan {
 }
 
 impl ChapterOperation {
+    /// The operation state machine owns whether an attempt can be resumed or stopped.
+    pub fn can_resume(&self) -> bool {
+        matches!(
+            self.status,
+            OperationStatus::Planned | OperationStatus::Incomplete
+        ) && !self.resumable_batches().is_empty()
+    }
+
+    pub fn can_stop(&self) -> bool {
+        matches!(
+            self.status,
+            OperationStatus::Running | OperationStatus::Planned | OperationStatus::Incomplete
+        )
+    }
+
     /// Create a durable translation attempt. The only constructor for this kind, so a record
     /// cannot be built with another kind's evidence.
     pub fn translate(plan: TranslationPlan, at: DateTime<Utc>) -> Result<Self> {

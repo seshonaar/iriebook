@@ -29,7 +29,7 @@ export function TranslationSourceUpdatePanel({
   const source = useTranslationSourceUpdate(bookPath, active);
   const [selected, setSelected] = useState<string | null>(null);
   const coverage = source.coverage;
-  const affected = coverage?.chapters.find(chapter => chapter.status === "stale" && !chapter.retained && !chapter.retired);
+  const affected = coverage?.chapters.find(chapter => chapter.affected);
   const selectedChapter = selected && coverage?.chapters.some(chapter => chapter.chapter === selected)
     ? selected
     : affected?.chapter ?? null;
@@ -43,8 +43,8 @@ export function TranslationSourceUpdatePanel({
     ? source.outcome
     : null;
   const running = view?.status === "running" || source.busy;
-  const canResume = view && (view.status === "planned" || view.status === "incomplete") && view.resumable_batches.length > 0;
-  const canStop = view && (view.status === "running" || view.status === "planned" || view.status === "incomplete");
+  const canResume = view?.can_resume ?? false;
+  const canStop = view?.can_stop ?? false;
   const publicationDisabled = disabled || workspace.dirty || workspace.review !== null;
   const selectedHeading = (chapterId: string) => {
     const chapter = workspace.chapters.find(item => item.id === chapterId);
@@ -53,7 +53,7 @@ export function TranslationSourceUpdatePanel({
 
   useEffect(() => {
     if (!coverage || selected) return;
-    const first = coverage.chapters.find(chapter => chapter.status === "stale" && !chapter.retained && !chapter.retired);
+    const first = coverage.chapters.find(chapter => chapter.affected);
     if (first) setSelected(first.chapter);
   }, [coverage, selected]);
 
@@ -88,7 +88,7 @@ export function TranslationSourceUpdatePanel({
         <ul aria-label={t("translation.sourceUpdate.chapters")} className="flex flex-col gap-1">
           {coverage.chapters.map(chapter => {
             const heading = selectedHeading(chapter.chapter);
-            const canRetire = chapter.retained && !chapter.retired;
+            const canRetire = chapter.can_retire;
             return (
               <li key={chapter.chapter} data-testid={`source-coverage-${chapter.chapter}`}
                 data-status={chapter.status} data-retained={chapter.retained} data-retired={chapter.retired}
@@ -103,7 +103,7 @@ export function TranslationSourceUpdatePanel({
                 <span>{t("translation.sourceUpdate.unresolved", { count: chapter.unresolved_count })}</span>
                 {chapter.retained && <span> · {t("translation.sourceUpdate.retained")}</span>}
                 {chapter.retired && <span> · {t("translation.sourceUpdate.retired")}</span>}
-                {chapter.status === "stale" && !chapter.retained && !chapter.retired && (
+                {chapter.affected && (
                   <button type="button" className="ml-2" disabled={disabled}
                     aria-label={t("translation.sourceUpdate.planFor", { heading })}
                     onClick={() => { setSelected(chapter.chapter); void source.plan(chapter.chapter, libraryPath); }}>
@@ -118,7 +118,7 @@ export function TranslationSourceUpdatePanel({
                     {t("translation.sourceUpdate.retire")}
                   </button>
                 )}
-                {chapter.retired && (
+                {chapter.can_restore && (
                   <button type="button" className="ml-2" disabled={publicationDisabled}
                     data-testid={`source-restore-${chapter.chapter}`}
                     aria-label={t("translation.sourceUpdate.restoreFor", { heading })}
@@ -163,11 +163,11 @@ export function TranslationSourceUpdatePanel({
               onClick={() => visiblePreview?.operation && void source.start(visiblePreview.operation.id)}>
               {t("translation.sourceUpdate.start")}
             </button>
-            {canResume && <button type="button" aria-label={t("translation.sourceUpdate.resume")}
+            {canResume && view && <button type="button" aria-label={t("translation.sourceUpdate.resume")}
               disabled={disabled || running} onClick={() => void source.start(view.id)}>
               {t("translation.sourceUpdate.resume")}
             </button>}
-            {canStop && <button type="button" aria-label={t("translation.sourceUpdate.stop")}
+            {canStop && view && <button type="button" aria-label={t("translation.sourceUpdate.stop")}
               disabled={stopDisabled ?? disabled} onClick={() => void source.cancel(view.id)}>
               {t("translation.sourceUpdate.stop")}
             </button>}
@@ -176,7 +176,6 @@ export function TranslationSourceUpdatePanel({
           {visiblePreview?.state === "no_changes" && <p role="status">{t("translation.sourceUpdate.noChanges")}</p>}
           {visiblePreview?.state === "refused" && (
             <div role="status" aria-label={t("translation.sourceUpdate.refused")}>
-              <p>{visiblePreview?.message}</p>
               <p>{t(`translation.sourceUpdate.reason.${visiblePreview?.reason}`)}</p>
             </div>
           )}
@@ -225,9 +224,10 @@ export function TranslationSourceUpdatePanel({
           )}
 
           {visibleOutcome && (
-            <p role="status" data-testid="source-update-outcome">
-              {t(`translation.sourceUpdate.state.${visibleOutcome.state}`)}
-            </p>
+            <div role="status" data-testid="source-update-outcome">
+              <p>{t(`translation.sourceUpdate.state.${visibleOutcome.state}`)}</p>
+              {visibleOutcome.reason && <p>{t(`translation.sourceUpdate.reason.${visibleOutcome.reason}`)}</p>}
+            </div>
           )}
         </section>
       )}

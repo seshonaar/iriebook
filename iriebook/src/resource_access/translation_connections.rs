@@ -346,6 +346,23 @@ impl TranslationConnections {
 
     /// Resolve one connection into everything an adapter needs. The adapter receives this; it
     /// never reads the settings or the keyring itself.
+    /// Resolve an explicit connection or one role default, then compose it. The role
+    /// resolver is supplied by the caller so knowledge revision can keep its
+    /// knowledge-or-translator fallback without a second copy of the surrounding rule.
+    pub fn compose_for(
+        &self,
+        connection: Option<&str>,
+        role: impl FnOnce(&ConnectionSettings) -> Option<ConnectionId>,
+        missing: &str,
+    ) -> Result<crate::resource_access::translation_providers::ProviderConfig> {
+        let settings: ConnectionSettings = self.load()?;
+        let id = match connection {
+            Some(id) => ConnectionId::try_from(id)?,
+            None => role(&settings).with_context(|| missing.to_owned())?,
+        };
+        self.compose(&settings, id)
+    }
+
     pub fn compose(
         &self,
         settings: &ConnectionSettings,

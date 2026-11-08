@@ -4,10 +4,29 @@
 //! a slow adapter shows current disk truth. It never retries, invents progress, or holds a value
 //! that is not the operation record.
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::{future::Future, time::Duration};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(300);
+
+/// Detach one durable run from its host. The runtime guard belongs here so every model
+/// operation refuses outside a runtime instead of aborting the process across an FFI boundary.
+/// Error shaping and the single finish call are shared; the future still owns its own work.
+pub(crate) fn spawn_detached<F, T>(
+    context: &'static str,
+    future: F,
+    finish: impl FnOnce(std::result::Result<T, String>) + Send + 'static,
+) -> Result<tokio::task::JoinHandle<()>>
+where
+    F: Future<Output = Result<T>> + Send + 'static,
+    T: Send + 'static,
+{
+    let runtime = tokio::runtime::Handle::try_current().context(context)?;
+    Ok(runtime.spawn(async move {
+        let result = future.await.map_err(|error| format!("{error:#}"));
+        finish(result);
+    }))
+}
 
 pub(crate) async fn drive<F, T, V>(
     operation: &str,

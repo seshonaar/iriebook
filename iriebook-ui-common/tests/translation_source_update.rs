@@ -169,6 +169,9 @@ fn coverage_projection_shows_stale_changes_and_retained_chapters() {
         .find(|chapter| chapter.chapter == workspace.chapters[0].id.to_string())
         .unwrap();
     assert_eq!(one.status, "stale");
+    assert!(one.affected);
+    assert!(!one.can_retire);
+    assert!(!one.can_restore);
     assert_eq!(one.unresolved_count, 1);
     assert_eq!(one.changes.len(), 1);
     assert_eq!(one.changes[0].kind, "replace");
@@ -182,6 +185,9 @@ fn coverage_projection_shows_stale_changes_and_retained_chapters() {
         .unwrap();
     assert!(two.retained);
     assert!(!two.retired);
+    assert!(!two.affected);
+    assert!(two.can_retire);
+    assert!(!two.can_restore);
 }
 
 #[test]
@@ -292,6 +298,8 @@ fn preview_persists_one_planned_operation_without_running_it() {
     assert_eq!(preview.state, "planned");
     let operation = preview.operation.unwrap();
     assert_eq!(operation.status, "planned");
+    assert!(operation.can_resume);
+    assert!(operation.can_stop);
     assert_eq!(operation.chapter, one.to_string());
     assert_eq!(operation.total_batches, 1);
     assert_eq!(operation.completed_batches, 0);

@@ -1779,7 +1779,7 @@ export type SourceCoverageChapterView = { chapter: string;
 /**
  * `unknown | current | stale`
  */
-status: string; retained: boolean; retired: boolean; published: boolean; covered_source: string; observed_source: string | null; change_count: number; unresolved_count: number; changes: SourceCoverageChangeView[] }
+status: string; retained: boolean; retired: boolean; published: boolean; affected: boolean; can_retire: boolean; can_restore: boolean; covered_source: string; observed_source: string | null; change_count: number; unresolved_count: number; changes: SourceCoverageChangeView[] }
 export type SourceCoverageView = { chapters: SourceCoverageChapterView[]; current_count: number; stale_count: number; unknown_count: number; affected_count: number; retained_count: number; retired_count: number }
 export type SourceRetirementRequest = { edition_id: string; expected_revision: string; chapter: string; retired: boolean }
 export type SourceUpdateBatchView = { index: number; change_start: number; change_end: number; estimated_input_tokens: number; reserved_output_tokens: number;
@@ -1792,7 +1792,7 @@ export type SourceUpdateOperationView = { id: string; chapter: string; attempt: 
 /**
  * `planned | running | cancel_requested | incomplete | completed | superseded`
  */
-status: string; provider: string; model: string; created_at: string; updated_at: string; total_batches: number; completed_batches: number; resumable_batches: number[]; failed_batches: number[]; rejected_batches: number[];
+status: string; provider: string; model: string; created_at: string; updated_at: string; total_batches: number; completed_batches: number; can_resume: boolean; can_stop: boolean; resumable_batches: number[]; failed_batches: number[]; rejected_batches: number[];
 /**
  * Dispatched but unresolved: may already have run and been billed.
  */
@@ -1806,7 +1806,11 @@ state: string; operation: SourceUpdateOperationView | null;
 /**
  * Batches whose outcome is unknown and which still need a human acknowledgement.
  */
-acknowledgement_required: number[]; message: string | null }
+acknowledgement_required: number[];
+/**
+ * Machine-readable planner refusal. The surface localises this, not the core prose.
+ */
+reason: string | null; message: string | null }
 export type SourceUpdatePreviewView = {
 /**
  * `planned | no_changes | refused`

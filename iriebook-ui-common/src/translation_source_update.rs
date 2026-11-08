@@ -7,7 +7,7 @@
 //! operation state; every read goes back to the durable store.
 
 use crate::{
-    edition_lineage::resolve_edition_source,
+    edition_lineage::{edition_folder, resolve_edition_source},
     editorial_commands::{self, EditorWorkspace},
     editorial_sessions::EditorialSessions,
 };
@@ -30,7 +30,7 @@ use iriebook::{
         },
     },
     resource_access::{
-        translation_connections::{ConnectionId, ConnectionSettings, TranslationConnections},
+        translation_connections::TranslationConnections,
         translation_providers::{ProviderConfig, build},
         translation_store::TranslationStore,
     },
@@ -49,10 +49,7 @@ use iriebook::{
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::Path, sync::Arc};
 use tauri_specta::Event;
 
 /// One source change as the coverage surface renders it. Full spans are returned because
@@ -82,6 +79,9 @@ pub struct SourceCoverageChapterView {
     pub retained: bool,
     pub retired: bool,
     pub published: bool,
+    pub affected: bool,
+    pub can_retire: bool,
+    pub can_restore: bool,
     pub covered_source: String,
     pub observed_source: Option<String>,
     pub change_count: u32,
@@ -131,6 +131,8 @@ pub struct SourceUpdateOperationView {
     pub updated_at: String,
     pub total_batches: u32,
     pub completed_batches: u32,
+    pub can_resume: bool,
+    pub can_stop: bool,
     pub resumable_batches: Vec<u32>,
     pub failed_batches: Vec<u32>,
     pub rejected_batches: Vec<u32>,
@@ -188,6 +190,8 @@ pub struct SourceUpdateOutcomeView {
     pub operation: Option<SourceUpdateOperationView>,
     /// Batches whose outcome is unknown and which still need a human acknowledgement.
     pub acknowledgement_required: Vec<u32>,
+    /// Machine-readable planner refusal. The surface localises this, not the core prose.
+    pub reason: Option<String>,
     pub message: Option<String>,
 }
 
@@ -228,7 +232,7 @@ impl TranslationSourceUpdateService {
     /// Every chapter's freshness and explicit resolution ledger, read through the same
     /// editorial evidence a reviewer sees. This is a read-only projection.
     pub fn view(&self, book_path: &str) -> Result<SourceCoverageView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         self.coverage_view(&edition)
     }
 
@@ -239,7 +243,7 @@ impl TranslationSourceUpdateService {
         book_path: &str,
         request: SourceUpdateStartRequest,
     ) -> Result<SourceUpdatePreviewView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let config = self.compose(request.connection.as_deref())?;
         let effort = config.reasoning_effort.unwrap_or_default();
         let (_, source_manuscript) =
@@ -256,6 +260,8 @@ impl TranslationSourceUpdateService {
             model: ModelProvenance::new(model_kind(&config), config.model.clone())?,
             budget: ContextBudget::for_window(config.context_window, effort),
             effort,
+            // Current product default: proposal rationales are written in the target language.
+            // M5.9 must reuse this choice rather than invent a second default.
             review_language: manifest.target_language.as_str().to_owned(),
             source,
         };
@@ -273,21 +279,20 @@ impl TranslationSourceUpdateService {
         progress: ProgressSink,
         finish: FinishSink,
     ) -> Result<()> {
-        let runtime = tokio::runtime::Handle::try_current().context(
-            "Source update must be started from an async host context; the run has not begun",
-        )?;
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         let config = self.compose(connection)?;
         let provider = build(config).map_err(|error| anyhow::anyhow!(error.to_string()))?;
         let service = Arc::clone(self);
-        runtime.spawn(async move {
-            let result = service
-                .drive(&edition, id, &*provider, Some(progress.as_ref()))
-                .await
-                .map_err(|error| format!("{error:#}"));
-            finish(result);
-        });
+        crate::run_progress::spawn_detached(
+            "Source update must be started from an async host context; the run has not begun",
+            async move {
+                service
+                    .drive(&edition, id, &*provider, Some(progress.as_ref()))
+                    .await
+            },
+            finish,
+        )?;
         Ok(())
     }
 
@@ -314,7 +319,7 @@ impl TranslationSourceUpdateService {
     }
 
     pub fn cancel(&self, book_path: &str, operation: &str) -> Result<SourceUpdateOperationView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         operation_view(&self.manager.cancel(&edition, id)?)
     }
@@ -329,13 +334,13 @@ impl TranslationSourceUpdateService {
             !batches.is_empty(),
             "Acknowledge at least one batch, or leave the operation alone"
         );
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         operation_view(&self.manager.acknowledge(&edition, id, batches)?)
     }
 
     pub fn operations(&self, book_path: &str) -> Result<Vec<SourceUpdateOperationView>> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         self.manager
             .operations(&edition)?
             .iter()
@@ -344,7 +349,7 @@ impl TranslationSourceUpdateService {
     }
 
     pub fn operation(&self, book_path: &str, operation: &str) -> Result<SourceUpdateOperationView> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         operation_view(&self.manager.inspect(&edition, id)?)
     }
@@ -357,7 +362,7 @@ impl TranslationSourceUpdateService {
         book_path: &str,
         request: SourceRetirementRequest,
     ) -> Result<EditorWorkspace> {
-        let edition = edition_path(book_path)?;
+        let edition = edition_folder(book_path)?;
         let manifest =
             TranslationStore::load_edition(&edition)?.context("Edition manifest is missing")?;
         ensure!(
@@ -385,15 +390,11 @@ impl TranslationSourceUpdateService {
     }
 
     fn compose(&self, connection: Option<&str>) -> Result<ProviderConfig> {
-        let settings: ConnectionSettings = self.connections.load()?;
-        let id = match connection {
-            Some(id) => ConnectionId::try_from(id)?,
-            None => settings
-                .roles
-                .translator
-                .context("Choose a translator connection before updating the source")?,
-        };
-        self.connections.compose(&settings, id)
+        self.connections.compose_for(
+            connection,
+            |settings| settings.roles.translator,
+            "Choose a translator connection before updating the source",
+        )
     }
 }
 
@@ -457,6 +458,9 @@ fn chapter_view(chapter: &ChapterSourceCoverage) -> Result<SourceCoverageChapter
         retained: chapter.retained,
         retired: chapter.retired,
         published: chapter.is_published(),
+        affected: chapter.is_affected(),
+        can_retire: chapter.can_retire(),
+        can_restore: chapter.can_restore(),
         covered_source: chapter.covered_source.as_str().to_owned(),
         observed_source: chapter
             .observed_source
@@ -574,6 +578,8 @@ fn operation_view(operation: &ChapterOperation) -> Result<SourceUpdateOperationV
         updated_at: operation.updated_at.to_rfc3339(),
         total_batches: operation.batches.len() as u32,
         completed_batches: operation.completed_outputs().len() as u32,
+        can_resume: operation.can_resume(),
+        can_stop: operation.can_stop(),
         resumable_batches: operation.resumable_batches(),
         failed_batches: batch_indices(operation, |outcome| {
             matches!(outcome, BatchOutcome::Failed { .. })
@@ -653,42 +659,52 @@ fn batch_state(outcome: &BatchOutcome) -> &'static str {
 }
 
 fn outcome_view(outcome: SourceUpdateOutcome) -> Result<SourceUpdateOutcomeView> {
-    let (state, operation, acknowledgement_required, message) = match outcome {
+    let (state, operation, acknowledgement_required, reason, message) = match outcome {
         SourceUpdateOutcome::Completed { operation, .. } => {
-            ("completed", Some(operation), Vec::new(), None)
+            ("completed", Some(operation), Vec::new(), None, None)
         }
         SourceUpdateOutcome::AlreadyFinished { operation, .. } => {
-            ("already_finished", Some(operation), Vec::new(), None)
+            ("already_finished", Some(operation), Vec::new(), None, None)
         }
         SourceUpdateOutcome::Incomplete(operation) => {
-            ("incomplete", Some(operation), Vec::new(), None)
+            ("incomplete", Some(operation), Vec::new(), None, None)
         }
         SourceUpdateOutcome::Cancelled(operation) => {
-            ("cancelled", Some(operation), Vec::new(), None)
+            ("cancelled", Some(operation), Vec::new(), None, None)
         }
-        SourceUpdateOutcome::NeedsAcknowledgement { operation, batches } => {
-            ("needs_acknowledgement", Some(operation), batches, None)
-        }
+        SourceUpdateOutcome::NeedsAcknowledgement { operation, batches } => (
+            "needs_acknowledgement",
+            Some(operation),
+            batches,
+            None,
+            None,
+        ),
         SourceUpdateOutcome::InputsChanged(operation) => {
-            ("inputs_changed", Some(operation), Vec::new(), None)
+            ("inputs_changed", Some(operation), Vec::new(), None, None)
         }
         SourceUpdateOutcome::PartitionChanged(operation) => {
-            ("partition_changed", Some(operation), Vec::new(), None)
+            ("partition_changed", Some(operation), Vec::new(), None, None)
         }
         SourceUpdateOutcome::KnowledgeSelectionChanged(operation) => (
             "knowledge_selection_changed",
             Some(operation),
             Vec::new(),
             None,
+            None,
         ),
-        SourceUpdateOutcome::Refused(refusal) => {
-            ("refused", None, Vec::new(), Some(refusal.message))
-        }
+        SourceUpdateOutcome::Refused(refusal) => (
+            "refused",
+            None,
+            Vec::new(),
+            Some(refusal_reason(&refusal.reason).to_owned()),
+            Some(refusal.message),
+        ),
     };
     Ok(SourceUpdateOutcomeView {
         state: state.into(),
         operation: operation.as_ref().map(operation_view).transpose()?,
         acknowledgement_required,
+        reason,
         message,
     })
 }
@@ -707,12 +723,4 @@ fn refusal_reason(reason: &SourceUpdateRefusalReason) -> &'static str {
 
 fn model_kind(config: &ProviderConfig) -> &'static str {
     crate::translation_generation::kind_label(config.kind)
-}
-
-fn edition_path(book_path: &str) -> Result<PathBuf> {
-    Path::new(book_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .context("An edition manuscript path is required")
 }
