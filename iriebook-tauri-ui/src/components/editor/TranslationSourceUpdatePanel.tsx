@@ -39,6 +39,9 @@ export function TranslationSourceUpdatePanel({
   const [activeChange, setActiveChange] = useState<string | null>(null);
   const [rationale, setRationale] = useState("");
   const [applyState, setApplyState] = useState<string | null>(null);
+  // A dismissed edit is a local review decision, not a coverage resolution. It is
+  // deliberately not persisted: the source change stays unresolved and visible.
+  const [dismissed, setDismissed] = useState<string[]>([]);
   const coverage = source.coverage;
   const affected = coverage?.chapters.find(chapter => chapter.affected);
   const selectedChapter = selected && coverage?.chapters.some(chapter => chapter.chapter === selected)
@@ -73,6 +76,7 @@ export function TranslationSourceUpdatePanel({
     setActiveChange(null);
     setRationale("");
     setApplyState(null);
+    setDismissed([]);
     void source.loadProposal(selectedChapter);
   }, [active, selectedChapter, workspace.revision, source.loadProposal]);
 
@@ -85,6 +89,7 @@ export function TranslationSourceUpdatePanel({
   const proposal = source.proposal?.chapter === selectedChapter ? source.proposal : null;
   const activeProposalChange = proposal?.changes.find(change => change.id === activeChange) ?? proposal?.changes[0] ?? null;
   const activeIndex = activeProposalChange && proposal ? proposal.changes.findIndex(change => change.id === activeProposalChange.id) : -1;
+  const activeDismissed = activeProposalChange ? dismissed.includes(activeProposalChange.id) : false;
   const navigate = (change: SourceUpdateChangeView | null) => {
     if (!change) return;
     setActiveChange(change.id);
@@ -306,11 +311,17 @@ export function TranslationSourceUpdatePanel({
                   )}
                   {activeProposalChange.edit
                     && activeProposalChange.edit.target_state === "ready"
-                    && activeProposalChange.resolution === null && (
+                    && activeProposalChange.resolution === null
+                    && !activeDismissed && (
                     <button type="button" disabled={publicationDisabled || source.busy} data-testid="proposal-apply"
                       onClick={() => void applySelectedEdit()}>
                       {t("translation.sourceUpdate.proposal.apply")}
                     </button>
+                  )}
+                  {activeDismissed && (
+                    <p role="status" data-testid="proposal-dismissed">
+                      {t("translation.sourceUpdate.proposal.dismissed")}
+                    </p>
                   )}
                   {applyState && (
                     <p role="status" data-testid="proposal-apply-state">
@@ -331,9 +342,17 @@ export function TranslationSourceUpdatePanel({
                       onChange={event => setRationale(event.target.value)} />
                   </label>
                   <div className="flex flex-wrap gap-2">
-                    <button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-reject"
-                      onClick={() => void resolveSelected("no_change_needed")}>
+                    <button type="button" disabled={disabled || activeDismissed} data-testid="proposal-reject"
+                      onClick={() => {
+                        if (!activeProposalChange) return;
+                        setDismissed(previous => [...previous, activeProposalChange.id]);
+                        setApplyState(null);
+                      }}>
                       {t("translation.sourceUpdate.proposal.reject")}
+                    </button>
+                    <button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-no-change"
+                      onClick={() => void resolveSelected("no_change_needed")}>
+                      {t("translation.sourceUpdate.proposal.noChange")}
                     </button>
                     <button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-manual"
                       onClick={() => void resolveSelected("manual")}>

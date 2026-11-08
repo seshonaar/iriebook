@@ -346,10 +346,12 @@
       "resolution": "Resolution: {{resolution}}",
       "staleResolution": "The resolution no longer matches the current working text; resolve again",
       "manualRationale": "Rationale for a manual resolution",
-      "reject": "Mark not needed",
+      "reject": "Dismiss proposed edit",
       "manual": "Record manual resolution",
       "advance": "Advance coverage",
-      "navigateLabel": "Source change: {{kind}}"
+      "navigateLabel": "Source change: {{kind}}",
+      "noChange": "Mark source change not needed",
+      "dismissed": "Proposed edit dismissed locally; the source change remains unresolved."
     }
   }
 }
