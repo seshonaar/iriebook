@@ -698,6 +698,31 @@ fn abandon_by_id_clears_slot_and_requires_fresh_confirmation() {
 }
 
 #[test]
+fn resume_with_different_edition_is_attempt_not_found() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "book").unwrap();
+    let (manager, _) = manager(&temp);
+    let edition = EditionId::new();
+    let readiness = readiness(Vec::new(), "a");
+    let session = manager
+        .begin(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            None,
+            Some(&readiness),
+            None,
+        )
+        .unwrap();
+    let id = session.id();
+    drop(session);
+    let error = manager.resume(&book, EditionId::new(), id).unwrap_err();
+    assert!(matches!(error, PublicationAttemptError::AttemptNotFound(_)));
+    manager.abandon(&book, edition, id).unwrap();
+}
+
+#[test]
 fn resume_unknown_attempt_is_missing_not_corrupt() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
