@@ -1,9 +1,10 @@
 use super::*;
 use crate::{
-    resource_access::publication_attempt_store::PublicationAttemptStore,
+    resource_access::publication_attempt_store::LocalPublicationAttemptStore,
     utilities::{
         publication_attempt::{
-            EbookPublicationAttemptId, PublicationAttemptOutcome, ReadinessConfirmation,
+            AttemptReadiness, EbookPublicationAttemptId, PublicationAttemptOutcome,
+            PublicationFormat, ReadinessConfirmation, ReadinessUnavailableReason,
         },
         publication_language::{LanguageSelection, LanguageSupport},
         publication_readiness::{PublicationReadiness, ReadinessFactCode, ReadinessFingerprint},
@@ -35,33 +36,46 @@ fn readiness(facts: Vec<ReadinessFactCode>, fingerprint: &str) -> PublicationRea
     }
 }
 
-fn confirmation(fingerprint: &str) -> ReadinessConfirmation {
+fn confirmation(attempt: EbookPublicationAttemptId, fingerprint: &str) -> ReadinessConfirmation {
     ReadinessConfirmation {
-        attempt: EbookPublicationAttemptId::new(),
+        attempt,
         fingerprint: ReadinessFingerprint::from_hex(fingerprint),
         confirmed_at: Utc::now(),
     }
 }
 
-fn outcome(attempt: EbookPublicationAttemptId, complete: bool) -> PublicationAttemptOutcome {
+fn outcome(
+    attempt: EbookPublicationAttemptId,
+    requested: PublicationOptions,
+    produced: Vec<PublicationFormat>,
+    failure: Option<AttemptFailureReason>,
+) -> PublicationAttemptOutcome {
     PublicationAttemptOutcome {
         attempt,
-        requested: PublicationOptions::default(),
-        produced: if complete {
-            vec!["epub".into()]
-        } else {
-            Vec::new()
-        },
-        failure: (!complete).then_some(AttemptFailureReason::ExecutionFailed),
+        requested,
+        produced,
+        failure,
         language: None,
         limitations: Vec::new(),
     }
 }
 
-fn manager(temp: &TempDir) -> PublicationAttemptManager {
-    PublicationAttemptManager::new(Arc::new(PublicationAttemptStore::new(
-        temp.path().join("store"),
-    )))
+fn complete_outcome(attempt: EbookPublicationAttemptId) -> PublicationAttemptOutcome {
+    outcome(
+        attempt,
+        PublicationOptions::default(),
+        vec![
+            PublicationFormat::Epub,
+            PublicationFormat::Pdf,
+            PublicationFormat::Azw3,
+        ],
+        None,
+    )
+}
+
+fn manager(temp: &TempDir) -> (PublicationAttemptManager, Arc<LocalPublicationAttemptStore>) {
+    let store = Arc::new(LocalPublicationAttemptStore::new(temp.path().join("store")).unwrap());
+    (PublicationAttemptManager::new(store.clone()), store)
 }
 
 #[test]
@@ -69,7 +83,7 @@ fn refused_start_persists_nothing() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
 
@@ -80,6 +94,7 @@ fn refused_start_persists_nothing() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap_err();
     assert!(matches!(
@@ -94,7 +109,7 @@ fn complete_run_is_succeeded_and_releases_active_slot() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
     let session = manager
@@ -104,18 +119,13 @@ fn complete_run_is_succeeded_and_releases_active_slot() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap();
     let id = session.id();
-    let key = PublicationAttemptStore::instance_key(&book, edition).unwrap();
-    let result = manager.finish(session, outcome(id, true)).unwrap();
-    assert_eq!(result.attempt, id);
+    let key = store.instance_key(&book, edition).unwrap();
+    manager.finish(session, complete_outcome(id)).unwrap();
     assert!(manager.load_active(&book, edition).unwrap().is_none());
-
-    let stored = manager.load_active(&book, edition).unwrap();
-    assert!(stored.is_none());
-    // The attempt record itself remains inspectable through the store.
-    let store = PublicationAttemptStore::new(temp.path().join("store"));
     assert_eq!(
         store.load_attempt(&key, id).unwrap().state,
         AttemptState::Succeeded
@@ -123,25 +133,42 @@ fn complete_run_is_succeeded_and_releases_active_slot() {
 }
 
 #[test]
-fn partial_run_is_failed_and_allows_new_attempt() {
+fn partial_run_without_failure_is_failed() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
-    let first = manager
+    let session = manager
         .begin(
             &book,
             edition,
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap();
-    let first_id = first.id();
-    manager.finish(first, outcome(first_id, false)).unwrap();
-
+    let id = session.id();
+    let key = store.instance_key(&book, edition).unwrap();
+    manager
+        .finish(
+            session,
+            outcome(
+                id,
+                PublicationOptions::default(),
+                vec![PublicationFormat::Epub],
+                None,
+            ),
+        )
+        .unwrap();
+    assert_eq!(
+        store.load_attempt(&key, id).unwrap().state,
+        AttemptState::Failed {
+            reason: AttemptFailureReason::PartialArtifacts
+        }
+    );
     let second = manager
         .begin(
             &book,
@@ -149,9 +176,40 @@ fn partial_run_is_failed_and_allows_new_attempt() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap();
-    assert_ne!(first_id, second.id());
+    assert_ne!(second.id(), id);
+}
+
+#[test]
+fn outcome_request_mismatch_is_typed() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "book").unwrap();
+    let (manager, _) = manager(&temp);
+    let edition = EditionId::new();
+    let readiness = readiness(Vec::new(), "a");
+    let session = manager
+        .begin(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            None,
+            Some(&readiness),
+            None,
+        )
+        .unwrap();
+    let id = session.id();
+    let requested = PublicationOptions {
+        pdf: false,
+        ..PublicationOptions::default()
+    };
+    let error = manager
+        .finish(session, outcome(id, requested, Vec::new(), None))
+        .unwrap_err();
+    assert!(matches!(error, PublicationAttemptError::RequestMismatch));
+    manager.abandon(&book, edition, id).unwrap();
 }
 
 #[test]
@@ -159,7 +217,7 @@ fn second_start_is_rejected_while_active() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
     let _first = manager
@@ -169,6 +227,7 @@ fn second_start_is_rejected_while_active() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap();
     let error = manager
@@ -178,6 +237,7 @@ fn second_start_is_rejected_while_active() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap_err();
     assert!(matches!(error, PublicationAttemptError::AlreadyRunning));
@@ -188,10 +248,9 @@ fn stale_planned_attempt_reopens_as_interrupted_with_phase() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, store) = manager(&temp);
     let edition = EditionId::new();
-    let key = PublicationAttemptStore::instance_key(&book, edition).unwrap();
-    let store = PublicationAttemptStore::new(temp.path().join("store"));
+    let key = store.instance_key(&book, edition).unwrap();
     let now = Utc::now();
     let planned = EbookPublicationAttempt {
         id: EbookPublicationAttemptId::new(),
@@ -200,7 +259,11 @@ fn stale_planned_attempt_reopens_as_interrupted_with_phase() {
         request: PublicationOptions::default(),
         state: AttemptState::Planned,
         confirmation: None,
-        readiness_unavailable: Some("readiness unavailable".into()),
+        readiness: Some(AttemptReadiness {
+            fingerprint: ReadinessFingerprint::from_hex("a"),
+            requires_confirmation: false,
+        }),
+        readiness_unavailable: None,
         created_at: now,
         updated_at: now,
     };
@@ -218,6 +281,7 @@ fn stale_planned_attempt_reopens_as_interrupted_with_phase() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap_err();
     match error {
@@ -228,7 +292,7 @@ fn stale_planned_attempt_reopens_as_interrupted_with_phase() {
         other => panic!("expected Interrupted phase Planned, got {other:?}"),
     }
 
-    let abandoned = manager.abandon_active(&book, edition).unwrap();
+    let abandoned = manager.abandon(&book, edition, planned.id).unwrap();
     assert_eq!(abandoned.state, AttemptState::Abandoned);
     assert!(manager.load_active(&book, edition).unwrap().is_none());
     let new_session = manager
@@ -238,6 +302,7 @@ fn stale_planned_attempt_reopens_as_interrupted_with_phase() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap();
     assert_ne!(new_session.id(), planned.id);
@@ -248,7 +313,7 @@ fn abandon_is_typed_and_releases_active_slot() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(Vec::new(), "a");
     let session = manager
@@ -258,14 +323,13 @@ fn abandon_is_typed_and_releases_active_slot() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap();
     let id = session.id();
+    let key = store.instance_key(&book, edition).unwrap();
     manager.abandon_session(session).unwrap();
     assert!(manager.load_active(&book, edition).unwrap().is_none());
-
-    let key = PublicationAttemptStore::instance_key(&book, edition).unwrap();
-    let store = PublicationAttemptStore::new(temp.path().join("store"));
     assert_eq!(
         store.load_attempt(&key, id).unwrap().state,
         AttemptState::Abandoned
@@ -273,37 +337,109 @@ fn abandon_is_typed_and_releases_active_slot() {
 }
 
 #[test]
-fn readiness_unavailable_is_allowed_with_provenance() {
+fn readiness_unavailable_is_allowed_with_typed_provenance() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, _) = manager(&temp);
     let edition = EditionId::new();
+    let error = manager
+        .begin(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            None,
+            None,
+            None,
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptError::ReadinessUnavailableReasonRequired
+    ));
+
     let session = manager
-        .begin(&book, edition, PublicationOptions::default(), None, None)
+        .begin(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            None,
+            None,
+            Some(ReadinessUnavailableReason::ContextMismatch),
+        )
         .unwrap();
-    assert!(session.attempt().readiness_unavailable.is_some());
+    assert_eq!(
+        session.attempt().readiness_unavailable,
+        Some(ReadinessUnavailableReason::ContextMismatch)
+    );
 }
 
 #[test]
-fn matching_confirmation_allows_warning_start() {
+fn prepare_then_confirm_requires_same_attempt_id() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
-    let confirmation = confirmation("a");
-    let session = manager
+
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            Some(&readiness),
+            None,
+        )
+        .unwrap();
+    let wrong = confirmation(EbookPublicationAttemptId::new(), "a");
+    let error = manager.confirm(prepared, Some(&wrong)).unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptError::ConfirmationMismatch { .. }
+    ));
+    assert!(manager.load_active(&book, edition).unwrap().is_none());
+
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            Some(&readiness),
+            None,
+        )
+        .unwrap();
+    let prepared_id = prepared.id();
+    let bound = confirmation(prepared_id, "a");
+    let session = manager.confirm(prepared, Some(&bound)).unwrap();
+    assert_eq!(session.id(), prepared_id);
+    assert_eq!(session.attempt().confirmation, Some(bound));
+}
+
+#[test]
+fn warning_begin_cannot_reuse_an_unbound_confirmation() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "book").unwrap();
+    let (manager, _) = manager(&temp);
+    let edition = EditionId::new();
+    let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
+    let confirmation = confirmation(EbookPublicationAttemptId::new(), "a");
+    let error = manager
         .begin(
             &book,
             edition,
             PublicationOptions::default(),
             Some(&confirmation),
             Some(&readiness),
+            None,
         )
-        .unwrap();
-    assert_eq!(session.attempt().confirmation.as_ref(), Some(&confirmation));
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptError::ConfirmationMismatch { .. }
+    ));
+    assert!(manager.load_active(&book, edition).unwrap().is_none());
 }
 
 #[test]
@@ -311,21 +447,22 @@ fn running_crash_is_interrupted_and_resumes_same_attempt() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, store) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
-    let confirmation = confirmation("a");
-    let session = manager
-        .begin(
+    let prepared = manager
+        .prepare(
             &book,
             edition,
             PublicationOptions::default(),
-            Some(&confirmation),
             Some(&readiness),
+            None,
         )
         .unwrap();
-    let id = session.id();
-    drop(session); // OS lock release, as after a crash; active record remains Running.
+    let id = prepared.id();
+    let confirmation = confirmation(id, "a");
+    let session = manager.confirm(prepared, Some(&confirmation)).unwrap();
+    drop(session);
 
     let error = manager
         .begin(
@@ -334,6 +471,7 @@ fn running_crash_is_interrupted_and_resumes_same_attempt() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap_err();
     match error {
@@ -347,10 +485,8 @@ fn running_crash_is_interrupted_and_resumes_same_attempt() {
     let resumed = manager.resume(&book, edition, id).unwrap();
     assert_eq!(resumed.id(), id);
     assert_eq!(resumed.attempt().confirmation, Some(confirmation));
-    manager.finish(resumed, outcome(id, true)).unwrap();
-    assert!(manager.load_active(&book, edition).unwrap().is_none());
-    let key = PublicationAttemptStore::instance_key(&book, edition).unwrap();
-    let store = PublicationAttemptStore::new(temp.path().join("store"));
+    manager.finish(resumed, complete_outcome(id)).unwrap();
+    let key = store.instance_key(&book, edition).unwrap();
     assert_eq!(
         store.load_attempt(&key, id).unwrap().state,
         AttemptState::Succeeded
@@ -362,10 +498,9 @@ fn terminal_active_record_self_heals_on_begin() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, store) = manager(&temp);
     let edition = EditionId::new();
-    let key = PublicationAttemptStore::instance_key(&book, edition).unwrap();
-    let store = PublicationAttemptStore::new(temp.path().join("store"));
+    let key = store.instance_key(&book, edition).unwrap();
     let now = Utc::now();
     let terminal = EbookPublicationAttempt {
         id: EbookPublicationAttemptId::new(),
@@ -374,6 +509,7 @@ fn terminal_active_record_self_heals_on_begin() {
         request: PublicationOptions::default(),
         state: AttemptState::Succeeded,
         confirmation: None,
+        readiness: None,
         readiness_unavailable: None,
         created_at: now,
         updated_at: now,
@@ -392,6 +528,7 @@ fn terminal_active_record_self_heals_on_begin() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap();
     assert_ne!(session.id(), terminal.id);
@@ -406,20 +543,21 @@ fn abandon_by_id_clears_slot_and_requires_fresh_confirmation() {
     let temp = TempDir::new().unwrap();
     let book = temp.path().join("book.md");
     fs::write(&book, "book").unwrap();
-    let manager = manager(&temp);
+    let (manager, _) = manager(&temp);
     let edition = EditionId::new();
     let readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
-    let confirmation = confirmation("a");
-    let session = manager
-        .begin(
+    let prepared = manager
+        .prepare(
             &book,
             edition,
             PublicationOptions::default(),
-            Some(&confirmation),
             Some(&readiness),
+            None,
         )
         .unwrap();
-    let id = session.id();
+    let id = prepared.id();
+    let confirmation = confirmation(id, "a");
+    let session = manager.confirm(prepared, Some(&confirmation)).unwrap();
     drop(session);
 
     let abandoned = manager.abandon(&book, edition, id).unwrap();
@@ -436,6 +574,7 @@ fn abandon_by_id_clears_slot_and_requires_fresh_confirmation() {
             PublicationOptions::default(),
             None,
             Some(&readiness),
+            None,
         )
         .unwrap_err();
     assert!(matches!(
@@ -443,4 +582,16 @@ fn abandon_by_id_clears_slot_and_requires_fresh_confirmation() {
         PublicationAttemptError::ConfirmationRequired
     ));
     assert!(manager.load_active(&book, edition).unwrap().is_none());
+}
+
+#[test]
+fn resume_unknown_attempt_is_missing_not_corrupt() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "book").unwrap();
+    let (manager, _) = manager(&temp);
+    let error = manager
+        .resume(&book, EditionId::new(), EbookPublicationAttemptId::new())
+        .unwrap_err();
+    assert!(matches!(error, PublicationAttemptError::AttemptNotFound(_)));
 }

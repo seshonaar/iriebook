@@ -2,32 +2,62 @@
 //!
 //! The store is deliberately outside the book/workspace folder: a copy/clone must not copy
 //! publication consent. One OS lock per canonical book path + edition is the active-attempt
-//! authority.
+//! authority. The manager depends on the [`PublicationAttemptStore`] resource trait so tests and
+//! alternate local adapters can replace the file implementation.
 
 use crate::utilities::{
     hash::sha256_hex,
     publication_attempt::{EbookPublicationAttempt, EbookPublicationAttemptId},
     translation::EditionId,
 };
-use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU64, Ordering},
 };
 
-#[derive(Debug)]
-pub struct PublicationAttemptStore {
-    root: PathBuf,
+pub trait PublicationAttemptLease: Send + Sync + std::fmt::Debug {}
+
+pub trait PublicationAttemptStore: Send + Sync + std::fmt::Debug {
+    fn instance_key(
+        &self,
+        book_path: &Path,
+        edition_id: EditionId,
+    ) -> Result<String, PublicationAttemptStoreError>;
+
+    fn acquire(
+        &self,
+        instance_key: &str,
+    ) -> Result<Box<dyn PublicationAttemptLease>, PublicationAttemptStoreError>;
+
+    fn load_active(
+        &self,
+        instance_key: &str,
+    ) -> Result<Option<EbookPublicationAttempt>, PublicationAttemptStoreError>;
+
+    fn load_attempt(
+        &self,
+        instance_key: &str,
+        attempt: EbookPublicationAttemptId,
+    ) -> Result<EbookPublicationAttempt, PublicationAttemptStoreError>;
+
+    fn save(&self, attempt: &EbookPublicationAttempt) -> Result<(), PublicationAttemptStoreError>;
+
+    fn set_active(
+        &self,
+        attempt: &EbookPublicationAttempt,
+    ) -> Result<(), PublicationAttemptStoreError>;
+
+    fn clear_active(
+        &self,
+        instance_key: &str,
+        attempt: EbookPublicationAttemptId,
+    ) -> Result<(), PublicationAttemptStoreError>;
 }
 
-#[derive(Debug)]
-pub struct PublicationAttemptLease {
-    file: File,
-}
-
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug, thiserror::Error, Clone, PartialEq, Eq)]
 pub enum PublicationAttemptStoreError {
     #[error("another publication attempt owns this book")]
     Busy,
@@ -35,39 +65,100 @@ pub enum PublicationAttemptStoreError {
     Missing,
     #[error("publication attempt record is corrupt: {0}")]
     Corrupt(String),
-    #[error(transparent)]
-    Io(#[from] std::io::Error),
-    #[error(transparent)]
-    Json(#[from] serde_json::Error),
+    #[error("active publication attempt index does not match")]
+    ActiveMismatch,
+    #[error("unsupported publication attempt location: {0}")]
+    UnsupportedLocation(String),
+    #[error("publication attempt store I/O: {0}")]
+    Io(String),
 }
 
-impl Default for PublicationAttemptStore {
-    fn default() -> Self {
-        let root = dirs::data_local_dir()
-            .unwrap_or_else(|| PathBuf::from("."))
-            .join("iriebook")
-            .join("publication-attempts");
-        Self::new(root)
+impl From<std::io::Error> for PublicationAttemptStoreError {
+    fn from(error: std::io::Error) -> Self {
+        Self::Io(error.to_string())
     }
 }
 
-impl PublicationAttemptStore {
-    pub fn new(root: PathBuf) -> Self {
-        Self { root }
+#[derive(Debug)]
+pub struct LocalPublicationAttemptStore {
+    root: PathBuf,
+}
+
+#[derive(Debug)]
+pub struct LocalPublicationAttemptLease {
+    file: File,
+}
+
+impl PublicationAttemptLease for LocalPublicationAttemptLease {}
+
+impl LocalPublicationAttemptStore {
+    /// Only an absolute, local application-state path is accepted. A missing local data directory
+    /// must fail typed rather than silently falling back to the workspace.
+    pub fn new(root: PathBuf) -> Result<Self, PublicationAttemptStoreError> {
+        if !root.is_absolute() {
+            return Err(PublicationAttemptStoreError::UnsupportedLocation(format!(
+                "{} is not absolute",
+                root.display()
+            )));
+        }
+        if is_network_filesystem(&root)? {
+            return Err(PublicationAttemptStoreError::UnsupportedLocation(format!(
+                "{} is on a network filesystem",
+                root.display()
+            )));
+        }
+        Ok(Self { root })
+    }
+
+    pub fn system() -> Result<Self, PublicationAttemptStoreError> {
+        let root = dirs::data_local_dir()
+            .ok_or_else(|| {
+                PublicationAttemptStoreError::UnsupportedLocation(
+                    "no local application data directory".into(),
+                )
+            })?
+            .join("iriebook")
+            .join("publication-attempts");
+        Self::new(root)
     }
 
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    pub fn instance_key(book_path: &Path, edition_id: EditionId) -> Result<String> {
-        let canonical = book_path
-            .canonicalize()
-            .with_context(|| format!("Cannot canonicalize book path {}", book_path.display()))?;
-        Ok(format!("{}#{}", canonical.display(), edition_id))
+    fn instance_folder(&self, instance_key: &str) -> PathBuf {
+        self.root.join(sha256_hex(instance_key))
     }
 
-    pub fn acquire(&self, instance_key: &str) -> Result<PublicationAttemptLease> {
+    fn load(
+        &self,
+        folder: &Path,
+        attempt: EbookPublicationAttemptId,
+    ) -> Result<EbookPublicationAttempt, PublicationAttemptStoreError> {
+        let path = folder.join("attempts").join(format!("{attempt}.json"));
+        read_json(&path)
+    }
+}
+
+impl PublicationAttemptStore for LocalPublicationAttemptStore {
+    fn instance_key(
+        &self,
+        book_path: &Path,
+        edition_id: EditionId,
+    ) -> Result<String, PublicationAttemptStoreError> {
+        let canonical = book_path.canonicalize().map_err(|error| {
+            PublicationAttemptStoreError::Io(format!(
+                "cannot canonicalize book path {}: {error}",
+                book_path.display()
+            ))
+        })?;
+        Ok(format!("{}#{edition_id}", canonical.display()))
+    }
+
+    fn acquire(
+        &self,
+        instance_key: &str,
+    ) -> Result<Box<dyn PublicationAttemptLease>, PublicationAttemptStoreError> {
         let folder = self.instance_folder(instance_key);
         fs::create_dir_all(&folder)?;
         let lock_path = folder.join("owner.lock");
@@ -80,18 +171,19 @@ impl PublicationAttemptStore {
         match file.try_lock() {
             Ok(()) => {}
             Err(std::fs::TryLockError::WouldBlock) => {
-                return Err(PublicationAttemptStoreError::Busy.into());
+                return Err(PublicationAttemptStoreError::Busy);
             }
-            Err(std::fs::TryLockError::Error(error)) => return Err(error.into()),
+            Err(std::fs::TryLockError::Error(error)) => {
+                return Err(PublicationAttemptStoreError::Io(error.to_string()));
+            }
         }
-        Ok(PublicationAttemptLease { file })
+        Ok(Box::new(LocalPublicationAttemptLease { file }))
     }
 
-    fn instance_folder(&self, instance_key: &str) -> PathBuf {
-        self.root.join(sha256_hex(instance_key))
-    }
-
-    pub fn load_active(&self, instance_key: &str) -> Result<Option<EbookPublicationAttempt>> {
+    fn load_active(
+        &self,
+        instance_key: &str,
+    ) -> Result<Option<EbookPublicationAttempt>, PublicationAttemptStoreError> {
         let folder = self.instance_folder(instance_key);
         let active_path = folder.join("active.json");
         let active: Option<ActiveRecord> = read_json_optional(&active_path)?;
@@ -101,39 +193,40 @@ impl PublicationAttemptStore {
         self.load(&folder, active.attempt).map(Some)
     }
 
-    pub fn load_attempt(
+    fn load_attempt(
         &self,
         instance_key: &str,
         attempt: EbookPublicationAttemptId,
-    ) -> Result<EbookPublicationAttempt> {
+    ) -> Result<EbookPublicationAttempt, PublicationAttemptStoreError> {
         let folder = self.instance_folder(instance_key);
         self.load(&folder, attempt)
     }
 
-    pub fn save(&self, attempt: &EbookPublicationAttempt) -> Result<()> {
+    fn save(&self, attempt: &EbookPublicationAttempt) -> Result<(), PublicationAttemptStoreError> {
         let folder = self.instance_folder(&attempt.instance_key);
         let attempts = folder.join("attempts");
         fs::create_dir_all(&attempts)?;
         let path = attempts.join(format!("{}.json", attempt.id));
-        write_json_atomic(&path, attempt)?;
-        Ok(())
+        write_json_atomic(&path, attempt)
     }
 
-    pub fn set_active(&self, attempt: &EbookPublicationAttempt) -> Result<()> {
+    fn set_active(
+        &self,
+        attempt: &EbookPublicationAttempt,
+    ) -> Result<(), PublicationAttemptStoreError> {
         let folder = self.instance_folder(&attempt.instance_key);
         fs::create_dir_all(&folder)?;
         let active = ActiveRecord {
             attempt: attempt.id,
         };
-        write_json_atomic(&folder.join("active.json"), &active)?;
-        Ok(())
+        write_json_atomic(&folder.join("active.json"), &active)
     }
 
-    pub fn clear_active(
+    fn clear_active(
         &self,
         instance_key: &str,
         attempt: EbookPublicationAttemptId,
-    ) -> Result<()> {
+    ) -> Result<(), PublicationAttemptStoreError> {
         let folder = self.instance_folder(instance_key);
         let active_path = folder.join("active.json");
         let active: Option<ActiveRecord> = read_json_optional(&active_path)?;
@@ -142,22 +235,13 @@ impl PublicationAttemptStore {
                 fs::remove_file(active_path)?;
                 Ok(())
             }
-            Some(_) => bail!("Active publication attempt does not match"),
+            Some(_) => Err(PublicationAttemptStoreError::ActiveMismatch),
             None => Ok(()),
         }
     }
-
-    fn load(
-        &self,
-        folder: &Path,
-        attempt: EbookPublicationAttemptId,
-    ) -> Result<EbookPublicationAttempt> {
-        let path = folder.join("attempts").join(format!("{attempt}.json"));
-        read_json(&path)
-    }
 }
 
-impl Drop for PublicationAttemptLease {
+impl Drop for LocalPublicationAttemptLease {
     fn drop(&mut self) {
         let _ = self.file.unlock();
     }
@@ -168,14 +252,23 @@ struct ActiveRecord {
     attempt: EbookPublicationAttemptId,
 }
 
-fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
-    let text = fs::read_to_string(path)
-        .map_err(|error| PublicationAttemptStoreError::Corrupt(error.to_string()))?;
+fn read_json<T: serde::de::DeserializeOwned>(
+    path: &Path,
+) -> Result<T, PublicationAttemptStoreError> {
+    let text = match fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Err(PublicationAttemptStoreError::Missing);
+        }
+        Err(error) => return Err(error.into()),
+    };
     serde_json::from_str(&text)
-        .map_err(|error| PublicationAttemptStoreError::Corrupt(error.to_string()).into())
+        .map_err(|error| PublicationAttemptStoreError::Corrupt(error.to_string()))
 }
 
-fn read_json_optional<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+fn read_json_optional<T: serde::de::DeserializeOwned>(
+    path: &Path,
+) -> Result<Option<T>, PublicationAttemptStoreError> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(serde_json::from_str(&text).map_err(|error| {
             PublicationAttemptStoreError::Corrupt(error.to_string())
@@ -185,23 +278,69 @@ fn read_json_optional<T: serde::de::DeserializeOwned>(path: &Path) -> Result<Opt
     }
 }
 
-fn write_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<()> {
-    let parent = path
-        .parent()
-        .context("Publication attempt record has no parent")?;
+static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+fn write_json_atomic<T: Serialize>(
+    path: &Path,
+    value: &T,
+) -> Result<(), PublicationAttemptStoreError> {
+    let parent = path.parent().ok_or_else(|| {
+        PublicationAttemptStoreError::Io("publication attempt record has no parent".into())
+    })?;
     fs::create_dir_all(parent)?;
     let temporary = parent.join(format!(
-        ".{}.tmp",
+        ".{}.{}-{}.tmp",
         path.file_name()
             .and_then(|name| name.to_str())
-            .unwrap_or("attempt")
+            .unwrap_or("attempt"),
+        std::process::id(),
+        TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let bytes = serde_json::to_vec_pretty(value)?;
+    let bytes = serde_json::to_vec_pretty(value)
+        .map_err(|error| PublicationAttemptStoreError::Corrupt(error.to_string()))?;
     let mut file = File::create(&temporary)?;
     file.write_all(&bytes)?;
     file.sync_all()?;
     fs::rename(temporary, path)?;
     Ok(())
+}
+
+pub fn is_network_filesystem_type(fstype: &str) -> bool {
+    matches!(
+        fstype,
+        "nfs"
+            | "nfs4"
+            | "cifs"
+            | "smbfs"
+            | "sshfs"
+            | "fuse.sshfs"
+            | "davfs"
+            | "9p"
+            | "afs"
+            | "ceph"
+            | "glusterfs"
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn is_network_filesystem(path: &Path) -> Result<bool, PublicationAttemptStoreError> {
+    let canonical = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+    let mounts = fs::read_to_string("/proc/mounts")?;
+    for line in mounts.lines() {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let (Some(mount_point), Some(fstype)) = (fields.get(1), fields.get(2)) else {
+            continue;
+        };
+        if canonical.starts_with(mount_point) && is_network_filesystem_type(fstype) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn is_network_filesystem(_path: &Path) -> Result<bool, PublicationAttemptStoreError> {
+    Ok(false)
 }
 
 #[cfg(test)]
