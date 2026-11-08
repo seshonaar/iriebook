@@ -136,17 +136,21 @@ function preview(overrides: Partial<SourceUpdatePreviewView> = {}): SourceUpdate
   };
 }
 
-function renderPanel(onWorkspace = vi.fn()) {
-  return render(
+function panel(workspaceValue = workspace(), onWorkspace = vi.fn()) {
+  return (
     <TranslationSourceUpdatePanel
       bookPath="/library/english/manuscript.md"
       libraryPath="/library"
-      workspace={workspace()}
+      workspace={workspaceValue}
       active
       disabled={false}
       onWorkspace={onWorkspace}
-    />,
+    />
   );
+}
+
+function renderPanel(onWorkspace = vi.fn()) {
+  return render(panel(workspace(), onWorkspace));
 }
 
 let progressListener: ((event: { payload: SourceUpdateOperationView }) => void) | null = null;
@@ -196,6 +200,19 @@ describe("TranslationSourceUpdatePanel", () => {
     await waitFor(() => expect(mocked.translationSourceUpdateStart).toHaveBeenCalledWith(
       "/library/english/manuscript.md", "operation-1", null,
     ));
+  });
+
+  it("reloads the projection when the editor revision changes", async () => {
+    const view = render(panel());
+    await waitFor(() => expect(mocked.translationSourceCoverage).toHaveBeenCalledTimes(1));
+    mocked.translationSourceCoverage.mockResolvedValue({
+      status: "ok",
+      data: coverage({ stale_count: 0, affected_count: 0, current_count: 2 }),
+    });
+
+    view.rerender(panel(workspace({ revision: "revision-2" })));
+    await waitFor(() => expect(mocked.translationSourceCoverage).toHaveBeenCalledTimes(2));
+    expect(await screen.findByTestId("source-coverage-counts")).toHaveTextContent("2");
   });
 
   it("does not carry one chapter's plan summary into another chapter", async () => {
