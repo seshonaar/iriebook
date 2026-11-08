@@ -601,13 +601,6 @@ impl TranslationSourceUpdateManager {
             .iter()
             .find(|edit| edit.id == edit_id)
             .context("Source-update edit does not belong to this proposal")?;
-        ensure!(
-            chapter
-                .source_resolutions
-                .iter()
-                .all(|resolution| resolution.change() != &edit.change),
-            "This source change is already resolved"
-        );
         let working = EditorialStore::read_snapshot(edition, &chapter.working)?;
         let text = match self.applications.apply(edit, &working) {
             ApplicationOutcome::Applied { text } => text,
@@ -631,6 +624,9 @@ impl TranslationSourceUpdateManager {
             .find(|candidate| candidate.id == chapter_id)
             .context("Chapter disappeared during source-edit application")?;
         let working = updated_chapter.working.clone();
+        updated_chapter
+            .source_resolutions
+            .retain(|resolution| resolution.change() != &edit.change);
         updated_chapter
             .source_resolutions
             .push(SourceResolution::Applied {
@@ -694,14 +690,10 @@ impl TranslationSourceUpdateManager {
             .iter_mut()
             .find(|candidate| candidate.id == chapter)
             .context("Chapter does not belong to this edition")?;
-        ensure!(
-            target
-                .source_resolutions
-                .iter()
-                .all(|resolution| resolution.change() != &change),
-            "This source change is already resolved"
-        );
         let working = target.working.clone();
+        target
+            .source_resolutions
+            .retain(|resolution| resolution.change() != &change);
         target.source_resolutions.push(match kind {
             ManualResolutionKind::Manual => SourceResolution::Manual {
                 change,

@@ -542,6 +542,19 @@ async fn a_later_working_edit_invalidates_an_applied_resolution() {
             .advance_coverage(&fixture.edition, &changed.state, fixture.chapter)
             .is_err()
     );
+    let recovered = manager
+        .resolve_manually(
+            &fixture.edition,
+            &changed.state,
+            fixture.chapter,
+            fixture.changes.changes[0].id.clone(),
+            ManualResolutionKind::Manual,
+            "Re-resolved after later edit".into(),
+        )
+        .unwrap();
+    manager
+        .advance_coverage(&fixture.edition, &recovered.state, fixture.chapter)
+        .unwrap();
 }
 
 #[tokio::test]
@@ -572,4 +585,69 @@ async fn a_later_working_edit_invalidates_a_manual_resolution() {
             .advance_coverage(&fixture.edition, &changed.state, fixture.chapter)
             .is_err()
     );
+    let recovered = manager
+        .resolve_manually(
+            &fixture.edition,
+            &changed.state,
+            fixture.chapter,
+            fixture.changes.changes[0].id.clone(),
+            ManualResolutionKind::Manual,
+            "Re-resolved after later edit".into(),
+        )
+        .unwrap();
+    manager
+        .advance_coverage(&fixture.edition, &recovered.state, fixture.chapter)
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_manual_resolution_can_be_replaced_by_an_applied_edit() {
+    let fixture = Fixture::new(true);
+    let manager = TranslationSourceUpdateManager::default();
+    let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    let manually_resolved = manager
+        .resolve_manually(
+            &fixture.edition,
+            &before.state,
+            fixture.chapter,
+            fixture.changes.changes[0].id.clone(),
+            ManualResolutionKind::Manual,
+            "First manual decision".into(),
+        )
+        .unwrap();
+    let SourceUpdatePreview::Planned { operation, .. } = manager
+        .preview(&fixture.edition, fixture.request())
+        .unwrap()
+    else {
+        panic!("expected a planned source update");
+    };
+    let provider = ScriptedProvider::new().succeed(fixture.response());
+    let SourceUpdateOutcome::Completed { proposal, .. } = manager
+        .run(&fixture.edition, operation.id, &provider)
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+    let ApplyEditResult::Applied(applied) = manager
+        .apply_edit(
+            &fixture.edition,
+            &manually_resolved.state,
+            operation.id,
+            proposal.edits[0].id,
+        )
+        .unwrap()
+    else {
+        panic!("expected the edit to apply");
+    };
+    let chapter = applied
+        .state
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == fixture.chapter)
+        .unwrap();
+    assert_eq!(chapter.source_resolutions.len(), 1);
+    manager
+        .advance_coverage(&fixture.edition, &applied.state, fixture.chapter)
+        .unwrap();
 }
