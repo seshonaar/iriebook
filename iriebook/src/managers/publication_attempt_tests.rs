@@ -78,6 +78,119 @@ fn manager(temp: &TempDir) -> (PublicationAttemptManager, Arc<LocalPublicationAt
     (PublicationAttemptManager::new(store.clone()), store)
 }
 
+#[derive(Debug)]
+struct FlakyStore {
+    inner: Arc<LocalPublicationAttemptStore>,
+    fail_clear: std::sync::atomic::AtomicBool,
+}
+
+impl PublicationAttemptStore for FlakyStore {
+    fn instance_key(
+        &self,
+        book_path: &Path,
+        edition_id: EditionId,
+    ) -> Result<String, PublicationAttemptStoreError> {
+        self.inner.instance_key(book_path, edition_id)
+    }
+
+    fn acquire(
+        &self,
+        instance_key: &str,
+    ) -> Result<Box<dyn PublicationAttemptLease>, PublicationAttemptStoreError> {
+        self.inner.acquire(instance_key)
+    }
+
+    fn load_active(
+        &self,
+        instance_key: &str,
+    ) -> Result<Option<EbookPublicationAttempt>, PublicationAttemptStoreError> {
+        self.inner.load_active(instance_key)
+    }
+
+    fn load_attempt(
+        &self,
+        instance_key: &str,
+        attempt: EbookPublicationAttemptId,
+    ) -> Result<EbookPublicationAttempt, PublicationAttemptStoreError> {
+        self.inner.load_attempt(instance_key, attempt)
+    }
+
+    fn save(&self, attempt: &EbookPublicationAttempt) -> Result<(), PublicationAttemptStoreError> {
+        self.inner.save(attempt)
+    }
+
+    fn set_active(
+        &self,
+        attempt: &EbookPublicationAttempt,
+    ) -> Result<(), PublicationAttemptStoreError> {
+        self.inner.set_active(attempt)
+    }
+
+    fn clear_active(
+        &self,
+        instance_key: &str,
+        attempt: EbookPublicationAttemptId,
+    ) -> Result<(), PublicationAttemptStoreError> {
+        if self
+            .fail_clear
+            .swap(false, std::sync::atomic::Ordering::SeqCst)
+        {
+            return Err(PublicationAttemptStoreError::Io(
+                "injected clear failure".into(),
+            ));
+        }
+        self.inner.clear_active(instance_key, attempt)
+    }
+}
+
+#[test]
+fn terminal_save_then_clear_failure_is_reconciled_on_next_begin() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "book").unwrap();
+    let local = Arc::new(LocalPublicationAttemptStore::new(temp.path().join("store")).unwrap());
+    let flaky = Arc::new(FlakyStore {
+        inner: local,
+        fail_clear: std::sync::atomic::AtomicBool::new(false),
+    });
+    let manager = PublicationAttemptManager::new(flaky.clone());
+    let edition = EditionId::new();
+    let readiness = readiness(Vec::new(), "a");
+    let session = manager
+        .begin(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            None,
+            Some(&readiness),
+            None,
+        )
+        .unwrap();
+    let first = session.id();
+    flaky
+        .fail_clear
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let error = manager
+        .finish(session, complete_outcome(first))
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptError::Store(PublicationAttemptStoreError::Io(_))
+    ));
+
+    let second = manager
+        .begin(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            None,
+            Some(&readiness),
+            None,
+        )
+        .unwrap();
+    assert_ne!(second.id(), first);
+}
+
 #[test]
 fn refused_start_persists_nothing() {
     let temp = TempDir::new().unwrap();
