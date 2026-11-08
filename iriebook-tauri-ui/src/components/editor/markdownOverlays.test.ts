@@ -21,6 +21,9 @@ const span: OverlaySpan = {
   applicability: "ready",
   source_term: null,
   preferred: null,
+  change_id: null,
+  action: null,
+  target_state: null,
 };
 const labels = { [span.id]: "Assessment finding label" };
 const titles = { [span.id]: "Assessment finding label — Dry tone. — Suggestion: lamp" };

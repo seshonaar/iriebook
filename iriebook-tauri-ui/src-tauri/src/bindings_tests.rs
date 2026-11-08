@@ -51,6 +51,10 @@ fn export_typescript_bindings() {
         "translationSourceUpdateAcknowledge",
         "translationSourceUpdateOperations",
         "translationSourceUpdateOperation",
+        "translationSourceProposal",
+        "translationSourceApply",
+        "translationSourceResolve",
+        "translationSourceAdvance",
         "translationSourceRetire",
     ] {
         assert!(

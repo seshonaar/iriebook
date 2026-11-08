@@ -567,6 +567,16 @@ impl TranslationSourceUpdateManager {
     /// One validated read of the chapter's source evidence. The absence of an adopted
     /// observation is `None`: preview explicitly treats that as no change, while publication
     /// refuses to invent an observation from the captured source.
+    /// Locate one proposal edit against the current working text without writing. The
+    /// presentation layer uses the engine's exact answer; it never searches text itself.
+    pub fn locate_edit(
+        &self,
+        edit: &crate::utilities::source_update_proposal::SourceUpdateEdit,
+        working: &str,
+    ) -> crate::utilities::source_update_application::TargetLocation {
+        self.applications.locate(edit, working)
+    }
+
     /// Apply one proposal edit to the canonical working text and record its resolution.
     /// The editor's checkpoint/history remains the UI concern; this transition is the durable
     /// core write and is rebound to the exact expected editorial state.

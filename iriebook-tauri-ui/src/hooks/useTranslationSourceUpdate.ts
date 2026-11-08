@@ -4,9 +4,13 @@ import {
   events,
   type SourceCoverageView,
   type SourceRetirementRequest,
+  type SourceUpdateApplyView,
   type SourceUpdateOperationView,
   type SourceUpdateOutcomeView,
   type SourceUpdatePreviewView,
+  type SourceUpdateProposalView,
+  type SourceUpdateResolutionRequest,
+  type SourceUpdateAdvanceRequest,
 } from "../bindings";
 
 /**
@@ -18,6 +22,7 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
   const [coverage, setCoverage] = useState<SourceCoverageView | null>(null);
   const [operations, setOperations] = useState<SourceUpdateOperationView[]>([]);
   const [preview, setPreview] = useState<SourceUpdatePreviewView | null>(null);
+  const [proposal, setProposal] = useState<SourceUpdateProposalView | null>(null);
   const [live, setLive] = useState<SourceUpdateOperationView | null>(null);
   const [outcome, setOutcome] = useState<SourceUpdateOutcomeView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -48,6 +53,7 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
   useEffect(() => {
     if (!active) return;
     setPreview(null);
+    setProposal(null);
     setLive(null);
     setOutcome(null);
     void reload();
@@ -97,6 +103,21 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
       unlisteners.forEach(unlisten => void unlisten.then(off => off()));
     };
   }, [active, bookPath, reload]);
+
+  const loadProposal = useCallback(
+    async (chapter: string) => {
+      const result = await commands.translationSourceProposal(bookPath, chapter);
+      if (result.status === "error") {
+        setError(result.error);
+        setProposal(null);
+        return null;
+      }
+      setError(null);
+      setProposal(result.data);
+      return result.data;
+    },
+    [bookPath],
+  );
 
   const latestFor = useCallback(
     (chapter: string) => operations.find(operation => operation.chapter === chapter) ?? null,
@@ -179,6 +200,60 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
     [bookPath, reload],
   );
 
+  const applyEdit = useCallback(
+    async (
+      workspace: { edition_id: string; revision: string },
+      operation: string,
+      edit: string,
+    ): Promise<SourceUpdateApplyView | null> => {
+      setBusy(true);
+      const result = await commands.translationSourceApply(bookPath, {
+        edition_id: workspace.edition_id,
+        expected_revision: workspace.revision,
+        operation,
+        edit,
+      });
+      setBusy(false);
+      if (result.status === "error") {
+        setError(result.error);
+        return null;
+      }
+      setError(null);
+      return result.data;
+    },
+    [bookPath],
+  );
+
+  const resolveManually = useCallback(
+    async (request: SourceUpdateResolutionRequest) => {
+      setBusy(true);
+      const result = await commands.translationSourceResolve(bookPath, request);
+      setBusy(false);
+      if (result.status === "error") {
+        setError(result.error);
+        return null;
+      }
+      setError(null);
+      return result.data;
+    },
+    [bookPath],
+  );
+
+  const advance = useCallback(
+    async (request: SourceUpdateAdvanceRequest) => {
+      setBusy(true);
+      const result = await commands.translationSourceAdvance(bookPath, request);
+      setBusy(false);
+      if (result.status === "error") {
+        setError(result.error);
+        return null;
+      }
+      setError(null);
+      return result.data;
+    },
+    [bookPath],
+  );
+
   const retire = useCallback(
     async (request: SourceRetirementRequest) => {
       setBusy(true);
@@ -199,15 +274,20 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
     coverage,
     operations,
     preview,
+    proposal,
     live,
     outcome,
     error,
     busy,
     latestFor,
+    loadProposal,
     plan,
     start,
     cancel,
     acknowledge,
+    applyEdit,
+    resolveManually,
+    advance,
     retire,
     reload,
   };

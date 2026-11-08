@@ -145,9 +145,11 @@ pub fn translation_overlays(
     source_text: String,
     translation_text: String,
 ) -> Result<OverlayView, String> {
-    let assessment = app_state(&state)?.translation_assessment();
-    iriebook_ui_common::translation_overlays::overlays(
+    let app = app_state(&state)?;
+    let assessment = app.translation_assessment();
+    iriebook_ui_common::translation_overlays::overlays_with_source(
         &assessment,
+        Some(&app.translation_source_update()),
         &book_path,
         &library_path,
         &chapter,

@@ -46,7 +46,15 @@ export function useTranslationOverlays(
     const unlisten = events.translationAssessmentFinishedEvent.listen(() => {
       void reload();
     });
-    return () => { void unlisten.then(off => off()); };
+    // A completed source-update operation may publish a proposal with exact targets;
+    // refresh the overlay projection without waiting for an unrelated editor revision.
+    const sourceUpdate = events.translationSourceUpdateFinishedEvent.listen(() => {
+      void reload();
+    });
+    return () => {
+      void unlisten.then(off => off());
+      void sourceUpdate.then(off => off());
+    };
   }, [active, reload]);
 
   return { view, error, reload };

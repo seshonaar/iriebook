@@ -3,7 +3,7 @@
 use iriebook::utilities::{
     chapter_operations::OperationId,
     source_evolution::SourceChangeId,
-    source_update_application::{ApplicationOutcome, TargetProblem, apply},
+    source_update_application::{ApplicationOutcome, TargetLocation, TargetProblem, apply, locate},
     source_update_proposal::{SourceUpdateAction, SourceUpdateEdit},
 };
 
@@ -106,4 +106,15 @@ fn a_replacement_may_contain_its_own_target() {
             text: "a quickly fox".into()
         }
     );
+}
+
+#[test]
+fn locate_reports_the_same_exact_target_application_uses() {
+    let edit = edit(SourceUpdateAction::Replace, "old", Some("new"));
+    assert_eq!(
+        locate(&edit, "one old two"),
+        TargetLocation::ExactlyOnce { start: 4, end: 7 }
+    );
+    assert_eq!(locate(&edit, "old old"), TargetLocation::Ambiguous);
+    assert_eq!(locate(&edit, "missing"), TargetLocation::Absent);
 }

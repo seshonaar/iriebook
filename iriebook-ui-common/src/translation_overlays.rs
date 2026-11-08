@@ -6,6 +6,7 @@
 
 use crate::edition_lineage::edition_folder;
 use crate::translation_assessment::{TranslationAssessmentService, navigation_range};
+use crate::translation_source_update::TranslationSourceUpdateService;
 use anyhow::Result;
 use iriebook::{
     managers::translation_knowledge::TranslationKnowledgeManager,
@@ -18,7 +19,7 @@ use serde::Serialize;
 use specta::Type;
 
 /// Declared overlay priority. A new kind is inserted here once; the widget never ranks.
-const OVERLAY_PRIORITY: [&str; 2] = ["finding", "terminology"];
+const OVERLAY_PRIORITY: [&str; 3] = ["finding", "source_update", "terminology"];
 
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct OverlaySpan {
@@ -39,6 +40,10 @@ pub struct OverlaySpan {
     pub suggested_text: Option<String>,
     pub finding_id: Option<String>,
     pub knowledge_id: Option<String>,
+    /// Source-update proposal facts. `kind == "source_update"` only.
+    pub change_id: Option<String>,
+    pub action: Option<String>,
+    pub target_state: Option<String>,
     /// Findings only: structured facts the presentation layer composes into its i18n sentence.
     pub category: Option<String>,
     pub severity: Option<String>,
@@ -59,6 +64,26 @@ pub struct OverlayView {
 
 pub fn overlays(
     assessment: &TranslationAssessmentService,
+    book_path: &str,
+    library_path: &str,
+    chapter: &str,
+    source_text: &str,
+    translation_text: &str,
+) -> Result<OverlayView> {
+    overlays_with_source(
+        assessment,
+        None,
+        book_path,
+        library_path,
+        chapter,
+        source_text,
+        translation_text,
+    )
+}
+
+pub fn overlays_with_source(
+    assessment: &TranslationAssessmentService,
+    source_updates: Option<&TranslationSourceUpdateService>,
     book_path: &str,
     library_path: &str,
     chapter: &str,
@@ -90,6 +115,9 @@ pub fn overlays(
                 suggested_text: finding.suggestion.clone(),
                 finding_id: Some(finding.id.clone()),
                 knowledge_id: None,
+                change_id: None,
+                action: None,
+                target_state: None,
                 category: Some(finding.category.clone()),
                 severity: Some(finding.severity.clone()),
                 target: finding.target.clone(),
@@ -136,6 +164,9 @@ pub fn overlays(
                         suggested_text: None,
                         finding_id: None,
                         knowledge_id: Some(entry.id.to_string()),
+                        change_id: None,
+                        action: None,
+                        target_state: None,
                         category: None,
                         severity: None,
                         target: None,
@@ -145,6 +176,44 @@ pub fn overlays(
                     });
                 }
             }
+        }
+    }
+
+    // Source-update targets are the same engine-resolved locations the proposal panel shows.
+    // They are a separate overlay kind, ranked below findings and above terminology.
+    if let Some(service) = source_updates
+        && let Some(proposal) = service.proposal(book_path, chapter)?
+        && proposal.working_snapshot == SnapshotId::for_text(translation_text).as_str()
+    {
+        for change in proposal.changes {
+            let Some(edit) = change.edit else { continue };
+            if edit.target_state != "ready" {
+                continue;
+            }
+            let (Some(start), Some(end)) = (edit.navigation_start, edit.navigation_end) else {
+                continue;
+            };
+            spans.push(OverlaySpan {
+                id: format!("source_update:{}", change.id),
+                kind: "source_update".into(),
+                side: "translation".into(),
+                start,
+                end,
+                snapshot_id: SnapshotId::for_text(translation_text).as_str().to_owned(),
+                detail: edit.rationale.clone(),
+                suggested_text: edit.replacement.clone(),
+                finding_id: None,
+                knowledge_id: None,
+                change_id: Some(change.id),
+                action: Some(edit.action),
+                target_state: Some(edit.target_state),
+                category: None,
+                severity: None,
+                target: None,
+                applicability: None,
+                source_term: None,
+                preferred: None,
+            });
         }
     }
 

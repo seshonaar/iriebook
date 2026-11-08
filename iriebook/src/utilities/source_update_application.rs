@@ -25,22 +25,49 @@ pub enum ApplicationOutcome {
     InvalidEdit,
 }
 
+/// Where the edit's exact target occurs in the working text. Application and presentation
+/// both read this one resolution; neither searches the text on its own.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TargetLocation {
+    ExactlyOnce { start: usize, end: usize },
+    Absent,
+    Ambiguous,
+}
+
+pub fn locate(edit: &SourceUpdateEdit, working: &str) -> TargetLocation {
+    if edit.target.trim().is_empty() {
+        return TargetLocation::Absent;
+    }
+    let Some(start) = working.find(&edit.target) else {
+        return TargetLocation::Absent;
+    };
+    if working.rfind(&edit.target) != Some(start) {
+        return TargetLocation::Ambiguous;
+    }
+    TargetLocation::ExactlyOnce {
+        start,
+        end: start + edit.target.len(),
+    }
+}
+
 /// Apply one edit to the current working text. The target must occur exactly once.
 pub fn apply(edit: &SourceUpdateEdit, working: &str) -> ApplicationOutcome {
     if edit.target.trim().is_empty() {
         return ApplicationOutcome::InvalidEdit;
     }
-    let Some(start) = working.find(&edit.target) else {
-        return ApplicationOutcome::NotApplicable {
-            problem: TargetProblem::Absent,
-        };
+    let (start, end) = match locate(edit, working) {
+        TargetLocation::ExactlyOnce { start, end } => (start, end),
+        TargetLocation::Absent => {
+            return ApplicationOutcome::NotApplicable {
+                problem: TargetProblem::Absent,
+            };
+        }
+        TargetLocation::Ambiguous => {
+            return ApplicationOutcome::NotApplicable {
+                problem: TargetProblem::Ambiguous,
+            };
+        }
     };
-    if working.rfind(&edit.target) != Some(start) {
-        return ApplicationOutcome::NotApplicable {
-            problem: TargetProblem::Ambiguous,
-        };
-    }
-    let end = start + edit.target.len();
     let text = match edit.action {
         SourceUpdateAction::Delete => format!("{}{}", &working[..start], &working[end..]),
         SourceUpdateAction::Replace => {

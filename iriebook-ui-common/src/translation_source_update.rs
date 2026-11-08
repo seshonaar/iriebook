@@ -9,7 +9,8 @@
 use crate::{
     edition_lineage::{edition_folder, resolve_edition_source},
     editorial_commands::{self, EditorWorkspace},
-    editorial_sessions::EditorialSessions,
+    editorial_sessions::{EditorialSessions, SessionTransition},
+    translation_assessment::navigation_range,
 };
 use anyhow::{Context, Result, ensure};
 use iriebook::{
@@ -25,8 +26,8 @@ use iriebook::{
         generation_locks::ChapterGenerationLocks,
         source_coverage::SourceCoverageManager,
         translation_source_update::{
-            SourceUpdateOutcome, SourceUpdatePreview, SourceUpdateRequest, SourceUpdateSummary,
-            TranslationSourceUpdateManager,
+            ManualResolutionKind, SourceUpdateOutcome, SourceUpdatePreview, SourceUpdateRequest,
+            SourceUpdateSummary, TranslationSourceUpdateManager,
         },
     },
     resource_access::{
@@ -38,11 +39,14 @@ use iriebook::{
         chapter_operations::{
             BatchOutcome, ChapterOperation, ModelProvenance, OperationId, OperationStatus,
         },
+        editorial::SnapshotId,
         editorial_drafts::EditorialToken,
         source_coverage::{
             ChapterSourceCoverage, SourceChangeCoverage, SourceCoverageReport, SourceCoverageStatus,
         },
-        source_evolution::SourceResolutionKind,
+        source_evolution::{SourceChangeId, SourceResolutionKind},
+        source_update_application::{TargetLocation, TargetProblem},
+        source_update_proposal::{SourceUpdateAction, SourceUpdateEdit, SourceUpdateProposal},
         translation::EditionId,
         translation_chapters::ChapterId,
     },
@@ -162,6 +166,103 @@ pub struct SourceUpdatePreviewView {
     pub reason: Option<String>,
 }
 
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct SourceUpdateEditView {
+    pub id: String,
+    /// `insert_before | insert_after | replace | delete`
+    pub action: String,
+    pub target: String,
+    pub replacement: Option<String>,
+    pub rationale: Option<String>,
+    /// `ready | ambiguous | absent`
+    pub target_state: String,
+    /// Byte range of the target in the current working text when it is exact.
+    pub range_start: Option<u32>,
+    pub range_end: Option<u32>,
+    /// UTF-16 offsets for the CodeMirror widget; durable ranges stay in bytes.
+    pub navigation_start: Option<u32>,
+    pub navigation_end: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct SourceUpdateChangeView {
+    pub id: String,
+    /// Source-change order. The widget never computes navigation order.
+    pub position: u32,
+    /// `insert | replace | delete`
+    pub kind: String,
+    pub old_start: u32,
+    pub old_end: u32,
+    pub old_text: String,
+    pub new_start: u32,
+    pub new_end: u32,
+    pub new_text: String,
+    pub edit: Option<SourceUpdateEditView>,
+    /// `applied | manual | no_change_needed` when the ledger has a resolution.
+    pub resolution: Option<String>,
+    /// The recorded resolution still names the current working snapshot. A later edit
+    /// makes this false until the change is resolved again.
+    pub resolution_current: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct SourceUpdateProposalView {
+    pub operation: String,
+    pub chapter: String,
+    /// Content identity of the working text the target ranges were resolved against.
+    pub working_snapshot: String,
+    pub provider: String,
+    pub model: String,
+    pub created_at: String,
+    pub changes: Vec<SourceUpdateChangeView>,
+    pub resolved_count: u32,
+    pub unresolved_count: u32,
+    pub stale_resolution_count: u32,
+    pub can_advance: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct SourceUpdateApplyRequest {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+    #[specta(type = String)]
+    pub expected_revision: EditorialToken,
+    pub operation: String,
+    pub edit: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct SourceUpdateResolutionRequest {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+    #[specta(type = String)]
+    pub expected_revision: EditorialToken,
+    pub chapter: String,
+    pub change: String,
+    /// `manual | no_change_needed`
+    pub kind: String,
+    pub rationale: String,
+}
+
+#[derive(Debug, Clone, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct SourceUpdateAdvanceRequest {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+    #[specta(type = String)]
+    pub expected_revision: EditorialToken,
+    pub chapter: String,
+}
+
+#[derive(Debug, Serialize, Type)]
+pub struct SourceUpdateApplyView {
+    /// `applied | ambiguous | absent`
+    pub state: String,
+    pub workspace: Option<EditorWorkspace>,
+}
+
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub struct SourceUpdateStartRequest {
@@ -234,6 +335,119 @@ impl TranslationSourceUpdateService {
     pub fn view(&self, book_path: &str) -> Result<SourceCoverageView> {
         let edition = edition_folder(book_path)?;
         self.coverage_view(&edition)
+    }
+
+    /// The current immutable offer and its per-change review state. `None` means no
+    /// completed proposal still matches the current source diff; a stale offer is never
+    /// presented as current.
+    pub fn proposal(
+        &self,
+        book_path: &str,
+        chapter: &str,
+    ) -> Result<Option<SourceUpdateProposalView>> {
+        let edition = edition_folder(book_path)?;
+        let chapter = ChapterId::try_from(chapter)?;
+        let Some(proposal) = self.manager.current_proposal(&edition, chapter)? else {
+            return Ok(None);
+        };
+        let session = self.sessions.open(&edition)?;
+        let coverage = self.coverage.project(&edition)?;
+        proposal_view(&self.manager, proposal, &session, &coverage).map(Some)
+    }
+
+    /// Apply one checked proposal edit without leaving the editor session. An absent or
+    /// ambiguous target is a typed no-write outcome; the checkpoint does not move.
+    pub fn apply_edit(
+        &self,
+        book_path: &str,
+        request: SourceUpdateApplyRequest,
+    ) -> Result<SourceUpdateApplyView> {
+        let _edition = edition_folder(book_path)?;
+        let operation = OperationId::try_from(request.operation.as_str())?;
+        let edit = uuid::Uuid::parse_str(&request.edit)
+            .map_err(|_| anyhow::anyhow!("Invalid source-update edit identity"))?;
+        let mut problem = None;
+        let view = self.sessions.source_update_transition(
+            request.edition_id,
+            request.expected_revision,
+            |edition, state| match self.manager.apply_edit(edition, state, operation, edit)? {
+                iriebook::managers::translation_source_update::ApplyEditResult::Applied(
+                    workspace,
+                ) => Ok(SessionTransition::Published(workspace)),
+                iriebook::managers::translation_source_update::ApplyEditResult::NotApplicable {
+                    problem: target_problem,
+                } => {
+                    problem = Some(target_problem);
+                    Ok(SessionTransition::Unchanged)
+                }
+            },
+        )?;
+        let state = match problem {
+            None => "applied",
+            Some(TargetProblem::Absent) => "absent",
+            Some(TargetProblem::Ambiguous) => "ambiguous",
+        };
+        Ok(SourceUpdateApplyView {
+            state: state.into(),
+            workspace: (problem.is_none())
+                .then(|| editorial_commands::present_workspace(view))
+                .transpose()?,
+        })
+    }
+
+    /// Record an explicit manual or no-change-needed resolution at the current working
+    /// snapshot. The rationale is required; the engine still owns coverage advancement.
+    pub fn resolve_manually(
+        &self,
+        book_path: &str,
+        request: SourceUpdateResolutionRequest,
+    ) -> Result<EditorWorkspace> {
+        let _edition = edition_folder(book_path)?;
+        let chapter = ChapterId::try_from(request.chapter.as_str())?;
+        let change = SourceChangeId::try_from(request.change)?;
+        let kind = match request.kind.as_str() {
+            "manual" => ManualResolutionKind::Manual,
+            "no_change_needed" => ManualResolutionKind::NoChangeNeeded,
+            other => anyhow::bail!("Unknown source-resolution kind {other:?}"),
+        };
+        let view = self.sessions.source_update_transition(
+            request.edition_id,
+            request.expected_revision,
+            |edition, state| {
+                self.manager
+                    .resolve_manually(
+                        edition,
+                        state,
+                        chapter,
+                        change.clone(),
+                        kind,
+                        request.rationale,
+                    )
+                    .map(SessionTransition::Published)
+            },
+        )?;
+        editorial_commands::present_workspace(view)
+    }
+
+    /// Advance coverage only after every current change is resolved and every resolution
+    /// still proves against the current working snapshot. Refusals stay in the core.
+    pub fn advance_coverage(
+        &self,
+        book_path: &str,
+        request: SourceUpdateAdvanceRequest,
+    ) -> Result<EditorWorkspace> {
+        let _edition = edition_folder(book_path)?;
+        let chapter = ChapterId::try_from(request.chapter.as_str())?;
+        let view = self.sessions.source_update_transition(
+            request.edition_id,
+            request.expected_revision,
+            |edition, state| {
+                self.manager
+                    .advance_coverage(edition, state, chapter)
+                    .map(SessionTransition::Published)
+            },
+        )?;
+        editorial_commands::present_workspace(view)
     }
 
     /// Plan one narrow update. A planned preview persists a durable operation; a refusal
@@ -423,6 +637,134 @@ pub fn production_coverage(
     ))
 }
 
+fn proposal_view(
+    manager: &TranslationSourceUpdateManager,
+    proposal: SourceUpdateProposal,
+    session: &crate::editorial_sessions::EditorialSessionView,
+    report: &SourceCoverageReport,
+) -> Result<SourceUpdateProposalView> {
+    let chapter = proposal.provenance.chapter;
+    let coverage = report
+        .chapters
+        .iter()
+        .find(|candidate| candidate.chapter == chapter)
+        .context("The proposal's chapter has no coverage projection")?;
+    let ledger = session
+        .checkpoint
+        .baseline
+        .chapters
+        .iter()
+        .find(|candidate| candidate.id == chapter)
+        .context("The proposal's chapter is not in the current workspace")?;
+    let working = session
+        .chapters
+        .iter()
+        .find(|candidate| candidate.id == chapter)
+        .context("The proposal's working text is missing")?
+        .text
+        .as_str();
+    let mut changes = Vec::with_capacity(proposal.change_set.changes.len());
+    let mut resolved_count = 0u32;
+    let mut unresolved_count = 0u32;
+    let mut stale_resolution_count = 0u32;
+    for (position, change) in proposal.change_set.changes.iter().enumerate() {
+        let coverage_change = coverage
+            .changes
+            .iter()
+            .find(|candidate| candidate.change.id == change.id);
+        let resolution = coverage_change.and_then(|candidate| candidate.resolution);
+        let resolution_current = ledger
+            .source_resolutions
+            .iter()
+            .find(|candidate| candidate.change() == &change.id)
+            .is_some_and(|resolution| resolution.working() == &ledger.working);
+        if resolution.is_some() {
+            resolved_count += 1;
+            if !resolution_current {
+                stale_resolution_count += 1;
+            }
+        } else {
+            unresolved_count += 1;
+        }
+        changes.push(SourceUpdateChangeView {
+            id: change.id.to_string(),
+            position: u32::try_from(position)?,
+            kind: source_change_kind(change.kind),
+            old_start: u32::try_from(change.old.start)?,
+            old_end: u32::try_from(change.old.end)?,
+            old_text: change.old.text.clone(),
+            new_start: u32::try_from(change.new.start)?,
+            new_end: u32::try_from(change.new.end)?,
+            new_text: change.new.text.clone(),
+            edit: proposal
+                .edit_for(&change.id)
+                .map(|edit| edit_view(manager, edit, working))
+                .transpose()?,
+            resolution: resolution.map(resolution_label).map(str::to_owned),
+            resolution_current,
+        });
+    }
+    Ok(SourceUpdateProposalView {
+        operation: proposal.provenance.operation.to_string(),
+        chapter: chapter.to_string(),
+        working_snapshot: SnapshotId::for_text(working).as_str().to_owned(),
+        provider: proposal.provenance.model.provider.clone(),
+        model: proposal.provenance.model.model.clone(),
+        created_at: proposal.provenance.created_at.to_rfc3339(),
+        changes,
+        resolved_count,
+        unresolved_count,
+        stale_resolution_count,
+        can_advance: unresolved_count == 0
+            && stale_resolution_count == 0
+            && !coverage.retained
+            && coverage.is_published(),
+    })
+}
+
+fn edit_view(
+    manager: &TranslationSourceUpdateManager,
+    edit: &SourceUpdateEdit,
+    working: &str,
+) -> Result<SourceUpdateEditView> {
+    let location = manager.locate_edit(edit, working);
+    let (target_state, range_start, range_end, navigation_start, navigation_end) = match location {
+        TargetLocation::ExactlyOnce { start, end } => {
+            let (navigation_start, navigation_end) = navigation_range(working, &(start..end));
+            (
+                "ready",
+                Some(u32::try_from(start)?),
+                Some(u32::try_from(end)?),
+                navigation_start,
+                navigation_end,
+            )
+        }
+        TargetLocation::Ambiguous => ("ambiguous", None, None, None, None),
+        TargetLocation::Absent => ("absent", None, None, None, None),
+    };
+    Ok(SourceUpdateEditView {
+        id: edit.id.to_string(),
+        action: action_label(edit.action).into(),
+        target: edit.target.clone(),
+        replacement: edit.replacement.clone(),
+        rationale: edit.rationale.clone(),
+        target_state: target_state.into(),
+        range_start,
+        range_end,
+        navigation_start,
+        navigation_end,
+    })
+}
+
+fn action_label(action: SourceUpdateAction) -> &'static str {
+    match action {
+        SourceUpdateAction::InsertBefore => "insert_before",
+        SourceUpdateAction::InsertAfter => "insert_after",
+        SourceUpdateAction::Replace => "replace",
+        SourceUpdateAction::Delete => "delete",
+    }
+}
+
 fn coverage_view(report: SourceCoverageReport) -> Result<SourceCoverageView> {
     let current_count = report.current_count();
     let stale_count = report.stale_count();
@@ -488,8 +830,12 @@ fn change_view(change: &SourceChangeCoverage) -> Result<SourceCoverageChangeView
 }
 
 fn change_kind(change: &SourceChangeCoverage) -> String {
+    source_change_kind(change.change.kind)
+}
+
+fn source_change_kind(kind: iriebook::utilities::source_evolution::SourceChangeKind) -> String {
     use iriebook::utilities::source_evolution::SourceChangeKind;
-    match change.change.kind {
+    match kind {
         SourceChangeKind::Insert => "insert",
         SourceChangeKind::Replace => "replace",
         SourceChangeKind::Delete => "delete",

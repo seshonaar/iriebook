@@ -66,6 +66,7 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
           ".cm-overlay:focus-visible": { outline: "2px solid currentColor", outlineOffset: "1px" },
           ".cm-overlay-terminology": { textDecorationLine: "underline", textDecorationStyle: "dotted", textUnderlineOffset: "0.2em" },
           ".cm-overlay-finding": { textDecorationLine: "underline", textDecorationStyle: "wavy", textDecorationColor: "var(--destructive, #b91c1c)" },
+          ".cm-overlay-source_update": { textDecorationLine: "underline", textDecorationStyle: "dashed", textUnderlineOffset: "0.2em" },
         }),
       ], lock.current),
     });
