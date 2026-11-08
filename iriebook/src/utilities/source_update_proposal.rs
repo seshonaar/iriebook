@@ -20,7 +20,9 @@ use uuid::Uuid;
 /// explicitly rather than guessed at.
 pub const SOURCE_UPDATE_PROPOSAL_FORMAT_VERSION: u32 = 1;
 
-/// Identity of the prompt policy a proposal was produced under.
+/// Identity of the prompt policy a proposal was produced under. Changing the reviewed
+/// prompt text in `source_update_prompt.rs` must bump this identity; the prompt policy
+/// test pins the text digest.
 pub const SOURCE_UPDATE_PROMPT: &str = "source_update_prompt/v1";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,50 +82,89 @@ pub struct SourceUpdateEdit {
     pub rationale: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EditRuleViolation {
+    EmptyTarget,
+    InvalidReplacement,
+    EmptyRationale,
+    UnknownChange,
+    ActionMismatch,
+}
+
+impl EditRuleViolation {
+    fn message(self) -> &'static str {
+        match self {
+            Self::EmptyTarget => "A source-update edit needs a target",
+            Self::InvalidReplacement => "A source-update edit has invalid replacement text",
+            Self::EmptyRationale => "A proposal rationale must not be empty",
+            Self::UnknownChange => "A source-update edit names an unknown change",
+            Self::ActionMismatch => "A source-update action does not match its source change kind",
+        }
+    }
+}
+
+/// The one edit-shape rule. The resolver maps failures to indexed violations; durable
+/// validation maps the same failures to its own message. A delete with any replacement,
+/// including an empty string, is invalid.
+fn inspect_edit(
+    changes: &SourceChangeSet,
+    change: &SourceChangeId,
+    action: SourceUpdateAction,
+    target: &str,
+    replacement: Option<&str>,
+    rationale: Option<&str>,
+) -> std::result::Result<(), EditRuleViolation> {
+    if target.trim().is_empty() {
+        return Err(EditRuleViolation::EmptyTarget);
+    }
+    match action {
+        SourceUpdateAction::Delete => {
+            if replacement.is_some() {
+                return Err(EditRuleViolation::InvalidReplacement);
+            }
+        }
+        SourceUpdateAction::InsertBefore
+        | SourceUpdateAction::InsertAfter
+        | SourceUpdateAction::Replace => {
+            if !replacement.is_some_and(|text| !text.trim().is_empty()) {
+                return Err(EditRuleViolation::InvalidReplacement);
+            }
+        }
+    }
+    if rationale.is_some_and(|rationale| rationale.trim().is_empty()) {
+        return Err(EditRuleViolation::EmptyRationale);
+    }
+    let known = changes
+        .changes
+        .iter()
+        .find(|candidate| candidate.id == *change)
+        .ok_or(EditRuleViolation::UnknownChange)?;
+    let action_matches = matches!(
+        (known.kind, action),
+        (
+            SourceChangeKind::Insert,
+            SourceUpdateAction::InsertBefore | SourceUpdateAction::InsertAfter
+        ) | (SourceChangeKind::Replace, SourceUpdateAction::Replace)
+            | (SourceChangeKind::Delete, SourceUpdateAction::Delete)
+    );
+    if !action_matches {
+        return Err(EditRuleViolation::ActionMismatch);
+    }
+    Ok(())
+}
+
 impl SourceUpdateEdit {
     fn validate_against(&self, changes: &SourceChangeSet) -> Result<()> {
         ensure!(!self.id.is_nil(), "A source-update edit needs an identity");
-        ensure!(
-            !self.target.trim().is_empty(),
-            "A source-update edit needs a target"
-        );
-        match self.action {
-            SourceUpdateAction::Delete => ensure!(
-                self.replacement.is_none(),
-                "A deletion must not carry replacement text"
-            ),
-            SourceUpdateAction::InsertBefore
-            | SourceUpdateAction::InsertAfter
-            | SourceUpdateAction::Replace => ensure!(
-                self.replacement
-                    .as_deref()
-                    .is_some_and(|text| !text.trim().is_empty()),
-                "An insertion or replacement needs non-empty replacement text"
-            ),
-        }
-        if let Some(rationale) = &self.rationale {
-            ensure!(
-                !rationale.trim().is_empty(),
-                "A proposal rationale must not be empty"
-            );
-        }
-        let change = changes
-            .changes
-            .iter()
-            .find(|change| change.id == self.change)
-            .ok_or_else(|| anyhow::anyhow!("A source-update edit names an unknown change"))?;
-        let action_matches = matches!(
-            (change.kind, self.action),
-            (
-                SourceChangeKind::Insert,
-                SourceUpdateAction::InsertBefore | SourceUpdateAction::InsertAfter
-            ) | (SourceChangeKind::Replace, SourceUpdateAction::Replace)
-                | (SourceChangeKind::Delete, SourceUpdateAction::Delete)
-        );
-        ensure!(
-            action_matches,
-            "A source-update action does not match its source change kind"
-        );
+        inspect_edit(
+            changes,
+            &self.change,
+            self.action,
+            &self.target,
+            self.replacement.as_deref(),
+            self.rationale.as_deref(),
+        )
+        .map_err(|violation| anyhow::anyhow!("{}", violation.message()))?;
         Ok(())
     }
 }
@@ -138,6 +179,8 @@ pub struct SourceUpdateProvenance {
     pub chapter: ChapterId,
     pub model: ModelProvenance,
     pub budget: OperationBudget,
+    /// Historical prompt identity. `SourceUpdateProposal::new` stamps the build's current
+    /// policy; a caller-built value's prompt is overwritten.
     pub prompt: String,
     pub created_at: DateTime<Utc>,
     pub inputs: SourceUpdateInputs,
@@ -259,53 +302,23 @@ pub fn resolve_model_response(
     let mut seen = std::collections::HashSet::new();
     let mut edits = Vec::with_capacity(parsed.edits.len());
     for (index, edit) in parsed.edits.into_iter().enumerate() {
-        if edit.target.trim().is_empty() {
-            return Err(ProposalViolation::EmptyTarget { index });
-        }
-        let replacement = match edit.action {
-            SourceUpdateAction::Delete => {
-                if edit
-                    .replacement
-                    .as_deref()
-                    .is_some_and(|text| !text.is_empty())
-                {
-                    return Err(ProposalViolation::InvalidReplacement { index });
-                }
-                None
+        inspect_edit(
+            changes,
+            &edit.change,
+            edit.action,
+            &edit.target,
+            edit.replacement.as_deref(),
+            edit.rationale.as_deref(),
+        )
+        .map_err(|violation| match violation {
+            EditRuleViolation::EmptyTarget => ProposalViolation::EmptyTarget { index },
+            EditRuleViolation::InvalidReplacement => {
+                ProposalViolation::InvalidReplacement { index }
             }
-            SourceUpdateAction::InsertBefore
-            | SourceUpdateAction::InsertAfter
-            | SourceUpdateAction::Replace => {
-                let Some(replacement) = edit.replacement.filter(|text| !text.trim().is_empty())
-                else {
-                    return Err(ProposalViolation::InvalidReplacement { index });
-                };
-                Some(replacement)
-            }
-        };
-        let rationale = match edit.rationale {
-            Some(rationale) if rationale.trim().is_empty() => {
-                return Err(ProposalViolation::EmptyRationale { index });
-            }
-            Some(rationale) => Some(rationale),
-            None => None,
-        };
-        let change = changes
-            .changes
-            .iter()
-            .find(|change| change.id == edit.change)
-            .ok_or(ProposalViolation::UnknownChange { index })?;
-        let action_matches = matches!(
-            (change.kind, edit.action),
-            (
-                SourceChangeKind::Insert,
-                SourceUpdateAction::InsertBefore | SourceUpdateAction::InsertAfter
-            ) | (SourceChangeKind::Replace, SourceUpdateAction::Replace)
-                | (SourceChangeKind::Delete, SourceUpdateAction::Delete)
-        );
-        if !action_matches {
-            return Err(ProposalViolation::ActionMismatch { index });
-        }
+            EditRuleViolation::EmptyRationale => ProposalViolation::EmptyRationale { index },
+            EditRuleViolation::UnknownChange => ProposalViolation::UnknownChange { index },
+            EditRuleViolation::ActionMismatch => ProposalViolation::ActionMismatch { index },
+        })?;
         if !seen.insert(edit.change.clone()) {
             return Err(ProposalViolation::DuplicateChange { index });
         }
@@ -314,8 +327,8 @@ pub fn resolve_model_response(
             change: edit.change,
             action: edit.action,
             target: edit.target,
-            replacement,
-            rationale,
+            replacement: edit.replacement,
+            rationale: edit.rationale,
         });
     }
     Ok(edits)

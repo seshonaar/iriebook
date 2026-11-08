@@ -37,7 +37,7 @@ pub struct SourceUpdateBudgetCounts {
 
 pub fn budget_counts(prompt: &SourceUpdatePrompt<'_>) -> SourceUpdateBudgetCounts {
     let tokens = |text: &str| {
-        if text.is_empty() {
+        if text.trim().is_empty() {
             0
         } else {
             estimate_tokens(text)

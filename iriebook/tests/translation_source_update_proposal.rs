@@ -13,6 +13,7 @@ use iriebook::{
     utilities::{
         chapter_operations::{ModelProvenance, OperationBudget, OperationId, SourceUpdateInputs},
         editorial::SnapshotId,
+        hash::sha256_hex,
         source_evolution::{SourceChangeKind, SourceChangeSet},
         source_update_proposal::{
             ProposalViolation, SOURCE_UPDATE_PROMPT, SourceUpdateAction, SourceUpdateProposal,
@@ -172,7 +173,7 @@ fn prompt_assembly_is_deterministic() {
 }
 
 #[test]
-fn a_valid_response_resolves_to_stable_engine_owned_edits() {
+fn a_valid_response_resolves_to_engine_owned_edits() {
     let changes = changes();
     let edits = resolve_model_response(&response(&changes), &changes).unwrap();
     assert_eq!(edits.len(), 3);
@@ -344,4 +345,47 @@ fn a_proposal_rejects_two_edits_for_one_change() {
     second.id = uuid::Uuid::new_v4();
     proposal.edits.push(second);
     assert!(proposal.validate().is_err());
+}
+
+#[test]
+fn delete_with_an_empty_replacement_is_invalid_in_both_paths() {
+    let changes = changes();
+    let delete = change_id(&changes, SourceChangeKind::Delete);
+    let response = format!(
+        r#"{{"edits":[{{"change":"{delete}","action":"delete","target":"Delete translation.","replacement":""}}]}}"#
+    );
+    assert!(matches!(
+        resolve_model_response(&response, &changes),
+        Err(ProposalViolation::InvalidReplacement { .. })
+    ));
+
+    let mut proposal = proposal(&changes);
+    let delete_edit = proposal
+        .edits
+        .iter_mut()
+        .find(|edit| edit.action == SourceUpdateAction::Delete)
+        .unwrap();
+    delete_edit.replacement = Some(String::new());
+    assert!(proposal.validate().is_err());
+}
+
+#[test]
+fn the_prompt_policy_identity_is_pinned_to_its_reviewed_text() {
+    let changes = changes();
+    let prompt = SourceUpdatePrompt {
+        source_language: "ro",
+        target_language: "en",
+        review_language: "en",
+        instructions: "Keep the irony.",
+        knowledge: "Voice: dry.",
+        accepted: Some("Accepted wording."),
+        working: working(),
+        changes: &changes.changes,
+    };
+    let messages = SourceUpdatePrompts.messages(&prompt);
+    assert_eq!(
+        sha256_hex(&messages[0].content),
+        "f6f0695ff61b220c5f4bd601a9630e690f1f3f02a40378053c81e20670f7e5cf",
+        "The source-update prompt text changed. Review it and bump SOURCE_UPDATE_PROMPT."
+    );
 }
