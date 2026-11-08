@@ -18,7 +18,12 @@ pub fn is_lowercase_sha256(value: &str) -> bool {
 
 /// The lowercase hex SHA-256 digest of UTF-8 text.
 pub fn sha256_hex(value: &str) -> String {
-    Sha256::digest(value.as_bytes())
+    sha256_hex_bytes(value.as_bytes())
+}
+
+/// The lowercase hex SHA-256 digest of arbitrary bytes.
+pub fn sha256_hex_bytes(value: &[u8]) -> String {
+    Sha256::digest(value)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()

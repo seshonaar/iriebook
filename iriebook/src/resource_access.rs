@@ -22,6 +22,7 @@ pub mod assessment_store;
 pub mod calibre;
 pub mod chapter_operations;
 pub mod command;
+pub mod companion_proposal_store;
 pub mod config;
 pub mod credential_storage;
 pub mod diff_source;
