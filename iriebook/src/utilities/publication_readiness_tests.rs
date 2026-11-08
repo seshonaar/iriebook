@@ -105,11 +105,16 @@ fn fixture(
     contents.insert(accepted.id.clone(), accepted.text);
     contents.insert(manuscript.id.clone(), manuscript.text);
     contents.insert(covered.id.clone(), covered.text);
+    let mut context = context("en");
+    context.identity = PublicationIdentity {
+        source_id: Some(state.source_id),
+        edition_id: Some(state.edition_id),
+    };
     Fixture {
         state,
         contents,
         coverage,
-        context: context("en"),
+        context,
     }
 }
 
@@ -229,6 +234,66 @@ fn unknown_coverage_has_a_stable_fact() {
         readiness.chapters[0].source_status,
         Some(SourceCoverageStatus::Unknown)
     );
+}
+
+#[test]
+fn context_must_match_the_evidence_identity() {
+    let fixture = fixture(
+        AcceptanceState::Current,
+        SourceCoverageStatus::Current,
+        "Book",
+        "working",
+        false,
+        false,
+    );
+    let mut mismatched = fixture.context.clone();
+    mismatched.identity = PublicationIdentity::default();
+    let error = ReadinessEvidence::new(&fixture.state, &fixture.contents, &fixture.coverage)
+        .project(&mismatched, None)
+        .unwrap_err();
+    assert_eq!(error, ReadinessError::ContextMismatch);
+}
+
+#[test]
+fn duplicate_coverage_entry_is_typed() {
+    let fixture = fixture(
+        AcceptanceState::Current,
+        SourceCoverageStatus::Current,
+        "Book",
+        "working",
+        false,
+        false,
+    );
+    let mut coverage = fixture.coverage.clone();
+    coverage.chapters.push(coverage.chapters[0].clone());
+    let error = ReadinessEvidence::new(&fixture.state, &fixture.contents, &coverage)
+        .project(&fixture.context, None)
+        .unwrap_err();
+    assert!(matches!(error, ReadinessError::DuplicateCoverage(_)));
+}
+
+#[test]
+fn missing_acceptance_snapshot_is_typed() {
+    let fixture = fixture(
+        AcceptanceState::Edited,
+        SourceCoverageStatus::Current,
+        "Book",
+        "working",
+        false,
+        false,
+    );
+    let accepted = fixture.state.chapters[0]
+        .acceptances
+        .first()
+        .unwrap()
+        .translation
+        .clone();
+    let mut contents = fixture.contents.clone();
+    contents.remove(&accepted);
+    let error = ReadinessEvidence::new(&fixture.state, &contents, &fixture.coverage)
+        .project(&fixture.context, None)
+        .unwrap_err();
+    assert!(matches!(error, ReadinessError::MissingSnapshot(_)));
 }
 
 #[test]
@@ -479,8 +544,10 @@ fn full_tag_and_generic_support_change_fingerprint() {
         false,
     );
     let en = project(&fixture).fingerprint;
+    let identity = fixture.context.identity.clone();
     let mut en_us_fixture = fixture;
     en_us_fixture.context = context("en-US");
+    en_us_fixture.context.identity = identity;
     let en_us = project(&en_us_fixture).fingerprint;
     assert_ne!(en, en_us);
 }
@@ -540,11 +607,16 @@ fn golden_fixture() -> Fixture {
     contents.insert(accepted.id.clone(), accepted.text);
     contents.insert(manuscript.id.clone(), manuscript.text);
     contents.insert(covered.id.clone(), covered.text);
+    let mut context = context("en-US");
+    context.identity = PublicationIdentity {
+        source_id: Some(state.source_id),
+        edition_id: Some(state.edition_id),
+    };
     Fixture {
         state,
         contents,
         coverage,
-        context: context("en-US"),
+        context,
     }
 }
 

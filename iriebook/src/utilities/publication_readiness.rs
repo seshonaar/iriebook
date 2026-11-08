@@ -118,6 +118,12 @@ pub enum ReadinessError {
     MissingCoverage(String),
     #[error("coverage report has an entry for unknown chapter {0}")]
     ExtraCoverage(String),
+    #[error("coverage report has duplicate entries for chapter {0}")]
+    DuplicateCoverage(String),
+    #[error("readiness context does not match the editorial evidence")]
+    ContextMismatch,
+    #[error("missing referenced snapshot {0}")]
+    MissingSnapshot(String),
     #[error("readiness evidence could not be loaded: {0}")]
     Evidence(String),
 }
@@ -148,6 +154,11 @@ impl<'a> ReadinessEvidence<'a> {
         context: &PublicationContext,
         assessment: Option<AssessmentInfo>,
     ) -> Result<PublicationReadiness, ReadinessError> {
+        if context.identity.edition_id != Some(self.state.edition_id)
+            || context.identity.source_id != Some(self.state.source_id)
+        {
+            return Err(ReadinessError::ContextMismatch);
+        }
         let manuscript = self.contents.get(&self.state.manuscript).ok_or_else(|| {
             ReadinessError::MissingManuscript(self.state.manuscript.as_str().into())
         })?;
@@ -160,12 +171,18 @@ impl<'a> ReadinessEvidence<'a> {
                 });
             }
         }
-        let coverage_by_chapter: std::collections::HashMap<ChapterId, &ChapterSourceCoverage> =
-            self.coverage
-                .chapters
-                .iter()
-                .map(|entry| (entry.chapter, entry))
-                .collect();
+        for snapshot in self.state.snapshot_references() {
+            if !self.contents.contains_key(snapshot) {
+                return Err(ReadinessError::MissingSnapshot(snapshot.as_str().into()));
+            }
+        }
+        let mut coverage_by_chapter: std::collections::HashMap<ChapterId, &ChapterSourceCoverage> =
+            std::collections::HashMap::new();
+        for entry in &self.coverage.chapters {
+            if coverage_by_chapter.insert(entry.chapter, entry).is_some() {
+                return Err(ReadinessError::DuplicateCoverage(entry.chapter.to_string()));
+            }
+        }
         for chapter in &self.state.chapters {
             if !coverage_by_chapter.contains_key(&chapter.id) {
                 return Err(ReadinessError::MissingCoverage(chapter.id.to_string()));
