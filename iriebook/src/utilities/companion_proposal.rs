@@ -98,6 +98,7 @@ pub struct ProtectedImage {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProtectedFootnote {
+    /// Vector order is the protected position; label text is structural identity.
     pub label: String,
 }
 
@@ -361,7 +362,7 @@ pub struct CompanionApplicationRecord {
     pub pre_apply_target: CompanionTargetBaseline,
     pub applied_target: CompanionTargetBaseline,
     pub applied_structure: ProtectedStructure,
-    pub source_sha256: String,
+    pub source: CompanionSourceSnapshot,
     pub applied_at: DateTime<Utc>,
 }
 
@@ -371,21 +372,27 @@ impl CompanionApplicationRecord {
             return Err(CompanionViolation::UnsupportedFormat(self.format_version));
         }
         if self.proposal != proposal.id
-            || self.intent == CompanionApplyIntent::RecoverLostAppend
-                && self.pre_apply_target != proposal.provenance.target_baseline
-            || self.intent == CompanionApplyIntent::Normal
-                && self.pre_apply_target != proposal.provenance.target_baseline
+            || self.pre_apply_target.target() != proposal.target
+            || self.source != proposal.provenance.source
         {
             return Err(CompanionViolation::InvalidApplicationLink);
         }
-        if self.intent == CompanionApplyIntent::OverwriteTarget
-            && self.pre_apply_target == proposal.provenance.target_baseline
-        {
-            return Err(CompanionViolation::InvalidApplicationLink);
+        match self.intent {
+            CompanionApplyIntent::Normal | CompanionApplyIntent::RecoverLostAppend => {
+                if self.pre_apply_target != proposal.provenance.target_baseline {
+                    return Err(CompanionViolation::InvalidApplicationLink);
+                }
+            }
+            CompanionApplyIntent::OverwriteTarget => {
+                if self.pre_apply_target == proposal.provenance.target_baseline
+                    || self.pre_apply_target == proposal.proposed_target()
+                {
+                    return Err(CompanionViolation::InvalidApplicationLink);
+                }
+            }
         }
         if self.applied_target != proposal.proposed_target()
             || self.applied_structure != proposal.proposed_structure
-            || self.source_sha256 != proposal.provenance.source.sha256
         {
             return Err(CompanionViolation::InvalidApplicationLink);
         }

@@ -77,7 +77,7 @@ fn staleness_is_two_directional_and_applied_uses_applied_baseline() {
         pre_apply_target: proposal.provenance.target_baseline.clone(),
         applied_target: proposal.proposed_target(),
         applied_structure: proposal.proposed_structure.clone(),
-        source_sha256: proposal.provenance.source.sha256.clone(),
+        source: proposal.provenance.source.clone(),
         applied_at: Utc::now(),
     };
     let applied_target = CompanionTargetBaseline::from_text(CompanionTarget::Blurb, "translated");
@@ -108,7 +108,7 @@ fn application_record_validates_linkage_and_intent() {
         pre_apply_target: proposal.provenance.target_baseline.clone(),
         applied_target: proposal.proposed_target(),
         applied_structure: proposal.proposed_structure.clone(),
-        source_sha256: proposal.provenance.source.sha256.clone(),
+        source: proposal.provenance.source.clone(),
         applied_at: Utc::now(),
     };
     record.validate(&proposal).unwrap();
@@ -140,4 +140,37 @@ fn lost_append_view_is_not_applied_and_keeps_target_equality() {
     assert!(view.staleness.source);
     assert!(view.staleness.target);
     assert!(view.target_equals_suggestion);
+}
+
+#[test]
+fn structure_catches_changed_image_target_and_footnote_position() {
+    let source = "![alt](one.jpg)\n\nA[^a] B[^b]\n\n[^a]: first\n[^b]: second\n";
+    let reordered = "![alt](one.jpg)\n\nA[^b] B[^a]\n\n[^a]: first\n[^b]: second\n";
+    assert!(!ProtectedStructure::preserves(source, reordered));
+    let changed_image = "![alt](two.jpg)\n\nA[^a] B[^b]\n";
+    assert!(!ProtectedStructure::preserves(source, changed_image));
+}
+
+#[test]
+fn overwrite_intent_requires_changed_same_kind_target() {
+    let proposal = proposal(CompanionTarget::Title, "Title", "Titlu");
+    let mut record = CompanionApplicationRecord {
+        format_version: COMPANION_APPLICATION_FORMAT_VERSION,
+        id: CompanionApplicationId::new(),
+        proposal: proposal.id,
+        intent: CompanionApplyIntent::OverwriteTarget,
+        pre_apply_target: CompanionTargetBaseline::from_text(CompanionTarget::Title, "Alte"),
+        applied_target: proposal.proposed_target(),
+        applied_structure: proposal.proposed_structure.clone(),
+        source: proposal.provenance.source.clone(),
+        applied_at: Utc::now(),
+    };
+    record.validate(&proposal).unwrap();
+
+    record.pre_apply_target = proposal.provenance.target_baseline.clone();
+    assert!(record.validate(&proposal).is_err());
+    record.pre_apply_target = proposal.proposed_target();
+    assert!(record.validate(&proposal).is_err());
+    record.pre_apply_target = CompanionTargetBaseline::from_text(CompanionTarget::Blurb, "Alte");
+    assert!(record.validate(&proposal).is_err());
 }

@@ -127,15 +127,20 @@ impl CompanionProposalStore for LocalCompanionProposalStore {
         record: &CompanionApplicationRecord,
     ) -> Result<(), CompanionStoreError> {
         proposal.validate()?;
-        record.validate(proposal)?;
         let root = self
             .root(true)?
             .ok_or_else(|| CompanionStoreError::Io("companion store is unavailable".into()))?;
         let _lock = lock(&root).map_err(|error| CompanionStoreError::Io(error.to_string()))?;
         let proposal_path = Self::proposal_path(&root, proposal.id);
-        if !proposal_path.try_exists().map_err(io_error)? {
-            return Err(CompanionStoreError::Missing);
+        let stored =
+            read_json::<CompanionProposal>(&proposal_path)?.ok_or(CompanionStoreError::Missing)?;
+        stored.validate()?;
+        if stored != *proposal {
+            return Err(CompanionStoreError::Corrupt(
+                "caller proposal does not match the persisted proposal".into(),
+            ));
         }
+        record.validate(&stored)?;
         let folder = Self::application_folder(&root, proposal.id);
         fs::create_dir_all(&folder).map_err(io_error)?;
         if fs::read_dir(&folder)
@@ -157,10 +162,10 @@ impl CompanionProposalStore for LocalCompanionProposalStore {
         proposal: CompanionProposalId,
     ) -> Result<Vec<CompanionApplicationRecord>, CompanionStoreError> {
         let Some(root) = self.root(false)? else {
-            return Ok(Vec::new());
+            return Err(CompanionStoreError::Missing);
         };
         let Some(proposal) = self.read_proposal(proposal)? else {
-            return Ok(Vec::new());
+            return Err(CompanionStoreError::Missing);
         };
         let folder = Self::application_folder(&root, proposal.id);
         if !folder.exists() {
