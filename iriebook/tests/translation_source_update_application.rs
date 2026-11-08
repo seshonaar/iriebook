@@ -127,3 +127,19 @@ fn proof_checks_the_inverse_contract_of_application() {
         Err(ProofFailure::TargetStillPresent)
     );
 }
+
+#[test]
+fn proof_failures_have_stable_display_text() {
+    assert_eq!(
+        ProofFailure::TargetStillPresent.to_string(),
+        "the old target is still present"
+    );
+    assert_eq!(
+        ProofFailure::AnchorMissingOrAmbiguous.to_string(),
+        "the insertion anchor is missing or ambiguous"
+    );
+    assert_eq!(
+        ProofFailure::ReplacementMissing.to_string(),
+        "the replacement text is absent"
+    );
+}
