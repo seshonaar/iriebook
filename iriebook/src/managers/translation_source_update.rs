@@ -764,19 +764,16 @@ impl TranslationSourceUpdateManager {
         let observed = expected
             .observed_descriptor(chapter)
             .context("The chapter has no adopted observation")?;
-        ensure!(
-            observed.1,
-            "Only a retained chapter can be retired or restored"
-        );
         let target = expected
             .chapters
             .iter()
             .find(|candidate| candidate.id == chapter)
             .context("Chapter does not belong to this edition")?;
-        ensure!(
-            target.retired != retired,
-            "The chapter already has that retirement state"
-        );
+        if retired {
+            ensure!(observed.1, "Only a retained chapter can be retired");
+        } else {
+            ensure!(target.retired, "The chapter is not retired");
+        }
         let text = EditorialStore::read_snapshot(edition, &target.working)?;
         let edits = self
             .editorial
