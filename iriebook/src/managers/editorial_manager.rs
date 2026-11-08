@@ -291,10 +291,8 @@ pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<Editori
                 observed_source_differs: observed
                     .is_some_and(|(entry, _)| entry.source != chapter.source),
                 working: EditorialStore::read_snapshot(edition, &chapter.working)?,
-                edited_since_acceptance: chapter
-                    .acceptances
-                    .last()
-                    .is_some_and(|a| a.translation != chapter.working),
+                edited_since_acceptance: chapter.acceptance_state()
+                    == crate::utilities::editorial::AcceptanceState::Edited,
             })
         })
         .collect::<Result<_>>()?;

@@ -61,6 +61,15 @@ impl Snapshot {
     }
 }
 
+/// One editorial acceptance fact, shared by the workspace and readiness.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AcceptanceState {
+    NotAccepted,
+    Current,
+    Edited,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChapterAcceptance {
@@ -109,6 +118,15 @@ impl EditorialChapter {
         self.acceptances
             .last()
             .map_or(&self.source, |acceptance| &acceptance.source)
+    }
+
+    /// One acceptance fact: no acceptance, current accepted wording, or edited since it.
+    pub fn acceptance_state(&self) -> AcceptanceState {
+        match self.acceptances.last() {
+            None => AcceptanceState::NotAccepted,
+            Some(acceptance) if acceptance.translation == self.working => AcceptanceState::Current,
+            Some(_) => AcceptanceState::Edited,
+        }
     }
 }
 
