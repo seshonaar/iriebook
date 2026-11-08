@@ -62,12 +62,14 @@ impl PublicationContext {
         }
     }
 
-    /// Generic, absent and invalid selections omit Pandoc `lang`; tested ones emit the
-    /// selected valid tag.
-    pub fn pandoc_language(&self) -> Option<&str> {
-        self.language
-            .is_tested()
-            .then(|| self.selected_language_tag.as_ref().map(LanguageTag::as_str))
-            .flatten()
+    /// The single publication metadata language key Pandoc honors.
+    ///
+    /// Tested and generic-with-valid-tag use the selected tag. Absent or invalid metadata
+    /// uses the explicit BCP 47 undetermined tag rather than silently inheriting English.
+    pub fn publication_language(&self) -> &str {
+        self.selected_language_tag
+            .as_ref()
+            .map(LanguageTag::as_str)
+            .unwrap_or("und")
     }
 }
