@@ -394,15 +394,53 @@ impl MarkdownTransformEngine for MarkdownTransformer {
 
         // The generated default keeps placeholders so a later language change is applied
         // at render time. A user-edited template is still rendered, not overwritten.
-        let generated_default = template == DEFAULT_PREVIOUS_BOOKS_TEMPLATE;
+        let generated_default = is_generated_default(&template);
         if generated_default && labels.previous_books.is_none() {
             return Ok(PreviousBooksOutcome::SkippedNoLabels);
         }
+        let template = if generated_default {
+            DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+        } else {
+            template.as_str()
+        };
 
         Ok(PreviousBooksOutcome::Rendered(
-            render_previous_books_template(&template, labels, previous_books),
+            render_previous_books_template(template, labels, previous_books),
         ))
     }
+}
+
+/// Detect both the current placeholder form and legacy generated defaults that froze
+/// localized headings into the file. The heading text is normalized to placeholders before
+/// comparison, so an old RO/EN/DE generated file is still recognized as generated.
+fn is_generated_default(template: &str) -> bool {
+    normalize_generated_template(template)
+        == normalize_generated_template(DEFAULT_PREVIOUS_BOOKS_TEMPLATE)
+}
+
+fn normalize_generated_template(template: &str) -> String {
+    let mut result = String::new();
+    let mut previous = "";
+    for line in template.lines() {
+        let normalized = if (previous == "{{#single_previous_book}}"
+            || previous == "{{#multiple_previous_books}}")
+            && line.starts_with("# ")
+            && let Some(suffix) = line.find(" {.previous-books-page")
+        {
+            let placeholder = if previous == "{{#single_previous_book}}" {
+                "{{previous_books_heading_singular}}"
+            } else {
+                "{{previous_books_heading_plural}}"
+            };
+            format!("# {placeholder} {}", &line[suffix + 1..])
+        } else {
+            line.to_owned()
+        };
+        result.push_str(&normalized);
+        result.push('\n');
+        previous = line;
+    }
+    result
 }
 
 fn render_previous_books_template(
@@ -1068,6 +1106,13 @@ mod tests {
             PreviousBooksOutcome::Rendered(page) => page,
             other => panic!("expected rendered previous-books page, got {other:?}"),
         }
+    }
+
+    fn legacy_generated_template(language: &str) -> String {
+        let labels = labels_for(language).previous_books.unwrap();
+        DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+            .replace("{{previous_books_heading_singular}}", labels.singular)
+            .replace("{{previous_books_heading_plural}}", labels.plural)
     }
 
     // ==========================================
@@ -2324,6 +2369,55 @@ More text.
             .unwrap();
 
         assert_eq!(generic, PreviousBooksOutcome::SkippedNoLabels);
+    }
+
+    #[test]
+    fn legacy_generated_default_updates_headings_when_language_changes() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        fs::write(
+            book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE),
+            legacy_generated_template("ro"),
+        )
+        .unwrap();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let page = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("en"), &previous_books)
+                .unwrap(),
+        );
+
+        assert!(page.contains("Previous book"));
+        assert!(!page.contains("Cartea anterioară"));
+    }
+
+    #[test]
+    fn legacy_generated_default_skips_for_generic() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        fs::write(
+            book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE),
+            legacy_generated_template("ro"),
+        )
+        .unwrap();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let outcome = transformer
+            .generate_previous_books_page(book_folder, labels_for("fr"), &previous_books)
+            .unwrap();
+
+        assert_eq!(outcome, PreviousBooksOutcome::SkippedNoLabels);
     }
 
     #[test]
