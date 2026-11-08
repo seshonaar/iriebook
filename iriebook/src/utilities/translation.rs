@@ -21,6 +21,11 @@ macro_rules! identity {
                 Self(Uuid::new_v4())
             }
 
+            /// Deterministic identity for fixtures and migrations that already hold a UUID.
+            pub fn from_uuid(uuid: Uuid) -> Self {
+                Self(uuid)
+            }
+
             pub fn is_nil(self) -> bool {
                 self.0.is_nil()
             }

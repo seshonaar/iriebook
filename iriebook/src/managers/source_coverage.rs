@@ -7,7 +7,10 @@
 use crate::{
     engines::traits::{SourceCoverageEngine, SourceEvolutionEngine},
     managers::editorial_manager::EditorialManager,
-    utilities::source_coverage::SourceCoverageReport,
+    utilities::{
+        editorial::{EditorialState, SnapshotContents},
+        source_coverage::SourceCoverageReport,
+    },
 };
 use anyhow::{Context, Result};
 use std::{path::Path, sync::Arc};
@@ -47,6 +50,16 @@ impl SourceCoverageManager {
     /// manager before any projection runs.
     pub fn project(&self, edition: &Path) -> Result<SourceCoverageReport> {
         let (state, contents) = self.editorial.open_readonly_evidence(edition)?;
+        self.project_from_evidence(&state, &contents)
+    }
+
+    /// Project coverage from an already-loaded canonical evidence bundle. The caller must
+    /// pass the same state/contents it uses for readiness; no second state read occurs.
+    pub fn project_from_evidence(
+        &self,
+        state: &EditorialState,
+        contents: &SnapshotContents,
+    ) -> Result<SourceCoverageReport> {
         let mut chapters = Vec::with_capacity(state.chapters.len());
         for chapter in &state.chapters {
             let observed = state.observed_descriptor(chapter.id);
@@ -69,7 +82,7 @@ impl SourceCoverageManager {
                 descriptor,
                 retained,
                 change_set.as_ref(),
-                &contents,
+                contents,
             )?);
         }
         Ok(SourceCoverageReport { chapters })

@@ -206,6 +206,11 @@ impl PublicationLanguageProfile {
         &self.language
     }
 
+    /// Stable identity for profile behavior that can change without changing support.
+    pub fn identity(&self) -> &'static str {
+        "publication_language_profile/v1"
+    }
+
     pub fn support(&self) -> LanguageSupport {
         self.support
     }
