@@ -140,7 +140,7 @@ impl SourceCoverageEngine for SourceCoverages {
         chapter: &crate::utilities::editorial::EditorialChapter,
         observed: Option<&crate::utilities::source_structure::ObservedSourceChapter>,
         retained: bool,
-        change_set: &crate::utilities::source_evolution::SourceChangeSet,
+        change_set: Option<&crate::utilities::source_evolution::SourceChangeSet>,
         contents: &crate::utilities::editorial::SnapshotContents,
     ) -> Result<crate::utilities::source_coverage::ChapterSourceCoverage> {
         source_coverage::project(chapter, observed, retained, change_set, contents)

@@ -14,7 +14,7 @@ use iriebook::{
         chapter_operations::OperationId,
         editorial::{ChapterAcceptance, EditorialChapter, SnapshotContents, SnapshotId},
         source_coverage::SourceCoverageStatus,
-        source_evolution::{SourceChangeSet, SourceResolution},
+        source_evolution::SourceResolution,
         source_structure::ObservedSourceChapter,
         translation::EditionManifest,
         translation_chapters::{ChapterId, SectionKind},
@@ -57,7 +57,7 @@ fn no_explicit_observation_is_unknown_not_current() {
     contents.insert(source.clone(), covered.to_owned());
     contents.insert(working, "Translation\n".to_owned());
     let projected = SourceCoverages
-        .project_chapter(&chapter, None, false, &SourceChangeSet::empty(), &contents)
+        .project_chapter(&chapter, None, false, None, &contents)
         .unwrap();
     assert_eq!(projected.status, SourceCoverageStatus::Unknown);
     assert_eq!(projected.covered_source, source);
@@ -77,7 +77,13 @@ fn an_unchanged_observed_chapter_is_current() {
     contents.insert(working, "Translation\n".to_owned());
     let change_set = SourceChanges.diff(covered, covered).unwrap();
     let projected = SourceCoverages
-        .project_chapter(&chapter, Some(&descriptor), false, &change_set, &contents)
+        .project_chapter(
+            &chapter,
+            Some(&descriptor),
+            false,
+            Some(&change_set),
+            &contents,
+        )
         .unwrap();
     assert_eq!(projected.status, SourceCoverageStatus::Current);
     assert_eq!(projected.unresolved_count(), 0);
@@ -100,7 +106,13 @@ fn a_changed_observed_chapter_is_stale_until_resolved_and_accepted_against_the_o
     assert_eq!(change_set.changes.len(), 1);
 
     let stale = SourceCoverages
-        .project_chapter(&chapter, Some(&descriptor), false, &change_set, &contents)
+        .project_chapter(
+            &chapter,
+            Some(&descriptor),
+            false,
+            Some(&change_set),
+            &contents,
+        )
         .unwrap();
     assert_eq!(stale.status, SourceCoverageStatus::Stale);
     assert_eq!(stale.changes.len(), 1);
@@ -113,7 +125,13 @@ fn a_changed_observed_chapter_is_stale_until_resolved_and_accepted_against_the_o
         rationale: "Updated by hand".into(),
     });
     let pending_acceptance = SourceCoverages
-        .project_chapter(&chapter, Some(&descriptor), false, &change_set, &contents)
+        .project_chapter(
+            &chapter,
+            Some(&descriptor),
+            false,
+            Some(&change_set),
+            &contents,
+        )
         .unwrap();
     assert_eq!(pending_acceptance.status, SourceCoverageStatus::Stale);
     assert_eq!(pending_acceptance.unresolved_count(), 0);
@@ -130,7 +148,7 @@ fn a_changed_observed_chapter_is_stale_until_resolved_and_accepted_against_the_o
             &chapter,
             Some(&descriptor),
             false,
-            &SourceChanges.diff(observed_text, observed_text).unwrap(),
+            Some(&SourceChanges.diff(observed_text, observed_text).unwrap()),
             &contents,
         )
         .unwrap();
@@ -154,7 +172,13 @@ fn a_change_set_from_other_sources_is_refused_at_the_coverage_boundary() {
         .unwrap();
     assert!(
         SourceCoverages
-            .project_chapter(&chapter, Some(&descriptor), false, &unrelated, &contents)
+            .project_chapter(
+                &chapter,
+                Some(&descriptor),
+                false,
+                Some(&unrelated),
+                &contents
+            )
             .is_err()
     );
 }
@@ -446,7 +470,7 @@ fn a_retained_chapter_keeps_its_last_observation_and_is_marked_retained() {
             &chapter,
             Some(&descriptor),
             true,
-            &SourceChanges.diff(covered, covered).unwrap(),
+            Some(&SourceChanges.diff(covered, covered).unwrap()),
             &contents,
         )
         .unwrap();
@@ -477,19 +501,22 @@ fn a_resolution_for_a_different_change_does_not_clear_the_current_one() {
         rationale: "Different change".into(),
     });
     let projected = SourceCoverages
-        .project_chapter(&chapter, Some(&descriptor), false, &change_set, &contents)
+        .project_chapter(
+            &chapter,
+            Some(&descriptor),
+            false,
+            Some(&change_set),
+            &contents,
+        )
         .unwrap();
     assert_eq!(projected.unresolved_count(), 1);
     assert_eq!(projected.status, SourceCoverageStatus::Stale);
 }
 
 #[test]
-fn transition_keeps_resolutions_unless_source_coverage_advances() {
+fn transition_keeps_resolutions_unless_the_accepted_covered_source_advances() {
     let fixture = Fixture::new();
-    let initialized = EditorialManager::default()
-        .initialize(&fixture.source, &fixture.edition)
-        .unwrap();
-    let mut old = initialized.state.clone();
+    let mut old = fixture.accept_both();
     let change = SourceChanges.diff("A.\n", "B.\n").unwrap().changes[0]
         .id
         .clone();
@@ -502,18 +529,58 @@ fn transition_keeps_resolutions_unless_source_coverage_advances() {
             resolved_at: chrono::Utc::now(),
             rationale: "Resolved".into(),
         });
+    assert_eq!(
+        old.chapters[0].covered_source(),
+        &old.chapters[0].acceptances.last().unwrap().source
+    );
+
+    let new_source = SnapshotId::for_text("new chapter source\n");
     let mut dropped = old.clone();
     dropped.revision = uuid::Uuid::new_v4();
+    dropped.chapters[0].source = new_source.clone();
     dropped.chapters[0].source_resolutions.clear();
     assert!(
         iriebook::engines::translation::contracts::EditorialTransitions
             .validate_transition(Some(&old), &dropped)
-            .is_err()
+            .is_err(),
+        "changing the captured source alone must not drop the ledger"
     );
 
     let mut advanced = dropped.clone();
-    advanced.chapters[0].source = SnapshotId::for_text("new source\n");
+    advanced.source = SnapshotId::for_text("new manuscript\n");
+    let working = advanced.chapters[0].working.clone();
+    advanced.chapters[0].acceptances.push(ChapterAcceptance {
+        acceptance_id: uuid::Uuid::new_v4(),
+        accepted_at: chrono::Utc::now(),
+        source_manuscript: advanced.source.clone(),
+        source: new_source,
+        translation: working,
+    });
     let result = iriebook::engines::translation::contracts::EditorialTransitions
         .validate_transition(Some(&old), &advanced);
     assert!(result.is_ok(), "{result:?}");
+}
+
+#[test]
+fn a_change_set_is_present_exactly_when_a_source_is_observed() {
+    let covered = "## One\nFirst\n\n";
+    let source = SnapshotId::for_text(covered);
+    let working = SnapshotId::for_text("Translation\n");
+    let chapter = chapter(source.clone(), working.clone());
+    let descriptor = observed(source.clone(), source.clone());
+    let mut contents = SnapshotContents::new();
+    contents.insert(source.clone(), covered.to_owned());
+    contents.insert(working, "Translation\n".to_owned());
+    let change_set = SourceChanges.diff(covered, covered).unwrap();
+
+    assert!(
+        SourceCoverages
+            .project_chapter(&chapter, None, false, Some(&change_set), &contents)
+            .is_err()
+    );
+    assert!(
+        SourceCoverages
+            .project_chapter(&chapter, Some(&descriptor), false, None, &contents)
+            .is_err()
+    );
 }

@@ -153,13 +153,17 @@ pub trait SourceEvolutionEngine: Send + Sync {
 
 /// Project chapter source coverage from immutable evidence and the explicit resolution
 /// ledger. The projection never advances coverage or mutates editorial state.
+///
+/// `change_set` is `Some` exactly when an observed source exists. The caller must supply
+/// the complete diff of the exact covered/observed snapshots; the engine verifies every
+/// span against those snapshots but cannot prove completeness by itself.
 pub trait SourceCoverageEngine: Send + Sync {
     fn project_chapter(
         &self,
         chapter: &crate::utilities::editorial::EditorialChapter,
         observed: Option<&crate::utilities::source_structure::ObservedSourceChapter>,
         retained: bool,
-        change_set: &crate::utilities::source_evolution::SourceChangeSet,
+        change_set: Option<&crate::utilities::source_evolution::SourceChangeSet>,
         contents: &crate::utilities::editorial::SnapshotContents,
     ) -> anyhow::Result<crate::utilities::source_coverage::ChapterSourceCoverage>;
 }

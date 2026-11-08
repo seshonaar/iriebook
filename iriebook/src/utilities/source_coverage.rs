@@ -71,24 +71,22 @@ pub struct SourceCoverageReport {
 }
 
 impl SourceCoverageReport {
-    pub fn current_count(&self) -> usize {
+    pub fn count(&self, status: SourceCoverageStatus) -> usize {
         self.chapters
             .iter()
-            .filter(|chapter| chapter.status == SourceCoverageStatus::Current)
+            .filter(|chapter| chapter.status == status)
             .count()
+    }
+
+    pub fn current_count(&self) -> usize {
+        self.count(SourceCoverageStatus::Current)
     }
 
     pub fn stale_count(&self) -> usize {
-        self.chapters
-            .iter()
-            .filter(|chapter| chapter.status == SourceCoverageStatus::Stale)
-            .count()
+        self.count(SourceCoverageStatus::Stale)
     }
 
     pub fn unknown_count(&self) -> usize {
-        self.chapters
-            .iter()
-            .filter(|chapter| chapter.status == SourceCoverageStatus::Unknown)
-            .count()
+        self.count(SourceCoverageStatus::Unknown)
     }
 }

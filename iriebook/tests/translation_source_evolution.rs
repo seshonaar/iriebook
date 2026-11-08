@@ -216,9 +216,3 @@ fn an_invalid_digest_is_rejected_at_deserialization() {
     });
     assert!(serde_json::from_value::<SourceChangeSet>(value).is_err());
 }
-
-#[test]
-fn equal_sources_match_the_explicit_empty_set() {
-    let set = diff("One.\n\nTwo.\n", "One.\n\nTwo.\n");
-    assert_eq!(set, SourceChangeSet::empty());
-}

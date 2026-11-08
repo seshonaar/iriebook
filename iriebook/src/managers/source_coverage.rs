@@ -7,10 +7,7 @@
 use crate::{
     engines::traits::{SourceCoverageEngine, SourceEvolutionEngine},
     managers::editorial_manager::EditorialManager,
-    utilities::{
-        source_coverage::SourceCoverageReport, source_evolution::SourceChangeSet,
-        source_structure::ObservedSourceChapter,
-    },
+    utilities::{source_coverage::SourceCoverageReport, source_structure::ObservedSourceChapter},
 };
 use anyhow::{Context, Result};
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -65,28 +62,23 @@ impl SourceCoverageManager {
             let entry = observed.get(&chapter.id);
             let descriptor = entry.map(|(descriptor, _)| *descriptor);
             let retained = entry.is_some_and(|(_, retained)| *retained);
-            let covered_source = chapter
-                .acceptances
-                .last()
-                .map(|acceptance| &acceptance.source)
-                .unwrap_or(&chapter.source);
             let covered_text = contents
-                .get(covered_source)
+                .get(chapter.covered_source())
                 .context("Covered source text is missing")?;
             let change_set = match descriptor {
                 Some(descriptor) => {
                     let observed_text = contents
                         .get(&descriptor.source)
                         .context("Observed source text is missing")?;
-                    self.changes.diff(covered_text, observed_text)?
+                    Some(self.changes.diff(covered_text, observed_text)?)
                 }
-                None => SourceChangeSet::empty(),
+                None => None,
             };
             chapters.push(self.coverage.project_chapter(
                 chapter,
                 descriptor,
                 retained,
-                &change_set,
+                change_set.as_ref(),
                 &contents,
             )?);
         }

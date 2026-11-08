@@ -19,14 +19,10 @@ pub fn project(
     chapter: &EditorialChapter,
     observed: Option<&ObservedSourceChapter>,
     retained: bool,
-    change_set: &SourceChangeSet,
+    change_set: Option<&SourceChangeSet>,
     contents: &SnapshotContents,
 ) -> Result<ChapterSourceCoverage> {
-    let covered_source = chapter
-        .acceptances
-        .last()
-        .map(|acceptance| acceptance.source.clone())
-        .unwrap_or_else(|| chapter.source.clone());
+    let covered_source = chapter.covered_source().clone();
     let covered_text = contents
         .get(&covered_source)
         .context("Covered source text is missing")?;
@@ -38,12 +34,15 @@ pub fn project(
                 .context("Observed source text is missing")
         })
         .transpose()?;
-    match observed_text {
-        None => ensure!(
-            change_set.is_empty(),
-            "A chapter without an observed source cannot carry source changes"
-        ),
-        Some(observed_text) => {
+    match (observed_text, change_set) {
+        (None, None) => {}
+        (None, Some(_)) => {
+            anyhow::bail!("A chapter without an observed source cannot carry a change set")
+        }
+        (Some(_), None) => {
+            anyhow::bail!("An observed chapter requires the complete source-change set")
+        }
+        (Some(observed_text), Some(change_set)) => {
             for change in &change_set.changes {
                 let old = covered_text
                     .get(change.old.start..change.old.end)
@@ -69,13 +68,17 @@ pub fn project(
         .map(|resolution| (resolution.change().clone(), resolution.kind()))
         .collect();
     let changes: Vec<_> = change_set
-        .changes
-        .iter()
-        .map(|change| SourceChangeCoverage {
-            change: change.clone(),
-            resolution: resolutions.get(&change.id).copied(),
+        .map(|change_set| {
+            change_set
+                .changes
+                .iter()
+                .map(|change| SourceChangeCoverage {
+                    change: change.clone(),
+                    resolution: resolutions.get(&change.id).copied(),
+                })
+                .collect()
         })
-        .collect();
+        .unwrap_or_default();
     let status = match &observed_source {
         None => SourceCoverageStatus::Unknown,
         Some(observed_source)
@@ -109,7 +112,7 @@ impl SourceCoverageEngine for SourceCoverages {
         chapter: &EditorialChapter,
         observed: Option<&ObservedSourceChapter>,
         retained: bool,
-        change_set: &SourceChangeSet,
+        change_set: Option<&SourceChangeSet>,
         contents: &SnapshotContents,
     ) -> Result<ChapterSourceCoverage> {
         project(chapter, observed, retained, change_set, contents)
