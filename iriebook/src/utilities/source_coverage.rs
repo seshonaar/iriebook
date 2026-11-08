@@ -54,6 +54,10 @@ pub struct ChapterSourceCoverage {
 }
 
 impl ChapterSourceCoverage {
+    pub fn is_published(&self) -> bool {
+        !self.retired
+    }
+
     pub fn unresolved(&self) -> impl Iterator<Item = &SourceChange> {
         self.changes
             .iter()
@@ -95,7 +99,9 @@ impl SourceCoverageReport {
     /// Stale, active chapters that need a narrow source update.
     pub fn affected(&self) -> impl Iterator<Item = &ChapterSourceCoverage> {
         self.chapters.iter().filter(|chapter| {
-            chapter.status == SourceCoverageStatus::Stale && !chapter.retained && !chapter.retired
+            chapter.status == SourceCoverageStatus::Stale
+                && !chapter.retained
+                && chapter.is_published()
         })
     }
 
@@ -103,6 +109,11 @@ impl SourceCoverageReport {
     pub fn retained(&self) -> impl Iterator<Item = &ChapterSourceCoverage> {
         self.chapters
             .iter()
-            .filter(|chapter| chapter.retained && !chapter.retired)
+            .filter(|chapter| chapter.retained && chapter.is_published())
+    }
+
+    /// Retired chapters, active or retained, so restoring one is always discoverable.
+    pub fn retired(&self) -> impl Iterator<Item = &ChapterSourceCoverage> {
+        self.chapters.iter().filter(|chapter| chapter.retired)
     }
 }

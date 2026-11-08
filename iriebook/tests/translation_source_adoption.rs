@@ -721,3 +721,78 @@ fn a_retained_chapter_can_be_retired_and_restored_without_losing_history() {
     );
     let _ = adopted;
 }
+
+#[test]
+fn a_retired_chapter_that_becomes_active_again_can_be_restored() {
+    let mut f = Fixture::new();
+    let baseline = f.draft.baseline.clone();
+    let retained_id = baseline.chapters[0].id;
+    let active_id = baseline.chapters[1].id;
+    let review = f.refresh("## Two\nSecond\n");
+    let adopted = SourceStructureManager::default()
+        .adopt(&f.edition, &f.draft, review, &[choice(0, Some(active_id))])
+        .unwrap();
+    f.draft = adopted;
+    let workspace = EditorialManager::default().open(&f.edition).unwrap();
+    let retired = TranslationSourceUpdateManager::default()
+        .set_retired(&f.edition, &workspace.state, retained_id, true)
+        .unwrap();
+    f.draft = EditorialDraftManager::default().start(&f.edition).unwrap();
+    let review = f.refresh("## One again\nFirst\n\n## Two\nSecond\n");
+    let reactivated = SourceStructureManager::default()
+        .adopt(
+            &f.edition,
+            &f.draft,
+            review,
+            &[choice(0, Some(retained_id)), choice(1, Some(active_id))],
+        )
+        .unwrap();
+    let chapter = reactivated
+        .baseline
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == retained_id)
+        .unwrap();
+    assert!(chapter.retired);
+    assert_eq!(
+        reactivated
+            .baseline
+            .observed_descriptor(retained_id)
+            .map(|(_, retained)| retained),
+        Some(false)
+    );
+    assert_eq!(
+        fs::read_to_string(f.edition.join("manuscript.md")).unwrap(),
+        "Second wording 🦇\n"
+    );
+    let projection = SourceCoverageManager::default()
+        .project(&f.edition)
+        .unwrap();
+    assert!(
+        projection
+            .retired()
+            .any(|chapter| chapter.chapter == retained_id)
+    );
+    assert!(
+        !projection
+            .affected()
+            .any(|chapter| chapter.chapter == retained_id)
+    );
+
+    let restored = TranslationSourceUpdateManager::default()
+        .set_retired(&f.edition, &reactivated.baseline, retained_id, false)
+        .unwrap();
+    assert!(
+        !restored
+            .state
+            .chapters
+            .iter()
+            .find(|chapter| chapter.id == retained_id)
+            .unwrap()
+            .retired
+    );
+    assert_eq!(
+        fs::read_to_string(f.edition.join("manuscript.md")).unwrap(),
+        "First wording\r\n\r\nSecond wording 🦇\n"
+    );
+}
