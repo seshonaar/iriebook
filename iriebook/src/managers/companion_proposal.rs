@@ -18,7 +18,7 @@ use crate::{
             CompanionGenerationContext, CompanionProviderFailureKind, CompanionStoreFailureKind,
         },
         companion_proposal::{
-            CompanionProposal, CompanionProposalId, CompanionProvenance, ProtectedStructure,
+            CompanionProposal, CompanionProposalId, CompanionProvenance, CompanionViolation,
         },
     },
 };
@@ -50,16 +50,13 @@ impl CompanionProposalGenerator {
             });
         }
 
-        context
-            .validate()
-            .map_err(|code| CompanionFailure::InvalidContext { code })?;
+        // The prompt engine owns context validation, so the manager cannot drift from it.
+        let prompt = CompanionPromptPolicy::assemble(&context)?;
         if context.model.provider != self.provider.provider_name() {
             return Err(CompanionFailure::InvalidContext {
                 code: CompanionContextFailureCode::ProviderMismatch,
             });
         }
-
-        let prompt = CompanionPromptPolicy::assemble(&context)?;
         let response = self
             .provider
             .translate(prompt.request, cancellation)
@@ -75,9 +72,6 @@ impl CompanionProposalGenerator {
         if response.text.trim().is_empty() {
             return Err(CompanionFailure::Incomplete);
         }
-        if !ProtectedStructure::preserves(&context.source.text, &response.text) {
-            return Err(CompanionFailure::StructureViolation);
-        }
 
         let provenance = CompanionProvenance {
             source_edition: context.source_edition,
@@ -92,13 +86,18 @@ impl CompanionProposalGenerator {
             reasoning_effort: context.reasoning_effort,
             created_at: Utc::now(),
         };
-        let proposal = CompanionProposal::new(
+        let proposal = match CompanionProposal::new(
             CompanionProposalId::new(),
             context.target,
             provenance,
             response.text,
-        )
-        .map_err(|code| CompanionFailure::InvalidProposal { code })?;
+        ) {
+            Ok(proposal) => proposal,
+            Err(CompanionViolation::StructureViolation) => {
+                return Err(CompanionFailure::StructureViolation);
+            }
+            Err(code) => return Err(CompanionFailure::InvalidProposal { code }),
+        };
         self.store
             .publish_proposal(&proposal)
             .map_err(map_store_error)?;

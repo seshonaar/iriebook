@@ -129,6 +129,7 @@ pub enum CompanionFailure {
     #[error("companion provider failed ({kind:?}): {detail}")]
     Provider {
         kind: CompanionProviderFailureKind,
+        /// Provider-contract-safe text. Presentation must keep it out of wire/credential paths.
         detail: String,
     },
     #[error("companion generation timed out")]
