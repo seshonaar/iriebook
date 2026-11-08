@@ -8,7 +8,9 @@
 
 use crate::engines::traits::{MarkdownTransformEngine, PreviousBooksOutcome};
 use crate::utilities::error::IrieBookError;
-use crate::utilities::publication_language::PublicationLabels;
+use crate::utilities::publication_language::{
+    PreviousBooksLabels, PublicationLabels, tested_previous_books_labels,
+};
 use crate::utilities::types::{
     BookMetadata, BookRevisionInfo, CopyrightRenderingConfig, SeriesBook,
 };
@@ -410,37 +412,20 @@ impl MarkdownTransformEngine for MarkdownTransformer {
     }
 }
 
-/// Detect both the current placeholder form and legacy generated defaults that froze
-/// localized headings into the file. The heading text is normalized to placeholders before
-/// comparison, so an old RO/EN/DE generated file is still recognized as generated.
+/// Detect the current placeholder default and the exact legacy generated defaults that
+/// froze one tested language's headings into the file. Arbitrary custom heading text is
+/// intentionally not normalized into a match.
 fn is_generated_default(template: &str) -> bool {
-    normalize_generated_template(template)
-        == normalize_generated_template(DEFAULT_PREVIOUS_BOOKS_TEMPLATE)
+    template == DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+        || tested_previous_books_labels()
+            .iter()
+            .any(|labels| template == legacy_generated_default(*labels).as_str())
 }
 
-fn normalize_generated_template(template: &str) -> String {
-    let mut result = String::new();
-    let mut previous = "";
-    for line in template.lines() {
-        let normalized = if (previous == "{{#single_previous_book}}"
-            || previous == "{{#multiple_previous_books}}")
-            && line.starts_with("# ")
-            && let Some(suffix) = line.find(" {.previous-books-page")
-        {
-            let placeholder = if previous == "{{#single_previous_book}}" {
-                "{{previous_books_heading_singular}}"
-            } else {
-                "{{previous_books_heading_plural}}"
-            };
-            format!("# {placeholder} {}", &line[suffix + 1..])
-        } else {
-            line.to_owned()
-        };
-        result.push_str(&normalized);
-        result.push('\n');
-        previous = line;
-    }
-    result
+fn legacy_generated_default(labels: PreviousBooksLabels) -> String {
+    DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+        .replace("{{previous_books_heading_singular}}", labels.singular)
+        .replace("{{previous_books_heading_plural}}", labels.plural)
 }
 
 fn render_previous_books_template(
@@ -2395,6 +2380,36 @@ More text.
 
         assert!(page.contains("Previous book"));
         assert!(!page.contains("Cartea anterioară"));
+    }
+
+    #[test]
+    fn custom_heading_in_default_structure_is_not_classified_as_generated() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        let template = DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+            .replace("{{previous_books_heading_singular}}", "My Books")
+            .replace("{{previous_books_heading_plural}}", "My Books");
+        fs::write(book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE), template).unwrap();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let tested = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("en"), &previous_books)
+                .unwrap(),
+        );
+        let generic = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("fr"), &previous_books)
+                .unwrap(),
+        );
+
+        assert!(tested.contains("My Books"));
+        assert!(generic.contains("My Books"));
     }
 
     #[test]
