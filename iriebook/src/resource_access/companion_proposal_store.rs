@@ -7,7 +7,8 @@
 use crate::{
     resource_access::translation_store::{atomic_write, lock, state_folder},
     utilities::companion_proposal::{
-        CompanionApplicationRecord, CompanionProposal, CompanionProposalId, CompanionViolation,
+        COMPANION_PROPOSAL_FORMAT_VERSION, CompanionApplicationRecord, CompanionProposal,
+        CompanionProposalId, CompanionViolation,
     },
 };
 use anyhow::Result;
@@ -26,6 +27,8 @@ pub enum CompanionStoreError {
     Missing,
     #[error("companion proposal record is corrupt: {0}")]
     Corrupt(String),
+    #[error("unsupported companion proposal format version {0}")]
+    UnsupportedFormat(u32),
     #[error("companion proposal is immutable and already exists")]
     Immutable,
     #[error("companion proposal already has an application record")]
@@ -107,7 +110,7 @@ impl CompanionProposalStore for LocalCompanionProposalStore {
             return Ok(None);
         };
         let path = Self::proposal_path(&root, id);
-        match read_json::<CompanionProposal>(&path)? {
+        match read_proposal_json(&path)? {
             Some(proposal) => {
                 proposal.validate()?;
                 if proposal.id != id {
@@ -132,8 +135,7 @@ impl CompanionProposalStore for LocalCompanionProposalStore {
             .ok_or_else(|| CompanionStoreError::Io("companion store is unavailable".into()))?;
         let _lock = lock(&root).map_err(|error| CompanionStoreError::Io(error.to_string()))?;
         let proposal_path = Self::proposal_path(&root, proposal.id);
-        let stored =
-            read_json::<CompanionProposal>(&proposal_path)?.ok_or(CompanionStoreError::Missing)?;
+        let stored = read_proposal_json(&proposal_path)?.ok_or(CompanionStoreError::Missing)?;
         stored.validate()?;
         if stored != *proposal {
             return Err(CompanionStoreError::Corrupt(
@@ -189,11 +191,40 @@ impl CompanionProposalStore for LocalCompanionProposalStore {
     }
 }
 
+fn read_text(path: &Path) -> Result<Option<String>, CompanionStoreError> {
+    match fs::read_to_string(path) {
+        Ok(text) => Ok(Some(text)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(io_error(error)),
+    }
+}
+
+/// Peek the raw version before typed deserialization. A v1 proposal would otherwise fail on
+/// the v2 generation fields and be reported as corruption, which is the wrong refusal.
+fn read_proposal_json(path: &Path) -> Result<Option<CompanionProposal>, CompanionStoreError> {
+    let Some(text) = read_text(path)? else {
+        return Ok(None);
+    };
+    let value: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|error| CompanionStoreError::Corrupt(error.to_string()))?;
+    let version = value
+        .get("format_version")
+        .and_then(serde_json::Value::as_u64)
+        .and_then(|version| u32::try_from(version).ok())
+        .ok_or_else(|| {
+            CompanionStoreError::Corrupt("companion proposal has no readable format_version".into())
+        })?;
+    if version != COMPANION_PROPOSAL_FORMAT_VERSION {
+        return Err(CompanionStoreError::UnsupportedFormat(version));
+    }
+    serde_json::from_value(value)
+        .map(Some)
+        .map_err(|error| CompanionStoreError::Corrupt(error.to_string()))
+}
+
 fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, CompanionStoreError> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(io_error(error)),
+    let Some(text) = read_text(path)? else {
+        return Ok(None);
     };
     serde_json::from_str(&text)
         .map(Some)

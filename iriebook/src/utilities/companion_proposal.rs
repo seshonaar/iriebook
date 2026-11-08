@@ -4,6 +4,7 @@
 //! append-only; staleness is derived from the snapshots, not stored as a mutable boolean.
 
 use crate::utilities::{
+    chapter_operations::ReasoningEffort,
     hash::{sha256_hex, sha256_hex_bytes},
     translation::EditionId,
 };
@@ -12,7 +13,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const COMPANION_PROPOSAL_FORMAT_VERSION: u32 = 1;
+pub const COMPANION_PROPOSAL_FORMAT_VERSION: u32 = 2;
 pub const COMPANION_APPLICATION_FORMAT_VERSION: u32 = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -179,7 +180,7 @@ pub struct CompanionPromptIdentity {
 }
 
 impl CompanionPromptIdentity {
-    fn validate(&self) -> Result<(), CompanionViolation> {
+    pub(crate) fn validate(&self) -> Result<(), CompanionViolation> {
         if self.policy_version == 0
             || self.prompt_digest.trim().is_empty()
             || self.source_language.trim().is_empty()
@@ -198,6 +199,23 @@ pub struct CompanionModelIdentity {
     pub model: String,
 }
 
+impl CompanionModelIdentity {
+    pub(crate) fn validate(&self) -> Result<(), CompanionViolation> {
+        if self.provider.trim().is_empty()
+            || self.model.trim().is_empty()
+            || self.provider.contains("://")
+            || self.model.contains("://")
+            || self.provider.len() > 200
+            || self.model.len() > 200
+            || self.provider.chars().any(char::is_control)
+            || self.model.chars().any(char::is_control)
+        {
+            return Err(CompanionViolation::InvalidProvenance);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompanionSourceSnapshot {
     pub text: String,
@@ -211,8 +229,8 @@ impl CompanionSourceSnapshot {
         Self { text, sha256 }
     }
 
-    fn validate(&self) -> Result<(), CompanionViolation> {
-        if self.text.is_empty() || self.sha256 != sha256_hex(&self.text) {
+    pub(crate) fn validate(&self) -> Result<(), CompanionViolation> {
+        if self.text.trim().is_empty() || self.sha256 != sha256_hex(&self.text) {
             return Err(CompanionViolation::InvalidSourceSnapshot);
         }
         Ok(())
@@ -246,7 +264,14 @@ impl CompanionTargetBaseline {
         }
     }
 
-    fn validate(&self) -> Result<(), CompanionViolation> {
+    pub fn text(&self) -> String {
+        match self {
+            Self::Title { value } => value.clone(),
+            Self::Blurb { bytes, .. } => String::from_utf8_lossy(bytes).into_owned(),
+        }
+    }
+
+    pub(crate) fn validate(&self) -> Result<(), CompanionViolation> {
         match self {
             Self::Title { value } if value.is_empty() => {
                 Err(CompanionViolation::InvalidTargetBaseline)
@@ -271,6 +296,10 @@ pub struct CompanionProvenance {
     pub target_baseline: CompanionTargetBaseline,
     pub prompt: CompanionPromptIdentity,
     pub model: CompanionModelIdentity,
+    /// Operational generation parameters persisted with the proposal so a later reader can
+    /// reconstruct the request budget. They are deliberately outside `prompt_digest`.
+    pub reserved_output_tokens: u32,
+    pub reasoning_effort: Option<ReasoningEffort>,
     pub created_at: DateTime<Utc>,
 }
 
@@ -332,12 +361,15 @@ impl CompanionProposal {
         self.provenance.source.validate()?;
         self.provenance.target_baseline.validate()?;
         self.provenance.prompt.validate()?;
+        self.provenance.model.validate()?;
         if self.provenance.source_language.trim().is_empty()
             || self.provenance.target_language.trim().is_empty()
             || self.provenance.review_language.trim().is_empty()
-            || self.provenance.model.provider.trim().is_empty()
-            || self.provenance.model.model.trim().is_empty()
+            || self.provenance.reserved_output_tokens == 0
             || self.provenance.prompt.target != self.target
+            || self.provenance.prompt.source_language != self.provenance.source_language
+            || self.provenance.prompt.target_language != self.provenance.target_language
+            || self.provenance.prompt.review_language != self.provenance.review_language
         {
             return Err(CompanionViolation::InvalidProvenance);
         }

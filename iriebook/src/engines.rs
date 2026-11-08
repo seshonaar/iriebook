@@ -42,6 +42,7 @@ pub mod translation {
     pub mod assessment_prompt;
     pub mod assessment_verification;
     pub mod chapters;
+    pub mod companion_prompt;
     pub mod context_budget;
     pub mod contracts;
     pub mod editorial_adoption;
