@@ -814,7 +814,7 @@ impl TranslationSourceUpdateManager {
                         .context("An applied source resolution has no proposal edit")?;
                     edit_proves(edit, &current.working_text).map_err(|failure| {
                         anyhow::anyhow!(
-                            "An applied source resolution no longer proves against the working                              text: {failure:?}"
+                            "An applied source resolution no longer proves against the working text: {failure}"
                         )
                     })?;
                 }
