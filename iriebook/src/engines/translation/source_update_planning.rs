@@ -73,6 +73,10 @@ pub enum SourceUpdateRefusalReason {
         change_tokens: u32,
         available_after_essential: u32,
     },
+    KnowledgeSelectionExceedsAllowance {
+        guidance_tokens: u32,
+        allowance_tokens: u32,
+    },
 }
 
 pub fn plan(request: &SourceUpdatePlanningRequest<'_>) -> Result<SourceUpdatePlanOutcome> {

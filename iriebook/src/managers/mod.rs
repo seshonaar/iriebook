@@ -16,3 +16,4 @@ pub mod translation_guidance;
 pub mod translation_knowledge;
 pub mod translation_knowledge_import;
 pub mod translation_knowledge_revision;
+pub mod translation_source_update;

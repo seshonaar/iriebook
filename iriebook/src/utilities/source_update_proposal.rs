@@ -154,8 +154,21 @@ fn inspect_edit(
 }
 
 impl SourceUpdateEdit {
-    fn validate_against(&self, changes: &SourceChangeSet) -> Result<()> {
+    /// Deterministic identity for one operation's edit of one source change. One edit per
+    /// change is enforced, so the pair is a stable key.
+    pub fn id_for(operation: OperationId, change: &SourceChangeId) -> Uuid {
+        Uuid::new_v5(
+            &Uuid::NAMESPACE_OID,
+            format!("{operation}:{change}").as_bytes(),
+        )
+    }
+
+    fn validate_against(&self, operation: OperationId, changes: &SourceChangeSet) -> Result<()> {
         ensure!(!self.id.is_nil(), "A source-update edit needs an identity");
+        ensure!(
+            self.id == Self::id_for(operation, &self.change),
+            "A source-update edit identity does not belong to its operation and change"
+        );
         inspect_edit(
             changes,
             &self.change,
@@ -266,7 +279,7 @@ impl SourceUpdateProposal {
                 change_ids.insert(edit.change.clone()),
                 "A source-update proposal cannot address one change twice"
             );
-            edit.validate_against(&self.change_set)?;
+            edit.validate_against(self.provenance.operation, &self.change_set)?;
         }
         Ok(())
     }
@@ -291,6 +304,7 @@ impl SourceUpdateProposal {
 /// Resolve a model response against the exact change set. Missing changes are allowed;
 /// unknown, duplicate, malformed, or action-mismatched edits reject the whole response.
 pub fn resolve_model_response(
+    operation: OperationId,
     response: &str,
     changes: &SourceChangeSet,
 ) -> Result<Vec<SourceUpdateEdit>, ProposalViolation> {
@@ -323,7 +337,7 @@ pub fn resolve_model_response(
             return Err(ProposalViolation::DuplicateChange { index });
         }
         edits.push(SourceUpdateEdit {
-            id: Uuid::new_v4(),
+            id: SourceUpdateEdit::id_for(operation, &edit.change),
             change: edit.change,
             action: edit.action,
             target: edit.target,
