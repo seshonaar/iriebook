@@ -235,6 +235,32 @@ fn parse_tag(value: &str) -> Option<LanguageTag> {
     LanguageTag::parse(value).ok()
 }
 
+fn ro_labels() -> PreviousBooksLabels {
+    PreviousBooksLabels {
+        singular: PREVIOUS_BOOKS_SINGULAR_RO.trim(),
+        plural: PREVIOUS_BOOKS_PLURAL_RO.trim(),
+    }
+}
+
+fn en_labels() -> PreviousBooksLabels {
+    PreviousBooksLabels {
+        singular: PREVIOUS_BOOKS_SINGULAR_EN.trim(),
+        plural: PREVIOUS_BOOKS_PLURAL_EN.trim(),
+    }
+}
+
+fn de_labels() -> PreviousBooksLabels {
+    PreviousBooksLabels {
+        singular: PREVIOUS_BOOKS_SINGULAR_DE.trim(),
+        plural: PREVIOUS_BOOKS_PLURAL_DE.trim(),
+    }
+}
+
+/// The labels of every tested profile, used only to recognize legacy generated defaults.
+pub fn tested_previous_books_labels() -> [PreviousBooksLabels; 3] {
+    [ro_labels(), en_labels(), de_labels()]
+}
+
 fn profile_for(tag: &LanguageTag) -> PublicationLanguageProfile {
     match tag.primary() {
         "ro" => PublicationLanguageProfile {
@@ -245,10 +271,7 @@ fn profile_for(tag: &LanguageTag) -> PublicationLanguageProfile {
                 closing: '\u{201D}',
                 apostrophe: '\u{2019}',
             }),
-            previous_books: Some(PreviousBooksLabels {
-                singular: PREVIOUS_BOOKS_SINGULAR_RO.trim(),
-                plural: PREVIOUS_BOOKS_PLURAL_RO.trim(),
-            }),
+            previous_books: Some(ro_labels()),
         },
         "en" => PublicationLanguageProfile {
             language: "en".into(),
@@ -258,10 +281,7 @@ fn profile_for(tag: &LanguageTag) -> PublicationLanguageProfile {
                 closing: '\u{201D}',
                 apostrophe: '\u{2019}',
             }),
-            previous_books: Some(PreviousBooksLabels {
-                singular: PREVIOUS_BOOKS_SINGULAR_EN.trim(),
-                plural: PREVIOUS_BOOKS_PLURAL_EN.trim(),
-            }),
+            previous_books: Some(en_labels()),
         },
         "de" => PublicationLanguageProfile {
             language: "de".into(),
@@ -271,10 +291,7 @@ fn profile_for(tag: &LanguageTag) -> PublicationLanguageProfile {
                 closing: '\u{201C}',
                 apostrophe: '\u{2019}',
             }),
-            previous_books: Some(PreviousBooksLabels {
-                singular: PREVIOUS_BOOKS_SINGULAR_DE.trim(),
-                plural: PREVIOUS_BOOKS_PLURAL_DE.trim(),
-            }),
+            previous_books: Some(de_labels()),
         },
         _ => generic_profile(tag.primary()),
     }
