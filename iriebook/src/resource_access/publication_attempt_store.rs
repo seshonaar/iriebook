@@ -27,6 +27,10 @@ pub trait PublicationAttemptStore: Send + Sync + std::fmt::Debug {
         edition_id: EditionId,
     ) -> Result<String, PublicationAttemptStoreError>;
 
+    fn ensure_outside_book(&self, _book_path: &Path) -> Result<(), PublicationAttemptStoreError> {
+        Ok(())
+    }
+
     fn acquire(
         &self,
         instance_key: &str,
@@ -141,6 +145,24 @@ impl LocalPublicationAttemptStore {
 }
 
 impl PublicationAttemptStore for LocalPublicationAttemptStore {
+    fn ensure_outside_book(&self, book_path: &Path) -> Result<(), PublicationAttemptStoreError> {
+        let canonical_book = book_path
+            .canonicalize()
+            .unwrap_or_else(|_| book_path.to_path_buf());
+        let root = self
+            .root
+            .canonicalize()
+            .unwrap_or_else(|_| self.root.clone());
+        if root.starts_with(&canonical_book) {
+            return Err(PublicationAttemptStoreError::UnsupportedLocation(format!(
+                "{} is inside the book path {}",
+                self.root.display(),
+                book_path.display()
+            )));
+        }
+        Ok(())
+    }
+
     fn instance_key(
         &self,
         book_path: &Path,
@@ -190,7 +212,16 @@ impl PublicationAttemptStore for LocalPublicationAttemptStore {
         let Some(active) = active else {
             return Ok(None);
         };
-        self.load(&folder, active.attempt).map(Some)
+        match self.load(&folder, active.attempt) {
+            Ok(attempt) => Ok(Some(attempt)),
+            Err(PublicationAttemptStoreError::Missing) => {
+                // A dangling active index (record lost/copy interrupted) must not wedge the
+                // edition forever. Clear it and treat the edition as having no active attempt.
+                let _ = fs::remove_file(active_path);
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     fn load_attempt(
