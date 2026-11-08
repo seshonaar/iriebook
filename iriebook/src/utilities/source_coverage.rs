@@ -48,6 +48,8 @@ pub struct ChapterSourceCoverage {
     /// The chapter is retained from an earlier observed structure. Its source comparison
     /// describes that last observation; structural resolution is a separate decision.
     pub retained: bool,
+    /// The chapter is explicitly retired from publication. It keeps wording and history.
+    pub retired: bool,
     pub changes: Vec<SourceChangeCoverage>,
 }
 
@@ -88,5 +90,19 @@ impl SourceCoverageReport {
 
     pub fn unknown_count(&self) -> usize {
         self.count(SourceCoverageStatus::Unknown)
+    }
+
+    /// Stale, active chapters that need a narrow source update.
+    pub fn affected(&self) -> impl Iterator<Item = &ChapterSourceCoverage> {
+        self.chapters.iter().filter(|chapter| {
+            chapter.status == SourceCoverageStatus::Stale && !chapter.retained && !chapter.retired
+        })
+    }
+
+    /// Retained chapters awaiting an explicit keep/retire decision.
+    pub fn retained(&self) -> impl Iterator<Item = &ChapterSourceCoverage> {
+        self.chapters
+            .iter()
+            .filter(|chapter| chapter.retained && !chapter.retired)
     }
 }

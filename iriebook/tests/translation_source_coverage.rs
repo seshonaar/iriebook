@@ -34,6 +34,7 @@ fn chapter(source: SnapshotId, working: SnapshotId) -> EditorialChapter {
         working,
         acceptances: Vec::new(),
         source_resolutions: Vec::new(),
+        retired: false,
     }
 }
 

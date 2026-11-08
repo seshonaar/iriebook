@@ -1,7 +1,8 @@
 use iriebook::{
     managers::{
         editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
-        source_structure::SourceStructureManager,
+        source_coverage::SourceCoverageManager, source_structure::SourceStructureManager,
+        translation_source_update::TranslationSourceUpdateManager,
     },
     resource_access::{editorial_drafts::EditorialDraftStore, translation_store::TranslationStore},
     utilities::{
@@ -647,4 +648,76 @@ fn retained_reference_heading_keeps_the_full_markdown_context_for_later_alignmen
         .preview(&f.edition, &f.draft, review)
         .unwrap();
     assert_eq!(preview.alignment.matches[0].id, first);
+}
+
+#[test]
+fn a_retained_chapter_can_be_retired_and_restored_without_losing_history() {
+    let mut f = Fixture::new();
+    let baseline = f.draft.baseline.clone();
+    let review = f.refresh("## Two\nSecond\n");
+    let adopted = SourceStructureManager::default()
+        .adopt(
+            &f.edition,
+            &f.draft,
+            review,
+            &[choice(0, Some(baseline.chapters[1].id))],
+        )
+        .unwrap();
+    let retained_id = baseline.chapters[0].id;
+    let workspace = EditorialManager::default().open(&f.edition).unwrap();
+    assert_eq!(
+        workspace
+            .state
+            .observed_descriptor(retained_id)
+            .map(|(_, retained)| retained),
+        Some(true)
+    );
+    let retired = TranslationSourceUpdateManager::default()
+        .set_retired(&f.edition, &workspace.state, retained_id, true)
+        .unwrap();
+    let chapter = retired
+        .state
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == retained_id)
+        .unwrap();
+    assert!(chapter.retired);
+    assert!(!chapter.acceptances.is_empty());
+    assert_eq!(
+        fs::read_to_string(f.edition.join("manuscript.md")).unwrap(),
+        "Second wording 🦇\n"
+    );
+    assert!(
+        EditorialManager::default()
+            .accept_chapter(&f.edition, &retired.state, retained_id)
+            .is_err()
+    );
+    let projection = SourceCoverageManager::default()
+        .project(&f.edition)
+        .unwrap();
+    assert_eq!(projection.retained().count(), 0);
+    assert!(
+        projection
+            .chapters
+            .iter()
+            .any(|chapter| chapter.chapter == retained_id && chapter.retired)
+    );
+
+    let restored = TranslationSourceUpdateManager::default()
+        .set_retired(&f.edition, &retired.state, retained_id, false)
+        .unwrap();
+    assert!(
+        !restored
+            .state
+            .chapters
+            .iter()
+            .find(|chapter| chapter.id == retained_id)
+            .unwrap()
+            .retired
+    );
+    assert_eq!(
+        fs::read_to_string(f.edition.join("manuscript.md")).unwrap(),
+        "Second wording 🦇\nFirst wording\r\n\r\n"
+    );
+    let _ = adopted;
 }

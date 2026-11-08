@@ -87,6 +87,11 @@ pub struct EditorialChapter {
     /// Explicit source-change resolutions. Empty on records written before M5.2.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub source_resolutions: Vec<super::source_evolution::SourceResolution>,
+    /// Publication retirement decision. Only retained chapters are eligible in M5.7.
+    /// Retired chapters keep all snapshots and acceptance history but are excluded from
+    /// the publication manuscript.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retired: bool,
 }
 
 impl EditorialChapter {
@@ -216,6 +221,7 @@ pub struct EditorialChapterText {
     pub working: String,
     pub edited_since_acceptance: bool,
     pub retained: bool,
+    pub retired: bool,
     /// Compares the last adopted observation, not the live filesystem. Accepting
     /// wording never clears this difference from its captured translation source.
     pub observed_source_differs: bool,

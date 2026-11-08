@@ -83,6 +83,7 @@ pub fn adopt(
                     working: empty.id.clone(),
                     acceptances: Vec::new(),
                     source_resolutions: Vec::new(),
+                    retired: false,
                 },
                 String::new(),
             )

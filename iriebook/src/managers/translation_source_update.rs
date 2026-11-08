@@ -752,6 +752,54 @@ impl TranslationSourceUpdateManager {
         Ok(None)
     }
 
+    /// Keep or retire a retained chapter. Retirement is a publication decision: the chapter
+    /// keeps its wording, snapshots and acceptance history but is excluded from the manuscript.
+    pub fn set_retired(
+        &self,
+        edition: &Path,
+        expected: &EditorialState,
+        chapter: ChapterId,
+        retired: bool,
+    ) -> Result<EditorialWorkspace> {
+        let observed = expected
+            .observed_descriptor(chapter)
+            .context("The chapter has no adopted observation")?;
+        ensure!(
+            observed.1,
+            "Only a retained chapter can be retired or restored"
+        );
+        let target = expected
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == chapter)
+            .context("Chapter does not belong to this edition")?;
+        ensure!(
+            target.retired != retired,
+            "The chapter already has that retirement state"
+        );
+        let text = EditorialStore::read_snapshot(edition, &target.working)?;
+        let edits = self
+            .editorial
+            .edits_with_replacement(edition, expected, chapter, &text)?;
+        let mut baseline = expected.clone();
+        baseline
+            .chapters
+            .iter_mut()
+            .find(|candidate| candidate.id == chapter)
+            .context("Chapter disappeared during retirement")?
+            .retired = retired;
+        let (next, snapshots) =
+            self.editorial
+                .transitions
+                .plan_edits(&baseline, &edits, Uuid::new_v4())?;
+        let lease = EditorialStore::lease(edition)?;
+        self.editorial
+            .prepare(&lease, Some(expected), &next, &snapshots, None)?;
+        lease.finish()?;
+        drop(lease);
+        self.editorial.workspace_from(edition, next)
+    }
+
     /// Advance a chapter's coverage to its current observation. Every current source change
     /// must be explicitly resolved and its resolution must still prove against the working
     /// text; the transition updates the covered source and appends one acceptance.
