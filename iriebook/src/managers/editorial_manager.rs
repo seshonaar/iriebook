@@ -10,6 +10,7 @@ use crate::{
     utilities::{
         editorial::{
             EditorialChapter, EditorialChapterText, EditorialState, EditorialWorkspace, Snapshot,
+            SnapshotContents,
         },
         editorial_drafts::ChapterEdit,
         translation::TRANSLATION_FORMAT_VERSION,
@@ -72,6 +73,7 @@ impl EditorialManager {
                     captured_manuscript: None,
                     working: empty.id.clone(),
                     acceptances: Vec::new(),
+                    source_resolutions: Vec::new(),
                 };
                 snapshots.push(source);
                 chapter
@@ -104,11 +106,21 @@ impl EditorialManager {
     /// Read-only open for view projections. Same state and captured-snapshot validation,
     /// without taking the edition's writer lease while the snapshots are read.
     pub fn open_readonly(&self, edition: &Path) -> Result<EditorialWorkspace> {
+        let (state, _) = self.open_readonly_evidence(edition)?;
+        workspace(edition, state)
+    }
+
+    /// Read-only state plus every referenced snapshot, already validated. Projections that
+    /// need source evidence use this rather than reading the state twice.
+    pub fn open_readonly_evidence(
+        &self,
+        edition: &Path,
+    ) -> Result<(EditorialState, SnapshotContents)> {
         let state = EditorialStore::read_state(edition)?;
         let snapshots = EditorialStore::read_state_snapshots(edition, &state)?;
         self.transitions
             .validate_state(&state, &snapshots, self.chapters.as_ref())?;
-        workspace(edition, state)
+        Ok((state, snapshots))
     }
 
     pub fn save_chapter(

@@ -150,6 +150,19 @@ pub trait SourceEvolutionEngine: Send + Sync {
         observed: &str,
     ) -> anyhow::Result<crate::utilities::source_evolution::SourceChangeSet>;
 }
+
+/// Project chapter source coverage from immutable evidence and the explicit resolution
+/// ledger. The projection never advances coverage or mutates editorial state.
+pub trait SourceCoverageEngine: Send + Sync {
+    fn project_chapter(
+        &self,
+        chapter: &crate::utilities::editorial::EditorialChapter,
+        observed: Option<&crate::utilities::source_structure::ObservedSourceChapter>,
+        retained: bool,
+        change_set: &crate::utilities::source_evolution::SourceChangeSet,
+        contents: &crate::utilities::editorial::SnapshotContents,
+    ) -> anyhow::Result<crate::utilities::source_coverage::ChapterSourceCoverage>;
+}
 /// Trait for quote validation engines
 ///
 /// Implementations of this trait validate text content for proper quote usage,

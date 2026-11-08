@@ -4,8 +4,13 @@
 //! deterministic paragraph diff lives in the engine layer; storage and managers consume
 //! these values without re-deriving them.
 
-use super::hash::{Sha256Digest, is_lowercase_sha256};
+use super::{
+    chapter_operations::OperationId,
+    editorial::SnapshotId,
+    hash::{Sha256Digest, is_lowercase_sha256},
+};
 use anyhow::{Result, ensure};
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 /// Identity of the paragraph-diff algorithm. Recorded with plans so a build that
@@ -53,6 +58,83 @@ pub enum SourceChangeKind {
     Insert,
     Replace,
     Delete,
+}
+
+/// The kind of explicit evidence that resolved one source change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceResolutionKind {
+    Applied,
+    Manual,
+    NoChangeNeeded,
+}
+
+/// One explicit resolution in a chapter's source-resolution ledger. A resolution is
+/// evidence for a particular working text; coverage advancement revalidates it rather
+/// than treating presence in the ledger as a permanent claim.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum SourceResolution {
+    Applied {
+        change: SourceChangeId,
+        working: SnapshotId,
+        resolved_at: DateTime<Utc>,
+        operation: OperationId,
+    },
+    Manual {
+        change: SourceChangeId,
+        working: SnapshotId,
+        resolved_at: DateTime<Utc>,
+        rationale: String,
+    },
+    NoChangeNeeded {
+        change: SourceChangeId,
+        working: SnapshotId,
+        resolved_at: DateTime<Utc>,
+        rationale: String,
+    },
+}
+
+impl SourceResolution {
+    pub fn change(&self) -> &SourceChangeId {
+        match self {
+            Self::Applied { change, .. }
+            | Self::Manual { change, .. }
+            | Self::NoChangeNeeded { change, .. } => change,
+        }
+    }
+
+    pub fn working(&self) -> &SnapshotId {
+        match self {
+            Self::Applied { working, .. }
+            | Self::Manual { working, .. }
+            | Self::NoChangeNeeded { working, .. } => working,
+        }
+    }
+
+    pub fn kind(&self) -> SourceResolutionKind {
+        match self {
+            Self::Applied { .. } => SourceResolutionKind::Applied,
+            Self::Manual { .. } => SourceResolutionKind::Manual,
+            Self::NoChangeNeeded { .. } => SourceResolutionKind::NoChangeNeeded,
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        match self {
+            Self::Applied { operation, .. } => ensure!(
+                !operation.is_nil(),
+                "An applied source resolution must name its operation"
+            ),
+            Self::Manual { rationale, .. } | Self::NoChangeNeeded { rationale, .. } => {
+                ensure!(
+                    !rationale.trim().is_empty(),
+                    "A manual source resolution must carry a rationale"
+                );
+            }
+        }
+        Ok(())
+    }
 }
 
 impl SourceChangeKind {
@@ -146,6 +228,16 @@ pub struct SourceChangeSet {
 }
 
 impl SourceChangeSet {
+    /// An exact no-change result for the current algorithm. The digest is the same one
+    /// `diff_sources` produces for two equal snapshots.
+    pub fn empty() -> Self {
+        Self {
+            algorithm: SOURCE_CHANGE_ALGORITHM.to_owned(),
+            digest: Sha256Digest::of(&format!("{SOURCE_CHANGE_ALGORITHM}\u{1e}")),
+            changes: Vec::new(),
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(
             !self.algorithm.trim().is_empty(),

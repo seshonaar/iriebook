@@ -82,6 +82,7 @@ pub fn adopt(
                     captured_manuscript: Some(source_snapshot.id.clone()),
                     working: empty.id.clone(),
                     acceptances: Vec::new(),
+                    source_resolutions: Vec::new(),
                 },
                 String::new(),
             )

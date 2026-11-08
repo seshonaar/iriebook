@@ -233,6 +233,7 @@ fn baseline() -> EditorialState {
                 captured_manuscript: None,
                 working: SnapshotId::for_text("Old wording\n"),
                 acceptances: Vec::new(),
+                source_resolutions: Vec::new(),
             },
             EditorialChapter {
                 id: ChapterId::new(),
@@ -242,6 +243,7 @@ fn baseline() -> EditorialState {
                 captured_manuscript: None,
                 working: SnapshotId::for_text(""),
                 acceptances: Vec::new(),
+                source_resolutions: Vec::new(),
             },
         ],
     };

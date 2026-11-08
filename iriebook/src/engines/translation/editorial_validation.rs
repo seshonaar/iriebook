@@ -124,6 +124,16 @@ pub fn validate_state(
             );
             chapters.detect(translation)?;
         }
+        let mut resolved_changes = HashSet::new();
+        for resolution in &chapter.source_resolutions {
+            resolution.validate()?;
+            ensure!(
+                resolved_changes.insert(resolution.change().clone()),
+                "A chapter cannot resolve the same source change twice"
+            );
+            text(resolution.working())
+                .context("A source resolution must reference a captured working snapshot")?;
+        }
     }
     ensure!(
         *text(&state.manuscript)? == manuscript,
