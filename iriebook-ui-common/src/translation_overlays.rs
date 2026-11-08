@@ -4,8 +4,9 @@
 //! from the same knowledge file the knowledge panel reads. The widget receives UTF-16 offsets and
 //! accessible labels; it never searches the text, resolves a finding, or decides priority.
 
+use crate::edition_lineage::edition_folder;
 use crate::translation_assessment::{TranslationAssessmentService, navigation_range};
-use anyhow::{Context, Result};
+use anyhow::Result;
 use iriebook::{
     managers::translation_knowledge::TranslationKnowledgeManager,
     utilities::{
@@ -15,7 +16,6 @@ use iriebook::{
 };
 use serde::Serialize;
 use specta::Type;
-use std::path::Path;
 
 /// Declared overlay priority. A new kind is inserted here once; the widget never ranks.
 const OVERLAY_PRIORITY: [&str; 2] = ["finding", "terminology"];
@@ -65,7 +65,7 @@ pub fn overlays(
     source_text: &str,
     translation_text: &str,
 ) -> Result<OverlayView> {
-    let edition = edition_path(book_path)?;
+    let edition = edition_folder(book_path)?;
     // This reuses the panel's full projection. If overlay fetches become frequent, narrow this to
     // the latest verified report plus its findings instead of listing/inspecting every operation.
     let view = assessment.view(book_path, library_path, chapter, translation_text)?;
@@ -213,12 +213,4 @@ fn resolve_priority(mut spans: Vec<OverlaySpan>) -> Vec<OverlaySpan> {
 
 fn overlaps(left: &OverlaySpan, right: &OverlaySpan) -> bool {
     left.start < right.end && right.start < left.end
-}
-
-fn edition_path(book_path: &str) -> Result<std::path::PathBuf> {
-    Path::new(book_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .context("An edition manuscript path is required")
 }

@@ -17,7 +17,7 @@ use iriebook::{
         TranslationKnowledgeRevisionManager,
     },
     resource_access::{
-        translation_connections::{ConnectionId, ConnectionSettings, TranslationConnections},
+        translation_connections::TranslationConnections,
         translation_providers::{ProviderConfig, build},
         translation_store::TranslationStore,
     },
@@ -215,8 +215,6 @@ impl TranslationKnowledgeRevisionService {
         progress: ProgressSink,
         finish: FinishSink,
     ) -> Result<KnowledgeRevisionStartView> {
-        let runtime = tokio::runtime::Handle::try_current()
-            .context("Knowledge revision must be started from an async host context")?;
         let edition = edition_folder(book_path)?;
         let config = self.compose(request.connection.as_deref())?;
         let effort = config.reasoning_effort.unwrap_or_default();
@@ -248,13 +246,15 @@ impl TranslationKnowledgeRevisionService {
                 let view = operation_view(&operation);
                 let id = operation.id;
                 let service = Arc::clone(self);
-                runtime.spawn(async move {
-                    let result = service
-                        .drive(&edition, id, &*provider, Some(progress.as_ref()))
-                        .await
-                        .map_err(|error| format!("{error:#}"));
-                    finish(result);
-                });
+                crate::run_progress::spawn_detached(
+                    "Knowledge revision must be started from an async host context",
+                    async move {
+                        service
+                            .drive(&edition, id, &*provider, Some(progress.as_ref()))
+                            .await
+                    },
+                    finish,
+                )?;
                 Ok(KnowledgeRevisionStartView {
                     state: "planned".into(),
                     operation: Some(view),
@@ -287,13 +287,15 @@ impl TranslationKnowledgeRevisionService {
                 let view = operation_view(&operation);
                 let id = operation.id;
                 let service = Arc::clone(self);
-                runtime.spawn(async move {
-                    let result = service
-                        .drive(&edition, id, &*provider, Some(progress.as_ref()))
-                        .await
-                        .map_err(|error| format!("{error:#}"));
-                    finish(result);
-                });
+                crate::run_progress::spawn_detached(
+                    "Knowledge revision must be started from an async host context",
+                    async move {
+                        service
+                            .drive(&edition, id, &*provider, Some(progress.as_ref()))
+                            .await
+                    },
+                    finish,
+                )?;
                 Ok(KnowledgeRevisionStartView {
                     state: "planned".into(),
                     operation: Some(view),
@@ -412,18 +414,11 @@ impl TranslationKnowledgeRevisionService {
     }
 
     fn compose(&self, connection: Option<&str>) -> Result<ProviderConfig> {
-        let settings: ConnectionSettings = self.connections.load()?;
-        let id = match connection {
-            Some(id) => ConnectionId::try_from(id)?,
-            None => settings
-                .roles
-                .knowledge
-                .or(settings.roles.translator)
-                .context(
-                    "Choose a knowledge-revision or translator connection before reviewing knowledge",
-                )?,
-        };
-        self.connections.compose(&settings, id)
+        self.connections.compose_for(
+            connection,
+            |settings| settings.roles.knowledge.or(settings.roles.translator),
+            "Choose a knowledge-revision or translator connection before reviewing knowledge",
+        )
     }
 }
 

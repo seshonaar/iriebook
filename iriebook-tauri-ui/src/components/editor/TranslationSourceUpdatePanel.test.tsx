@@ -49,6 +49,9 @@ function coverage(overrides: Partial<SourceCoverageView> = {}): SourceCoverageVi
         retained: false,
         retired: false,
         published: true,
+        affected: true,
+        can_retire: false,
+        can_restore: false,
         covered_source: "sha256:covered",
         observed_source: "sha256:observed",
         change_count: 1,
@@ -72,6 +75,9 @@ function coverage(overrides: Partial<SourceCoverageView> = {}): SourceCoverageVi
         retained: true,
         retired: false,
         published: true,
+        affected: false,
+        can_retire: true,
+        can_restore: false,
         covered_source: "sha256:covered-two",
         observed_source: null,
         change_count: 0,
@@ -101,6 +107,8 @@ function operation(overrides: Partial<SourceUpdateOperationView> = {}): SourceUp
     updated_at: "2026-01-01T00:00:00Z",
     total_batches: 1,
     completed_batches: 0,
+    can_resume: true,
+    can_stop: true,
     resumable_batches: [0],
     failed_batches: [],
     rejected_batches: [],
@@ -142,17 +150,25 @@ function renderPanel(onWorkspace = vi.fn()) {
 }
 
 let progressListener: ((event: { payload: SourceUpdateOperationView }) => void) | null = null;
+let finishedListener: ((event: { payload: { state: string; operation: SourceUpdateOperationView | null; acknowledgement_required: number[]; reason: string | null; message: string | null } }) => void) | null = null;
 
 describe("TranslationSourceUpdatePanel", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     progressListener = null;
+    finishedListener = null;
     mocked.translationSourceCoverage.mockResolvedValue({ status: "ok", data: coverage() });
     mocked.translationSourceUpdateOperations.mockResolvedValue({ status: "ok", data: [] });
     mocked.translationSourceUpdateStart.mockResolvedValue({ status: "ok", data: null });
     (mockedEvents.translationSourceUpdateProgressEvent.listen as unknown as Mock).mockImplementation(
       (listener: typeof progressListener) => {
         progressListener = listener;
+        return Promise.resolve(() => {});
+      },
+    );
+    (mockedEvents.translationSourceUpdateFinishedEvent.listen as unknown as Mock).mockImplementation(
+      (listener: typeof finishedListener) => {
+        finishedListener = listener;
         return Promise.resolve(() => {});
       },
     );
@@ -182,6 +198,20 @@ describe("TranslationSourceUpdatePanel", () => {
     ));
   });
 
+  it("does not carry one chapter's plan summary into another chapter", async () => {
+    mocked.translationSourceUpdatePreview.mockResolvedValue({ status: "ok", data: preview() });
+    const user = userEvent.setup();
+    renderPanel();
+
+    const detail = await screen.findByTestId("source-update-detail");
+    await user.click(within(detail).getByRole("button", { name: "translation.sourceUpdate.plan" }));
+    expect(await screen.findByTestId("source-plan-summary")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Two" }));
+    expect(screen.queryByTestId("source-plan-summary")).toBeNull();
+    expect(screen.queryByTestId("source-update-status")).toBeNull();
+  });
+
   it("shows live progress and offers resume and stop for an unfinished attempt", async () => {
     mocked.translationSourceUpdateOperations.mockResolvedValue({ status: "ok", data: [operation()] });
     mocked.translationSourceUpdateCancel.mockResolvedValue({ status: "ok", data: operation({ status: "incomplete", resumable_batches: [0] }) });
@@ -201,6 +231,28 @@ describe("TranslationSourceUpdatePanel", () => {
     await waitFor(() => expect(mocked.translationSourceUpdateCancel).toHaveBeenCalledWith(
       "/library/english/manuscript.md", "operation-1",
     ));
+  });
+
+  it("renders a refused outcome by its typed reason rather than core prose", async () => {
+    mocked.translationSourceUpdatePreview.mockResolvedValue({ status: "ok", data: preview() });
+    const user = userEvent.setup();
+    renderPanel();
+
+    const detail = await screen.findByTestId("source-update-detail");
+    await user.click(within(detail).getByRole("button", { name: "translation.sourceUpdate.plan" }));
+    await user.click(screen.getByRole("button", { name: "translation.sourceUpdate.start" }));
+    act(() => finishedListener?.({
+      payload: {
+        state: "refused",
+        operation: null,
+        acknowledgement_required: [],
+        reason: "change_exceeds_budget",
+        message: "Core English prose that must not be the UI copy.",
+      },
+    }));
+
+    expect(await screen.findByTestId("source-update-outcome")).toHaveTextContent("translation.sourceUpdate.reason.change_exceeds_budget");
+    expect(screen.queryByText("Core English prose that must not be the UI copy.")).toBeNull();
   });
 
   it("retires a retained chapter through the explicit workspace transition", async () => {
@@ -223,6 +275,8 @@ describe("TranslationSourceUpdatePanel", () => {
     const retired = coverage();
     retired.chapters[1].retired = true;
     retired.chapters[1].published = false;
+    retired.chapters[1].can_retire = false;
+    retired.chapters[1].can_restore = true;
     retired.retired_count = 1;
     mocked.translationSourceCoverage.mockResolvedValue({ status: "ok", data: retired });
     mocked.translationSourceRetire.mockResolvedValue({

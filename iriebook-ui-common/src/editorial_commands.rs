@@ -5,27 +5,19 @@ mod presentation;
 mod types;
 pub use types::*;
 
-use crate::editorial_sessions::EditorialSessions;
-use anyhow::{Context, Result};
+use crate::{edition_lineage::edition_folder, editorial_sessions::EditorialSessions};
+use anyhow::Result;
 use iriebook::utilities::{
     editorial_drafts::{ChapterEdit, EditorialToken},
     source_structure::SourceSectionAssignment,
 };
-use std::path::Path;
-
-fn edition(book_path: &str) -> Result<&Path> {
-    Path::new(book_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .context("An edition manuscript path is required")
-}
 
 pub fn open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorWorkspace> {
-    presentation::workspace(sessions.open(edition(book_path)?)?)
+    presentation::workspace(sessions.open(&edition_folder(book_path)?)?)
 }
 
 pub fn inspect_open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorOpening> {
-    opening(sessions.inspect_open(edition(book_path)?)?)
+    opening(sessions.inspect_open(&edition_folder(book_path)?)?)
 }
 
 pub fn reconnect(
@@ -79,7 +71,7 @@ pub fn live_recovery(
 }
 
 pub fn recover_open(sessions: &EditorialSessions, book_path: &str) -> Result<EditorOpening> {
-    opening(sessions.recover_for_open(edition(book_path)?)?)
+    opening(sessions.recover_for_open(&edition_folder(book_path)?)?)
 }
 
 fn opening(state: crate::editorial_sessions::EditorialOpeningState) -> Result<EditorOpening> {
@@ -101,7 +93,7 @@ fn opening(state: crate::editorial_sessions::EditorialOpeningState) -> Result<Ed
 
 pub fn checkpoints(sessions: &EditorialSessions, book_path: &str) -> Result<Vec<EditorCheckpoint>> {
     Ok(sessions
-        .available_checkpoints(edition(book_path)?)?
+        .available_checkpoints(&edition_folder(book_path)?)?
         .iter()
         .map(presentation::checkpoint)
         .collect())
@@ -113,13 +105,13 @@ pub fn resume(
     checkpoint_id: &str,
 ) -> Result<EditorWorkspace> {
     presentation::workspace(sessions.resume(
-        edition(book_path)?,
+        &edition_folder(book_path)?,
         EditorialToken::parse_str(checkpoint_id)?,
     )?)
 }
 
 pub fn recover(sessions: &EditorialSessions, book_path: &str) -> Result<()> {
-    sessions.recover_interrupted_save(edition(book_path)?)
+    sessions.recover_interrupted_save(&edition_folder(book_path)?)
 }
 
 pub fn apply(sessions: &EditorialSessions, request: EditorRequest) -> Result<EditorWorkspace> {

@@ -58,6 +58,22 @@ impl ChapterSourceCoverage {
         !self.retired
     }
 
+    /// Stale, active chapters that need a narrow source update. The one eligibility rule
+    /// shared by the report and every presentation surface.
+    pub fn is_affected(&self) -> bool {
+        self.status == SourceCoverageStatus::Stale && !self.retained && self.is_published()
+    }
+
+    /// Only a retained, published chapter may be retired.
+    pub fn can_retire(&self) -> bool {
+        self.retained && self.is_published()
+    }
+
+    /// Any retired chapter may be restored, including one adoption made active again.
+    pub fn can_restore(&self) -> bool {
+        self.retired
+    }
+
     pub fn unresolved(&self) -> impl Iterator<Item = &SourceChange> {
         self.changes
             .iter()
@@ -98,11 +114,7 @@ impl SourceCoverageReport {
 
     /// Stale, active chapters that need a narrow source update.
     pub fn affected(&self) -> impl Iterator<Item = &ChapterSourceCoverage> {
-        self.chapters.iter().filter(|chapter| {
-            chapter.status == SourceCoverageStatus::Stale
-                && !chapter.retained
-                && chapter.is_published()
-        })
+        self.chapters.iter().filter(|chapter| chapter.is_affected())
     }
 
     /// Retained chapters awaiting an explicit keep/retire decision.

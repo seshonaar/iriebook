@@ -4,6 +4,7 @@
 //! edition/source paths, converts their durable shapes into UI values, and parses the small input
 //! vocabulary a form uses. It owns no rule about what knowledge means.
 
+use crate::edition_lineage::edition_folder;
 use crate::edition_lineage::resolve_edition_source;
 use anyhow::{Context, Result, bail, ensure};
 use iriebook::{
@@ -114,7 +115,7 @@ pub fn save_instructions(
 }
 
 pub fn knowledge_view(book_path: &str) -> Result<KnowledgeView> {
-    let edition = edition_path(book_path)?;
+    let edition = edition_folder(book_path)?;
     Ok(view(TranslationKnowledgeManager.read(&edition)?))
 }
 
@@ -123,7 +124,7 @@ pub fn add(
     expected_revision: Option<&str>,
     draft: KnowledgeEntryDraft,
 ) -> Result<KnowledgeView> {
-    let edition = edition_path(book_path)?;
+    let edition = edition_folder(book_path)?;
     let expected = parse_revision(expected_revision)?;
     let kind = kind(draft.kind)?;
     Ok(view(Some(TranslationKnowledgeManager.add(
@@ -140,7 +141,7 @@ pub fn replace(
     id: &str,
     draft: KnowledgeEntryDraft,
 ) -> Result<KnowledgeView> {
-    let edition = edition_path(book_path)?;
+    let edition = edition_folder(book_path)?;
     let expected = parse_revision(expected_revision)?
         .context("Knowledge has not been recorded for this edition")?;
     let id = parse_knowledge_id(id)?;
@@ -160,7 +161,7 @@ pub fn set_status(
     id: &str,
     status: &str,
 ) -> Result<KnowledgeView> {
-    let edition = edition_path(book_path)?;
+    let edition = edition_folder(book_path)?;
     let expected = parse_revision(expected_revision)?
         .context("Knowledge has not been recorded for this edition")?;
     let id = parse_knowledge_id(id)?;
@@ -175,7 +176,7 @@ pub fn set_status(
 }
 
 pub fn remove(book_path: &str, expected_revision: Option<&str>, id: &str) -> Result<KnowledgeView> {
-    let edition = edition_path(book_path)?;
+    let edition = edition_folder(book_path)?;
     let expected = parse_revision(expected_revision)?
         .context("Knowledge has not been recorded for this edition")?;
     let id = parse_knowledge_id(id)?;
@@ -313,21 +314,13 @@ fn parse_knowledge_id(id: &str) -> Result<KnowledgeId> {
 }
 
 fn paths(book_path: &str, library_path: &str) -> Result<(std::path::PathBuf, std::path::PathBuf)> {
-    let edition = edition_path(book_path)?;
+    let edition = edition_folder(book_path)?;
     let (edition, source_manuscript) = resolve_edition_source(Path::new(library_path), &edition)?;
     let source = source_manuscript
         .parent()
         .context("Source manuscript has no book folder")?
         .to_path_buf();
     Ok((edition, source))
-}
-
-fn edition_path(book_path: &str) -> Result<std::path::PathBuf> {
-    Path::new(book_path)
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .map(Path::to_path_buf)
-        .context("An edition manuscript path is required")
 }
 
 fn status_label(status: KnowledgeStatus) -> &'static str {
