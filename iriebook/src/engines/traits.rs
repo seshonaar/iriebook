@@ -287,6 +287,27 @@ pub trait WordAnalyzerEngine: Send + Sync {
     ) -> Result<AnalysisResult, IrieBookError>;
 }
 
+/// Typed outcome for the generated previous-books page.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum PreviousBooksOutcome {
+    /// No previous books, so no page is needed.
+    #[default]
+    NotNeeded,
+    /// Previous books exist, but the profile has no labels and no custom template.
+    SkippedNoLabels,
+    /// A page was rendered.
+    Rendered(String),
+}
+
+impl PreviousBooksOutcome {
+    pub fn rendered(&self) -> Option<&str> {
+        match self {
+            Self::Rendered(page) => Some(page),
+            Self::NotNeeded | Self::SkippedNoLabels => None,
+        }
+    }
+}
+
 /// Trait for markdown transformation engines
 ///
 /// Implementations of this trait transform markdown structure for ebook formatting,
@@ -332,7 +353,7 @@ pub trait MarkdownTransformEngine: Send + Sync {
         book_folder: &std::path::Path,
         labels: PublicationLabels,
         previous_books: &[SeriesBook],
-    ) -> Result<Option<String>, IrieBookError>;
+    ) -> Result<PreviousBooksOutcome, IrieBookError>;
 }
 
 /// Result of word replacement

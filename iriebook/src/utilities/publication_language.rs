@@ -96,7 +96,7 @@ impl PublicationLabels {
 }
 
 /// A typed disagreement between the edition manifest and metadata.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct LanguageMismatch {
     pub edition_target: String,
     pub metadata_language: String,
@@ -107,6 +107,8 @@ pub struct LanguageMismatch {
 pub struct PublicationLanguageSelection {
     pub profile: PublicationLanguageProfile,
     pub selection: LanguageSelection,
+    /// The one selected valid tag, or `None` for absent/invalid metadata.
+    pub selected_tag: Option<LanguageTag>,
     pub mismatch: Option<LanguageMismatch>,
     /// Present when metadata carried a language that is not a valid tag, even if an
     /// edition target supplied the profile.
@@ -119,14 +121,23 @@ pub struct PublicationLanguageSummary {
     pub language: String,
     pub support: LanguageSupport,
     pub selection: LanguageSelection,
+    pub mismatch: Option<LanguageMismatch>,
+    pub invalid_metadata_language: Option<String>,
 }
 
 impl PublicationLanguageSelection {
     pub fn summary(&self) -> PublicationLanguageSummary {
         PublicationLanguageSummary {
-            language: self.profile.language.clone(),
+            language: self
+                .selected_tag
+                .as_ref()
+                .map(LanguageTag::as_str)
+                .unwrap_or("und")
+                .to_owned(),
             support: self.profile.support,
             selection: self.selection,
+            mismatch: self.mismatch.clone(),
+            invalid_metadata_language: self.invalid_metadata_language.clone(),
         }
     }
 }
@@ -155,13 +166,21 @@ impl PublicationLanguageProfile {
             .filter(|_| metadata.is_none())
             .map(str::to_owned);
 
-        let (profile, selection) = match (&edition, &metadata) {
-            (Some(edition), _) => (profile_for(edition), LanguageSelection::Edition),
-            (None, Some(metadata)) => (profile_for(metadata), LanguageSelection::Metadata),
+        let (profile, selection, selected_tag) = match (&edition, &metadata) {
+            (Some(edition), _) => (
+                profile_for(edition),
+                LanguageSelection::Edition,
+                Some(edition.clone()),
+            ),
+            (None, Some(metadata)) => (
+                profile_for(metadata),
+                LanguageSelection::Metadata,
+                Some(metadata.clone()),
+            ),
             (None, None) if metadata_invalid.is_some() => {
-                (generic_profile("und"), LanguageSelection::Invalid)
+                (generic_profile("und"), LanguageSelection::Invalid, None)
             }
-            (None, None) => (generic_profile("und"), LanguageSelection::Absent),
+            (None, None) => (generic_profile("und"), LanguageSelection::Absent, None),
         };
 
         let mismatch = match (&edition, &metadata) {
@@ -177,6 +196,7 @@ impl PublicationLanguageProfile {
         PublicationLanguageSelection {
             profile,
             selection,
+            selected_tag,
             mismatch,
             invalid_metadata_language: metadata_invalid,
         }

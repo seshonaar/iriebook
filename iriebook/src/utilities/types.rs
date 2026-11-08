@@ -805,6 +805,12 @@ mod tests {
     }
 
     #[test]
+    fn metadata_with_defaults_uses_developer_placeholder_without_filename() {
+        let metadata = BookMetadata::with_defaults(std::path::Path::new(""));
+        assert_eq!(metadata.title, "Untitled Book");
+    }
+
+    #[test]
     fn metadata_with_defaults_sets_predefined_fields() {
         use std::path::Path;
         let path = Path::new("/books/test.md");

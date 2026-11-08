@@ -17,8 +17,8 @@ use std::sync::Arc;
 
 use crate::engines::text_processing::markdown_transform::strip_leading_markdown_h1;
 use crate::engines::traits::{
-    MarkdownTransformEngine, QuoteFixerEngine, ValidatorEngine, WhitespaceTrimmerEngine,
-    WordAnalyzerEngine, WordReplacementEngine,
+    MarkdownTransformEngine, PreviousBooksOutcome, QuoteFixerEngine, ValidatorEngine,
+    WhitespaceTrimmerEngine, WordAnalyzerEngine, WordReplacementEngine,
 };
 use crate::resource_access::series_metadata::SeriesMetadataProvider;
 use crate::resource_access::traits::{ArchiveAccess, CalibreAccess, GitAccess, PandocAccess};
@@ -26,6 +26,14 @@ use crate::resource_access::{config, file};
 use crate::utilities::publication_context::PublicationContext;
 use crate::utilities::publication_language::PublicationLanguageSummary;
 use crate::utilities::types::{BookMetadata, BookRevisionInfo, PdfPageProfile, ReplacePair};
+
+/// Publication limitations that must be disclosed, not hidden in comments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublicationLimitation {
+    /// PDF metadata carries the resolved language, but LaTeX/Babel hyphenation support
+    /// varies by installation and is not an acceptance claim.
+    PdfLanguageHyphenation,
+}
 
 /// Result of the complete ebook publication process
 /// Contains all data produced by the pipeline for the Client to display
@@ -67,6 +75,10 @@ pub struct PublicationResult {
     pub command_outputs: Vec<String>,
     /// Resolved publication language summary for callers that disclose without re-resolving.
     pub language: Option<PublicationLanguageSummary>,
+    /// Whether the previous-books page was rendered, unnecessary, or skipped for lack of labels.
+    pub previous_books: PreviousBooksOutcome,
+    /// Typed limitations the caller must disclose.
+    pub limitations: Vec<PublicationLimitation>,
 }
 
 impl PublicationResult {
@@ -262,6 +274,8 @@ impl EbookPublicationManager {
         };
 
         // Stage 3: Output Generation
+        let mut previous_books_outcome = PreviousBooksOutcome::NotNeeded;
+        let mut limitations = Vec::new();
         let (
             output_path_result,
             epub_output_path_result,
@@ -294,7 +308,7 @@ impl EbookPublicationManager {
             let previous_books = self
                 .series_metadata_provider
                 .previous_books_for(input_path, metadata)?;
-            let previous_books_page = self.markdown_transformer.generate_previous_books_page(
+            previous_books_outcome = self.markdown_transformer.generate_previous_books_page(
                 book_folder,
                 context.language.labels(),
                 &previous_books,
@@ -307,7 +321,7 @@ impl EbookPublicationManager {
             let has_copyright_page = copyright_page.is_some();
             let content_with_front_matter = [
                 copyright_page.as_deref(),
-                previous_books_page.as_deref(),
+                previous_books_outcome.rendered(),
                 pdf_only_copyright_block.as_deref(),
                 Some(replacement_result.content.as_str()),
             ]
@@ -392,6 +406,7 @@ impl EbookPublicationManager {
                             result_path = output_pdf.clone();
                         }
                         pdf_output_path = Some(output_pdf);
+                        limitations.push(PublicationLimitation::PdfLanguageHyphenation);
                     }
 
                     if publication_options.azw3 {
@@ -447,6 +462,8 @@ impl EbookPublicationManager {
             summary_path: summary_path_result,
             command_outputs,
             language: Some(language),
+            previous_books: previous_books_outcome,
+            limitations,
         })
     }
 
@@ -877,6 +894,53 @@ mod tests {
             content.contains("<span class=\"previous-book-title\"><em>Primul volum</em></span>")
         );
         assert!(!content.contains("- I."));
+
+        Ok(())
+    }
+
+    #[test]
+    fn test_manager_surfaces_generic_previous_books_skip() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let previous_dir = temp_dir.path().join("previous");
+        fs::create_dir_all(&previous_dir)?;
+        fs::write(
+            previous_dir.join("metadata.yaml"),
+            "---\ntitle: Primul volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 1\nlanguage: ro-RO\n---\n",
+        )?;
+
+        let current_dir = temp_dir.path().join("current");
+        fs::create_dir_all(&current_dir)?;
+        let input_path = current_dir.join("book.md");
+        let output_path = current_dir.join("fixed.md");
+        fs::write(&input_path, "## Capitolul 1\n\nContent.")?;
+        fs::write(
+            current_dir.join("metadata.yaml"),
+            "---\ntitle: Al doilea volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 2\nlanguage: fr-FR\n---\n",
+        )?;
+
+        let manager = create_test_manager_for_workspace(temp_dir.path().to_path_buf());
+        let result = manager.publish(PublishArgs {
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
+            output_path: Some(&output_path),
+            enable_word_stats: false,
+            enable_publishing: true,
+            config_root: None,
+            replace_pairs: None,
+        })?;
+
+        assert_eq!(result.previous_books, PreviousBooksOutcome::SkippedNoLabels);
+        let content = fs::read_to_string(&output_path)?;
+        assert!(!content.contains("Cartea anterioară"));
+        assert!(!content.contains("Previous book"));
+        assert!(!current_dir.join("previous-books-template.md").exists());
 
         Ok(())
     }

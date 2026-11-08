@@ -28,7 +28,7 @@ pub struct PublicationContext {
     pub language_selection: LanguageSelection,
     pub language_mismatch: Option<LanguageMismatch>,
     pub invalid_metadata_language: Option<String>,
-    /// The selected valid tag, if any. Used only for publication metadata (`lang`).
+    /// The one selected valid tag, if any. Used for publication metadata.
     pub selected_language_tag: Option<LanguageTag>,
 }
 
@@ -38,7 +38,6 @@ impl PublicationContext {
         identity: PublicationIdentity,
         metadata: BookMetadata,
         publication_options: PublicationOptions,
-        selected_language_tag: Option<LanguageTag>,
         selection: PublicationLanguageSelection,
     ) -> Self {
         Self {
@@ -50,15 +49,17 @@ impl PublicationContext {
             language_selection: selection.selection,
             language_mismatch: selection.mismatch,
             invalid_metadata_language: selection.invalid_metadata_language,
-            selected_language_tag,
+            selected_language_tag: selection.selected_tag,
         }
     }
 
     pub fn language_summary(&self) -> PublicationLanguageSummary {
         PublicationLanguageSummary {
-            language: self.language.language().to_owned(),
+            language: self.publication_language().to_owned(),
             support: self.language.support(),
             selection: self.language_selection,
+            mismatch: self.language_mismatch.clone(),
+            invalid_metadata_language: self.invalid_metadata_language.clone(),
         }
     }
 

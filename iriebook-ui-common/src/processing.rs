@@ -349,15 +349,6 @@ pub fn process_single_book(
         book_path.file_name().unwrap_or_default().to_string_lossy()
     ));
 
-    if let Some(language) = &result.language {
-        output.push_str(&format!(
-            "  - Language: {} ({}, {})\n",
-            language.language,
-            language.support.as_str(),
-            language.selection.as_str()
-        ));
-    }
-
     if !result.validation_passed
         && let Some(error) = &result.validation_error
     {
