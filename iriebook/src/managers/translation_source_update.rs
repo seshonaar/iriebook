@@ -80,6 +80,28 @@ pub struct SourceUpdateRequest {
     pub source: PathBuf,
 }
 
+/// One current source change's proof state against the canonical working snapshot.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceUpdateChangeReadiness {
+    pub change: SourceChangeId,
+    pub resolved: bool,
+    pub resolution_current: bool,
+}
+
+/// The one readiness projection for a chapter's current source update. It is computed
+/// against the canonical working snapshot, not a session draft, and `advance_coverage`
+/// consumes the same projection before writing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceUpdateReadiness {
+    pub chapter: ChapterId,
+    pub working: SnapshotId,
+    pub working_text: String,
+    pub retained: bool,
+    pub published: bool,
+    pub changes: Vec<SourceUpdateChangeReadiness>,
+    pub can_advance: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceUpdateSummary {
     pub change_count: u32,
@@ -810,43 +832,85 @@ impl TranslationSourceUpdateManager {
     /// Advance a chapter's coverage to its current observation. Every current source change
     /// must be explicitly resolved and its resolution must still prove against the working
     /// text; the transition updates the covered source and appends one acceptance.
+    /// The canonical readiness projection for the current source changes. This is the
+    /// single proof rule: per-change resolution/currentness and the chapter's ability to
+    /// advance. `advance_coverage` calls the same method before writing.
+    pub fn readiness(
+        &self,
+        edition: &Path,
+        chapter: ChapterId,
+    ) -> Result<Option<SourceUpdateReadiness>> {
+        let (state, _) = self.editorial.open_readonly_evidence(edition)?;
+        let Some(target) = state
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == chapter)
+        else {
+            return Ok(None);
+        };
+        let Some((_, retained)) = state.observed_descriptor(chapter) else {
+            return Ok(None);
+        };
+        let Some(current) = self.chapter_sources(edition, chapter)? else {
+            return Ok(None);
+        };
+        let changes: Vec<_> = current
+            .change_set
+            .changes
+            .iter()
+            .map(|change| {
+                let resolution = target
+                    .source_resolutions
+                    .iter()
+                    .find(|resolution| resolution.change() == &change.id);
+                SourceUpdateChangeReadiness {
+                    change: change.id.clone(),
+                    resolved: resolution.is_some(),
+                    resolution_current: resolution
+                        .is_some_and(|resolution| resolution.working() == &current.working),
+                }
+            })
+            .collect();
+        let can_advance = !retained
+            && target.is_published()
+            && changes
+                .iter()
+                .all(|change| change.resolved && change.resolution_current);
+        Ok(Some(SourceUpdateReadiness {
+            chapter,
+            working: current.working.clone(),
+            working_text: current.working_text.clone(),
+            retained,
+            published: target.is_published(),
+            changes,
+            can_advance,
+        }))
+    }
+
     pub fn advance_coverage(
         &self,
         edition: &Path,
         expected: &EditorialState,
         chapter: ChapterId,
     ) -> Result<EditorialWorkspace> {
-        let current = self
-            .chapter_sources(edition, chapter)?
+        let readiness = self
+            .readiness(edition, chapter)?
             .context("The chapter has no current source changes")?;
-        let target = expected
-            .chapters
-            .iter()
-            .find(|candidate| candidate.id == chapter)
-            .context("Chapter does not belong to this edition")?;
-        let (observed, retained) = expected
-            .observed_descriptor(chapter)
-            .context("The chapter has no adopted observation")?;
         ensure!(
-            !retained,
+            !readiness.retained,
             "A retained chapter needs structural reconciliation before coverage can advance"
         );
-        for change in &current.change_set.changes {
-            let resolution = target
-                .source_resolutions
-                .iter()
-                .find(|resolution| resolution.change() == &change.id)
-                .with_context(|| {
-                    format!(
-                        "Source change {} is unresolved; coverage cannot advance",
-                        change.id
-                    )
-                })?;
-            ensure!(
-                resolution.working() == &current.working,
-                "A source resolution no longer matches the current working text; re-resolve it"
-            );
-        }
+        ensure!(
+            readiness.published,
+            "A retired chapter cannot advance coverage until it is restored"
+        );
+        ensure!(
+            readiness.can_advance,
+            "Every current source change must be resolved against the current working text before coverage can advance"
+        );
+        let (observed, _) = expected
+            .observed_descriptor(chapter)
+            .context("The chapter has no adopted observation")?;
         let revision = Uuid::new_v4();
         let acceptance = Uuid::new_v4();
         let next = self.editorial.transitions.advance_source_coverage(

@@ -401,6 +401,12 @@ async fn a_manual_no_change_resolution_can_advance_coverage() {
             "Typo-only source change".into(),
         )
         .unwrap();
+    let readiness = manager
+        .readiness(&fixture.edition, fixture.chapter)
+        .unwrap()
+        .unwrap();
+    assert!(readiness.can_advance);
+    assert!(readiness.changes.iter().all(|change| change.resolved));
     let advanced = manager
         .advance_coverage(&fixture.edition, &after.state, fixture.chapter)
         .unwrap();
@@ -419,6 +425,12 @@ async fn coverage_cannot_advance_with_an_unresolved_change() {
     let fixture = Fixture::new(true);
     let manager = TranslationSourceUpdateManager::default();
     let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    let readiness = manager
+        .readiness(&fixture.edition, fixture.chapter)
+        .unwrap()
+        .unwrap();
+    assert!(!readiness.can_advance);
+    assert!(readiness.changes.iter().all(|change| !change.resolved));
     assert!(
         manager
             .advance_coverage(&fixture.edition, &before.state, fixture.chapter)

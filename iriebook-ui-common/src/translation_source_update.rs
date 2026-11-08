@@ -9,7 +9,7 @@
 use crate::{
     edition_lineage::{edition_folder, resolve_edition_source},
     editorial_commands::{self, EditorWorkspace},
-    editorial_sessions::{EditorialSessions, SessionTransition},
+    editorial_sessions::{EditorialSessions, SessionTransition, SessionTransitionResult},
     translation_assessment::navigation_range,
 };
 use anyhow::{Context, Result, ensure};
@@ -39,7 +39,6 @@ use iriebook::{
         chapter_operations::{
             BatchOutcome, ChapterOperation, ModelProvenance, OperationId, OperationStatus,
         },
-        editorial::SnapshotId,
         editorial_drafts::EditorialToken,
         source_coverage::{
             ChapterSourceCoverage, SourceChangeCoverage, SourceCoverageReport, SourceCoverageStatus,
@@ -350,9 +349,11 @@ impl TranslationSourceUpdateService {
         let Some(proposal) = self.manager.current_proposal(&edition, chapter)? else {
             return Ok(None);
         };
-        let session = self.sessions.open(&edition)?;
+        let Some(readiness) = self.manager.readiness(&edition, chapter)? else {
+            return Ok(None);
+        };
         let coverage = self.coverage.project(&edition)?;
-        proposal_view(&self.manager, proposal, &session, &coverage).map(Some)
+        proposal_view(&self.manager, proposal, &readiness, &coverage).map(Some)
     }
 
     /// Apply one checked proposal edit without leaving the editor session. An absent or
@@ -366,8 +367,7 @@ impl TranslationSourceUpdateService {
         let operation = OperationId::try_from(request.operation.as_str())?;
         let edit = uuid::Uuid::parse_str(&request.edit)
             .map_err(|_| anyhow::anyhow!("Invalid source-update edit identity"))?;
-        let mut problem = None;
-        let view = self.sessions.source_update_transition(
+        let result = self.sessions.source_update_transition(
             request.edition_id,
             request.expected_revision,
             |edition, state| match self.manager.apply_edit(edition, state, operation, edit)? {
@@ -375,24 +375,24 @@ impl TranslationSourceUpdateService {
                     workspace,
                 ) => Ok(SessionTransition::Published(workspace)),
                 iriebook::managers::translation_source_update::ApplyEditResult::NotApplicable {
-                    problem: target_problem,
-                } => {
-                    problem = Some(target_problem);
-                    Ok(SessionTransition::Unchanged)
-                }
+                    problem,
+                } => Ok(SessionTransition::Unchanged(problem)),
             },
         )?;
-        let state = match problem {
-            None => "applied",
-            Some(TargetProblem::Absent) => "absent",
-            Some(TargetProblem::Ambiguous) => "ambiguous",
-        };
-        Ok(SourceUpdateApplyView {
-            state: state.into(),
-            workspace: (problem.is_none())
-                .then(|| editorial_commands::present_workspace(view))
-                .transpose()?,
-        })
+        match result {
+            SessionTransitionResult::Published(view) => Ok(SourceUpdateApplyView {
+                state: "applied".into(),
+                workspace: Some(editorial_commands::present_workspace(view)?),
+            }),
+            SessionTransitionResult::Unchanged(problem) => Ok(SourceUpdateApplyView {
+                state: match problem {
+                    TargetProblem::Absent => "absent",
+                    TargetProblem::Ambiguous => "ambiguous",
+                }
+                .into(),
+                workspace: None,
+            }),
+        }
     }
 
     /// Record an explicit manual or no-change-needed resolution at the current working
@@ -410,7 +410,7 @@ impl TranslationSourceUpdateService {
             "no_change_needed" => ManualResolutionKind::NoChangeNeeded,
             other => anyhow::bail!("Unknown source-resolution kind {other:?}"),
         };
-        let view = self.sessions.source_update_transition(
+        let result = self.sessions.source_update_transition(
             request.edition_id,
             request.expected_revision,
             |edition, state| {
@@ -423,10 +423,10 @@ impl TranslationSourceUpdateService {
                         kind,
                         request.rationale,
                     )
-                    .map(SessionTransition::Published)
+                    .map(SessionTransition::<()>::Published)
             },
         )?;
-        editorial_commands::present_workspace(view)
+        editorial_commands::present_workspace(published_view(result)?)
     }
 
     /// Advance coverage only after every current change is resolved and every resolution
@@ -438,16 +438,16 @@ impl TranslationSourceUpdateService {
     ) -> Result<EditorWorkspace> {
         let _edition = edition_folder(book_path)?;
         let chapter = ChapterId::try_from(request.chapter.as_str())?;
-        let view = self.sessions.source_update_transition(
+        let result = self.sessions.source_update_transition(
             request.edition_id,
             request.expected_revision,
             |edition, state| {
                 self.manager
                     .advance_coverage(edition, state, chapter)
-                    .map(SessionTransition::Published)
+                    .map(SessionTransition::<()>::Published)
             },
         )?;
-        editorial_commands::present_workspace(view)
+        editorial_commands::present_workspace(published_view(result)?)
     }
 
     /// Plan one narrow update. A planned preview persists a durable operation; a refusal
@@ -637,10 +637,24 @@ pub fn production_coverage(
     ))
 }
 
+fn published_view<T>(
+    result: SessionTransitionResult<T>,
+) -> Result<crate::editorial_sessions::EditorialSessionView> {
+    match result {
+        SessionTransitionResult::Published(view) => Ok(view),
+        SessionTransitionResult::Unchanged(_) => {
+            anyhow::bail!("A source-update publication transition cannot be unchanged")
+        }
+    }
+}
+
+/// Target ranges here are resolved against the canonical working snapshot returned by the
+/// core readiness projection, not a session draft. Applying requires a clean checkpoint;
+/// a future surface must not treat these ranges as a draft-relative answer.
 fn proposal_view(
     manager: &TranslationSourceUpdateManager,
     proposal: SourceUpdateProposal,
-    session: &crate::editorial_sessions::EditorialSessionView,
+    readiness: &iriebook::managers::translation_source_update::SourceUpdateReadiness,
     report: &SourceCoverageReport,
 ) -> Result<SourceUpdateProposalView> {
     let chapter = proposal.provenance.chapter;
@@ -649,20 +663,7 @@ fn proposal_view(
         .iter()
         .find(|candidate| candidate.chapter == chapter)
         .context("The proposal's chapter has no coverage projection")?;
-    let ledger = session
-        .checkpoint
-        .baseline
-        .chapters
-        .iter()
-        .find(|candidate| candidate.id == chapter)
-        .context("The proposal's chapter is not in the current workspace")?;
-    let working = session
-        .chapters
-        .iter()
-        .find(|candidate| candidate.id == chapter)
-        .context("The proposal's working text is missing")?
-        .text
-        .as_str();
+    let working = readiness.working_text.as_str();
     let mut changes = Vec::with_capacity(proposal.change_set.changes.len());
     let mut resolved_count = 0u32;
     let mut unresolved_count = 0u32;
@@ -673,14 +674,14 @@ fn proposal_view(
             .iter()
             .find(|candidate| candidate.change.id == change.id);
         let resolution = coverage_change.and_then(|candidate| candidate.resolution);
-        let resolution_current = ledger
-            .source_resolutions
+        let readiness_change = readiness
+            .changes
             .iter()
-            .find(|candidate| candidate.change() == &change.id)
-            .is_some_and(|resolution| resolution.working() == &ledger.working);
-        if resolution.is_some() {
+            .find(|candidate| candidate.change == change.id)
+            .context("The proposal change is missing from the readiness projection")?;
+        if readiness_change.resolved {
             resolved_count += 1;
-            if !resolution_current {
+            if !readiness_change.resolution_current {
                 stale_resolution_count += 1;
             }
         } else {
@@ -701,13 +702,13 @@ fn proposal_view(
                 .map(|edit| edit_view(manager, edit, working))
                 .transpose()?,
             resolution: resolution.map(resolution_label).map(str::to_owned),
-            resolution_current,
+            resolution_current: readiness_change.resolution_current,
         });
     }
     Ok(SourceUpdateProposalView {
         operation: proposal.provenance.operation.to_string(),
         chapter: chapter.to_string(),
-        working_snapshot: SnapshotId::for_text(working).as_str().to_owned(),
+        working_snapshot: readiness.working.as_str().to_owned(),
         provider: proposal.provenance.model.provider.clone(),
         model: proposal.provenance.model.model.clone(),
         created_at: proposal.provenance.created_at.to_rfc3339(),
@@ -715,10 +716,7 @@ fn proposal_view(
         resolved_count,
         unresolved_count,
         stale_resolution_count,
-        can_advance: unresolved_count == 0
-            && stale_resolution_count == 0
-            && !coverage.retained
-            && coverage.is_published(),
+        can_advance: readiness.can_advance,
     })
 }
 
