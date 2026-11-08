@@ -2,13 +2,13 @@
 //! strictly validated filenames rather than arbitrary paths.
 
 use super::{
+    hash::{is_lowercase_sha256, sha256_hex},
     translation::{EditionId, SourceId},
     translation_chapters::{ChapterId, SectionKind},
 };
 use anyhow::{Result, ensure};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 /// Hash-verified immutable text supplied to pure editorial algorithms.
@@ -20,7 +20,7 @@ pub struct SnapshotId(String);
 
 impl SnapshotId {
     pub fn for_text(text: &str) -> Self {
-        Self(format!("{:x}", Sha256::digest(text.as_bytes())))
+        Self(sha256_hex(text))
     }
 
     pub fn as_str(&self) -> &str {
@@ -33,10 +33,7 @@ impl TryFrom<String> for SnapshotId {
 
     fn try_from(value: String) -> Result<Self> {
         ensure!(
-            value.len() == 64
-                && value
-                    .bytes()
-                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            is_lowercase_sha256(&value),
             "Snapshot reference must be a lowercase SHA-256 content hash"
         );
         Ok(Self(value))

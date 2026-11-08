@@ -4,6 +4,7 @@
 //! deterministic paragraph diff lives in the engine layer; storage and managers consume
 //! these values without re-deriving them.
 
+use super::hash::{Sha256Digest, is_lowercase_sha256};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 
@@ -27,10 +28,7 @@ impl TryFrom<String> for SourceChangeId {
 
     fn try_from(value: String) -> Result<Self> {
         ensure!(
-            value.len() == 64
-                && value
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+            is_lowercase_sha256(&value),
             "Source change identity must be a lowercase SHA-256 content hash"
         );
         Ok(Self(value))
@@ -95,9 +93,10 @@ impl SourceSpan {
     }
 }
 
-/// One paragraph-level change. The old and new spans always exist; one side is an
-/// empty point for insertions and deletions. Ranges are into the respective captured
-/// source snapshot, never into rendered or re-serialized Markdown.
+/// One contiguous source-region change. Adjacent changed paragraphs are one region, so
+/// the region is not necessarily one paragraph. The old and new spans always exist; one
+/// side is an empty point for insertions and deletions. Ranges are into the respective
+/// captured source snapshot, never into rendered or re-serialized Markdown.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceChange {
@@ -132,11 +131,17 @@ impl SourceChange {
 /// Ordered changes between two captured source snapshots, plus the algorithm and a
 /// digest over the whole result. The digest is a resume guard, not a content hash of
 /// either snapshot.
+///
+/// Changes are ordered by both the old and new source ranges and are disjoint in each
+/// snapshot. One change is the smallest contiguous changed region, not necessarily one
+/// paragraph: adjacent changed paragraphs are deliberately one `replace`, so a single
+/// editorial resolution covers the whole region. The nearest equal paragraphs are folded
+/// into the change identity rather than stored as a separate context field.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceChangeSet {
     pub algorithm: String,
-    pub digest: String,
+    pub digest: Sha256Digest,
     pub changes: Vec<SourceChange>,
 }
 
@@ -146,20 +151,22 @@ impl SourceChangeSet {
             !self.algorithm.trim().is_empty(),
             "A source change set must name its algorithm"
         );
-        ensure!(
-            self.digest.len() == 64
-                && self
-                    .digest
-                    .bytes()
-                    .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
-            "A source change set digest must be a lowercase SHA-256 content hash"
-        );
         let mut seen = std::collections::HashSet::new();
         for change in &self.changes {
             change.validate()?;
             ensure!(
                 seen.insert(change.id.clone()),
                 "A source change set cannot repeat a change identity"
+            );
+        }
+        for pair in self.changes.windows(2) {
+            ensure!(
+                pair[0].old.start <= pair[1].old.start && pair[0].new.start <= pair[1].new.start,
+                "Source changes must be ordered by both source snapshots"
+            );
+            ensure!(
+                pair[0].old.end <= pair[1].old.start && pair[0].new.end <= pair[1].new.start,
+                "Source changes must be disjoint in both source snapshots"
             );
         }
         Ok(())

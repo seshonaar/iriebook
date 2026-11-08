@@ -15,7 +15,7 @@ fn no_change_produces_an_empty_set_with_algorithm_and_digest() {
     let set = diff("One.\n\nTwo.\n", "One.\n\nTwo.\n");
     assert!(set.is_empty());
     assert_eq!(set.algorithm, SOURCE_CHANGE_ALGORITHM);
-    assert_eq!(set.digest.len(), 64);
+    assert_eq!(set.digest.as_str().len(), 64);
     set.validate().unwrap();
 }
 
@@ -187,4 +187,32 @@ fn a_change_set_round_trips_through_json() {
     let decoded: SourceChangeSet = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, set);
     decoded.validate().unwrap();
+}
+
+#[test]
+fn a_change_set_rejects_unordered_or_overlapping_changes() {
+    let covered = "A.\n\nKeep.\n\nB.\n\nC.\n";
+    let observed = "X.\n\nKeep.\n\nY.\n\nC.\n";
+    let mut set = diff(covered, observed);
+    assert_eq!(set.changes.len(), 2);
+    set.changes.swap(0, 1);
+    assert!(set.validate().is_err());
+
+    let mut set = diff(covered, observed);
+    let overlap_start = set.changes[0].old.start;
+    let overlap_end = set.changes[0].old.end;
+    set.changes[1].old.start = overlap_start;
+    set.changes[1].old.end = overlap_end;
+    set.changes[1].old.text = covered[overlap_start..overlap_end].to_owned();
+    assert!(set.validate().is_err());
+}
+
+#[test]
+fn an_invalid_digest_is_rejected_at_deserialization() {
+    let value = serde_json::json!({
+        "algorithm": SOURCE_CHANGE_ALGORITHM,
+        "digest": "not-a-sha256-digest",
+        "changes": [],
+    });
+    assert!(serde_json::from_value::<SourceChangeSet>(value).is_err());
 }
