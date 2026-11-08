@@ -79,9 +79,17 @@ pub struct EditorialSettlement {
 /// when an engine examined the current state and refused to write (for example an
 /// ambiguous source-update target); it must not move the checkpoint.
 #[allow(clippy::large_enum_variant)]
-pub enum SessionTransition {
+pub enum SessionTransition<T> {
     Published(EditorialWorkspace),
-    Unchanged,
+    Unchanged(T),
+}
+
+/// The session result of one transition. `Published` carries the adopted view; `Unchanged`
+/// carries whatever typed refusal the transition produced and leaves the checkpoint alone.
+#[allow(clippy::large_enum_variant)]
+pub enum SessionTransitionResult<T> {
+    Published(EditorialSessionView),
+    Unchanged(T),
 }
 
 impl EditorialSettlement {
@@ -453,24 +461,30 @@ impl EditorialSessions {
         expected_revision: EditorialToken,
         transition: impl FnOnce(&Path, &EditorialState) -> Result<EditorialWorkspace>,
     ) -> Result<EditorialSessionView> {
-        self.session_transition(
+        match self.session_transition(
             id,
             expected_revision,
             "before changing publication",
             |edition, state| transition(edition, state).map(SessionTransition::Published),
-        )
+        )? {
+            SessionTransitionResult::Published(view) => Ok(view),
+            SessionTransitionResult::Unchanged(()) => {
+                anyhow::bail!("A publication transition cannot be unchanged")
+            }
+        }
     }
 
     /// Run one source-update transition against the settled baseline. The transition may
     /// write working text (apply), record a resolution without prose, or advance coverage;
-    /// `Unchanged` leaves the checkpoint exactly where it was. Pending wording and an
-    /// unresolved Refresh review are refused for the same reason as publication.
-    pub fn source_update_transition(
+    /// `Unchanged(T)` carries a typed no-write outcome and leaves the checkpoint untouched.
+    /// Pending wording and an unresolved Refresh review are refused for the same reason as
+    /// publication.
+    pub fn source_update_transition<T>(
         &self,
         id: EditionId,
         expected_revision: EditorialToken,
-        transition: impl FnOnce(&Path, &EditorialState) -> Result<SessionTransition>,
-    ) -> Result<EditorialSessionView> {
+        transition: impl FnOnce(&Path, &EditorialState) -> Result<SessionTransition<T>>,
+    ) -> Result<SessionTransitionResult<T>> {
         self.session_transition(
             id,
             expected_revision,
@@ -479,13 +493,13 @@ impl EditorialSessions {
         )
     }
 
-    fn session_transition(
+    fn session_transition<T>(
         &self,
         id: EditionId,
         expected_revision: EditorialToken,
         refusal: &str,
-        transition: impl FnOnce(&Path, &EditorialState) -> Result<SessionTransition>,
-    ) -> Result<EditorialSessionView> {
+        transition: impl FnOnce(&Path, &EditorialState) -> Result<SessionTransition<T>>,
+    ) -> Result<SessionTransitionResult<T>> {
         let mut sessions = self.lock()?;
         let session = current(&mut sessions, id, expected_revision)?;
         ensure!(
@@ -496,18 +510,19 @@ impl EditorialSessions {
             session.review.is_none(),
             "Resolve the active Refresh review {refusal}"
         );
-        match transition(&session.edition, &session.checkpoint.baseline)? {
+        let result = match transition(&session.edition, &session.checkpoint.baseline)? {
             SessionTransition::Published(workspace) => {
                 session.checkpoint = self.drafts.adopt_published(
                     &session.edition,
                     &session.checkpoint,
                     workspace.state,
                 )?;
+                SessionTransitionResult::Published(view(session, &self.drafts)?)
             }
-            SessionTransition::Unchanged => {}
-        }
+            SessionTransition::Unchanged(outcome) => SessionTransitionResult::Unchanged(outcome),
+        };
         session.review = None;
-        view(session, &self.drafts)
+        Ok(result)
     }
 
     /// Inspect only the active, explicitly refreshed source observation. Does not
