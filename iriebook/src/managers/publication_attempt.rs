@@ -213,10 +213,12 @@ impl PublicationAttemptManager {
         book_path: &Path,
         edition_id: EditionId,
         attempt_id: EbookPublicationAttemptId,
+        readiness: Option<&PublicationReadiness>,
+        unavailable_reason: Option<ReadinessUnavailableReason>,
     ) -> Result<PublicationAttemptSession, PublicationAttemptError> {
         let instance_key = self.store.instance_key(book_path, edition_id)?;
         let lease = self.acquire(&instance_key)?;
-        let mut attempt = self.load_attempt(&instance_key, attempt_id)?;
+        let attempt = self.load_attempt(&instance_key, attempt_id)?;
         if attempt.instance_key != instance_key || attempt.edition_id != edition_id {
             return Err(PublicationAttemptError::AttemptNotFound(attempt_id));
         }
@@ -233,7 +235,12 @@ impl PublicationAttemptManager {
         ) {
             return Err(PublicationAttemptError::NotResumable(attempt_id));
         }
-        match confirmation_status(attempt.confirmation.as_ref(), &attempt) {
+        let (readiness, unavailable_reason) =
+            self.readiness_snapshot(readiness, unavailable_reason)?;
+        let mut candidate = attempt;
+        candidate.readiness = readiness;
+        candidate.readiness_unavailable = unavailable_reason;
+        match confirmation_status(candidate.confirmation.as_ref(), &candidate) {
             ConfirmationStatus::NotRequired
             | ConfirmationStatus::Matches
             | ConfirmationStatus::ReadinessUnavailable => {}
@@ -248,13 +255,13 @@ impl PublicationAttemptManager {
                 return Err(PublicationAttemptError::NotResumable(attempt_id));
             }
         }
-        attempt.state = AttemptState::Running;
-        attempt.updated_at = Utc::now();
-        self.store.save(&attempt)?;
-        self.store.set_active(&attempt)?;
+        candidate.state = AttemptState::Running;
+        candidate.updated_at = Utc::now();
+        self.store.save(&candidate)?;
+        self.store.set_active(&candidate)?;
         Ok(PublicationAttemptSession {
             lease: Some(lease),
-            attempt,
+            attempt: candidate,
         })
     }
 
