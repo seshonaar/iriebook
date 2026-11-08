@@ -109,11 +109,13 @@ impl EditorialTransitionEngine for CheckedTransitions {
         expected: &EditorialState,
         chapter: ChapterId,
         observed: &ObservedSourceChapter,
+        revision: Uuid,
         acceptance: Uuid,
         at: chrono::DateTime<chrono::Utc>,
     ) -> Result<EditorialState> {
         assert!(EditorialStore::lease(&self.edition).is_err());
-        EditorialTransitions.advance_source_coverage(expected, chapter, observed, acceptance, at)
+        EditorialTransitions
+            .advance_source_coverage(expected, chapter, observed, revision, acceptance, at)
     }
 }
 

@@ -498,3 +498,78 @@ async fn the_current_offer_is_the_newest_proposal_matching_the_source_diff() {
         Some(proposal)
     );
 }
+
+#[tokio::test]
+async fn a_later_working_edit_invalidates_an_applied_resolution() {
+    let fixture = Fixture::new(true);
+    let manager = TranslationSourceUpdateManager::default();
+    let SourceUpdatePreview::Planned { operation, .. } = manager
+        .preview(&fixture.edition, fixture.request())
+        .unwrap()
+    else {
+        panic!("expected a planned source update");
+    };
+    let provider = ScriptedProvider::new().succeed(fixture.response());
+    let SourceUpdateOutcome::Completed { proposal, .. } = manager
+        .run(&fixture.edition, operation.id, &provider)
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+    let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    let ApplyEditResult::Applied(applied) = manager
+        .apply_edit(
+            &fixture.edition,
+            &before.state,
+            operation.id,
+            proposal.edits[0].id,
+        )
+        .unwrap()
+    else {
+        panic!("expected the edit to apply");
+    };
+    let changed = EditorialManager::default()
+        .save_chapter(
+            &fixture.edition,
+            &applied.state,
+            fixture.chapter,
+            "Unrelated later edit.\n",
+        )
+        .unwrap();
+    assert!(
+        manager
+            .advance_coverage(&fixture.edition, &changed.state, fixture.chapter)
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_later_working_edit_invalidates_a_manual_resolution() {
+    let fixture = Fixture::new(true);
+    let manager = TranslationSourceUpdateManager::default();
+    let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    let resolved = manager
+        .resolve_manually(
+            &fixture.edition,
+            &before.state,
+            fixture.chapter,
+            fixture.changes.changes[0].id.clone(),
+            ManualResolutionKind::Manual,
+            "Handled manually".into(),
+        )
+        .unwrap();
+    let changed = EditorialManager::default()
+        .save_chapter(
+            &fixture.edition,
+            &resolved.state,
+            fixture.chapter,
+            "Later manual edit.\n",
+        )
+        .unwrap();
+    assert!(
+        manager
+            .advance_coverage(&fixture.edition, &changed.state, fixture.chapter)
+            .is_err()
+    );
+}

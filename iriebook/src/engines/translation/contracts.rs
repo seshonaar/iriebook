@@ -96,10 +96,13 @@ impl EditorialTransitionEngine for EditorialTransitions {
         expected: &EditorialState,
         chapter: ChapterId,
         observed: &crate::utilities::source_structure::ObservedSourceChapter,
+        revision: Uuid,
         acceptance: Uuid,
         at: DateTime<Utc>,
     ) -> Result<EditorialState> {
-        editorial_state::advance_source_coverage(expected, chapter, observed, acceptance, at)
+        editorial_state::advance_source_coverage(
+            expected, chapter, observed, revision, acceptance, at,
+        )
     }
 }
 

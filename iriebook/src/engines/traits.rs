@@ -77,6 +77,7 @@ pub trait EditorialTransitionEngine: Send + Sync {
         expected: &EditorialState,
         chapter: ChapterId,
         observed: &crate::utilities::source_structure::ObservedSourceChapter,
+        revision: uuid::Uuid,
         acceptance: uuid::Uuid,
         at: chrono::DateTime<chrono::Utc>,
     ) -> anyhow::Result<EditorialState>;

@@ -83,6 +83,7 @@ pub fn advance_source_coverage(
     expected: &EditorialState,
     chapter: ChapterId,
     observed: &crate::utilities::source_structure::ObservedSourceChapter,
+    revision: Uuid,
     acceptance: Uuid,
     at: chrono::DateTime<chrono::Utc>,
 ) -> Result<EditorialState> {
@@ -90,8 +91,12 @@ pub fn advance_source_coverage(
         !acceptance.is_nil(),
         "Source coverage advancement needs a real acceptance identity"
     );
+    ensure!(
+        !revision.is_nil(),
+        "Source coverage advancement needs a real revision identity"
+    );
     let mut next = expected.clone();
-    next.revision = Uuid::new_v4();
+    next.revision = revision;
     let target = next
         .chapters
         .iter_mut()
