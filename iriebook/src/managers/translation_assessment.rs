@@ -22,7 +22,7 @@ use crate::{
         editorial_manager::EditorialManager,
         generation_locks::ChapterGenerationLocks,
         operation_runs::{self, OperationRuns, RunPreparation},
-        translation_evidence,
+        operation_surface, translation_evidence,
     },
     resource_access::{
         assessment_store::AssessmentStore,
@@ -459,82 +459,45 @@ impl TranslationAssessmentManager {
         }
     }
 
-    /// A plain read: no recovery, no writes and no writer lease.
     pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        OperationStore::new(edition).read(id)
+        operation_surface::read(edition, id, OperationKind::AssessChapter)
     }
 
-    /// Read one assessment, disclosing any outcome a crash left unknown first, but only when
-    /// nothing in this process still owns the chapter.
     pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        let operation = self.read(edition, id)?;
-        let Ok(_owned) = self.locks.acquire(operation.edition_id, operation.chapter) else {
-            return Ok(operation);
-        };
-        let store = OperationStore::new(edition);
-        if !store.has_pending(id)? {
-            return Ok(operation);
-        }
-        match store.lease_wait()?.recover(&operation, Utc::now())? {
-            Some(recovered) => Ok(recovered),
-            None => Ok(operation),
-        }
+        operation_surface::inspect(edition, id, OperationKind::AssessChapter, &self.locks)
     }
 
-    /// Every assessment attempt this edition remembers, newest first.
     pub fn operations(&self, edition: &Path) -> Result<Vec<ChapterOperation>> {
-        let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
-            .list()?
-            .into_iter()
-            .filter(|operation| operation.kind() == OperationKind::AssessChapter)
-            .collect();
-        for operation in &mut operations {
-            *operation = self.inspect(edition, operation.id)?;
-        }
-        operations.sort_by(|left, right| {
-            right
-                .created_at
-                .cmp(&left.created_at)
-                // Same tie-break as report discovery: newest creation, then operation identity,
-                // so the top of this list and `latest` cannot name different operations.
-                .then(right.id.cmp(&left.id))
-        });
-        Ok(operations)
+        operation_surface::operations(edition, OperationKind::AssessChapter, &self.locks)
     }
 
-    /// Record that a human accepted the possible cost of an assessment batch whose outcome is
-    /// unknown. Nothing is resent here; this only unlocks an explicit retry.
     pub fn acknowledge(
         &self,
         edition: &Path,
         id: OperationId,
         batches: &[u32],
     ) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let mut operation = store.lease()?.load(id)?;
-        let _owned = self
-            .locks
-            .acquire(operation.edition_id, operation.chapter)?;
-        if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
-            operation = recovered;
-        }
-        let mut acknowledged = operation.clone();
-        for index in batches {
-            acknowledged.acknowledge_unknown(*index, Utc::now())?;
-        }
-        store.lease()?.save(&operation, &acknowledged)?;
-        Ok(acknowledged)
+        operation_surface::acknowledge(
+            edition,
+            id,
+            batches,
+            OperationKind::AssessChapter,
+            &self.locks,
+        )
     }
 
-    /// Stop new dispatch. Active requests observe the shared cancellation signal.
     pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let current = store.lease()?.load(id)?;
-        self.runs.cancel(&self.locks, edition, current)
+        operation_surface::cancel(
+            edition,
+            id,
+            OperationKind::AssessChapter,
+            &self.runs,
+            &self.locks,
+        )
     }
 
     pub fn running_operations(&self) -> Vec<OperationId> {
-        self.runs.ids()
+        operation_surface::running_operations(&self.runs)
     }
 
     /// The stored report's durable facts: provenance, coverage, verdict. Findings outside this

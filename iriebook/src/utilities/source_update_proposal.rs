@@ -68,6 +68,34 @@ pub enum ProposalViolation {
     ActionMismatch { index: usize },
 }
 
+impl std::fmt::Display for ProposalViolation {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Malformed(detail) => write!(formatter, "Malformed response: {detail}"),
+            Self::InvalidChangeSet(detail) => write!(formatter, "Invalid change set: {detail}"),
+            Self::EmptyTarget { index } => write!(formatter, "Edit {index} has an empty target"),
+            Self::InvalidReplacement { index } => {
+                write!(formatter, "Edit {index} has invalid replacement text")
+            }
+            Self::EmptyRationale { index } => {
+                write!(formatter, "Edit {index} has an empty rationale")
+            }
+            Self::UnknownChange { index } => {
+                write!(formatter, "Edit {index} names an unknown source change")
+            }
+            Self::DuplicateChange { index } => {
+                write!(formatter, "Edit {index} repeats a source change")
+            }
+            Self::ActionMismatch { index } => {
+                write!(
+                    formatter,
+                    "Edit {index} action does not match its source change"
+                )
+            }
+        }
+    }
+}
+
 /// One engine-vouched proposal item. The identity is assigned by the engine, not the model.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

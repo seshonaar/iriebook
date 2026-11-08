@@ -17,6 +17,7 @@ use crate::{
         editorial_manager::EditorialManager,
         generation_locks::ChapterGenerationLocks,
         operation_runs::{self, OperationRuns, RunPreparation},
+        operation_surface,
         translation_guidance::TranslationGuidanceManager,
         translation_knowledge::TranslationKnowledgeManager,
     },
@@ -603,44 +604,16 @@ impl TranslationKnowledgeRevisionManager {
         }
     }
 
-    /// A plain read: no recovery, no writes and no writer lease.
     pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        OperationStore::new(edition).read(id)
+        operation_surface::read(edition, id, OperationKind::ReviseKnowledge)
     }
 
-    /// Read one revision, disclosing an unknown outcome first when nothing owns the chapter.
     pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        let operation = self.read(edition, id)?;
-        let Ok(_owned) = self.locks.acquire(operation.edition_id, operation.chapter) else {
-            return Ok(operation);
-        };
-        let store = OperationStore::new(edition);
-        if !store.has_pending(id)? {
-            return Ok(operation);
-        }
-        match store.lease_wait()?.recover(&operation, Utc::now())? {
-            Some(recovered) => Ok(recovered),
-            None => Ok(operation),
-        }
+        operation_surface::inspect(edition, id, OperationKind::ReviseKnowledge, &self.locks)
     }
 
-    /// Every knowledge revision this edition remembers, newest first.
     pub fn operations(&self, edition: &Path) -> Result<Vec<ChapterOperation>> {
-        let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
-            .list()?
-            .into_iter()
-            .filter(|operation| operation.kind() == OperationKind::ReviseKnowledge)
-            .collect();
-        for operation in &mut operations {
-            *operation = self.inspect(edition, operation.id)?;
-        }
-        operations.sort_by(|left, right| {
-            right
-                .created_at
-                .cmp(&left.created_at)
-                .then(right.id.cmp(&left.id))
-        });
-        Ok(operations)
+        operation_surface::operations(edition, OperationKind::ReviseKnowledge, &self.locks)
     }
 
     /// The durable proposal record, rebuilding it from the operation if a crash landed between
@@ -657,39 +630,33 @@ impl TranslationKnowledgeRevisionManager {
         Ok(record)
     }
 
-    /// Acknowledge batches whose outcome is unknown. This unlocks an explicit retry; it never
-    /// resends anything by itself.
     pub fn acknowledge(
         &self,
         edition: &Path,
         id: OperationId,
         batches: &[u32],
     ) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let mut operation = store.lease()?.load(id)?;
-        let _owned = self
-            .locks
-            .acquire(operation.edition_id, operation.chapter)?;
-        if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
-            operation = recovered;
-        }
-        let mut acknowledged = operation.clone();
-        for index in batches {
-            acknowledged.acknowledge_unknown(*index, Utc::now())?;
-        }
-        store.lease()?.save(&operation, &acknowledged)?;
-        Ok(acknowledged)
+        operation_surface::acknowledge(
+            edition,
+            id,
+            batches,
+            OperationKind::ReviseKnowledge,
+            &self.locks,
+        )
     }
 
-    /// Stop new dispatch. Active requests observe the shared cancellation signal.
     pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let current = store.lease()?.load(id)?;
-        self.runs.cancel(&self.locks, edition, current)
+        operation_surface::cancel(
+            edition,
+            id,
+            OperationKind::ReviseKnowledge,
+            &self.runs,
+            &self.locks,
+        )
     }
 
     pub fn running_operations(&self) -> Vec<OperationId> {
-        self.runs.ids()
+        operation_surface::running_operations(&self.runs)
     }
 
     fn existing(

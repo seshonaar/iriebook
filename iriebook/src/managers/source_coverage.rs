@@ -7,10 +7,10 @@
 use crate::{
     engines::traits::{SourceCoverageEngine, SourceEvolutionEngine},
     managers::editorial_manager::EditorialManager,
-    utilities::{source_coverage::SourceCoverageReport, source_structure::ObservedSourceChapter},
+    utilities::source_coverage::SourceCoverageReport,
 };
 use anyhow::{Context, Result};
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{path::Path, sync::Arc};
 
 pub struct SourceCoverageManager {
     editorial: Arc<EditorialManager>,
@@ -47,21 +47,11 @@ impl SourceCoverageManager {
     /// manager before any projection runs.
     pub fn project(&self, edition: &Path) -> Result<SourceCoverageReport> {
         let (state, contents) = self.editorial.open_readonly_evidence(edition)?;
-        let mut observed: HashMap<_, (&ObservedSourceChapter, bool)> = HashMap::new();
-        if let Some(structure) = &state.source_structure {
-            for descriptor in &structure.chapters {
-                observed.insert(descriptor.id, (descriptor, false));
-            }
-            for descriptor in &structure.retained {
-                observed.insert(descriptor.id, (descriptor, true));
-            }
-        }
-
         let mut chapters = Vec::with_capacity(state.chapters.len());
         for chapter in &state.chapters {
-            let entry = observed.get(&chapter.id);
-            let descriptor = entry.map(|(descriptor, _)| *descriptor);
-            let retained = entry.is_some_and(|(_, retained)| *retained);
+            let observed = state.observed_descriptor(chapter.id);
+            let descriptor = observed.map(|(descriptor, _)| descriptor);
+            let retained = observed.is_some_and(|(_, retained)| retained);
             let covered_text = contents
                 .get(chapter.covered_source())
                 .context("Covered source text is missing")?;
