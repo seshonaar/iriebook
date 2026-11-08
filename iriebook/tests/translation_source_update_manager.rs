@@ -10,8 +10,8 @@ use iriebook::{
         editorial_manager::EditorialManager,
         source_structure::SourceStructureManager,
         translation_source_update::{
-            SourceUpdateOutcome, SourceUpdatePreview, SourceUpdateRequest,
-            TranslationSourceUpdateManager,
+            ApplyEditResult, ManualResolutionKind, SourceUpdateOutcome, SourceUpdatePreview,
+            SourceUpdateRequest, TranslationSourceUpdateManager,
         },
     },
     resource_access::{
@@ -312,5 +312,156 @@ async fn an_invalid_response_is_retained_and_publishes_no_proposal() {
             .read(operation.id)
             .unwrap()
             .is_none()
+    );
+}
+
+#[tokio::test]
+async fn an_applied_edit_advances_coverage_and_appends_acceptance() {
+    let fixture = Fixture::new(true);
+    let manager = TranslationSourceUpdateManager::default();
+    let SourceUpdatePreview::Planned { operation, .. } = manager
+        .preview(&fixture.edition, fixture.request())
+        .unwrap()
+    else {
+        panic!("expected a planned source update");
+    };
+    let provider = ScriptedProvider::new().succeed(fixture.response());
+    let SourceUpdateOutcome::Completed { proposal, .. } = manager
+        .run(&fixture.edition, operation.id, &provider)
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+
+    let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    let result = manager
+        .apply_edit(
+            &fixture.edition,
+            &before.state,
+            operation.id,
+            proposal.edits[0].id,
+        )
+        .unwrap();
+    let ApplyEditResult::Applied(applied) = result else {
+        panic!("expected the edit to apply");
+    };
+    let chapter = applied
+        .state
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == fixture.chapter)
+        .unwrap();
+    assert_eq!(chapter.source_resolutions.len(), 1);
+    assert_eq!(
+        applied
+            .chapters
+            .iter()
+            .find(|chapter| chapter.id == fixture.chapter)
+            .unwrap()
+            .working,
+        "Updated translation.\n"
+    );
+
+    let advanced = manager
+        .advance_coverage(&fixture.edition, &applied.state, fixture.chapter)
+        .unwrap();
+    let chapter = advanced
+        .state
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == fixture.chapter)
+        .unwrap();
+    assert!(chapter.source_resolutions.is_empty());
+    assert_eq!(chapter.acceptances.len(), 2);
+    let observed = advanced
+        .state
+        .observed_descriptor(fixture.chapter)
+        .unwrap()
+        .0;
+    assert_eq!(chapter.source, observed.source);
+    assert_eq!(
+        chapter.captured_manuscript,
+        Some(observed.manuscript.clone())
+    );
+}
+
+#[tokio::test]
+async fn a_manual_no_change_resolution_can_advance_coverage() {
+    let fixture = Fixture::new(true);
+    let manager = TranslationSourceUpdateManager::default();
+    let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    let after = manager
+        .resolve_manually(
+            &fixture.edition,
+            &before.state,
+            fixture.chapter,
+            fixture.changes.changes[0].id.clone(),
+            ManualResolutionKind::NoChangeNeeded,
+            "Typo-only source change".into(),
+        )
+        .unwrap();
+    let advanced = manager
+        .advance_coverage(&fixture.edition, &after.state, fixture.chapter)
+        .unwrap();
+    let chapter = advanced
+        .state
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == fixture.chapter)
+        .unwrap();
+    assert!(chapter.source_resolutions.is_empty());
+    assert_eq!(chapter.acceptances.len(), 2);
+}
+
+#[tokio::test]
+async fn coverage_cannot_advance_with_an_unresolved_change() {
+    let fixture = Fixture::new(true);
+    let manager = TranslationSourceUpdateManager::default();
+    let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    assert!(
+        manager
+            .advance_coverage(&fixture.edition, &before.state, fixture.chapter)
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_stale_workspace_cannot_apply_or_advance() {
+    let fixture = Fixture::new(true);
+    let manager = TranslationSourceUpdateManager::default();
+    let SourceUpdatePreview::Planned { operation, .. } = manager
+        .preview(&fixture.edition, fixture.request())
+        .unwrap()
+    else {
+        panic!("expected a planned source update");
+    };
+    let provider = ScriptedProvider::new().succeed(fixture.response());
+    let SourceUpdateOutcome::Completed { proposal, .. } = manager
+        .run(&fixture.edition, operation.id, &provider)
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+    let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    // Make a newer canonical edit so the expected state is stale.
+    EditorialManager::default()
+        .save_chapter(
+            &fixture.edition,
+            &before.state,
+            fixture.chapter,
+            "Newer working text.\n",
+        )
+        .unwrap();
+    assert!(
+        manager
+            .apply_edit(
+                &fixture.edition,
+                &before.state,
+                operation.id,
+                proposal.edits[0].id,
+            )
+            .is_err()
     );
 }

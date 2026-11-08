@@ -68,6 +68,18 @@ pub trait EditorialTransitionEngine: Send + Sync {
         acceptance: uuid::Uuid,
         at: chrono::DateTime<chrono::Utc>,
     ) -> anyhow::Result<()>;
+
+    /// Advance one chapter's covered source to its adopted observation and append the
+    /// acceptance that proves it. The manager has already verified that every source change
+    /// is resolved and the working text is the one being accepted.
+    fn advance_source_coverage(
+        &self,
+        expected: &EditorialState,
+        chapter: ChapterId,
+        observed: &crate::utilities::source_structure::ObservedSourceChapter,
+        acceptance: uuid::Uuid,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> anyhow::Result<EditorialState>;
 }
 
 /// Deterministic context assembly. Refusal is an explicit outcome: essential material is
@@ -170,6 +182,14 @@ pub trait SourceCoverageEngine: Send + Sync {
 
 /// Bounded planning for narrow source updates. The planner never splits a source change,
 /// drops one, or truncates essential context; refusal is a first-class outcome.
+pub trait SourceUpdateApplicationEngine: Send + Sync {
+    fn apply(
+        &self,
+        edit: &crate::utilities::source_update_proposal::SourceUpdateEdit,
+        working: &str,
+    ) -> crate::utilities::source_update_application::ApplicationOutcome;
+}
+
 pub trait SourceUpdatePromptEngine: Send + Sync {
     fn messages(
         &self,

@@ -75,6 +75,38 @@ pub fn plan_chapter_edits(
     Ok((state, snapshots))
 }
 
+/// Advance the chapter's covered source to one adopted observation and append the
+/// acceptance that proves the current working text. The caller has already checked that all
+/// source changes are resolved. The observed descriptor supplies kind and heading so the new
+/// captured section validates against the observed manuscript.
+pub fn advance_source_coverage(
+    expected: &EditorialState,
+    chapter: ChapterId,
+    observed: &crate::utilities::source_structure::ObservedSourceChapter,
+    acceptance: Uuid,
+    at: chrono::DateTime<chrono::Utc>,
+) -> Result<EditorialState> {
+    ensure!(
+        !acceptance.is_nil(),
+        "Source coverage advancement needs a real acceptance identity"
+    );
+    let mut next = expected.clone();
+    next.revision = Uuid::new_v4();
+    let target = next
+        .chapters
+        .iter_mut()
+        .find(|candidate| candidate.id == chapter)
+        .context("Chapter does not belong to this edition")?;
+    target.kind = observed.kind;
+    target.heading = observed.heading.clone();
+    target.source = observed.source.clone();
+    target.captured_manuscript = Some(observed.manuscript.clone());
+    target.source_resolutions.clear();
+    append_acceptance(&mut next, chapter, acceptance, at)?;
+    validate_transition(Some(expected), &next)?;
+    Ok(next)
+}
+
 pub fn validate_transition(previous: Option<&EditorialState>, next: &EditorialState) -> Result<()> {
     if let Some(previous) = previous {
         ensure!(
