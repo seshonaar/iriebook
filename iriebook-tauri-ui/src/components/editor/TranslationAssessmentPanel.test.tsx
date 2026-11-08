@@ -83,7 +83,7 @@ function workspace(): EditorWorkspace {
     chapters: [{
       id: "chapter-1", heading: "One", kind: "chapter", source: "Sursă", text: "One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n",
       saved_text: "One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n", saved: true, accepted: false,
-      edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [],
+      edited_since_acceptance: false, retained: false, retired: false, observed_source_differs: false, acceptances: [],
     }],
     review: null,
   };

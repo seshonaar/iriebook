@@ -8,7 +8,10 @@ use iriebook::{
         generation_locks::ChapterGenerationLocks, source_structure::SourceStructureManager,
     },
     utilities::{
-        editorial_drafts::{ChapterEdit, DraftCheckpoint, EditorialToken, RefreshReview},
+        editorial::{EditorialState, EditorialWorkspace},
+        editorial_drafts::{
+            ChapterEdit, DraftChapter, DraftCheckpoint, EditorialToken, RefreshReview,
+        },
         source_structure::{SourceSectionAssignment, SourceStructurePlan, SourceStructurePreview},
         translation::EditionId,
         translation_chapters::ChapterId,
@@ -433,6 +436,32 @@ impl EditorialSessions {
         view(session, &self.drafts)
     }
 
+    /// Run one explicit publication transition against the settled baseline while the
+    /// session owns navigation. Pending wording and an unresolved Refresh review are
+    /// refused rather than silently discarded. The transition owns the durable write; the
+    /// session only adopts the resulting checkpoint so later edits start from it.
+    pub fn publication_transition(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+        transition: impl FnOnce(&Path, &EditorialState) -> Result<EditorialWorkspace>,
+    ) -> Result<EditorialSessionView> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        ensure!(
+            !session.checkpoint.is_dirty(),
+            "Save or discard pending wording before changing publication"
+        );
+        ensure!(
+            session.review.is_none(),
+            "Resolve the active Refresh review before changing publication"
+        );
+        let workspace = transition(&session.edition, &session.checkpoint.baseline)?;
+        session.checkpoint = checkpoint_from_publication(&session.checkpoint, workspace.state)?;
+        session.review = None;
+        view(session, &self.drafts)
+    }
+
     /// Inspect only the active, explicitly refreshed source observation. Does not
     /// change navigation, local wording, source coverage, or acceptance history.
     pub fn review_source_structure(
@@ -549,6 +578,34 @@ fn current(
         "Editor action is stale; pending work was not replaced"
     );
     Ok(session)
+}
+
+fn checkpoint_from_publication(
+    previous: &DraftCheckpoint,
+    state: EditorialState,
+) -> Result<DraftCheckpoint> {
+    ensure!(
+        previous.chapters.len() == state.chapters.len(),
+        "A publication transition cannot change the chapter count"
+    );
+    let mut chapters = Vec::with_capacity(state.chapters.len());
+    for (draft, chapter) in previous.chapters.iter().zip(&state.chapters) {
+        ensure!(
+            draft.id == chapter.id,
+            "A publication transition cannot reorder chapters"
+        );
+        chapters.push(DraftChapter {
+            id: chapter.id,
+            text: chapter.working.clone(),
+        });
+    }
+    Ok(DraftCheckpoint {
+        format_version: previous.format_version,
+        id: previous.id,
+        revision: EditorialToken::new_v4(),
+        baseline: state,
+        chapters,
+    })
 }
 
 fn view(session: &Session, drafts: &EditorialDraftManager) -> Result<EditorialSessionView> {

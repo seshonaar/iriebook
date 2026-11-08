@@ -183,6 +183,14 @@ pub fn settle(
     present_settlement(result)
 }
 
+/// Adopt a workspace returned by a non-settle publication transition (for example an
+/// explicit retirement) into the same typed editor contract.
+pub(crate) fn present_workspace(
+    view: crate::editorial_sessions::EditorialSessionView,
+) -> Result<EditorWorkspace> {
+    presentation::workspace(view)
+}
+
 pub(crate) fn present_settlement(
     result: crate::editorial_sessions::EditorialSettlement,
 ) -> Result<EditorWriteResult> {

@@ -734,7 +734,7 @@ fn a_retired_chapter_that_becomes_active_again_can_be_restored() {
         .unwrap();
     f.draft = adopted;
     let workspace = EditorialManager::default().open(&f.edition).unwrap();
-    let retired = TranslationSourceUpdateManager::default()
+    TranslationSourceUpdateManager::default()
         .set_retired(&f.edition, &workspace.state, retained_id, true)
         .unwrap();
     f.draft = EditorialDraftManager::default().start(&f.edition).unwrap();

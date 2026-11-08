@@ -599,6 +599,74 @@ async translationOverlays(bookPath: string, libraryPath: string, chapter: string
     else return { status: "error", error: e  as any };
 }
 },
+async translationSourceCoverage(bookPath: string) : Promise<Result<SourceCoverageView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_coverage", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceUpdatePreview(bookPath: string, request: SourceUpdateStartRequest) : Promise<Result<SourceUpdatePreviewView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_update_preview", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Start or resume a run. Returns as soon as the run is scheduled; progress and the
+ * verdict arrive as events, so navigating away cannot silently abort a dispatched batch.
+ */
+async translationSourceUpdateStart(bookPath: string, operation: string, connection: string | null) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_update_start", { bookPath, operation, connection }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceUpdateCancel(bookPath: string, operation: string) : Promise<Result<SourceUpdateOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_update_cancel", { bookPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceUpdateAcknowledge(bookPath: string, operation: string, batches: number[]) : Promise<Result<SourceUpdateOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_update_acknowledge", { bookPath, operation, batches }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceUpdateOperations(bookPath: string) : Promise<Result<SourceUpdateOperationView[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_update_operations", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceUpdateOperation(bookPath: string, operation: string) : Promise<Result<SourceUpdateOperationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_update_operation", { bookPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceRetire(bookPath: string, request: SourceRetirementRequest) : Promise<Result<EditorWorkspace, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_retire", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationInstructionsView(bookPath: string, libraryPath: string) : Promise<Result<InstructionsView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_instructions_view", { bookPath, libraryPath }) };
@@ -959,6 +1027,9 @@ translationAssessmentProgressEvent: TranslationAssessmentProgressEvent,
 translationGenerationFailedEvent: TranslationGenerationFailedEvent,
 translationGenerationFinishedEvent: TranslationGenerationFinishedEvent,
 translationGenerationProgressEvent: TranslationGenerationProgressEvent,
+translationSourceUpdateFailedEvent: TranslationSourceUpdateFailedEvent,
+translationSourceUpdateFinishedEvent: TranslationSourceUpdateFinishedEvent,
+translationSourceUpdateProgressEvent: TranslationSourceUpdateProgressEvent,
 updateProgressEvent: UpdateProgressEvent
 }>({
 bookListChangedEvent: "book-list-changed-event",
@@ -976,6 +1047,9 @@ translationAssessmentProgressEvent: "translation-assessment-progress-event",
 translationGenerationFailedEvent: "translation-generation-failed-event",
 translationGenerationFinishedEvent: "translation-generation-finished-event",
 translationGenerationProgressEvent: "translation-generation-progress-event",
+translationSourceUpdateFailedEvent: "translation-source-update-failed-event",
+translationSourceUpdateFinishedEvent: "translation-source-update-finished-event",
+translationSourceUpdateProgressEvent: "translation-source-update-progress-event",
 updateProgressEvent: "update-progress-event"
 })
 
@@ -1246,7 +1320,7 @@ export type EditionCreationResult = { books: BookInfo[]; created_path: string }
 export type EditorAcceptance = { id: string; accepted_at: string; source_manuscript: string; source: string; translation: string }
 export type EditorAction = { type: "edit"; chapter_id: string; text: string } | { type: "flush" } | { type: "accept"; chapter_id: string } | { type: "refresh" } | { type: "resolve"; review_id: string; chapters: EditorChapterInput[] } | { type: "adopt"; review_id: string; assignments: EditorAssignment[] }
 export type EditorAssignment = { section_index: number; previous: string | null }
-export type EditorChapter = { id: string; kind: EditorSectionKind; heading: string | null; source: string; text: string; saved_text: string; saved: boolean; accepted: boolean; edited_since_acceptance: boolean; retained: boolean; observed_source_differs: boolean; acceptances: EditorAcceptance[] }
+export type EditorChapter = { id: string; kind: EditorSectionKind; heading: string | null; source: string; text: string; saved_text: string; saved: boolean; accepted: boolean; edited_since_acceptance: boolean; retained: boolean; retired: boolean; observed_source_differs: boolean; acceptances: EditorAcceptance[] }
 export type EditorChapterInput = { id: string; text: string }
 export type EditorCheckpoint = { id: string; revision: string; edition_id: string; dirty: boolean }
 export type EditorGitInput = { edition_id: string; expected_revision: string; edit: EditorChapterInput | null }
@@ -1687,6 +1761,67 @@ current_book_mode?: boolean;
  * Persisted publication preferences.
  */
 publication_options?: PublicationOptions }
+/**
+ * One source change as the coverage surface renders it. Full spans are returned because
+ * the same projection is the review evidence for a later proposal; the surface decides
+ * how much to display.
+ */
+export type SourceCoverageChangeView = { id: string;
+/**
+ * `insert | replace | delete`
+ */
+kind: string; old_start: number; old_end: number; old_text: string; new_start: number; new_end: number; new_text: string; resolved: boolean;
+/**
+ * `applied | manual | no_change_needed` when a resolution exists.
+ */
+resolution: string | null }
+export type SourceCoverageChapterView = { chapter: string;
+/**
+ * `unknown | current | stale`
+ */
+status: string; retained: boolean; retired: boolean; published: boolean; covered_source: string; observed_source: string | null; change_count: number; unresolved_count: number; changes: SourceCoverageChangeView[] }
+export type SourceCoverageView = { chapters: SourceCoverageChapterView[]; current_count: number; stale_count: number; unknown_count: number; affected_count: number; retained_count: number; retired_count: number }
+export type SourceRetirementRequest = { edition_id: string; expected_revision: string; chapter: string; retired: boolean }
+export type SourceUpdateBatchView = { index: number; change_start: number; change_end: number; estimated_input_tokens: number; reserved_output_tokens: number;
+/**
+ * `planned | dispatched | completed | failed | rejected | outcome_unknown | cancelled`
+ */
+state: string }
+export type SourceUpdateKnowledgeView = { allowance_tokens: number; guidance_entries: number; active_terminology: number }
+export type SourceUpdateOperationView = { id: string; chapter: string; attempt: number;
+/**
+ * `planned | running | cancel_requested | incomplete | completed | superseded`
+ */
+status: string; provider: string; model: string; created_at: string; updated_at: string; total_batches: number; completed_batches: number; resumable_batches: number[]; failed_batches: number[]; rejected_batches: number[];
+/**
+ * Dispatched but unresolved: may already have run and been billed.
+ */
+unknown_batches: number[]; acknowledged_batches: number[]; knowledge: SourceUpdateKnowledgeView | null; batches: SourceUpdateBatchView[] }
+export type SourceUpdateOutcomeView = {
+/**
+ * `completed | already_finished | incomplete | cancelled | needs_acknowledgement |
+ * inputs_changed | partition_changed | knowledge_selection_changed | refused`
+ */
+state: string; operation: SourceUpdateOperationView | null;
+/**
+ * Batches whose outcome is unknown and which still need a human acknowledgement.
+ */
+acknowledgement_required: number[]; message: string | null }
+export type SourceUpdatePreviewView = {
+/**
+ * `planned | no_changes | refused`
+ */
+state: string; operation: SourceUpdateOperationView | null; summary: SourceUpdateSummaryView | null; message: string | null;
+/**
+ * Machine-readable reason for a planner refusal.
+ */
+reason: string | null }
+export type SourceUpdateStartRequest = { chapter: string;
+/**
+ * `None` uses the translator role. An explicit identity is never silently replaced.
+ */
+connection: string | null; library_path: string }
+export type SourceUpdateSummaryView = { change_count: number; batches: SourceUpdateBatchView[]; essential_input_tokens: number; per_change_context_tokens: number }
 export type TranslationAssessmentFailedEvent = string
 export type TranslationAssessmentFinishedEvent = AssessmentOutcomeView
 export type TranslationAssessmentProgressEvent = AssessmentOperationView
@@ -1702,6 +1837,9 @@ export type TranslationGenerationFinishedEvent = GenerationOutcomeView
  * Emitted while a run is in flight, with the durable record as it stands.
  */
 export type TranslationGenerationProgressEvent = GenerationOperationView
+export type TranslationSourceUpdateFailedEvent = string
+export type TranslationSourceUpdateFinishedEvent = SourceUpdateOutcomeView
+export type TranslationSourceUpdateProgressEvent = SourceUpdateOperationView
 /**
  * Update progress status
  */

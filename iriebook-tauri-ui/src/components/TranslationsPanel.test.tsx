@@ -12,7 +12,7 @@ const edition: BookInfo = { path: "/novel/translations/en/manuscript.md", displa
   identity: { type: "translation", edition_id: "edition", source_id: "source", name: "English", source_language: "ro", target_language: "en", source_path: "/novel/original.md", issues: [] } };
 const original: BookInfo = { ...edition, path: "/novel/original.md", display_name: "Original", identity: { type: "original", source_id: "source", issues: [] } };
 const workspace: EditorWorkspace = { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "r1", saved_revision: "r1", dirty: false, review: null, source_matches_at_last_refresh: null,
-  chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source", text: "", saved_text: "", saved: true, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] }] };
+  chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source", text: "", saved_text: "", saved: true, accepted: false, edited_since_acceptance: false, retained: false, retired: false, observed_source_differs: false, acceptances: [] }] };
 
 describe("Translations active-book presentation", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace } }); });

@@ -7,7 +7,7 @@ export function workspace(text = "", revision = "r1"): EditorWorkspace {
   return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision, saved_revision: revision,
     dirty: false, source_matches_at_last_refresh: null, review: null,
     chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source 🦇\r\n", text, saved_text: text,
-      saved: true, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] }] };
+      saved: true, accepted: false, edited_since_acceptance: false, retained: false, retired: false, observed_source_differs: false, acceptances: [] }] };
 }
 
 describe("editor-local debounce and response ownership", () => {
