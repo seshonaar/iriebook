@@ -3,7 +3,9 @@
 use iriebook::utilities::{
     chapter_operations::OperationId,
     source_evolution::SourceChangeId,
-    source_update_application::{ApplicationOutcome, TargetProblem, apply},
+    source_update_application::{
+        ApplicationOutcome, ProofFailure, TargetProblem, apply, edit_proves,
+    },
     source_update_proposal::{SourceUpdateAction, SourceUpdateEdit},
 };
 
@@ -91,5 +93,37 @@ fn missing_replacement_is_invalid_not_silently_deleted() {
     assert_eq!(
         apply(&edit(SourceUpdateAction::Replace, "target", None), "target"),
         ApplicationOutcome::InvalidEdit
+    );
+}
+
+#[test]
+fn proof_checks_the_inverse_contract_of_application() {
+    let replace = edit(SourceUpdateAction::Replace, "old", Some("new"));
+    assert!(edit_proves(&replace, "new text").is_ok());
+    assert_eq!(
+        edit_proves(&replace, "old still here"),
+        Err(ProofFailure::TargetStillPresent)
+    );
+    assert_eq!(
+        edit_proves(&replace, "neither target nor replacement"),
+        Err(ProofFailure::ReplacementMissing)
+    );
+
+    let insert = edit(SourceUpdateAction::InsertBefore, "target", Some("before "));
+    assert!(edit_proves(&insert, "before target").is_ok());
+    assert_eq!(
+        edit_proves(&insert, "missing anchor"),
+        Err(ProofFailure::AnchorMissingOrAmbiguous)
+    );
+    assert_eq!(
+        edit_proves(&insert, "target"),
+        Err(ProofFailure::ReplacementMissing)
+    );
+
+    let delete = edit(SourceUpdateAction::Delete, "target", None);
+    assert!(edit_proves(&delete, "gone").is_ok());
+    assert_eq!(
+        edit_proves(&delete, "target remains"),
+        Err(ProofFailure::TargetStillPresent)
     );
 }

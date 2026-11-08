@@ -131,11 +131,29 @@ impl EditorialManager {
         text: &str,
     ) -> Result<EditorialWorkspace> {
         let lease = EditorialStore::lease(edition)?;
+        let edits = self.edits_with_replacement(edition, expected, id, text)?;
+        let (updated, snapshots) = self
+            .transitions
+            .plan_edits(expected, &edits, Uuid::new_v4())?;
+        self.prepare(&lease, Some(expected), &updated, &snapshots, None)?;
+        lease.finish()?;
+        workspace(edition, updated)
+    }
+
+    /// The one "replace this chapter, retain every other working snapshot" assembly shared
+    /// by manual save and source-edit application.
+    pub(super) fn edits_with_replacement(
+        &self,
+        edition: &Path,
+        expected: &EditorialState,
+        id: ChapterId,
+        text: &str,
+    ) -> Result<Vec<ChapterEdit>> {
         ensure!(
             expected.chapters.iter().any(|chapter| chapter.id == id),
             "Chapter does not belong to this edition"
         );
-        let edits = expected
+        expected
             .chapters
             .iter()
             .map(|chapter| {
@@ -148,13 +166,7 @@ impl EditorialManager {
                     },
                 })
             })
-            .collect::<Result<Vec<_>>>()?;
-        let (updated, snapshots) = self
-            .transitions
-            .plan_edits(expected, &edits, Uuid::new_v4())?;
-        self.prepare(&lease, Some(expected), &updated, &snapshots, None)?;
-        lease.finish()?;
-        workspace(edition, updated)
+            .collect()
     }
 
     pub fn accept_chapter(

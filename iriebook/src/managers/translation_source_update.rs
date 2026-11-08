@@ -41,12 +41,10 @@ use crate::{
             ReasoningEffort, ResumeVerdict, SourceUpdateInputs, SourceUpdatePlan, SourceUpdateWork,
         },
         editorial::{EditorialState, EditorialWorkspace, SnapshotId},
-        editorial_drafts::ChapterEdit,
         source_evolution::{SourceChangeId, SourceChangeSet, SourceResolution},
-        source_update_application::{ApplicationOutcome, TargetProblem},
+        source_update_application::{ApplicationOutcome, TargetProblem, edit_proves},
         source_update_proposal::{
-            SourceUpdateAction, SourceUpdateEdit, SourceUpdateProposal, SourceUpdateProvenance,
-            resolve_model_response,
+            SourceUpdateProposal, SourceUpdateProvenance, resolve_model_response,
         },
         translation::{EditionManifest, LanguageTag},
         translation_chapters::ChapterId,
@@ -620,20 +618,9 @@ impl TranslationSourceUpdateManager {
                 anyhow::bail!("The source-update edit is not valid for application");
             }
         };
-        let edits: Vec<ChapterEdit> = expected
-            .chapters
-            .iter()
-            .map(|candidate| {
-                Ok(ChapterEdit {
-                    id: candidate.id,
-                    text: if candidate.id == chapter_id {
-                        text.clone()
-                    } else {
-                        EditorialStore::read_snapshot(edition, &candidate.working)?
-                    },
-                })
-            })
-            .collect::<Result<_>>()?;
+        let edits = self
+            .editorial
+            .edits_with_replacement(edition, expected, chapter_id, &text)?;
         let (mut next, snapshots) =
             self.editorial
                 .transitions
@@ -651,15 +638,14 @@ impl TranslationSourceUpdateManager {
                 resolved_at: Utc::now(),
                 operation,
             });
-        self.editorial
-            .transitions
-            .validate_transition(Some(expected), &next)?;
         let lease = EditorialStore::lease(edition)?;
         self.editorial
             .prepare(&lease, Some(expected), &next, &snapshots, None)?;
         lease.finish()?;
         drop(lease);
-        Ok(ApplyEditResult::Applied(self.editorial.open(edition)?))
+        Ok(ApplyEditResult::Applied(
+            crate::managers::editorial_manager::workspace(edition, next)?,
+        ))
     }
 
     /// Record an explicit editorial resolution for one current source change. The working
@@ -717,9 +703,6 @@ impl TranslationSourceUpdateManager {
                 rationale,
             },
         });
-        self.editorial
-            .transitions
-            .validate_transition(Some(expected), &next)?;
         let lease = EditorialStore::lease(edition)?;
         self.editorial
             .prepare(&lease, Some(expected), &next, &[], None)?;
@@ -730,7 +713,8 @@ impl TranslationSourceUpdateManager {
 
     /// The newest completed proposal for this chapter whose change set still matches the
     /// current source diff. Repeated previews can create several planned attempts; this is
-    /// the one an editor should present as the current offer.
+    /// the one an editor should present as the current offer. This is a read-only getter:
+    /// it does not recover, claim ownership or write.
     pub fn current_proposal(
         &self,
         edition: &Path,
@@ -740,10 +724,22 @@ impl TranslationSourceUpdateManager {
             return Ok(None);
         };
         let store = SourceUpdateProposalStore::new(edition);
-        for operation in self.operations(edition)? {
-            if operation.chapter != chapter || operation.status != OperationStatus::Completed {
-                continue;
-            }
+        let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
+            .list()?
+            .into_iter()
+            .filter(|operation| {
+                operation.kind() == OperationKind::SourceUpdate
+                    && operation.chapter == chapter
+                    && operation.status == OperationStatus::Completed
+            })
+            .collect();
+        operations.sort_by(|left, right| {
+            right
+                .created_at
+                .cmp(&left.created_at)
+                .then(right.id.cmp(&left.id))
+        });
+        for operation in operations {
             let Some(proposal) = store.read(operation.id)? else {
                 continue;
             };
@@ -796,7 +792,7 @@ impl TranslationSourceUpdateManager {
             match resolution {
                 SourceResolution::Manual { .. } | SourceResolution::NoChangeNeeded { .. } => {
                     ensure!(
-                        resolution.working() == &target.working,
+                        resolution.working() == &current.working,
                         "A manual resolution no longer applies to the current working text"
                     );
                 }
@@ -816,10 +812,11 @@ impl TranslationSourceUpdateManager {
                         .iter()
                         .find(|edit| edit.change == change.id)
                         .context("An applied source resolution has no proposal edit")?;
-                    ensure!(
-                        edit_proves(edit, &current.working_text),
-                        "An applied source resolution no longer proves against the working text"
-                    );
+                    edit_proves(edit, &current.working_text).map_err(|failure| {
+                        anyhow::anyhow!(
+                            "An applied source resolution no longer proves against the working                              text: {failure:?}"
+                        )
+                    })?;
                 }
             }
         }
@@ -828,17 +825,15 @@ impl TranslationSourceUpdateManager {
             chapter,
             observed,
             Uuid::new_v4(),
+            Uuid::new_v4(),
             Utc::now(),
         )?;
-        self.editorial
-            .transitions
-            .validate_transition(Some(expected), &next)?;
         let lease = EditorialStore::lease(edition)?;
         self.editorial
             .prepare(&lease, Some(expected), &next, &[], None)?;
         lease.finish()?;
         drop(lease);
-        self.editorial.open(edition)
+        crate::managers::editorial_manager::workspace(edition, next)
     }
 
     fn chapter_sources(
@@ -1123,25 +1118,6 @@ impl TranslationSourceUpdateManager {
         self.chapter_sources(edition, operation.chapter)?
             .map(|chapter| chapter.change_set)
             .context("The chapter has no current source changes")
-    }
-}
-
-fn edit_proves(edit: &SourceUpdateEdit, working: &str) -> bool {
-    match edit.action {
-        SourceUpdateAction::Delete => working.find(&edit.target).is_none(),
-        SourceUpdateAction::Replace => edit
-            .replacement
-            .as_deref()
-            .is_some_and(|replacement| working.contains(replacement)),
-        SourceUpdateAction::InsertBefore | SourceUpdateAction::InsertAfter => {
-            let unique = working.find(&edit.target).is_some()
-                && working.find(&edit.target) == working.rfind(&edit.target);
-            unique
-                && edit
-                    .replacement
-                    .as_deref()
-                    .is_some_and(|replacement| working.contains(replacement))
-        }
     }
 }
 
