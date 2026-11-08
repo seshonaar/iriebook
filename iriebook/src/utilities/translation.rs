@@ -75,6 +75,11 @@ impl LanguageTag {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The lowercased primary language subtag, without region or script subtags.
+    pub fn primary(&self) -> &str {
+        self.0.split('-').next().unwrap_or(&self.0)
+    }
 }
 
 impl TryFrom<String> for LanguageTag {
