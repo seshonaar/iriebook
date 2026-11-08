@@ -7,6 +7,7 @@ pub mod generation_locks;
 pub mod google_docs_sync;
 pub(crate) mod operation_runs;
 pub mod repository_manager;
+pub mod source_coverage;
 pub mod source_structure;
 pub mod translation_assessment;
 pub mod translation_evidence;

@@ -1,13 +1,13 @@
 //! Default, stateless strategies. Managers depend on the traits, not these types.
 
 use super::{
-    chapters, editorial_adoption, editorial_state, editorial_validation, source_evolution,
-    source_structure,
+    chapters, editorial_adoption, editorial_state, editorial_validation, source_coverage,
+    source_evolution, source_structure,
 };
 use crate::{
     engines::traits::{
-        EditorialTransitionEngine, SourceEvolutionEngine, SourceStructureEngine,
-        TranslationChapterEngine,
+        EditorialTransitionEngine, SourceCoverageEngine, SourceEvolutionEngine,
+        SourceStructureEngine, TranslationChapterEngine,
     },
     utilities::{
         editorial::{EditorialState, Snapshot, SnapshotContents},
@@ -129,5 +129,20 @@ impl SourceEvolutionEngine for SourceChanges {
         observed: &str,
     ) -> Result<crate::utilities::source_evolution::SourceChangeSet> {
         source_evolution::diff_sources(covered, observed)
+    }
+}
+
+pub struct SourceCoverages;
+
+impl SourceCoverageEngine for SourceCoverages {
+    fn project_chapter(
+        &self,
+        chapter: &crate::utilities::editorial::EditorialChapter,
+        observed: Option<&crate::utilities::source_structure::ObservedSourceChapter>,
+        retained: bool,
+        change_set: &crate::utilities::source_evolution::SourceChangeSet,
+        contents: &crate::utilities::editorial::SnapshotContents,
+    ) -> Result<crate::utilities::source_coverage::ChapterSourceCoverage> {
+        source_coverage::project(chapter, observed, retained, change_set, contents)
     }
 }

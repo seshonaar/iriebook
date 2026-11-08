@@ -19,6 +19,7 @@ pub mod error;
 pub mod hash;
 pub mod knowledge_import;
 pub mod knowledge_revision;
+pub mod source_coverage;
 pub mod source_evolution;
 pub mod source_structure;
 pub mod translation;

@@ -84,6 +84,9 @@ pub struct EditorialChapter {
     pub captured_manuscript: Option<SnapshotId>,
     pub working: SnapshotId,
     pub acceptances: Vec<ChapterAcceptance>,
+    /// Explicit source-change resolutions. Empty on records written before M5.2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub source_resolutions: Vec<super::source_evolution::SourceResolution>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -121,6 +124,12 @@ impl EditorialState {
                     &accepted.translation,
                 ]);
             }
+            refs.extend(
+                chapter
+                    .source_resolutions
+                    .iter()
+                    .map(super::source_evolution::SourceResolution::working),
+            );
         }
         refs
     }

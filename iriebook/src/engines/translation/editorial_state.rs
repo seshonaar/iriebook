@@ -93,6 +93,25 @@ pub fn validate_transition(previous: Option<&EditorialState>, next: &EditorialSt
                 updated.acceptances.starts_with(&old.acceptances),
                 "Prior acceptance evidence cannot be removed or rewritten"
             );
+            ensure!(
+                updated.source != old.source
+                    || updated
+                        .source_resolutions
+                        .starts_with(&old.source_resolutions),
+                "Prior source resolutions cannot be dropped without advancing coverage"
+            );
+        }
+        for updated in &next.chapters {
+            if previous
+                .chapters
+                .iter()
+                .all(|chapter| chapter.id != updated.id)
+            {
+                ensure!(
+                    updated.source_resolutions.is_empty(),
+                    "A new chapter cannot arrive with source resolutions"
+                );
+            }
         }
         for updated in &next.chapters {
             let prior_count = previous
