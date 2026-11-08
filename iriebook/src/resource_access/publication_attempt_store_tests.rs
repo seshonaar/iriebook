@@ -282,3 +282,42 @@ fn store_root_that_contains_the_book_folder_is_rejected() {
         PublicationAttemptStoreError::UnsupportedLocation(_)
     ));
 }
+
+#[test]
+fn store_root_through_missing_dotdot_is_rejected() {
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("book");
+    fs::create_dir(&folder).unwrap();
+    let book = folder.join("book.md");
+    fs::write(&book, "book").unwrap();
+    let root = temp
+        .path()
+        .join("missing-sibling")
+        .join("..")
+        .join("book")
+        .join(".attempts");
+    let store = LocalPublicationAttemptStore::new(root).unwrap();
+    let error = store.ensure_outside_book(&book).unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptStoreError::UnsupportedLocation(_)
+    ));
+}
+
+#[cfg(unix)]
+#[test]
+fn store_root_through_symlink_with_missing_child_is_rejected() {
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("book");
+    fs::create_dir(&folder).unwrap();
+    let book = folder.join("book.md");
+    fs::write(&book, "book").unwrap();
+    let link = temp.path().join("book-link");
+    std::os::unix::fs::symlink(&folder, &link).unwrap();
+    let store = LocalPublicationAttemptStore::new(link.join(".attempts")).unwrap();
+    let error = store.ensure_outside_book(&book).unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptStoreError::UnsupportedLocation(_)
+    ));
+}

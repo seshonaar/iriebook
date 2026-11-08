@@ -147,13 +147,8 @@ impl LocalPublicationAttemptStore {
 impl PublicationAttemptStore for LocalPublicationAttemptStore {
     fn ensure_outside_book(&self, book_path: &Path) -> Result<(), PublicationAttemptStoreError> {
         let book_folder = book_path.parent().unwrap_or(book_path);
-        let canonical_folder = book_folder
-            .canonicalize()
-            .unwrap_or_else(|_| book_folder.to_path_buf());
-        let root = self
-            .root
-            .canonicalize()
-            .unwrap_or_else(|_| self.root.clone());
+        let canonical_folder = resolve_allow_missing(book_folder)?;
+        let root = resolve_allow_missing(&self.root)?;
         if root.starts_with(&canonical_folder) || canonical_folder.starts_with(&root) {
             return Err(PublicationAttemptStoreError::UnsupportedLocation(format!(
                 "{} overlaps the book folder {}",
@@ -335,6 +330,44 @@ fn write_json_atomic<T: Serialize>(
     file.sync_all()?;
     fs::rename(temporary, path)?;
     Ok(())
+}
+
+/// Resolve a path for location comparison even when its final components do not exist yet.
+/// The deepest existing ancestor is canonicalized (following symlinks); the remaining components
+/// are normalized lexically, including `..` through a as-yet-missing segment. Creating the store
+/// directory just to make canonicalize work would mutate an invalid location, so this stays pure.
+fn resolve_allow_missing(path: &Path) -> Result<PathBuf, PublicationAttemptStoreError> {
+    if !path.is_absolute() {
+        return Err(PublicationAttemptStoreError::UnsupportedLocation(format!(
+            "{} is not absolute",
+            path.display()
+        )));
+    }
+    let existing = path
+        .ancestors()
+        .find(|candidate| candidate.exists())
+        .ok_or_else(|| {
+            PublicationAttemptStoreError::UnsupportedLocation(format!(
+                "{} has no existing ancestor",
+                path.display()
+            ))
+        })?;
+    let mut resolved = existing
+        .canonicalize()
+        .map_err(|error| PublicationAttemptStoreError::Io(error.to_string()))?;
+    let suffix = path.strip_prefix(existing).unwrap_or(Path::new(""));
+    for component in suffix.components() {
+        match component {
+            std::path::Component::Normal(part) => resolved.push(part),
+            std::path::Component::ParentDir => {
+                resolved.pop();
+            }
+            std::path::Component::CurDir => {}
+            std::path::Component::RootDir => resolved = PathBuf::from("/"),
+            std::path::Component::Prefix(_) => {}
+        }
+    }
+    Ok(resolved)
 }
 
 pub fn is_network_filesystem_type(fstype: &str) -> bool {
