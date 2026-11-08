@@ -20,6 +20,7 @@ use iriebook::resource_access::calibre::CalibreConverter;
 use iriebook::resource_access::file;
 use iriebook::resource_access::git::GitClient;
 use iriebook::resource_access::pandoc::PandocConverter;
+use iriebook::resource_access::publication_context;
 use iriebook::resource_access::series_metadata::WorkspaceSeriesMetadataProvider;
 use iriebook::utilities::types::PublicationOptions;
 
@@ -70,6 +71,8 @@ fn main() -> Result<()> {
         println!("📖 Input: {}", input.display());
     }
 
+    let context = publication_context::for_book(&input, PublicationOptions::default())?;
+
     // Create manager with Engine and Resource Access dependencies
     let manager = EbookPublicationManager::new(
         Arc::new(Validator),
@@ -92,11 +95,10 @@ fn main() -> Result<()> {
 
     // Execute publication pipeline
     let result = manager.publish(PublishArgs {
-        input_path: &input,
+        context,
         output_path: args.output.as_deref(),
         enable_word_stats: args.word_stats,
         enable_publishing: args.publish,
-        publication_options: PublicationOptions::default(),
         config_root: None,
         replace_pairs: None,
     })?;

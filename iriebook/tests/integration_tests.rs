@@ -5,6 +5,17 @@ use predicates::prelude::*;
 use std::fs;
 use tempfile::TempDir;
 
+fn write_metadata_with_language(folder: &std::path::Path, language: &str) {
+    fs::write(
+        folder.join("metadata.yaml"),
+        format!("---\ntitle: Test\nauthor: Author\nlanguage: {language}\n---\n"),
+    )
+    .unwrap();
+    image::RgbImage::new(1, 1)
+        .save(folder.join("cover.jpg"))
+        .unwrap();
+}
+
 // Repository Manager Integration Tests
 mod repository_manager_tests {
     use super::*;
@@ -917,6 +928,7 @@ fn test_basic_conversion() -> Result<(), Box<dyn std::error::Error>> {
 
     // Write test input with straight quotes
     fs::write(&input_path, r#"She said "hello" to me."#)?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     // Run fixit
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
@@ -1038,6 +1050,7 @@ fn test_preserves_asterisks() -> Result<(), Box<dyn std::error::Error>> {
     let output_path = temp_dir.path().join("irie/fixed.md");
 
     fs::write(&input_path, r#"This is *italic* and "quoted"."#)?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
@@ -1064,6 +1077,7 @@ fn test_handles_romanian_text() -> Result<(), Box<dyn std::error::Error>> {
     let output_path = temp_dir.path().join("irie/fixed.md");
 
     fs::write(&input_path, "Ea a spus \"bună ziua\" în română.")?;
+    write_metadata_with_language(temp_dir.path(), "ro");
 
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
@@ -1089,6 +1103,7 @@ fn test_multiple_quotes() -> Result<(), Box<dyn std::error::Error>> {
     let output_path = temp_dir.path().join("irie/fixed.md");
 
     fs::write(&input_path, r#"First "one" and "two" and "three"."#)?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
@@ -1143,6 +1158,7 @@ fn test_quotes_and_whitespace_together() -> Result<(), Box<dyn std::error::Error
         &input_path,
         "  She  said  \"hello  world\"  and  he  replied  \"goodbye\".  \n\n\nNext  line.  ",
     )?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
@@ -1187,6 +1203,7 @@ fn test_bom_handling_end_to_end() -> Result<(), Box<dyn std::error::Error>> {
     // Create input file with BOM + quotes + whitespace
     let input_with_bom = "\u{FEFF}She said \"hello\" and  he  replied \"goodbye\".";
     fs::write(&input_path, input_with_bom)?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     // Run fixit
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
@@ -1300,6 +1317,7 @@ fn test_romanian_text_with_apostrophes() -> Result<(), Box<dyn std::error::Error
         &input_path,
         r#"Ce dracu' vrei? El a spus într'un fel ciudat."#,
     )?;
+    write_metadata_with_language(temp_dir.path(), "ro");
 
     // Should succeed (not fail validation)
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))

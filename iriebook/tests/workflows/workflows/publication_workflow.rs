@@ -11,7 +11,14 @@ use iriebook_test_support::{
     MockPandocAccess, TestWorkspace,
 };
 use iriebook_ui_common::app_state::AppStateBuilder;
-use std::{fs, process::Command, sync::Arc};
+use std::{fs, path::Path, process::Command, sync::Arc};
+
+fn test_context(
+    path: &Path,
+    options: PublicationOptions,
+) -> iriebook::utilities::publication_context::PublicationContext {
+    iriebook::resource_access::publication_context::for_book(path, options).unwrap()
+}
 
 /// Test: Complete publication workflow from start to finish
 ///
@@ -71,11 +78,10 @@ async fn test_complete_publication_workflow() {
     // Note: We need to pass the book path for publication
     // The actual publication requires the book.md to exist with proper structure
     let result = pub_manager.publish(PublishArgs {
-        input_path: &book_path,
+        context: test_context(&book_path, PublicationOptions::default()),
         output_path: None,
         enable_word_stats: true,
         enable_publishing: true,
-        publication_options: PublicationOptions::default(),
         config_root: Some(&workspace.workspace_path),
         replace_pairs: None,
     });
@@ -176,11 +182,10 @@ The end.
 
     let pub_manager = app_state.ebook_publication_manager();
     let result = pub_manager.publish(PublishArgs {
-        input_path: &book.md_path,
+        context: test_context(&book.md_path, PublicationOptions::default()),
         output_path: None,
         enable_word_stats: true,
         enable_publishing: true,
-        publication_options: PublicationOptions::default(),
         config_root: None,
         replace_pairs: None,
     });
@@ -229,11 +234,10 @@ async fn test_publication_handles_pandoc_failure() {
 
     let pub_manager = app_state.ebook_publication_manager();
     let result = pub_manager.publish(PublishArgs {
-        input_path: &book.md_path,
+        context: test_context(&book.md_path, PublicationOptions::default()),
         output_path: None,
         enable_word_stats: true,
         enable_publishing: true,
-        publication_options: PublicationOptions::default(),
         config_root: None,
         replace_pairs: None,
     });
@@ -278,11 +282,10 @@ async fn test_publication_generates_all_formats() {
 
     // Publish with metadata (generates all formats)
     let result = pub_manager.publish(PublishArgs {
-        input_path: &book.md_path,
+        context: test_context(&book.md_path, PublicationOptions::default()),
         output_path: None,
         enable_word_stats: false,
         enable_publishing: true,
-        publication_options: PublicationOptions::default(),
         config_root: None,
         replace_pairs: None,
     });
@@ -337,14 +340,16 @@ cover-image: cover.jpg
 
     let pub_manager = app_state.ebook_publication_manager();
     let result = pub_manager.publish(PublishArgs {
-        input_path: &book.md_path,
+        context: test_context(
+            &book.md_path,
+            PublicationOptions {
+                embed_cover: false,
+                ..PublicationOptions::default()
+            },
+        ),
         output_path: None,
         enable_word_stats: false,
         enable_publishing: true,
-        publication_options: PublicationOptions {
-            embed_cover: false,
-            ..PublicationOptions::default()
-        },
         config_root: None,
         replace_pairs: None,
     });
@@ -424,14 +429,16 @@ cover-image: cover.jpg
         .build();
 
     let result = app_state.ebook_publication_manager().publish(PublishArgs {
-        input_path: &book.md_path,
+        context: test_context(
+            &book.md_path,
+            PublicationOptions {
+                embed_cover: false,
+                ..PublicationOptions::default()
+            },
+        ),
         output_path: None,
         enable_word_stats: false,
         enable_publishing: true,
-        publication_options: PublicationOptions {
-            embed_cover: false,
-            ..PublicationOptions::default()
-        },
         config_root: None,
         replace_pairs: None,
     });
@@ -518,14 +525,16 @@ language: en
         .build();
 
     let result = app_state.ebook_publication_manager().publish(PublishArgs {
-        input_path: &book.md_path,
+        context: test_context(
+            &book.md_path,
+            PublicationOptions {
+                embed_cover: false,
+                ..PublicationOptions::default()
+            },
+        ),
         output_path: None,
         enable_word_stats: false,
         enable_publishing: true,
-        publication_options: PublicationOptions {
-            embed_cover: false,
-            ..PublicationOptions::default()
-        },
         config_root: Some(&workspace_path),
         replace_pairs: None,
     });
@@ -589,11 +598,10 @@ The end.
 
         let pub_manager = app_state.ebook_publication_manager();
         let result = pub_manager.publish(PublishArgs {
-            input_path: &book.md_path,
+            context: test_context(&book.md_path, PublicationOptions::default()),
             output_path: None,
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         });

@@ -300,9 +300,12 @@ pub fn process_single_book(
         managers::ebook_publication::{EbookPublicationManager, PublishArgs},
         resource_access::{
             archive::ZipArchiver, calibre::CalibreConverter, git::GitClient,
-            pandoc::PandocConverter, series_metadata::WorkspaceSeriesMetadataProvider,
+            pandoc::PandocConverter, publication_context,
+            series_metadata::WorkspaceSeriesMetadataProvider,
         },
     };
+
+    let context = publication_context::for_book(book_path, publication_options)?;
 
     // Create the manager with all dependencies
     let manager = EbookPublicationManager::new(
@@ -329,11 +332,10 @@ pub fn process_single_book(
 
     // Process the book
     let result = manager.publish(PublishArgs {
-        input_path: book_path,
+        context,
         output_path: None,
         enable_word_stats: word_stats.is_enabled(),
         enable_publishing: publish.is_enabled(),
-        publication_options,
         config_root,
         replace_pairs: replace_pairs.as_deref(),
     })?;
@@ -346,6 +348,15 @@ pub fn process_single_book(
         "✓ Processed: {}\n",
         book_path.file_name().unwrap_or_default().to_string_lossy()
     ));
+
+    if let Some(language) = &result.language {
+        output.push_str(&format!(
+            "  - Language: {} ({}, {})\n",
+            language.language,
+            language.support.as_str(),
+            language.selection.as_str()
+        ));
+    }
 
     if !result.validation_passed
         && let Some(error) = &result.validation_error
