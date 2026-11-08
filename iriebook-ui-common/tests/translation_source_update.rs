@@ -248,6 +248,38 @@ fn retirement_and_restore_use_the_open_editor_checkpoint() {
     );
 }
 
+#[test]
+fn retirement_persists_checkpoint_for_the_next_refresh() {
+    let f = Fixture::new();
+    let workspace = f.stale_and_retained();
+    let two = workspace.chapters[1].id;
+    let service = f.service();
+    let retired = service
+        .set_retired(
+            &f.book_path(),
+            SourceRetirementRequest {
+                edition_id: workspace.edition_id,
+                expected_revision: workspace.revision,
+                chapter: two.to_string(),
+                retired: true,
+            },
+        )
+        .unwrap();
+    // This is the native F3 regression: the store must learn the new checkpoint, not
+    // only the in-memory session, or prepare_refresh refuses the next observation.
+    let refreshed = api::apply(
+        &f.sessions,
+        api::EditorRequest {
+            edition_id: retired.edition_id,
+            expected_revision: retired.revision,
+            action: api::EditorAction::Refresh,
+        },
+    )
+    .unwrap();
+    assert_eq!(refreshed.checkpoint_id, retired.checkpoint_id);
+    assert!(refreshed.chapters[1].retired);
+}
+
 #[tokio::test]
 async fn proposal_review_applies_one_exact_edit_and_advances_coverage() {
     let f = Fixture::new();

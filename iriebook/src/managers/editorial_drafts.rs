@@ -57,6 +57,25 @@ impl EditorialDraftManager {
         Ok(checkpoint)
     }
 
+    /// Adopt the checkpoint after a canonical transition that already committed the
+    /// new baseline (retirement, proposal application, coverage advancement). The
+    /// transition owns the write; this only advances the persisted draft so the next
+    /// Refresh compares against the same revision the session holds.
+    pub fn adopt_published(
+        &self,
+        edition: &Path,
+        expected: &DraftCheckpoint,
+        state: EditorialState,
+    ) -> Result<DraftCheckpoint> {
+        let lease = EditorialStore::lease(edition)?;
+        lease.ensure_checkpoint(expected)?;
+        self.validate_checkpoint(&lease, expected)?;
+        let updated = checkpoint_from_state(expected.id, state);
+        self.validate_checkpoint(&lease, &updated)?;
+        lease.advance_checkpoint(expected, &updated)?;
+        Ok(updated)
+    }
+
     pub fn edit(
         &self,
         edition: &Path,
