@@ -57,4 +57,5 @@ pub mod translation {
     pub mod source_coverage;
     pub mod source_evolution;
     pub mod source_structure;
+    pub mod source_update_planning;
 }

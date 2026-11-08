@@ -167,6 +167,17 @@ pub trait SourceCoverageEngine: Send + Sync {
         contents: &crate::utilities::editorial::SnapshotContents,
     ) -> anyhow::Result<crate::utilities::source_coverage::ChapterSourceCoverage>;
 }
+
+/// Bounded planning for narrow source updates. The planner never splits a source change,
+/// drops one, or truncates essential context; refusal is a first-class outcome.
+pub trait SourceUpdatePlanningEngine: Send + Sync {
+    fn plan(
+        &self,
+        request: &crate::engines::translation::source_update_planning::SourceUpdatePlanningRequest<
+            '_,
+        >,
+    ) -> anyhow::Result<crate::engines::translation::source_update_planning::SourceUpdatePlanOutcome>;
+}
 /// Trait for quote validation engines
 ///
 /// Implementations of this trait validate text content for proper quote usage,

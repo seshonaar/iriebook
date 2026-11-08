@@ -2,12 +2,12 @@
 
 use super::{
     chapters, editorial_adoption, editorial_state, editorial_validation, source_coverage,
-    source_evolution, source_structure,
+    source_evolution, source_structure, source_update_planning,
 };
 use crate::{
     engines::traits::{
         EditorialTransitionEngine, SourceCoverageEngine, SourceEvolutionEngine,
-        SourceStructureEngine, TranslationChapterEngine,
+        SourceStructureEngine, SourceUpdatePlanningEngine, TranslationChapterEngine,
     },
     utilities::{
         editorial::{EditorialState, Snapshot, SnapshotContents},
@@ -129,6 +129,17 @@ impl SourceEvolutionEngine for SourceChanges {
         observed: &str,
     ) -> Result<crate::utilities::source_evolution::SourceChangeSet> {
         source_evolution::diff_sources(covered, observed)
+    }
+}
+
+pub struct SourceUpdatePlanner;
+
+impl SourceUpdatePlanningEngine for SourceUpdatePlanner {
+    fn plan(
+        &self,
+        request: &source_update_planning::SourceUpdatePlanningRequest<'_>,
+    ) -> Result<source_update_planning::SourceUpdatePlanOutcome> {
+        source_update_planning::plan(request)
     }
 }
 
