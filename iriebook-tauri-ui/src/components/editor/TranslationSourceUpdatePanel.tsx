@@ -78,7 +78,7 @@ export function TranslationSourceUpdatePanel({
     setApplyState(null);
     setDismissed([]);
     void source.loadProposal(selectedChapter);
-  }, [active, selectedChapter, workspace.revision, source.loadProposal]);
+  }, [active, selectedChapter, workspace.revision, source.loadProposal, source.proposalRevision]);
 
   useEffect(() => {
     if (!source.proposal || source.proposal.chapter !== selectedChapter) return;
