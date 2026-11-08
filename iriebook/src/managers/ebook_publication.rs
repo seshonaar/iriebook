@@ -349,28 +349,16 @@ impl EbookPublicationManager {
                 (false, _) => {}
                 (true, Ok(output_epub)) => {
                     let embed_cover = publication_options.embed_cover;
-                    // EPUB gets the language tag. PDF keeps the untagged metadata because
-                    // Pandoc/Babel language support varies by TeX installation.
+                    // Pandoc honors the `language` metadata key. Give it one resolved value;
+                    // never leave a stale metadata language beside an injected tag.
                     let temp_metadata_path = write_temp_metadata(
                         metadata,
                         has_copyright_page,
                         embed_cover,
-                        context.pandoc_language(),
+                        context.publication_language(),
                         &final_output_path,
                         "temp_metadata.yaml",
                     )?;
-                    let temp_pdf_metadata_path = if context.pandoc_language().is_some() {
-                        write_temp_metadata(
-                            metadata,
-                            has_copyright_page,
-                            embed_cover,
-                            None,
-                            &final_output_path,
-                            "temp_metadata_pdf.yaml",
-                        )?
-                    } else {
-                        None
-                    };
 
                     if publication_options.epub {
                         // Use custom metadata if we generated a copyright page (to suppress pandoc's auto copyright page)
@@ -378,7 +366,7 @@ impl EbookPublicationManager {
                             input_path,
                             &final_output_path,
                             &output_epub,
-                            temp_metadata_path.as_deref(),
+                            Some(temp_metadata_path.as_path()),
                             embed_cover,
                         )?;
                         command_outputs.push(format!("pandoc: {}", pandoc_output));
@@ -389,17 +377,7 @@ impl EbookPublicationManager {
                     if publication_options.pdf && effective_pdf_config.enabled {
                         let output_pdf =
                             profile_pdf_output_path(&output_epub, book_config.pdf.active_profile)?;
-                        let metadata_for_pdf = if let Some(path) = temp_pdf_metadata_path.as_deref()
-                        {
-                            path.to_path_buf()
-                        } else if context.pandoc_language().is_some() {
-                            file::get_book_folder_file(input_path, "metadata.yaml")?
-                        } else {
-                            match temp_metadata_path.as_deref() {
-                                Some(path) => path.to_path_buf(),
-                                None => file::get_book_folder_file(input_path, "metadata.yaml")?,
-                            }
-                        };
+                        let metadata_for_pdf = temp_metadata_path.clone();
 
                         let pdf_output = self.pandoc_access.convert_to_pdf(
                             input_path,
@@ -432,13 +410,8 @@ impl EbookPublicationManager {
                         command_outputs.push(format!("archive: {}", archive_output));
                     }
 
-                    // Clean up temp metadata files
-                    if let Some(temp_meta) = temp_metadata_path {
-                        let _ = std::fs::remove_file(temp_meta);
-                    }
-                    if let Some(temp_meta) = temp_pdf_metadata_path {
-                        let _ = std::fs::remove_file(temp_meta);
-                    }
+                    // Clean up temp metadata file
+                    let _ = std::fs::remove_file(temp_metadata_path);
                 }
                 (true, Err(_)) => {
                     // Metadata file doesn't exist, skip ebook generation
@@ -536,34 +509,30 @@ fn write_temp_metadata(
     metadata: &BookMetadata,
     has_copyright_page: bool,
     embed_cover: bool,
-    language: Option<&str>,
+    language: &str,
     output_path: &Path,
     file_name: &str,
-) -> Result<Option<PathBuf>> {
-    let Some(pandoc_metadata) =
-        prepare_pandoc_metadata(metadata, has_copyright_page, embed_cover, language)
-    else {
-        return Ok(None);
-    };
+) -> Result<PathBuf> {
+    let pandoc_metadata =
+        prepare_pandoc_metadata(metadata, has_copyright_page, embed_cover, language);
     let temp_path = output_path
         .parent()
         .unwrap_or(Path::new("."))
         .join(file_name);
     std::fs::write(&temp_path, serialize_pandoc_metadata(&pandoc_metadata)?)?;
-    Ok(Some(temp_path))
+    Ok(temp_path)
 }
 
 fn prepare_pandoc_metadata(
     metadata: &BookMetadata,
     has_copyright_page: bool,
     embed_cover: bool,
-    language: Option<&str>,
-) -> Option<serde_yaml::Value> {
-    if !has_copyright_page && embed_cover && language.is_none() {
-        return None;
-    }
-
+    language: &str,
+) -> serde_yaml::Value {
     let mut pandoc_metadata = metadata.clone();
+    // Pandoc honors `language`, and a stale BookMetadata language would otherwise win
+    // over the resolved publication profile. This view is never written back.
+    pandoc_metadata.language = Some(language.to_owned());
     if has_copyright_page {
         pandoc_metadata.rights = None;
     }
@@ -571,18 +540,12 @@ fn prepare_pandoc_metadata(
         pandoc_metadata.cover_image = None;
     }
 
-    let mut yaml_value = serde_yaml::to_value(&pandoc_metadata).ok()?;
+    let mut yaml_value =
+        serde_yaml::to_value(&pandoc_metadata).expect("BookMetadata serialization is infallible");
     if let Some(mapping) = yaml_value.as_mapping_mut() {
         mapping.retain(|_, value| !value.is_null());
-        if let Some(language) = language {
-            mapping.insert(
-                serde_yaml::Value::String("lang".into()),
-                serde_yaml::Value::String(language.into()),
-            );
-        }
     }
-
-    Some(yaml_value)
+    yaml_value
 }
 
 fn serialize_pandoc_metadata(metadata: &serde_yaml::Value) -> Result<String> {
@@ -752,38 +715,31 @@ mod tests {
             ..Default::default()
         };
 
-        let pandoc_metadata = prepare_pandoc_metadata(&metadata, false, false, None).unwrap();
+        let pandoc_metadata = prepare_pandoc_metadata(&metadata, false, false, "und");
 
         let temp_yaml = serialize_pandoc_metadata(&pandoc_metadata).unwrap();
         assert!(temp_yaml.contains("rights: Copyright"));
+        assert!(temp_yaml.contains("language: und"));
         assert!(!temp_yaml.contains("cover-image"));
+        assert!(!temp_yaml.contains("\nlang:"));
     }
 
     #[test]
-    fn test_pandoc_metadata_keeps_original_metadata_when_no_suppression_needed() {
+    fn test_pandoc_metadata_always_materializes_resolved_language() {
         let metadata = BookMetadata {
             title: "Book".to_string(),
             author: "Author".to_string(),
+            language: Some("ro-RO".to_string()),
             cover_image: Some("cover.jpg".to_string()),
             ..Default::default()
         };
 
-        assert!(prepare_pandoc_metadata(&metadata, false, true, None).is_none());
-    }
-
-    #[test]
-    fn test_pandoc_metadata_emits_lang_when_temp_metadata_would_be_skipped() {
-        let metadata = BookMetadata {
-            title: "Buch".to_string(),
-            author: "Autor".to_string(),
-            cover_image: Some("cover.jpg".to_string()),
-            ..Default::default()
-        };
-
-        let pandoc_metadata = prepare_pandoc_metadata(&metadata, false, true, Some("de")).unwrap();
+        let pandoc_metadata = prepare_pandoc_metadata(&metadata, false, true, "de-de");
         let temp_yaml = serialize_pandoc_metadata(&pandoc_metadata).unwrap();
 
-        assert!(temp_yaml.contains("lang: de"));
+        assert!(temp_yaml.contains("language: de-de"));
+        assert!(!temp_yaml.contains("language: ro-RO"));
+        assert!(!temp_yaml.contains("\nlang:"));
     }
 
     #[test]

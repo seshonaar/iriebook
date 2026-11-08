@@ -28,7 +28,7 @@ fn context_loads_metadata_language_once() {
     assert_eq!(context.language_selection, LanguageSelection::Metadata);
     assert_eq!(context.language.support(), LanguageSupport::Tested);
     assert_eq!(context.language.language(), "en");
-    assert_eq!(context.pandoc_language(), Some("en-us"));
+    assert_eq!(context.publication_language(), "en-us");
     assert_eq!(context.metadata.language.as_deref(), Some("en-US"));
 }
 
@@ -50,7 +50,7 @@ fn edition_target_wins_and_mismatch_is_typed() {
 
     assert_eq!(context.language_selection, LanguageSelection::Edition);
     assert_eq!(context.language.language(), "de");
-    assert_eq!(context.pandoc_language(), Some("de-de"));
+    assert_eq!(context.publication_language(), "de-de");
     assert_eq!(
         context
             .language_mismatch
@@ -61,13 +61,13 @@ fn edition_target_wins_and_mismatch_is_typed() {
 }
 
 #[test]
-fn absent_language_is_generic_and_omits_pandoc_lang() {
+fn absent_language_is_generic_and_uses_und() {
     let (_temp, book) = book_with_metadata(None);
     let context = publication_context::for_book(&book, PublicationOptions::default()).unwrap();
 
     assert_eq!(context.language_selection, LanguageSelection::Absent);
     assert_eq!(context.language.support(), LanguageSupport::Generic);
-    assert_eq!(context.pandoc_language(), None);
+    assert_eq!(context.publication_language(), "und");
 }
 
 #[test]
@@ -81,16 +81,16 @@ fn invalid_metadata_language_is_typed_and_does_not_panic() {
         context.invalid_metadata_language.as_deref(),
         Some("not a language")
     );
-    assert_eq!(context.pandoc_language(), None);
+    assert_eq!(context.publication_language(), "und");
 }
 
 #[test]
-fn untested_language_is_generic_and_omits_pandoc_lang() {
+fn untested_language_is_generic_and_keeps_its_true_tag() {
     let (_temp, book) = book_with_metadata(Some("fr-FR"));
     let context = publication_context::for_book(&book, PublicationOptions::default()).unwrap();
 
     assert_eq!(context.language_selection, LanguageSelection::Metadata);
     assert_eq!(context.language.support(), LanguageSupport::Generic);
     assert_eq!(context.language.language(), "fr");
-    assert_eq!(context.pandoc_language(), None);
+    assert_eq!(context.publication_language(), "fr-fr");
 }
