@@ -130,13 +130,17 @@ pub fn validate_transition(previous: Option<&EditorialState>, next: &EditorialSt
                 updated.acceptances.starts_with(&old.acceptances),
                 "Prior acceptance evidence cannot be removed or rewritten"
             );
-            ensure!(
-                updated.covered_source() != old.covered_source()
-                    || updated
-                        .source_resolutions
-                        .starts_with(&old.source_resolutions),
-                "Prior source resolutions cannot be dropped without advancing coverage"
-            );
+            if updated.covered_source() == old.covered_source() {
+                for prior in &old.source_resolutions {
+                    ensure!(
+                        updated
+                            .source_resolutions
+                            .iter()
+                            .any(|current| current.change() == prior.change()),
+                        "Prior source resolutions cannot be removed without advancing coverage"
+                    );
+                }
+            }
         }
         for updated in &next.chapters {
             if previous
