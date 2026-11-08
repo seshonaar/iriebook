@@ -25,6 +25,10 @@ pub fn append_acceptance(
         .iter_mut()
         .find(|chapter| chapter.id == id)
         .context("Chapter does not belong to this edition")?;
+    ensure!(
+        !chapter.retired,
+        "A retired chapter cannot be accepted; restore it to publication first"
+    );
     chapter.acceptances.push(ChapterAcceptance {
         acceptance_id,
         accepted_at,
@@ -66,7 +70,9 @@ pub fn plan_chapter_edits(
     for (chapter, edit) in state.chapters.iter_mut().zip(edits) {
         let snapshot = Snapshot::new(edit.text.clone());
         chapter.working = snapshot.id.clone();
-        manuscript.push_str(&snapshot.text);
+        if !chapter.retired {
+            manuscript.push_str(&snapshot.text);
+        }
         snapshots.push(snapshot);
     }
     let manuscript = Snapshot::new(manuscript);

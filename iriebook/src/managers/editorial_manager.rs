@@ -74,6 +74,7 @@ impl EditorialManager {
                     working: empty.id.clone(),
                     acceptances: Vec::new(),
                     source_resolutions: Vec::new(),
+                    retired: false,
                 };
                 snapshots.push(source);
                 chapter
@@ -286,6 +287,7 @@ pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<Editori
                     observed.map_or(&chapter.source, |(entry, _)| &entry.source),
                 )?,
                 retained: observed.is_some_and(|(_, retained)| retained),
+                retired: chapter.retired,
                 observed_source_differs: observed
                     .is_some_and(|(entry, _)| entry.source != chapter.source),
                 working: EditorialStore::read_snapshot(edition, &chapter.working)?,

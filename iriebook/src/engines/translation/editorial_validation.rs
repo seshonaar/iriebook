@@ -106,7 +106,9 @@ pub fn validate_state(
                 "Chapter translation baseline must remain a whole captured source section"
             );
         }
-        manuscript.push_str(text(&chapter.working)?);
+        if !chapter.retired {
+            manuscript.push_str(text(&chapter.working)?);
+        }
         for accepted in &chapter.acceptances {
             let accepted_manuscript = text(&accepted.source_manuscript)?;
             let accepted_source = text(&accepted.source)?;

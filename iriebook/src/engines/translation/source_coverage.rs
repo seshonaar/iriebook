@@ -100,6 +100,7 @@ pub fn project(
         observed_source,
         status,
         retained,
+        retired: chapter.retired,
         changes,
     })
 }
