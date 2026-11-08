@@ -31,7 +31,9 @@ fn ensure_kind(operation: &ChapterOperation, kind: OperationKind) -> Result<()> 
     Ok(())
 }
 
-/// A plain read: no recovery, no writes and no writer lease.
+/// A plain read: no recovery, no writes and no writer lease. It enforces the kind
+/// discriminator. Progress display uses this rather than `inspect`: an in-flight dispatch
+/// marker is indistinguishable from a crashed one, and recovery belongs to the inspect path.
 pub(crate) fn read(
     edition: &Path,
     id: OperationId,

@@ -146,9 +146,12 @@ impl EditorialState {
         refs
     }
 
-    /// The last adopted descriptor for one identity, with whether it is retained. `None`
-    /// means no explicit observation exists; consumers decide whether that is unknown or
-    /// no-change rather than inferring an observation from the captured source.
+    /// The last adopted descriptor for one identity, with whether it is retained. Active
+    /// descriptors take precedence; retained descriptors are considered only when no active
+    /// descriptor exists. Adoption prevents overlap today, but the precedence is explicit so a
+    /// hand-edited or future state cannot silently change the answer. `None` means no explicit
+    /// observation exists; consumers decide whether that is unknown or no-change rather than
+    /// inferring an observation from the captured source.
     pub fn observed_descriptor(
         &self,
         id: ChapterId,
