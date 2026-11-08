@@ -58,6 +58,27 @@ fn edition_target_wins_and_mismatch_is_typed() {
             .map(|mismatch| mismatch.metadata_language.as_str()),
         Some("ro")
     );
+    let summary = context.language_summary();
+    assert_eq!(summary.language, "de-de");
+    assert!(summary.mismatch.is_some());
+}
+
+#[test]
+fn whitespace_wrapped_metadata_still_yields_the_selected_tag() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "# Book\n\nText.").unwrap();
+    fs::write(
+        temp.path().join("metadata.yaml"),
+        "---\ntitle: Book\nauthor: Author\nlanguage: \" en-US \"\n---\n",
+    )
+    .unwrap();
+
+    let context = publication_context::for_book(&book, PublicationOptions::default()).unwrap();
+
+    assert_eq!(context.language_selection, LanguageSelection::Metadata);
+    assert_eq!(context.publication_language(), "en-us");
+    assert_eq!(context.language_summary().language, "en-us");
 }
 
 #[test]
@@ -82,6 +103,12 @@ fn invalid_metadata_language_is_typed_and_does_not_panic() {
         Some("not a language")
     );
     assert_eq!(context.publication_language(), "und");
+    let summary = context.language_summary();
+    assert_eq!(summary.language, "und");
+    assert_eq!(
+        summary.invalid_metadata_language.as_deref(),
+        Some("not a language")
+    );
 }
 
 #[test]

@@ -4,7 +4,6 @@ use crate::resource_access::{file, translation_store::TranslationStore};
 use crate::utilities::{
     publication_context::{PublicationContext, PublicationIdentity},
     publication_language::PublicationLanguageProfile,
-    translation::LanguageTag,
     types::PublicationOptions,
 };
 use anyhow::Result;
@@ -29,16 +28,6 @@ pub fn for_book(
     let edition_target = edition
         .as_ref()
         .map(|value| value.target_language.as_str().to_owned());
-    let selected_tag = edition
-        .as_ref()
-        .map(|value| value.target_language.clone())
-        .or_else(|| {
-            metadata
-                .language
-                .as_deref()
-                .and_then(|value| LanguageTag::parse(value).ok())
-        });
-
     let selection = PublicationLanguageProfile::resolve(
         edition_target.as_deref(),
         metadata.language.as_deref(),
@@ -61,7 +50,6 @@ pub fn for_book(
         identity,
         metadata,
         publication_options,
-        selected_tag,
         selection,
     ))
 }
