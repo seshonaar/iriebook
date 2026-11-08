@@ -95,6 +95,12 @@ pub struct EditorialChapter {
 }
 
 impl EditorialChapter {
+    /// The one publication predicate. `retained` says why the chapter survived a source
+    /// reconciliation; `retired` says whether it is published. They are separate facts.
+    pub fn is_published(&self) -> bool {
+        !self.retired
+    }
+
     /// The source snapshot the accepted translation is current against. This is the
     /// last acceptance's source, or the captured chapter source when no acceptance
     /// exists. Coverage, transition policy, and projections must read this one fact,
