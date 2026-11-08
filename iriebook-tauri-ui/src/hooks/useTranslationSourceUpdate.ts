@@ -23,6 +23,9 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
   const [operations, setOperations] = useState<SourceUpdateOperationView[]>([]);
   const [preview, setPreview] = useState<SourceUpdatePreviewView | null>(null);
   const [proposal, setProposal] = useState<SourceUpdateProposalView | null>(null);
+  // A completed run publishes a proposal without touching the editorial revision.
+  // This counter is the signal that the proposal projection must be re-read.
+  const [proposalRevision, setProposalRevision] = useState(0);
   const [live, setLive] = useState<SourceUpdateOperationView | null>(null);
   const [outcome, setOutcome] = useState<SourceUpdateOutcomeView | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -86,6 +89,7 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
         setBusy(false);
         if (operation) setLive(operation);
         setOutcome(event.payload);
+        setProposalRevision(value => value + 1);
         void reload();
         if (operation) void refresh(operation.id);
       }),
@@ -275,6 +279,7 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
     operations,
     preview,
     proposal,
+    proposalRevision,
     live,
     outcome,
     error,

@@ -297,6 +297,30 @@ describe("TranslationSourceUpdatePanel", () => {
     ));
   });
 
+  it("reloads the proposal when a run completes without an editor revision", async () => {
+    mocked.translationSourceUpdatePreview.mockResolvedValue({ status: "ok", data: preview() });
+    const user = userEvent.setup();
+    renderPanel();
+
+    const detail = await screen.findByTestId("source-update-detail");
+    await user.click(within(detail).getByRole("button", { name: "translation.sourceUpdate.plan" }));
+    await user.click(screen.getByRole("button", { name: "translation.sourceUpdate.start" }));
+    mocked.translationSourceProposal.mockResolvedValue({ status: "ok", data: proposal() });
+
+    act(() => finishedListener?.({
+      payload: {
+        state: "completed",
+        operation: operation({ status: "completed", completed_batches: 1, resumable_batches: [] }),
+        acknowledgement_required: [],
+        reason: null,
+        message: null,
+      },
+    }));
+
+    expect(await screen.findByTestId("source-proposal")).toBeInTheDocument();
+    await waitFor(() => expect(mocked.translationSourceProposal).toHaveBeenCalledTimes(2));
+  });
+
   it("renders a refused outcome by its typed reason rather than core prose", async () => {
     mocked.translationSourceUpdatePreview.mockResolvedValue({ status: "ok", data: preview() });
     const user = userEvent.setup();
