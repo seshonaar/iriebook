@@ -22,10 +22,13 @@ pub struct SourceUpdatePlanningRequest<'a> {
     pub changes: &'a SourceChangeSet,
     pub budget: ContextBudget,
     /// Tokens required by context that every batch must carry: instructions, knowledge,
-    /// accepted wording, current working text, and any fixed prompt scaffolding. The caller
-    /// computes this from the exact prompt inputs; the planner never sees or guesses text.
+    /// accepted wording, and current working text. It excludes `protocol_overhead`, which
+    /// `available_input()` already subtracts; the planner adds that overhead back into the
+    /// per-batch estimate for disclosure. The caller computes this from the exact prompt
+    /// inputs; the planner never sees or guesses text.
     pub essential_input_tokens: u32,
     /// Tokens of surrounding source/translation context required by every individual change.
+    /// Like essential context, this excludes protocol overhead.
     pub per_change_context_tokens: u32,
     /// Identity of the token estimator used for the change sizes and essential context.
     pub estimator: &'a str,
@@ -124,12 +127,12 @@ pub fn plan(request: &SourceUpdatePlanningRequest<'_>) -> Result<SourceUpdatePla
         if index > start && change_tokens.saturating_add(required) > capacity {
             push_batch(
                 &mut batches,
-                start,
-                index,
+                start..index,
                 change_tokens,
                 new_tokens,
                 request.essential_input_tokens,
                 request.budget.reserved_output,
+                request.budget.protocol_overhead,
             )?;
             start = index;
             change_tokens = 0;
@@ -140,12 +143,12 @@ pub fn plan(request: &SourceUpdatePlanningRequest<'_>) -> Result<SourceUpdatePla
     }
     push_batch(
         &mut batches,
-        start,
-        request.changes.changes.len(),
+        start..request.changes.changes.len(),
         change_tokens,
         new_tokens,
         request.essential_input_tokens,
         request.budget.reserved_output,
+        request.budget.protocol_overhead,
     )?;
 
     let partition = partition(request, &batches)?;
@@ -165,20 +168,30 @@ fn tokens(text: &str) -> u32 {
 
 fn push_batch(
     batches: &mut Vec<SourceUpdateBatch>,
-    start: usize,
-    end: usize,
+    range: std::ops::Range<usize>,
     change_tokens: u32,
     new_tokens: u32,
     essential_input_tokens: u32,
     reserved_output_cap: u32,
+    protocol_overhead: u32,
 ) -> Result<()> {
-    ensure!(end > start, "A source-update batch must cover a change");
+    ensure!(
+        range.end > range.start,
+        "A source-update batch must cover a change"
+    );
     let index = u32::try_from(batches.len())
         .map_err(|_| anyhow::anyhow!("Too many source-update batches"))?;
     let change_start =
-        u32::try_from(start).map_err(|_| anyhow::anyhow!("Too many source changes"))?;
-    let change_end = u32::try_from(end).map_err(|_| anyhow::anyhow!("Too many source changes"))?;
-    let estimated_input_tokens = essential_input_tokens.saturating_add(change_tokens).max(1);
+        u32::try_from(range.start).map_err(|_| anyhow::anyhow!("Too many source changes"))?;
+    let change_end =
+        u32::try_from(range.end).map_err(|_| anyhow::anyhow!("Too many source changes"))?;
+    let estimated_input_tokens = essential_input_tokens
+        .saturating_add(change_tokens)
+        .saturating_add(protocol_overhead)
+        .max(1);
+    // A source update answers only for the changed spans, so output is reserved in
+    // proportion to the new source text rather than the flat per-batch cap translation
+    // uses. Both policies share OUTPUT_TO_INPUT_PERCENT; unify them if a third appears.
     let reserved_output_tokens =
         new_tokens.saturating_mul(ContextBudget::OUTPUT_TO_INPUT_PERCENT) / 100;
     let reserved_output_tokens = reserved_output_tokens.max(1).min(reserved_output_cap);
@@ -197,12 +210,13 @@ fn partition(
     batches: &[SourceUpdateBatch],
 ) -> Result<Partition> {
     let material = format!(
-        "{SOURCE_UPDATE_PLANNER}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1e}{}",
+        "{SOURCE_UPDATE_PLANNER}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1e}{}",
         request.estimator,
         request.changes.algorithm,
         request.changes.digest,
         request.essential_input_tokens,
         request.per_change_context_tokens,
+        request.budget.protocol_overhead,
         batches
             .iter()
             .map(|batch| format!(

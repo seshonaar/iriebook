@@ -328,3 +328,24 @@ fn per_change_context_is_counted_in_the_batch_capacity() {
     let packing = packing(SourceUpdatePlanner.plan(&request).unwrap());
     assert!(packing.batches.len() > 1);
 }
+
+#[test]
+fn source_update_uses_the_shared_language_shape_rule() {
+    let changes = three_changes();
+    assert!(
+        SourceUpdateInputs::new(
+            SnapshotId::for_text("observed manuscript\n"),
+            SnapshotId::for_text("## One\nOld\n\n"),
+            SnapshotId::for_text("## One\nNew\n\n"),
+            None,
+            SnapshotId::for_text("working translation\n"),
+            None,
+            None,
+            "not a language tag",
+            "en",
+            "en",
+            &changes,
+        )
+        .is_err()
+    );
+}
