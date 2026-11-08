@@ -106,7 +106,7 @@ pub fn validate_state(
                 "Chapter translation baseline must remain a whole captured source section"
             );
         }
-        if !chapter.retired {
+        if chapter.is_published() {
             manuscript.push_str(text(&chapter.working)?);
         }
         for accepted in &chapter.acceptances {
