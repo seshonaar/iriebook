@@ -651,3 +651,223 @@ async fn a_manual_resolution_can_be_replaced_by_an_applied_edit() {
         .advance_coverage(&fixture.edition, &applied.state, fixture.chapter)
         .unwrap();
 }
+
+const TWO_ORIGINAL: &str = "## One\nFirst\n\nKeep.\n\nSecond\n\n## Two\nOther\n";
+const TWO_CHANGED: &str = "## One\nFirst changed\n\nKeep.\n\nSecond changed\n\n## Two\nOther\n";
+
+struct TwoChangeFixture {
+    _root: tempfile::TempDir,
+    source_folder: PathBuf,
+    edition: PathBuf,
+    chapter: iriebook::utilities::translation_chapters::ChapterId,
+    changes: SourceChangeSet,
+}
+
+impl TwoChangeFixture {
+    fn new() -> Self {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("source.md");
+        fs::write(&source, TWO_ORIGINAL).unwrap();
+        let project = TranslationStore::initialize_source(&source).unwrap();
+        let edition = root.path().join("edition");
+        fs::create_dir(&edition).unwrap();
+        fs::write(edition.join("manuscript.md"), "").unwrap();
+        TranslationStore::create_edition(
+            &edition,
+            &EditionManifest::new(project.source_id, "English", "ro", "en").unwrap(),
+        )
+        .unwrap();
+        let manager = EditorialManager::default();
+        let initialized = manager.initialize(&source, &edition).unwrap();
+        let chapter = initialized.state.chapters[0].id;
+        let first = manager
+            .save_chapter(
+                &edition,
+                &initialized.state,
+                chapter,
+                "First translation.\n\nKeep translation.\n\nSecond translation.\n",
+            )
+            .unwrap();
+        let second = manager
+            .save_chapter(
+                &edition,
+                &first.state,
+                initialized.state.chapters[1].id,
+                "Other translation.\n",
+            )
+            .unwrap();
+        let first = manager
+            .accept_chapter(&edition, &second.state, chapter)
+            .unwrap();
+        manager
+            .accept_chapter(&edition, &first.state, initialized.state.chapters[1].id)
+            .unwrap();
+        let draft = EditorialDraftManager::default().start(&edition).unwrap();
+        fs::write(&source, TWO_CHANGED).unwrap();
+        let refreshed = EditorialDraftManager::default()
+            .refresh(&source, &edition, &draft)
+            .unwrap();
+        let review = refreshed.review.unwrap();
+        SourceStructureManager::default()
+            .adopt(
+                &edition,
+                &refreshed.checkpoint,
+                review.id,
+                &[
+                    iriebook::utilities::source_structure::SourceSectionAssignment {
+                        section_index: 0,
+                        previous: Some(chapter),
+                    },
+                    iriebook::utilities::source_structure::SourceSectionAssignment {
+                        section_index: 1,
+                        previous: Some(initialized.state.chapters[1].id),
+                    },
+                ],
+            )
+            .unwrap();
+        let changes = SourceChanges
+            .diff(
+                "## One\nFirst\n\nKeep.\n\nSecond\n\n",
+                "## One\nFirst changed\n\nKeep.\n\nSecond changed\n\n",
+            )
+            .unwrap();
+        assert_eq!(changes.changes.len(), 2);
+        let source_folder = root.path().to_path_buf();
+        Self {
+            _root: root,
+            source_folder,
+            edition,
+            chapter,
+            changes,
+        }
+    }
+
+    fn request(&self) -> SourceUpdateRequest {
+        SourceUpdateRequest {
+            chapter: self.chapter,
+            model: ModelProvenance::new("test", "test-model").unwrap(),
+            budget: ContextBudget {
+                context_window: 10_000,
+                reserved_output: 1_000,
+                safety_headroom: 100,
+                protocol_overhead: 512,
+            },
+            effort: ReasoningEffort::None,
+            review_language: "en".into(),
+            source: self.source_folder.clone(),
+        }
+    }
+
+    fn response(&self) -> String {
+        let first = self
+            .changes
+            .changes
+            .iter()
+            .find(|change| change.old.text.contains("First"))
+            .unwrap();
+        let second = self
+            .changes
+            .changes
+            .iter()
+            .find(|change| change.old.text.contains("Second"))
+            .unwrap();
+        format!(
+            r#"{{"edits":[
+              {{"change":"{}","action":"replace","target":"First translation.","replacement":"Updated first translation.","rationale":"First source change."}},
+              {{"change":"{}","action":"replace","target":"Second translation.","replacement":"Updated second translation.","rationale":"Second source change."}}
+            ]}}"#,
+            first.id, second.id
+        )
+    }
+}
+
+#[tokio::test]
+async fn a_cross_change_mixed_ledger_recovers_after_re_resolution() {
+    let fixture = TwoChangeFixture::new();
+    let manager = TranslationSourceUpdateManager::default();
+    let SourceUpdatePreview::Planned { operation, .. } = manager
+        .preview(&fixture.edition, fixture.request())
+        .unwrap()
+    else {
+        panic!("expected a planned source update");
+    };
+    let provider = ScriptedProvider::new().succeed(fixture.response());
+    let SourceUpdateOutcome::Completed { proposal, .. } = manager
+        .run(&fixture.edition, operation.id, &provider)
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+    assert_eq!(proposal.edits.len(), 2);
+
+    let first_change = fixture
+        .changes
+        .changes
+        .iter()
+        .find(|change| change.old.text.contains("First"))
+        .unwrap()
+        .id
+        .clone();
+    let second_change = fixture
+        .changes
+        .changes
+        .iter()
+        .find(|change| change.old.text.contains("Second"))
+        .unwrap()
+        .id
+        .clone();
+    let before = EditorialManager::default().open(&fixture.edition).unwrap();
+    let manually_resolved = manager
+        .resolve_manually(
+            &fixture.edition,
+            &before.state,
+            fixture.chapter,
+            first_change.clone(),
+            ManualResolutionKind::Manual,
+            "First handled manually".into(),
+        )
+        .unwrap();
+    let second_edit = proposal
+        .edits
+        .iter()
+        .find(|edit| edit.change == second_change)
+        .unwrap();
+    let ApplyEditResult::Applied(applied) = manager
+        .apply_edit(
+            &fixture.edition,
+            &manually_resolved.state,
+            operation.id,
+            second_edit.id,
+        )
+        .unwrap()
+    else {
+        panic!("expected the second edit to apply");
+    };
+    assert!(
+        manager
+            .advance_coverage(&fixture.edition, &applied.state, fixture.chapter)
+            .is_err()
+    );
+    let recovered = manager
+        .resolve_manually(
+            &fixture.edition,
+            &applied.state,
+            fixture.chapter,
+            first_change,
+            ManualResolutionKind::Manual,
+            "First re-resolved at the new snapshot".into(),
+        )
+        .unwrap();
+    let advanced = manager
+        .advance_coverage(&fixture.edition, &recovered.state, fixture.chapter)
+        .unwrap();
+    let chapter = advanced
+        .state
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == fixture.chapter)
+        .unwrap();
+    assert!(chapter.source_resolutions.is_empty());
+    assert_eq!(chapter.acceptances.len(), 2);
+}

@@ -624,27 +624,29 @@ impl TranslationSourceUpdateManager {
             .find(|candidate| candidate.id == chapter_id)
             .context("Chapter disappeared during source-edit application")?;
         let working = updated_chapter.working.clone();
-        updated_chapter
-            .source_resolutions
-            .retain(|resolution| resolution.change() != &edit.change);
-        updated_chapter
-            .source_resolutions
-            .push(SourceResolution::Applied {
+        let resolved_at = Utc::now();
+        upsert_resolution(
+            &mut updated_chapter.source_resolutions,
+            SourceResolution::Applied {
                 change: edit.change.clone(),
                 working: working.clone(),
-                resolved_at: Utc::now(),
+                resolved_at,
                 operation,
-            });
+            },
+        );
         // All applied edits in this chapter now share the same post-edit working snapshot.
         // That is the evidence coverage advancement compares against; manual/no-change
         // resolutions are deliberately left at their own snapshot and must be re-recorded
         // after any later edit.
         for resolution in &mut updated_chapter.source_resolutions {
             if let SourceResolution::Applied {
-                working: evidence, ..
+                working: evidence,
+                resolved_at: timestamp,
+                ..
             } = resolution
             {
                 *evidence = working.clone();
+                *timestamp = resolved_at;
             }
         }
         let lease = EditorialStore::lease(edition)?;
@@ -691,29 +693,30 @@ impl TranslationSourceUpdateManager {
             .find(|candidate| candidate.id == chapter)
             .context("Chapter does not belong to this edition")?;
         let working = target.working.clone();
-        target
-            .source_resolutions
-            .retain(|resolution| resolution.change() != &change);
-        target.source_resolutions.push(match kind {
-            ManualResolutionKind::Manual => SourceResolution::Manual {
-                change,
-                working,
-                resolved_at: Utc::now(),
-                rationale,
+        let resolved_at = Utc::now();
+        upsert_resolution(
+            &mut target.source_resolutions,
+            match kind {
+                ManualResolutionKind::Manual => SourceResolution::Manual {
+                    change,
+                    working,
+                    resolved_at,
+                    rationale,
+                },
+                ManualResolutionKind::NoChangeNeeded => SourceResolution::NoChangeNeeded {
+                    change,
+                    working,
+                    resolved_at,
+                    rationale,
+                },
             },
-            ManualResolutionKind::NoChangeNeeded => SourceResolution::NoChangeNeeded {
-                change,
-                working,
-                resolved_at: Utc::now(),
-                rationale,
-            },
-        });
+        );
         let lease = EditorialStore::lease(edition)?;
         self.editorial
             .prepare(&lease, Some(expected), &next, &[], None)?;
         lease.finish()?;
         drop(lease);
-        self.editorial.open(edition)
+        self.editorial.workspace_from(edition, next)
     }
 
     /// The newest completed proposal for this chapter whose change set still matches the
@@ -1089,6 +1092,18 @@ impl TranslationSourceUpdateManager {
         self.chapter_sources(edition, operation.chapter)?
             .map(|chapter| chapter.change_set)
             .context("The chapter has no current source changes")
+    }
+}
+
+fn upsert_resolution(resolutions: &mut Vec<SourceResolution>, resolution: SourceResolution) {
+    let change = resolution.change().clone();
+    if let Some(existing) = resolutions
+        .iter_mut()
+        .find(|existing| existing.change() == &change)
+    {
+        *existing = resolution;
+    } else {
+        resolutions.push(resolution);
     }
 }
 
