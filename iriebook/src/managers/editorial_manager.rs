@@ -258,27 +258,16 @@ pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<Editori
         .chapters
         .iter()
         .map(|chapter| {
-            let observed = state.source_structure.as_ref().and_then(|structure| {
-                structure
-                    .chapters
-                    .iter()
-                    .chain(&structure.retained)
-                    .find(|entry| entry.id == chapter.id)
-            });
+            let observed = state.observed_descriptor(chapter.id);
             Ok(EditorialChapterText {
                 id: chapter.id,
                 source: EditorialStore::read_snapshot(
                     edition,
-                    observed.map_or(&chapter.source, |entry| &entry.source),
+                    observed.map_or(&chapter.source, |(entry, _)| &entry.source),
                 )?,
-                retained: state.source_structure.as_ref().is_some_and(|structure| {
-                    structure
-                        .retained
-                        .iter()
-                        .any(|entry| entry.id == chapter.id)
-                }),
+                retained: observed.is_some_and(|(_, retained)| retained),
                 observed_source_differs: observed
-                    .is_some_and(|entry| entry.source != chapter.source),
+                    .is_some_and(|(entry, _)| entry.source != chapter.source),
                 working: EditorialStore::read_snapshot(edition, &chapter.working)?,
                 edited_since_acceptance: chapter
                     .acceptances

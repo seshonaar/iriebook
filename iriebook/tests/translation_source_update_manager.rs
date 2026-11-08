@@ -291,13 +291,14 @@ async fn an_invalid_response_is_retained_and_publishes_no_proposal() {
     let SourceUpdateOutcome::Incomplete(operation) = outcome else {
         panic!("expected an incomplete operation");
     };
-    let output = match &operation.batches[0].outcome {
+    let (output, detail) = match &operation.batches[0].outcome {
         iriebook::utilities::chapter_operations::BatchOutcome::Failed {
             output: Some(output),
-            ..
-        } => output,
+            detail,
+        } => (output, detail),
         other => panic!("expected a retained rejected output, got {other:?}"),
     };
+    assert!(detail.contains("Malformed response"));
     assert_eq!(
         iriebook::resource_access::editorial_store::EditorialStore::read_snapshot(
             &fixture.edition,

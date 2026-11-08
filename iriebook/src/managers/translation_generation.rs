@@ -21,7 +21,7 @@ use crate::{
         editorial_manager::EditorialManager,
         generation_locks::ChapterGenerationLocks,
         operation_runs::{self, OperationRuns, RunPreparation},
-        translation_evidence,
+        operation_surface, translation_evidence,
     },
     resource_access::{
         chapter_operations::OperationStore,
@@ -558,100 +558,45 @@ impl TranslationGenerationManager {
         })
     }
 
-    /// A plain read: no recovery, no writes. Progress display must use this, because the
-    /// dispatch marker of a request that is still in flight is indistinguishable from the
-    /// marker of a crashed one. Recovery belongs to `inspect`, which knows whether anything
-    /// owns the chapter.
     pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        OperationStore::new(edition).read(id)
+        operation_surface::read(edition, id, OperationKind::TranslateChapter)
     }
 
-    /// Read one operation, disclosing any outcome a crash left unknown first. Recovery is
-    /// part of reading because a status must never be presented as current when the durable
-    /// evidence already says the outcome is unknown — but only when nothing in this process
-    /// still owns the chapter. Otherwise a live request's marker would be read as a crash.
     pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        let operation = self.read(edition, id)?;
-        // Recovering is a write, so a reader that wants to recover must briefly own the chapter.
-        // If a live run owns it, the read stays as it is: "dispatched" is true and the outcome is
-        // simply not known yet. This closes the window where a run could acquire between an idle
-        // check and the recovery write.
-        let Ok(_owned) = self.locks.acquire(operation.edition_id, operation.chapter) else {
-            return Ok(operation);
-        };
-        let store = OperationStore::new(edition);
-        if !store.has_pending(id)? {
-            return Ok(operation);
-        }
-        match store.lease_wait()?.recover(&operation, Utc::now())? {
-            Some(recovered) => Ok(recovered),
-            None => Ok(operation),
-        }
+        operation_surface::inspect(edition, id, OperationKind::TranslateChapter, &self.locks)
     }
 
-    /// Every attempt this edition remembers, newest first. Each record is recovered before it
-    /// is returned, for the same reason `inspect` does: the list is what a user resumes from.
     pub fn operations(&self, edition: &Path) -> Result<Vec<ChapterOperation>> {
-        let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
-            .list()?
-            .into_iter()
-            // Attempts of other kinds are different work; showing them among translation
-            // attempts would offer the wrong thing to regenerate or resume.
-            .filter(|operation| operation.kind() == OperationKind::TranslateChapter)
-            .collect();
-        for operation in &mut operations {
-            *operation = self.inspect(edition, operation.id)?;
-        }
-        operations.sort_by(|left, right| {
-            right
-                .created_at
-                .cmp(&left.created_at)
-                .then(right.attempt.cmp(&left.attempt))
-        });
-        Ok(operations)
+        operation_surface::operations(edition, OperationKind::TranslateChapter, &self.locks)
     }
 
-    /// Record that a human accepted the possible cost of a batch whose outcome is unknown.
-    /// Nothing is resent here; this only unlocks an explicit retry.
     pub fn acknowledge(
         &self,
         edition: &Path,
         id: OperationId,
         batches: &[u32],
     ) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let mut operation = store.lease()?.load(id)?;
-        // Acknowledging may write recovery, so it must own the chapter. A busy chapter fails
-        // fast with the registry's own message instead of racing the live run.
-        let _owned = self
-            .locks
-            .acquire(operation.edition_id, operation.chapter)?;
-        if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
-            operation = recovered;
-        }
-        let mut acknowledged = operation.clone();
-        for index in batches {
-            acknowledged.acknowledge_unknown(*index, Utc::now())?;
-        }
-        store.lease()?.save(&operation, &acknowledged)?;
-        Ok(acknowledged)
+        operation_surface::acknowledge(
+            edition,
+            id,
+            batches,
+            OperationKind::TranslateChapter,
+            &self.locks,
+        )
     }
 
-    /// Stop new dispatch. Active requests are not interrupted here; adapters observe the
-    /// shared cancellation signal.
     pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let current = store.lease()?.load(id)?;
-        // The same discriminator as everywhere else: can this caller take ownership? If it can,
-        // nothing is running and settling is safe. If it cannot, the live run owns the record,
-        // so it observes the signal and settles itself — writing here would invalidate the
-        // revision it holds and could fail it after a request was already billed.
-        self.runs.cancel(&self.locks, edition, current)
+        operation_surface::cancel(
+            edition,
+            id,
+            OperationKind::TranslateChapter,
+            &self.runs,
+            &self.locks,
+        )
     }
 
-    /// What this process is running right now, and the handle that stops it.
     pub fn running_operations(&self) -> Vec<OperationId> {
-        self.runs.ids()
+        operation_surface::running_operations(&self.runs)
     }
 
     /// The one place editorial facts become operation evidence. Preview and resume both use

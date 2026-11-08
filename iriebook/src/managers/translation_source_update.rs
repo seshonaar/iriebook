@@ -25,7 +25,7 @@ use crate::{
         editorial_manager::EditorialManager,
         generation_locks::ChapterGenerationLocks,
         operation_runs::{self, OperationRuns, RunPreparation},
-        translation_evidence,
+        operation_surface, translation_evidence,
     },
     resource_access::{
         chapter_operations::OperationStore,
@@ -470,7 +470,7 @@ impl TranslationSourceUpdateManager {
                                 &operation,
                                 index,
                                 &response.text,
-                                format!("{violation:?}"),
+                                violation.to_string(),
                                 Utc::now(),
                             )?;
                             break;
@@ -506,44 +506,15 @@ impl TranslationSourceUpdateManager {
     }
 
     pub fn read(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        OperationStore::new(edition).read(id)
+        operation_surface::read(edition, id, OperationKind::SourceUpdate)
     }
 
     pub fn inspect(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        let operation = self.read(edition, id)?;
-        ensure!(
-            operation.kind() == OperationKind::SourceUpdate,
-            "This operation is not a source update"
-        );
-        let Ok(_owned) = self.locks.acquire(operation.edition_id, operation.chapter) else {
-            return Ok(operation);
-        };
-        let store = OperationStore::new(edition);
-        if !store.has_pending(id)? {
-            return Ok(operation);
-        }
-        match store.lease_wait()?.recover(&operation, Utc::now())? {
-            Some(recovered) => Ok(recovered),
-            None => Ok(operation),
-        }
+        operation_surface::inspect(edition, id, OperationKind::SourceUpdate, &self.locks)
     }
 
     pub fn operations(&self, edition: &Path) -> Result<Vec<ChapterOperation>> {
-        let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
-            .list()?
-            .into_iter()
-            .filter(|operation| operation.kind() == OperationKind::SourceUpdate)
-            .collect();
-        for operation in &mut operations {
-            *operation = self.inspect(edition, operation.id)?;
-        }
-        operations.sort_by(|left, right| {
-            right
-                .created_at
-                .cmp(&left.created_at)
-                .then(right.attempt.cmp(&left.attempt))
-        });
-        Ok(operations)
+        operation_surface::operations(edition, OperationKind::SourceUpdate, &self.locks)
     }
 
     pub fn acknowledge(
@@ -552,40 +523,32 @@ impl TranslationSourceUpdateManager {
         id: OperationId,
         batches: &[u32],
     ) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let mut operation = store.lease()?.load(id)?;
-        ensure!(
-            operation.kind() == OperationKind::SourceUpdate,
-            "This operation is not a source update"
-        );
-        let _owned = self
-            .locks
-            .acquire(operation.edition_id, operation.chapter)?;
-        if let Some(recovered) = store.lease()?.recover(&operation, Utc::now())? {
-            operation = recovered;
-        }
-        let mut acknowledged = operation.clone();
-        for index in batches {
-            acknowledged.acknowledge_unknown(*index, Utc::now())?;
-        }
-        store.lease()?.save(&operation, &acknowledged)?;
-        Ok(acknowledged)
+        operation_surface::acknowledge(
+            edition,
+            id,
+            batches,
+            OperationKind::SourceUpdate,
+            &self.locks,
+        )
     }
 
     pub fn cancel(&self, edition: &Path, id: OperationId) -> Result<ChapterOperation> {
-        let store = OperationStore::new(edition);
-        let current = store.lease()?.load(id)?;
-        ensure!(
-            current.kind() == OperationKind::SourceUpdate,
-            "This operation is not a source update"
-        );
-        self.runs.cancel(&self.locks, edition, current)
+        operation_surface::cancel(
+            edition,
+            id,
+            OperationKind::SourceUpdate,
+            &self.runs,
+            &self.locks,
+        )
     }
 
     pub fn running_operations(&self) -> Vec<OperationId> {
-        self.runs.ids()
+        operation_surface::running_operations(&self.runs)
     }
 
+    /// One validated read of the chapter's source evidence. The absence of an adopted
+    /// observation is `None`: preview explicitly treats that as no change, while publication
+    /// refuses to invent an observation from the captured source.
     fn chapter_sources(
         &self,
         edition: &Path,
@@ -593,44 +556,51 @@ impl TranslationSourceUpdateManager {
     ) -> Result<Option<ChapterSources>> {
         let manifest =
             TranslationStore::load_edition(edition)?.context("Edition manifest is missing")?;
-        let workspace = self.editorial.open(edition)?;
-        let Some(found) = workspace
-            .state
+        let (state, contents) = self.editorial.open_readonly_evidence(edition)?;
+        let Some(found) = state
             .chapters
             .iter()
             .find(|candidate| candidate.id == chapter)
         else {
             return Ok(None);
         };
-        let structure = workspace.state.source_structure.as_ref();
-        let observed = structure.and_then(|structure| {
-            structure
-                .chapters
-                .iter()
-                .chain(&structure.retained)
-                .find(|descriptor| descriptor.id == chapter)
-        });
-        let observed_source = observed
-            .map(|descriptor| descriptor.source.clone())
-            .unwrap_or_else(|| found.source.clone());
-        let observed_manuscript = structure
-            .map(|structure| structure.source.clone())
-            .unwrap_or_else(|| workspace.state.source.clone());
+        let Some((observed, _)) = state.observed_descriptor(chapter) else {
+            return Ok(None);
+        };
+        let observed_source = observed.source.clone();
+        let observed_manuscript = state
+            .source_structure
+            .as_ref()
+            .context("An adopted observation must carry its source manuscript")?
+            .source
+            .clone();
         let covered_source = found.covered_source().clone();
-        let covered_text = EditorialStore::read_snapshot(edition, &covered_source)?;
-        let observed_text = EditorialStore::read_snapshot(edition, &observed_source)?;
-        let change_set = self.changes.diff(&covered_text, &observed_text)?;
+        let covered_text = contents
+            .get(&covered_source)
+            .context("Covered source text is missing")?;
+        let observed_text = contents
+            .get(&observed_source)
+            .context("Observed source text is missing")?;
+        let change_set = self.changes.diff(covered_text, observed_text)?;
         if change_set.is_empty() {
             return Ok(None);
         }
-        let working_text = EditorialStore::read_snapshot(edition, &found.working)?;
+        let working_text = contents
+            .get(&found.working)
+            .context("Working translation is missing")?
+            .clone();
         let previous_accepted = found
             .acceptances
             .last()
             .map(|acceptance| acceptance.translation.clone());
         let accepted_text = previous_accepted
             .as_ref()
-            .map(|id| EditorialStore::read_snapshot(edition, id))
+            .map(|id| {
+                contents
+                    .get(id)
+                    .cloned()
+                    .context("Accepted translation is missing")
+            })
             .transpose()?;
         Ok(Some(ChapterSources {
             manifest,

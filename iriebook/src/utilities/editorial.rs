@@ -146,6 +146,28 @@ impl EditorialState {
         refs
     }
 
+    /// The last adopted descriptor for one identity, with whether it is retained. `None`
+    /// means no explicit observation exists; consumers decide whether that is unknown or
+    /// no-change rather than inferring an observation from the captured source.
+    pub fn observed_descriptor(
+        &self,
+        id: ChapterId,
+    ) -> Option<(&super::source_structure::ObservedSourceChapter, bool)> {
+        let structure = self.source_structure.as_ref()?;
+        if let Some(descriptor) = structure
+            .chapters
+            .iter()
+            .find(|descriptor| descriptor.id == id)
+        {
+            return Some((descriptor, false));
+        }
+        structure
+            .retained
+            .iter()
+            .find(|descriptor| descriptor.id == id)
+            .map(|descriptor| (descriptor, true))
+    }
+
     /// Data-only view of the last adopted descriptors, or the original capture.
     pub fn source_descriptors(&self) -> Vec<super::source_structure::ObservedSourceChapter> {
         if let Some(structure) = &self.source_structure {
