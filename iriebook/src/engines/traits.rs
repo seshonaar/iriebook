@@ -189,6 +189,12 @@ pub trait SourceUpdateApplicationEngine: Send + Sync {
         edit: &crate::utilities::source_update_proposal::SourceUpdateEdit,
         working: &str,
     ) -> crate::utilities::source_update_application::ApplicationOutcome;
+
+    fn locate(
+        &self,
+        edit: &crate::utilities::source_update_proposal::SourceUpdateEdit,
+        working: &str,
+    ) -> crate::utilities::source_update_application::TargetLocation;
 }
 
 pub trait SourceUpdatePromptEngine: Send + Sync {

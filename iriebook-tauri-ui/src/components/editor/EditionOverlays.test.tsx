@@ -46,12 +46,14 @@ describe("editor overlays", () => {
           detail: "The dry tone turned lyrical.", suggested_text: "The lantern guttered.",
           finding_id: "finding-1", knowledge_id: null, category: "voice", severity: "major",
           target, applicability: "ready", source_term: null, preferred: null,
+          change_id: null, action: null, target_state: null,
         }, {
           id: "knowledge:term-1:source:0", kind: "terminology", side: "source",
           start: 0, end: 5, snapshot_id: "source-snapshot",
           detail: "Reviewed terminology", suggested_text: null, finding_id: null, knowledge_id: "term-1",
           category: null, severity: null, target: null, applicability: null,
           source_term: "source", preferred: "preferred",
+          change_id: null, action: null, target_state: null,
         }],
       },
     });

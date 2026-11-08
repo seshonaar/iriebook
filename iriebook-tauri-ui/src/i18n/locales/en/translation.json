@@ -308,6 +308,48 @@
       "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window. Reduce them or use a connection with a larger window.",
       "change_exceeds_budget": "One source change cannot fit a single batch. Split the changed region in the source.",
       "knowledge_selection_exceeds_allowance": "The active authorial guidance needs more room than one batch allows for knowledge. Disable knowledge entries or use a connection with a larger window."
+    },
+    "action": {
+      "insert_before": "Insert before",
+      "insert_after": "Insert after",
+      "replace": "Replace",
+      "delete": "Delete"
+    },
+    "targetState": {
+      "ready": "Exact target",
+      "ambiguous": "Ambiguous target",
+      "absent": "Missing target"
+    },
+    "applyState": {
+      "applied": "Applied and saved",
+      "ambiguous": "The target occurs more than once; edit the text or resolve manually",
+      "absent": "The target is absent; edit the text or resolve manually"
+    },
+    "proposal": {
+      "title": "Current source-update proposal",
+      "counts": "{{resolved}} resolved · {{unresolved}} unresolved · {{stale}} stale resolutions",
+      "previous": "Previous change",
+      "next": "Next change",
+      "position": "Change {{current}} of {{total}}",
+      "show": "Show in chapter",
+      "changes": "Proposed changes",
+      "sourceBefore": "Covered source",
+      "sourceAfter": "Observed source",
+      "action": "Action",
+      "target": "Target in working text",
+      "replacement": "Replacement",
+      "noReplacement": "No replacement (deletion)",
+      "rationale": "Model rationale",
+      "noRationale": "No rationale supplied",
+      "targetStateTitle": "Target status",
+      "apply": "Apply this edit",
+      "resolution": "Resolution: {{resolution}}",
+      "staleResolution": "The resolution no longer matches the current working text; resolve again",
+      "manualRationale": "Rationale for a manual resolution",
+      "reject": "Mark not needed",
+      "manual": "Record manual resolution",
+      "advance": "Advance coverage",
+      "navigateLabel": "Source change: {{kind}}"
     }
   }
 }

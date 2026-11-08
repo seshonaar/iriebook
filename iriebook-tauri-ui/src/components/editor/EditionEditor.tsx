@@ -129,7 +129,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           workspace={editor.view} active={active}
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
           stopDisabled={editor.needsReconnect || durablePaused || !attached}
-          onWorkspace={workspace => { editor.acceptAssessmentWrite(workspace, false); }} />}
+          onWorkspace={workspace => { editor.acceptAssessmentWrite(workspace, false); }}
+          onNavigate={target => setAssessmentTarget({ chapterId: chapter.id, target })} />}
         <TranslationGenerationPanel bookPath={bookPath} libraryPath={libraryPath ?? ""} chapterId={chapter.id}
           heading={chapter.heading ?? t(`editor.kind.${chapter.kind}`)}
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}

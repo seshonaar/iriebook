@@ -659,6 +659,38 @@ async translationSourceUpdateOperation(bookPath: string, operation: string) : Pr
     else return { status: "error", error: e  as any };
 }
 },
+async translationSourceProposal(bookPath: string, chapter: string) : Promise<Result<SourceUpdateProposalView | null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_proposal", { bookPath, chapter }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceApply(bookPath: string, request: SourceUpdateApplyRequest) : Promise<Result<SourceUpdateApplyView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_apply", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceResolve(bookPath: string, request: SourceUpdateResolutionRequest) : Promise<Result<EditorWorkspace, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_resolve", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationSourceAdvance(bookPath: string, request: SourceUpdateAdvanceRequest) : Promise<Result<EditorWorkspace, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_source_advance", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationSourceRetire(bookPath: string, request: SourceRetirementRequest) : Promise<Result<EditorWorkspace, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_source_retire", { bookPath, request }) };
@@ -1641,6 +1673,10 @@ detail: string | null;
  */
 suggested_text: string | null; finding_id: string | null; knowledge_id: string | null;
 /**
+ * Source-update proposal facts. `kind == "source_update"` only.
+ */
+change_id: string | null; action: string | null; target_state: string | null;
+/**
  * Findings only: structured facts the presentation layer composes into its i18n sentence.
  */
 category: string | null; severity: string | null; target: string | null;
@@ -1782,11 +1818,53 @@ export type SourceCoverageChapterView = { chapter: string;
 status: string; retained: boolean; retired: boolean; published: boolean; affected: boolean; can_retire: boolean; can_restore: boolean; covered_source: string; observed_source: string | null; change_count: number; unresolved_count: number; changes: SourceCoverageChangeView[] }
 export type SourceCoverageView = { chapters: SourceCoverageChapterView[]; current_count: number; stale_count: number; unknown_count: number; affected_count: number; retained_count: number; retired_count: number }
 export type SourceRetirementRequest = { edition_id: string; expected_revision: string; chapter: string; retired: boolean }
+export type SourceUpdateAdvanceRequest = { edition_id: string; expected_revision: string; chapter: string }
+export type SourceUpdateApplyRequest = { edition_id: string; expected_revision: string; operation: string; edit: string }
+export type SourceUpdateApplyView = {
+/**
+ * `applied | ambiguous | absent`
+ */
+state: string; workspace: EditorWorkspace | null }
 export type SourceUpdateBatchView = { index: number; change_start: number; change_end: number; estimated_input_tokens: number; reserved_output_tokens: number;
 /**
  * `planned | dispatched | completed | failed | rejected | outcome_unknown | cancelled`
  */
 state: string }
+export type SourceUpdateChangeView = { id: string;
+/**
+ * Source-change order. The widget never computes navigation order.
+ */
+position: number;
+/**
+ * `insert | replace | delete`
+ */
+kind: string; old_start: number; old_end: number; old_text: string; new_start: number; new_end: number; new_text: string; edit: SourceUpdateEditView | null;
+/**
+ * `applied | manual | no_change_needed` when the ledger has a resolution.
+ */
+resolution: string | null;
+/**
+ * The recorded resolution still names the current working snapshot. A later edit
+ * makes this false until the change is resolved again.
+ */
+resolution_current: boolean }
+export type SourceUpdateEditView = { id: string;
+/**
+ * `insert_before | insert_after | replace | delete`
+ */
+action: string; target: string; replacement: string | null; rationale: string | null;
+/**
+ * `ready | ambiguous | absent`
+ */
+target_state: string;
+/**
+ * Byte range of the target in the current working text when it is exact.
+ */
+range_start: number | null; range_end: number | null;
+/**
+ * UTF-16 offsets for the CodeMirror widget; durable ranges stay in bytes.
+ */
+navigation_start: number | null; navigation_end: number | null }
 export type SourceUpdateKnowledgeView = { allowance_tokens: number; guidance_entries: number; active_terminology: number }
 export type SourceUpdateOperationView = { id: string; chapter: string; attempt: number;
 /**
@@ -1820,6 +1898,16 @@ state: string; operation: SourceUpdateOperationView | null; summary: SourceUpdat
  * Machine-readable reason for a planner refusal.
  */
 reason: string | null }
+export type SourceUpdateProposalView = { operation: string; chapter: string;
+/**
+ * Content identity of the working text the target ranges were resolved against.
+ */
+working_snapshot: string; provider: string; model: string; created_at: string; changes: SourceUpdateChangeView[]; resolved_count: number; unresolved_count: number; stale_resolution_count: number; can_advance: boolean }
+export type SourceUpdateResolutionRequest = { edition_id: string; expected_revision: string; chapter: string; change: string;
+/**
+ * `manual | no_change_needed`
+ */
+kind: string; rationale: string }
 export type SourceUpdateStartRequest = { chapter: string;
 /**
  * `None` uses the translator role. An explicit identity is never silently replaced.

@@ -8,7 +8,8 @@
     "finding": "Assessment finding: {{category}} {{severity}}. {{target}} Applicability: {{applicability}}.",
     "terminology": "Terminology: {{preferred}} (source: {{source}})",
     "suggestion": "Suggestion: {{suggestion}}",
-    "unknown": "Unknown"
+    "unknown": "Unknown",
+    "sourceUpdate": "Source update: {{action}} · {{targetState}}"
   },
   "find": "Find",
   "replaceLabel": "Replace",

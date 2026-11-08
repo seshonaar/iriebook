@@ -216,6 +216,12 @@ vi.mock("../bindings", () => ({
     ),
     translationSourceUpdateOperation: vi.fn(),
     translationSourceRetire: vi.fn(),
+    translationSourceProposal: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
+    translationSourceApply: vi.fn(),
+    translationSourceResolve: vi.fn(),
+    translationSourceAdvance: vi.fn(),
     translationOverlays: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: { source_snapshot_id: "", translation_snapshot_id: "", spans: [] } })
     ),

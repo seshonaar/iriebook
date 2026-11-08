@@ -174,6 +174,10 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_source_update::translation_source_update_acknowledge,
             translation_source_update::translation_source_update_operations,
             translation_source_update::translation_source_update_operation,
+            translation_source_update::translation_source_proposal,
+            translation_source_update::translation_source_apply,
+            translation_source_update::translation_source_resolve,
+            translation_source_update::translation_source_advance,
             translation_source_update::translation_source_retire,
             // Translation: manual instructions and knowledge entries
             translation_knowledge::translation_instructions_view,

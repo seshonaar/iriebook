@@ -8,6 +8,7 @@ import {
   type SourceCoverageView,
   type SourceUpdateOperationView,
   type SourceUpdatePreviewView,
+  type SourceUpdateProposalView,
 } from "../../bindings";
 import { TranslationSourceUpdatePanel } from "./TranslationSourceUpdatePanel";
 
@@ -120,6 +121,47 @@ function operation(overrides: Partial<SourceUpdateOperationView> = {}): SourceUp
   };
 }
 
+function proposal(overrides: Partial<SourceUpdateProposalView> = {}): SourceUpdateProposalView {
+  return {
+    operation: "operation-1",
+    chapter: "chapter-1",
+    working_snapshot: "sha256:working",
+    provider: "deterministic",
+    model: "deterministic/echo",
+    created_at: "2026-01-01T00:00:00Z",
+    changes: [{
+      id: "change-1",
+      position: 0,
+      kind: "replace",
+      old_start: 0,
+      old_end: 12,
+      old_text: "Alpha source.",
+      new_start: 0,
+      new_end: 13,
+      new_text: "Alpha revised.",
+      edit: {
+        id: "edit-1",
+        action: "replace",
+        target: "Alpha.",
+        replacement: "Alpha revised.",
+        rationale: "The source changed.",
+        target_state: "ready",
+        range_start: 0,
+        range_end: 6,
+        navigation_start: 0,
+        navigation_end: 6,
+      },
+      resolution: null,
+      resolution_current: false,
+    }],
+    resolved_count: 0,
+    unresolved_count: 1,
+    stale_resolution_count: 0,
+    can_advance: false,
+    ...overrides,
+  };
+}
+
 function preview(overrides: Partial<SourceUpdatePreviewView> = {}): SourceUpdatePreviewView {
   return {
     state: "planned",
@@ -145,6 +187,7 @@ function panel(workspaceValue = workspace(), onWorkspace = vi.fn()) {
       active
       disabled={false}
       onWorkspace={onWorkspace}
+      onNavigate={vi.fn()}
     />
   );
 }
@@ -163,6 +206,10 @@ describe("TranslationSourceUpdatePanel", () => {
     finishedListener = null;
     mocked.translationSourceCoverage.mockResolvedValue({ status: "ok", data: coverage() });
     mocked.translationSourceUpdateOperations.mockResolvedValue({ status: "ok", data: [] });
+    mocked.translationSourceProposal.mockResolvedValue({ status: "ok", data: null });
+    mocked.translationSourceApply.mockResolvedValue({ status: "ok", data: { state: "applied", workspace: workspace() } });
+    mocked.translationSourceResolve.mockResolvedValue({ status: "ok", data: workspace() });
+    mocked.translationSourceAdvance.mockResolvedValue({ status: "ok", data: workspace() });
     mocked.translationSourceUpdateStart.mockResolvedValue({ status: "ok", data: null });
     (mockedEvents.translationSourceUpdateProgressEvent.listen as unknown as Mock).mockImplementation(
       (listener: typeof progressListener) => {
@@ -270,6 +317,82 @@ describe("TranslationSourceUpdatePanel", () => {
 
     expect(await screen.findByTestId("source-update-outcome")).toHaveTextContent("translation.sourceUpdate.reason.change_exceeds_budget");
     expect(screen.queryByText("Core English prose that must not be the UI copy.")).toBeNull();
+  });
+
+  it("reviews a proposal, navigates its changes, and applies the exact edit", async () => {
+    mocked.translationSourceProposal.mockResolvedValue({ status: "ok", data: proposal() });
+    const onWorkspace = vi.fn();
+    const onNavigate = vi.fn();
+    const user = userEvent.setup();
+    render(
+      <TranslationSourceUpdatePanel bookPath="/library/english/manuscript.md" libraryPath="/library"
+        workspace={workspace()} active disabled={false} onWorkspace={onWorkspace} onNavigate={onNavigate} />,
+    );
+
+    expect(await screen.findByTestId("source-proposal")).toBeInTheDocument();
+    expect(screen.getByTestId("proposal-counts")).toHaveTextContent("translation.sourceUpdate.proposal.counts");
+    await user.click(screen.getByRole("button", { name: "translation.sourceUpdate.proposal.show" }));
+    expect(onNavigate).toHaveBeenCalledWith(expect.objectContaining({ from: 0, to: 6 }));
+
+    await user.click(screen.getByTestId("proposal-apply"));
+    await waitFor(() => expect(mocked.translationSourceApply).toHaveBeenCalledWith(
+      "/library/english/manuscript.md",
+      { edition_id: "edition-1", expected_revision: "revision-1", operation: "operation-1", edit: "edit-1" },
+    ));
+    expect(onWorkspace).toHaveBeenCalledWith(workspace());
+  });
+
+  it("records a rejected change with a required manual rationale", async () => {
+    mocked.translationSourceProposal.mockResolvedValue({ status: "ok", data: proposal() });
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(await screen.findByTestId("source-proposal")).toBeInTheDocument();
+    const reject = screen.getByTestId("proposal-reject");
+    expect(reject).toBeDisabled();
+    await user.type(screen.getByRole("textbox", { name: "translation.sourceUpdate.proposal.manualRationale" }),
+      "The source change is only a note.");
+    expect(reject).toBeEnabled();
+    await user.click(reject);
+    await waitFor(() => expect(mocked.translationSourceResolve).toHaveBeenCalledWith(
+      "/library/english/manuscript.md",
+      {
+        edition_id: "edition-1", expected_revision: "revision-1", chapter: "chapter-1",
+        change: "change-1", kind: "no_change_needed", rationale: "The source change is only a note.",
+      },
+    ));
+  });
+
+  it("shows an uncertain target but never offers application", async () => {
+    const uncertain = proposal();
+    if (uncertain.changes[0].edit) {
+      uncertain.changes[0].edit.target_state = "ambiguous";
+      uncertain.changes[0].edit.navigation_start = null;
+      uncertain.changes[0].edit.navigation_end = null;
+    }
+    mocked.translationSourceProposal.mockResolvedValue({ status: "ok", data: uncertain });
+    renderPanel();
+
+    expect(await screen.findByTestId("source-proposal")).toBeInTheDocument();
+    expect(screen.getByTestId("proposal-target-problem")).toHaveTextContent("translation.sourceUpdate.targetState.ambiguous");
+    expect(screen.queryByTestId("proposal-apply")).toBeNull();
+  });
+
+  it("advances coverage only through the proposal's explicit action", async () => {
+    mocked.translationSourceProposal.mockResolvedValue({
+      status: "ok", data: proposal({ resolved_count: 1, unresolved_count: 0, can_advance: true }),
+    });
+    const onWorkspace = vi.fn();
+    const user = userEvent.setup();
+    renderPanel(onWorkspace);
+
+    expect(await screen.findByTestId("proposal-advance")).toBeInTheDocument();
+    await user.click(screen.getByTestId("proposal-advance"));
+    await waitFor(() => expect(mocked.translationSourceAdvance).toHaveBeenCalledWith(
+      "/library/english/manuscript.md",
+      { edition_id: "edition-1", expected_revision: "revision-1", chapter: "chapter-1" },
+    ));
+    expect(onWorkspace).toHaveBeenCalledWith(workspace());
   });
 
   it("retires a retained chapter through the explicit workspace transition", async () => {

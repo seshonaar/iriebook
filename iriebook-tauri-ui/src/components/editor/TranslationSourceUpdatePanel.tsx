@@ -1,7 +1,13 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { EditorWorkspace } from "../../bindings";
+import type { EditorWorkspace, SourceUpdateChangeView } from "../../bindings";
 import { useTranslationSourceUpdate } from "../../hooks/useTranslationSourceUpdate";
+
+export interface SourceUpdateNavigationTarget {
+  from: number;
+  to: number;
+  label: string;
+}
 
 /**
  * Edition-level source freshness. It lists the chapters that need a narrow update, offers
@@ -16,6 +22,7 @@ export function TranslationSourceUpdatePanel({
   disabled,
   stopDisabled,
   onWorkspace,
+  onNavigate,
 }: {
   bookPath: string;
   libraryPath: string;
@@ -24,10 +31,14 @@ export function TranslationSourceUpdatePanel({
   disabled: boolean;
   stopDisabled?: boolean;
   onWorkspace: (workspace: EditorWorkspace) => void;
+  onNavigate: (target: SourceUpdateNavigationTarget) => void;
 }) {
   const { t } = useTranslation();
   const source = useTranslationSourceUpdate(bookPath, active, workspace.revision);
   const [selected, setSelected] = useState<string | null>(null);
+  const [activeChange, setActiveChange] = useState<string | null>(null);
+  const [rationale, setRationale] = useState("");
+  const [applyState, setApplyState] = useState<string | null>(null);
   const coverage = source.coverage;
   const affected = coverage?.chapters.find(chapter => chapter.affected);
   const selectedChapter = selected && coverage?.chapters.some(chapter => chapter.chapter === selected)
@@ -57,12 +68,78 @@ export function TranslationSourceUpdatePanel({
     if (first) setSelected(first.chapter);
   }, [coverage, selected]);
 
+  useEffect(() => {
+    if (!active || !selectedChapter) return;
+    setActiveChange(null);
+    setRationale("");
+    setApplyState(null);
+    void source.loadProposal(selectedChapter);
+  }, [active, selectedChapter, workspace.revision, source.loadProposal]);
+
+  useEffect(() => {
+    if (!source.proposal || source.proposal.chapter !== selectedChapter) return;
+    if (activeChange && source.proposal.changes.some(change => change.id === activeChange)) return;
+    setActiveChange(source.proposal.changes[0]?.id ?? null);
+  }, [activeChange, selectedChapter, source.proposal]);
+
+  const proposal = source.proposal?.chapter === selectedChapter ? source.proposal : null;
+  const activeProposalChange = proposal?.changes.find(change => change.id === activeChange) ?? proposal?.changes[0] ?? null;
+  const activeIndex = activeProposalChange && proposal ? proposal.changes.findIndex(change => change.id === activeProposalChange.id) : -1;
+  const navigate = (change: SourceUpdateChangeView | null) => {
+    if (!change) return;
+    setActiveChange(change.id);
+    setApplyState(null);
+    if (change.edit?.navigation_start != null && change.edit.navigation_end != null) {
+      onNavigate({
+        from: change.edit.navigation_start,
+        to: change.edit.navigation_end,
+        label: t("translation.sourceUpdate.proposal.navigateLabel", {
+          kind: t(`translation.sourceUpdate.change.${change.kind}`),
+        }),
+      });
+    }
+  };
+
   const retire = async (chapter: string, retired: boolean) => {
     const next = await source.retire({
       edition_id: workspace.edition_id,
       expected_revision: workspace.revision,
       chapter,
       retired,
+    });
+    if (next) onWorkspace(next);
+  };
+
+  const applySelectedEdit = async () => {
+    if (!proposal || !activeProposalChange?.edit) return;
+    const result = await source.applyEdit(workspace, proposal.operation, activeProposalChange.edit.id);
+    if (!result) return;
+    setApplyState(result.state);
+    if (result.workspace) onWorkspace(result.workspace);
+  };
+
+  const resolveSelected = async (kind: "manual" | "no_change_needed") => {
+    if (!proposal || !activeProposalChange || !rationale.trim()) return;
+    const next = await source.resolveManually({
+      edition_id: workspace.edition_id,
+      expected_revision: workspace.revision,
+      chapter: proposal.chapter,
+      change: activeProposalChange.id,
+      kind,
+      rationale,
+    });
+    if (next) {
+      setRationale("");
+      onWorkspace(next);
+    }
+  };
+
+  const advanceCoverage = async () => {
+    if (!proposal) return;
+    const next = await source.advance({
+      edition_id: workspace.edition_id,
+      expected_revision: workspace.revision,
+      chapter: proposal.chapter,
     });
     if (next) onWorkspace(next);
   };
@@ -150,6 +227,128 @@ export function TranslationSourceUpdatePanel({
                 </li>
               ))}
             </ul>
+          )}
+
+          {proposal && (
+            <section aria-label={t("translation.sourceUpdate.proposal.title")} data-testid="source-proposal"
+              className="flex flex-col gap-2 rounded border p-2">
+              <h5>{t("translation.sourceUpdate.proposal.title")}</h5>
+              <p>{proposal.provider} · {proposal.model} · {proposal.created_at}</p>
+              <p data-testid="proposal-counts">
+                {t("translation.sourceUpdate.proposal.counts", {
+                  resolved: proposal.resolved_count,
+                  unresolved: proposal.unresolved_count,
+                  stale: proposal.stale_resolution_count,
+                })}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" disabled={disabled || activeIndex <= 0}
+                  onClick={() => navigate(proposal.changes[activeIndex - 1] ?? null)}>
+                  {t("translation.sourceUpdate.proposal.previous")}
+                </button>
+                <span data-testid="proposal-position">
+                  {t("translation.sourceUpdate.proposal.position", {
+                    current: activeIndex + 1,
+                    total: proposal.changes.length,
+                  })}
+                </span>
+                <button type="button"
+                  disabled={disabled || activeIndex < 0 || activeIndex >= proposal.changes.length - 1}
+                  onClick={() => navigate(proposal.changes[activeIndex + 1] ?? null)}>
+                  {t("translation.sourceUpdate.proposal.next")}
+                </button>
+                <button type="button" disabled={disabled
+                  || activeProposalChange?.edit?.navigation_start == null
+                  || activeProposalChange.edit.navigation_end == null}
+                  onClick={() => navigate(activeProposalChange)}>
+                  {t("translation.sourceUpdate.proposal.show")}
+                </button>
+              </div>
+              <ul aria-label={t("translation.sourceUpdate.proposal.changes")} className="flex flex-col gap-1">
+                {proposal.changes.map(change => (
+                  <li key={change.id} data-testid={`proposal-change-${change.id}`}
+                    data-action={change.edit?.action ?? "none"} data-target-state={change.edit?.target_state ?? "none"}
+                    data-resolved={change.resolution !== null}>
+                    <button type="button" aria-current={change.id === activeProposalChange?.id ? "true" : undefined}
+                      onClick={() => navigate(change)}>
+                      {change.position + 1}. {t(`translation.sourceUpdate.change.${change.kind}`)}
+                      {change.edit && ` · ${t(`translation.sourceUpdate.action.${change.edit.action}`)}`}
+                      {change.edit && ` · ${t(`translation.sourceUpdate.targetState.${change.edit.target_state}`)}`}
+                      {change.resolution && ` · ${t(`translation.sourceUpdate.resolution.${change.resolution}`)}`}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {activeProposalChange && (
+                <div data-testid="proposal-change-detail" className="flex flex-col gap-2">
+                  <dl className="grid grid-cols-1 gap-1">
+                    <dt>{t("translation.sourceUpdate.proposal.sourceBefore")}</dt>
+                    <dd><pre className="whitespace-pre-wrap">{activeProposalChange.old_text}</pre></dd>
+                    <dt>{t("translation.sourceUpdate.proposal.sourceAfter")}</dt>
+                    <dd><pre className="whitespace-pre-wrap">{activeProposalChange.new_text}</pre></dd>
+                    {activeProposalChange.edit && <>
+                      <dt>{t("translation.sourceUpdate.proposal.action")}</dt>
+                      <dd>{t(`translation.sourceUpdate.action.${activeProposalChange.edit.action}`)}</dd>
+                      <dt>{t("translation.sourceUpdate.proposal.target")}</dt>
+                      <dd><code>{activeProposalChange.edit.target}</code></dd>
+                      <dt>{t("translation.sourceUpdate.proposal.replacement")}</dt>
+                      <dd>{activeProposalChange.edit.replacement ?? t("translation.sourceUpdate.proposal.noReplacement")}</dd>
+                      <dt>{t("translation.sourceUpdate.proposal.rationale")}</dt>
+                      <dd>{activeProposalChange.edit.rationale ?? t("translation.sourceUpdate.proposal.noRationale")}</dd>
+                      <dt>{t("translation.sourceUpdate.proposal.targetStateTitle")}</dt>
+                      <dd>{t(`translation.sourceUpdate.targetState.${activeProposalChange.edit.target_state}`)}</dd>
+                    </>}
+                  </dl>
+                  {activeProposalChange.edit && activeProposalChange.edit.target_state !== "ready" && (
+                    <p role="status" data-testid="proposal-target-problem">
+                      {t(`translation.sourceUpdate.targetState.${activeProposalChange.edit.target_state}`)}
+                    </p>
+                  )}
+                  {activeProposalChange.edit
+                    && activeProposalChange.edit.target_state === "ready"
+                    && activeProposalChange.resolution === null && (
+                    <button type="button" disabled={publicationDisabled || source.busy} data-testid="proposal-apply"
+                      onClick={() => void applySelectedEdit()}>
+                      {t("translation.sourceUpdate.proposal.apply")}
+                    </button>
+                  )}
+                  {applyState && (
+                    <p role="status" data-testid="proposal-apply-state">
+                      {t(`translation.sourceUpdate.applyState.${applyState}`)}
+                    </p>
+                  )}
+                  {activeProposalChange.resolution && (
+                    <p role="status">
+                      {t("translation.sourceUpdate.proposal.resolution", {
+                        resolution: t(`translation.sourceUpdate.resolution.${activeProposalChange.resolution}`),
+                      })}
+                      {!activeProposalChange.resolution_current && ` · ${t("translation.sourceUpdate.proposal.staleResolution")}`}
+                    </p>
+                  )}
+                  <label className="flex flex-col gap-1">
+                    {t("translation.sourceUpdate.proposal.manualRationale")}
+                    <textarea value={rationale} disabled={disabled} rows={2}
+                      onChange={event => setRationale(event.target.value)} />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-reject"
+                      onClick={() => void resolveSelected("no_change_needed")}>
+                      {t("translation.sourceUpdate.proposal.reject")}
+                    </button>
+                    <button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-manual"
+                      onClick={() => void resolveSelected("manual")}>
+                      {t("translation.sourceUpdate.proposal.manual")}
+                    </button>
+                  </div>
+                </div>
+              )}
+              {proposal.can_advance && (
+                <button type="button" disabled={publicationDisabled || source.busy} data-testid="proposal-advance"
+                  onClick={() => void advanceCoverage()}>
+                  {t("translation.sourceUpdate.proposal.advance")}
+                </button>
+              )}
+            </section>
           )}
 
           <div className="flex flex-wrap gap-2">

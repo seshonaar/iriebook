@@ -4,8 +4,10 @@
 use crate::state::AppStateHolder;
 use iriebook_ui_common::editorial_commands::EditorWorkspace;
 use iriebook_ui_common::translation_source_update::{
-    SourceCoverageView, SourceRetirementRequest, SourceUpdateOperationView,
-    SourceUpdatePreviewView, SourceUpdateStartRequest, TranslationSourceUpdateFailedEvent,
+    SourceCoverageView, SourceRetirementRequest, SourceUpdateAdvanceRequest,
+    SourceUpdateApplyRequest, SourceUpdateApplyView, SourceUpdateOperationView,
+    SourceUpdatePreviewView, SourceUpdateProposalView, SourceUpdateResolutionRequest,
+    SourceUpdateStartRequest, TranslationSourceUpdateFailedEvent,
     TranslationSourceUpdateFinishedEvent, TranslationSourceUpdateProgressEvent,
 };
 use tauri::State;
@@ -127,6 +129,58 @@ pub fn translation_source_update_operation(
     app_state(&state)?
         .translation_source_update()
         .operation(&book_path, &operation)
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn translation_source_proposal(
+    state: State<'_, AppStateHolder>,
+    book_path: String,
+    chapter: String,
+) -> Result<Option<SourceUpdateProposalView>, String> {
+    app_state(&state)?
+        .translation_source_update()
+        .proposal(&book_path, &chapter)
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn translation_source_apply(
+    state: State<'_, AppStateHolder>,
+    book_path: String,
+    request: SourceUpdateApplyRequest,
+) -> Result<SourceUpdateApplyView, String> {
+    app_state(&state)?
+        .translation_source_update()
+        .apply_edit(&book_path, request)
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn translation_source_resolve(
+    state: State<'_, AppStateHolder>,
+    book_path: String,
+    request: SourceUpdateResolutionRequest,
+) -> Result<EditorWorkspace, String> {
+    app_state(&state)?
+        .translation_source_update()
+        .resolve_manually(&book_path, request)
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn translation_source_advance(
+    state: State<'_, AppStateHolder>,
+    book_path: String,
+    request: SourceUpdateAdvanceRequest,
+) -> Result<EditorWorkspace, String> {
+    app_state(&state)?
+        .translation_source_update()
+        .advance_coverage(&book_path, request)
         .map_err(|error| format!("{error:#}"))
 }
 

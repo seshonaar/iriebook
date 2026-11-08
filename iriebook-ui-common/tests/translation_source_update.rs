@@ -1,6 +1,7 @@
 //! Source-freshness surface journeys: the projection is read-only, planning persists
 //! only a planned operation, and retirement goes through the open editor checkpoint.
 
+use iriebook::managers::translation_source_update::TranslationSourceUpdateManager;
 use iriebook::{
     managers::{
         editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
@@ -13,11 +14,13 @@ use iriebook::{
     },
     utilities::translation::EditionManifest,
 };
+use iriebook_test_support::ScriptedProvider;
 use iriebook_ui_common::{
     editorial_commands as api,
     editorial_sessions::EditorialSessions,
     translation_source_update::{
-        SourceRetirementRequest, SourceUpdateStartRequest, TranslationSourceUpdateService,
+        SourceRetirementRequest, SourceUpdateAdvanceRequest, SourceUpdateApplyRequest,
+        SourceUpdateResolutionRequest, SourceUpdateStartRequest, TranslationSourceUpdateService,
     },
 };
 use std::{fs, path::PathBuf, sync::Arc};
@@ -28,8 +31,10 @@ struct Fixture {
     _root: TempDir,
     library: PathBuf,
     source: PathBuf,
+    edition: PathBuf,
     book: PathBuf,
     editor: Arc<EditorialManager>,
+    manager: Arc<TranslationSourceUpdateManager>,
     sessions: Arc<EditorialSessions>,
     connections: Arc<TranslationConnections>,
 }
@@ -78,8 +83,12 @@ impl Fixture {
             editor.clone(),
             drafts,
             structures,
-            locks,
+            locks.clone(),
         ));
+        let manager = iriebook_ui_common::translation_source_update::production_manager(
+            editor.clone(),
+            locks,
+        );
         let connections = Arc::new(TranslationConnections::new(root.path().join("connections")));
         let mut settings = ConnectionSettings::default();
         let mut record = ConnectionRecord::new("Offline", ProviderKind::Deterministic);
@@ -93,8 +102,10 @@ impl Fixture {
             _root: root,
             library,
             source,
+            edition,
             book,
             editor,
+            manager,
             sessions,
             connections,
         }
@@ -102,10 +113,7 @@ impl Fixture {
 
     fn service(&self) -> TranslationSourceUpdateService {
         TranslationSourceUpdateService::new(
-            iriebook_ui_common::translation_source_update::production_manager(
-                self.editor.clone(),
-                Arc::new(ChapterGenerationLocks::new()),
-            ),
+            self.manager.clone(),
             iriebook_ui_common::translation_source_update::production_coverage(self.editor.clone()),
             self.sessions.clone(),
             self.connections.clone(),
@@ -238,6 +246,168 @@ fn retirement_and_restore_use_the_open_editor_checkpoint() {
             .unwrap()
             .contains("Beta translation")
     );
+}
+
+#[tokio::test]
+async fn proposal_review_applies_one_exact_edit_and_advances_coverage() {
+    let f = Fixture::new();
+    let workspace = f.stale_and_retained();
+    let one = workspace.chapters[0].id;
+    let service = f.service();
+    let preview = service
+        .preview(
+            &f.book_path(),
+            SourceUpdateStartRequest {
+                chapter: one.to_string(),
+                connection: None,
+                library_path: f.library_path(),
+            },
+        )
+        .unwrap();
+    let operation = preview.operation.unwrap();
+    let change = service
+        .view(&f.book_path())
+        .unwrap()
+        .chapters
+        .into_iter()
+        .find(|chapter| chapter.chapter == one.to_string())
+        .unwrap()
+        .changes[0]
+        .id
+        .clone();
+    let response = format!(
+        r#"{{"edits":[{{"change":"{change}","action":"replace","target":"Alpha translation.\r\n","replacement":"Alpha revised translation.\r\n","rationale":"The source changed."}}]}}"#
+    );
+    f.manager
+        .run(
+            &f.edition,
+            iriebook::utilities::chapter_operations::OperationId::try_from(operation.id.as_str())
+                .unwrap(),
+            &ScriptedProvider::new().succeed(response),
+        )
+        .await
+        .unwrap();
+
+    let proposal = service
+        .proposal(&f.book_path(), &one.to_string())
+        .unwrap()
+        .expect("a current proposal");
+    assert_eq!(proposal.operation, operation.id);
+    assert_eq!(proposal.unresolved_count, 1);
+    assert!(!proposal.can_advance);
+    let change = &proposal.changes[0];
+    assert_eq!(change.edit.as_ref().unwrap().target_state, "ready");
+    assert_eq!(change.edit.as_ref().unwrap().navigation_start, Some(0));
+    assert!(change.resolution.is_none());
+
+    let applied = service
+        .apply_edit(
+            &f.book_path(),
+            SourceUpdateApplyRequest {
+                edition_id: workspace.edition_id,
+                expected_revision: workspace.revision,
+                operation: proposal.operation.clone(),
+                edit: change.edit.as_ref().unwrap().id.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(applied.state, "applied");
+    let workspace = applied.workspace.unwrap();
+    assert!(
+        workspace.chapters[0]
+            .text
+            .contains("Alpha revised translation.")
+    );
+    let proposal = service
+        .proposal(&f.book_path(), &one.to_string())
+        .unwrap()
+        .expect("proposal remains current until coverage advances");
+    assert_eq!(proposal.resolved_count, 1);
+    assert_eq!(proposal.stale_resolution_count, 0);
+    assert!(proposal.can_advance);
+
+    let _advanced = service
+        .advance_coverage(
+            &f.book_path(),
+            SourceUpdateAdvanceRequest {
+                edition_id: workspace.edition_id,
+                expected_revision: workspace.revision,
+                chapter: one.to_string(),
+            },
+        )
+        .unwrap();
+    assert!(
+        service
+            .proposal(&f.book_path(), &one.to_string())
+            .unwrap()
+            .is_none()
+    );
+    let coverage = service.view(&f.book_path()).unwrap();
+    let one = coverage
+        .chapters
+        .iter()
+        .find(|chapter| chapter.chapter == one.to_string())
+        .unwrap();
+    assert_eq!(one.status, "current");
+    assert_eq!(one.unresolved_count, 0);
+}
+
+#[test]
+fn manual_no_change_resolution_advances_after_the_working_snapshot_is_current() {
+    let f = Fixture::new();
+    let workspace = f.stale_and_retained();
+    let one = workspace.chapters[0].id;
+    let service = f.service();
+    let change = service
+        .view(&f.book_path())
+        .unwrap()
+        .chapters
+        .into_iter()
+        .find(|chapter| chapter.chapter == one.to_string())
+        .unwrap()
+        .changes[0]
+        .id
+        .clone();
+    let resolved = service
+        .resolve_manually(
+            &f.book_path(),
+            SourceUpdateResolutionRequest {
+                edition_id: workspace.edition_id,
+                expected_revision: workspace.revision,
+                chapter: one.to_string(),
+                change,
+                kind: "no_change_needed".into(),
+                rationale: "The source edit does not affect the translation.".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(resolved.chapters[0].text, workspace.chapters[0].text);
+    let coverage = service.view(&f.book_path()).unwrap();
+    let one_view = coverage
+        .chapters
+        .iter()
+        .find(|chapter| chapter.chapter == one.to_string())
+        .unwrap();
+    assert_eq!(one_view.status, "stale");
+    assert_eq!(one_view.unresolved_count, 0);
+    assert_eq!(
+        one_view.changes[0].resolution.as_deref(),
+        Some("no_change_needed")
+    );
+
+    let advanced = service
+        .advance_coverage(
+            &f.book_path(),
+            SourceUpdateAdvanceRequest {
+                edition_id: resolved.edition_id,
+                expected_revision: resolved.revision,
+                chapter: one.to_string(),
+            },
+        )
+        .unwrap();
+    assert!(advanced.chapters[0].text.contains("Alpha translation."));
+    let coverage = service.view(&f.book_path()).unwrap();
+    assert_eq!(coverage.chapters[0].status, "current");
 }
 
 #[test]

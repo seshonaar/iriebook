@@ -17,6 +17,12 @@ function applicability(span: OverlaySpan, t: TFunction): string {
 
 /** Compose the human sentence in the presentation layer from structured overlay facts. */
 export function overlayLabel(span: OverlaySpan, t: TFunction): string {
+  if (span.kind === "source_update") {
+    return t("editor.overlay.sourceUpdate", {
+      action: span.action ? t(`translation.sourceUpdate.action.${span.action}`) : t("editor.overlay.unknown"),
+      targetState: span.target_state ? t(`translation.sourceUpdate.targetState.${span.target_state}`) : t("editor.overlay.unknown"),
+    });
+  }
   if (span.kind === "finding") {
     return t("editor.overlay.finding", {
       category: category(span, t),

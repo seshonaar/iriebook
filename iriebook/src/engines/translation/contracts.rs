@@ -157,6 +157,14 @@ impl SourceUpdateApplicationEngine for SourceUpdateApplications {
     ) -> crate::utilities::source_update_application::ApplicationOutcome {
         crate::utilities::source_update_application::apply(edit, working)
     }
+
+    fn locate(
+        &self,
+        edit: &crate::utilities::source_update_proposal::SourceUpdateEdit,
+        working: &str,
+    ) -> crate::utilities::source_update_application::TargetLocation {
+        crate::utilities::source_update_application::locate(edit, working)
+    }
 }
 
 pub struct SourceUpdatePrompts;
