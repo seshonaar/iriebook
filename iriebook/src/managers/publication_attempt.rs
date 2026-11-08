@@ -110,6 +110,7 @@ impl PublicationAttemptManager {
         readiness: Option<&PublicationReadiness>,
         unavailable_reason: Option<ReadinessUnavailableReason>,
     ) -> Result<PreparedAttempt, PublicationAttemptError> {
+        self.store.ensure_outside_book(book_path)?;
         let instance_key = self.store.instance_key(book_path, edition_id)?;
         let lease = self.acquire(&instance_key)?;
         if let Some(active) = self.reconcile_active(&instance_key)? {
@@ -131,7 +132,7 @@ impl PublicationAttemptManager {
             id: EbookPublicationAttemptId::new(),
             edition_id,
             instance_key,
-            request,
+            request: request.normalized(),
             state: AttemptState::Planned,
             confirmation: None,
             readiness,
@@ -153,8 +154,15 @@ impl PublicationAttemptManager {
         &self,
         mut prepared: PreparedAttempt,
         confirmation: Option<&ReadinessConfirmation>,
+        readiness: Option<&PublicationReadiness>,
+        unavailable_reason: Option<ReadinessUnavailableReason>,
     ) -> Result<PublicationAttemptSession, PublicationAttemptError> {
-        let status = confirmation_status(confirmation, &prepared.attempt);
+        let (readiness, unavailable_reason) =
+            self.readiness_snapshot(readiness, unavailable_reason)?;
+        let mut candidate = prepared.attempt.clone();
+        candidate.readiness = readiness;
+        candidate.readiness_unavailable = unavailable_reason;
+        let status = confirmation_status(confirmation, &candidate);
         match status {
             ConfirmationStatus::NotRequired
             | ConfirmationStatus::Matches
@@ -175,6 +183,7 @@ impl PublicationAttemptManager {
                 return Err(PublicationAttemptError::NotResumable(prepared.attempt.id));
             }
         }
+        prepared.attempt = candidate;
         prepared.attempt.confirmation = confirmation.cloned();
         prepared.attempt.state = AttemptState::Running;
         prepared.attempt.updated_at = Utc::now();
@@ -201,9 +210,9 @@ impl PublicationAttemptManager {
             edition_id,
             request,
             readiness,
-            unavailable_reason,
+            unavailable_reason.clone(),
         )?;
-        self.confirm(prepared, confirmation)
+        self.confirm(prepared, confirmation, readiness, unavailable_reason)
     }
 
     /// Retry the same attempt after an OS-lock release (crash or explicit interruption).
@@ -216,6 +225,7 @@ impl PublicationAttemptManager {
         readiness: Option<&PublicationReadiness>,
         unavailable_reason: Option<ReadinessUnavailableReason>,
     ) -> Result<PublicationAttemptSession, PublicationAttemptError> {
+        self.store.ensure_outside_book(book_path)?;
         let instance_key = self.store.instance_key(book_path, edition_id)?;
         let lease = self.acquire(&instance_key)?;
         let attempt = self.load_attempt(&instance_key, attempt_id)?;
@@ -273,7 +283,7 @@ impl PublicationAttemptManager {
         if outcome.attempt != session.attempt.id {
             return Err(PublicationAttemptError::OutcomeMismatch);
         }
-        if outcome.requested != session.attempt.request {
+        if outcome.requested.normalized() != session.attempt.request {
             return Err(PublicationAttemptError::RequestMismatch);
         }
         let failure = outcome
@@ -302,6 +312,7 @@ impl PublicationAttemptManager {
         edition_id: EditionId,
         attempt_id: EbookPublicationAttemptId,
     ) -> Result<EbookPublicationAttempt, PublicationAttemptError> {
+        self.store.ensure_outside_book(book_path)?;
         let instance_key = self.store.instance_key(book_path, edition_id)?;
         let lease = self.acquire(&instance_key)?;
         let mut attempt = self.load_attempt(&instance_key, attempt_id)?;

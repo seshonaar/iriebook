@@ -96,9 +96,24 @@ fn missing_attempt_record_is_typed() {
     let key = key_for(&store, &temp, edition);
     let attempt = attempt(key.clone(), edition);
     let _lease = store.acquire(&key).unwrap();
-    store.set_active(&attempt).unwrap();
-    let error = store.load_active(&key).unwrap_err();
+    let error = store.load_attempt(&key, attempt.id).unwrap_err();
     assert_eq!(error, PublicationAttemptStoreError::Missing);
+}
+
+#[test]
+fn dangling_active_index_is_cleared() {
+    let temp = TempDir::new().unwrap();
+    let store = LocalPublicationAttemptStore::new(temp.path().join("store")).unwrap();
+    let edition = EditionId::new();
+    let key = key_for(&store, &temp, edition);
+    let attempt = attempt(key.clone(), edition);
+    let _lease = store.acquire(&key).unwrap();
+    store.save(&attempt).unwrap();
+    store.set_active(&attempt).unwrap();
+    let folder = store.instance_folder(&key);
+    fs::remove_file(folder.join("attempts").join(format!("{}.json", attempt.id))).unwrap();
+    assert!(store.load_active(&key).unwrap().is_none());
+    assert!(!folder.join("active.json").exists());
 }
 
 #[test]
@@ -236,4 +251,17 @@ fn in_memory_adapter_can_be_injected_as_the_store_trait() {
     store.save(&attempt).unwrap();
     store.set_active(&attempt).unwrap();
     assert_eq!(store.load_active(&key).unwrap().unwrap().id, attempt.id);
+}
+
+#[test]
+fn store_root_inside_the_book_is_rejected() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "book").unwrap();
+    let store = LocalPublicationAttemptStore::new(book.join("attempts")).unwrap();
+    let error = store.ensure_outside_book(&book).unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptStoreError::UnsupportedLocation(_)
+    ));
 }

@@ -208,3 +208,14 @@ fn outcome_completeness_and_requested_count_are_typed() {
     };
     assert!(!partial.is_complete());
 }
+
+#[test]
+fn legacy_attempt_without_readiness_is_not_runnable() {
+    let mut attempt = attempt(AttemptState::Planned);
+    attempt.readiness = None;
+    attempt.readiness_unavailable = None;
+    assert_eq!(
+        confirmation_status(None, &attempt),
+        ConfirmationStatus::Missing
+    );
+}

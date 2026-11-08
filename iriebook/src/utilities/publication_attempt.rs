@@ -223,13 +223,14 @@ pub fn confirmation_status(
             attempt: attempt.id,
         };
     }
-    if attempt.readiness_unavailable.is_some() || attempt.readiness.is_none() {
+    if attempt.readiness_unavailable.is_some() {
         return ConfirmationStatus::ReadinessUnavailable;
     }
-    let readiness = attempt
-        .readiness
-        .as_ref()
-        .expect("readiness presence checked above");
+    let Some(readiness) = attempt.readiness.as_ref() else {
+        // Legacy/partial records carry neither readiness nor a typed unavailable reason. They
+        // must not be runnable; a new prepare supplies the evidence.
+        return ConfirmationStatus::Missing;
+    };
     if !readiness.requires_confirmation {
         return ConfirmationStatus::NotRequired;
     }
@@ -246,6 +247,7 @@ pub fn confirmation_status(
 }
 
 pub fn requested_formats(request: &PublicationOptions) -> Vec<PublicationFormat> {
+    let request = request.normalized();
     let mut formats = Vec::new();
     if request.epub {
         formats.push(PublicationFormat::Epub);

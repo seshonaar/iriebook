@@ -506,7 +506,9 @@ fn prepare_then_confirm_requires_same_attempt_id() {
         )
         .unwrap();
     let wrong = confirmation(EbookPublicationAttemptId::new(), "a");
-    let error = manager.confirm(prepared, Some(&wrong)).unwrap_err();
+    let error = manager
+        .confirm(prepared, Some(&wrong), Some(&readiness), None)
+        .unwrap_err();
     assert!(matches!(
         error,
         PublicationAttemptError::ConfirmationMismatch { .. }
@@ -524,7 +526,9 @@ fn prepare_then_confirm_requires_same_attempt_id() {
         .unwrap();
     let prepared_id = prepared.id();
     let bound = confirmation(prepared_id, "a");
-    let session = manager.confirm(prepared, Some(&bound)).unwrap();
+    let session = manager
+        .confirm(prepared, Some(&bound), Some(&readiness), None)
+        .unwrap();
     assert_eq!(session.id(), prepared_id);
     assert_eq!(session.attempt().confirmation, Some(bound));
 }
@@ -574,7 +578,9 @@ fn running_crash_is_interrupted_and_resumes_same_attempt() {
         .unwrap();
     let id = prepared.id();
     let confirmation = confirmation(id, "a");
-    let session = manager.confirm(prepared, Some(&confirmation)).unwrap();
+    let session = manager
+        .confirm(prepared, Some(&confirmation), Some(&readiness), None)
+        .unwrap();
     drop(session);
 
     let error = manager
@@ -672,7 +678,9 @@ fn abandon_by_id_clears_slot_and_requires_fresh_confirmation() {
         .unwrap();
     let id = prepared.id();
     let confirmation = confirmation(id, "a");
-    let session = manager.confirm(prepared, Some(&confirmation)).unwrap();
+    let session = manager
+        .confirm(prepared, Some(&confirmation), Some(&readiness), None)
+        .unwrap();
     drop(session);
 
     let abandoned = manager.abandon(&book, edition, id).unwrap();
@@ -766,7 +774,9 @@ fn resume_refuses_stale_current_readiness() {
         .unwrap();
     let id = prepared.id();
     let confirmation = confirmation(id, "a");
-    let session = manager.confirm(prepared, Some(&confirmation)).unwrap();
+    let session = manager
+        .confirm(prepared, Some(&confirmation), Some(&current), None)
+        .unwrap();
     drop(session);
 
     let changed = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "b");
@@ -810,4 +820,69 @@ fn resume_refuses_missing_confirmation_after_prepare() {
         PublicationAttemptError::ConfirmationRequired
     ));
     manager.abandon(&book, edition, id).unwrap();
+}
+
+#[test]
+fn confirm_refuses_changed_readiness_between_prepare_and_start() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "book").unwrap();
+    let (manager, store) = manager(&temp);
+    let edition = EditionId::new();
+    let prepared_readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            Some(&prepared_readiness),
+            None,
+        )
+        .unwrap();
+    let id = prepared.id();
+    let confirmation = confirmation(id, "a");
+    let changed = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "b");
+    let error = manager
+        .confirm(prepared, Some(&confirmation), Some(&changed), None)
+        .unwrap_err();
+    assert!(matches!(error, PublicationAttemptError::Stale));
+    assert!(manager.load_active(&book, edition).unwrap().is_none());
+    let key = store.instance_key(&book, edition).unwrap();
+    assert_eq!(
+        store.load_attempt(&key, id).unwrap().state,
+        AttemptState::Abandoned
+    );
+}
+
+#[test]
+fn azw3_only_request_keeps_its_epub_intermediate() {
+    let temp = TempDir::new().unwrap();
+    let book = temp.path().join("book.md");
+    fs::write(&book, "book").unwrap();
+    let (manager, _) = manager(&temp);
+    let edition = EditionId::new();
+    let readiness = readiness(Vec::new(), "a");
+    let requested = PublicationOptions {
+        embed_cover: true,
+        epub: false,
+        pdf: false,
+        azw3: true,
+    };
+    let session = manager
+        .begin(&book, edition, requested, None, Some(&readiness), None)
+        .unwrap();
+    let id = session.id();
+    assert!(session.attempt().request.epub);
+    assert!(session.attempt().request.azw3);
+    manager
+        .finish(
+            session,
+            outcome(
+                id,
+                requested,
+                vec![PublicationFormat::Epub, PublicationFormat::Azw3],
+                None,
+            ),
+        )
+        .unwrap();
 }
