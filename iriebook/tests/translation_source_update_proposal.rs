@@ -371,21 +371,24 @@ fn delete_with_an_empty_replacement_is_invalid_in_both_paths() {
 
 #[test]
 fn the_prompt_policy_identity_is_pinned_to_its_reviewed_text() {
+    // The fixture is frozen. Changing either message template or this fixture is a prompt
+    // policy review and requires bumping SOURCE_UPDATE_PROMPT.
     let changes = changes();
     let prompt = SourceUpdatePrompt {
         source_language: "ro",
         target_language: "en",
         review_language: "en",
-        instructions: "Keep the irony.",
-        knowledge: "Voice: dry.",
-        accepted: Some("Accepted wording."),
-        working: working(),
+        instructions: "SENTINEL_INSTRUCTIONS",
+        knowledge: "SENTINEL_KNOWLEDGE",
+        accepted: Some("SENTINEL_ACCEPTED"),
+        working: "SENTINEL_WORKING",
         changes: &changes.changes,
     };
     let messages = SourceUpdatePrompts.messages(&prompt);
+    let material = format!("{}\u{1e}{}", messages[0].content, messages[1].content);
     assert_eq!(
-        sha256_hex(&messages[0].content),
-        "f6f0695ff61b220c5f4bd601a9630e690f1f3f02a40378053c81e20670f7e5cf",
-        "The source-update prompt text changed. Review it and bump SOURCE_UPDATE_PROMPT."
+        sha256_hex(&material),
+        "37ed428d38f514e06ae60f0300976e60f00b5f8a92173990c1c4061f46e3a4a3",
+        "The source-update prompt policy changed. Review it and bump SOURCE_UPDATE_PROMPT."
     );
 }
