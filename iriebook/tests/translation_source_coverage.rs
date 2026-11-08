@@ -381,8 +381,39 @@ fn manager_projects_unknown_then_current_and_stale_from_explicit_refresh() {
     assert_eq!(projected.chapters[1].status, SourceCoverageStatus::Current);
     assert_eq!(projected.chapters[1].unresolved_count(), 0);
     assert_eq!(projected.stale_count(), 1);
+    assert_eq!(projected.affected().count(), 1);
     assert_eq!(projected.current_count(), 1);
     assert_eq!(projected.unknown_count(), 0);
+}
+
+#[test]
+fn separator_only_delta_is_stale_but_not_affected() {
+    let covered = "## Two\nSecond\n\n";
+    let observed_text = "## Two\nSecond\n";
+    let covered_source = SnapshotId::for_text(covered);
+    let observed_source = SnapshotId::for_text(observed_text);
+    let working = SnapshotId::for_text("Translation\n");
+    let chapter = chapter(covered_source.clone(), working.clone());
+    let descriptor = observed(observed_source.clone(), observed_source.clone());
+    let mut contents = SnapshotContents::new();
+    contents.insert(covered_source, covered.to_owned());
+    contents.insert(observed_source, observed_text.to_owned());
+    contents.insert(working, "Translation\n".to_owned());
+    let change_set = SourceChanges.diff(covered, observed_text).unwrap();
+    assert!(change_set.is_empty());
+    let projected = SourceCoverages
+        .project_chapter(
+            &chapter,
+            Some(&descriptor),
+            false,
+            Some(&change_set),
+            &contents,
+        )
+        .unwrap();
+    assert_eq!(projected.status, SourceCoverageStatus::Stale);
+    assert!(projected.changes.is_empty());
+    assert_eq!(projected.unresolved_count(), 0);
+    assert!(!projected.is_affected());
 }
 
 #[test]

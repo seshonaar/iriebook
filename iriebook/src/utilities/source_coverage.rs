@@ -58,10 +58,15 @@ impl ChapterSourceCoverage {
         !self.retired
     }
 
-    /// Stale, active chapters that need a narrow source update. The one eligibility rule
-    /// shared by the report and every presentation surface.
+    /// Stale, active chapters with at least one unresolved source change. A separator-only
+    /// snapshot delta, or a chapter whose changes are all resolved but not yet advanced,
+    /// is still stale but needs no narrow update. One eligibility rule shared by the
+    /// report and every presentation surface.
     pub fn is_affected(&self) -> bool {
-        self.status == SourceCoverageStatus::Stale && !self.retained && self.is_published()
+        self.status == SourceCoverageStatus::Stale
+            && !self.retained
+            && self.is_published()
+            && self.unresolved_count() > 0
     }
 
     /// Only a retained, published chapter may be retired.
