@@ -16,8 +16,8 @@ use iriebook::{
         hash::sha256_hex,
         source_evolution::{SourceChangeKind, SourceChangeSet},
         source_update_proposal::{
-            ProposalViolation, SOURCE_UPDATE_PROMPT, SourceUpdateAction, SourceUpdateProposal,
-            SourceUpdateProvenance, resolve_model_response,
+            ProposalViolation, SOURCE_UPDATE_PROMPT, SourceUpdateAction, SourceUpdateEdit,
+            SourceUpdateProposal, SourceUpdateProvenance, resolve_model_response,
         },
         translation::EditionId,
         translation_chapters::ChapterId,
@@ -78,9 +78,9 @@ fn inputs(changes: &SourceChangeSet) -> SourceUpdateInputs {
     .unwrap()
 }
 
-fn provenance(changes: &SourceChangeSet) -> SourceUpdateProvenance {
+fn provenance(changes: &SourceChangeSet, operation: OperationId) -> SourceUpdateProvenance {
     SourceUpdateProvenance {
-        operation: OperationId::new(),
+        operation,
         edition_id: EditionId::new(),
         chapter: ChapterId::new(),
         model: ModelProvenance::new("test", "test-model").unwrap(),
@@ -98,8 +98,9 @@ fn provenance(changes: &SourceChangeSet) -> SourceUpdateProvenance {
 }
 
 fn proposal(changes: &SourceChangeSet) -> SourceUpdateProposal {
-    let edits = resolve_model_response(&response(changes), changes).unwrap();
-    SourceUpdateProposal::new(provenance(changes), changes.clone(), edits).unwrap()
+    let operation = OperationId::new();
+    let edits = resolve_model_response(operation, &response(changes), changes).unwrap();
+    SourceUpdateProposal::new(provenance(changes, operation), changes.clone(), edits).unwrap()
 }
 
 #[test]
@@ -175,7 +176,7 @@ fn prompt_assembly_is_deterministic() {
 #[test]
 fn a_valid_response_resolves_to_engine_owned_edits() {
     let changes = changes();
-    let edits = resolve_model_response(&response(&changes), &changes).unwrap();
+    let edits = resolve_model_response(OperationId::new(), &response(&changes), &changes).unwrap();
     assert_eq!(edits.len(), 3);
     assert!(edits.iter().all(|edit| !edit.id.is_nil()));
     assert_eq!(edits[0].action, SourceUpdateAction::Replace);
@@ -191,8 +192,10 @@ fn a_partial_response_is_a_partial_proposal_not_a_coverage_claim() {
         r#"{{"edits":[{{"change":"{}","action":"delete","target":"Delete translation."}}]}}"#,
         change_id(&changes, SourceChangeKind::Delete)
     );
-    let edits = resolve_model_response(&partial, &changes).unwrap();
-    let proposal = SourceUpdateProposal::new(provenance(&changes), changes.clone(), edits).unwrap();
+    let operation = OperationId::new();
+    let edits = resolve_model_response(operation, &partial, &changes).unwrap();
+    let proposal =
+        SourceUpdateProposal::new(provenance(&changes, operation), changes.clone(), edits).unwrap();
     assert_eq!(proposal.edits.len(), 1);
     assert_eq!(proposal.unaddressed().len(), 2);
 }
@@ -209,13 +212,13 @@ fn action_mismatch_unknown_and_duplicate_changes_are_refused() {
         replace
     );
     assert!(matches!(
-        resolve_model_response(&mismatch, &changes),
+        resolve_model_response(OperationId::new(), &mismatch, &changes),
         Err(ProposalViolation::ActionMismatch { .. })
     ));
 
     let unknown = r#"{"edits":[{"change":"0000000000000000000000000000000000000000000000000000000000000000","action":"delete","target":"x"}]}"#;
     assert!(matches!(
-        resolve_model_response(unknown, &changes),
+        resolve_model_response(OperationId::new(), unknown, &changes),
         Err(ProposalViolation::UnknownChange { .. })
     ));
 
@@ -226,7 +229,7 @@ fn action_mismatch_unknown_and_duplicate_changes_are_refused() {
         ]}}"#
     );
     assert!(matches!(
-        resolve_model_response(&duplicate, &changes),
+        resolve_model_response(OperationId::new(), &duplicate, &changes),
         Err(ProposalViolation::DuplicateChange { .. })
     ));
 
@@ -234,7 +237,7 @@ fn action_mismatch_unknown_and_duplicate_changes_are_refused() {
         r#"{{"edits":[{{"change":"{delete}","action":"delete","target":"Delete translation.","replacement":"x"}}]}}"#
     );
     assert!(matches!(
-        resolve_model_response(&empty_delete_replacement, &changes),
+        resolve_model_response(OperationId::new(), &empty_delete_replacement, &changes),
         Err(ProposalViolation::InvalidReplacement { .. })
     ));
 
@@ -242,12 +245,12 @@ fn action_mismatch_unknown_and_duplicate_changes_are_refused() {
         r#"{{"edits":[{{"change":"{replace}","action":"replace","target":"  ","replacement":"x"}}]}}"#
     );
     assert!(matches!(
-        resolve_model_response(&empty_target, &changes),
+        resolve_model_response(OperationId::new(), &empty_target, &changes),
         Err(ProposalViolation::EmptyTarget { .. })
     ));
 
     assert!(matches!(
-        resolve_model_response("not json", &changes),
+        resolve_model_response(OperationId::new(), "not json", &changes),
         Err(ProposalViolation::Malformed(_))
     ));
 }
@@ -306,7 +309,6 @@ fn a_proposal_round_trips_on_disk_and_the_store_list_is_ordered() {
     let changes = changes();
     let first = proposal(&changes);
     let mut second = proposal(&changes);
-    second.provenance.operation = OperationId::new();
     second.provenance.created_at = first.provenance.created_at + chrono::Duration::seconds(1);
     let store = SourceUpdateProposalStore::new(&edition);
     store.publish(&first).unwrap();
@@ -325,14 +327,14 @@ fn empty_rationales_and_invalid_change_sets_are_refused() {
         r#"{{"edits":[{{"change":"{replace}","action":"replace","target":"Old translation.","replacement":"New translation.","rationale":"  "}}]}}"#
     );
     assert!(matches!(
-        resolve_model_response(&empty_rationale, &changes),
+        resolve_model_response(OperationId::new(), &empty_rationale, &changes),
         Err(ProposalViolation::EmptyRationale { .. })
     ));
 
     let mut invalid = changes.clone();
     invalid.changes[1].id = invalid.changes[0].id.clone();
     assert!(matches!(
-        resolve_model_response(&response(&invalid), &invalid),
+        resolve_model_response(OperationId::new(), &response(&invalid), &invalid),
         Err(ProposalViolation::InvalidChangeSet(_))
     ));
 }
@@ -355,7 +357,7 @@ fn delete_with_an_empty_replacement_is_invalid_in_both_paths() {
         r#"{{"edits":[{{"change":"{delete}","action":"delete","target":"Delete translation.","replacement":""}}]}}"#
     );
     assert!(matches!(
-        resolve_model_response(&response, &changes),
+        resolve_model_response(OperationId::new(), &response, &changes),
         Err(ProposalViolation::InvalidReplacement { .. })
     ));
 
@@ -390,5 +392,18 @@ fn the_prompt_policy_identity_is_pinned_to_its_reviewed_text() {
         sha256_hex(&material),
         "37ed428d38f514e06ae60f0300976e60f00b5f8a92173990c1c4061f46e3a4a3",
         "The source-update prompt policy changed. Review it and bump SOURCE_UPDATE_PROMPT."
+    );
+}
+
+#[test]
+fn resolving_the_same_response_for_the_same_operation_yields_identical_edits() {
+    let changes = changes();
+    let operation = OperationId::new();
+    let first = resolve_model_response(operation, &response(&changes), &changes).unwrap();
+    let second = resolve_model_response(operation, &response(&changes), &changes).unwrap();
+    assert_eq!(first, second);
+    assert_eq!(
+        SourceUpdateEdit::id_for(operation, &first[0].change),
+        first[0].id
     );
 }
