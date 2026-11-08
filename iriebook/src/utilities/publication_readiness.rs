@@ -99,6 +99,11 @@ impl ReadinessFingerprint {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Rehydrate a persisted fingerprint. Callers must treat it as an opaque value.
+    pub fn from_hex(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
 }
 
 /// One canonical evidence bundle. Callers must build coverage from the same state/contents.
