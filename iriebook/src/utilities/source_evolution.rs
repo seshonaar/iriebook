@@ -227,6 +227,44 @@ pub struct SourceChangeSet {
     pub changes: Vec<SourceChange>,
 }
 
+/// The identity of one exact source-change set. It is the single home for the algorithm,
+/// digest and count triple used by update operations and proposals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeSetIdentity {
+    pub algorithm: String,
+    pub digest: Sha256Digest,
+    pub count: u32,
+}
+
+impl ChangeSetIdentity {
+    pub fn of(changes: &SourceChangeSet) -> Result<Self> {
+        changes.validate()?;
+        Ok(Self {
+            algorithm: changes.algorithm.clone(),
+            digest: changes.digest.clone(),
+            count: u32::try_from(changes.changes.len())
+                .map_err(|_| anyhow::anyhow!("Too many source changes for one identity"))?,
+        })
+    }
+
+    /// Compare against a freshly recomputed change set. A parsed digest is shape-valid,
+    /// not self-verifying; callers must derive the current set before calling.
+    pub fn matches(&self, changes: &SourceChangeSet) -> bool {
+        self.algorithm == changes.algorithm
+            && self.digest == changes.digest
+            && usize::try_from(self.count).is_ok_and(|count| count == changes.changes.len())
+    }
+
+    pub(crate) fn validate(&self) -> Result<()> {
+        ensure!(
+            !self.algorithm.trim().is_empty(),
+            "A source-change identity must name its algorithm"
+        );
+        Ok(())
+    }
+}
+
 impl SourceChangeSet {
     pub fn validate(&self) -> Result<()> {
         ensure!(

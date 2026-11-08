@@ -7,7 +7,8 @@ use super::{
 use crate::{
     engines::traits::{
         EditorialTransitionEngine, SourceCoverageEngine, SourceEvolutionEngine,
-        SourceStructureEngine, SourceUpdatePlanningEngine, TranslationChapterEngine,
+        SourceStructureEngine, SourceUpdatePlanningEngine, SourceUpdatePromptEngine,
+        TranslationChapterEngine,
     },
     utilities::{
         editorial::{EditorialState, Snapshot, SnapshotContents},
@@ -129,6 +130,17 @@ impl SourceEvolutionEngine for SourceChanges {
         observed: &str,
     ) -> Result<crate::utilities::source_evolution::SourceChangeSet> {
         source_evolution::diff_sources(covered, observed)
+    }
+}
+
+pub struct SourceUpdatePrompts;
+
+impl SourceUpdatePromptEngine for SourceUpdatePrompts {
+    fn messages(
+        &self,
+        prompt: &crate::engines::translation::source_update_prompt::SourceUpdatePrompt<'_>,
+    ) -> Vec<crate::resource_access::translation_provider::Message> {
+        crate::engines::translation::source_update_prompt::messages(prompt)
     }
 }
 
