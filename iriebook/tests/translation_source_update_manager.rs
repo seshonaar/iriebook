@@ -883,3 +883,19 @@ async fn a_cross_change_mixed_ledger_recovers_after_re_resolution() {
     assert!(chapter.source_resolutions.is_empty());
     assert_eq!(chapter.acceptances.len(), 2);
 }
+
+#[test]
+fn adopting_a_published_checkpoint_refuses_chapter_structure_changes() {
+    let fixture = Fixture::new(true);
+    let editorial = EditorialManager::default();
+    let opened = editorial.open(&fixture.edition).unwrap();
+    let drafts = EditorialDraftManager::default();
+    let checkpoint = drafts.start(&fixture.edition).unwrap();
+    let mut changed = opened.state;
+    changed.chapters.pop();
+    assert!(
+        drafts
+            .adopt_published(&fixture.edition, &checkpoint, changed)
+            .is_err()
+    );
+}

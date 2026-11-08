@@ -71,6 +71,9 @@ impl EditorialDraftManager {
         lease.ensure_checkpoint(expected)?;
         self.validate_checkpoint(&lease, expected)?;
         let updated = checkpoint_from_state(expected.id, state);
+        self.editorial
+            .transitions
+            .validate_successor(expected, &updated)?;
         self.validate_checkpoint(&lease, &updated)?;
         lease.advance_checkpoint(expected, &updated)?;
         Ok(updated)
