@@ -12,6 +12,8 @@
 
 use crate::utilities::{
     editorial::SnapshotId,
+    hash::Sha256Digest,
+    source_evolution::SourceChangeSet,
     translation::{EditionId, LanguageTag},
     translation_chapters::ChapterId,
 };
@@ -130,6 +132,7 @@ pub enum OperationKind {
     TranslateChapter,
     AssessChapter,
     ReviseKnowledge,
+    SourceUpdate,
 }
 
 /// Coarse operation lifecycle. Editorial chapter status is a different axis: an
@@ -232,6 +235,8 @@ pub enum BatchScope {
     /// Half-open passage range covered on both sides of an assessment or knowledge-revision
     /// pair. The kind decides which texts the pair names.
     PairedPassages { start: u32, end: u32 },
+    /// Half-open range of ordered source changes covered by one update batch.
+    ChangeClusters { start: u32, end: u32 },
 }
 
 impl BatchScope {
@@ -243,12 +248,16 @@ impl BatchScope {
         Self::PairedPassages { start, end }
     }
 
+    pub fn change_clusters(start: u32, end: u32) -> Self {
+        Self::ChangeClusters { start, end }
+    }
+
     /// The passage range, when this batch is a translation batch. Callers that need
     /// translation-specific numbers ask for them rather than assuming every batch has them.
     pub fn as_source_passages(&self) -> Option<(u32, u32)> {
         match self {
             Self::SourcePassages { start, end } => Some((*start, *end)),
-            Self::PairedPassages { .. } => None,
+            Self::PairedPassages { .. } | Self::ChangeClusters { .. } => None,
         }
     }
 
@@ -256,14 +265,27 @@ impl BatchScope {
     pub fn as_paired_passages(&self) -> Option<(u32, u32)> {
         match self {
             Self::PairedPassages { start, end } => Some((*start, *end)),
-            Self::SourcePassages { .. } => None,
+            Self::SourcePassages { .. } | Self::ChangeClusters { .. } => None,
+        }
+    }
+
+    /// The change range, when this batch is a source-update batch.
+    pub fn as_change_clusters(&self) -> Option<(u32, u32)> {
+        match self {
+            Self::ChangeClusters { start, end } => Some((*start, *end)),
+            Self::SourcePassages { .. } | Self::PairedPassages { .. } => None,
         }
     }
 
     fn validate(&self) -> Result<()> {
         match self {
-            Self::SourcePassages { start, end } | Self::PairedPassages { start, end } => {
-                ensure!(end > start, "A batch must cover at least one passage");
+            Self::SourcePassages { start, end }
+            | Self::PairedPassages { start, end }
+            | Self::ChangeClusters { start, end } => {
+                ensure!(
+                    end > start,
+                    "A batch must cover at least one passage or source change"
+                );
             }
         }
         Ok(())
@@ -611,6 +633,128 @@ impl KnowledgeRevisionWork {
     }
 }
 
+/// Immutable evidence a narrow source update was computed against. The covered source is
+/// what the current translation is accepted against; the observed source is the new
+/// explicit observation. The current working text is essential because the update must
+/// preserve newer manual edits rather than resetting to the accepted baseline.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceUpdateInputs {
+    /// The observed full manuscript, for lineage and evidence.
+    pub observed_manuscript: SnapshotId,
+    pub covered_source: SnapshotId,
+    pub observed_source: SnapshotId,
+    pub previous_accepted: Option<SnapshotId>,
+    /// The current working translation the proposal must edit, not replace wholesale.
+    pub working: SnapshotId,
+    pub instructions: Option<SnapshotId>,
+    pub knowledge: Option<SnapshotId>,
+    pub source_language: String,
+    pub target_language: String,
+    pub review_language: String,
+    /// Identity of the exact source-change set this update was planned against.
+    pub change_algorithm: String,
+    pub change_digest: Sha256Digest,
+    pub change_count: u32,
+}
+
+impl SourceUpdateInputs {
+    /// Construct the evidence from the exact change set, so the algorithm, digest and
+    /// count cannot be invented independently of the changes the plan will send.
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        observed_manuscript: SnapshotId,
+        covered_source: SnapshotId,
+        observed_source: SnapshotId,
+        previous_accepted: Option<SnapshotId>,
+        working: SnapshotId,
+        instructions: Option<SnapshotId>,
+        knowledge: Option<SnapshotId>,
+        source_language: impl Into<String>,
+        target_language: impl Into<String>,
+        review_language: impl Into<String>,
+        changes: &SourceChangeSet,
+    ) -> Result<Self> {
+        changes.validate()?;
+        let inputs = Self {
+            observed_manuscript,
+            covered_source,
+            observed_source,
+            previous_accepted,
+            working,
+            instructions,
+            knowledge,
+            source_language: source_language.into(),
+            target_language: target_language.into(),
+            review_language: review_language.into(),
+            change_algorithm: changes.algorithm.clone(),
+            change_digest: changes.digest.clone(),
+            change_count: u32::try_from(changes.changes.len())
+                .map_err(|_| anyhow::anyhow!("Too many source changes for one update"))?,
+        };
+        inputs.validate()?;
+        Ok(inputs)
+    }
+
+    /// Compare the frozen change evidence against a freshly recomputed change set. A parsed
+    /// digest is shape-valid, not self-verifying; resume callers must re-run the diff engine
+    /// and call this rather than trusting the stored digest.
+    pub fn change_evidence_matches(&self, changes: &SourceChangeSet) -> bool {
+        self.change_algorithm == changes.algorithm
+            && self.change_digest == changes.digest
+            && usize::try_from(self.change_count).is_ok_and(|count| count == changes.changes.len())
+    }
+
+    fn validate(&self) -> Result<()> {
+        ensure!(
+            self.covered_source != self.observed_source,
+            "A source update needs an observed source that differs from the covered source"
+        );
+        ensure!(
+            self.change_count > 0,
+            "A source update needs at least one source change"
+        );
+        ensure!(
+            !self.change_algorithm.trim().is_empty(),
+            "A source update must name its change algorithm"
+        );
+        for (label, language) in [
+            ("source", &self.source_language),
+            ("target", &self.target_language),
+            ("review", &self.review_language),
+        ] {
+            LanguageTag::parse(language)
+                .map_err(|error| anyhow::anyhow!("Source update {label} language: {error}"))?;
+        }
+        Ok(())
+    }
+}
+
+/// Everything a source-update attempt was planned against, beyond the shared spine.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceUpdateWork {
+    pub inputs: SourceUpdateInputs,
+    pub partition: Partition,
+    /// Identity of the knowledge selection rules used, when knowledge was selected.
+    #[serde(default)]
+    pub knowledge_selector: Option<String>,
+    /// The cap and population the selection was drawn from, frozen with the plan.
+    #[serde(default)]
+    pub knowledge_facts: Option<PlanKnowledge>,
+}
+
+impl SourceUpdateWork {
+    fn validate(&self) -> Result<()> {
+        self.partition.validate()?;
+        self.inputs.validate()?;
+        ensure_selector_explains_knowledge(
+            self.inputs.knowledge.is_some(),
+            &self.knowledge_selector,
+        )
+    }
+}
+
 /// Shared spine invariant: a record carries a knowledge selector exactly when it used
 /// knowledge. A record that cannot explain how its frozen knowledge was chosen is wrong for
 /// every kind, not just assessment.
@@ -633,6 +777,7 @@ pub enum OperationWork {
     TranslateChapter(TranslationWork),
     AssessChapter(AssessmentWork),
     ReviseKnowledge(KnowledgeRevisionWork),
+    SourceUpdate(SourceUpdateWork),
 }
 
 impl OperationWork {
@@ -641,6 +786,7 @@ impl OperationWork {
             Self::TranslateChapter(_) => OperationKind::TranslateChapter,
             Self::AssessChapter(_) => OperationKind::AssessChapter,
             Self::ReviseKnowledge(_) => OperationKind::ReviseKnowledge,
+            Self::SourceUpdate(_) => OperationKind::SourceUpdate,
         }
     }
 
@@ -649,6 +795,7 @@ impl OperationWork {
             Self::TranslateChapter(work) => work.validate(),
             Self::AssessChapter(work) => work.validate(),
             Self::ReviseKnowledge(work) => work.validate(),
+            Self::SourceUpdate(work) => work.validate(),
         }
     }
 }
@@ -765,6 +912,23 @@ pub struct KnowledgeRevisionPlan {
     pub partition: Partition,
 }
 
+/// Everything the plan step must supply to create a durable narrow source-update attempt.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SourceUpdatePlan {
+    pub edition_id: EditionId,
+    pub chapter: ChapterId,
+    pub attempt: u32,
+    pub supersedes: Option<OperationId>,
+    pub model: ModelProvenance,
+    pub budget: OperationBudget,
+    pub inputs: SourceUpdateInputs,
+    pub batches: Vec<PlannedBatch>,
+    pub estimator: String,
+    pub partition: Partition,
+    pub knowledge_selector: Option<String>,
+    pub knowledge_facts: Option<PlanKnowledge>,
+}
+
 impl ChapterOperation {
     /// Create a durable translation attempt. The only constructor for this kind, so a record
     /// cannot be built with another kind's evidence.
@@ -853,6 +1017,36 @@ impl ChapterOperation {
         Ok(operation)
     }
 
+    /// Create a durable narrow source-update attempt. The only constructor for this kind,
+    /// so a proposal cannot be built out of another kind's evidence.
+    pub fn update_source(plan: SourceUpdatePlan, at: DateTime<Utc>) -> Result<Self> {
+        let operation = Self {
+            format_version: CHAPTER_OPERATION_FORMAT_VERSION,
+            id: OperationId::new(),
+            edition_id: plan.edition_id,
+            chapter: plan.chapter,
+            attempt: plan.attempt,
+            supersedes: plan.supersedes,
+            revision: Uuid::new_v4(),
+            model: plan.model,
+            budget: plan.budget,
+            status: OperationStatus::Planned,
+            estimator: plan.estimator,
+            created_at: at,
+            updated_at: at,
+            acknowledged_unknown: Vec::new(),
+            batches: plan.batches,
+            work: OperationWork::SourceUpdate(SourceUpdateWork {
+                inputs: plan.inputs,
+                partition: plan.partition,
+                knowledge_selector: plan.knowledge_selector,
+                knowledge_facts: plan.knowledge_facts,
+            }),
+        };
+        operation.validate()?;
+        Ok(operation)
+    }
+
     pub fn kind(&self) -> OperationKind {
         self.work.kind()
     }
@@ -862,7 +1056,9 @@ impl ChapterOperation {
     pub fn translation(&self) -> Result<&TranslationWork> {
         match &self.work {
             OperationWork::TranslateChapter(work) => Ok(work),
-            OperationWork::AssessChapter(_) | OperationWork::ReviseKnowledge(_) => {
+            OperationWork::AssessChapter(_)
+            | OperationWork::ReviseKnowledge(_)
+            | OperationWork::SourceUpdate(_) => {
                 anyhow::bail!("This operation is not a translation")
             }
         }
@@ -872,7 +1068,9 @@ impl ChapterOperation {
     pub fn assessment(&self) -> Result<&AssessmentWork> {
         match &self.work {
             OperationWork::AssessChapter(work) => Ok(work),
-            OperationWork::TranslateChapter(_) | OperationWork::ReviseKnowledge(_) => {
+            OperationWork::TranslateChapter(_)
+            | OperationWork::ReviseKnowledge(_)
+            | OperationWork::SourceUpdate(_) => {
                 anyhow::bail!("This operation is not an assessment")
             }
         }
@@ -882,8 +1080,22 @@ impl ChapterOperation {
     pub fn knowledge_revision(&self) -> Result<&KnowledgeRevisionWork> {
         match &self.work {
             OperationWork::ReviseKnowledge(work) => Ok(work),
-            OperationWork::TranslateChapter(_) | OperationWork::AssessChapter(_) => {
+            OperationWork::TranslateChapter(_)
+            | OperationWork::AssessChapter(_)
+            | OperationWork::SourceUpdate(_) => {
                 anyhow::bail!("This operation is a knowledge revision, not the requested kind")
+            }
+        }
+    }
+
+    /// The source-update evidence, or an error when this record is another kind.
+    pub fn source_update(&self) -> Result<&SourceUpdateWork> {
+        match &self.work {
+            OperationWork::SourceUpdate(work) => Ok(work),
+            OperationWork::TranslateChapter(_)
+            | OperationWork::AssessChapter(_)
+            | OperationWork::ReviseKnowledge(_) => {
+                anyhow::bail!("This operation is not a source update")
             }
         }
     }
@@ -937,6 +1149,9 @@ impl ChapterOperation {
                 ) | (
                     OperationKind::ReviseKnowledge,
                     BatchScope::PairedPassages { .. }
+                ) | (
+                    OperationKind::SourceUpdate,
+                    BatchScope::ChangeClusters { .. }
                 )
             );
             ensure!(
@@ -948,6 +1163,23 @@ impl ChapterOperation {
                 batch.estimated_input_tokens > 0 && batch.reserved_output_tokens > 0,
                 "Batch {} needs a positive token budget",
                 batch.index
+            );
+        }
+        if let OperationWork::SourceUpdate(work) = &self.work {
+            let mut next = 0;
+            for batch in &self.batches {
+                let Some((start, end)) = batch.scope.as_change_clusters() else {
+                    anyhow::bail!("A source-update batch must cover change clusters");
+                };
+                ensure!(
+                    start == next,
+                    "Source-update batches must cover every change once, in order"
+                );
+                next = end;
+            }
+            ensure!(
+                next == work.inputs.change_count,
+                "Source-update batches must cover the planned change count"
             );
         }
         for index in &self.acknowledged_unknown {
@@ -1328,6 +1560,13 @@ impl ChapterOperation {
                     planned.partition == current.partition,
                 )
             }
+            (OperationWork::SourceUpdate(planned), OperationWork::SourceUpdate(current)) => {
+                same_work(
+                    planned.inputs == current.inputs,
+                    planned.knowledge_selector == current.knowledge_selector,
+                    planned.partition == current.partition,
+                )
+            }
             // A different kind is never the same work, whatever its fields say. The cross-kind
             // pairs stay explicit rather than wildcarded: a fourth kind will leave a pair
             // uncovered, so the compiler forces its rule instead of silently refusing forever.
@@ -1336,7 +1575,13 @@ impl ChapterOperation {
             | (OperationWork::TranslateChapter(_), OperationWork::ReviseKnowledge(_))
             | (OperationWork::ReviseKnowledge(_), OperationWork::TranslateChapter(_))
             | (OperationWork::AssessChapter(_), OperationWork::ReviseKnowledge(_))
-            | (OperationWork::ReviseKnowledge(_), OperationWork::AssessChapter(_)) => {
+            | (OperationWork::ReviseKnowledge(_), OperationWork::AssessChapter(_))
+            | (OperationWork::SourceUpdate(_), OperationWork::TranslateChapter(_))
+            | (OperationWork::SourceUpdate(_), OperationWork::AssessChapter(_))
+            | (OperationWork::SourceUpdate(_), OperationWork::ReviseKnowledge(_))
+            | (OperationWork::TranslateChapter(_), OperationWork::SourceUpdate(_))
+            | (OperationWork::AssessChapter(_), OperationWork::SourceUpdate(_))
+            | (OperationWork::ReviseKnowledge(_), OperationWork::SourceUpdate(_)) => {
                 ResumeVerdict::EvidenceChanged
             }
         }
