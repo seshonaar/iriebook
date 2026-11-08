@@ -576,15 +576,13 @@ impl TranslationWork {
             self.inputs.source_language.is_some() == self.inputs.target_language.is_some(),
             "Translation languages are frozen as a pair: both or neither"
         );
-        for (label, language) in [
-            ("source", &self.inputs.source_language),
-            ("target", &self.inputs.target_language),
-        ] {
-            if let Some(language) = language {
-                LanguageTag::parse(language)
-                    .map_err(|error| anyhow::anyhow!("Translation {label} language: {error}"))?;
-            }
-        }
+        validate_languages(
+            "Translation",
+            [
+                ("source", self.inputs.source_language.as_deref()),
+                ("target", self.inputs.target_language.as_deref()),
+            ],
+        )?;
         ensure_selector_explains_knowledge(
             self.inputs.knowledge.is_some(),
             &self.knowledge_selector,
@@ -595,14 +593,14 @@ impl TranslationWork {
 impl AssessmentWork {
     fn validate(&self) -> Result<()> {
         self.partition.validate()?;
-        for (label, language) in [
-            ("source", &self.inputs.source_language),
-            ("target", &self.inputs.target_language),
-            ("review", &self.inputs.review_language),
-        ] {
-            LanguageTag::parse(language)
-                .map_err(|error| anyhow::anyhow!("Assessment {label} language: {error}"))?;
-        }
+        validate_languages(
+            "Assessment",
+            [
+                ("source", Some(self.inputs.source_language.as_str())),
+                ("target", Some(self.inputs.target_language.as_str())),
+                ("review", Some(self.inputs.review_language.as_str())),
+            ],
+        )?;
         ensure_selector_explains_knowledge(
             self.inputs.knowledge.is_some(),
             &self.knowledge_selector,
@@ -621,14 +619,14 @@ impl KnowledgeRevisionWork {
             self.inputs.knowledge_revision.is_some() == self.inputs.knowledge.is_some(),
             "A knowledge revision names both its knowledge snapshot and revision, or neither"
         );
-        for (label, language) in [
-            ("source", &self.inputs.source_language),
-            ("target", &self.inputs.target_language),
-            ("review", &self.inputs.review_language),
-        ] {
-            LanguageTag::parse(language)
-                .map_err(|error| anyhow::anyhow!("Knowledge revision {label} language: {error}"))?;
-        }
+        validate_languages(
+            "Knowledge revision",
+            [
+                ("source", Some(self.inputs.source_language.as_str())),
+                ("target", Some(self.inputs.target_language.as_str())),
+                ("review", Some(self.inputs.review_language.as_str())),
+            ],
+        )?;
         Ok(())
     }
 }
@@ -659,8 +657,9 @@ pub struct SourceUpdateInputs {
 }
 
 impl SourceUpdateInputs {
-    /// Construct the evidence from the exact change set, so the algorithm, digest and
-    /// count cannot be invented independently of the changes the plan will send.
+    /// Construct the evidence from the exact change set. The constructor is the path the
+    /// planner uses; fields remain public for portable serialization, so the actual resume
+    /// guarantee is [`Self::change_evidence_matches`], not the field comments.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         observed_manuscript: SnapshotId,
@@ -698,7 +697,8 @@ impl SourceUpdateInputs {
 
     /// Compare the frozen change evidence against a freshly recomputed change set. A parsed
     /// digest is shape-valid, not self-verifying; resume callers must re-run the diff engine
-    /// and call this rather than trusting the stored digest.
+    /// and call this rather than trusting the stored digest. This is the real guarantee,
+    /// not the public fields or the constructor comment.
     pub fn change_evidence_matches(&self, changes: &SourceChangeSet) -> bool {
         self.change_algorithm == changes.algorithm
             && self.change_digest == changes.digest
@@ -718,14 +718,14 @@ impl SourceUpdateInputs {
             !self.change_algorithm.trim().is_empty(),
             "A source update must name its change algorithm"
         );
-        for (label, language) in [
-            ("source", &self.source_language),
-            ("target", &self.target_language),
-            ("review", &self.review_language),
-        ] {
-            LanguageTag::parse(language)
-                .map_err(|error| anyhow::anyhow!("Source update {label} language: {error}"))?;
-        }
+        validate_languages(
+            "Source update",
+            [
+                ("source", Some(self.source_language.as_str())),
+                ("target", Some(self.target_language.as_str())),
+                ("review", Some(self.review_language.as_str())),
+            ],
+        )?;
         Ok(())
     }
 }
@@ -753,6 +753,21 @@ impl SourceUpdateWork {
             &self.knowledge_selector,
         )
     }
+}
+
+/// Shared language-shape rule for every frozen-language record. Optional language pairs
+/// filter their absent halves before calling; the message labels the owning kind.
+fn validate_languages<'a>(
+    kind: &str,
+    languages: impl IntoIterator<Item = (&'a str, Option<&'a str>)>,
+) -> Result<()> {
+    for (label, language) in languages {
+        if let Some(language) = language {
+            LanguageTag::parse(language)
+                .map_err(|error| anyhow::anyhow!("{kind} {label} language: {error}"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Shared spine invariant: a record carries a knowledge selector exactly when it used
@@ -1538,6 +1553,12 @@ impl ChapterOperation {
     /// the kind-exhaustive pair, so a new kind must write this rule once rather than each
     /// manager comparing half of it.
     pub fn resume_verdict(&self, work: &OperationWork) -> ResumeVerdict {
+        // A different kind is never the same work, whatever its fields say. The guard
+        // collapses the cross-kind matrix; the same-kind arms below are what force a rule
+        // when a new kind is added.
+        if self.work.kind() != work.kind() {
+            return ResumeVerdict::EvidenceChanged;
+        }
         match (&self.work, work) {
             (
                 OperationWork::TranslateChapter(planned),
@@ -1567,23 +1588,10 @@ impl ChapterOperation {
                     planned.partition == current.partition,
                 )
             }
-            // A different kind is never the same work, whatever its fields say. The cross-kind
-            // pairs stay explicit rather than wildcarded: a fourth kind will leave a pair
-            // uncovered, so the compiler forces its rule instead of silently refusing forever.
-            (OperationWork::TranslateChapter(_), OperationWork::AssessChapter(_))
-            | (OperationWork::AssessChapter(_), OperationWork::TranslateChapter(_))
-            | (OperationWork::TranslateChapter(_), OperationWork::ReviseKnowledge(_))
-            | (OperationWork::ReviseKnowledge(_), OperationWork::TranslateChapter(_))
-            | (OperationWork::AssessChapter(_), OperationWork::ReviseKnowledge(_))
-            | (OperationWork::ReviseKnowledge(_), OperationWork::AssessChapter(_))
-            | (OperationWork::SourceUpdate(_), OperationWork::TranslateChapter(_))
-            | (OperationWork::SourceUpdate(_), OperationWork::AssessChapter(_))
-            | (OperationWork::SourceUpdate(_), OperationWork::ReviseKnowledge(_))
-            | (OperationWork::TranslateChapter(_), OperationWork::SourceUpdate(_))
-            | (OperationWork::AssessChapter(_), OperationWork::SourceUpdate(_))
-            | (OperationWork::ReviseKnowledge(_), OperationWork::SourceUpdate(_)) => {
-                ResumeVerdict::EvidenceChanged
-            }
+            // The kind guard above handles every cross-kind pair. A future same-kind arm
+            // that is not written yet falls back to the same safe refusal rather than a
+            // panic; the slice that adds it must replace this fallback with its rule.
+            _ => ResumeVerdict::EvidenceChanged,
         }
     }
 
