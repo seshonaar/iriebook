@@ -38,6 +38,7 @@ pub mod google_docs;
 pub mod knowledge_revision_store;
 pub mod pandoc;
 pub mod series_metadata;
+pub mod source_update_proposal_store;
 pub mod traits;
 pub mod translation_connections;
 pub mod translation_instructions;

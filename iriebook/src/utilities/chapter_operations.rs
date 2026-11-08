@@ -12,8 +12,7 @@
 
 use crate::utilities::{
     editorial::SnapshotId,
-    hash::Sha256Digest,
-    source_evolution::SourceChangeSet,
+    source_evolution::{ChangeSetIdentity, SourceChangeSet},
     translation::{EditionId, LanguageTag},
     translation_chapters::ChapterId,
 };
@@ -651,9 +650,7 @@ pub struct SourceUpdateInputs {
     pub target_language: String,
     pub review_language: String,
     /// Identity of the exact source-change set this update was planned against.
-    pub change_algorithm: String,
-    pub change_digest: Sha256Digest,
-    pub change_count: u32,
+    pub changes: ChangeSetIdentity,
 }
 
 impl SourceUpdateInputs {
@@ -686,10 +683,7 @@ impl SourceUpdateInputs {
             source_language: source_language.into(),
             target_language: target_language.into(),
             review_language: review_language.into(),
-            change_algorithm: changes.algorithm.clone(),
-            change_digest: changes.digest.clone(),
-            change_count: u32::try_from(changes.changes.len())
-                .map_err(|_| anyhow::anyhow!("Too many source changes for one update"))?,
+            changes: ChangeSetIdentity::of(changes)?,
         };
         inputs.validate()?;
         Ok(inputs)
@@ -700,24 +694,19 @@ impl SourceUpdateInputs {
     /// and call this rather than trusting the stored digest. This is the real guarantee,
     /// not the public fields or the constructor comment.
     pub fn change_evidence_matches(&self, changes: &SourceChangeSet) -> bool {
-        self.change_algorithm == changes.algorithm
-            && self.change_digest == changes.digest
-            && usize::try_from(self.change_count).is_ok_and(|count| count == changes.changes.len())
+        self.changes.matches(changes)
     }
 
-    fn validate(&self) -> Result<()> {
+    pub(crate) fn validate(&self) -> Result<()> {
         ensure!(
             self.covered_source != self.observed_source,
             "A source update needs an observed source that differs from the covered source"
         );
         ensure!(
-            self.change_count > 0,
+            self.changes.count > 0,
             "A source update needs at least one source change"
         );
-        ensure!(
-            !self.change_algorithm.trim().is_empty(),
-            "A source update must name its change algorithm"
-        );
+        self.changes.validate()?;
         validate_languages(
             "Source update",
             [
@@ -1193,7 +1182,7 @@ impl ChapterOperation {
                 next = end;
             }
             ensure!(
-                next == work.inputs.change_count,
+                next == work.inputs.changes.count,
                 "Source-update batches must cover the planned change count"
             );
         }

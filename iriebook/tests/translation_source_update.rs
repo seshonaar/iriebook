@@ -221,9 +221,9 @@ fn a_source_update_operation_names_its_kind_and_change_evidence() {
     let operation =
         ChapterOperation::update_source(update_plan(&changes), chrono::Utc::now()).unwrap();
     assert_eq!(operation.kind(), OperationKind::SourceUpdate);
-    assert_eq!(operation.source_update().unwrap().inputs.change_count, 3);
+    assert_eq!(operation.source_update().unwrap().inputs.changes.count, 3);
     assert_eq!(
-        operation.source_update().unwrap().inputs.change_digest,
+        operation.source_update().unwrap().inputs.changes.digest,
         changes.digest
     );
     assert!(operation.translation().is_err());
@@ -255,7 +255,7 @@ fn source_update_resume_refuses_changed_evidence_or_partition() {
 
     let mut changed = operation.work.clone();
     if let OperationWork::SourceUpdate(work) = &mut changed {
-        work.inputs.change_digest = Sha256Digest::of("different changes");
+        work.inputs.changes.digest = Sha256Digest::of("different changes");
     }
     assert_eq!(
         operation.resume_verdict(&changed),
@@ -302,7 +302,7 @@ fn a_source_update_work_record_round_trips_through_json() {
     let decoded: ChapterOperation = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, operation);
     let work: &SourceUpdateWork = decoded.source_update().unwrap();
-    assert_eq!(work.inputs.change_count, 3);
+    assert_eq!(work.inputs.changes.count, 3);
 }
 
 #[test]

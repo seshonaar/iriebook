@@ -170,6 +170,13 @@ pub trait SourceCoverageEngine: Send + Sync {
 
 /// Bounded planning for narrow source updates. The planner never splits a source change,
 /// drops one, or truncates essential context; refusal is a first-class outcome.
+pub trait SourceUpdatePromptEngine: Send + Sync {
+    fn messages(
+        &self,
+        prompt: &crate::engines::translation::source_update_prompt::SourceUpdatePrompt<'_>,
+    ) -> Vec<crate::resource_access::translation_provider::Message>;
+}
+
 pub trait SourceUpdatePlanningEngine: Send + Sync {
     fn plan(
         &self,
