@@ -342,18 +342,33 @@ describe("TranslationSourceUpdatePanel", () => {
     expect(onWorkspace).toHaveBeenCalledWith(workspace());
   });
 
-  it("records a rejected change with a required manual rationale", async () => {
+  it("dismisses a proposed edit locally without writing a resolution", async () => {
     mocked.translationSourceProposal.mockResolvedValue({ status: "ok", data: proposal() });
     const user = userEvent.setup();
     renderPanel();
 
     expect(await screen.findByTestId("source-proposal")).toBeInTheDocument();
-    const reject = screen.getByTestId("proposal-reject");
-    expect(reject).toBeDisabled();
+    await user.click(screen.getByTestId("proposal-reject"));
+    expect(screen.getByTestId("proposal-dismissed")).toHaveTextContent(
+      "translation.sourceUpdate.proposal.dismissed",
+    );
+    expect(screen.queryByTestId("proposal-apply")).toBeNull();
+    expect(screen.queryByTestId("proposal-advance")).toBeNull();
+    expect(mocked.translationSourceResolve).not.toHaveBeenCalled();
+  });
+
+  it("records no-change-needed separately with a required rationale", async () => {
+    mocked.translationSourceProposal.mockResolvedValue({ status: "ok", data: proposal() });
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(await screen.findByTestId("source-proposal")).toBeInTheDocument();
+    const noChange = screen.getByTestId("proposal-no-change");
+    expect(noChange).toBeDisabled();
     await user.type(screen.getByRole("textbox", { name: "translation.sourceUpdate.proposal.manualRationale" }),
       "The source change is only a note.");
-    expect(reject).toBeEnabled();
-    await user.click(reject);
+    expect(noChange).toBeEnabled();
+    await user.click(noChange);
     await waitFor(() => expect(mocked.translationSourceResolve).toHaveBeenCalledWith(
       "/library/english/manuscript.md",
       {
