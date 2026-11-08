@@ -104,6 +104,17 @@ impl EditorialTransitionEngine for CheckedTransitions {
     ) -> Result<()> {
         EditorialTransitions.append_acceptance(state, chapter, id, at)
     }
+    fn advance_source_coverage(
+        &self,
+        expected: &EditorialState,
+        chapter: ChapterId,
+        observed: &ObservedSourceChapter,
+        acceptance: Uuid,
+        at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<EditorialState> {
+        assert!(EditorialStore::lease(&self.edition).is_err());
+        EditorialTransitions.advance_source_coverage(expected, chapter, observed, acceptance, at)
+    }
 }
 
 struct CheckedStructures {

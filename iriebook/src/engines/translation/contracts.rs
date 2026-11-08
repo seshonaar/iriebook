@@ -7,8 +7,8 @@ use super::{
 use crate::{
     engines::traits::{
         EditorialTransitionEngine, SourceCoverageEngine, SourceEvolutionEngine,
-        SourceStructureEngine, SourceUpdatePlanningEngine, SourceUpdatePromptEngine,
-        TranslationChapterEngine,
+        SourceStructureEngine, SourceUpdateApplicationEngine, SourceUpdatePlanningEngine,
+        SourceUpdatePromptEngine, TranslationChapterEngine,
     },
     utilities::{
         editorial::{EditorialState, Snapshot, SnapshotContents},
@@ -90,6 +90,17 @@ impl EditorialTransitionEngine for EditorialTransitions {
     ) -> Result<()> {
         editorial_state::append_acceptance(state, chapter, acceptance, at)
     }
+
+    fn advance_source_coverage(
+        &self,
+        expected: &EditorialState,
+        chapter: ChapterId,
+        observed: &crate::utilities::source_structure::ObservedSourceChapter,
+        acceptance: Uuid,
+        at: DateTime<Utc>,
+    ) -> Result<EditorialState> {
+        editorial_state::advance_source_coverage(expected, chapter, observed, acceptance, at)
+    }
 }
 
 pub struct SourceStructures;
@@ -130,6 +141,18 @@ impl SourceEvolutionEngine for SourceChanges {
         observed: &str,
     ) -> Result<crate::utilities::source_evolution::SourceChangeSet> {
         source_evolution::diff_sources(covered, observed)
+    }
+}
+
+pub struct SourceUpdateApplications;
+
+impl SourceUpdateApplicationEngine for SourceUpdateApplications {
+    fn apply(
+        &self,
+        edit: &crate::utilities::source_update_proposal::SourceUpdateEdit,
+        working: &str,
+    ) -> crate::utilities::source_update_application::ApplicationOutcome {
+        crate::utilities::source_update_application::apply(edit, working)
     }
 }
 

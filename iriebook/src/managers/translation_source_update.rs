@@ -8,8 +8,8 @@
 use crate::{
     engines::{
         traits::{
-            SourceEvolutionEngine, SourceUpdatePlanningEngine, SourceUpdatePromptEngine,
-            TranslationContextEngine,
+            SourceEvolutionEngine, SourceUpdateApplicationEngine, SourceUpdatePlanningEngine,
+            SourceUpdatePromptEngine, TranslationContextEngine,
         },
         translation::{
             context_budget::ContextBudget,
@@ -40,10 +40,13 @@ use crate::{
             OperationId, OperationKind, OperationStatus, OperationWork, PlannedBatch,
             ReasoningEffort, ResumeVerdict, SourceUpdateInputs, SourceUpdatePlan, SourceUpdateWork,
         },
-        editorial::SnapshotId,
-        source_evolution::SourceChangeSet,
+        editorial::{EditorialState, EditorialWorkspace, SnapshotId},
+        editorial_drafts::ChapterEdit,
+        source_evolution::{SourceChangeId, SourceChangeSet, SourceResolution},
+        source_update_application::{ApplicationOutcome, TargetProblem},
         source_update_proposal::{
-            SourceUpdateProposal, SourceUpdateProvenance, resolve_model_response,
+            SourceUpdateAction, SourceUpdateEdit, SourceUpdateProposal, SourceUpdateProvenance,
+            resolve_model_response,
         },
         translation::{EditionManifest, LanguageTag},
         translation_chapters::ChapterId,
@@ -55,11 +58,13 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use uuid::Uuid;
 
 pub struct TranslationSourceUpdateManager {
     editorial: Arc<EditorialManager>,
     contexts: Arc<dyn TranslationContextEngine>,
     changes: Arc<dyn SourceEvolutionEngine>,
+    applications: Arc<dyn SourceUpdateApplicationEngine>,
     planner: Arc<dyn SourceUpdatePlanningEngine>,
     prompts: Arc<dyn SourceUpdatePromptEngine>,
     locks: Arc<ChapterGenerationLocks>,
@@ -119,6 +124,18 @@ pub enum SourceUpdateOutcome {
     Refused(SourceUpdateRefusal),
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ManualResolutionKind {
+    Manual,
+    NoChangeNeeded,
+}
+
+#[allow(clippy::large_enum_variant)]
+pub enum ApplyEditResult {
+    Applied(EditorialWorkspace),
+    NotApplicable { problem: TargetProblem },
+}
+
 struct ChapterSources {
     manifest: EditionManifest,
     covered_source: SnapshotId,
@@ -163,12 +180,13 @@ enum CurrentWork {
 impl Default for TranslationSourceUpdateManager {
     fn default() -> Self {
         use crate::engines::translation::contracts::{
-            SourceChanges, SourceUpdatePlanner, SourceUpdatePrompts,
+            SourceChanges, SourceUpdateApplications, SourceUpdatePlanner, SourceUpdatePrompts,
         };
         Self::new(
             Arc::new(EditorialManager::default()),
             Arc::new(crate::engines::translation::context_budget::ContextBudgetEngine),
             Arc::new(SourceChanges),
+            Arc::new(SourceUpdateApplications),
             Arc::new(SourceUpdatePlanner),
             Arc::new(SourceUpdatePrompts),
             Arc::new(ChapterGenerationLocks::new()),
@@ -181,6 +199,7 @@ impl TranslationSourceUpdateManager {
         editorial: Arc<EditorialManager>,
         contexts: Arc<dyn TranslationContextEngine>,
         changes: Arc<dyn SourceEvolutionEngine>,
+        applications: Arc<dyn SourceUpdateApplicationEngine>,
         planner: Arc<dyn SourceUpdatePlanningEngine>,
         prompts: Arc<dyn SourceUpdatePromptEngine>,
         locks: Arc<ChapterGenerationLocks>,
@@ -189,6 +208,7 @@ impl TranslationSourceUpdateManager {
             editorial,
             contexts,
             changes,
+            applications,
             planner,
             prompts,
             locks,
@@ -549,6 +569,248 @@ impl TranslationSourceUpdateManager {
     /// One validated read of the chapter's source evidence. The absence of an adopted
     /// observation is `None`: preview explicitly treats that as no change, while publication
     /// refuses to invent an observation from the captured source.
+    /// Apply one proposal edit to the canonical working text and record its resolution.
+    /// The editor's checkpoint/history remains the UI concern; this transition is the durable
+    /// core write and is rebound to the exact expected editorial state.
+    pub fn apply_edit(
+        &self,
+        edition: &Path,
+        expected: &EditorialState,
+        operation: OperationId,
+        edit_id: Uuid,
+    ) -> Result<ApplyEditResult> {
+        let proposal = SourceUpdateProposalStore::new(edition)
+            .read(operation)?
+            .context("Source-update proposal does not exist")?;
+        let chapter_id = proposal.provenance.chapter;
+        let chapter = expected
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == chapter_id)
+            .context("Chapter does not belong to this edition")?;
+        let current = self
+            .chapter_sources(edition, chapter_id)?
+            .context("The chapter has no current source changes")?;
+        ensure!(
+            proposal
+                .provenance
+                .inputs
+                .change_evidence_matches(&current.change_set),
+            "The source changes moved after this proposal was made; re-plan the update"
+        );
+        let edit = proposal
+            .edits
+            .iter()
+            .find(|edit| edit.id == edit_id)
+            .context("Source-update edit does not belong to this proposal")?;
+        ensure!(
+            chapter
+                .source_resolutions
+                .iter()
+                .all(|resolution| resolution.change() != &edit.change),
+            "This source change is already resolved"
+        );
+        let working = EditorialStore::read_snapshot(edition, &chapter.working)?;
+        let text = match self.applications.apply(edit, &working) {
+            ApplicationOutcome::Applied { text } => text,
+            ApplicationOutcome::NotApplicable { problem } => {
+                return Ok(ApplyEditResult::NotApplicable { problem });
+            }
+            ApplicationOutcome::InvalidEdit => {
+                anyhow::bail!("The source-update edit is not valid for application");
+            }
+        };
+        let edits: Vec<ChapterEdit> = expected
+            .chapters
+            .iter()
+            .map(|candidate| {
+                Ok(ChapterEdit {
+                    id: candidate.id,
+                    text: if candidate.id == chapter_id {
+                        text.clone()
+                    } else {
+                        EditorialStore::read_snapshot(edition, &candidate.working)?
+                    },
+                })
+            })
+            .collect::<Result<_>>()?;
+        let (mut next, snapshots) =
+            self.editorial
+                .transitions
+                .plan_edits(expected, &edits, Uuid::new_v4())?;
+        let updated_chapter = next
+            .chapters
+            .iter_mut()
+            .find(|candidate| candidate.id == chapter_id)
+            .context("Chapter disappeared during source-edit application")?;
+        updated_chapter
+            .source_resolutions
+            .push(SourceResolution::Applied {
+                change: edit.change.clone(),
+                working: updated_chapter.working.clone(),
+                resolved_at: Utc::now(),
+                operation,
+            });
+        self.editorial
+            .transitions
+            .validate_transition(Some(expected), &next)?;
+        let lease = EditorialStore::lease(edition)?;
+        self.editorial
+            .prepare(&lease, Some(expected), &next, &snapshots, None)?;
+        lease.finish()?;
+        drop(lease);
+        Ok(ApplyEditResult::Applied(self.editorial.open(edition)?))
+    }
+
+    /// Record an explicit editorial resolution for one current source change. The working
+    /// snapshot is the chapter's current working text; this does not write prose.
+    pub fn resolve_manually(
+        &self,
+        edition: &Path,
+        expected: &EditorialState,
+        chapter: ChapterId,
+        change: SourceChangeId,
+        kind: ManualResolutionKind,
+        rationale: String,
+    ) -> Result<EditorialWorkspace> {
+        ensure!(
+            !rationale.trim().is_empty(),
+            "A manual source resolution needs a rationale"
+        );
+        let current = self
+            .chapter_sources(edition, chapter)?
+            .context("The chapter has no current source changes")?;
+        ensure!(
+            current
+                .change_set
+                .changes
+                .iter()
+                .any(|candidate| candidate.id == change),
+            "The source change is not part of the current diff"
+        );
+        let mut next = expected.clone();
+        next.revision = Uuid::new_v4();
+        let target = next
+            .chapters
+            .iter_mut()
+            .find(|candidate| candidate.id == chapter)
+            .context("Chapter does not belong to this edition")?;
+        ensure!(
+            target
+                .source_resolutions
+                .iter()
+                .all(|resolution| resolution.change() != &change),
+            "This source change is already resolved"
+        );
+        let working = target.working.clone();
+        target.source_resolutions.push(match kind {
+            ManualResolutionKind::Manual => SourceResolution::Manual {
+                change,
+                working,
+                resolved_at: Utc::now(),
+                rationale,
+            },
+            ManualResolutionKind::NoChangeNeeded => SourceResolution::NoChangeNeeded {
+                change,
+                working,
+                resolved_at: Utc::now(),
+                rationale,
+            },
+        });
+        self.editorial
+            .transitions
+            .validate_transition(Some(expected), &next)?;
+        let lease = EditorialStore::lease(edition)?;
+        self.editorial
+            .prepare(&lease, Some(expected), &next, &[], None)?;
+        lease.finish()?;
+        drop(lease);
+        self.editorial.open(edition)
+    }
+
+    /// Advance a chapter's coverage to its current observation. Every current source change
+    /// must be explicitly resolved and its resolution must still prove against the working
+    /// text; the transition updates the covered source and appends one acceptance.
+    pub fn advance_coverage(
+        &self,
+        edition: &Path,
+        expected: &EditorialState,
+        chapter: ChapterId,
+    ) -> Result<EditorialWorkspace> {
+        let current = self
+            .chapter_sources(edition, chapter)?
+            .context("The chapter has no current source changes")?;
+        let target = expected
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == chapter)
+            .context("Chapter does not belong to this edition")?;
+        let (observed, retained) = expected
+            .observed_descriptor(chapter)
+            .context("The chapter has no adopted observation")?;
+        ensure!(
+            !retained,
+            "A retained chapter needs structural reconciliation before coverage can advance"
+        );
+        for change in &current.change_set.changes {
+            let resolution = target
+                .source_resolutions
+                .iter()
+                .find(|resolution| resolution.change() == &change.id)
+                .with_context(|| {
+                    format!(
+                        "Source change {} is unresolved; coverage cannot advance",
+                        change.id
+                    )
+                })?;
+            match resolution {
+                SourceResolution::Manual { .. } | SourceResolution::NoChangeNeeded { .. } => {
+                    ensure!(
+                        resolution.working() == &target.working,
+                        "A manual resolution no longer applies to the current working text"
+                    );
+                }
+                SourceResolution::Applied { operation, .. } => {
+                    let proposal = SourceUpdateProposalStore::new(edition)
+                        .read(*operation)?
+                        .context("An applied source resolution has no proposal")?;
+                    ensure!(
+                        proposal
+                            .provenance
+                            .inputs
+                            .change_evidence_matches(&current.change_set),
+                        "An applied source resolution belongs to a different source change set"
+                    );
+                    let edit = proposal
+                        .edits
+                        .iter()
+                        .find(|edit| edit.change == change.id)
+                        .context("An applied source resolution has no proposal edit")?;
+                    ensure!(
+                        edit_proves(edit, &current.working_text),
+                        "An applied source resolution no longer proves against the working text"
+                    );
+                }
+            }
+        }
+        let next = self.editorial.transitions.advance_source_coverage(
+            expected,
+            chapter,
+            observed,
+            Uuid::new_v4(),
+            Utc::now(),
+        )?;
+        self.editorial
+            .transitions
+            .validate_transition(Some(expected), &next)?;
+        let lease = EditorialStore::lease(edition)?;
+        self.editorial
+            .prepare(&lease, Some(expected), &next, &[], None)?;
+        lease.finish()?;
+        drop(lease);
+        self.editorial.open(edition)
+    }
+
     fn chapter_sources(
         &self,
         edition: &Path,
@@ -831,6 +1093,25 @@ impl TranslationSourceUpdateManager {
         self.chapter_sources(edition, operation.chapter)?
             .map(|chapter| chapter.change_set)
             .context("The chapter has no current source changes")
+    }
+}
+
+fn edit_proves(edit: &SourceUpdateEdit, working: &str) -> bool {
+    match edit.action {
+        SourceUpdateAction::Delete => working.find(&edit.target).is_none(),
+        SourceUpdateAction::Replace => edit
+            .replacement
+            .as_deref()
+            .is_some_and(|replacement| working.contains(replacement)),
+        SourceUpdateAction::InsertBefore | SourceUpdateAction::InsertAfter => {
+            let unique = working.find(&edit.target).is_some()
+                && working.find(&edit.target) == working.rfind(&edit.target);
+            unique
+                && edit
+                    .replacement
+                    .as_deref()
+                    .is_some_and(|replacement| working.contains(replacement))
+        }
     }
 }
 

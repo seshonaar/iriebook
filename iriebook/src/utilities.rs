@@ -22,6 +22,7 @@ pub mod knowledge_revision;
 pub mod source_coverage;
 pub mod source_evolution;
 pub mod source_structure;
+pub mod source_update_application;
 pub mod source_update_proposal;
 pub mod translation;
 pub mod translation_chapters;

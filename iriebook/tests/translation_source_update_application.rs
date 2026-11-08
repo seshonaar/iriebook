@@ -1,0 +1,95 @@
+//! M5.6: exact target application for reviewed source-update edits.
+
+use iriebook::utilities::{
+    chapter_operations::OperationId,
+    source_evolution::SourceChangeId,
+    source_update_application::{ApplicationOutcome, TargetProblem, apply},
+    source_update_proposal::{SourceUpdateAction, SourceUpdateEdit},
+};
+
+fn edit(action: SourceUpdateAction, target: &str, replacement: Option<&str>) -> SourceUpdateEdit {
+    let change = SourceChangeId::try_from("a".repeat(64)).unwrap();
+    SourceUpdateEdit {
+        id: SourceUpdateEdit::id_for(OperationId::new(), &change),
+        change,
+        action,
+        target: target.to_owned(),
+        replacement: replacement.map(str::to_owned),
+        rationale: None,
+    }
+}
+
+#[test]
+fn a_unique_target_is_replaced_exactly_once() {
+    let outcome = apply(
+        &edit(SourceUpdateAction::Replace, "old", Some("new")),
+        "one old two new? no, only one.",
+    );
+    assert_eq!(
+        outcome,
+        ApplicationOutcome::Applied {
+            text: "one new two new? no, only one.".into()
+        }
+    );
+}
+
+#[test]
+fn ambiguous_and_absent_targets_are_not_applied() {
+    assert_eq!(
+        apply(
+            &edit(SourceUpdateAction::Replace, "old", Some("new")),
+            "old and old"
+        ),
+        ApplicationOutcome::NotApplicable {
+            problem: TargetProblem::Ambiguous
+        }
+    );
+    assert_eq!(
+        apply(
+            &edit(SourceUpdateAction::Replace, "missing", Some("new")),
+            "old"
+        ),
+        ApplicationOutcome::NotApplicable {
+            problem: TargetProblem::Absent
+        }
+    );
+}
+
+#[test]
+fn insertions_and_deletions_use_the_anchor_without_removing_it() {
+    assert_eq!(
+        apply(
+            &edit(SourceUpdateAction::InsertBefore, "target", Some("before ")),
+            "target."
+        ),
+        ApplicationOutcome::Applied {
+            text: "before target.".into()
+        }
+    );
+    assert_eq!(
+        apply(
+            &edit(SourceUpdateAction::InsertAfter, "target", Some(" after")),
+            "target."
+        ),
+        ApplicationOutcome::Applied {
+            text: "target after.".into()
+        }
+    );
+    assert_eq!(
+        apply(
+            &edit(SourceUpdateAction::Delete, "target", None),
+            "keep target gone"
+        ),
+        ApplicationOutcome::Applied {
+            text: "keep  gone".into()
+        }
+    );
+}
+
+#[test]
+fn missing_replacement_is_invalid_not_silently_deleted() {
+    assert_eq!(
+        apply(&edit(SourceUpdateAction::Replace, "target", None), "target"),
+        ApplicationOutcome::InvalidEdit
+    );
+}
