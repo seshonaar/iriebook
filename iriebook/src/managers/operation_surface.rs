@@ -70,25 +70,30 @@ pub(crate) fn inspect(
 /// Every attempt of one kind this edition remembers, newest first. Creation time is the
 /// primary order; operation identity is the tie-break so the top of this list and a
 /// latest-operation lookup cannot name different records.
-pub(crate) fn operations(
-    edition: &Path,
-    kind: OperationKind,
-    locks: &ChapterGenerationLocks,
-) -> Result<Vec<ChapterOperation>> {
+pub(crate) fn listing(edition: &Path, kind: OperationKind) -> Result<Vec<ChapterOperation>> {
     let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
         .list()?
         .into_iter()
         .filter(|operation| operation.kind() == kind)
         .collect();
-    for operation in &mut operations {
-        *operation = inspect(edition, operation.id, kind, locks)?;
-    }
     operations.sort_by(|left, right| {
         right
             .created_at
             .cmp(&left.created_at)
             .then(right.id.cmp(&left.id))
     });
+    Ok(operations)
+}
+
+pub(crate) fn operations(
+    edition: &Path,
+    kind: OperationKind,
+    locks: &ChapterGenerationLocks,
+) -> Result<Vec<ChapterOperation>> {
+    let mut operations = listing(edition, kind)?;
+    for operation in &mut operations {
+        *operation = inspect(edition, operation.id, kind, locks)?;
+    }
     Ok(operations)
 }
 

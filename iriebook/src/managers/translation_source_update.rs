@@ -42,7 +42,7 @@ use crate::{
         },
         editorial::{EditorialState, EditorialWorkspace, SnapshotId},
         source_evolution::{SourceChangeId, SourceChangeSet, SourceResolution},
-        source_update_application::{ApplicationOutcome, TargetProblem, edit_proves},
+        source_update_application::{ApplicationOutcome, TargetProblem},
         source_update_proposal::{
             SourceUpdateProposal, SourceUpdateProvenance, resolve_model_response,
         },
@@ -630,21 +630,34 @@ impl TranslationSourceUpdateManager {
             .iter_mut()
             .find(|candidate| candidate.id == chapter_id)
             .context("Chapter disappeared during source-edit application")?;
+        let working = updated_chapter.working.clone();
         updated_chapter
             .source_resolutions
             .push(SourceResolution::Applied {
                 change: edit.change.clone(),
-                working: updated_chapter.working.clone(),
+                working: working.clone(),
                 resolved_at: Utc::now(),
                 operation,
             });
+        // All applied edits in this chapter now share the same post-edit working snapshot.
+        // That is the evidence coverage advancement compares against; manual/no-change
+        // resolutions are deliberately left at their own snapshot and must be re-recorded
+        // after any later edit.
+        for resolution in &mut updated_chapter.source_resolutions {
+            if let SourceResolution::Applied {
+                working: evidence, ..
+            } = resolution
+            {
+                *evidence = working.clone();
+            }
+        }
         let lease = EditorialStore::lease(edition)?;
         self.editorial
             .prepare(&lease, Some(expected), &next, &snapshots, None)?;
         lease.finish()?;
         drop(lease);
         Ok(ApplyEditResult::Applied(
-            crate::managers::editorial_manager::workspace(edition, next)?,
+            self.editorial.workspace_from(edition, next)?,
         ))
     }
 
@@ -724,22 +737,12 @@ impl TranslationSourceUpdateManager {
             return Ok(None);
         };
         let store = SourceUpdateProposalStore::new(edition);
-        let mut operations: Vec<ChapterOperation> = OperationStore::new(edition)
-            .list()?
+        for operation in operation_surface::listing(edition, OperationKind::SourceUpdate)?
             .into_iter()
             .filter(|operation| {
-                operation.kind() == OperationKind::SourceUpdate
-                    && operation.chapter == chapter
-                    && operation.status == OperationStatus::Completed
+                operation.chapter == chapter && operation.status == OperationStatus::Completed
             })
-            .collect();
-        operations.sort_by(|left, right| {
-            right
-                .created_at
-                .cmp(&left.created_at)
-                .then(right.id.cmp(&left.id))
-        });
-        for operation in operations {
+        {
             let Some(proposal) = store.read(operation.id)? else {
                 continue;
             };
@@ -789,43 +792,19 @@ impl TranslationSourceUpdateManager {
                         change.id
                     )
                 })?;
-            match resolution {
-                SourceResolution::Manual { .. } | SourceResolution::NoChangeNeeded { .. } => {
-                    ensure!(
-                        resolution.working() == &current.working,
-                        "A manual resolution no longer applies to the current working text"
-                    );
-                }
-                SourceResolution::Applied { operation, .. } => {
-                    let proposal = SourceUpdateProposalStore::new(edition)
-                        .read(*operation)?
-                        .context("An applied source resolution has no proposal")?;
-                    ensure!(
-                        proposal
-                            .provenance
-                            .inputs
-                            .change_evidence_matches(&current.change_set),
-                        "An applied source resolution belongs to a different source change set"
-                    );
-                    let edit = proposal
-                        .edits
-                        .iter()
-                        .find(|edit| edit.change == change.id)
-                        .context("An applied source resolution has no proposal edit")?;
-                    edit_proves(edit, &current.working_text).map_err(|failure| {
-                        anyhow::anyhow!(
-                            "An applied source resolution no longer proves against the working text: {failure}"
-                        )
-                    })?;
-                }
-            }
+            ensure!(
+                resolution.working() == &current.working,
+                "A source resolution no longer matches the current working text; re-resolve it"
+            );
         }
+        let revision = Uuid::new_v4();
+        let acceptance = Uuid::new_v4();
         let next = self.editorial.transitions.advance_source_coverage(
             expected,
             chapter,
             observed,
-            Uuid::new_v4(),
-            Uuid::new_v4(),
+            revision,
+            acceptance,
             Utc::now(),
         )?;
         let lease = EditorialStore::lease(edition)?;
@@ -833,7 +812,7 @@ impl TranslationSourceUpdateManager {
             .prepare(&lease, Some(expected), &next, &[], None)?;
         lease.finish()?;
         drop(lease);
-        crate::managers::editorial_manager::workspace(edition, next)
+        self.editorial.workspace_from(edition, next)
     }
 
     fn chapter_sources(

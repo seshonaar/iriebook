@@ -3,9 +3,7 @@
 use iriebook::utilities::{
     chapter_operations::OperationId,
     source_evolution::SourceChangeId,
-    source_update_application::{
-        ApplicationOutcome, ProofFailure, TargetProblem, apply, edit_proves,
-    },
+    source_update_application::{ApplicationOutcome, TargetProblem, apply},
     source_update_proposal::{SourceUpdateAction, SourceUpdateEdit},
 };
 
@@ -97,49 +95,15 @@ fn missing_replacement_is_invalid_not_silently_deleted() {
 }
 
 #[test]
-fn proof_checks_the_inverse_contract_of_application() {
-    let replace = edit(SourceUpdateAction::Replace, "old", Some("new"));
-    assert!(edit_proves(&replace, "new text").is_ok());
-    assert_eq!(
-        edit_proves(&replace, "old still here"),
-        Err(ProofFailure::TargetStillPresent)
+fn a_replacement_may_contain_its_own_target() {
+    let outcome = apply(
+        &edit(SourceUpdateAction::Replace, "quick", Some("quickly")),
+        "a quick fox",
     );
     assert_eq!(
-        edit_proves(&replace, "neither target nor replacement"),
-        Err(ProofFailure::ReplacementMissing)
-    );
-
-    let insert = edit(SourceUpdateAction::InsertBefore, "target", Some("before "));
-    assert!(edit_proves(&insert, "before target").is_ok());
-    assert_eq!(
-        edit_proves(&insert, "missing anchor"),
-        Err(ProofFailure::AnchorMissingOrAmbiguous)
-    );
-    assert_eq!(
-        edit_proves(&insert, "target"),
-        Err(ProofFailure::ReplacementMissing)
-    );
-
-    let delete = edit(SourceUpdateAction::Delete, "target", None);
-    assert!(edit_proves(&delete, "gone").is_ok());
-    assert_eq!(
-        edit_proves(&delete, "target remains"),
-        Err(ProofFailure::TargetStillPresent)
-    );
-}
-
-#[test]
-fn proof_failures_have_stable_display_text() {
-    assert_eq!(
-        ProofFailure::TargetStillPresent.to_string(),
-        "the old target is still present"
-    );
-    assert_eq!(
-        ProofFailure::AnchorMissingOrAmbiguous.to_string(),
-        "the insertion anchor is missing or ambiguous"
-    );
-    assert_eq!(
-        ProofFailure::ReplacementMissing.to_string(),
-        "the replacement text is absent"
+        outcome,
+        ApplicationOutcome::Applied {
+            text: "a quickly fox".into()
+        }
     );
 }

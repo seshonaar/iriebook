@@ -142,6 +142,14 @@ impl EditorialManager {
 
     /// The one "replace this chapter, retain every other working snapshot" assembly shared
     /// by manual save and source-edit application.
+    pub(super) fn workspace_from(
+        &self,
+        edition: &Path,
+        state: EditorialState,
+    ) -> Result<EditorialWorkspace> {
+        workspace(edition, state)
+    }
+
     pub(super) fn edits_with_replacement(
         &self,
         edition: &Path,
