@@ -103,6 +103,7 @@ pub struct EditorChapter {
     pub accepted: bool,
     pub edited_since_acceptance: bool,
     pub retained: bool,
+    pub retired: bool,
     pub observed_source_differs: bool,
     pub acceptances: Vec<EditorAcceptance>,
 }

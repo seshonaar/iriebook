@@ -44,6 +44,21 @@ fn export_typescript_bindings() {
         );
     }
     for command in [
+        "translationSourceCoverage",
+        "translationSourceUpdatePreview",
+        "translationSourceUpdateStart",
+        "translationSourceUpdateCancel",
+        "translationSourceUpdateAcknowledge",
+        "translationSourceUpdateOperations",
+        "translationSourceUpdateOperation",
+        "translationSourceRetire",
+    ] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated source-update command {command}"
+        );
+    }
+    for command in [
         "translationInstructionsView",
         "translationInstructionsSave",
         "translationKnowledgeView",

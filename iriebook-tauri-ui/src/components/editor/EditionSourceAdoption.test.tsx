@@ -15,7 +15,7 @@ describe("mounted source adoption controls", () => {
 
   it("loads the adopted active/retained order and exposes empty inserted wording for editing", async () => {
     const adopted = sourceWorkspace(); adopted.review = null; adopted.revision = "adopted";
-    adopted.chapters.splice(1, 0, { ...adopted.chapters[0], id: "new", heading: "Inserted", source: "New source", text: "", saved_text: "", retained: false, observed_source_differs: false });
+    adopted.chapters.splice(1, 0, { ...adopted.chapters[0], id: "new", heading: "Inserted", source: "New source", text: "", saved_text: "", retained: false, retired: false, observed_source_differs: false });
     vi.mocked(commands.editorialApply).mockResolvedValue({ status: "ok", data: adopted });
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
     fireEvent.click(await screen.findByRole("button", { name: "editor.structure.preview" }));

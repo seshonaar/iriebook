@@ -65,6 +65,8 @@ pub struct AppState {
     generation_locks: Arc<iriebook::managers::generation_locks::ChapterGenerationLocks>,
     translation_connections: Arc<TranslationConnections>,
     translation_generation: Arc<crate::translation_generation::TranslationGenerationService>,
+    translation_source_update:
+        Arc<crate::translation_source_update::TranslationSourceUpdateService>,
     translation_assessment: Arc<crate::translation_assessment::TranslationAssessmentService>,
     translation_knowledge_revision:
         Arc<crate::translation_knowledge_revision::TranslationKnowledgeRevisionService>,
@@ -475,6 +477,17 @@ impl AppStateBuilder {
                 structures,
                 generation_locks.clone(),
             ));
+        let translation_source_update = Arc::new(
+            crate::translation_source_update::TranslationSourceUpdateService::new(
+                crate::translation_source_update::production_manager(
+                    editorial.clone(),
+                    generation_locks.clone(),
+                ),
+                crate::translation_source_update::production_coverage(editorial.clone()),
+                editorial_sessions.clone(),
+                translation_connections.clone(),
+            ),
+        );
         let assessment_manager = Arc::new(
             iriebook::managers::translation_assessment::TranslationAssessmentManager::new(
                 editorial.clone(),
@@ -491,7 +504,7 @@ impl AppStateBuilder {
         );
         let knowledge_revision_manager = Arc::new(
             iriebook::managers::translation_knowledge_revision::TranslationKnowledgeRevisionManager::new(
-                editorial,
+                editorial.clone(),
                 Arc::new(iriebook::engines::translation::context_budget::ContextBudgetEngine),
                 generation_locks.clone(),
             ),
@@ -507,6 +520,7 @@ impl AppStateBuilder {
             generation_locks,
             translation_connections,
             translation_generation,
+            translation_source_update,
             translation_assessment,
             translation_knowledge_revision,
             edition_manager: Arc::new(EditionManager),
@@ -544,6 +558,12 @@ impl AppState {
         &self,
     ) -> Arc<crate::translation_generation::TranslationGenerationService> {
         self.translation_generation.clone()
+    }
+
+    pub fn translation_source_update(
+        &self,
+    ) -> Arc<crate::translation_source_update::TranslationSourceUpdateService> {
+        self.translation_source_update.clone()
     }
 
     pub fn translation_assessment(

@@ -6,6 +6,7 @@ import { EditorialOpeningPrompt } from "./EditorialOpeningPrompt";
 import { EditorialResolution } from "./EditorialResolution";
 import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 import { TranslationGenerationPanel } from "./TranslationGenerationPanel";
+import { TranslationSourceUpdatePanel } from "./TranslationSourceUpdatePanel";
 import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget } from "./TranslationAssessmentPanel";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
@@ -83,6 +84,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           <span data-testid="editor-accepted">{t(chapter.accepted && !pendingHere ? "editor.accepted" : "editor.notAccepted")}</span>
           {(chapter.edited_since_acceptance || (pendingHere && chapter.acceptances.length > 0)) && <span data-testid="editor-edited">{t("editor.edited")}</span>}
           {chapter.retained && <span data-testid="editor-retained">{t("editor.retained")}</span>}
+          {chapter.retired && <span data-testid="editor-retired">{t("editor.retired")}</span>}
           {chapter.observed_source_differs && <span data-testid="editor-source-differs">{t("editor.sourceDiffers")}</span>}
           {editor.view.source_matches_at_last_refresh === false && <span data-testid="editor-source-stale">{t("editor.sourceStale")}</span>}
         </div>
@@ -123,6 +125,11 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
         {editor.view.review && <EditorialSourceAdoption key={`structure:${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
           libraryPath={libraryPath}
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />}
+        {libraryPath && <TranslationSourceUpdatePanel bookPath={bookPath} libraryPath={libraryPath}
+          workspace={editor.view} active={active}
+          disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
+          stopDisabled={editor.needsReconnect || durablePaused || !attached}
+          onWorkspace={workspace => { editor.acceptAssessmentWrite(workspace, false); }} />}
         <TranslationGenerationPanel bookPath={bookPath} libraryPath={libraryPath ?? ""} chapterId={chapter.id}
           heading={chapter.heading ?? t(`editor.kind.${chapter.kind}`)}
           disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}

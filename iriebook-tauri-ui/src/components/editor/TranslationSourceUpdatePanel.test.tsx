@@ -1,0 +1,244 @@
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  commands,
+  events,
+  type EditorWorkspace,
+  type SourceCoverageView,
+  type SourceUpdateOperationView,
+  type SourceUpdatePreviewView,
+} from "../../bindings";
+import { TranslationSourceUpdatePanel } from "./TranslationSourceUpdatePanel";
+
+const mocked = vi.mocked(commands);
+const mockedEvents = vi.mocked(events);
+
+function workspace(overrides: Partial<EditorWorkspace> = {}): EditorWorkspace {
+  return {
+    requires_reconnect: false,
+    edition_id: "edition-1",
+    checkpoint_id: "checkpoint-1",
+    revision: "revision-1",
+    saved_revision: "saved-1",
+    dirty: false,
+    source_matches_at_last_refresh: false,
+    chapters: [
+      {
+        id: "chapter-1", kind: "chapter", heading: "One", source: "Alpha source.", text: "Alpha.", saved_text: "Alpha.",
+        saved: true, accepted: true, edited_since_acceptance: false, retained: false, retired: false,
+        observed_source_differs: true, acceptances: [],
+      },
+      {
+        id: "chapter-2", kind: "chapter", heading: "Two", source: "Beta source.", text: "Beta.", saved_text: "Beta.",
+        saved: true, accepted: true, edited_since_acceptance: false, retained: true, retired: false,
+        observed_source_differs: false, acceptances: [],
+      },
+    ],
+    review: null,
+    ...overrides,
+  };
+}
+
+function coverage(overrides: Partial<SourceCoverageView> = {}): SourceCoverageView {
+  return {
+    chapters: [
+      {
+        chapter: "chapter-1",
+        status: "stale",
+        retained: false,
+        retired: false,
+        published: true,
+        covered_source: "sha256:covered",
+        observed_source: "sha256:observed",
+        change_count: 1,
+        unresolved_count: 1,
+        changes: [{
+          id: "change-1",
+          kind: "replace",
+          old_start: 0,
+          old_end: 12,
+          old_text: "Alpha source.",
+          new_start: 0,
+          new_end: 13,
+          new_text: "Alpha revised.",
+          resolved: false,
+          resolution: null,
+        }],
+      },
+      {
+        chapter: "chapter-2",
+        status: "current",
+        retained: true,
+        retired: false,
+        published: true,
+        covered_source: "sha256:covered-two",
+        observed_source: null,
+        change_count: 0,
+        unresolved_count: 0,
+        changes: [],
+      },
+    ],
+    current_count: 1,
+    stale_count: 1,
+    unknown_count: 0,
+    affected_count: 1,
+    retained_count: 1,
+    retired_count: 0,
+    ...overrides,
+  };
+}
+
+function operation(overrides: Partial<SourceUpdateOperationView> = {}): SourceUpdateOperationView {
+  return {
+    id: "operation-1",
+    chapter: "chapter-1",
+    attempt: 1,
+    status: "planned",
+    provider: "deterministic",
+    model: "deterministic/echo",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    total_batches: 1,
+    completed_batches: 0,
+    resumable_batches: [0],
+    failed_batches: [],
+    rejected_batches: [],
+    unknown_batches: [],
+    acknowledged_batches: [],
+    knowledge: null,
+    batches: [{ index: 0, change_start: 0, change_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" }],
+    ...overrides,
+  };
+}
+
+function preview(overrides: Partial<SourceUpdatePreviewView> = {}): SourceUpdatePreviewView {
+  return {
+    state: "planned",
+    operation: operation(),
+    summary: {
+      change_count: 1,
+      batches: [{ index: 0, change_start: 0, change_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" }],
+      essential_input_tokens: 100,
+      per_change_context_tokens: 20,
+    },
+    message: null,
+    reason: null,
+    ...overrides,
+  };
+}
+
+function renderPanel(onWorkspace = vi.fn()) {
+  return render(
+    <TranslationSourceUpdatePanel
+      bookPath="/library/english/manuscript.md"
+      libraryPath="/library"
+      workspace={workspace()}
+      active
+      disabled={false}
+      onWorkspace={onWorkspace}
+    />,
+  );
+}
+
+let progressListener: ((event: { payload: SourceUpdateOperationView }) => void) | null = null;
+
+describe("TranslationSourceUpdatePanel", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    progressListener = null;
+    mocked.translationSourceCoverage.mockResolvedValue({ status: "ok", data: coverage() });
+    mocked.translationSourceUpdateOperations.mockResolvedValue({ status: "ok", data: [] });
+    mocked.translationSourceUpdateStart.mockResolvedValue({ status: "ok", data: null });
+    (mockedEvents.translationSourceUpdateProgressEvent.listen as unknown as Mock).mockImplementation(
+      (listener: typeof progressListener) => {
+        progressListener = listener;
+        return Promise.resolve(() => {});
+      },
+    );
+  });
+
+  afterEach(() => cleanup());
+
+  it("plans and starts an update for the affected chapter", async () => {
+    mocked.translationSourceUpdatePreview.mockResolvedValue({ status: "ok", data: preview() });
+    const user = userEvent.setup();
+    renderPanel();
+
+    await screen.findByTestId("source-coverage-chapter-1");
+    const detail = screen.getByTestId("source-update-detail");
+    await user.click(within(detail).getByRole("button", { name: "translation.sourceUpdate.plan" }));
+
+    await waitFor(() => expect(mocked.translationSourceUpdatePreview).toHaveBeenCalledWith(
+      "/library/english/manuscript.md",
+      { chapter: "chapter-1", connection: null, library_path: "/library" },
+    ));
+    expect(await screen.findByTestId("source-plan-summary")).toHaveTextContent("translation.sourceUpdate.changeCount");
+    expect(screen.getByTestId("source-update-status")).toHaveTextContent("translation.sourceUpdate.state.planned");
+
+    await user.click(screen.getByRole("button", { name: "translation.sourceUpdate.start" }));
+    await waitFor(() => expect(mocked.translationSourceUpdateStart).toHaveBeenCalledWith(
+      "/library/english/manuscript.md", "operation-1", null,
+    ));
+  });
+
+  it("shows live progress and offers resume and stop for an unfinished attempt", async () => {
+    mocked.translationSourceUpdateOperations.mockResolvedValue({ status: "ok", data: [operation()] });
+    mocked.translationSourceUpdateCancel.mockResolvedValue({ status: "ok", data: operation({ status: "incomplete", resumable_batches: [0] }) });
+    const user = userEvent.setup();
+    renderPanel();
+
+    expect(await screen.findByTestId("source-update-status")).toHaveTextContent("translation.sourceUpdate.state.planned");
+    await user.click(screen.getByRole("button", { name: "translation.sourceUpdate.resume" }));
+    await waitFor(() => expect(mocked.translationSourceUpdateStart).toHaveBeenCalledWith(
+      "/library/english/manuscript.md", "operation-1", null,
+    ));
+
+    act(() => progressListener?.({ payload: operation({ status: "running", completed_batches: 0 }) }));
+    expect(await screen.findByTestId("source-update-status")).toHaveTextContent("translation.sourceUpdate.state.running");
+
+    await user.click(screen.getByRole("button", { name: "translation.sourceUpdate.stop" }));
+    await waitFor(() => expect(mocked.translationSourceUpdateCancel).toHaveBeenCalledWith(
+      "/library/english/manuscript.md", "operation-1",
+    ));
+  });
+
+  it("retires a retained chapter through the explicit workspace transition", async () => {
+    mocked.translationSourceRetire.mockResolvedValue({ status: "ok", data: workspace() });
+    const onWorkspace = vi.fn();
+    const user = userEvent.setup();
+    renderPanel(onWorkspace);
+
+    await screen.findByTestId("source-coverage-chapter-2");
+    await user.click(screen.getByTestId("source-retire-chapter-2"));
+
+    await waitFor(() => expect(mocked.translationSourceRetire).toHaveBeenCalledWith(
+      "/library/english/manuscript.md",
+      { edition_id: "edition-1", expected_revision: "revision-1", chapter: "chapter-2", retired: true },
+    ));
+    expect(onWorkspace).toHaveBeenCalledWith(workspace());
+  });
+
+  it("restores a retired chapter even when it is active again", async () => {
+    const retired = coverage();
+    retired.chapters[1].retired = true;
+    retired.chapters[1].published = false;
+    retired.retired_count = 1;
+    mocked.translationSourceCoverage.mockResolvedValue({ status: "ok", data: retired });
+    mocked.translationSourceRetire.mockResolvedValue({
+      status: "ok",
+      data: workspace({ chapters: [{ ...workspace().chapters[1], retired: false }] }),
+    });
+    const onWorkspace = vi.fn();
+    const user = userEvent.setup();
+    renderPanel(onWorkspace);
+
+    await screen.findByTestId("source-coverage-chapter-2");
+    await user.click(screen.getByTestId("source-restore-chapter-2"));
+    await waitFor(() => expect(mocked.translationSourceRetire).toHaveBeenCalledWith(
+      "/library/english/manuscript.md",
+      { edition_id: "edition-1", expected_revision: "revision-1", chapter: "chapter-2", retired: false },
+    ));
+    expect(onWorkspace).toHaveBeenCalled();
+  });
+});

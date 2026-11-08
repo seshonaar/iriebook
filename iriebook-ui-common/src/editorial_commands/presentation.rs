@@ -50,6 +50,7 @@ pub(super) fn workspace(view: EditorialSessionView) -> Result<EditorWorkspace> {
                 accepted: last.is_some_and(|a| a.translation == hash),
                 edited_since_acceptance: last.is_some_and(|a| a.translation != hash),
                 retained: saved.retained,
+                retired: saved.retired,
                 observed_source_differs: saved.observed_source_differs,
                 acceptances: record
                     .acceptances

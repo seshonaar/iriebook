@@ -52,7 +52,11 @@
   "reviewPreserved": "Local and external revisions are preserved. No wording or source structure has been replaced. Choose wording explicitly in the resolution form; review source structure separately if needed.",
   "externalTranslation": "External translation observation",
   "observedSource": "Source observation at Refresh",
-  "kind": { "opening": "Opening material", "chapter": "Chapter {{number}}", "whole_manuscript": "Manuscript" },
+  "kind": {
+    "opening": "Opening material",
+    "chapter": "Chapter {{number}}",
+    "whole_manuscript": "Manuscript"
+  },
   "recoveryTitle": "Interrupted publication requires recovery",
   "recoveryExplanation": "Finish the recorded disk publication. Recovery does not choose, resume, or replay an editor checkpoint.",
   "recoverPublication": "Recover interrupted publication",
@@ -132,5 +136,6 @@
     "manualText": "External or manual chapter wording",
     "publish": "Save explicit chapter resolution",
     "unsettled": "Pending editor input must be saved and explicitly Refreshed before resolving a review. Your input is preserved."
-  }
+  },
+  "retired": "Retired from publication"
 }

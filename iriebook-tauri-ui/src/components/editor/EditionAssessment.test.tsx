@@ -16,7 +16,7 @@ function workspace(text: string): EditorWorkspace {
     source_matches_at_last_refresh: false,
     chapters: [{
       id: "c0", heading: "One", kind: "chapter", source: "Sursă", text, saved_text: text,
-      saved: true, accepted: false, edited_since_acceptance: false, retained: false,
+      saved: true, accepted: false, edited_since_acceptance: false, retained: false, retired: false,
       observed_source_differs: false, acceptances: [],
     }],
   };

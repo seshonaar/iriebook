@@ -6,7 +6,7 @@ import { EditionEditor } from "./EditionEditor";
 const checkpoint = { id: "branch-one", revision: "r1", edition_id: "edition", dirty: true };
 const workspace: EditorWorkspace = { requires_reconnect: false, edition_id: "edition", checkpoint_id: "branch-one", revision: "r1", saved_revision: "s1",
   dirty: false, source_matches_at_last_refresh: null, review: null,
-  chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source", text: "Saved", saved_text: "Saved", saved: true, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] }] };
+  chapters: [{ id: "chapter", kind: "chapter", heading: "One", source: "Source", text: "Saved", saved_text: "Saved", saved: true, accepted: false, edited_since_acceptance: false, retained: false, retired: false, observed_source_differs: false, acceptances: [] }] };
 
 describe("separate reopen, checkpoint resume, and publication recovery controls", () => {
   beforeEach(() => vi.clearAllMocks());

@@ -216,5 +216,98 @@
       "outcome_unknown": "outcome unknown",
       "cancelled": "stopped"
     }
+  },
+  "sourceUpdate": {
+    "title": "Source freshness",
+    "explanation": "Freshness compares the source this translation is accepted against with the last explicit source observation. Resolving one change never advances coverage by itself.",
+    "counts": "Coverage counts",
+    "count": {
+      "current": "Current",
+      "stale": "Stale",
+      "unknown": "Unknown",
+      "affected": "Needing update",
+      "retained": "Retained",
+      "retired": "Retired"
+    },
+    "chapters": "Chapter coverage",
+    "status": {
+      "unknown": "Unknown",
+      "current": "Current",
+      "stale": "Stale"
+    },
+    "unresolved": "{{count}} unresolved changes",
+    "retained": "retained",
+    "retired": "retired from publication",
+    "plan": "Plan update",
+    "planFor": "Plan update for {{heading}}",
+    "retire": "Retire",
+    "retireFor": "Retire {{heading}} from publication",
+    "restore": "Restore",
+    "restoreFor": "Restore {{heading}} to publication",
+    "updateTitle": "Source update for {{heading}}",
+    "changes": "Source changes",
+    "change": {
+      "insert": "Insertion",
+      "replace": "Replacement",
+      "delete": "Deletion"
+    },
+    "resolution": {
+      "applied": "applied",
+      "manual": "manual",
+      "no_change_needed": "no change needed",
+      "unresolved": "unresolved"
+    },
+    "noChanges": "No source changes remain for this chapter.",
+    "start": "Start update",
+    "resume": "Resume update",
+    "stop": "Stop update",
+    "refused": "Planning refused",
+    "planSummary": "Update plan summary",
+    "changeCount": "Changes",
+    "batches": "Batches",
+    "essentialInput": "Essential input tokens",
+    "perChangeContext": "Per-change context tokens",
+    "attempt": "Update attempt",
+    "attemptNumber": "Attempt {{attempt}}",
+    "progress": "{{completed}} of {{total}} batches completed",
+    "batchList": "Batch states",
+    "batchState": {
+      "planned": "planned",
+      "dispatched": "dispatched",
+      "completed": "completed",
+      "failed": "failed",
+      "rejected": "rejected (output kept)",
+      "outcome_unknown": "outcome unknown",
+      "cancelled": "stopped"
+    },
+    "knowledge": {
+      "title": "Knowledge selection",
+      "reserve": "Knowledge reserve per batch",
+      "guidanceEntries": "Active guidance entries",
+      "activeTerminology": "Active terminology"
+    },
+    "unknown": "Unacknowledged batches",
+    "unknownExplanation": "Batches {{batches}} were dispatched and their outcome is unknown. They may already have run and been billed. Acknowledge them before resuming.",
+    "acknowledge": "I understand these may have been billed",
+    "state": {
+      "planned": "Planned",
+      "running": "Updating",
+      "cancel_requested": "Stopping",
+      "incomplete": "Incomplete",
+      "completed": "Completed",
+      "superseded": "Superseded",
+      "cancelled": "Stopped",
+      "needs_acknowledgement": "Waiting for acknowledgement",
+      "inputs_changed": "The chapter changed since this plan was made",
+      "partition_changed": "The source changes are divided differently now",
+      "knowledge_selection_changed": "This build would select knowledge differently; plan a new attempt",
+      "already_finished": "This attempt is already finished",
+      "refused": "Planning refused"
+    },
+    "reason": {
+      "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window. Reduce them or use a connection with a larger window.",
+      "change_exceeds_budget": "One source change cannot fit a single batch. Split the changed region in the source.",
+      "knowledge_selection_exceeds_allowance": "The active authorial guidance needs more room than one batch allows for knowledge. Disable knowledge entries or use a connection with a larger window."
+    }
   }
 }

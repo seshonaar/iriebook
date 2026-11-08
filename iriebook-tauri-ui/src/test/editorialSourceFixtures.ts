@@ -4,7 +4,7 @@ export function sourceWorkspace(): EditorWorkspace {
   return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "reviewed", saved_revision: "saved", dirty: false,
     source_matches_at_last_refresh: false, chapters: ["old-one", "retained"].map(id => ({ id, heading: id, kind: "chapter", source: "Captured source",
       text: `Wording ${id}`, saved_text: `Wording ${id}`, saved: true, accepted: false, edited_since_acceptance: false,
-      retained: id === "retained", observed_source_differs: true, acceptances: [] })),
+      retained: id === "retained", retired: false, observed_source_differs: true, acceptances: [] })),
     review: { id: "review", source_changed: true, translation_changed: false, saved_state_changed: false,
       observed_revision: "saved", observed_chapters: [], external_source: "## New\nNew source\n", external_translation: "Wording old-oneWording retained" } };
 }

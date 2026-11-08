@@ -8,7 +8,7 @@ export function reviewedWorkspace(): EditorWorkspace {
   return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "review-revision", saved_revision: "saved", dirty: true,
     source_matches_at_last_refresh: true,
     chapters: ["one", "two"].map(id => ({ id, heading: id, kind: "chapter", source: "Source", text: `Local ${id}\r\n`, saved_text: `Captured ${id}`,
-      saved: false, accepted: false, edited_since_acceptance: false, retained: false, observed_source_differs: false, acceptances: [] })),
+      saved: false, accepted: false, edited_since_acceptance: false, retained: false, retired: false, observed_source_differs: false, acceptances: [] })),
     review: { id: "review", source_changed: false, translation_changed: true, saved_state_changed: true, observed_revision: "observed",
       observed_chapters: ["two", "one"].map(id => ({ id, heading: id, kind: "chapter", source: "Observed source", saved_text: `Observed ${id}` })),
       external_source: "Full observed source", external_translation: "Full external wording\r\n" } };

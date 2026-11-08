@@ -14,6 +14,7 @@ mod state;
 mod translation_assessment;
 mod translation_generation;
 mod translation_knowledge;
+mod translation_source_update;
 mod translations;
 mod updater;
 
@@ -74,6 +75,10 @@ use iriebook_ui_common::{
     translation_knowledge_revision::{
         KnowledgeRevisionFailedEvent, KnowledgeRevisionFinishedEvent,
         KnowledgeRevisionProgressEvent,
+    },
+    translation_source_update::{
+        TranslationSourceUpdateFailedEvent, TranslationSourceUpdateFinishedEvent,
+        TranslationSourceUpdateProgressEvent,
     },
 };
 use state::{AppStateHolder, GoogleAuthState};
@@ -161,6 +166,15 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_assessment::translation_assessment_preview,
             translation_assessment::translation_assessment_apply,
             translation_assessment::translation_overlays,
+            // Translation: source freshness, narrow updates and publication retirement
+            translation_source_update::translation_source_coverage,
+            translation_source_update::translation_source_update_preview,
+            translation_source_update::translation_source_update_start,
+            translation_source_update::translation_source_update_cancel,
+            translation_source_update::translation_source_update_acknowledge,
+            translation_source_update::translation_source_update_operations,
+            translation_source_update::translation_source_update_operation,
+            translation_source_update::translation_source_retire,
             // Translation: manual instructions and knowledge entries
             translation_knowledge::translation_instructions_view,
             translation_knowledge::translation_instructions_save,
@@ -227,6 +241,9 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             KnowledgeRevisionProgressEvent,
             KnowledgeRevisionFinishedEvent,
             KnowledgeRevisionFailedEvent,
+            TranslationSourceUpdateProgressEvent,
+            TranslationSourceUpdateFinishedEvent,
+            TranslationSourceUpdateFailedEvent,
             updater::UpdateProgressEvent
         ])
 }
