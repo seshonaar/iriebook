@@ -13,25 +13,6 @@ pub enum TargetProblem {
     Ambiguous,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProofFailure {
-    TargetStillPresent,
-    AnchorMissingOrAmbiguous,
-    ReplacementMissing,
-}
-
-impl std::fmt::Display for ProofFailure {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::TargetStillPresent => formatter.write_str("the old target is still present"),
-            Self::AnchorMissingOrAmbiguous => {
-                formatter.write_str("the insertion anchor is missing or ambiguous")
-            }
-            Self::ReplacementMissing => formatter.write_str("the replacement text is absent"),
-        }
-    }
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApplicationOutcome {
     Applied {
@@ -82,52 +63,4 @@ pub fn apply(edit: &SourceUpdateEdit, working: &str) -> ApplicationOutcome {
         }
     };
     ApplicationOutcome::Applied { text }
-}
-
-/// The inverse contract of [`apply`], used when coverage advancement revalidates an
-/// applied resolution. Pre-conditions live in `apply` (a unique target and a valid
-/// replacement); post-conditions are what this function checks on the current working text.
-/// Replace requires the old target gone and the replacement present; delete requires the
-/// target gone; insertion requires the anchor still unique and the inserted text present.
-pub fn edit_proves(
-    edit: &SourceUpdateEdit,
-    working: &str,
-) -> std::result::Result<(), ProofFailure> {
-    match edit.action {
-        SourceUpdateAction::Delete => {
-            if working.contains(&edit.target) {
-                Err(ProofFailure::TargetStillPresent)
-            } else {
-                Ok(())
-            }
-        }
-        SourceUpdateAction::Replace => {
-            if working.contains(&edit.target) {
-                return Err(ProofFailure::TargetStillPresent);
-            }
-            let Some(replacement) = edit.replacement.as_deref() else {
-                return Err(ProofFailure::ReplacementMissing);
-            };
-            if replacement.trim().is_empty() || !working.contains(replacement) {
-                Err(ProofFailure::ReplacementMissing)
-            } else {
-                Ok(())
-            }
-        }
-        SourceUpdateAction::InsertBefore | SourceUpdateAction::InsertAfter => {
-            let unique = working.find(&edit.target).is_some()
-                && working.find(&edit.target) == working.rfind(&edit.target);
-            if !unique {
-                return Err(ProofFailure::AnchorMissingOrAmbiguous);
-            }
-            let Some(replacement) = edit.replacement.as_deref() else {
-                return Err(ProofFailure::ReplacementMissing);
-            };
-            if replacement.trim().is_empty() || !working.contains(replacement) {
-                Err(ProofFailure::ReplacementMissing)
-            } else {
-                Ok(())
-            }
-        }
-    }
 }
