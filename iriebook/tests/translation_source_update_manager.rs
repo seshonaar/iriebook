@@ -465,3 +465,36 @@ async fn a_stale_workspace_cannot_apply_or_advance() {
             .is_err()
     );
 }
+
+#[tokio::test]
+async fn the_current_offer_is_the_newest_proposal_matching_the_source_diff() {
+    let fixture = Fixture::new(true);
+    let manager = TranslationSourceUpdateManager::default();
+    assert!(
+        manager
+            .current_proposal(&fixture.edition, fixture.chapter)
+            .unwrap()
+            .is_none()
+    );
+
+    let SourceUpdatePreview::Planned { operation, .. } = manager
+        .preview(&fixture.edition, fixture.request())
+        .unwrap()
+    else {
+        panic!("expected a planned source update");
+    };
+    let provider = ScriptedProvider::new().succeed(fixture.response());
+    let SourceUpdateOutcome::Completed { proposal, .. } = manager
+        .run(&fixture.edition, operation.id, &provider)
+        .await
+        .unwrap()
+    else {
+        panic!("expected completion");
+    };
+    assert_eq!(
+        manager
+            .current_proposal(&fixture.edition, fixture.chapter)
+            .unwrap(),
+        Some(proposal)
+    );
+}
