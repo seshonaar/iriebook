@@ -48,7 +48,7 @@ fn record(proposal: &CompanionProposal) -> CompanionApplicationRecord {
         pre_apply_target: proposal.provenance.target_baseline.clone(),
         applied_target: proposal.proposed_target(),
         applied_structure: proposal.proposed_structure.clone(),
-        source_sha256: proposal.provenance.source.sha256.clone(),
+        source: proposal.provenance.source.clone(),
         applied_at: Utc::now(),
     }
 }
@@ -119,9 +119,10 @@ impl CompanionProposalStore for MemoryCompanionStore {
     fn publish_proposal(&self, proposal: &CompanionProposal) -> Result<(), CompanionStoreError> {
         proposal.validate()?;
         let mut proposals = self.proposals.lock().unwrap();
-        if proposals.insert(proposal.id, proposal.clone()).is_some() {
+        if proposals.contains_key(&proposal.id) {
             return Err(CompanionStoreError::Immutable);
         }
+        proposals.insert(proposal.id, proposal.clone());
         Ok(())
     }
 
@@ -137,7 +138,20 @@ impl CompanionProposalStore for MemoryCompanionStore {
         proposal: &CompanionProposal,
         record: &CompanionApplicationRecord,
     ) -> Result<(), CompanionStoreError> {
-        record.validate(proposal)?;
+        let stored = self
+            .proposals
+            .lock()
+            .unwrap()
+            .get(&proposal.id)
+            .cloned()
+            .ok_or(CompanionStoreError::Missing)?;
+        stored.validate()?;
+        if stored != *proposal {
+            return Err(CompanionStoreError::Corrupt(
+                "caller proposal does not match the persisted proposal".into(),
+            ));
+        }
+        record.validate(&stored)?;
         let mut applications = self.applications.lock().unwrap();
         let records = applications.entry(proposal.id).or_default();
         if !records.is_empty() {
@@ -151,6 +165,9 @@ impl CompanionProposalStore for MemoryCompanionStore {
         &self,
         proposal: CompanionProposalId,
     ) -> Result<Vec<CompanionApplicationRecord>, CompanionStoreError> {
+        if !self.proposals.lock().unwrap().contains_key(&proposal) {
+            return Err(CompanionStoreError::Missing);
+        }
         Ok(self
             .applications
             .lock()
@@ -177,4 +194,103 @@ fn in_memory_adapter_matches_the_store_contract() {
     let record = record(&proposal);
     store.append_application(&proposal, &record).unwrap();
     assert_eq!(store.read_applications(proposal.id).unwrap(), vec![record]);
+}
+
+#[test]
+fn append_refuses_corrupt_or_mismatched_persisted_proposal() {
+    let temp = TempDir::new().unwrap();
+    let local_store = store(&temp);
+    let proposal_two = proposal(CompanionTarget::Blurb, "source", "translated");
+    local_store.publish_proposal(&proposal_two).unwrap();
+    let path = temp
+        .path()
+        .join("book/.iriebook/translation/companion/proposals")
+        .join(format!("{}.json", proposal_two.id));
+    fs::write(&path, "not json").unwrap();
+    assert!(matches!(
+        local_store
+            .append_application(&proposal_two, &record(&proposal_two))
+            .unwrap_err(),
+        CompanionStoreError::Corrupt(_)
+    ));
+
+    let temp = TempDir::new().unwrap();
+    let local_store = store(&temp);
+    let proposal_two = proposal(CompanionTarget::Blurb, "source", "translated");
+    local_store.publish_proposal(&proposal_two).unwrap();
+    let mut other = proposal_two.clone();
+    other.proposed_text = "other".into();
+    other.proposed_structure =
+        crate::utilities::companion_proposal::ProtectedStructure::extract("other");
+    other.validate().unwrap();
+    assert!(matches!(
+        local_store
+            .append_application(&other, &record(&proposal_two))
+            .unwrap_err(),
+        CompanionStoreError::Corrupt(_)
+    ));
+}
+
+#[test]
+fn corrupt_application_record_is_typed() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    let proposal = proposal(CompanionTarget::Blurb, "source", "translated");
+    store.publish_proposal(&proposal).unwrap();
+    let record = record(&proposal);
+    store.append_application(&proposal, &record).unwrap();
+    let path = temp
+        .path()
+        .join("book/.iriebook/translation/companion/applications")
+        .join(proposal.id.to_string())
+        .join(format!("{}.json", record.id));
+    fs::write(path, "not json").unwrap();
+    assert!(matches!(
+        store.read_applications(proposal.id).unwrap_err(),
+        CompanionStoreError::Corrupt(_)
+    ));
+}
+
+#[test]
+fn fake_store_duplicate_does_not_replace_and_append_requires_proposal() {
+    let store = MemoryCompanionStore::default();
+    let first = proposal(CompanionTarget::Title, "Title", "Titlu");
+    store.publish_proposal(&first).unwrap();
+    let mut other = first.clone();
+    other.proposed_text = "Alt titlu".into();
+    other.proposed_structure =
+        crate::utilities::companion_proposal::ProtectedStructure::extract("Alt titlu");
+    other.validate().unwrap();
+    assert_eq!(
+        store.publish_proposal(&other).unwrap_err(),
+        CompanionStoreError::Immutable
+    );
+    assert_eq!(store.read_proposal(first.id).unwrap(), Some(first.clone()));
+
+    let missing = proposal(CompanionTarget::Title, "Title", "Titlu");
+    assert_eq!(
+        store
+            .append_application(&missing, &record(&missing))
+            .unwrap_err(),
+        CompanionStoreError::Missing
+    );
+}
+
+#[test]
+fn read_applications_distinguishes_missing_proposal() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    assert_eq!(
+        store
+            .read_applications(CompanionProposalId::new())
+            .unwrap_err(),
+        CompanionStoreError::Missing
+    );
+    let memory = MemoryCompanionStore::default();
+    assert_eq!(
+        memory
+            .read_applications(CompanionProposalId::new())
+            .unwrap_err(),
+        CompanionStoreError::Missing
+    );
 }
