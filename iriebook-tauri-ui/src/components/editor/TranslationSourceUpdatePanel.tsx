@@ -36,6 +36,12 @@ export function TranslationSourceUpdatePanel({
   const selectedCoverage = coverage?.chapters.find(chapter => chapter.chapter === selectedChapter) ?? null;
   const latest = selectedChapter ? source.latestFor(selectedChapter) : null;
   const view = source.live?.chapter === selectedChapter ? source.live : latest;
+  const visiblePreview = source.preview && (!source.preview.operation || source.preview.operation.chapter === selectedChapter)
+    ? source.preview
+    : null;
+  const visibleOutcome = source.outcome && (!source.outcome.operation || source.outcome.operation.chapter === selectedChapter)
+    ? source.outcome
+    : null;
   const running = view?.status === "running" || source.busy;
   const canResume = view && (view.status === "planned" || view.status === "incomplete") && view.resumable_batches.length > 0;
   const canStop = view && (view.status === "running" || view.status === "planned" || view.status === "incomplete");
@@ -153,8 +159,8 @@ export function TranslationSourceUpdatePanel({
               {t("translation.sourceUpdate.plan")}
             </button>
             <button type="button" aria-label={t("translation.sourceUpdate.start")}
-              disabled={disabled || running || !source.preview?.operation}
-              onClick={() => source.preview?.operation && void source.start(source.preview.operation.id)}>
+              disabled={disabled || running || !visiblePreview?.operation}
+              onClick={() => visiblePreview?.operation && void source.start(visiblePreview.operation.id)}>
               {t("translation.sourceUpdate.start")}
             </button>
             {canResume && <button type="button" aria-label={t("translation.sourceUpdate.resume")}
@@ -167,19 +173,19 @@ export function TranslationSourceUpdatePanel({
             </button>}
           </div>
 
-          {source.preview?.state === "no_changes" && <p role="status">{t("translation.sourceUpdate.noChanges")}</p>}
-          {source.preview?.state === "refused" && (
+          {visiblePreview?.state === "no_changes" && <p role="status">{t("translation.sourceUpdate.noChanges")}</p>}
+          {visiblePreview?.state === "refused" && (
             <div role="status" aria-label={t("translation.sourceUpdate.refused")}>
-              <p>{source.preview.message}</p>
-              <p>{t(`translation.sourceUpdate.reason.${source.preview.reason}`)}</p>
+              <p>{visiblePreview?.message}</p>
+              <p>{t(`translation.sourceUpdate.reason.${visiblePreview?.reason}`)}</p>
             </div>
           )}
-          {source.preview?.summary && (
+          {visiblePreview?.summary && (
             <dl aria-label={t("translation.sourceUpdate.planSummary")} data-testid="source-plan-summary" className="grid grid-cols-2 gap-1">
-              <dt>{t("translation.sourceUpdate.changeCount")}</dt><dd>{source.preview.summary.change_count}</dd>
-              <dt>{t("translation.sourceUpdate.batches")}</dt><dd>{source.preview.summary.batches.length}</dd>
-              <dt>{t("translation.sourceUpdate.essentialInput")}</dt><dd>{source.preview.summary.essential_input_tokens}</dd>
-              <dt>{t("translation.sourceUpdate.perChangeContext")}</dt><dd>{source.preview.summary.per_change_context_tokens}</dd>
+              <dt>{t("translation.sourceUpdate.changeCount")}</dt><dd>{visiblePreview?.summary?.change_count}</dd>
+              <dt>{t("translation.sourceUpdate.batches")}</dt><dd>{visiblePreview?.summary?.batches.length}</dd>
+              <dt>{t("translation.sourceUpdate.essentialInput")}</dt><dd>{visiblePreview?.summary?.essential_input_tokens}</dd>
+              <dt>{t("translation.sourceUpdate.perChangeContext")}</dt><dd>{visiblePreview?.summary?.per_change_context_tokens}</dd>
             </dl>
           )}
 
@@ -218,9 +224,9 @@ export function TranslationSourceUpdatePanel({
             </section>
           )}
 
-          {source.outcome && (
+          {visibleOutcome && (
             <p role="status" data-testid="source-update-outcome">
-              {t(`translation.sourceUpdate.state.${source.outcome.state}`)}
+              {t(`translation.sourceUpdate.state.${visibleOutcome.state}`)}
             </p>
           )}
         </section>
