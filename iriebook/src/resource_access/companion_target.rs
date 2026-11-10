@@ -104,6 +104,34 @@ pub fn blurb_path(book_folder: &Path) -> PathBuf {
     book_folder.join("blurb.md")
 }
 
+/// Ensure the canonical blurb exists without ever clobbering an existing file.
+///
+/// UI helpers use this instead of `fs::write`; creation is an atomic no-clobber publish in the
+/// same core resource that apply uses. A concurrent regular file is preserved.
+pub fn ensure_blurb_file(book_folder: &Path) -> Result<PathBuf, CompanionTargetError> {
+    let path = blurb_path(book_folder);
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => return Ok(path),
+        Ok(_) => {
+            return Err(CompanionTargetError::Ineligible(
+                CompanionTargetIneligibleCode::BlurbNotRegular,
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(CompanionTargetError::Io(error.to_string())),
+    }
+    match atomic_write_bytes(&path, &[], false) {
+        Ok(()) => Ok(path),
+        Err(error) => match fs::symlink_metadata(&path) {
+            Ok(metadata) if metadata.file_type().is_file() => Ok(path),
+            Ok(_) => Err(CompanionTargetError::Ineligible(
+                CompanionTargetIneligibleCode::BlurbNotRegular,
+            )),
+            Err(_) => Err(CompanionTargetError::Write(error.to_string())),
+        },
+    }
+}
+
 impl CompanionTargetResource for LocalTitleTarget {
     fn target(&self) -> CompanionTarget {
         CompanionTarget::Title
@@ -323,9 +351,7 @@ impl CompanionSourceReader for LocalCompanionSourceReader {
                     Ok(_) => {}
                 }
                 let bytes = fs::read(&path).map_err(|_| CompanionSourceError::Io)?;
-                let text = String::from_utf8(bytes).map_err(|_| {
-                    CompanionSourceError::Unavailable(CompanionSourceFailureCode::SourceBlurbEmpty)
-                })?;
+                let text = String::from_utf8(bytes).map_err(|_| CompanionSourceError::Io)?;
                 if text.trim().is_empty() {
                     return Err(CompanionSourceError::Unavailable(
                         CompanionSourceFailureCode::SourceBlurbEmpty,

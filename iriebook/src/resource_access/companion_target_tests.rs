@@ -327,3 +327,27 @@ fn non_regular_targets_and_source_artifacts_are_named() {
         CompanionSourceError::Unavailable(CompanionSourceFailureCode::SourceMetadataNotRegular)
     );
 }
+
+#[test]
+fn ensure_blurb_file_creates_without_clobbering() {
+    let temp = book();
+    let path = ensure_blurb_file(temp.path()).unwrap();
+    assert_eq!(path, blurb_path(temp.path()));
+    assert_eq!(fs::read(&path).unwrap(), b"");
+
+    fs::write(&path, "keep me").unwrap();
+    let path = ensure_blurb_file(temp.path()).unwrap();
+    assert_eq!(path, blurb_path(temp.path()));
+    assert_eq!(fs::read(&path).unwrap(), b"keep me");
+}
+
+#[test]
+fn invalid_utf8_source_blurb_is_io_not_empty() {
+    let source = edition_book();
+    fs::write(blurb_path(source.path()), [0xff, 0xfe, 0xfd]).unwrap();
+    let reader = LocalCompanionSourceReader::new(source.path()).unwrap();
+    assert_eq!(
+        reader.read_snapshot(CompanionTarget::Blurb).unwrap_err(),
+        CompanionSourceError::Io
+    );
+}
