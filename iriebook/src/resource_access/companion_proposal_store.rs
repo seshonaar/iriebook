@@ -286,12 +286,13 @@ fn append_application_at_root(
     record.validate(&stored)?;
     let folder = LocalCompanionProposalStore::application_folder(root, proposal.id);
     fs::create_dir_all(&folder).map_err(io_error)?;
-    let mut has_entries = false;
     for entry in fs::read_dir(&folder).map_err(io_error)? {
         let entry = entry.map_err(io_error)?;
-        has_entries = true;
         let path = entry.path();
         if path.extension().and_then(|value| value.to_str()) != Some("json") {
+            // A killed atomic write can leave a `.tmp-*` file here. `read_applications`
+            // deliberately ignores it; append must do the same or it would falsely report
+            // AlreadyApplied and wedge crash recovery forever.
             continue;
         }
         if let Some(existing) = read_application_json(&path)? {
@@ -300,9 +301,6 @@ fn append_application_at_root(
             }
             return Err(CompanionStoreError::AlreadyApplied);
         }
-    }
-    if has_entries {
-        return Err(CompanionStoreError::AlreadyApplied);
     }
     let path = folder.join(format!("{}.json", record.id));
     atomic_write(&path, record, false).map_err(|error| CompanionStoreError::Io(error.to_string()))

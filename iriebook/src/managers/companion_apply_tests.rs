@@ -795,3 +795,34 @@ fn reject_missing_proposal_is_store_missing_and_writes_nothing() {
     );
     assert_eq!(fs::read(metadata_path(f.target.path())).unwrap(), before);
 }
+
+#[test]
+fn stray_killed_temp_file_does_not_wedge_crash_recovery() {
+    let f = fixture(CompanionTarget::Title, "Old", "Source");
+    let proposal = proposal(f.source_id, CompanionTarget::Title, "Source", "Old", "New");
+    f.store.publish_proposal(&proposal).unwrap();
+    let folder = f
+        .target
+        .path()
+        .join(".iriebook/translation/companion/applications")
+        .join(proposal.id.to_string());
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(".tmp-killed-write"), "partial").unwrap();
+
+    let record = f
+        .manager
+        .apply(apply_request(&proposal, CompanionApplyIntent::Normal))
+        .unwrap();
+    assert_eq!(record.applied_target, proposal.proposed_target());
+    assert_eq!(f.store.read_applications(proposal.id).unwrap().len(), 1);
+    assert_eq!(
+        fs::read_to_string(metadata_path(f.target.path())).unwrap(),
+        "title: New\nother: keep\n"
+    );
+    assert_eq!(
+        f.manager
+            .apply(apply_request(&proposal, CompanionApplyIntent::Normal))
+            .unwrap_err(),
+        CompanionApplyFailure::AlreadyApplied
+    );
+}

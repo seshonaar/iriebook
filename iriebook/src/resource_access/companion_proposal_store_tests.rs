@@ -455,3 +455,22 @@ fn v1_application_is_refused_on_read_and_append() {
         CompanionStoreError::UnsupportedFormat(1)
     );
 }
+
+#[test]
+fn stray_non_json_application_entry_does_not_wedge_append() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    let proposal = proposal(CompanionTarget::Blurb, "source", "translated");
+    store.publish_proposal(&proposal).unwrap();
+    let folder = temp
+        .path()
+        .join("book/.iriebook/translation/companion/applications")
+        .join(proposal.id.to_string());
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join(".tmp-killed-write"), "partial").unwrap();
+
+    let record = record(&proposal);
+    store.append_application(&proposal, &record).unwrap();
+    assert_eq!(store.read_applications(proposal.id).unwrap(), vec![record]);
+    assert!(folder.join(".tmp-killed-write").exists());
+}
