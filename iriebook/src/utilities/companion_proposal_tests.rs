@@ -79,6 +79,7 @@ fn staleness_is_two_directional_and_applied_uses_applied_baseline() {
         pre_apply_target: proposal.provenance.target_baseline.clone(),
         applied_target: proposal.proposed_target(),
         applied_structure: proposal.proposed_structure.clone(),
+        owner_edition: EditionId::new(),
         source: proposal.provenance.source.clone(),
         applied_at: Utc::now(),
     };
@@ -110,13 +111,41 @@ fn application_record_validates_linkage_and_intent() {
         pre_apply_target: proposal.provenance.target_baseline.clone(),
         applied_target: proposal.proposed_target(),
         applied_structure: proposal.proposed_structure.clone(),
+        owner_edition: EditionId::new(),
         source: proposal.provenance.source.clone(),
         applied_at: Utc::now(),
     };
     record.validate(&proposal).unwrap();
-    let mut wrong = record;
+    let mut wrong = record.clone();
     wrong.applied_target = CompanionTargetBaseline::from_text(CompanionTarget::Title, "Other");
     assert!(wrong.validate(&proposal).is_err());
+    let mut nil_owner = record;
+    nil_owner.owner_edition = EditionId::from_uuid(uuid::Uuid::nil());
+    assert!(nil_owner.validate(&proposal).is_err());
+}
+
+#[test]
+fn empty_blurb_baseline_is_valid_but_title_and_source_are_not() {
+    let mut provenance = provenance(CompanionTarget::Blurb, "source");
+    provenance.target_baseline = CompanionTargetBaseline::from_text(CompanionTarget::Blurb, "");
+    let proposal = CompanionProposal::new(
+        CompanionProposalId::new(),
+        CompanionTarget::Blurb,
+        provenance.clone(),
+        "translated",
+    )
+    .unwrap();
+    proposal.validate().unwrap();
+
+    provenance.target_baseline = CompanionTargetBaseline::from_text(CompanionTarget::Title, "");
+    let error = CompanionProposal::new(
+        CompanionProposalId::new(),
+        CompanionTarget::Title,
+        provenance,
+        "translated",
+    )
+    .unwrap_err();
+    assert!(matches!(error, CompanionViolation::InvalidTargetBaseline));
 }
 
 #[test]
@@ -164,6 +193,7 @@ fn overwrite_intent_requires_changed_same_kind_target() {
         pre_apply_target: CompanionTargetBaseline::from_text(CompanionTarget::Title, "Alte"),
         applied_target: proposal.proposed_target(),
         applied_structure: proposal.proposed_structure.clone(),
+        owner_edition: EditionId::new(),
         source: proposal.provenance.source.clone(),
         applied_at: Utc::now(),
     };

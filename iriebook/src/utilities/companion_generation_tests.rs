@@ -63,3 +63,14 @@ fn invalid_contexts_are_distinct() {
         Err(CompanionContextFailureCode::InvalidModel)
     );
 }
+
+#[test]
+fn empty_blurb_baseline_is_valid_source_context() {
+    let mut context = context();
+    context.target = crate::utilities::companion_proposal::CompanionTarget::Blurb;
+    context.target_baseline = CompanionTargetBaseline::from_text(
+        crate::utilities::companion_proposal::CompanionTarget::Blurb,
+        "",
+    );
+    context.validate().unwrap();
+}

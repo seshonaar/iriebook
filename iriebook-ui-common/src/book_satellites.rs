@@ -1,4 +1,5 @@
 use anyhow::{Result, bail};
+use iriebook::resource_access::companion_target::blurb_path;
 use serde::Serialize;
 use specta::Type;
 use std::fs;
@@ -37,7 +38,11 @@ pub fn ensure_book_satellite_file(book_path: &Path, file_name: &str) -> Result<P
     let book_dir = book_path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Book file has no parent directory"))?;
-    let satellite_path = book_dir.join(file_name);
+    let satellite_path = if file_name.eq_ignore_ascii_case("blurb.md") {
+        blurb_path(book_dir)
+    } else {
+        book_dir.join(file_name)
+    };
 
     if !satellite_path.exists() {
         fs::write(&satellite_path, "")?;

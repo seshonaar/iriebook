@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const COMPANION_PROPOSAL_FORMAT_VERSION: u32 = 2;
-pub const COMPANION_APPLICATION_FORMAT_VERSION: u32 = 1;
+pub const COMPANION_APPLICATION_FORMAT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -276,9 +276,7 @@ impl CompanionTargetBaseline {
             Self::Title { value } if value.is_empty() => {
                 Err(CompanionViolation::InvalidTargetBaseline)
             }
-            Self::Blurb { bytes, sha256 }
-                if bytes.is_empty() || *sha256 != sha256_hex_bytes(bytes) =>
-            {
+            Self::Blurb { bytes, sha256 } if *sha256 != sha256_hex_bytes(bytes) => {
                 Err(CompanionViolation::InvalidTargetBaseline)
             }
             _ => Ok(()),
@@ -394,6 +392,7 @@ pub struct CompanionApplicationRecord {
     pub pre_apply_target: CompanionTargetBaseline,
     pub applied_target: CompanionTargetBaseline,
     pub applied_structure: ProtectedStructure,
+    pub owner_edition: EditionId,
     pub source: CompanionSourceSnapshot,
     pub applied_at: DateTime<Utc>,
 }
@@ -405,6 +404,7 @@ impl CompanionApplicationRecord {
         }
         if self.proposal != proposal.id
             || self.pre_apply_target.target() != proposal.target
+            || self.owner_edition.is_nil()
             || self.source != proposal.provenance.source
         {
             return Err(CompanionViolation::InvalidApplicationLink);
