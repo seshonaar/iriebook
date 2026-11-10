@@ -204,6 +204,7 @@ impl CompanionApplyManager {
     /// Rejection is deliberately view-local: validate that the proposal exists, then return.
     /// No target byte and no application/rejection record is written.
     pub fn reject(&self, proposal: CompanionProposalId) -> Result<(), CompanionApplyFailure> {
+        self.verify_owner_scope()?;
         self.store
             .read_proposal(proposal)
             .map_err(map_store)?

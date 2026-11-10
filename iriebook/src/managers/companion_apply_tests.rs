@@ -826,3 +826,25 @@ fn stray_killed_temp_file_does_not_wedge_crash_recovery() {
         CompanionApplyFailure::AlreadyApplied
     );
 }
+
+#[test]
+fn reject_uses_owner_scope_and_wrong_owner_refuses() {
+    let f = fixture(CompanionTarget::Title, "Old", "Source");
+    let proposal = proposal(f.source_id, CompanionTarget::Title, "Source", "Old", "New");
+    f.store.publish_proposal(&proposal).unwrap();
+    let wrong_owner = CompanionApplyManager::new(
+        f.store.clone(),
+        Arc::new(LocalTitleTarget::new(f.target.path())),
+        Arc::new(LocalBlurbTarget::new(f.target.path())),
+        Arc::new(LocalCompanionSourceReader::new(f.source.path()).unwrap()),
+        EditionId::new(),
+    );
+    let before = fs::read(metadata_path(f.target.path())).unwrap();
+    assert_eq!(
+        wrong_owner.reject(proposal.id).unwrap_err(),
+        CompanionApplyFailure::InvalidApplyRequest {
+            code: CompanionApplyRequestFailureCode::EditionMismatch,
+        }
+    );
+    assert_eq!(fs::read(metadata_path(f.target.path())).unwrap(), before);
+}
