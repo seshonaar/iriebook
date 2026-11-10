@@ -156,6 +156,9 @@ fn map_store_error(error: CompanionStoreError) -> CompanionFailure {
         CompanionStoreError::AlreadyApplied => CompanionFailure::Store {
             kind: CompanionStoreFailureKind::AlreadyApplied,
         },
+        CompanionStoreError::OwnerEditionMismatch => CompanionFailure::Store {
+            kind: CompanionStoreFailureKind::OwnerEditionMismatch,
+        },
         CompanionStoreError::Io(_) => CompanionFailure::Store {
             kind: CompanionStoreFailureKind::Io,
         },

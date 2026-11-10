@@ -1,11 +1,22 @@
 use super::*;
-use crate::utilities::companion_proposal::{
-    CompanionApplyIntent, CompanionModelIdentity, CompanionPromptIdentity, CompanionProvenance,
-    CompanionSourceSnapshot, CompanionTarget, CompanionTargetBaseline,
+use crate::{
+    resource_access::translation_store::TranslationStore,
+    utilities::{
+        companion_proposal::{
+            CompanionApplyIntent, CompanionModelIdentity, CompanionPromptIdentity,
+            CompanionProvenance, CompanionSourceSnapshot, CompanionTarget, CompanionTargetBaseline,
+        },
+        translation::{EditionId, EditionManifest, SourceId},
+    },
 };
 use chrono::Utc;
 use std::fs;
 use tempfile::TempDir;
+use uuid::Uuid;
+
+fn owner() -> EditionId {
+    EditionId::from_uuid(Uuid::from_u128(7))
+}
 
 fn proposal(target: CompanionTarget, source: &str, proposed: &str) -> CompanionProposal {
     let prompt = CompanionPromptIdentity {
@@ -38,6 +49,12 @@ fn proposal(target: CompanionTarget, source: &str, proposed: &str) -> CompanionP
 fn store(temp: &TempDir) -> LocalCompanionProposalStore {
     let book = temp.path().join("book");
     fs::create_dir_all(&book).unwrap();
+    fs::write(book.join("manuscript.md"), "# Book\n").unwrap();
+    let mut edition =
+        EditionManifest::new(SourceId::from_uuid(Uuid::from_u128(3)), "Book", "ro", "en").unwrap();
+    edition.edition_id = owner();
+    edition.validate().unwrap();
+    TranslationStore::create_edition(&book, &edition).unwrap();
     LocalCompanionProposalStore::new(book)
 }
 
@@ -50,6 +67,7 @@ fn record(proposal: &CompanionProposal) -> CompanionApplicationRecord {
         pre_apply_target: proposal.provenance.target_baseline.clone(),
         applied_target: proposal.proposed_target(),
         applied_structure: proposal.proposed_structure.clone(),
+        owner_edition: owner(),
         source: proposal.provenance.source.clone(),
         applied_at: Utc::now(),
     }
@@ -224,6 +242,44 @@ impl CompanionProposalStore for MemoryCompanionStore {
             .cloned()
             .unwrap_or_default())
     }
+
+    fn owner_edition(&self) -> Result<EditionId, CompanionStoreError> {
+        Ok(owner())
+    }
+
+    fn acquire_application_guard(
+        &self,
+    ) -> Result<Box<dyn CompanionApplicationGuard + '_>, CompanionStoreError> {
+        Ok(Box::new(MemoryGuard { store: self }))
+    }
+}
+
+struct MemoryGuard<'a> {
+    store: &'a MemoryCompanionStore,
+}
+
+impl CompanionApplicationGuard for MemoryGuard<'_> {
+    fn read_proposal(
+        &self,
+        id: CompanionProposalId,
+    ) -> Result<Option<CompanionProposal>, CompanionStoreError> {
+        self.store.read_proposal(id)
+    }
+
+    fn read_applications(
+        &self,
+        proposal: CompanionProposalId,
+    ) -> Result<Vec<CompanionApplicationRecord>, CompanionStoreError> {
+        self.store.read_applications(proposal)
+    }
+
+    fn append_application(
+        &self,
+        proposal: &CompanionProposal,
+        record: &CompanionApplicationRecord,
+    ) -> Result<(), CompanionStoreError> {
+        self.store.append_application(proposal, record)
+    }
 }
 
 #[test]
@@ -340,5 +396,62 @@ fn read_applications_distinguishes_missing_proposal() {
             .read_applications(CompanionProposalId::new())
             .unwrap_err(),
         CompanionStoreError::Missing
+    );
+}
+
+#[test]
+fn foreign_owner_application_is_refused_on_read_and_append() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    let proposal = proposal(CompanionTarget::Blurb, "source", "translated");
+    store.publish_proposal(&proposal).unwrap();
+    let record = record(&proposal);
+    store.append_application(&proposal, &record).unwrap();
+    let path = temp
+        .path()
+        .join("book/.iriebook/translation/companion/applications")
+        .join(proposal.id.to_string())
+        .join(format!("{}.json", record.id));
+    let mut value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    value["owner_edition"] =
+        serde_json::to_value(EditionId::from_uuid(Uuid::from_u128(99))).unwrap();
+    fs::write(&path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+
+    assert_eq!(
+        store.read_applications(proposal.id).unwrap_err(),
+        CompanionStoreError::OwnerEditionMismatch
+    );
+    assert_eq!(
+        store.append_application(&proposal, &record).unwrap_err(),
+        CompanionStoreError::OwnerEditionMismatch
+    );
+}
+
+#[test]
+fn v1_application_is_refused_on_read_and_append() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    let proposal = proposal(CompanionTarget::Blurb, "source", "translated");
+    store.publish_proposal(&proposal).unwrap();
+    let record = record(&proposal);
+    let folder = temp
+        .path()
+        .join("book/.iriebook/translation/companion/applications")
+        .join(proposal.id.to_string());
+    fs::create_dir_all(&folder).unwrap();
+    let mut value = serde_json::to_value(&record).unwrap();
+    value["format_version"] = serde_json::json!(1);
+    value.as_object_mut().unwrap().remove("owner_edition");
+    let fixture = serde_json::to_vec_pretty(&value).unwrap();
+    fs::write(folder.join(format!("{}.json", record.id)), &fixture).unwrap();
+
+    assert_eq!(
+        store.read_applications(proposal.id).unwrap_err(),
+        CompanionStoreError::UnsupportedFormat(1)
+    );
+    assert_eq!(
+        store.append_application(&proposal, &record).unwrap_err(),
+        CompanionStoreError::UnsupportedFormat(1)
     );
 }

@@ -4,7 +4,9 @@ use crate::{
         COMPANION_PROMPT_POLICY_VERSION, CompanionPromptPolicy,
     },
     resource_access::{
-        companion_proposal_store::{CompanionProposalStore, CompanionStoreError},
+        companion_proposal_store::{
+            CompanionApplicationGuard, CompanionProposalStore, CompanionStoreError,
+        },
         translation_provider::{
             CancellationSignal, FinishReason, MessageRole, ModelDescriptor, ProviderCapabilities,
             ProviderError, ProviderErrorKind, TranslationProvider, TranslationRequest,
@@ -215,6 +217,20 @@ impl CompanionProposalStore for RecordingStore {
         CompanionStoreError,
     > {
         Ok(Vec::new())
+    }
+
+    fn owner_edition(
+        &self,
+    ) -> Result<crate::utilities::translation::EditionId, CompanionStoreError> {
+        Ok(crate::utilities::translation::EditionId::new())
+    }
+
+    fn acquire_application_guard(
+        &self,
+    ) -> Result<Box<dyn CompanionApplicationGuard + '_>, CompanionStoreError> {
+        Err(CompanionStoreError::Io(
+            "not used by generation tests".into(),
+        ))
     }
 }
 

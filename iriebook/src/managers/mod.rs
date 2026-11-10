@@ -1,3 +1,4 @@
+pub mod companion_apply;
 pub mod companion_proposal;
 pub mod diff_manager;
 pub mod ebook_publication;

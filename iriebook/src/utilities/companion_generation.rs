@@ -116,6 +116,8 @@ pub enum CompanionStoreFailureKind {
     Corrupt,
     Immutable,
     AlreadyApplied,
+    OwnerEditionMismatch,
+    UnsupportedFormat,
     Io,
     Invalid,
 }
