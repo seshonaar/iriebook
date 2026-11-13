@@ -246,8 +246,13 @@ fn drops_cover_page_and_generated_previous_books_page() {
 fn reports_pandoc_missing_image_placeholders() {
     let package = package(&[], &[], false);
     let ast = ast(vec![json!({
-        "t": "RawBlock",
-        "c": ["html", "<span class=\"image placeholder\" data-original-image-src=\"text/images/missing.png\">missing</span>"]
+        "t": "Para",
+        "c": [
+            {"t": "Span", "c": [
+                ["", ["image", "placeholder"], [["original-image-src", "text/images/missing.png"]]],
+                [{"t": "Str", "c": "missing"}]
+            ]}
+        ]
     })]);
 
     let result = transform(&ast, &package);

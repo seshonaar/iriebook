@@ -544,6 +544,30 @@ fn media_relative(target: &str, media_dir: &Path) -> Option<PathBuf> {
 
 fn find_missing_image_placeholders(blocks: &[Value]) -> Vec<PathBuf> {
     fn walk(value: &Value, found: &mut Vec<PathBuf>) {
+        if value.get("t").and_then(Value::as_str) == Some("Span")
+            && let Some(attribute) = value
+                .get("c")
+                .and_then(|content| content.get(0))
+                .and_then(Value::as_array)
+            && attribute
+                .get(1)
+                .and_then(Value::as_array)
+                .is_some_and(|classes| {
+                    classes
+                        .iter()
+                        .filter_map(Value::as_str)
+                        .any(|class| class == "placeholder")
+                })
+            && let Some(key_values) = attribute.get(2).and_then(Value::as_array)
+            && let Some(original) = key_values.iter().find_map(|entry| {
+                let pair = entry.as_array()?;
+                (pair.first()?.as_str()? == "original-image-src").then(|| pair.get(1))
+            })
+            && let Some(path) = original.and_then(Value::as_str)
+            && !path.trim().is_empty()
+        {
+            found.push(PathBuf::from(path));
+        }
         if value.get("t").and_then(Value::as_str) == Some("RawBlock")
             && let Some(html) = value
                 .get("c")
