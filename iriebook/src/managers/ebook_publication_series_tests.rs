@@ -203,6 +203,50 @@ fn registered_original_maps_selected_candidates_to_previous_books() {
 }
 
 #[test]
+fn selected_books_with_issues_still_render_and_carry_the_issues() {
+    let temp = TempDir::new().unwrap();
+    let current = temp.path().join("current");
+    write_book(&current, "Current", Some("Saga"), Some(2));
+    register_source(&current);
+    let provider = Arc::new(CountingProvider {
+        calls: Arc::new(AtomicUsize::new(0)),
+        set: SeriesCandidateSet {
+            candidates: vec![original_candidate(
+                "previous/book.md",
+                "Saga",
+                1,
+                10,
+                "Previous Original",
+            )],
+            issues: vec![SeriesDiscoveryIssue::TraversalFailure {
+                path: PathBuf::from("unreadable"),
+            }],
+        },
+    });
+    let output = current.join("fixed.md");
+
+    let result = publish(
+        &manager_with(provider),
+        &current.join("book.md"),
+        &output,
+        true,
+    );
+
+    assert!(matches!(
+        result.previous_books,
+        PreviousBooksOutcome::Rendered(_)
+    ));
+    let selection = result.series.unwrap();
+    assert_eq!(selection.status, SeriesStatus::Selected);
+    assert_eq!(selection.issues.len(), 1);
+    assert!(
+        fs::read_to_string(output)
+            .unwrap()
+            .contains("Previous Original")
+    );
+}
+
+#[test]
 fn registered_edition_renders_only_same_language_candidates() {
     let temp = TempDir::new().unwrap();
     let current = temp.path().join("current");

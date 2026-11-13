@@ -211,6 +211,27 @@ fn current_identity_is_excluded_even_at_an_earlier_position() {
 }
 
 #[test]
+fn current_edition_identity_is_excluded_even_at_an_earlier_position() {
+    let selection = select_series_previous_books(
+        &edition_request("Saga", 3, 20, "ro"),
+        SeriesCandidateSet {
+            candidates: vec![
+                edition("current-copy/book.md", "Saga", 1, 20, "ro"),
+                edition("other/book.md", "Saga", 2, 21, "ro"),
+            ],
+            issues: Vec::new(),
+        },
+    );
+
+    assert_eq!(selection.status, SeriesStatus::Selected);
+    assert_eq!(selection.selected.len(), 1);
+    assert!(matches!(
+        selection.selected[0].registered_identity(),
+        Some(SeriesIdentity::Edition { edition_id: id, .. }) if *id == edition_id(21)
+    ));
+}
+
+#[test]
 fn exact_duplicates_are_removed_deterministically() {
     let candidate = original("same/book.md", "Saga", 1, 10, "Duplicate");
     let selection = select_series_previous_books(
