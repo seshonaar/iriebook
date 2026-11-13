@@ -357,8 +357,12 @@ pub fn process_single_book(
     }
 
     output.push_str(&format!(
-        "  - Quotes converted: {}\n",
+        "  - Double quotes converted: {}\n",
         result.quotes_converted
+    ));
+    output.push_str(&format!(
+        "  - Single quotes converted: {}\n",
+        result.single_quotes_converted
     ));
     output.push_str(&format!(
         "  - Apostrophes converted: {}\n",

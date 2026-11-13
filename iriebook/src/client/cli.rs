@@ -85,8 +85,8 @@ pub fn display_results(result: &PublicationResult, verbose: bool) {
 
     // Show conversion stats
     println!(
-        "✅ Converted {} quotes and {} apostrophes",
-        result.quotes_converted, result.apostrophes_converted
+        "✅ Converted {} double quotes, {} single quotes and {} apostrophes",
+        result.quotes_converted, result.single_quotes_converted, result.apostrophes_converted
     );
 
     // Show whitespace trimming stats
@@ -165,8 +165,8 @@ pub fn format_summary(result: &PublicationResult) -> String {
         );
     }
     summary.push_str(&format!(
-        "✅ Converted {} quotes and {} apostrophes\n",
-        result.quotes_converted, result.apostrophes_converted
+        "✅ Converted {} double quotes, {} single quotes and {} apostrophes\n",
+        result.quotes_converted, result.single_quotes_converted, result.apostrophes_converted
     ));
     summary.push_str("✅ Trimmed whitespace:\n");
     summary.push_str(&format!(

@@ -38,14 +38,18 @@ impl LanguageSupport {
     }
 }
 
-pub use crate::utilities::book_language::{BookLanguageSelection, LanguageMismatch, LanguageSelection};
 use crate::utilities::book_language::resolve_book_language;
+pub use crate::utilities::book_language::{
+    BookLanguageSelection, LanguageMismatch, LanguageSelection,
+};
 
 /// The typography an engine applies to straight source quotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QuoteStyle {
     pub opening: char,
     pub closing: char,
+    pub single_opening: char,
+    pub single_closing: char,
     pub apostrophe: char,
 }
 
@@ -54,6 +58,25 @@ pub struct QuoteStyle {
 pub enum QuoteConversion {
     LanguageSpecific(QuoteStyle),
     Preserve,
+}
+
+/// The narrow validation input derived from the output conversion policy. The validator
+/// never sees output glyphs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuoteValidationPolicy {
+    /// Leave single quotes untouched; do not require them to be paired.
+    Preserve,
+    /// Accept apostrophes and paired single-quoted dialogue; reject unmatched dialogue.
+    BalanceSingleDialogue,
+}
+
+impl QuoteConversion {
+    pub fn validation_policy(self) -> QuoteValidationPolicy {
+        match self {
+            Self::LanguageSpecific(_) => QuoteValidationPolicy::BalanceSingleDialogue,
+            Self::Preserve => QuoteValidationPolicy::Preserve,
+        }
+    }
 }
 
 /// Language-dependent front-matter labels.
@@ -217,6 +240,8 @@ fn profile_for(tag: &LanguageTag) -> PublicationLanguageProfile {
             quote_conversion: QuoteConversion::LanguageSpecific(QuoteStyle {
                 opening: '\u{201E}',
                 closing: '\u{201D}',
+                single_opening: '\u{2018}',
+                single_closing: '\u{2019}',
                 apostrophe: '\u{2019}',
             }),
             previous_books: Some(ro_labels()),
@@ -227,6 +252,8 @@ fn profile_for(tag: &LanguageTag) -> PublicationLanguageProfile {
             quote_conversion: QuoteConversion::LanguageSpecific(QuoteStyle {
                 opening: '\u{201C}',
                 closing: '\u{201D}',
+                single_opening: '\u{2018}',
+                single_closing: '\u{2019}',
                 apostrophe: '\u{2019}',
             }),
             previous_books: Some(en_labels()),
@@ -237,6 +264,8 @@ fn profile_for(tag: &LanguageTag) -> PublicationLanguageProfile {
             quote_conversion: QuoteConversion::LanguageSpecific(QuoteStyle {
                 opening: '\u{201E}',
                 closing: '\u{201C}',
+                single_opening: '\u{201A}',
+                single_closing: '\u{2018}',
                 apostrophe: '\u{2019}',
             }),
             previous_books: Some(de_labels()),

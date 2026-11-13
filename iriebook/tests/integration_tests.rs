@@ -938,7 +938,7 @@ fn test_basic_conversion() -> Result<(), Box<dyn std::error::Error>> {
         .success()
         .stdout(predicate::str::contains("Success"))
         .stdout(predicate::str::contains(
-            "Converted 2 quotes and 0 apostrophes",
+            "Converted 2 double quotes, 0 single quotes and 0 apostrophes",
         ));
 
     // Check output exists
@@ -954,21 +954,66 @@ fn test_basic_conversion() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn test_error_on_single_quotes() -> Result<(), Box<dyn std::error::Error>> {
+fn test_single_quotes_are_preserved_for_generic_language() -> Result<(), Box<dyn std::error::Error>> {
     let temp_dir = TempDir::new()?;
     let input_path = temp_dir.path().join("test.md");
+    let output_path = temp_dir.path().join("irie/fixed.md");
 
     fs::write(&input_path, "She said 'hello' to me.")?;
 
-    // Should fail with error about single quotation marks (dialogue, not apostrophes)
+    // Generic profiles explicitly preserve quote characters; nothing is normalized.
+    Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
+        .arg("--publish")
+        .arg(&input_path)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Success"))
+        .stdout(predicate::str::contains("0 single quotes"));
+
+    let output_content = fs::read_to_string(output_path)?;
+    assert!(output_content.contains("'hello'"));
+
+    Ok(())
+}
+
+#[test]
+fn test_single_quoted_dialogue_is_converted_for_english() -> Result<(), Box<dyn std::error::Error>> {
+    let temp_dir = TempDir::new()?;
+    let input_path = temp_dir.path().join("test.md");
+    let output_path = temp_dir.path().join("irie/fixed.md");
+
+    fs::write(&input_path, "She said 'hello' to me.")?;
+    write_metadata_with_language(temp_dir.path(), "en");
+
+    Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
+        .arg("--publish")
+        .arg(&input_path)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("2 single quotes"));
+
+    let output_content = fs::read_to_string(output_path)?;
+    assert!(output_content.contains("\u{2018}hello\u{2019}"));
+    assert!(!output_content.contains('\''));
+
+    Ok(())
+}
+
+#[test]
+fn test_error_on_unmatched_single_quotes() -> Result<(), Box<dyn std::error::Error>> {
+    let temp_dir = TempDir::new()?;
+    let input_path = temp_dir.path().join("test.md");
+
+    fs::write(&input_path, "She said 'hello to me.")?;
+    write_metadata_with_language(temp_dir.path(), "en");
+
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
         .arg(&input_path)
         .assert()
         .failure()
-        .stderr(predicate::str::contains("single quotation mark"))
-        .stderr(predicate::str::contains("dialogue"))
-        .stderr(predicate::str::contains("not apostrophes"))
+        .stderr(predicate::str::contains("Unbalanced single quotes"))
+        .stderr(predicate::str::contains("Apostrophes are allowed"))
         .stderr(predicate::str::contains("Validation failed"));
 
     Ok(())
@@ -1111,7 +1156,7 @@ fn test_multiple_quotes() -> Result<(), Box<dyn std::error::Error>> {
         .assert()
         .success()
         .stdout(predicate::str::contains(
-            "Converted 6 quotes and 0 apostrophes",
+            "Converted 6 double quotes, 0 single quotes and 0 apostrophes",
         ));
 
     let output_content = fs::read_to_string(&output_path)?;

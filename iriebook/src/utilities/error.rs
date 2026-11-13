@@ -34,11 +34,13 @@ impl fmt::Display for QuoteOccurrence {
 /// Errors that can occur during quote fixing
 #[derive(Error, Debug)]
 pub enum IrieBookError {
-    /// Single quotation marks (for dialogue) were found in the file
-    #[error("Found {count} single quotation mark(s) used for dialogue\n\n{}\n\nThese appear to be dialogue quotes, not apostrophes.\nConsider using double quotes instead for dialogue.", format_occurrences(.occurrences))]
-    SingleQuotesFound {
-        count: usize,
-        occurrences: Vec<QuoteOccurrence>,
+    /// Single quoted dialogue is unmatched.
+    #[error(
+        "Unbalanced single quotes: found {count} unmatched straight single quote(s)\n\n{last_occurrence}\n\nApostrophes are allowed. Pair single-quoted dialogue or use double quotes."
+    )]
+    UnbalancedSingleQuotes {
+        count: QuoteCount,
+        last_occurrence: QuoteOccurrence,
     },
 
     /// Quotes are unbalanced (odd number)
@@ -131,16 +133,6 @@ pub enum IrieBookError {
     Diff(String),
 }
 
-/// Format multiple quote occurrences for display
-fn format_occurrences(occurrences: &[QuoteOccurrence]) -> String {
-    occurrences
-        .iter()
-        .enumerate()
-        .map(|(i, occ)| format!("{}. {}", i + 1, occ))
-        .collect::<Vec<_>>()
-        .join("\n\n")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,35 +154,24 @@ mod tests {
     }
 
     #[test]
-    fn single_quotes_error_shows_all_occurrences() {
-        let occurrences = vec![
-            QuoteOccurrence {
-                line_number: LineNumber(10),
-                column: Column(5),
-                context: "she said 'hello'".to_string(),
-                char_found: '\'',
-            },
-            QuoteOccurrence {
-                line_number: LineNumber(20),
-                column: Column(8),
-                context: "'goodbye' he said".to_string(),
-                char_found: '\'',
-            },
-        ];
+    fn unbalanced_single_quotes_error_shows_context() {
+        let occurrence = QuoteOccurrence {
+            line_number: LineNumber(10),
+            column: Column(5),
+            context: "she said 'hello".to_string(),
+            char_found: '\'',
+        };
 
-        let err = IrieBookError::SingleQuotesFound {
-            count: 2,
-            occurrences,
+        let err = IrieBookError::UnbalancedSingleQuotes {
+            count: QuoteCount(1),
+            last_occurrence: occurrence,
         };
 
         let msg = format!("{}", err);
-        assert!(msg.contains("Found 2 single quotation mark(s)"));
-        assert!(msg.contains("used for dialogue"));
-        assert!(msg.contains("not apostrophes"));
+        assert!(msg.contains("Unbalanced single quotes"));
+        assert!(msg.contains("Apostrophes are allowed"));
         assert!(msg.contains("line 10"));
-        assert!(msg.contains("line 20"));
-        assert!(msg.contains("'hello'"));
-        assert!(msg.contains("'goodbye'"));
+        assert!(msg.contains("she said 'hello"));
     }
 
     #[test]

@@ -1,11 +1,11 @@
 //! Quote conversion logic using a state machine
 //!
-//! Converts straight double quotes (") to curly quotes (" and ")
-//! Converts straight apostrophes (') to curly apostrophes (')
-//! while preserving asterisks and other markdown formatting
+//! Converts straight double quotes to the profile double pair, paired single-quoted
+//! dialogue to the profile single pair, and apostrophes to the profile apostrophe, while
+//! preserving source quote levels and markdown formatting.
 
+use crate::engines::quote_scan::{SingleQuoteRole, scan_single_quotes};
 use crate::engines::traits::QuoteFixerEngine;
-use crate::engines::validation::validator::{SingleQuoteType, classify_single_quote};
 use crate::utilities::error::IrieBookError;
 use crate::utilities::publication_language::QuoteConversion;
 use anyhow::Result;
@@ -26,6 +26,8 @@ pub struct ConversionResult {
     pub content: String,
     /// Number of double quotes converted
     pub quotes_converted: usize,
+    /// Number of single dialogue quotes converted
+    pub single_quotes_converted: usize,
     /// Number of apostrophes converted
     pub apostrophes_converted: usize,
 }
@@ -45,21 +47,27 @@ impl QuoteFixerEngine for QuoteFixer {
 
 /// Convert straight quotes and apostrophes using one explicit language policy.
 ///
-/// Assumes validation has already passed (no quotation marks, balanced quotes)
+/// Assumes validation passed under the matching policy: single dialogue is paired (or
+/// preserved) and double quotes are balanced.
 pub fn convert_quotes(content: &str, conversion: QuoteConversion) -> Result<ConversionResult> {
     Ok(QuoteFixer.convert(content, conversion)?)
 }
 
 /// Implementation of the quote conversion logic (infallible)
 fn convert_quotes_impl(content: &str, conversion: QuoteConversion) -> ConversionResult {
-    let (opening, closing, apostrophe) = match conversion {
-        QuoteConversion::LanguageSpecific(style) => {
-            (style.opening, style.closing, style.apostrophe)
-        }
+    let (opening, closing, single_opening, single_closing, apostrophe) = match conversion {
+        QuoteConversion::LanguageSpecific(style) => (
+            style.opening,
+            style.closing,
+            style.single_opening,
+            style.single_closing,
+            style.apostrophe,
+        ),
         QuoteConversion::Preserve => {
             return ConversionResult {
                 content: content.to_owned(),
                 quotes_converted: 0,
+                single_quotes_converted: 0,
                 apostrophes_converted: 0,
             };
         }
@@ -68,9 +76,15 @@ fn convert_quotes_impl(content: &str, conversion: QuoteConversion) -> Conversion
     let mut result = String::with_capacity(content.len());
     let mut state = QuoteState::Outside;
     let mut quotes_converted = 0;
+    let mut single_quotes_converted = 0;
     let mut apostrophes_converted = 0;
 
     let chars: Vec<char> = content.chars().collect();
+    let single_scan = scan_single_quotes(content);
+    let mut single_roles = vec![None; chars.len()];
+    for token in &single_scan.tokens {
+        single_roles[token.index] = Some(token.role);
+    }
 
     for (idx, &ch) in chars.iter().enumerate() {
         match ch {
@@ -86,25 +100,20 @@ fn convert_quotes_impl(content: &str, conversion: QuoteConversion) -> Conversion
                 quotes_converted += 1;
             }
 
-            '\'' => {
-                // Get context for classification
-                let prev = idx.checked_sub(1).map(|i| chars[i]);
-                let next = chars.get(idx + 1).copied();
-
-                // Classify this single quote
-                let quote_type = classify_single_quote(prev, next);
-
-                match quote_type {
-                    SingleQuoteType::Apostrophe => {
-                        result.push(apostrophe);
-                        apostrophes_converted += 1;
-                    }
-                    SingleQuoteType::QuotationMark => {
-                        // Leave as-is (will be caught by validator in earlier stage)
-                        result.push(ch);
-                    }
+            '\'' => match single_roles[idx].unwrap_or(SingleQuoteRole::Apostrophe) {
+                SingleQuoteRole::Apostrophe => {
+                    result.push(apostrophe);
+                    apostrophes_converted += 1;
                 }
-            }
+                SingleQuoteRole::Opening => {
+                    result.push(single_opening);
+                    single_quotes_converted += 1;
+                }
+                SingleQuoteRole::Closing => {
+                    result.push(single_closing);
+                    single_quotes_converted += 1;
+                }
+            },
 
             // Preserve everything else as-is (including asterisks!)
             _ => {
@@ -116,6 +125,7 @@ fn convert_quotes_impl(content: &str, conversion: QuoteConversion) -> Conversion
     ConversionResult {
         content: result,
         quotes_converted,
+        single_quotes_converted,
         apostrophes_converted,
     }
 }
@@ -128,6 +138,8 @@ mod tests {
     const ENGLISH: QuoteConversion = QuoteConversion::LanguageSpecific(QuoteStyle {
         opening: '\u{201C}',
         closing: '\u{201D}',
+        single_opening: '\u{2018}',
+        single_closing: '\u{2019}',
         apostrophe: '\u{2019}',
     });
 
@@ -324,17 +336,6 @@ mod tests {
     }
 
     #[test]
-    fn preserves_single_quotation_marks_unchanged() {
-        // Isolated quotation marks should NOT be converted (they'll be caught by validator)
-        let input = "She said ' and ' to me.";
-        let result = convert(input).unwrap();
-
-        // Isolated quote marks should remain as straight quotes
-        assert!(result.content.contains("' and '"));
-        assert_eq!(result.apostrophes_converted, 0);
-    }
-
-    #[test]
     fn mixed_quotes_and_apostrophes() {
         let input = r#"It's "working" in the '70s"#;
         let result = convert(input).unwrap();
@@ -366,6 +367,8 @@ mod tests {
         let conversion = QuoteConversion::LanguageSpecific(QuoteStyle {
             opening: '\u{201E}',
             closing: '\u{201D}',
+            single_opening: '\u{2018}',
+            single_closing: '\u{2019}',
             apostrophe: '\u{2019}',
         });
         let result = convert_quotes("Ea a spus \"bună\".", conversion).unwrap();
@@ -378,6 +381,8 @@ mod tests {
         let conversion = QuoteConversion::LanguageSpecific(QuoteStyle {
             opening: '\u{201E}',
             closing: '\u{201C}',
+            single_opening: '\u{201A}',
+            single_closing: '\u{2018}',
             apostrophe: '\u{2019}',
         });
         let result = convert_quotes("Er sagte \"Hallo\".", conversion).unwrap();
@@ -391,6 +396,11 @@ mod tests {
 
         assert_eq!(result.content, "It's \"working\".");
         assert_eq!(result.quotes_converted, 0);
+        assert_eq!(result.single_quotes_converted, 0);
         assert_eq!(result.apostrophes_converted, 0);
     }
 }
+
+#[cfg(test)]
+#[path = "quote_fixer_single_quote_tests.rs"]
+mod single_quote_tests;

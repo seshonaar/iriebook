@@ -50,8 +50,10 @@ pub struct PublicationResult {
     pub validation_passed: bool,
     /// Validation error message (if validation failed)
     pub validation_error: Option<String>,
-    /// Number of quotes converted
+    /// Number of double quotes converted
     pub quotes_converted: usize,
+    /// Number of single dialogue quotes converted
+    pub single_quotes_converted: usize,
     /// Number of apostrophes converted
     pub apostrophes_converted: usize,
     /// Number of spaces collapsed
@@ -208,7 +210,8 @@ impl EbookPublicationManager {
         let bytes_read = content.len();
 
         // Validate content - capture errors to display nicely instead of bubbling up
-        let (validation_passed, validation_error) = match self.validator.validate(&content) {
+        let validation_policy = context.language.quote_conversion().validation_policy();
+        let (validation_passed, validation_error) = match self.validator.validate(&content, validation_policy) {
             Ok(()) => (true, None),
             Err(err) => {
                 let mut result = PublicationResult::validation_failure(bytes_read, err.to_string());
@@ -466,6 +469,7 @@ impl EbookPublicationManager {
             validation_passed,
             validation_error,
             quotes_converted: quote_result.quotes_converted,
+            single_quotes_converted: quote_result.single_quotes_converted,
             apostrophes_converted: quote_result.apostrophes_converted,
             spaces_collapsed: trimming_result.spaces_collapsed,
             tabs_converted: trimming_result.tabs_converted,
@@ -1527,3 +1531,7 @@ mod tests {
 #[cfg(test)]
 #[path = "ebook_publication_analysis_tests.rs"]
 mod analysis_tests;
+
+#[cfg(test)]
+#[path = "ebook_publication_quote_tests.rs"]
+mod quote_tests;
