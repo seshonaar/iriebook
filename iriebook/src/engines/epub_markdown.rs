@@ -18,6 +18,7 @@ pub struct EpubBodyImage {
 pub struct EpubMarkdownTransform {
     pub ast_json: String,
     pub body_images: Vec<EpubBodyImage>,
+    pub missing_images: Vec<PathBuf>,
     pub dropped_pages: Vec<String>,
     pub chapter_count: usize,
     pub warnings: Vec<String>,
@@ -118,11 +119,13 @@ impl EpubMarkdownTransformer {
         rewrite_body_images(&mut kept, media_dir, &mut body_images, &mut warnings);
         body_images.sort_by(|left, right| left.target.cmp(&right.target));
         body_images.dedup_by(|left, right| left.target == right.target);
+        let missing_images = find_missing_image_placeholders(&kept);
 
         ast["blocks"] = Value::Array(kept);
         Ok(EpubMarkdownTransform {
             ast_json: serde_json::to_string(&ast)?,
             body_images,
+            missing_images,
             dropped_pages,
             chapter_count,
             warnings,
@@ -537,6 +540,44 @@ fn media_relative(target: &str, media_dir: &Path) -> Option<PathBuf> {
     }
     let path = Path::new(target);
     path.strip_prefix(media_dir).ok().map(Path::to_path_buf)
+}
+
+fn find_missing_image_placeholders(blocks: &[Value]) -> Vec<PathBuf> {
+    fn walk(value: &Value, found: &mut Vec<PathBuf>) {
+        if value.get("t").and_then(Value::as_str) == Some("RawBlock")
+            && let Some(html) = value
+                .get("c")
+                .and_then(|content| content.get(1))
+                .and_then(Value::as_str)
+            && let Some(position) = html.find("data-original-image-src=\"")
+        {
+            let rest = &html[position + "data-original-image-src=\"".len()..];
+            if let Some(end) = rest.find('"')
+                && !rest[..end].trim().is_empty()
+            {
+                found.push(PathBuf::from(&rest[..end]));
+            }
+        }
+        if let Some(children) = value.get("c") {
+            match children {
+                Value::Array(values) => {
+                    for child in values {
+                        walk(child, found);
+                    }
+                }
+                Value::Object(_) => walk(children, found),
+                _ => {}
+            }
+        }
+    }
+
+    let mut found = Vec::new();
+    for block in blocks {
+        walk(block, &mut found);
+    }
+    found.sort();
+    found.dedup();
+    found
 }
 
 fn image_target(image: &Value) -> Option<&str> {

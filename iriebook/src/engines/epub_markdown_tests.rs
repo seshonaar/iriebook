@@ -243,6 +243,21 @@ fn drops_cover_page_and_generated_previous_books_page() {
 }
 
 #[test]
+fn reports_pandoc_missing_image_placeholders() {
+    let package = package(&[], &[], false);
+    let ast = ast(vec![json!({
+        "t": "RawBlock",
+        "c": ["html", "<span class=\"image placeholder\" data-original-image-src=\"text/images/missing.png\">missing</span>"]
+    })]);
+
+    let result = transform(&ast, &package);
+    assert_eq!(
+        result.missing_images,
+        vec![std::path::PathBuf::from("text/images/missing.png")]
+    );
+}
+
+#[test]
 fn headerless_chapter_uses_toc_title() {
     let package = package(
         &["EPUB/text/ch001.xhtml"],

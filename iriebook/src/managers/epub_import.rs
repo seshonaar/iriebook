@@ -99,14 +99,14 @@ impl EpubImportManager {
             .map_err(|error| EpubImportError::Conversion {
                 message: error.to_string(),
             })?;
-        if let Some(path) = missing_image_placeholder(&ast) {
-            return Err(EpubImportError::MissingImage { path });
-        }
         let transformed = EpubMarkdownTransformer
             .transform(&ast, &package, &media_dir)
             .map_err(|error| EpubImportError::Conversion {
                 message: error.to_string(),
             })?;
+        if let Some(path) = transformed.missing_images.first() {
+            return Err(EpubImportError::MissingImage { path: path.clone() });
+        }
         warnings.extend(transformed.warnings);
         let ast_path = staging.path().join("ast.json");
         fs::write(&ast_path, transformed.ast_json)
@@ -165,50 +165,6 @@ impl Default for EpubImportManager {
             Arc::new(PandocEpubConverter),
         )
     }
-}
-
-fn missing_image_placeholder(ast: &str) -> Option<PathBuf> {
-    fn walk(value: &serde_json::Value, found: &mut Option<PathBuf>) {
-        if found.is_some() {
-            return;
-        }
-        if value.get("t").and_then(serde_json::Value::as_str) == Some("RawBlock")
-            && let Some(html) = value
-                .get("c")
-                .and_then(|content| content.get(1))
-                .and_then(serde_json::Value::as_str)
-            && let Some(position) = html.find("data-original-image-src=\"")
-        {
-            let rest = &html[position + "data-original-image-src=\"".len()..];
-            if let Some(end) = rest.find('"')
-                && !rest[..end].trim().is_empty()
-            {
-                *found = Some(PathBuf::from(&rest[..end]));
-                return;
-            }
-        }
-        if let Some(blocks) = value.get("blocks").and_then(serde_json::Value::as_array) {
-            for child in blocks {
-                walk(child, found);
-            }
-        }
-        if let Some(children) = value.get("c") {
-            match children {
-                serde_json::Value::Array(values) => {
-                    for child in values {
-                        walk(child, found);
-                    }
-                }
-                serde_json::Value::Object(_) => walk(children, found),
-                _ => {}
-            }
-        }
-    }
-
-    let value = serde_json::from_str(ast).ok()?;
-    let mut found = None;
-    walk(&value, &mut found);
-    found
 }
 
 fn validate_source(source: &Path, workspace: &Path) -> Result<(), EpubImportError> {
