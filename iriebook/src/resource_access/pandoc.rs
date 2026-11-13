@@ -241,7 +241,7 @@ fn resolve_cover_path(
 }
 
 #[cfg(target_os = "macos")]
-fn resolve_pandoc_path() -> &'static str {
+pub(crate) fn resolve_pandoc_path() -> &'static str {
     for path in ["/opt/homebrew/bin/pandoc", "/usr/local/bin/pandoc"] {
         if std::path::Path::new(path).exists() {
             return path;
@@ -251,7 +251,7 @@ fn resolve_pandoc_path() -> &'static str {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn resolve_pandoc_path() -> &'static str {
+pub(crate) fn resolve_pandoc_path() -> &'static str {
     "pandoc"
 }
 

@@ -79,6 +79,18 @@ pub trait PandocAccess: Send + Sync {
     ) -> Result<String, IrieBookError>;
 }
 
+/// Narrow source-import boundary for EPUB-to-Pandoc conversion.
+///
+/// This is deliberately separate from the publication `PandocAccess` adapter. Consumers
+/// receive only the source-import operations they need.
+pub trait EpubConversionAccess: Send + Sync {
+    /// Extract an EPUB to a Pandoc JSON AST, writing extracted media into `media_dir`.
+    fn extract_epub_ast(&self, epub: &Path, media_dir: &Path) -> Result<String, IrieBookError>;
+
+    /// Render a Pandoc JSON AST file to GitHub-Flavored Markdown.
+    fn render_markdown_ast(&self, ast_path: &Path, output: &Path) -> Result<String, IrieBookError>;
+}
+
 /// Trait for Calibre access (Kindle conversion and metadata)
 ///
 /// Implementations of this trait handle conversion from EPUB to Kindle format
