@@ -9,8 +9,8 @@ use iriebook_ui_common::{
     ProcessingUpdateEvent, add_book_with_rescan, book_scanner, change_book_with_rescan,
     check_for_duplicate, collect_distinct_authors, collect_distinct_series,
     delete_book_with_rescan, get_available_book_outputs, get_pdf_profile_state, load_book_config,
-    load_metadata, replace_pdf_profile_image_slot,
-    save_book_config, save_metadata, set_active_pdf_profile,
+    load_metadata, replace_pdf_profile_image_slot, save_book_config, save_metadata,
+    set_active_pdf_profile,
 };
 use std::path::PathBuf;
 use tauri::State;
@@ -202,11 +202,19 @@ pub async fn start_processing(
 
 #[tauri::command]
 #[specta::specta]
-pub fn add_book(workspace_root: String, source_md: String) -> Result<AddBookResult, String> {
+pub fn add_book(
+    state: State<'_, AppStateHolder>,
+    workspace_root: String,
+    source_md: String,
+) -> Result<AddBookResult, String> {
     let workspace = PathBuf::from(workspace_root);
     let source = PathBuf::from(source_md);
+    let app_state = state
+        .get()
+        .ok_or_else(|| "App state not initialized".to_string())?;
 
-    add_book_with_rescan(&workspace, &source).map_err(|e| e.to_string())
+    add_book_with_rescan(&workspace, &source, &app_state.epub_import_manager())
+        .map_err(|error| error.message)
 }
 
 #[tauri::command]

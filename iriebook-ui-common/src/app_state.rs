@@ -17,8 +17,8 @@ use iriebook::engines::validation::validator::Validator;
 use iriebook::managers::{
     diff_manager::DiffManager, ebook_publication::EbookPublicationManager,
     edition_manager::EditionManager, editorial_drafts::EditorialDraftManager,
-    editorial_manager::EditorialManager, google_docs_sync::GoogleDocsSyncManager,
-    publication_attempt::PublicationAttemptManager,
+    editorial_manager::EditorialManager, epub_import::EpubImportManager,
+    google_docs_sync::GoogleDocsSyncManager, publication_attempt::PublicationAttemptManager,
     publication_readiness::PublicationReadinessManager, repository_manager::RepositoryManager,
     source_coverage::SourceCoverageManager, source_structure::SourceStructureManager,
 };
@@ -78,6 +78,7 @@ pub struct AppState {
     publication_preview: Arc<crate::publication_preview::PublicationPreviewService>,
     analysis_service: Arc<crate::analysis_cache::AnalysisService>,
     edition_manager: Arc<EditionManager>,
+    epub_import_manager: Arc<EpubImportManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
     google_docs_manager: Arc<GoogleDocsSyncManager>,
@@ -124,6 +125,7 @@ pub struct AppStateBuilder {
     diff_source: Option<Arc<dyn DiffSourceAccess>>,
     series_candidate_provider: Option<Arc<dyn SeriesCandidateProvider>>,
     source_folder_locator: Option<Arc<dyn SourceFolderLocator>>,
+    epub_import_manager: Option<Arc<EpubImportManager>>,
     // Engine traits
     validator: Option<Arc<dyn ValidatorEngine>>,
     quote_fixer: Option<Arc<dyn QuoteFixerEngine>>,
@@ -162,6 +164,7 @@ impl AppStateBuilder {
             diff_source: None,
             series_candidate_provider: None,
             source_folder_locator: None,
+            epub_import_manager: None,
             validator: None,
             quote_fixer: None,
             whitespace_trimmer: None,
@@ -267,6 +270,12 @@ impl AppStateBuilder {
         self
     }
 
+    /// Inject the EPUB source-import manager. Production uses the default ZIP + Pandoc wiring.
+    pub fn with_epub_import_manager(mut self, manager: Arc<EpubImportManager>) -> Self {
+        self.epub_import_manager = Some(manager);
+        self
+    }
+
     /// Inject a custom ValidatorEngine implementation
     pub fn with_validator(mut self, validator: Arc<dyn ValidatorEngine>) -> Self {
         self.validator = Some(validator);
@@ -366,6 +375,9 @@ impl AppStateBuilder {
         }
         if self.source_folder_locator.is_none() {
             self.source_folder_locator = Some(Arc::new(WorkspaceSourceFolderLocator));
+        }
+        if self.epub_import_manager.is_none() {
+            self.epub_import_manager = Some(Arc::new(EpubImportManager::default()));
         }
         if self.validator.is_none() {
             self.validator = Some(Arc::new(Validator));
@@ -510,6 +522,9 @@ impl AppStateBuilder {
         let source_folder_locator = self
             .source_folder_locator
             .expect("source_folder_locator is required");
+        let epub_import_manager = self
+            .epub_import_manager
+            .expect("epub_import_manager is required");
         let companion_text = Arc::new(crate::companion_text::CompanionTextService::new(
             translation_connections.clone(),
             source_folder_locator,
@@ -582,6 +597,7 @@ impl AppStateBuilder {
             publication_preview,
             analysis_service,
             edition_manager: Arc::new(EditionManager),
+            epub_import_manager,
             workspace_path,
             repository_manager,
             google_docs_manager,
@@ -656,6 +672,10 @@ impl AppState {
 
     pub fn edition_manager(&self) -> Arc<EditionManager> {
         self.edition_manager.clone()
+    }
+
+    pub fn epub_import_manager(&self) -> Arc<EpubImportManager> {
+        self.epub_import_manager.clone()
     }
 
     /// Create new AppState with all managers initialized using production implementations
@@ -799,6 +819,10 @@ mod tests {
         let _docs = app_state.google_docs_manager();
         let _diff = app_state.diff_manager();
         let _pub = app_state.ebook_publication_manager();
+        assert!(Arc::ptr_eq(
+            &app_state.epub_import_manager(),
+            &app_state.epub_import_manager()
+        ));
     }
 
     #[test]

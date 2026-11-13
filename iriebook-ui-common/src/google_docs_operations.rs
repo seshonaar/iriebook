@@ -122,6 +122,7 @@ where
         is_duplicate,
         books,
         new_book_index,
+        import_summary: None,
     })
 }
 

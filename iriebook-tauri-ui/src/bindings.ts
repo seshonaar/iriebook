@@ -1175,7 +1175,7 @@ export type AcceptanceStateView = "not_accepted" | "current" | "edited"
 /**
  * Result of adding a book to the workspace
  */
-export type AddBookResult = { book_path: string; is_duplicate: boolean; books: BookInfo[]; new_book_index: number | null }
+export type AddBookResult = { book_path: string; is_duplicate: boolean; books: BookInfo[]; new_book_index: number | null; import_summary: EpubImportSummary | null }
 /**
  * Response from the analysis service.
  */
@@ -1492,6 +1492,10 @@ chapters: EditorChapter[]; review: EditorReview | null }
 export type EditorWriteIntent = { type: "save" } | { type: "accept"; chapter_id: string } | { type: "refresh" }
 export type EditorWriteRequest = { edition_id: string; expected_revision: string; edit: EditorChapterInput | null; intent: EditorWriteIntent }
 export type EditorWriteResult = { workspace: EditorWorkspace; operation_error: string | null }
+/**
+ * Presentation-safe facts returned by an EPUB import. Markdown adds leave this `None`.
+ */
+export type EpubImportSummary = { chapter_count: number; image_count: number; dropped_pages: string[]; warnings: string[] }
 /**
  * NewType wrapper for folder path in session
  */

@@ -66,8 +66,8 @@ pub use book_satellites::{
 pub use book_scanner::scan_for_books;
 pub use book_viewing::{BookOutputFormat, BookOutputLink, get_available_book_outputs};
 pub use collection_management::{
-    AddBookResult, ChangeBookResult, add_book_with_rescan, change_book_with_rescan,
-    check_for_duplicate, delete_book_with_rescan,
+    AddBookError, AddBookErrorCode, AddBookResult, ChangeBookResult, EpubImportSummary,
+    add_book_with_rescan, change_book_with_rescan, check_for_duplicate, delete_book_with_rescan,
 };
 pub use default_paths::get_default_library_path;
 pub use diff_commands::{
