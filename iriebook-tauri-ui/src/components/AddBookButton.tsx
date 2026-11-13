@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { commands, type AddBookResult, type GoogleDocInfo } from "../bindings";
+import {
+  commands,
+  type AddBookError,
+  type AddBookResult,
+  type GoogleDocInfo,
+} from "../bindings";
 import { Button } from "./ui/button";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { GoogleAuthDialog } from "./GoogleAuthDialog";
@@ -13,10 +18,15 @@ import {
   DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { ChevronDown, Cloud, FilePlus } from "lucide-react";
+import { toast } from "sonner";
 
 interface AddBookButtonProps {
   workspaceRoot: string | null;
   onBookAdded: (result: AddBookResult) => void;
+}
+
+function isEpubFile(filename: string): boolean {
+  return filename.toLowerCase().endsWith(".epub");
 }
 
 export function AddBookButton({
@@ -31,6 +41,11 @@ export function AddBookButton({
   const [duplicateName, setDuplicateName] = useState<string>("");
   const auth = useGoogleAuthGate();
 
+  const importErrorMessage = (error: AddBookError) =>
+    t(`books.import.errors.${error.code}`, {
+      defaultValue: error.message,
+    });
+
   const handleAddLocalBook = async () => {
     if (!workspaceRoot) {
       console.error("No workspace root selected");
@@ -40,10 +55,9 @@ export function AddBookButton({
     setIsAdding(true);
 
     try {
-      // Open file dialog to select markdown file
       const selectResult = await commands.selectFile(
-        "Select Markdown File",
-        [["Markdown Files", ["md", "MD"]]]
+        t("books.list.selectSourceFile"),
+        [[t("books.list.sourceFileFilter"), ["md", "MD", "epub", "EPUB"]]]
       );
       if (selectResult.status === "error") {
         throw new Error(selectResult.error);
@@ -55,10 +69,15 @@ export function AddBookButton({
         return; // User cancelled
       }
 
-      // Extract filename from path
       const filename = selectedFile.split(/[/\\]/).pop() || "";
 
-      // Check for duplicate
+      // EPUB duplicate protection is authoritative in the core importer. The
+      // Markdown replace dialog does not apply to EPUB sources.
+      if (isEpubFile(filename)) {
+        await addBookImpl(selectedFile);
+        return;
+      }
+
       const duplicateResult = await commands.checkDuplicate(
         workspaceRoot,
         filename
@@ -69,17 +88,17 @@ export function AddBookButton({
       const duplicate = duplicateResult.data;
 
       if (duplicate) {
-        // Show confirmation dialog
         setDuplicateName(duplicate);
         setPendingFile(selectedFile);
         setShowDuplicateDialog(true);
         setIsAdding(false);
       } else {
-        // No duplicate, proceed with adding
         await addBookImpl(selectedFile);
       }
     } catch (error) {
-      console.error("Failed to add book:", error);
+      toast.error(t("books.import.failed"), {
+        description: String(error),
+      });
       setIsAdding(false);
     }
   };
@@ -108,21 +127,40 @@ export function AddBookButton({
     }
   };
 
-  const addBookImpl = async (sourceMd: string) => {
+  const addBookImpl = async (sourcePath: string) => {
     if (!workspaceRoot) return;
 
     setIsAdding(true);
 
     try {
-      const result = await commands.addBook(workspaceRoot, sourceMd);
+      const result = await commands.addBook(workspaceRoot, sourcePath);
       if (result.status === "error") {
-        throw new Error(result.error);
+        toast.error(t("books.import.failed"), {
+          description: importErrorMessage(result.error),
+        });
+        return;
       }
 
-      // Notify parent component
       onBookAdded(result.data);
+
+      const summary = result.data.import_summary;
+      if (summary) {
+        const warningHint =
+          summary.warnings.length > 0 || summary.dropped_pages.length > 0;
+        toast.success(
+          t("books.import.success", {
+            chapters: summary.chapter_count,
+            images: summary.image_count,
+          }),
+          warningHint
+            ? { description: t("books.import.completedWithWarnings") }
+            : undefined
+        );
+      }
     } catch (error) {
-      console.error("Failed to add book:", error);
+      toast.error(t("books.import.failed"), {
+        description: String(error),
+      });
     } finally {
       setIsAdding(false);
     }

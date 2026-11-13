@@ -221,7 +221,7 @@ async startProcessing(books: BookInfo[], publishEnabled: boolean, wordStatsEnabl
     else return { status: "error", error: e  as any };
 }
 },
-async addBook(workspaceRoot: string, sourceMd: string) : Promise<Result<AddBookResult, string>> {
+async addBook(workspaceRoot: string, sourceMd: string) : Promise<Result<AddBookResult, AddBookError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("add_book", { workspaceRoot, sourceMd }) };
 } catch (e) {
@@ -1172,6 +1172,11 @@ updateProgressEvent: "update-progress-event"
 /** user-defined types **/
 
 export type AcceptanceStateView = "not_accepted" | "current" | "edited"
+/**
+ * Typed add/import failure. The display message is a fallback; UI copy is selected by code.
+ */
+export type AddBookError = { code: AddBookErrorCode; message: string }
+export type AddBookErrorCode = "duplicate" | "encrypted" | "invalid_epub" | "invalid_source" | "missing_image" | "conversion" | "io" | "unknown"
 /**
  * Result of adding a book to the workspace
  */
