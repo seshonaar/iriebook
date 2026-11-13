@@ -258,7 +258,16 @@ fn filter_block(block: Value, opening: &mut bool, dropped: &mut Vec<String>) -> 
 fn is_drop_class(class: &str) -> bool {
     matches!(
         class,
-        "titlepage" | "title-page" | "copyright-page" | "nav" | "toc" | "cover-page" | "landmarks"
+        "titlepage"
+            | "title-page"
+            | "copyright-page"
+            | "previous-books-page"
+            | "nav"
+            | "toc"
+            | "cover-page"
+            | "cover"
+            | "cover-image"
+            | "landmarks"
     )
 }
 
@@ -286,6 +295,8 @@ fn is_dropped_document(marker: &str) -> bool {
         .to_ascii_lowercase();
     name.contains("titlepage")
         || name.contains("title_page")
+        || name.starts_with("cover.")
+        || name.contains("previous-books")
         || name == "nav.xhtml"
         || name == "toc.xhtml"
         || name == "nav.html"
