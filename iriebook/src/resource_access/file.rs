@@ -510,19 +510,21 @@ pub fn replace_pdf_profile_image(
 ///
 /// Validates before saving, uses atomic write pattern
 pub fn save_metadata(book_path: &Path, metadata: &BookMetadata) -> Result<()> {
-    // Validate first
+    save_metadata_exact(book_path, &metadata.clone().with_predefined_defaults())
+}
+
+/// Save metadata exactly as supplied, without applying predefined defaults.
+///
+/// This is for imports that must preserve an absent cover/rights field. Validation and the
+/// atomic YAML write are shared with `save_metadata`.
+pub fn save_metadata_exact(book_path: &Path, metadata: &BookMetadata) -> Result<()> {
     metadata
         .validate()
         .map_err(|e| anyhow::anyhow!("Validation failed: {}", e))?;
 
     let metadata_path = get_book_folder_file(book_path, "metadata.yaml")?;
-
-    // Ensure predefined defaults are set
-    let metadata_with_defaults = metadata.clone().with_predefined_defaults();
-
-    // Serialize with frontmatter delimiters
-    let yaml_content = serde_yaml::to_string(&metadata_with_defaults)
-        .context("Failed to serialize metadata to YAML")?;
+    let yaml_content =
+        serde_yaml::to_string(metadata).context("Failed to serialize metadata to YAML")?;
     let full_content = format!("---\n{}---\n", yaml_content);
 
     write_file(&metadata_path, &full_content)
@@ -1392,6 +1394,33 @@ identifier:
             }
             None => panic!("Expected metadata to be loaded"),
         }
+
+        Ok(())
+    }
+
+    #[test]
+    fn save_metadata_exact_preserves_absent_defaults() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let book_path = temp_dir.path().join("book.md");
+        fs::write(&book_path, "content")?;
+
+        let metadata = BookMetadata {
+            title: "Test".to_string(),
+            author: "Author".to_string(),
+            belongs_to_collection: None,
+            group_position: None,
+            language: None,
+            rights: None,
+            cover_image: None,
+            identifier: None,
+        };
+
+        save_metadata_exact(&book_path, &metadata)?;
+
+        let loaded = load_metadata(&book_path)?.expect("metadata");
+        assert_eq!(loaded.rights, None);
+        assert_eq!(loaded.cover_image, None);
+        assert_eq!(loaded.language, None);
 
         Ok(())
     }
