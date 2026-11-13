@@ -78,10 +78,10 @@ impl PublicationContext {
             metadata,
             publication_options,
             language: selection.profile,
-            language_selection: selection.selection,
-            language_mismatch: selection.mismatch,
-            invalid_metadata_language: selection.invalid_metadata_language,
-            selected_language_tag: selection.selected_tag,
+            language_selection: selection.facts.selection,
+            language_mismatch: selection.facts.mismatch,
+            invalid_metadata_language: selection.facts.invalid_metadata_language,
+            selected_language_tag: selection.facts.selected_tag,
         }
     }
 

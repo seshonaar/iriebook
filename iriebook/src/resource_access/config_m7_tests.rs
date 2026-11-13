@@ -1,4 +1,7 @@
-use super::{ensure_config_defaults, load_config_layers_with_home, try_load_config};
+use super::{
+    ConfigLayer, ConfigLayers, PdfConfig, RawIrieBookConfig, ensure_config_defaults,
+    load_config_layers_with_home, try_load_config,
+};
 use crate::engines::analysis::analysis_config::{
     AnalysisConfigComposer, AnalysisDefaultsKind,
 };
@@ -100,19 +103,25 @@ fn load_config_layers_reads_global_and_library_versions_without_writing() {
 
     let before_global = fs::read(home.join(".iriebook/config.json")).unwrap();
     let before_local = fs::read(library.join("config.json")).unwrap();
-    let layers = load_config_layers_with_home(&library, Some(&home)).unwrap();
+    let layers = load_config_layers_with_home(&library, Some(&home));
     let after_global = fs::read(home.join(".iriebook/config.json")).unwrap();
     let after_local = fs::read(library.join("config.json")).unwrap();
 
     assert_eq!(before_global, after_global);
     assert_eq!(before_local, after_local);
-    assert_eq!(layers.global.as_ref().unwrap().word_analysis.defaults_version, 0);
-    assert_eq!(layers.local.as_ref().unwrap().word_analysis.defaults_version, 0);
+    assert_eq!(
+        layers.global.config.as_ref().unwrap().word_analysis.defaults_version,
+        0
+    );
+    assert_eq!(
+        layers.local.config.as_ref().unwrap().word_analysis.defaults_version,
+        0
+    );
 
     let language = LanguageTag::parse("en-US").unwrap();
     let composition = AnalysisConfigComposer::compose(
-        Some(&layers.global.unwrap().word_analysis),
-        Some(&layers.local.unwrap().word_analysis),
+        Some(&layers.global.config.unwrap().word_analysis),
+        Some(&layers.local.config.unwrap().word_analysis),
         Some(&language),
     );
     assert_eq!(composition.defaults, AnalysisDefaultsKind::English);
@@ -128,13 +137,65 @@ fn load_config_layers_reads_global_and_library_versions_without_writing() {
 }
 
 #[test]
-fn malformed_library_layer_is_an_error_for_analysis() {
+fn malformed_library_layer_keeps_a_valid_global_layer_and_reports_the_issue() {
     let temp = TempDir::new().unwrap();
     let home = temp.path().join("home");
     let library = temp.path().join("library");
-    fs::create_dir_all(&home).unwrap();
+    fs::create_dir_all(home.join(".iriebook")).unwrap();
     fs::create_dir_all(&library).unwrap();
+    fs::write(
+        home.join(".iriebook/config.json"),
+        r#"{"word_analysis":{"excluded_words":["globalcustom"]}}"#,
+    )
+    .unwrap();
     fs::write(library.join("config.json"), "{ invalid json }").unwrap();
 
-    assert!(load_config_layers_with_home(&library, Some(&home)).is_err());
+    let layers = load_config_layers_with_home(&library, Some(&home));
+    assert!(layers.global.config.is_some());
+    assert!(layers.global.issue.is_none());
+    assert!(layers.local.config.is_none());
+    assert!(layers.local.issue.is_some());
+    assert!(layers.has_issues());
+    assert!(
+        layers
+            .global
+            .config
+            .unwrap()
+            .word_analysis
+            .config
+            .excluded_words
+            .contains("globalcustom")
+    );
+}
+
+#[test]
+fn config_layers_keep_existing_local_pdf_replace_semantics() {
+    let global = RawIrieBookConfig {
+        pdf: PdfConfig {
+            page_width: "global".into(),
+            ..PdfConfig::default()
+        },
+        ..RawIrieBookConfig::default()
+    };
+    let local = RawIrieBookConfig {
+        pdf: PdfConfig {
+            page_height: "local".into(),
+            ..PdfConfig::default()
+        },
+        ..RawIrieBookConfig::default()
+    };
+    let layers = ConfigLayers {
+        global: ConfigLayer {
+            config: Some(global),
+            issue: None,
+        },
+        local: ConfigLayer {
+            config: Some(local),
+            issue: None,
+        },
+    };
+
+    let pdf = layers.merged_pdf();
+    assert_eq!(pdf.page_width, "5.5in");
+    assert_eq!(pdf.page_height, "local");
 }

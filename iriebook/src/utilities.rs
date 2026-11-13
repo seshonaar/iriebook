@@ -11,6 +11,7 @@
 //! - Do not contain business logic
 
 pub mod assessment;
+pub mod book_language;
 pub mod chapter_operations;
 pub mod companion_apply;
 pub mod companion_generation;
