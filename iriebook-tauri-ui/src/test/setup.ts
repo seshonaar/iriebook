@@ -138,6 +138,15 @@ vi.mock("../bindings", () => ({
     selectFile: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: null })
     ),
+    addBook: vi.fn(() =>
+      Promise.resolve({
+        status: "error" as const,
+        error: { code: "unknown" as const, message: "addBook not configured" },
+      })
+    ),
+    checkDuplicate: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
     gitGetStatus: vi.fn(() =>
       Promise.resolve({
         status: "ok" as const,
