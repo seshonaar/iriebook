@@ -79,8 +79,14 @@ impl EpubConversionAccess for PlaceholderConversion {
             "pandoc-api-version": [1, 23, 1, 2],
             "meta": {},
             "blocks": [{
-                "t": "RawBlock",
-                "c": ["html", "<span class=\"image placeholder\" data-original-image-src=\"text/images/missing.png\">missing</span>"]
+                "t": "Para",
+                "c": [{
+                    "t": "Span",
+                    "c": [
+                        ["", ["image", "placeholder"], [["original-image-src", "text/images/missing.png"]]],
+                        [{"t": "Str", "c": "missing"}]
+                    ]
+                }]
             }]
         })
         .to_string())
