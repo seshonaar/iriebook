@@ -315,6 +315,54 @@ async companionTextReject(bookPath: string, libraryPath: string, proposalId: str
     else return { status: "error", error: e  as any };
 }
 },
+async publicationView(bookPath: string, libraryPath: string) : Promise<Result<PublicationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("publication_view", { bookPath, libraryPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async publicationStart(bookPath: string, libraryPath: string, acknowledgement: PublicationAcknowledgementView) : Promise<Result<PublicationActionView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("publication_start", { bookPath, libraryPath, acknowledgement }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async publicationConfirm(bookPath: string, libraryPath: string, attemptId: string, acknowledgement: PublicationAcknowledgementView) : Promise<Result<PublicationActionView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("publication_confirm", { bookPath, libraryPath, attemptId, acknowledgement }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async publicationResume(bookPath: string, libraryPath: string, attemptId: string) : Promise<Result<PublicationActionView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("publication_resume", { bookPath, libraryPath, attemptId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async publicationAbandon(bookPath: string, libraryPath: string, attemptId: string) : Promise<Result<PublicationActionView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("publication_abandon", { bookPath, libraryPath, attemptId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async publicationPreview(bookPath: string, libraryPath: string) : Promise<Result<PublicationPreviewView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("publication_preview", { bookPath, libraryPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async editorialOpen(bookPath: string) : Promise<Result<EditorWorkspace, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("editorial_open", { bookPath }) };
@@ -1123,6 +1171,7 @@ updateProgressEvent: "update-progress-event"
 
 /** user-defined types **/
 
+export type AcceptanceStateView = "not_accepted" | "current" | "edited"
 /**
  * Result of adding a book to the workspace
  */
@@ -1169,6 +1218,7 @@ navigation_start: number | null; navigation_end: number | null; context_matches:
  * Content identity of the current working text used for this projection.
  */
 snapshot_id: string }
+export type AssessmentInfoView = { verdict: VerdictView | null; stale: boolean }
 /**
  * One durable assessment operation, with the status facts the surface renders.
  */
@@ -1225,6 +1275,7 @@ export type AssessmentView = { chapter: string; operations: AssessmentOperationV
  * that case; the report's durable facts remain readable.
  */
 uninterpretable: string | null }
+export type AttemptFailureReasonView = "partial_artifacts" | "cancelled" | "execution_failed"
 export type BatchKnowledgeView = { selected_tokens: number; terminology_included: number; terminology_omitted: number; terminology_irrelevant: number }
 /**
  * Book-local operational settings stored in config.json.
@@ -1261,6 +1312,7 @@ export type BookSatelliteFile = { file_name: string; label: string }
  * Result of changing a book's source file
  */
 export type ChangeBookResult = { new_book_path: string; books: BookInfo[]; updated_book_index: number | null }
+export type ChapterReadinessView = { chapter: string; published: boolean; excluded: boolean; retained: boolean; acceptance: AcceptanceStateView | null; source_status: SourceCoverageStatusView | null; affected: boolean; unresolved_change_ids: string[]; facts: ReadinessFactView[] }
 export type CompanionActionView = { view: CompanionTextView; failure: CompanionFailureView | null }
 export type CompanionApplyIntentView = "normal" | "recover_lost_append" | "overwrite_target"
 export type CompanionApplyRequestView = { proposal_id: string; intent: CompanionApplyIntentView; confirmed_target: CompanionTargetBaselineView | null }
@@ -1689,6 +1741,9 @@ export type KnowledgeView = {
  * `None` means no knowledge file has been recorded yet.
  */
 revision: string | null; entries: KnowledgeEntryView[] }
+export type LanguageMismatchView = { edition_target: string; metadata_language: string }
+export type LanguageSelectionView = "edition" | "metadata" | "absent" | "invalid"
+export type LanguageSupportView = "tested" | "generic"
 export type LineageIssue = "missing_source" | "ambiguous_source" | "duplicate_edition_id" | "duplicate_source_id"
 export type ManualInstructionCopyView = {
 /**
@@ -1770,6 +1825,7 @@ knowledge_reserve_tokens: number;
  * Fixed prompt scaffolding, including the knowledge section label. Not part of the reserve.
  */
 protocol_overhead: number }
+export type PreparedAttemptView = { id: string; edition_id: string; request: PublicationOptions; readiness_fingerprint: string | null; readiness_requires_confirmation: boolean; readiness_unavailable: ReadinessUnavailableReasonView | null }
 /**
  * Events emitted during book processing (serializable for Tauri events)
  */
@@ -1790,10 +1846,30 @@ export type ProcessingEvent =
  * Event wrapper for processing updates (for tauri-specta type-safe events)
  */
 export type ProcessingUpdateEvent = ProcessingEvent
+export type PublicationAcknowledgementView = { fingerprint: string | null; acknowledge_readiness_unavailable: boolean }
+export type PublicationActionView = { view: PublicationView; prepared: PreparedAttemptView | null; run: PublicationRunView | null; failure: PublicationFailureView | null }
+export type PublicationAttemptStateView = { state: "planned" } | { state: "running" } | { state: "failed"; reason: AttemptFailureReasonView } | { state: "succeeded" } | { state: "abandoned" }
+export type PublicationAttemptView = { id: string; edition_id: string; state: PublicationAttemptStateView; request: PublicationOptions; readiness_fingerprint: string | null; readiness_requires_confirmation: boolean; readiness_unavailable: ReadinessUnavailableReasonView | null; confirmation: PublicationConfirmationView | null; confirmation_status: PublicationConfirmationStatusView; created_at: string; updated_at: string }
+export type PublicationConfirmationStatusView = { status: "not_required" } | { status: "missing" } | { status: "matches" } | { status: "stale"; confirmed: string; current: string } | { status: "wrong_attempt"; confirmed: string; attempt: string } | { status: "terminal" } | { status: "readiness_unavailable" } | { status: "abandoned" }
+export type PublicationConfirmationView = { attempt: string; fingerprint: string; confirmed_at: string }
+export type PublicationContextView = { state: "ready"; edition_id: string; source_id: string; title: string; language: PublicationLanguageView; options: PublicationOptions } | { state: "unavailable"; code: PublicationFailureCodeView; message: string | null }
+export type PublicationFailureCodeView = { code: "invalid_book_path" } | { code: "edition_required" } | { code: "context_unavailable" } | { code: "no_formats_selected" } | { code: "attempt_store_unavailable" } | { code: "prepared_attempt_pending"; attempt_id: string; edition_id: string } | { code: "prepared_attempt_missing"; attempt_id: string } | { code: "readiness_unavailable_acknowledgement_required" } | { code: "readiness_changed" } | { code: "confirmation_required" } | { code: "confirmation_stale" } | { code: "confirmation_mismatch"; confirmed: string; attempt: string } | { code: "already_running" } | { code: "interrupted"; attempt: string; phase: PublicationAttemptStateView } | { code: "attempt_not_found"; attempt_id: string } | { code: "not_resumable"; attempt_id: string } | { code: "no_active_attempt" } | { code: "invalid_attempt_id"; value: string } | { code: "store_busy" } | { code: "store_missing" } | { code: "store_corrupt" } | { code: "store_io" } | { code: "publication_failed" } | { code: "preview_failed" } | { code: "internal" }
+export type PublicationFailureView = { code: PublicationFailureCodeView; message: string | null }
+export type PublicationFormatView = "epub" | "pdf" | "azw_3"
+export type PublicationLanguageView = { language: string; support: LanguageSupportView; selection: LanguageSelectionView; mismatch: LanguageMismatchView | null; invalid_metadata_language: string | null }
+export type PublicationLimitationView = "pdf_language_hyphenation"
 /**
  * Publication output options shared across UI and core processing flows.
  */
 export type PublicationOptions = { embed_cover: boolean; epub: boolean; pdf: boolean; azw3: boolean }
+export type PublicationOutputsView = { markdown: string | null; summary: string | null; epub: string | null; pdf: string | null; azw3: string | null }
+export type PublicationPreviewView = { context: PublicationContextView; run: PublicationRunView | null; failure: PublicationFailureView | null }
+export type PublicationReadinessStateView = { state: "ready"; fingerprint: string; facts: ReadinessFactView[]; chapters: ChapterReadinessView[]; retained_pending_decision: string[]; empty_publication_content: boolean; published_chapter_count: number; assessment: AssessmentInfoView | null; limitations: ReadinessLimitationView[]; confirmation_required: boolean } | { state: "unavailable"; reason: ReadinessUnavailableReasonView }
+export type PublicationRunView = { attempt_id: string | null; requested: PublicationOptions; produced: PublicationFormatView[]; missing: PublicationFormatView[]; unexpected: PublicationFormatView[]; failure: AttemptFailureReasonView | null; complete: boolean; terminal: boolean; validation_error: string | null; structural_failure: boolean; readiness_unavailable: ReadinessUnavailableReasonView | null; language: PublicationLanguageView | null; limitations: ReadinessLimitationView[]; publication_limitations: PublicationLimitationView[]; series: SeriesDisclosureView | null; outputs: PublicationOutputsView }
+export type PublicationView = { context: PublicationContextView; readiness: PublicationReadinessStateView | null; active_attempt: PublicationAttemptView | null; prepared_attempt: PreparedAttemptView | null; attempt_store_issue: PublicationFailureView | null }
+export type ReadinessFactView = "chapter_not_accepted" | "edited_since_acceptance" | "unresolved_source_change" | "stale_source_coverage" | "unknown_source_coverage" | "empty_publication_content" | "generic_language_profile" | "retained_pending_decision" | "assessment_info"
+export type ReadinessLimitationView = "readiness_excludes_markdown_structure"
+export type ReadinessUnavailableReasonView = { reason: "context_mismatch" } | { reason: "missing_manuscript"; manuscript: string } | { reason: "missing_chapter_snapshot"; chapter: string; snapshot: string } | { reason: "missing_coverage"; chapter: string } | { reason: "extra_coverage"; chapter: string } | { reason: "duplicate_coverage"; chapter: string } | { reason: "missing_snapshot"; snapshot: string } | { reason: "evidence"; message: string }
 export type ReconciledBooks = { books: BookInfo[]; viewed_book_index: number | null }
 /**
  * A single word replacement pair (case-sensitive, whole-word)
@@ -1828,6 +1904,11 @@ export type SegmentType =
  * Text is unchanged (no highlighting)
  */
 "unchanged"
+export type SeriesDisclosureView = { status: SeriesStatusView; selected: SeriesSelectedBookView[]; issues: SeriesIssueKindView[]; facts: SeriesFactView[] }
+export type SeriesFactView = { fact: "unregistered_candidates_skipped"; count: number }
+export type SeriesIssueKindView = "unreadable_metadata" | "unparseable_metadata" | "unreadable_manifest" | "unparseable_manifest" | "conflicting_manifests" | "duplicate_identity_conflict" | "traversal_failure"
+export type SeriesSelectedBookView = { title: string; position: number }
+export type SeriesStatusView = { status: "not_in_series" } | { status: "unregistered" } | { status: "no_previous_books" } | { status: "missing_equivalent"; target_language: string } | { status: "selected" } | { status: "incomplete" }
 /**
  * Session data to persist between application runs
  */
@@ -1868,6 +1949,7 @@ export type SourceCoverageChapterView = { chapter: string;
  * `unknown | current | stale`
  */
 status: string; retained: boolean; retired: boolean; published: boolean; affected: boolean; can_retire: boolean; can_restore: boolean; covered_source: string; observed_source: string | null; change_count: number; unresolved_count: number; changes: SourceCoverageChangeView[] }
+export type SourceCoverageStatusView = "unknown" | "current" | "stale"
 export type SourceCoverageView = { chapters: SourceCoverageChapterView[]; current_count: number; stale_count: number; unknown_count: number; affected_count: number; retained_count: number; retired_count: number }
 export type SourceRetirementRequest = { edition_id: string; expected_revision: string; chapter: string; retired: boolean }
 export type SourceUpdateAdvanceRequest = { edition_id: string; expected_revision: string; chapter: string }
@@ -1992,6 +2074,7 @@ export type UpdateProgress = { type: "Checking" } | { type: "NoUpdate" } | { typ
  * Event emitted during update progress
  */
 export type UpdateProgressEvent = UpdateProgress
+export type VerdictView = "acceptable" | "needs_attention" | "serious_issues"
 /**
  * Word analysis statistics for UI display
  */

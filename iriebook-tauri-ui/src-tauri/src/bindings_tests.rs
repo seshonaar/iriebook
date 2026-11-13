@@ -30,6 +30,19 @@ fn export_typescript_bindings() {
         );
     }
     for command in [
+        "publicationView",
+        "publicationStart",
+        "publicationConfirm",
+        "publicationResume",
+        "publicationAbandon",
+        "publicationPreview",
+    ] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated publication command {command}"
+        );
+    }
+    for command in [
         "translationAssessmentView",
         "translationAssessmentStart",
         "translationAssessmentCancel",

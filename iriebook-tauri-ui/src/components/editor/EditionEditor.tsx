@@ -10,6 +10,7 @@ import { TranslationSourceUpdatePanel } from "./TranslationSourceUpdatePanel";
 import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget } from "./TranslationAssessmentPanel";
 import { CompanionTextPanel } from "./CompanionTextPanel";
+import { PublicationPanel } from "./PublicationPanel";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
 import { overlayLabel } from "./overlayText";
 import type { OverlaySpan } from "../../bindings";
@@ -72,6 +73,11 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
       {libraryPath && <CompanionTextPanel bookPath={bookPath} libraryPath={libraryPath}
         active={active && attached}
         disabled={editor.busy || editor.needsReconnect || durablePaused || !attached} />}
+      {libraryPath && <PublicationPanel bookPath={bookPath} libraryPath={libraryPath}
+        active={active && attached}
+        disabled={editor.busy || editor.needsReconnect || durablePaused || !attached}
+        dirty={(editor.view?.dirty ?? false) || editor.pending}
+        revision={editor.view?.revision ?? ""} />}
       {!editor.view && !editor.opening && editor.error && <button type="button" disabled={editor.busy} onClick={() => void editor.inspect()}>{t("editor.retryOpen")}</button>}
       {!editor.view && !editor.opening && !editor.busy && !editor.error && <p>{t("editor.chooseEdition")}</p>}
       {editor.view && chapter && <>
