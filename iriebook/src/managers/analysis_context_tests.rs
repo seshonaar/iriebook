@@ -1,8 +1,6 @@
 use super::{AnalysisContext, AnalysisContextError};
 use crate::resource_access::translation_store::TranslationStore;
-use crate::utilities::translation::{
-    EditionManifest, LanguageTag, SourceId, TRANSLATION_FORMAT_VERSION,
-};
+use crate::utilities::translation::{EditionManifest, LanguageTag, TRANSLATION_FORMAT_VERSION};
 use std::fs;
 use tempfile::TempDir;
 
