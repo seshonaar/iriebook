@@ -143,3 +143,40 @@ async fn one_small_batch_reaches_the_real_endpoint_and_survives_validation() {
         report.findings()
     );
 }
+
+#[tokio::test]
+#[ignore = "live model-list request with a real credential; invoke explicitly"]
+async fn the_real_endpoint_lists_models_for_the_connection_editor() {
+    let kind = match std::env::var("LIVE_KIND").as_deref() {
+        Ok("open_code_go") => ProviderKind::OpenCodeGo,
+        _ => ProviderKind::OpenRouter,
+    };
+    let model = std::env::var("OPENROUTER_MODEL").unwrap_or_else(|_| match kind {
+        ProviderKind::OpenCodeGo => "deepseek-v4.1-flash".into(),
+        _ => "~deepseek/deepseek-flash-latest".into(),
+    });
+    let base_url =
+        std::env::var("OPENROUTER_BASE_URL").unwrap_or_else(|_| kind.default_base_url().into());
+    let config = ProviderConfig {
+        kind,
+        base_url,
+        model,
+        credential: Some(credential()),
+        capabilities: kind.default_capabilities(),
+        context_window: None,
+        reasoning_effort: None,
+    };
+    let provider = build(config).expect("The adapter must build from a complete configuration");
+
+    let models = provider
+        .list_models()
+        .await
+        .expect("The real endpoint must list models");
+    assert!(!models.is_empty(), "The endpoint returned no models");
+    println!(
+        "discovered {} models; first={} context={:?}",
+        models.len(),
+        models[0].id,
+        models[0].context_window
+    );
+}

@@ -547,6 +547,14 @@ async translationConnectionsSetRole(role: string, connection: string | null, exp
     else return { status: "error", error: e  as any };
 }
 },
+async translationConnectionsDiscoverModels(draft: ConnectionDraft) : Promise<Result<ConnectionModelView[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_connections_discover_models", { draft }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationConnectionsStoreSecret(id: string, secret: string) : Promise<Result<ConnectionSettingsView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_connections_store_secret", { id, secret }) };
@@ -1339,7 +1347,13 @@ export type ConnectionDraft = {
 /**
  * `None` creates a connection; `Some` edits that identity in place.
  */
-id: string | null; name: string; kind: string; base_url: string; model: string; capabilities: ConnectionCapabilitiesView; context_window: number | null; reasoning_effort: string | null }
+id: string | null; name: string; kind: string; base_url: string; model: string; capabilities: ConnectionCapabilitiesView; context_window: number | null; reasoning_effort: string | null;
+/**
+ * Transient secret for this save or model-discovery request. It is stored in the OS
+ * keyring when present and is never written to connection settings or returned in a view.
+ */
+api_key?: string | null }
+export type ConnectionModelView = { id: string; context_window: number | null; supports_structured_output: boolean | null }
 export type ConnectionSettingsView = {
 /**
  * Pass this back on the next mutation. It is the only concurrency token the UI holds.

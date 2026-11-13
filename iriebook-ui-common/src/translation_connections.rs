@@ -10,8 +10,8 @@ use iriebook::resource_access::{
     translation_connections::{
         ConnectionId, ConnectionRecord, ConnectionSettings, CredentialState, TranslationConnections,
     },
-    translation_provider::ProviderCapabilities,
-    translation_providers::ProviderKind,
+    translation_provider::{ModelDescriptor, ProviderCapabilities},
+    translation_providers::{ProviderConfig, ProviderKind, build},
 };
 use iriebook::utilities::chapter_operations::ReasoningEffort;
 use serde::{Deserialize, Serialize};
@@ -81,7 +81,7 @@ pub struct ConnectionSettingsView {
     pub roles: RoleSelectionView,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Clone, Serialize, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
 pub struct ConnectionDraft {
     /// `None` creates a connection; `Some` edits that identity in place.
@@ -93,6 +93,34 @@ pub struct ConnectionDraft {
     pub capabilities: ConnectionCapabilitiesView,
     pub context_window: Option<u32>,
     pub reasoning_effort: Option<String>,
+    /// Transient secret for this save or model-discovery request. It is stored in the OS
+    /// keyring when present and is never written to connection settings or returned in a view.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub api_key: Option<String>,
+}
+
+impl std::fmt::Debug for ConnectionDraft {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ConnectionDraft")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("kind", &self.kind)
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("capabilities", &self.capabilities)
+            .field("context_window", &self.context_window)
+            .field("reasoning_effort", &self.reasoning_effort)
+            .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct ConnectionModelView {
+    pub id: String,
+    pub context_window: Option<u32>,
+    pub supports_structured_output: Option<bool>,
 }
 
 fn kind_from(value: &str) -> Result<ProviderKind> {
@@ -178,9 +206,22 @@ pub fn upsert(
 ) -> Result<ConnectionSettingsView> {
     let kind = kind_from(&draft.kind)?;
     let draft_id = draft.id.as_deref().map(connection_id).transpose()?;
-    mutate(facade, expected_revision, |settings| {
+    let record_id = draft_id.unwrap_or_default();
+    let api_key = draft
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|secret| !secret.is_empty())
+        .map(str::to_string);
+    if api_key.is_some() {
+        ensure!(
+            kind != ProviderKind::Deterministic,
+            "The deterministic provider does not use an API key"
+        );
+    }
+    let result = mutate(facade, expected_revision, |settings| {
         let record = ConnectionRecord {
-            id: draft_id.unwrap_or_default(),
+            id: record_id,
             name: draft.name.clone(),
             kind,
             // An omitted endpoint means "the kind's usual one": the default lives in the kind,
@@ -222,7 +263,78 @@ pub fn upsert(
             }
         }
         Ok(())
-    })
+    })?;
+
+    if let Some(secret) = api_key {
+        facade.store_secret(record_id, &secret)?;
+        let settings = facade.load()?;
+        return view(facade, &settings);
+    }
+    Ok(result)
+}
+
+/// Discover models for an unsaved draft or an existing connection. A typed secret is used for
+/// this request only; when absent, an existing connection's stored secret is reused.
+pub async fn discover_models(
+    facade: &TranslationConnections,
+    draft: &ConnectionDraft,
+) -> Result<Vec<ConnectionModelView>> {
+    let kind = kind_from(&draft.kind)?;
+    let base_url = if draft.base_url.trim().is_empty() {
+        kind.default_base_url().to_string()
+    } else {
+        draft.base_url.trim().to_string()
+    };
+    let model = if draft.model.trim().is_empty() {
+        kind.default_model().unwrap_or("discovery").to_string()
+    } else {
+        draft.model.trim().to_string()
+    };
+    let mut credential = draft
+        .api_key
+        .as_deref()
+        .map(str::trim)
+        .filter(|secret| !secret.is_empty())
+        .map(str::to_string);
+
+    if credential.is_none() {
+        let settings = facade.load()?;
+        if let Some(id) = draft.id.as_deref().map(connection_id).transpose()? {
+            credential = facade.compose(&settings, id)?.credential;
+        }
+    }
+    ensure!(
+        !kind.requires_credential() || credential.is_some(),
+        "This connection needs an API key before models can be loaded"
+    );
+
+    let config = ProviderConfig {
+        kind,
+        base_url,
+        model,
+        credential,
+        capabilities: draft.capabilities.clone().into(),
+        context_window: draft.context_window,
+        reasoning_effort: draft
+            .reasoning_effort
+            .as_deref()
+            .map(str::parse::<ReasoningEffort>)
+            .transpose()?,
+    };
+    let provider = build(config).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let models = provider
+        .list_models()
+        .await
+        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    Ok(models.into_iter().map(model_view).collect())
+}
+
+fn model_view(model: ModelDescriptor) -> ConnectionModelView {
+    ConnectionModelView {
+        id: model.id,
+        context_window: model.context_window,
+        supports_structured_output: model.supports_structured_output,
+    }
 }
 
 pub fn remove(

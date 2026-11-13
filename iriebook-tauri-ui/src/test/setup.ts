@@ -245,6 +245,9 @@ vi.mock("../bindings", () => ({
     translationConnectionsUpsert: vi.fn(),
     translationConnectionsRemove: vi.fn(),
     translationConnectionsSetRole: vi.fn(),
+    translationConnectionsDiscoverModels: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: [] })
+    ),
     translationConnectionsStoreSecret: vi.fn(),
     translationConnectionsClearSecret: vi.fn(),
     translationGenerationPreview: vi.fn(),
