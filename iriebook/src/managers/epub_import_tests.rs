@@ -71,6 +71,30 @@ impl EpubConversionAccess for FakeConversion {
     }
 }
 
+struct PlaceholderConversion;
+
+impl EpubConversionAccess for PlaceholderConversion {
+    fn extract_epub_ast(&self, _epub: &Path, _media_dir: &Path) -> Result<String, IrieBookError> {
+        Ok(json!({
+            "pandoc-api-version": [1, 23, 1, 2],
+            "meta": {},
+            "blocks": [{
+                "t": "RawBlock",
+                "c": ["html", "<span class=\"image placeholder\" data-original-image-src=\"text/images/missing.png\">missing</span>"]
+            }]
+        })
+        .to_string())
+    }
+
+    fn render_markdown_ast(
+        &self,
+        _ast_path: &Path,
+        _output: &Path,
+    ) -> Result<String, IrieBookError> {
+        panic!("render must not be reached for a missing image placeholder")
+    }
+}
+
 fn image(target: &str) -> serde_json::Value {
     json!({"t": "Para", "c": [{"t": "Image", "c": [["", [], []], [], [target, ""]]}]})
 }
@@ -247,6 +271,23 @@ fn missing_body_image_fails_and_cleans_staging() {
     .unwrap_err();
 
     assert!(error.to_string().contains("missing"));
+    assert!(!library.join("book").exists());
+    assert!(hidden_staging_entries(&library).is_empty());
+}
+
+#[test]
+fn pandoc_missing_image_placeholder_is_a_missing_image_error() {
+    let (_temp, library, source) = fixture();
+    let manager = EpubImportManager::new(
+        Arc::new(FakeReader {
+            package: package(Vec::new()),
+        }),
+        Arc::new(PlaceholderConversion),
+    );
+
+    let error = manager.import(&source, &library).unwrap_err();
+
+    assert!(matches!(error, super::EpubImportError::MissingImage { .. }));
     assert!(!library.join("book").exists());
     assert!(hidden_staging_entries(&library).is_empty());
 }
