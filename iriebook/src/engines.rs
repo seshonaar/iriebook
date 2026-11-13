@@ -25,6 +25,7 @@ pub mod text_processing {
 }
 
 pub mod analysis {
+    pub mod analysis_config;
     pub mod word_analyzer;
 }
 
