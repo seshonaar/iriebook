@@ -124,11 +124,17 @@ export function AnalysisResultsPanel() {
               {bookName || t("analysis.header.selectBook")}
             </h2>
             {analysisData && !isLoading && (
-              <p className="text-sm text-muted-foreground">
-                {analysisData.was_cached
-                  ? formatTimeAgo(analysisData.cache_timestamp, t)
-                  : t("analysis.cache.freshAnalysis")}
-              </p>
+              <>
+                <p className="text-sm text-muted-foreground">
+                  {analysisData.was_cached
+                    ? formatTimeAgo(analysisData.cache_timestamp, t)
+                    : t("analysis.cache.freshAnalysis")}
+                </p>
+                <p className="text-sm text-muted-foreground" data-testid="analysis-language-defaults">
+                  {t("analysis.languageDefaults.label")}:{" "}
+                  {t(`analysis.languageDefaults.${analysisData.defaults}`)}
+                </p>
+              </>
             )}
           </div>
           <Button

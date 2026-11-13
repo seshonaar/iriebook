@@ -21,6 +21,20 @@ vi.mock("../bindings", () => ({
     reconcileBookCollection: vi.fn((_previous, incoming) => Promise.resolve({ books: incoming, viewed_book_index: null })),
     restoreBookCollection: vi.fn(books => Promise.resolve({ books, viewed_book_index: books.length ? 0 : null })),
     getBookListView: vi.fn((books: unknown[]) => Promise.resolve({ status: "ok" as const, data: { indices: books.map((_, i) => i), languages: [] } })),
+    getBookAnalysis: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          stats: { total_words: 0, unique_words: 0, excluded_count: 0, top_words: [] },
+          was_cached: false,
+          cache_timestamp: 0,
+          language: "en",
+          selection: "metadata" as const,
+          defaults: "english",
+          defaults_policy_version: 1,
+        },
+      })
+    ),
     createTranslationEdition: vi.fn(),
     companionTextView: vi.fn(() =>
       Promise.resolve({
