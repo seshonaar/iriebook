@@ -198,11 +198,21 @@ describe("TranslationConnectionsSettings — a first connection stays simple", (
         }),
       ),
     );
+    await user.type(
+      screen.getByLabelText("translation.connections.filterModels"),
+      "glm",
+    );
+    const modelOptions = screen
+      .getByLabelText("translation.connections.availableModels")
+      .querySelectorAll("option");
+    expect(Array.from(modelOptions).some(option => option.value === "glm-5.3")).toBe(true);
+    expect(Array.from(modelOptions).some(option => option.value === "deepseek-v4.1-flash")).toBe(false);
+
     await user.selectOptions(
       screen.getByLabelText("translation.connections.availableModels"),
-      "deepseek-v4.1-flash",
+      "glm-5.3",
     );
-    expect(screen.getByLabelText("translation.connections.model")).toHaveValue("deepseek-v4.1-flash");
+    expect(screen.getByLabelText("translation.connections.model")).toHaveValue("glm-5.3");
     expect(screen.getByLabelText("translation.connections.contextWindow")).toHaveValue(1000000);
 
     await user.click(screen.getByRole("button", { name: "translation.connections.save" }));
@@ -212,7 +222,7 @@ describe("TranslationConnectionsSettings — a first connection stays simple", (
       expect.objectContaining({
         kind: "open_code_go",
         name: "Go",
-        model: "deepseek-v4.1-flash",
+        model: "glm-5.3",
         context_window: 1000000,
         api_key: "sk-go-test-key",
       }),
