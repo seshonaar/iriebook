@@ -26,6 +26,7 @@ pub mod publication_attempt;
 pub mod publication_context;
 pub mod publication_language;
 pub mod publication_readiness;
+pub mod series;
 pub mod source_coverage;
 pub mod source_evolution;
 pub mod source_structure;

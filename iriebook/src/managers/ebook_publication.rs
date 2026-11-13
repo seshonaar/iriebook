@@ -20,12 +20,16 @@ use crate::engines::traits::{
     MarkdownTransformEngine, PreviousBooksOutcome, QuoteFixerEngine, ValidatorEngine,
     WhitespaceTrimmerEngine, WordAnalyzerEngine, WordReplacementEngine,
 };
-use crate::resource_access::series_metadata::SeriesMetadataProvider;
+use crate::engines::translation::series_selection::select_series_previous_books;
+use crate::resource_access::series_catalog::SeriesCandidateProvider;
 use crate::resource_access::traits::{ArchiveAccess, CalibreAccess, GitAccess, PandocAccess};
 use crate::resource_access::{config, file};
 use crate::utilities::publication_context::PublicationContext;
 use crate::utilities::publication_language::PublicationLanguageSummary;
-use crate::utilities::types::{BookMetadata, BookRevisionInfo, PdfPageProfile, ReplacePair};
+use crate::utilities::series::{SeriesRequest, SeriesSelection, SeriesStatus};
+use crate::utilities::types::{
+    BookMetadata, BookRevisionInfo, PdfPageProfile, ReplacePair, SeriesBook, roman_numeral,
+};
 
 /// Publication limitations that must be disclosed, not hidden in comments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,6 +81,8 @@ pub struct PublicationResult {
     pub language: Option<PublicationLanguageSummary>,
     /// Whether the previous-books page was rendered, unnecessary, or skipped for lack of labels.
     pub previous_books: PreviousBooksOutcome,
+    /// Typed series selection, or `None` when publishing/validation did not evaluate series.
+    pub series: Option<SeriesSelection>,
     /// Typed limitations the caller must disclose.
     pub limitations: Vec<PublicationLimitation>,
 }
@@ -131,7 +137,7 @@ pub struct EbookPublicationManager {
     calibre_access: Arc<dyn CalibreAccess>,
     archive_access: Arc<dyn ArchiveAccess>,
     git_access: Arc<dyn GitAccess>,
-    series_metadata_provider: Arc<dyn SeriesMetadataProvider>,
+    series_candidate_provider: Arc<dyn SeriesCandidateProvider>,
 }
 
 impl EbookPublicationManager {
@@ -148,7 +154,7 @@ impl EbookPublicationManager {
         calibre_access: Arc<dyn CalibreAccess>,
         archive_access: Arc<dyn ArchiveAccess>,
         git_access: Arc<dyn GitAccess>,
-        series_metadata_provider: Arc<dyn SeriesMetadataProvider>,
+        series_candidate_provider: Arc<dyn SeriesCandidateProvider>,
     ) -> Self {
         Self {
             validator,
@@ -161,7 +167,7 @@ impl EbookPublicationManager {
             calibre_access,
             archive_access,
             git_access,
-            series_metadata_provider,
+            series_candidate_provider,
         }
     }
 
@@ -275,6 +281,7 @@ impl EbookPublicationManager {
 
         // Stage 3: Output Generation
         let mut previous_books_outcome = PreviousBooksOutcome::NotNeeded;
+        let mut series_selection = None;
         let mut limitations = Vec::new();
         let (
             output_path_result,
@@ -305,9 +312,9 @@ impl EbookPublicationManager {
                 revision_info.as_ref(),
             )?;
 
-            let previous_books = self
-                .series_metadata_provider
-                .previous_books_for(input_path, metadata)?;
+            let selection = self.evaluate_series(context);
+            let previous_books = series_books(&selection);
+            series_selection = Some(selection);
             previous_books_outcome = self.markdown_transformer.generate_previous_books_page(
                 book_folder,
                 context.language.labels(),
@@ -463,8 +470,22 @@ impl EbookPublicationManager {
             command_outputs,
             language: Some(language),
             previous_books: previous_books_outcome,
+            series: series_selection,
             limitations,
         })
+    }
+
+    fn evaluate_series(&self, context: &PublicationContext) -> SeriesSelection {
+        let request = context.series_request();
+        match &request {
+            SeriesRequest::NotInSeries => SeriesSelection::terminal(SeriesStatus::NotInSeries),
+            SeriesRequest::Unregistered { .. } => {
+                SeriesSelection::terminal(SeriesStatus::Unregistered)
+            }
+            SeriesRequest::Registered { .. } => {
+                select_series_previous_books(&request, self.series_candidate_provider.candidates())
+            }
+        }
     }
 
     fn get_book_revision_info(&self, book_folder: &Path) -> Option<BookRevisionInfo> {
@@ -504,6 +525,20 @@ impl EbookPublicationManager {
 
         None
     }
+}
+
+fn series_books(selection: &SeriesSelection) -> Vec<SeriesBook> {
+    selection
+        .selected
+        .iter()
+        .map(|candidate| SeriesBook {
+            title: candidate.title.clone(),
+            author: candidate.author.clone(),
+            collection: candidate.collection.clone(),
+            position: candidate.position,
+            roman_position: roman_numeral(candidate.position),
+        })
+        .collect()
 }
 
 fn profile_pdf_output_path(output_epub: &Path, profile: PdfPageProfile) -> Result<PathBuf> {
@@ -571,6 +606,10 @@ fn serialize_pandoc_metadata(metadata: &serde_yaml::Value) -> Result<String> {
 }
 
 #[cfg(test)]
+#[path = "ebook_publication_series_tests.rs"]
+mod series_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::engines::analysis::word_analyzer::WordAnalyzer;
@@ -583,7 +622,8 @@ mod tests {
     use crate::resource_access::calibre::CalibreConverter;
     use crate::resource_access::git::GitClient;
     use crate::resource_access::pandoc::PandocConverter;
-    use crate::resource_access::series_metadata::WorkspaceSeriesMetadataProvider;
+    use crate::resource_access::series_catalog::WorkspaceSeriesCandidateProvider;
+    use crate::resource_access::translation_store::TranslationStore;
     use crate::utilities::types::PublicationOptions;
     use std::fs;
     use tempfile::TempDir;
@@ -605,8 +645,12 @@ mod tests {
             Arc::new(CalibreConverter),
             Arc::new(ZipArchiver),
             Arc::new(GitClient),
-            Arc::new(WorkspaceSeriesMetadataProvider::new(workspace_path)),
+            Arc::new(WorkspaceSeriesCandidateProvider::new(workspace_path)),
         )
+    }
+
+    fn register_source(book_path: &Path) {
+        TranslationStore::initialize_source(book_path).unwrap();
     }
 
     fn test_context(input_path: &Path, options: PublicationOptions) -> PublicationContext {
@@ -852,6 +896,8 @@ mod tests {
             previous_dir.join("metadata.yaml"),
             "---\ntitle: Primul volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 1\n---\n",
         )?;
+        fs::write(previous_dir.join("book.md"), "# Primul volum")?;
+        register_source(&previous_dir.join("book.md"));
 
         let current_dir = temp_dir.path().join("current");
         fs::create_dir_all(&current_dir)?;
@@ -863,6 +909,7 @@ mod tests {
             current_dir.join("metadata.yaml"),
             "---\ntitle: Al doilea volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 2\nlanguage: ro-RO\n---\n",
         )?;
+        register_source(&input_path);
 
         let manager = create_test_manager_for_workspace(temp_dir.path().to_path_buf());
         manager.publish(PublishArgs {
@@ -907,6 +954,8 @@ mod tests {
             previous_dir.join("metadata.yaml"),
             "---\ntitle: Primul volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 1\nlanguage: ro-RO\n---\n",
         )?;
+        fs::write(previous_dir.join("book.md"), "# Primul volum")?;
+        register_source(&previous_dir.join("book.md"));
 
         let current_dir = temp_dir.path().join("current");
         fs::create_dir_all(&current_dir)?;
@@ -917,6 +966,7 @@ mod tests {
             current_dir.join("metadata.yaml"),
             "---\ntitle: Al doilea volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 2\nlanguage: fr-FR\n---\n",
         )?;
+        register_source(&input_path);
 
         let manager = create_test_manager_for_workspace(temp_dir.path().to_path_buf());
         let result = manager.publish(PublishArgs {
@@ -954,6 +1004,8 @@ mod tests {
             previous_dir.join("metadata.yaml"),
             "---\ntitle: Oracolul\nauthor: Iulia Balint\nbelongs-to-collection: Cronicile Vampirilor\ngroup-position: 1\n---\n",
         )?;
+        fs::write(previous_dir.join("book.md"), "# Oracolul")?;
+        register_source(&previous_dir.join("book.md"));
 
         let current_dir = temp_dir.path().join("current");
         fs::create_dir_all(&current_dir)?;
@@ -965,6 +1017,7 @@ mod tests {
             current_dir.join("metadata.yaml"),
             "---\ntitle: Războinicul\nauthor: Iulia Balint\nbelongs-to-collection: Cronicile Vampirilor\ngroup-position: 2\nlanguage: ro-RO\n---\n",
         )?;
+        register_source(&input_path);
 
         let mut book_config = crate::utilities::types::BookConfig::default();
         book_config.pdf.active_profile = PdfPageProfile::Bookbite;

@@ -7,7 +7,7 @@ use crate::utilities::{
     source_coverage::SourceChangeCoverage,
     source_coverage::{ChapterSourceCoverage, SourceCoverageReport, SourceCoverageStatus},
     source_evolution::{SourceChange, SourceChangeId, SourceChangeKind, SourceSpan},
-    translation::{EditionId, SourceId},
+    translation::{EditionId, LanguageTag, SourceId},
     translation_chapters::{ChapterId, SectionKind},
     types::{BookMetadata, PublicationOptions},
 };
@@ -106,9 +106,10 @@ fn fixture(
     contents.insert(manuscript.id.clone(), manuscript.text);
     contents.insert(covered.id.clone(), covered.text);
     let mut context = context("en");
-    context.identity = PublicationIdentity {
-        source_id: Some(state.source_id),
-        edition_id: Some(state.edition_id),
+    context.identity = PublicationIdentity::Edition {
+        edition_id: state.edition_id,
+        source_id: state.source_id,
+        target_language: LanguageTag::parse("en").unwrap(),
     };
     Fixture {
         state,
@@ -608,9 +609,10 @@ fn golden_fixture() -> Fixture {
     contents.insert(manuscript.id.clone(), manuscript.text);
     contents.insert(covered.id.clone(), covered.text);
     let mut context = context("en-US");
-    context.identity = PublicationIdentity {
-        source_id: Some(state.source_id),
-        edition_id: Some(state.edition_id),
+    context.identity = PublicationIdentity::Edition {
+        edition_id: state.edition_id,
+        source_id: state.source_id,
+        target_language: LanguageTag::parse("en").unwrap(),
     };
     Fixture {
         state,

@@ -6,7 +6,7 @@ use crate::utilities::{
     publication_language::PublicationLanguageProfile,
     types::PublicationOptions,
 };
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use std::path::Path;
 
 pub fn for_book(
@@ -19,11 +19,12 @@ pub fn for_book(
         .unwrap_or_else(|| Path::new("."));
     let metadata = file::load_metadata(book_path)?.unwrap_or_default();
     let edition = TranslationStore::load_edition(book_folder)?;
-    let source = if edition.is_none() {
-        TranslationStore::load_source(book_folder)?
-    } else {
-        None
-    };
+    let source = TranslationStore::load_source(book_folder)?;
+    ensure!(
+        edition.is_none() || source.is_none(),
+        "Conflicting source and edition manifests in {}; resolve the folder's role before continuing",
+        book_folder.display()
+    );
 
     let edition_target = edition
         .as_ref()
@@ -34,15 +35,16 @@ pub fn for_book(
     );
 
     let identity = match (&edition, &source) {
-        (Some(edition), _) => PublicationIdentity {
-            source_id: Some(edition.source_id),
-            edition_id: Some(edition.edition_id),
+        (Some(edition), None) => PublicationIdentity::Edition {
+            edition_id: edition.edition_id,
+            source_id: edition.source_id,
+            target_language: edition.target_language.clone(),
         },
-        (None, Some(source)) => PublicationIdentity {
-            source_id: Some(source.source_id),
-            edition_id: None,
+        (None, Some(source)) => PublicationIdentity::Original {
+            source_id: source.source_id,
         },
-        _ => PublicationIdentity::default(),
+        (None, None) => PublicationIdentity::Unregistered,
+        (Some(_), Some(_)) => unreachable!("conflicting manifests were rejected above"),
     };
 
     Ok(PublicationContext::from_selection(
@@ -53,3 +55,7 @@ pub fn for_book(
         selection,
     ))
 }
+
+#[cfg(test)]
+#[path = "publication_context_tests.rs"]
+mod tests;

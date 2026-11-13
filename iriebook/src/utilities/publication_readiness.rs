@@ -159,9 +159,15 @@ impl<'a> ReadinessEvidence<'a> {
         context: &PublicationContext,
         assessment: Option<AssessmentInfo>,
     ) -> Result<PublicationReadiness, ReadinessError> {
-        if context.identity.edition_id != Some(self.state.edition_id)
-            || context.identity.source_id != Some(self.state.source_id)
-        {
+        let matches_state = matches!(
+            &context.identity,
+            crate::utilities::publication_context::PublicationIdentity::Edition {
+                edition_id,
+                source_id,
+                ..
+            } if *edition_id == self.state.edition_id && *source_id == self.state.source_id
+        );
+        if !matches_state {
             return Err(ReadinessError::ContextMismatch);
         }
         let manuscript = self.contents.get(&self.state.manuscript).ok_or_else(|| {

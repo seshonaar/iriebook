@@ -5,16 +5,48 @@ use crate::utilities::{
         LanguageMismatch, LanguageSelection, PublicationLanguageProfile,
         PublicationLanguageSelection, PublicationLanguageSummary,
     },
+    series::{SeriesIdentity, SeriesRequest},
     translation::{EditionId, LanguageTag, SourceId},
     types::{BookMetadata, PublicationOptions},
 };
 use std::path::PathBuf;
 
 /// Stable identity forms publication may need without importing UI types.
+///
+/// This is the one canonical identity. The edition variant makes source, edition, and target
+/// language indivisible; there is no edition-without-language or language-without-edition state.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct PublicationIdentity {
-    pub source_id: Option<SourceId>,
-    pub edition_id: Option<EditionId>,
+pub enum PublicationIdentity {
+    #[default]
+    Unregistered,
+    Original {
+        source_id: SourceId,
+    },
+    Edition {
+        edition_id: EditionId,
+        source_id: SourceId,
+        target_language: LanguageTag,
+    },
+}
+
+impl PublicationIdentity {
+    pub fn series_identity(&self) -> Option<SeriesIdentity> {
+        match self {
+            Self::Unregistered => None,
+            Self::Original { source_id } => Some(SeriesIdentity::Original {
+                source_id: *source_id,
+            }),
+            Self::Edition {
+                edition_id,
+                source_id,
+                target_language,
+            } => Some(SeriesIdentity::Edition {
+                edition_id: *edition_id,
+                source_id: *source_id,
+                target_language: target_language.clone(),
+            }),
+        }
+    }
 }
 
 /// Everything one publication or readiness read needs about the active book.
@@ -51,6 +83,18 @@ impl PublicationContext {
             invalid_metadata_language: selection.invalid_metadata_language,
             selected_language_tag: selection.selected_tag,
         }
+    }
+
+    /// Derive the one series request from the canonical identity and metadata on access, so a
+    /// mutated identity can never leave a stale stored request.
+    pub fn series_request(&self) -> SeriesRequest {
+        let identity = self.identity.series_identity();
+        SeriesRequest::from_parts(
+            self.book_path.as_path(),
+            self.metadata.belongs_to_collection.as_deref(),
+            self.metadata.group_position,
+            identity.as_ref(),
+        )
     }
 
     pub fn language_summary(&self) -> PublicationLanguageSummary {
