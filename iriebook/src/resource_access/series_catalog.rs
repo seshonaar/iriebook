@@ -3,11 +3,14 @@
 //! Discovery shapes candidates and reports every incomplete read as a typed issue. It applies no
 //! collection, language, position, or title equivalence policy; that belongs to the pure engine.
 
-use crate::resource_access::{file, translation_store::TranslationStore};
+use crate::resource_access::{
+    file,
+    translation_store::TranslationStore,
+    workspace_walk::{WorkspaceWalkIssue, walk_workspace_directories},
+};
 use crate::utilities::series::{
     SeriesCandidate, SeriesCandidateSet, SeriesDiscoveryIssue, SeriesIdentity, SeriesRegistration,
 };
-use std::fs;
 use std::path::{Path, PathBuf};
 
 pub trait SeriesCandidateProvider: Send + Sync {
@@ -28,10 +31,21 @@ impl SeriesCandidateProvider for WorkspaceSeriesCandidateProvider {
     fn candidates(&self) -> SeriesCandidateSet {
         let mut set = SeriesCandidateSet::default();
         let search_root = series_search_root(&self.workspace_path);
-        let mut metadata_paths = Vec::new();
-        collect_metadata_paths(&search_root, &mut metadata_paths, &mut set.issues);
+        let mut directories = Vec::new();
+        let mut walk_issues = Vec::new();
+        walk_workspace_directories(
+            &search_root,
+            &mut |directory| directories.push(directory.to_path_buf()),
+            &mut walk_issues,
+        );
+        set.issues
+            .extend(walk_issues.into_iter().map(series_walk_issue));
 
-        for metadata_path in metadata_paths {
+        for directory in directories {
+            let metadata_path = directory.join("metadata.yaml");
+            if !metadata_path.is_file() {
+                continue;
+            }
             if let Some(candidate) = read_candidate(&metadata_path, &mut set.issues) {
                 set.candidates.push(candidate);
             }
@@ -205,43 +219,10 @@ fn series_search_root(path: &Path) -> PathBuf {
     path.to_path_buf()
 }
 
-fn collect_metadata_paths(
-    dir: &Path,
-    paths: &mut Vec<PathBuf>,
-    issues: &mut Vec<SeriesDiscoveryIssue>,
-) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => {
-            issues.push(SeriesDiscoveryIssue::TraversalFailure {
-                path: dir.to_path_buf(),
-            });
-            return;
-        }
-    };
-
-    for entry in entries {
-        let entry = match entry {
-            Ok(entry) => entry,
-            Err(_) => {
-                issues.push(SeriesDiscoveryIssue::TraversalFailure {
-                    path: dir.to_path_buf(),
-                });
-                continue;
-            }
-        };
-        let path = entry.path();
-
-        if path.is_dir() {
-            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
-                continue;
-            };
-            if matches!(name, ".git" | "target" | "yard" | "irie" | "node_modules") {
-                continue;
-            }
-            collect_metadata_paths(&path, paths, issues);
-        } else if path.file_name().and_then(|name| name.to_str()) == Some("metadata.yaml") {
-            paths.push(path);
+fn series_walk_issue(issue: WorkspaceWalkIssue) -> SeriesDiscoveryIssue {
+    match issue {
+        WorkspaceWalkIssue::TraversalFailure { path } => {
+            SeriesDiscoveryIssue::TraversalFailure { path }
         }
     }
 }

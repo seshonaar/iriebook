@@ -15,6 +15,7 @@ use crate::{
     utilities::{
         companion_apply::{
             CompanionApplyFailure, CompanionApplyRequest, CompanionApplyRequestFailureCode,
+            CompanionOwnerScope,
         },
         companion_generation::CompanionStoreFailureKind,
         companion_proposal::{
@@ -82,10 +83,10 @@ impl CompanionApplyManager {
             return Err(CompanionApplyFailure::AlreadyApplied);
         }
 
-        let source_edition = self.source.source_edition();
-        if source_edition != proposal.provenance.source_edition {
+        let source_identity = self.source.source_identity();
+        if source_identity != proposal.provenance.source_identity {
             return Err(CompanionApplyFailure::InvalidApplyRequest {
-                code: CompanionApplyRequestFailureCode::EditionMismatch,
+                code: CompanionApplyRequestFailureCode::SourceIdentityMismatch,
             });
         }
         let current_source = self
@@ -215,28 +216,17 @@ impl CompanionApplyManager {
     }
 
     fn verify_owner_scope(&self) -> Result<(), CompanionApplyFailure> {
-        if self.owner_edition.is_nil() {
-            return Err(CompanionApplyFailure::InvalidApplyRequest {
+        let scope = CompanionOwnerScope {
+            owner: self.owner_edition,
+            store: self.store.owner_edition().map_err(map_store)?,
+            title_target: self.title_target.edition_id().map_err(map_target)?,
+            blurb_target: self.blurb_target.edition_id().map_err(map_target)?,
+        };
+        scope
+            .verify()
+            .map_err(|_| CompanionApplyFailure::InvalidApplyRequest {
                 code: CompanionApplyRequestFailureCode::EditionMismatch,
-            });
-        }
-        let store_owner = self.store.owner_edition().map_err(map_store)?;
-        if store_owner != self.owner_edition {
-            return Err(CompanionApplyFailure::InvalidApplyRequest {
-                code: CompanionApplyRequestFailureCode::EditionMismatch,
-            });
-        }
-        for target in [&self.title_target, &self.blurb_target] {
-            match target.edition_id().map_err(map_target)? {
-                owner if owner == self.owner_edition => {}
-                _ => {
-                    return Err(CompanionApplyFailure::InvalidApplyRequest {
-                        code: CompanionApplyRequestFailureCode::EditionMismatch,
-                    });
-                }
-            }
-        }
-        Ok(())
+            })
     }
 }
 

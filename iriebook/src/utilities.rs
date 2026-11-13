@@ -15,6 +15,7 @@ pub mod chapter_operations;
 pub mod companion_apply;
 pub mod companion_generation;
 pub mod companion_proposal;
+pub mod companion_text;
 pub mod diff_trimmer;
 pub mod editorial;
 pub mod editorial_drafts;

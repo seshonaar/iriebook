@@ -21,7 +21,8 @@ use crate::{
         },
         companion_proposal::{
             CompanionModelIdentity, CompanionProposal, CompanionProposalId,
-            CompanionSourceSnapshot, CompanionTarget, CompanionTargetBaseline,
+            CompanionSourceIdentity, CompanionSourceSnapshot, CompanionTarget,
+            CompanionTargetBaseline,
         },
         hash::sha256_hex_bytes,
         translation::EditionId,
@@ -44,7 +45,9 @@ const TRANSLATED: &str = "# Chapter\n\nA [link](https://example.com).\n\nNote[^1
 
 fn context() -> CompanionGenerationContext {
     CompanionGenerationContext {
-        source_edition: EditionId::new(),
+        source_identity: CompanionSourceIdentity::Edition {
+            edition_id: EditionId::new(),
+        },
         target: CompanionTarget::Blurb,
         target_baseline: CompanionTargetBaseline::from_text(CompanionTarget::Blurb, "Old blurb"),
         source: CompanionSourceSnapshot::new(SOURCE),
@@ -201,6 +204,10 @@ impl CompanionProposalStore for RecordingStore {
             .cloned())
     }
 
+    fn list_proposals(&self) -> Result<Vec<CompanionProposal>, CompanionStoreError> {
+        Ok(self.proposals.lock().unwrap().clone())
+    }
+
     fn append_application(
         &self,
         _proposal: &CompanionProposal,
@@ -299,7 +306,7 @@ async fn success_publishes_one_immutable_proposal_with_identity_and_budget() {
     assert_eq!(proposal.provenance.target_baseline, context.target_baseline);
 
     let reassembled = CompanionGenerationContext {
-        source_edition: proposal.provenance.source_edition,
+        source_identity: proposal.provenance.source_identity,
         target: proposal.target,
         target_baseline: proposal.provenance.target_baseline.clone(),
         source: proposal.provenance.source.clone(),

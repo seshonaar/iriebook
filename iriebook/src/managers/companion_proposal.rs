@@ -74,7 +74,7 @@ impl CompanionProposalGenerator {
         }
 
         let provenance = CompanionProvenance {
-            source_edition: context.source_edition,
+            source_identity: context.source_identity,
             source_language: context.source_language,
             target_language: context.target_language,
             review_language: context.review_language,

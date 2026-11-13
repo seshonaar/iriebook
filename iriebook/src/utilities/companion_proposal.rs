@@ -6,14 +6,14 @@
 use crate::utilities::{
     chapter_operations::ReasoningEffort,
     hash::{sha256_hex, sha256_hex_bytes},
-    translation::EditionId,
+    translation::{EditionId, SourceId},
 };
 use chrono::{DateTime, Utc};
 use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub const COMPANION_PROPOSAL_FORMAT_VERSION: u32 = 2;
+pub const COMPANION_PROPOSAL_FORMAT_VERSION: u32 = 3;
 pub const COMPANION_APPLICATION_FORMAT_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -21,6 +21,34 @@ pub const COMPANION_APPLICATION_FORMAT_VERSION: u32 = 2;
 pub enum CompanionTarget {
     Title,
     Blurb,
+}
+
+/// The manifest identity a companion source snapshot came from.
+///
+/// An original book has only a `SourceProject`/`SourceId`; a translation edition has an
+/// `EditionManifest`/`EditionId`. Title and blurb generation must work from the original that a
+/// translation descends from, so a source identity cannot require an edition id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CompanionSourceIdentity {
+    Original { source_id: SourceId },
+    Edition { edition_id: EditionId },
+}
+
+impl CompanionSourceIdentity {
+    pub fn is_nil(self) -> bool {
+        match self {
+            Self::Original { source_id } => source_id.is_nil(),
+            Self::Edition { edition_id } => edition_id.is_nil(),
+        }
+    }
+
+    pub(crate) fn validate(self) -> Result<(), CompanionViolation> {
+        if self.is_nil() {
+            return Err(CompanionViolation::InvalidSourceIdentity);
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -286,7 +314,7 @@ impl CompanionTargetBaseline {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CompanionProvenance {
-    pub source_edition: EditionId,
+    pub source_identity: CompanionSourceIdentity,
     pub source_language: String,
     pub target_language: String,
     pub review_language: String,
@@ -356,6 +384,7 @@ impl CompanionProposal {
         if self.provenance.target_baseline.target() != self.target {
             return Err(CompanionViolation::TargetBaselineMismatch);
         }
+        self.provenance.source_identity.validate()?;
         self.provenance.source.validate()?;
         self.provenance.target_baseline.validate()?;
         self.provenance.prompt.validate()?;
@@ -484,6 +513,8 @@ pub enum CompanionViolation {
     UnsupportedFormat(u32),
     #[error("companion proposed text is empty")]
     EmptyProposedText,
+    #[error("companion source identity is invalid")]
+    InvalidSourceIdentity,
     #[error("companion source snapshot is invalid")]
     InvalidSourceSnapshot,
     #[error("companion target baseline is invalid")]

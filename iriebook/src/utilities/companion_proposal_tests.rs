@@ -13,7 +13,9 @@ fn prompt(target: CompanionTarget) -> CompanionPromptIdentity {
 
 fn provenance(target: CompanionTarget, source: &str) -> CompanionProvenance {
     CompanionProvenance {
-        source_edition: EditionId::new(),
+        source_identity: CompanionSourceIdentity::Edition {
+            edition_id: EditionId::new(),
+        },
         source_language: "ro".into(),
         target_language: "en".into(),
         review_language: "en".into(),
