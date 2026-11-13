@@ -2,8 +2,8 @@ use super::*;
 use crate::{
     resource_access::translation_store::TranslationStore,
     utilities::{
-        companion_proposal::{CompanionTarget, CompanionTargetBaseline},
-        translation::{EditionManifest, SourceId},
+        companion_proposal::{CompanionSourceIdentity, CompanionTarget, CompanionTargetBaseline},
+        translation::{EditionManifest, SourceId, SourceProject},
     },
 };
 use std::fs;
@@ -18,6 +18,13 @@ fn edition_book() -> TempDir {
     fs::write(temp.path().join("manuscript.md"), "# Book\n").unwrap();
     let edition = EditionManifest::new(SourceId::new(), "Book", "ro", "en").unwrap();
     TranslationStore::create_edition(temp.path(), &edition).unwrap();
+    temp
+}
+
+fn source_book() -> TempDir {
+    let temp = TempDir::new().unwrap();
+    fs::write(temp.path().join("manuscript.md"), "# Book\n").unwrap();
+    TranslationStore::initialize_source(&temp.path().join("manuscript.md")).unwrap();
     temp
 }
 
@@ -254,6 +261,62 @@ fn blurb_create_replace_and_no_clobber() {
         CompanionTargetError::Stale
     );
     assert!(!blurb_path(temp.path()).exists());
+}
+
+#[test]
+fn source_reader_identity_is_original_or_edition() {
+    let source = source_book();
+    let source_id = TranslationStore::load_source(source.path())
+        .unwrap()
+        .unwrap()
+        .source_id;
+    write_metadata(source.path(), "title: Source title\n");
+    fs::write(blurb_path(source.path()), "Source blurb").unwrap();
+    let reader = LocalCompanionSourceReader::new(source.path()).unwrap();
+    assert_eq!(
+        reader.source_identity(),
+        CompanionSourceIdentity::Original { source_id }
+    );
+    assert!(reader.source_language().is_none());
+    assert_eq!(
+        reader.read_snapshot(CompanionTarget::Title).unwrap().text,
+        "Source title"
+    );
+
+    let edition = edition_book();
+    let edition_id = TranslationStore::load_edition(edition.path())
+        .unwrap()
+        .unwrap()
+        .edition_id;
+    let reader = LocalCompanionSourceReader::new(edition.path()).unwrap();
+    assert_eq!(
+        reader.source_identity(),
+        CompanionSourceIdentity::Edition { edition_id }
+    );
+    assert_eq!(reader.source_language().unwrap().as_str(), "en");
+}
+
+#[test]
+fn source_reader_types_missing_and_ambiguous_identity() {
+    let empty = book();
+    assert_eq!(
+        LocalCompanionSourceReader::new(empty.path()).unwrap_err(),
+        CompanionSourceError::Unavailable(CompanionSourceFailureCode::SourceIdentityMissing)
+    );
+
+    let both = edition_book();
+    let project = SourceProject::new("manuscript.md".into()).unwrap();
+    let state = both.path().join(".iriebook/translations");
+    fs::create_dir_all(&state).unwrap();
+    fs::write(
+        state.join("project.json"),
+        serde_json::to_vec(&project).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        LocalCompanionSourceReader::new(both.path()).unwrap_err(),
+        CompanionSourceError::Unavailable(CompanionSourceFailureCode::SourceIdentityAmbiguous)
+    );
 }
 
 #[test]

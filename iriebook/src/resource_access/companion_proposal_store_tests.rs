@@ -4,7 +4,8 @@ use crate::{
     utilities::{
         companion_proposal::{
             CompanionApplyIntent, CompanionModelIdentity, CompanionPromptIdentity,
-            CompanionProvenance, CompanionSourceSnapshot, CompanionTarget, CompanionTargetBaseline,
+            CompanionProvenance, CompanionSourceIdentity, CompanionSourceSnapshot, CompanionTarget,
+            CompanionTargetBaseline,
         },
         translation::{EditionId, EditionManifest, SourceId},
     },
@@ -28,7 +29,9 @@ fn proposal(target: CompanionTarget, source: &str, proposed: &str) -> CompanionP
         review_language: "en".into(),
     };
     let provenance = CompanionProvenance {
-        source_edition: crate::utilities::translation::EditionId::new(),
+        source_identity: CompanionSourceIdentity::Edition {
+            edition_id: crate::utilities::translation::EditionId::new(),
+        },
         source_language: "ro".into(),
         target_language: "en".into(),
         review_language: "en".into(),
@@ -156,6 +159,94 @@ fn v1_proposal_is_refused_as_unsupported_not_corrupt() {
 }
 
 #[test]
+fn listing_is_ordered_and_ignores_non_json_residue() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    assert!(store.list_proposals().unwrap().is_empty());
+
+    let now = Utc::now();
+    let mut oldest = proposal(CompanionTarget::Blurb, "source", "oldest");
+    oldest.provenance.created_at = now - chrono::Duration::seconds(30);
+    let mut middle = proposal(CompanionTarget::Blurb, "source", "middle");
+    middle.provenance.created_at = now - chrono::Duration::seconds(10);
+    let mut newest = proposal(CompanionTarget::Blurb, "source", "newest");
+    newest.provenance.created_at = now;
+    for proposal in [&oldest, &middle, &newest] {
+        store.publish_proposal(proposal).unwrap();
+    }
+    let proposals = store.list_proposals().unwrap();
+    assert_eq!(proposals.len(), 3);
+    assert_eq!(proposals[0].id, newest.id);
+    assert_eq!(proposals[2].id, oldest.id);
+
+    let proposals_folder = temp
+        .path()
+        .join("book/.iriebook/translation/companion/proposals");
+    fs::write(proposals_folder.join(".tmp-killed"), "not json").unwrap();
+    fs::write(proposals_folder.join("notes.txt"), "not json").unwrap();
+    assert_eq!(store.list_proposals().unwrap().len(), 3);
+}
+
+#[test]
+fn listing_is_all_or_nothing_when_a_record_is_bad() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    let valid = proposal(CompanionTarget::Blurb, "source", "valid");
+    store.publish_proposal(&valid).unwrap();
+    let proposals_folder = temp
+        .path()
+        .join("book/.iriebook/translation/companion/proposals");
+    fs::write(proposals_folder.join("corrupt.json"), "not json").unwrap();
+
+    assert!(matches!(
+        store.list_proposals(),
+        Err(CompanionStoreError::Corrupt(_))
+    ));
+
+    fs::remove_file(proposals_folder.join("corrupt.json")).unwrap();
+    let mut v2 = serde_json::to_value(&valid).unwrap();
+    v2["format_version"] = serde_json::json!(2);
+    fs::write(
+        proposals_folder.join(format!("{}.json", CompanionProposalId::new())),
+        serde_json::to_string(&v2).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        store.list_proposals().unwrap_err(),
+        CompanionStoreError::UnsupportedFormat(2)
+    );
+}
+
+#[test]
+fn v2_proposal_is_refused_as_unsupported_not_corrupt() {
+    let temp = TempDir::new().unwrap();
+    let store = store(&temp);
+    let proposal = proposal(CompanionTarget::Blurb, "source", "translated");
+    let proposals = temp
+        .path()
+        .join("book/.iriebook/translation/companion/proposals");
+    fs::create_dir_all(&proposals).unwrap();
+    let path = proposals.join(format!("{}.json", proposal.id));
+    let mut value = serde_json::to_value(&proposal).unwrap();
+    value["format_version"] = serde_json::json!(2);
+    let fixture = serde_json::to_string(&value).unwrap();
+    fs::write(&path, &fixture).unwrap();
+
+    assert_eq!(
+        store.read_proposal(proposal.id).unwrap_err(),
+        CompanionStoreError::UnsupportedFormat(2)
+    );
+    assert_eq!(fs::read_to_string(&path).unwrap(), fixture);
+    assert!(
+        !temp
+            .path()
+            .join("book/.iriebook/translation/companion/applications")
+            .join(proposal.id.to_string())
+            .exists()
+    );
+}
+
+#[test]
 fn application_is_append_only_and_unique() {
     let temp = TempDir::new().unwrap();
     let store = store(&temp);
@@ -197,6 +288,18 @@ impl CompanionProposalStore for MemoryCompanionStore {
         id: CompanionProposalId,
     ) -> Result<Option<CompanionProposal>, CompanionStoreError> {
         Ok(self.proposals.lock().unwrap().get(&id).cloned())
+    }
+
+    fn list_proposals(&self) -> Result<Vec<CompanionProposal>, CompanionStoreError> {
+        let mut proposals: Vec<_> = self.proposals.lock().unwrap().values().cloned().collect();
+        proposals.sort_by(|left, right| {
+            right
+                .provenance
+                .created_at
+                .cmp(&left.provenance.created_at)
+                .then_with(|| left.id.to_string().cmp(&right.id.to_string()))
+        });
+        Ok(proposals)
     }
 
     fn append_application(

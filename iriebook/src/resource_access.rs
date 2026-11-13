@@ -22,6 +22,7 @@ pub mod assessment_store;
 pub mod calibre;
 pub mod chapter_operations;
 pub mod command;
+pub mod companion_book_context;
 pub mod companion_proposal_store;
 pub mod companion_target;
 pub mod config;
@@ -42,6 +43,7 @@ pub mod pandoc;
 pub mod publication_attempt_store;
 pub mod publication_context;
 pub mod series_catalog;
+pub mod source_locator;
 pub mod source_update_proposal_store;
 pub mod traits;
 pub mod translation_connections;
@@ -50,6 +52,7 @@ pub mod translation_knowledge;
 pub mod translation_provider;
 pub mod translation_providers;
 pub mod translation_store;
+pub mod workspace_walk;
 
 // Re-export commonly used types for convenience
 pub use credential_storage::CredentialStore;

@@ -5,8 +5,8 @@ use crate::{
         chapter_operations::ReasoningEffort,
         companion_generation::{CompanionContextFailureCode, CompanionGenerationContext},
         companion_proposal::{
-            CompanionModelIdentity, CompanionSourceSnapshot, CompanionTarget,
-            CompanionTargetBaseline,
+            CompanionModelIdentity, CompanionSourceIdentity, CompanionSourceSnapshot,
+            CompanionTarget, CompanionTargetBaseline,
         },
         hash::sha256_hex,
         translation::EditionId,
@@ -16,7 +16,9 @@ use serde::Serialize;
 
 fn context() -> CompanionGenerationContext {
     CompanionGenerationContext {
-        source_edition: EditionId::new(),
+        source_identity: CompanionSourceIdentity::Edition {
+            edition_id: EditionId::new(),
+        },
         target: CompanionTarget::Blurb,
         target_baseline: CompanionTargetBaseline::from_text(CompanionTarget::Blurb, "Old blurb"),
         source: CompanionSourceSnapshot::new("# Source\n\nA [link](https://example.com).\n"),

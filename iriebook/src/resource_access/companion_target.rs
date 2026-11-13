@@ -8,9 +8,12 @@ use crate::{
     resource_access::translation_store::{TranslationStore, atomic_write_bytes},
     utilities::{
         companion_apply::{CompanionSourceFailureCode, CompanionTargetIneligibleCode},
-        companion_proposal::{CompanionSourceSnapshot, CompanionTarget, CompanionTargetBaseline},
+        companion_proposal::{
+            CompanionSourceIdentity, CompanionSourceSnapshot, CompanionTarget,
+            CompanionTargetBaseline,
+        },
         hash::sha256_hex_bytes,
-        translation::EditionId,
+        translation::{EditionId, LanguageTag},
     },
 };
 use serde_yaml::Value;
@@ -28,18 +31,25 @@ pub enum CompanionTargetObservation {
     MissingBlurb,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CompanionTargetError {
+    #[error("companion target is ineligible: {0:?}")]
     Ineligible(CompanionTargetIneligibleCode),
+    #[error("companion target edition does not match its owner")]
     EditionMismatch,
+    #[error("companion target changed since it was read")]
     Stale,
+    #[error("companion target read failed: {0}")]
     Io(String),
+    #[error("companion target write failed: {0}")]
     Write(String),
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CompanionSourceError {
+    #[error("companion source is unavailable: {0:?}")]
     Unavailable(CompanionSourceFailureCode),
+    #[error("companion source read failed")]
     Io,
 }
 
@@ -55,7 +65,7 @@ pub trait CompanionTargetResource: Send + Sync + Debug {
 }
 
 pub trait CompanionSourceReader: Send + Sync + Debug {
-    fn source_edition(&self) -> EditionId;
+    fn source_identity(&self) -> CompanionSourceIdentity;
     fn read_snapshot(
         &self,
         target: CompanionTarget,
@@ -277,7 +287,8 @@ impl CompanionTargetResource for LocalBlurbTarget {
 #[derive(Debug, Clone)]
 pub struct LocalCompanionSourceReader {
     book_folder: PathBuf,
-    source_edition: EditionId,
+    source_identity: CompanionSourceIdentity,
+    source_language: Option<LanguageTag>,
 }
 
 impl LocalCompanionSourceReader {
@@ -285,19 +296,69 @@ impl LocalCompanionSourceReader {
         let book_folder = book_folder.into();
         let edition =
             TranslationStore::load_edition(&book_folder).map_err(|_| CompanionSourceError::Io)?;
-        let edition = edition.ok_or(CompanionSourceError::Unavailable(
-            CompanionSourceFailureCode::SourceEditionMissing,
-        ))?;
+        let source =
+            TranslationStore::load_source(&book_folder).map_err(|_| CompanionSourceError::Io)?;
+        let (source_identity, source_language) = match (edition, source) {
+            (Some(edition), None) => (
+                CompanionSourceIdentity::Edition {
+                    edition_id: edition.edition_id,
+                },
+                Some(edition.target_language),
+            ),
+            (None, Some(source)) => (
+                CompanionSourceIdentity::Original {
+                    source_id: source.source_id,
+                },
+                None,
+            ),
+            (Some(_), Some(_)) => {
+                return Err(CompanionSourceError::Unavailable(
+                    CompanionSourceFailureCode::SourceIdentityAmbiguous,
+                ));
+            }
+            (None, None) => {
+                return Err(CompanionSourceError::Unavailable(
+                    CompanionSourceFailureCode::SourceIdentityMissing,
+                ));
+            }
+        };
         Ok(Self {
             book_folder,
-            source_edition: edition.edition_id,
+            source_identity,
+            source_language,
         })
+    }
+
+    /// Construct from an already-validated locator result. The locator owns the manifest reads;
+    /// this constructor does not probe the folder again.
+    pub fn from_location(
+        location: &crate::resource_access::source_locator::SourceLocation,
+    ) -> Result<Self, CompanionSourceError> {
+        let source_identity = match location.identity {
+            crate::resource_access::source_locator::SourceLocatorKey::Original(source_id) => {
+                CompanionSourceIdentity::Original { source_id }
+            }
+            crate::resource_access::source_locator::SourceLocatorKey::Edition(edition_id) => {
+                CompanionSourceIdentity::Edition { edition_id }
+            }
+        };
+        Ok(Self {
+            book_folder: location.book_folder.clone(),
+            source_identity,
+            source_language: location.source_language.clone(),
+        })
+    }
+
+    /// The language of the source text when the source is itself an edition. An original
+    /// source has no language in its manifest; the owning edition supplies its source language.
+    pub fn source_language(&self) -> Option<&LanguageTag> {
+        self.source_language.as_ref()
     }
 }
 
 impl CompanionSourceReader for LocalCompanionSourceReader {
-    fn source_edition(&self) -> EditionId {
-        self.source_edition
+    fn source_identity(&self) -> CompanionSourceIdentity {
+        self.source_identity
     }
 
     fn read_snapshot(

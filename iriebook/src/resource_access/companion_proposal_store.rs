@@ -70,6 +70,9 @@ pub trait CompanionProposalStore: Send + Sync + Debug {
         &self,
         id: CompanionProposalId,
     ) -> Result<Option<CompanionProposal>, CompanionStoreError>;
+    /// Read-only listing of every durable proposal. The read is all-or-nothing: a corrupt or
+    /// unsupported record is typed, never silently skipped.
+    fn list_proposals(&self) -> Result<Vec<CompanionProposal>, CompanionStoreError>;
     fn append_application(
         &self,
         proposal: &CompanionProposal,
@@ -169,6 +172,52 @@ impl CompanionProposalStore for LocalCompanionProposalStore {
             return Ok(None);
         };
         read_proposal_at_root(&root, id)
+    }
+
+    fn list_proposals(&self) -> Result<Vec<CompanionProposal>, CompanionStoreError> {
+        let Some(root) = self.root(false)? else {
+            return Ok(Vec::new());
+        };
+        let folder = root.join("proposals");
+        if !folder.exists() {
+            return Ok(Vec::new());
+        }
+
+        let mut paths = Vec::new();
+        for entry in fs::read_dir(&folder).map_err(io_error)? {
+            let entry = entry.map_err(io_error)?;
+            let path = entry.path();
+            if path.extension().and_then(|value| value.to_str()) == Some("json") {
+                paths.push(path);
+            }
+        }
+        paths.sort();
+
+        let mut proposals: Vec<CompanionProposal> = Vec::with_capacity(paths.len());
+        for path in paths {
+            let Some(proposal) = read_proposal_json(&path)? else {
+                continue;
+            };
+            proposal.validate()?;
+            let file_stem = path
+                .file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default();
+            if file_stem != proposal.id.to_string() {
+                return Err(CompanionStoreError::Corrupt(
+                    "proposal id does not match its file name".into(),
+                ));
+            }
+            proposals.push(proposal);
+        }
+        proposals.sort_by(|left, right| {
+            right
+                .provenance
+                .created_at
+                .cmp(&left.provenance.created_at)
+                .then_with(|| left.id.to_string().cmp(&right.id.to_string()))
+        });
+        Ok(proposals)
     }
 
     fn append_application(

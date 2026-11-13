@@ -1,10 +1,15 @@
 use super::*;
-use crate::utilities::companion_proposal::CompanionTargetBaseline;
+use crate::utilities::{
+    companion_proposal::{CompanionSourceIdentity, CompanionTargetBaseline},
+    translation::{EditionId, SourceId},
+};
 use uuid::Uuid;
 
 fn context() -> CompanionGenerationContext {
     CompanionGenerationContext {
-        source_edition: EditionId::new(),
+        source_identity: CompanionSourceIdentity::Edition {
+            edition_id: EditionId::new(),
+        },
         target: CompanionTarget::Title,
         target_baseline: CompanionTargetBaseline::from_text(CompanionTarget::Title, "Old title"),
         source: CompanionSourceSnapshot::new("Source title"),
@@ -29,10 +34,12 @@ fn valid_context_passes() {
 #[test]
 fn invalid_contexts_are_distinct() {
     let mut invalid = context();
-    invalid.source_edition = EditionId::from_uuid(Uuid::nil());
+    invalid.source_identity = CompanionSourceIdentity::Original {
+        source_id: SourceId::from_uuid(Uuid::nil()),
+    };
     assert_eq!(
         invalid.validate(),
-        Err(CompanionContextFailureCode::InvalidEdition)
+        Err(CompanionContextFailureCode::InvalidSourceIdentity)
     );
 
     let mut invalid = context();

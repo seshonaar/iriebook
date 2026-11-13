@@ -1,0 +1,309 @@
+//! Companion-text use-case orchestration: one fresh view, one explicit generation, and
+//! delegation of apply/reject to the existing guarded manager.
+//!
+//! This manager composes resources; it does not select equivalence, derive a second staleness
+//! rule, write a target, or decide prompt prose.
+
+use crate::{
+    engines::translation::companion_prompt::COMPANION_PROMPT_POLICY_VERSION,
+    managers::companion_apply::CompanionApplyManager,
+    managers::companion_proposal::CompanionProposalGenerator,
+    resource_access::{
+        companion_book_context::LocalCompanionBookContext,
+        companion_proposal_store::CompanionStoreError,
+        companion_target::{
+            CompanionSourceError, CompanionTargetError, CompanionTargetObservation,
+            CompanionTargetResource,
+        },
+        translation_provider::{CancellationSignal, TranslationProvider},
+    },
+    utilities::{
+        chapter_operations::ReasoningEffort,
+        companion_apply::{CompanionApplyFailure, CompanionApplyRequest},
+        companion_generation::{
+            COMPANION_RESERVED_OUTPUT_TOKENS, CompanionFailure, CompanionGenerationContext,
+        },
+        companion_proposal::{
+            CompanionApplicationRecord, CompanionModelIdentity, CompanionProposal,
+            CompanionProposalId, CompanionProposalView, CompanionTarget, CompanionTargetBaseline,
+        },
+        companion_text::{
+            CompanionProposalEntry, CompanionSourceViewError, CompanionTargetReading,
+            CompanionTargetReadingState, CompanionTargetViewError, CompanionTextView,
+        },
+        hash::sha256_hex_bytes,
+    },
+};
+use serde::Serialize;
+use std::sync::Arc;
+
+#[derive(Debug)]
+pub struct CompanionTextManager {
+    context: LocalCompanionBookContext,
+    apply: CompanionApplyManager,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompanionGenerationOptions {
+    pub model: String,
+    pub reasoning_effort: Option<ReasoningEffort>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CompanionTextError {
+    #[error(transparent)]
+    Source(#[from] CompanionSourceError),
+    #[error(transparent)]
+    Target(#[from] CompanionTargetError),
+    #[error(transparent)]
+    Store(#[from] CompanionStoreError),
+    #[error(transparent)]
+    Generation(#[from] CompanionFailure),
+}
+
+impl CompanionTextManager {
+    pub fn new(context: LocalCompanionBookContext) -> Self {
+        let apply = CompanionApplyManager::new(
+            context.store.clone(),
+            context.title_target.clone(),
+            context.blurb_target.clone(),
+            context.source.clone(),
+            context.owner_edition,
+        );
+        Self { context, apply }
+    }
+
+    pub fn context(&self) -> &LocalCompanionBookContext {
+        &self.context
+    }
+
+    pub fn view(&self) -> Result<CompanionTextView, CompanionTextError> {
+        let proposals = self.context.store.list_proposals()?;
+        let title = self.read_target(CompanionTarget::Title);
+        let blurb = self.read_target(CompanionTarget::Blurb);
+        let title_source = self.context.source.read_snapshot(CompanionTarget::Title);
+        let blurb_source = self.context.source.read_snapshot(CompanionTarget::Blurb);
+
+        let mut entries = Vec::with_capacity(proposals.len());
+        for proposal in proposals {
+            let mut applications = self.context.store.read_applications(proposal.id)?;
+            if applications.len() > 1 {
+                return Err(CompanionStoreError::Corrupt(
+                    "multiple companion application records for one proposal".into(),
+                )
+                .into());
+            }
+            let application = applications.pop();
+            let source_identity_matches =
+                proposal.provenance.source_identity == self.context.source_identity;
+            let source = match proposal.target {
+                CompanionTarget::Title => &title_source,
+                CompanionTarget::Blurb => &blurb_source,
+            };
+            let source_error = if !source_identity_matches {
+                Some(CompanionSourceViewError::IdentityMismatch)
+            } else {
+                source.as_ref().err().map(source_view_error)
+            };
+            let target = match proposal.target {
+                CompanionTarget::Title => &title,
+                CompanionTarget::Blurb => &blurb,
+            };
+            let target_error = match &target.state {
+                CompanionTargetReadingState::Unavailable { error } => Some(error.clone()),
+                _ => None,
+            };
+            let view = match (source_identity_matches, source, target.apply_baseline()) {
+                (true, Ok(source), Some(current_target)) => Some(CompanionProposalView::derive(
+                    proposal.clone(),
+                    &source.text,
+                    &current_target,
+                    application.clone(),
+                )),
+                _ => None,
+            };
+            let key = entry_key(
+                &proposal,
+                application.as_ref(),
+                source_identity_matches,
+                &source_error,
+                &target_error,
+                target.apply_baseline().as_ref(),
+            );
+            entries.push(CompanionProposalEntry {
+                proposal,
+                application,
+                view,
+                source_identity_matches,
+                source_error,
+                target_error,
+                key,
+            });
+        }
+
+        let revision = revision(&title, &blurb, &entries);
+        Ok(CompanionTextView {
+            owner_edition: self.context.owner_edition,
+            source_identity: self.context.source_identity,
+            source_language: self.context.source_language.as_str().into(),
+            target_language: self.context.target_language.as_str().into(),
+            title,
+            blurb,
+            proposals: entries,
+            revision,
+        })
+    }
+
+    /// Build one generation context from fresh source/target reads and dispatch exactly once.
+    pub async fn generate(
+        &self,
+        target: CompanionTarget,
+        provider: Arc<dyn TranslationProvider>,
+        options: CompanionGenerationOptions,
+    ) -> Result<CompanionProposal, CompanionTextError> {
+        let source = self.context.source.read_snapshot(target)?;
+        let target_baseline = match self.target_resource(target).observe()? {
+            CompanionTargetObservation::Present(baseline) => baseline,
+            CompanionTargetObservation::MissingBlurb => {
+                CompanionTargetBaseline::from_text(CompanionTarget::Blurb, "")
+            }
+        };
+        let model = CompanionModelIdentity {
+            provider: provider.provider_name().into(),
+            model: options.model,
+        };
+        let context = CompanionGenerationContext {
+            source_identity: self.context.source_identity,
+            target,
+            target_baseline,
+            source,
+            source_language: self.context.source_language.as_str().into(),
+            target_language: self.context.target_language.as_str().into(),
+            review_language: self.context.target_language.as_str().into(),
+            policy_version: COMPANION_PROMPT_POLICY_VERSION,
+            model,
+            reserved_output_tokens: COMPANION_RESERVED_OUTPUT_TOKENS,
+            reasoning_effort: options.reasoning_effort,
+        };
+        let generator = CompanionProposalGenerator::new(provider, self.context.store.clone());
+        Ok(generator
+            .generate(context, CancellationSignal::new())
+            .await?)
+    }
+
+    pub fn apply(
+        &self,
+        request: CompanionApplyRequest,
+    ) -> Result<CompanionApplicationRecord, CompanionApplyFailure> {
+        self.apply.apply(request)
+    }
+
+    pub fn reject(&self, proposal: CompanionProposalId) -> Result<(), CompanionApplyFailure> {
+        self.apply.reject(proposal)
+    }
+
+    fn target_resource(&self, target: CompanionTarget) -> &Arc<dyn CompanionTargetResource> {
+        match target {
+            CompanionTarget::Title => &self.context.title_target,
+            CompanionTarget::Blurb => &self.context.blurb_target,
+        }
+    }
+
+    fn read_target(&self, target: CompanionTarget) -> CompanionTargetReading {
+        let state = match self.target_resource(target).observe() {
+            Ok(CompanionTargetObservation::Present(baseline)) => {
+                let (text, byte_len) = match &baseline {
+                    CompanionTargetBaseline::Title { value } => (Some(value.clone()), value.len()),
+                    CompanionTargetBaseline::Blurb { bytes, .. } => {
+                        (String::from_utf8(bytes.clone()).ok(), bytes.len())
+                    }
+                };
+                let is_utf8 = text.is_some();
+                CompanionTargetReadingState::Present {
+                    baseline,
+                    text,
+                    byte_len,
+                    is_utf8,
+                }
+            }
+            Ok(CompanionTargetObservation::MissingBlurb) => {
+                CompanionTargetReadingState::MissingBlurb
+            }
+            Err(error) => CompanionTargetReadingState::Unavailable {
+                error: target_view_error(error),
+            },
+        };
+        CompanionTargetReading { target, state }
+    }
+}
+
+fn source_view_error(error: &CompanionSourceError) -> CompanionSourceViewError {
+    match error {
+        CompanionSourceError::Unavailable(code) => {
+            CompanionSourceViewError::Unavailable { code: *code }
+        }
+        CompanionSourceError::Io => CompanionSourceViewError::Io,
+    }
+}
+
+fn target_view_error(error: CompanionTargetError) -> CompanionTargetViewError {
+    match error {
+        CompanionTargetError::Ineligible(code) => CompanionTargetViewError::Ineligible { code },
+        CompanionTargetError::EditionMismatch => CompanionTargetViewError::EditionMismatch,
+        CompanionTargetError::Stale => CompanionTargetViewError::Stale,
+        CompanionTargetError::Io(_) | CompanionTargetError::Write(_) => {
+            CompanionTargetViewError::Io
+        }
+    }
+}
+
+fn entry_key(
+    proposal: &CompanionProposal,
+    application: Option<&CompanionApplicationRecord>,
+    source_identity_matches: bool,
+    source_error: &Option<CompanionSourceViewError>,
+    target_error: &Option<CompanionTargetViewError>,
+    current_target: Option<&CompanionTargetBaseline>,
+) -> String {
+    #[derive(Serialize)]
+    struct Material<'a> {
+        proposal: &'a CompanionProposal,
+        application: Option<&'a CompanionApplicationRecord>,
+        source_identity_matches: bool,
+        source_error: &'a Option<CompanionSourceViewError>,
+        target_error: &'a Option<CompanionTargetViewError>,
+        current_target: Option<&'a CompanionTargetBaseline>,
+    }
+    let material = Material {
+        proposal,
+        application,
+        source_identity_matches,
+        source_error,
+        target_error,
+        current_target,
+    };
+    sha256_hex_bytes(&serde_json::to_vec(&material).expect("companion entry key serializes"))
+}
+
+fn revision(
+    title: &CompanionTargetReading,
+    blurb: &CompanionTargetReading,
+    entries: &[CompanionProposalEntry],
+) -> String {
+    #[derive(Serialize)]
+    struct Material<'a> {
+        title: &'a CompanionTargetReading,
+        blurb: &'a CompanionTargetReading,
+        keys: Vec<&'a str>,
+    }
+    let material = Material {
+        title,
+        blurb,
+        keys: entries.iter().map(|entry| entry.key.as_str()).collect(),
+    };
+    sha256_hex_bytes(&serde_json::to_vec(&material).expect("companion revision serializes"))
+}
+
+#[cfg(test)]
+#[path = "companion_text_tests.rs"]
+mod tests;

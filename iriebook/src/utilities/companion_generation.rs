@@ -7,11 +7,14 @@
 use crate::utilities::{
     chapter_operations::ReasoningEffort,
     companion_proposal::{
-        CompanionModelIdentity, CompanionSourceSnapshot, CompanionTarget, CompanionTargetBaseline,
-        CompanionViolation,
+        CompanionModelIdentity, CompanionSourceIdentity, CompanionSourceSnapshot, CompanionTarget,
+        CompanionTargetBaseline, CompanionViolation,
     },
-    translation::EditionId,
 };
+
+/// One policy budget for both companion targets. The value is recorded in provenance; a
+/// connection/model change never changes prompt identity.
+pub const COMPANION_RESERVED_OUTPUT_TOKENS: u32 = 2048;
 
 /// Everything needed to assemble one companion request and its durable provenance.
 ///
@@ -19,7 +22,7 @@ use crate::utilities::{
 /// invent either. It also contains no endpoint, credential, or wire configuration.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompanionGenerationContext {
-    pub source_edition: EditionId,
+    pub source_identity: CompanionSourceIdentity,
     pub target: CompanionTarget,
     pub target_baseline: CompanionTargetBaseline,
     pub source: CompanionSourceSnapshot,
@@ -34,7 +37,7 @@ pub struct CompanionGenerationContext {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CompanionContextFailureCode {
-    InvalidEdition,
+    InvalidSourceIdentity,
     EmptySource,
     InvalidSourceSnapshot,
     EmptyLanguage,
@@ -49,8 +52,8 @@ pub enum CompanionContextFailureCode {
 impl CompanionGenerationContext {
     /// Validate everything the prompt layer is allowed to know. No provider is consulted.
     pub fn validate(&self) -> Result<(), CompanionContextFailureCode> {
-        if self.source_edition.is_nil() {
-            return Err(CompanionContextFailureCode::InvalidEdition);
+        if self.source_identity.is_nil() {
+            return Err(CompanionContextFailureCode::InvalidSourceIdentity);
         }
         if self.source.text.trim().is_empty() {
             return Err(CompanionContextFailureCode::EmptySource);

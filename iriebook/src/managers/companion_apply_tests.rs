@@ -19,7 +19,8 @@ use crate::{
         companion_proposal::{
             CompanionApplicationRecord, CompanionApplyIntent, CompanionModelIdentity,
             CompanionPromptIdentity, CompanionProposal, CompanionProposalId, CompanionProvenance,
-            CompanionSourceSnapshot, CompanionTarget, CompanionTargetBaseline,
+            CompanionSourceIdentity, CompanionSourceSnapshot, CompanionTarget,
+            CompanionTargetBaseline,
         },
         translation::{EditionId, EditionManifest, SourceId},
     },
@@ -45,6 +46,24 @@ fn proposal(
     target_text: &str,
     proposed: &str,
 ) -> CompanionProposal {
+    proposal_with_identity(
+        CompanionSourceIdentity::Edition {
+            edition_id: source_edition,
+        },
+        target,
+        source_text,
+        target_text,
+        proposed,
+    )
+}
+
+fn proposal_with_identity(
+    source_identity: CompanionSourceIdentity,
+    target: CompanionTarget,
+    source_text: &str,
+    target_text: &str,
+    proposed: &str,
+) -> CompanionProposal {
     let prompt = CompanionPromptIdentity {
         policy_version: 1,
         prompt_digest: "digest".into(),
@@ -54,7 +73,7 @@ fn proposal(
         review_language: "en".into(),
     };
     let provenance = CompanionProvenance {
-        source_edition,
+        source_identity,
         source_language: "ro".into(),
         target_language: "en".into(),
         review_language: "en".into(),
@@ -287,7 +306,7 @@ fn lost_append_recovery_appends_only_recovery_record() {
 }
 
 #[test]
-fn owner_scope_and_source_edition_mismatches_refuse_before_apply() {
+fn owner_scope_and_source_identity_mismatches_refuse_before_apply() {
     let f = fixture(CompanionTarget::Title, "Old", "Source");
     let proposal = proposal(f.source_id, CompanionTarget::Title, "Source", "Old", "New");
     f.store.publish_proposal(&proposal).unwrap();
@@ -383,7 +402,47 @@ fn source_artifacts_are_named_and_target_specific() {
 }
 
 #[test]
-fn source_reader_edition_mismatch_is_typed_before_target_write() {
+fn original_source_can_apply_to_edition_owner() {
+    let target_id = EditionId::new();
+    let target = book(target_id);
+    fs::write(metadata_path(target.path()), "title: Old\nother: keep\n").unwrap();
+
+    let source = TempDir::new().unwrap();
+    fs::write(source.path().join("manuscript.md"), "# Source\n").unwrap();
+    let project =
+        TranslationStore::initialize_source(&source.path().join("manuscript.md")).unwrap();
+    fs::write(metadata_path(source.path()), "title: Source title\n").unwrap();
+
+    let proposal = proposal_with_identity(
+        CompanionSourceIdentity::Original {
+            source_id: project.source_id,
+        },
+        CompanionTarget::Title,
+        "Source title",
+        "Old",
+        "Titlu",
+    );
+    let store = Arc::new(LocalCompanionProposalStore::new(target.path()));
+    store.publish_proposal(&proposal).unwrap();
+    let manager = CompanionApplyManager::new(
+        store,
+        Arc::new(LocalTitleTarget::new(target.path())),
+        Arc::new(LocalBlurbTarget::new(target.path())),
+        Arc::new(LocalCompanionSourceReader::new(source.path()).unwrap()),
+        target_id,
+    );
+    let record = manager
+        .apply(apply_request(&proposal, CompanionApplyIntent::Normal))
+        .unwrap();
+    assert_eq!(record.owner_edition, target_id);
+    assert_eq!(
+        fs::read_to_string(metadata_path(target.path())).unwrap(),
+        "title: Titlu\nother: keep\n"
+    );
+}
+
+#[test]
+fn source_reader_identity_mismatch_is_typed_before_target_write() {
     let f = fixture(CompanionTarget::Title, "Old", "Source");
     let proposal = proposal(f.source_id, CompanionTarget::Title, "Source", "Old", "New");
     f.store.publish_proposal(&proposal).unwrap();
@@ -401,7 +460,7 @@ fn source_reader_edition_mismatch_is_typed_before_target_write() {
             .apply(apply_request(&proposal, CompanionApplyIntent::Normal))
             .unwrap_err(),
         CompanionApplyFailure::InvalidApplyRequest {
-            code: CompanionApplyRequestFailureCode::EditionMismatch,
+            code: CompanionApplyRequestFailureCode::SourceIdentityMismatch,
         }
     );
     assert_eq!(
@@ -668,6 +727,10 @@ impl CompanionProposalStore for FailingAppendStore {
         id: CompanionProposalId,
     ) -> Result<Option<CompanionProposal>, CompanionStoreError> {
         self.inner.read_proposal(id)
+    }
+
+    fn list_proposals(&self) -> Result<Vec<CompanionProposal>, CompanionStoreError> {
+        self.inner.list_proposals()
     }
 
     fn append_application(
