@@ -218,7 +218,10 @@ pub fn load_config_layers(current_dir: &Path) -> ConfigLayers {
     load_config_layers_with_home(current_dir, dirs::home_dir().as_deref())
 }
 
-fn load_config_layers_with_home(current_dir: &Path, home: Option<&Path>) -> ConfigLayers {
+pub(crate) fn load_config_layers_with_home(
+    current_dir: &Path,
+    home: Option<&Path>,
+) -> ConfigLayers {
     let global = home
         .map(|home| ConfigLayer::from_path(home.join(".iriebook/config.json")))
         .unwrap_or_default();

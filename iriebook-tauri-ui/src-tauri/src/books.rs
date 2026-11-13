@@ -8,8 +8,8 @@ use iriebook_ui_common::{
     BookMetadata, BookOutputLink, ChangeBookResult, CoverReloadEvent, CoverStatus, PdfProfileState,
     ProcessingUpdateEvent, add_book_with_rescan, book_scanner, change_book_with_rescan,
     check_for_duplicate, collect_distinct_authors, collect_distinct_series,
-    delete_book_with_rescan, get_available_book_outputs, get_or_compute_analysis,
-    get_pdf_profile_state, load_book_config, load_metadata, replace_pdf_profile_image_slot,
+    delete_book_with_rescan, get_available_book_outputs, get_pdf_profile_state, load_book_config,
+    load_metadata, replace_pdf_profile_image_slot,
     save_book_config, save_metadata, set_active_pdf_profile,
 };
 use std::path::PathBuf;
@@ -246,12 +246,17 @@ pub fn change_book_file(
 #[tauri::command]
 #[specta::specta]
 pub fn get_book_analysis(
+    state: State<'_, AppStateHolder>,
     book_path: String,
+    library_path: String,
     force_refresh: bool,
 ) -> Result<AnalysisResponse, String> {
-    let path = PathBuf::from(book_path);
-
-    get_or_compute_analysis(&path, force_refresh)
+    let app_state = state.for_library(Some(&library_path))?;
+    app_state.analysis_service().get_or_compute(
+        &PathBuf::from(book_path),
+        std::path::Path::new(&library_path),
+        force_refresh,
+    )
 }
 
 #[tauri::command]

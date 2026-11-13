@@ -55,7 +55,7 @@ pub mod ui_state;
 
 // Re-export commonly used types
 pub use actions::{AppAction, LogEntryPayload, LogEntryType, ProcessingProgress};
-pub use analysis_cache::{AnalysisResponse, get_or_compute_analysis};
+pub use analysis_cache::{AnalysisResponse, AnalysisService};
 pub use app_state::AppState;
 pub use batch_google_docs_sync::BatchGoogleDocsSyncProcessor;
 pub use batch_processing::BatchProcessor;
