@@ -1,8 +1,14 @@
 use super::*;
 use crate::{
     resource_access::{
-        companion_book_context::LocalCompanionBookContext,
-        companion_target::{blurb_path, metadata_path},
+        companion_book_context::{CompanionTextContext, LocalCompanionBookContext},
+        companion_proposal_store::{
+            CompanionApplicationGuard, CompanionProposalStore, CompanionStoreError,
+        },
+        companion_target::{
+            CompanionSourceReader, CompanionTargetObservation, CompanionTargetResource, blurb_path,
+            metadata_path,
+        },
         source_locator::WorkspaceSourceFolderLocator,
         translation_provider::{
             FinishReason, ModelDescriptor, ProviderCapabilities, TranslationProvider,
@@ -17,7 +23,7 @@ use crate::{
             CompanionSourceSnapshot, CompanionTarget, CompanionTargetBaseline,
         },
         companion_text::CompanionTargetReadingState,
-        translation::EditionManifest,
+        translation::{EditionId, EditionManifest, LanguageTag, SourceId},
     },
 };
 use async_trait::async_trait;
@@ -31,6 +37,143 @@ use std::{
     },
 };
 use tempfile::TempDir;
+
+#[derive(Debug)]
+struct EmptyStore {
+    edition: EditionId,
+}
+
+impl CompanionProposalStore for EmptyStore {
+    fn publish_proposal(&self, _proposal: &CompanionProposal) -> Result<(), CompanionStoreError> {
+        Ok(())
+    }
+
+    fn read_proposal(
+        &self,
+        _id: CompanionProposalId,
+    ) -> Result<Option<CompanionProposal>, CompanionStoreError> {
+        Ok(None)
+    }
+
+    fn list_proposals(&self) -> Result<Vec<CompanionProposal>, CompanionStoreError> {
+        Ok(Vec::new())
+    }
+
+    fn append_application(
+        &self,
+        _proposal: &CompanionProposal,
+        _record: &crate::utilities::companion_proposal::CompanionApplicationRecord,
+    ) -> Result<(), CompanionStoreError> {
+        Ok(())
+    }
+
+    fn read_applications(
+        &self,
+        _proposal: CompanionProposalId,
+    ) -> Result<
+        Vec<crate::utilities::companion_proposal::CompanionApplicationRecord>,
+        CompanionStoreError,
+    > {
+        Ok(Vec::new())
+    }
+
+    fn owner_edition(&self) -> Result<EditionId, CompanionStoreError> {
+        Ok(self.edition)
+    }
+
+    fn acquire_application_guard(
+        &self,
+    ) -> Result<Box<dyn CompanionApplicationGuard + '_>, CompanionStoreError> {
+        Err(CompanionStoreError::Io("not used by the port test".into()))
+    }
+}
+
+#[derive(Debug)]
+struct FixedTarget {
+    target: CompanionTarget,
+    edition: EditionId,
+    baseline: CompanionTargetBaseline,
+}
+
+impl CompanionTargetResource for FixedTarget {
+    fn target(&self) -> CompanionTarget {
+        self.target
+    }
+
+    fn edition_id(&self) -> Result<EditionId, CompanionTargetError> {
+        Ok(self.edition)
+    }
+
+    fn observe(&self) -> Result<CompanionTargetObservation, CompanionTargetError> {
+        Ok(CompanionTargetObservation::Present(self.baseline.clone()))
+    }
+
+    fn write(
+        &self,
+        _expected: &CompanionTargetBaseline,
+        _replacement: &CompanionTargetBaseline,
+    ) -> Result<(), CompanionTargetError> {
+        Err(CompanionTargetError::Stale)
+    }
+}
+
+#[derive(Debug)]
+struct FixedSource {
+    identity: CompanionSourceIdentity,
+    text: String,
+}
+
+impl CompanionSourceReader for FixedSource {
+    fn source_identity(&self) -> CompanionSourceIdentity {
+        self.identity
+    }
+
+    fn read_snapshot(
+        &self,
+        _target: CompanionTarget,
+    ) -> Result<CompanionSourceSnapshot, CompanionSourceError> {
+        Ok(CompanionSourceSnapshot::new(self.text.clone()))
+    }
+}
+
+#[test]
+fn manager_consumes_narrow_ports_without_a_local_workspace() {
+    let edition = EditionId::new();
+    let identity = CompanionSourceIdentity::Original {
+        source_id: SourceId::new(),
+    };
+    let manager = CompanionTextManager::new(CompanionTextContext {
+        owner_edition: edition,
+        source_identity: identity,
+        source_language: LanguageTag::parse("ro").unwrap(),
+        target_language: LanguageTag::parse("en").unwrap(),
+        store: Arc::new(EmptyStore { edition }),
+        title_target: Arc::new(FixedTarget {
+            target: CompanionTarget::Title,
+            edition,
+            baseline: CompanionTargetBaseline::from_text(CompanionTarget::Title, "Port title"),
+        }),
+        blurb_target: Arc::new(FixedTarget {
+            target: CompanionTarget::Blurb,
+            edition,
+            baseline: CompanionTargetBaseline::from_text(CompanionTarget::Blurb, ""),
+        }),
+        source: Arc::new(FixedSource {
+            identity,
+            text: "Source title".into(),
+        }),
+    });
+
+    let view = manager.view().unwrap();
+    assert_eq!(view.owner_edition, edition);
+    assert_eq!(view.source_identity, identity);
+    assert!(matches!(
+        view.title.state,
+        CompanionTargetReadingState::Present { .. }
+    ));
+    assert!(view.proposals.is_empty());
+    assert!(manager.store().list_proposals().unwrap().is_empty());
+}
 
 struct Fixture {
     _workspace: TempDir,
@@ -115,12 +258,7 @@ fn proposal(
 }
 
 fn publish(fixture: &Fixture, proposal: &CompanionProposal) {
-    fixture
-        .manager
-        .context()
-        .store
-        .publish_proposal(proposal)
-        .unwrap();
+    fixture.manager.store().publish_proposal(proposal).unwrap();
 }
 
 #[derive(Debug)]
@@ -470,6 +608,30 @@ async fn applied_and_target_edited_states_are_derived_on_read() {
     assert!(entry.application.is_some());
     assert!(entry.view.as_ref().unwrap().staleness.target);
     assert!(!entry.view.as_ref().unwrap().target_equals_suggestion);
+}
+
+#[test]
+fn source_edit_moves_card_key_and_view_revision() {
+    let fixture = fixture(Some("Old"), Some("Edition blurb"), "Source blurb");
+    let proposal = proposal(
+        &fixture,
+        CompanionTarget::Title,
+        CompanionSourceIdentity::Original {
+            source_id: fixture.source_id,
+        },
+        "Source title",
+        "Old",
+        "Titlu",
+    );
+    publish(&fixture, &proposal);
+    let before = fixture.manager.view().unwrap();
+    assert!(!before.proposals[0].view.as_ref().unwrap().staleness.source);
+
+    fs::write(metadata_path(&fixture.source), "title: Changed source\n").unwrap();
+    let after = fixture.manager.view().unwrap();
+    assert!(after.proposals[0].view.as_ref().unwrap().staleness.source);
+    assert_ne!(after.proposals[0].key, before.proposals[0].key);
+    assert_ne!(after.revision, before.revision);
 }
 
 #[test]
