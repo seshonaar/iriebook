@@ -192,6 +192,57 @@ fn filters_frontmatter_and_normalizes_chapters() {
 }
 
 #[test]
+fn drops_cover_page_and_generated_previous_books_page() {
+    let package = package(
+        &[
+            "EPUB/text/cover.xhtml",
+            "EPUB/text/ch001.xhtml",
+            "EPUB/text/ch002.xhtml",
+        ],
+        &[("EPUB/text/ch002.xhtml", "Chapter One")],
+        false,
+    );
+    let ast = ast(vec![
+        span("cover.xhtml"),
+        div(
+            &[],
+            vec![
+                header(1, ""),
+                json!({"t": "RawBlock", "c": ["html", "<svg><image xlink:href=\"../media/file0.jpg\"/></svg>"]}),
+            ],
+        ),
+        span("ch001.xhtml"),
+        div(
+            &["section", "previous-books-page", "unnumbered", "unlisted"],
+            vec![header(1, "Cărțile anterioare"), para("I. Example Book")],
+        ),
+        span("ch002.xhtml"),
+        div(&["section"], vec![header(1, "Chapter One"), para("Body")]),
+    ]);
+
+    let result = transform(&ast, &package);
+    let transformed: Value = serde_json::from_str(&result.ast_json).unwrap();
+    let blocks = transformed["blocks"].as_array().unwrap();
+
+    assert_eq!(result.chapter_count, 1);
+    assert_eq!(header_levels(blocks), vec![2]);
+    assert!(!result.ast_json.contains("file0.jpg"));
+    assert!(!text_of(blocks).contains("Cărțile anterioare"));
+    assert!(
+        result
+            .dropped_pages
+            .iter()
+            .any(|page| page.contains("cover"))
+    );
+    assert!(
+        result
+            .dropped_pages
+            .iter()
+            .any(|page| page.contains("previous-books"))
+    );
+}
+
+#[test]
 fn headerless_chapter_uses_toc_title() {
     let package = package(
         &["EPUB/text/ch001.xhtml"],
