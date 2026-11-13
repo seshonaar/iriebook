@@ -5,6 +5,7 @@
 
 mod books;
 mod cloud;
+mod companion;
 mod diff;
 mod editorial;
 mod external_open;
@@ -124,6 +125,11 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translations::reconcile_book_collection,
             translations::restore_book_collection,
             translations::create_translation_edition,
+            // Companion title/blurb: explicit view, generate, apply and reject
+            companion::companion_text_view,
+            companion::companion_text_generate,
+            companion::companion_text_apply,
+            companion::companion_text_reject,
             // Editorial: all state and workflows remain in shared Rust sessions
             editorial::editorial_open,
             editorial::editorial_inspect_open,

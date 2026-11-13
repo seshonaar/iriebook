@@ -77,6 +77,21 @@ impl std::fmt::Display for CompanionProposalId {
     }
 }
 
+impl TryFrom<&str> for CompanionProposalId {
+    type Error = anyhow::Error;
+
+    fn try_from(value: &str) -> anyhow::Result<Self> {
+        let uuid = Uuid::parse_str(value)
+            .map_err(|_| anyhow::anyhow!("Invalid companion proposal identity: {value:?}"))?;
+        if uuid.is_nil() {
+            return Err(anyhow::anyhow!(
+                "Companion proposal identity must not be nil"
+            ));
+        }
+        Ok(Self(uuid))
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct CompanionApplicationId(Uuid);

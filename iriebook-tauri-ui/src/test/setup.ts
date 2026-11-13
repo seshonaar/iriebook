@@ -22,6 +22,26 @@ vi.mock("../bindings", () => ({
     restoreBookCollection: vi.fn(books => Promise.resolve({ books, viewed_book_index: books.length ? 0 : null })),
     getBookListView: vi.fn((books: unknown[]) => Promise.resolve({ status: "ok" as const, data: { indices: books.map((_, i) => i), languages: [] } })),
     createTranslationEdition: vi.fn(),
+    companionTextView: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          revision: "no-owner",
+          owner: { state: "unavailable", code: "owner_edition_missing" },
+          source_identity: null,
+          source_language: null,
+          target_language: null,
+          title: { target: "title", state: { state: "unavailable", code: "owner_edition_missing" } },
+          blurb: { target: "blurb", state: { state: "unavailable", code: "owner_edition_missing" } },
+          proposals: [],
+          store_issue: null,
+          translator: { state: { state: "missing" } },
+        },
+      })
+    ),
+    companionTextGenerate: vi.fn(),
+    companionTextApply: vi.fn(),
+    companionTextReject: vi.fn(),
     editorialOpen: vi.fn(),
     editorialInspectOpen: vi.fn(),
     editorialRecoverOpen: vi.fn(),

@@ -34,6 +34,7 @@ use iriebook::resource_access::{
     google_docs::GoogleDocsClient,
     pandoc::PandocConverter,
     series_catalog::{SeriesCandidateProvider, WorkspaceSeriesCandidateProvider},
+    source_locator::{SourceFolderLocator, WorkspaceSourceFolderLocator},
     translation_connections::{CredentialVault, TranslationConnections},
 };
 use std::path::{Path, PathBuf};
@@ -64,6 +65,7 @@ pub struct AppState {
     /// observe the same chapter ownership or the gate silently does nothing.
     generation_locks: Arc<iriebook::managers::generation_locks::ChapterGenerationLocks>,
     translation_connections: Arc<TranslationConnections>,
+    companion_text: Arc<crate::companion_text::CompanionTextService>,
     translation_generation: Arc<crate::translation_generation::TranslationGenerationService>,
     translation_source_update:
         Arc<crate::translation_source_update::TranslationSourceUpdateService>,
@@ -116,6 +118,7 @@ pub struct AppStateBuilder {
     archive_access: Option<Arc<dyn ArchiveAccess>>,
     diff_source: Option<Arc<dyn DiffSourceAccess>>,
     series_candidate_provider: Option<Arc<dyn SeriesCandidateProvider>>,
+    source_folder_locator: Option<Arc<dyn SourceFolderLocator>>,
     // Engine traits
     validator: Option<Arc<dyn ValidatorEngine>>,
     quote_fixer: Option<Arc<dyn QuoteFixerEngine>>,
@@ -153,6 +156,7 @@ impl AppStateBuilder {
             archive_access: None,
             diff_source: None,
             series_candidate_provider: None,
+            source_folder_locator: None,
             validator: None,
             quote_fixer: None,
             whitespace_trimmer: None,
@@ -228,6 +232,13 @@ impl AppStateBuilder {
         provider: Arc<dyn SeriesCandidateProvider>,
     ) -> Self {
         self.series_candidate_provider = Some(provider);
+        self
+    }
+
+    /// Inject a source-folder locator for companion text. Tests use this to keep the lookup
+    /// deterministic without touching a real workspace walk.
+    pub fn with_source_folder_locator(mut self, locator: Arc<dyn SourceFolderLocator>) -> Self {
+        self.source_folder_locator = Some(locator);
         self
     }
 
@@ -348,6 +359,9 @@ impl AppStateBuilder {
             self.series_candidate_provider =
                 Some(Arc::new(WorkspaceSeriesCandidateProvider::new(workspace)));
         }
+        if self.source_folder_locator.is_none() {
+            self.source_folder_locator = Some(Arc::new(WorkspaceSourceFolderLocator));
+        }
         if self.validator.is_none() {
             self.validator = Some(Arc::new(Validator));
         }
@@ -460,6 +474,13 @@ impl AppStateBuilder {
             Some(vault) => TranslationConnections::with_vault(connections_root, vault),
             None => TranslationConnections::new(connections_root),
         });
+        let source_folder_locator = self
+            .source_folder_locator
+            .expect("source_folder_locator is required");
+        let companion_text = Arc::new(crate::companion_text::CompanionTextService::new(
+            translation_connections.clone(),
+            source_folder_locator,
+        ));
         let translation_generation = Arc::new(
             crate::translation_generation::TranslationGenerationService::new(
                 crate::translation_generation::production_manager(
@@ -519,6 +540,7 @@ impl AppStateBuilder {
             editorial_sessions,
             generation_locks,
             translation_connections,
+            companion_text,
             translation_generation,
             translation_source_update,
             translation_assessment,
@@ -552,6 +574,10 @@ impl AppState {
 
     pub fn translation_connections(&self) -> Arc<TranslationConnections> {
         self.translation_connections.clone()
+    }
+
+    pub fn companion_text(&self) -> Arc<crate::companion_text::CompanionTextService> {
+        self.companion_text.clone()
     }
 
     pub fn translation_generation(

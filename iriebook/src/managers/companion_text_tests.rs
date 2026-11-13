@@ -501,6 +501,28 @@ fn revision_changes_with_observed_facts_and_proposal_keys() {
 }
 
 #[test]
+fn store_issue_keeps_current_texts_and_hides_the_list() {
+    let fixture = fixture(Some("Edition title"), Some("Edition blurb"), "Source blurb");
+    let proposals = fixture
+        .owner
+        .join(".iriebook/translation/companion/proposals");
+    fs::create_dir_all(&proposals).unwrap();
+    fs::write(proposals.join("bad.json"), "not json").unwrap();
+
+    let view = fixture.manager.view().unwrap();
+    assert_eq!(view.store_issue, Some(CompanionStoreViewError::Corrupt));
+    assert!(view.proposals.is_empty());
+    assert!(matches!(
+        view.title.state,
+        CompanionTargetReadingState::Present { .. }
+    ));
+    assert!(matches!(
+        view.blurb.state,
+        CompanionTargetReadingState::Present { .. }
+    ));
+}
+
+#[test]
 fn reject_is_view_local_and_leaves_the_proposal_listed() {
     let fixture = fixture(Some("Old"), Some("Edition blurb"), "Source blurb");
     let proposal = proposal(
