@@ -1,6 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ConnectionCapabilitiesView, ConnectionDraft } from "../../bindings";
+import type {
+  ConnectionCapabilitiesView,
+  ConnectionDraft,
+  ConnectionModelView,
+} from "../../bindings";
 import { useTranslationConnections } from "../../hooks/useTranslationConnections";
 
 const KINDS = ["open_router", "open_code_go", "open_ai_compatible", "deterministic"] as const;
@@ -26,6 +30,7 @@ function emptyDraft(): ConnectionDraft {
     // default spent the whole output reservation on reasoning and returned almost no text.
     // Raising it is a deliberate quality choice that also shrinks the safe batch size.
     reasoning_effort: "none",
+    api_key: null,
   };
 }
 
@@ -34,15 +39,23 @@ export function TranslationConnectionsSettings() {
   const { t } = useTranslation();
   const connections = useTranslationConnections();
   const [draft, setDraft] = useState<ConnectionDraft>(emptyDraft);
+  const [models, setModels] = useState<ConnectionModelView[]>([]);
+  const modelsRequest = useRef(0);
   const [secret, setSecret] = useState("");
   // Which connection the typed secret belongs to. The secret itself never leaves this input
   // and is never rendered back from the stored view.
   const [secretFor, setSecretFor] = useState<string | null>(null);
 
+  const loadModels = async (candidate: ConnectionDraft) => {
+    const request = ++modelsRequest.current;
+    const discovered = await connections.discoverModels(candidate);
+    if (request === modelsRequest.current && discovered) setModels(discovered);
+  };
+
   const edit = (id: string) => {
     const connection = connections.view?.connections.find(item => item.id === id);
     if (!connection) return;
-    setDraft({
+    const next: ConnectionDraft = {
       id: connection.id,
       name: connection.name,
       kind: connection.kind,
@@ -51,14 +64,37 @@ export function TranslationConnectionsSettings() {
       capabilities: connection.capabilities,
       context_window: connection.context_window,
       reasoning_effort: connection.reasoning_effort,
-    });
+      api_key: null,
+    };
+    modelsRequest.current += 1;
+    setDraft(next);
+    setModels([]);
     setSecret("");
     setSecretFor(null);
+    // Existing connections can discover models without retyping a stored key. New
+    // connections wait for the key field or the explicit button.
+    if (connection.credential === "present" && connection.capabilities.model_discovery) {
+      void loadModels(next);
+    }
   };
 
   const save = async () => {
     const applied = await connections.upsert(draft);
-    if (applied) setDraft(emptyDraft());
+    if (applied) {
+      modelsRequest.current += 1;
+      setDraft(emptyDraft());
+      setModels([]);
+    }
+  };
+
+  const chooseModel = (modelId: string) => {
+    if (!modelId) return;
+    const discovered = models.find(model => model.id === modelId);
+    setDraft({
+      ...draft,
+      model: modelId,
+      context_window: discovered?.context_window ?? draft.context_window,
+    });
   };
 
   const saveSecret = async (id: string) => {
@@ -137,15 +173,63 @@ export function TranslationConnectionsSettings() {
         </label>
         <label>{t("translation.connections.kindLabel")}
           <select aria-label={t("translation.connections.kindLabel")} value={draft.kind}
-            onChange={event => setDraft({ ...draft, kind: event.target.value })}>
+            onChange={event => {
+              modelsRequest.current += 1;
+              setModels([]);
+              setDraft({
+                ...draft,
+                kind: event.target.value,
+                base_url: "",
+                model: "",
+                context_window: null,
+                api_key: null,
+              });
+            }}>
             {KINDS.map(kind => <option key={kind} value={kind}>{t(`translation.connections.kind.${kind}`)}</option>)}
           </select>
         </label>
+        {draft.kind !== "deterministic" && (
+          <label>{t("translation.connections.apiKey")}
+            <input
+              aria-label={t("translation.connections.apiKey")}
+              type="password"
+              autoComplete="off"
+              value={draft.api_key ?? ""}
+              placeholder={t("translation.connections.apiKeyHint")}
+              onChange={event => setDraft({ ...draft, api_key: event.target.value })}
+            />
+          </label>
+        )}
         <label>{t("translation.connections.model")}
-          <input aria-label={t("translation.connections.model")} value={draft.model}
-            placeholder={t("translation.connections.modelHint")}
-            onChange={event => setDraft({ ...draft, model: event.target.value })} />
+          <div className="flex items-center gap-2">
+            <input aria-label={t("translation.connections.model")} value={draft.model}
+              placeholder={t("translation.connections.modelHint")}
+              onChange={event => setDraft({ ...draft, model: event.target.value })} />
+            <button
+              type="button"
+              disabled={connections.busy || draft.kind === "deterministic" || !draft.capabilities.model_discovery}
+              onClick={() => void loadModels(draft)}
+            >
+              {t("translation.connections.loadModels")}
+            </button>
+          </div>
         </label>
+        {models.length > 0 && (
+          <label>{t("translation.connections.availableModels")}
+            <select
+              aria-label={t("translation.connections.availableModels")}
+              value=""
+              onChange={event => chooseModel(event.target.value)}
+            >
+              <option value="">{t("translation.connections.chooseModel", { count: models.length })}</option>
+              {models.map(model => (
+                <option key={model.id} value={model.id}>
+                  {model.id}{model.context_window ? ` — ${model.context_window.toLocaleString()} tokens` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {/* Everything below is tuning. A first connection only needs a provider and a model. */}
         <details data-testid="advanced-settings">
           <summary>{t("translation.connections.advanced")}</summary>

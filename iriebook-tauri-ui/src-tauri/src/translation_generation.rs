@@ -5,7 +5,7 @@
 
 use crate::state::AppStateHolder;
 use iriebook_ui_common::translation_connections::{
-    self as editor, ConnectionDraft, ConnectionSettingsView,
+    self as editor, ConnectionDraft, ConnectionModelView, ConnectionSettingsView,
 };
 use iriebook_ui_common::translation_generation::{
     GenerationOperationView, GenerationPreviewView, GenerationStartRequest,
@@ -71,6 +71,18 @@ pub fn translation_connections_set_role(
         &expected_revision,
     )
     .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn translation_connections_discover_models(
+    state: State<'_, AppStateHolder>,
+    draft: ConnectionDraft,
+) -> Result<Vec<ConnectionModelView>, String> {
+    let connections = app_state(&state)?.translation_connections();
+    editor::discover_models(&connections, &draft)
+        .await
+        .map_err(|error| format!("{error:#}"))
 }
 
 #[tauri::command]

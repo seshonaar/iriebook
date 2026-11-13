@@ -60,6 +60,7 @@ fn draft(name: &str) -> ConnectionDraft {
         },
         context_window: None,
         reasoning_effort: None,
+        api_key: None,
     }
 }
 
@@ -119,6 +120,34 @@ fn a_secret_is_never_part_of_the_view() {
 
     let cleared = editor::clear_secret(&facade, &id).unwrap();
     assert_eq!(cleared.connections[0].credential, "absent");
+}
+
+#[test]
+fn a_typed_key_is_stored_with_the_connection_and_never_rendered_back() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let mut typed = draft("OpenCode Go");
+    typed.kind = "open_code_go".into();
+    typed.base_url = "https://opencode.ai/inference/go/openai/v1".into();
+    typed.model = "deepseek-v4.1-flash".into();
+    typed.api_key = Some("sk-go-live-secret".into());
+
+    let saved = editor::upsert(&facade, typed, &editor::load(&facade).unwrap().revision).unwrap();
+
+    assert_eq!(saved.connections[0].credential, "present");
+    let rendered = serde_json::to_string(&saved).unwrap();
+    assert!(!rendered.contains("sk-go-live-secret"), "{rendered}");
+    assert!(!format!("{saved:?}").contains("sk-go-live-secret"));
+}
+
+#[tokio::test]
+async fn discovery_needs_a_key_when_the_provider_requires_one() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let error = editor::discover_models(&facade, &draft("No key"))
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("needs an API key"), "{error}");
 }
 
 #[test]

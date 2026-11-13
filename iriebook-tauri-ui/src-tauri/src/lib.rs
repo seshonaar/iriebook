@@ -163,6 +163,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_generation::translation_connections_upsert,
             translation_generation::translation_connections_remove,
             translation_generation::translation_connections_set_role,
+            translation_generation::translation_connections_discover_models,
             translation_generation::translation_connections_store_secret,
             translation_generation::translation_connections_clear_secret,
             translation_generation::translation_generation_preview,

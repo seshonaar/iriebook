@@ -31,6 +31,10 @@ describe("TranslationConnectionsSettings", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     mocked.translationConnectionsView.mockResolvedValue({ status: "ok", data: settings() });
+    mocked.translationConnectionsDiscoverModels.mockResolvedValue({
+      status: "ok",
+      data: [],
+    });
   });
 
   afterEach(() => {
@@ -119,6 +123,10 @@ describe("TranslationConnectionsSettings — a first connection stays simple", (
   beforeEach(() => {
     vi.resetAllMocks();
     mocked.translationConnectionsView.mockResolvedValue({ status: "ok", data: settings({ connections: [], roles: { translator: null, assessor: null, knowledge: null } }) });
+    mocked.translationConnectionsDiscoverModels.mockResolvedValue({
+      status: "ok",
+      data: [],
+    });
   });
 
   afterEach(() => cleanup());
@@ -132,5 +140,83 @@ describe("TranslationConnectionsSettings — a first connection stays simple", (
     const advanced = screen.getByTestId("advanced-settings");
     expect(advanced).not.toHaveAttribute("open");
     expect(advanced).toHaveTextContent("translation.connections.advanced");
+  });
+
+  it("loads OpenCode Go models from a typed key and fills the chosen model", async () => {
+    mocked.translationConnectionsDiscoverModels.mockResolvedValueOnce({
+      status: "ok",
+      data: [
+        {
+          id: "deepseek-v4.1-flash",
+          context_window: 1000000,
+          supports_structured_output: true,
+        },
+        {
+          id: "glm-5.3",
+          context_window: 1000000,
+          supports_structured_output: true,
+        },
+      ],
+    });
+    mocked.translationConnectionsUpsert.mockResolvedValue({
+      status: "ok",
+      data: settings({
+        revision: "revision-2",
+        connections: [
+          {
+            id: "connection-2",
+            name: "Go",
+            kind: "open_code_go",
+            base_url: "https://opencode.ai/inference/go/openai/v1",
+            model: "deepseek-v4.1-flash",
+            capabilities: { model_discovery: true, structured_output: true, cancellation: true, usage_reporting: true },
+            context_window: 1000000,
+            reasoning_effort: "none",
+            credential: "present",
+          },
+        ],
+        roles: { translator: null, assessor: null, knowledge: null },
+      }),
+    });
+    const user = userEvent.setup();
+    render(<TranslationConnectionsSettings />);
+    await screen.findByLabelText("translation.connections.name");
+
+    await user.selectOptions(screen.getByLabelText("translation.connections.kindLabel"), "open_code_go");
+    await user.type(screen.getByLabelText("translation.connections.name"), "Go");
+    const apiKey = screen.getByLabelText("translation.connections.apiKey");
+    expect(apiKey).toHaveAttribute("type", "password");
+    await user.type(apiKey, "sk-go-test-key");
+    await user.click(screen.getByRole("button", { name: "translation.connections.loadModels" }));
+
+    await waitFor(() =>
+      expect(mocked.translationConnectionsDiscoverModels).toHaveBeenCalledWith(
+        expect.objectContaining({
+          kind: "open_code_go",
+          api_key: "sk-go-test-key",
+          base_url: "",
+        }),
+      ),
+    );
+    await user.selectOptions(
+      screen.getByLabelText("translation.connections.availableModels"),
+      "deepseek-v4.1-flash",
+    );
+    expect(screen.getByLabelText("translation.connections.model")).toHaveValue("deepseek-v4.1-flash");
+    expect(screen.getByLabelText("translation.connections.contextWindow")).toHaveValue(1000000);
+
+    await user.click(screen.getByRole("button", { name: "translation.connections.save" }));
+    await waitFor(() => expect(mocked.translationConnectionsUpsert).toHaveBeenCalled());
+    const [draft] = mocked.translationConnectionsUpsert.mock.calls[0];
+    expect(draft).toEqual(
+      expect.objectContaining({
+        kind: "open_code_go",
+        name: "Go",
+        model: "deepseek-v4.1-flash",
+        context_window: 1000000,
+        api_key: "sk-go-test-key",
+      }),
+    );
+    expect(screen.queryByDisplayValue("sk-go-test-key")).toBeNull();
   });
 });

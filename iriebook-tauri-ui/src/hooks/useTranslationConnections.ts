@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { commands, type ConnectionDraft, type ConnectionSettingsView } from "../bindings";
+import {
+  commands,
+  type ConnectionDraft,
+  type ConnectionModelView,
+  type ConnectionSettingsView,
+} from "../bindings";
 
 type Outcome<T> = { status: "ok"; data: T } | { status: "error"; error: string };
 
@@ -69,5 +74,28 @@ export function useTranslationConnections() {
     return applied;
   }, [apply]);
 
-  return { view, error, busy, reload, upsert, remove, setRole, storeSecret, clearSecret };
+  const discoverModels = useCallback(async (draft: ConnectionDraft) => {
+    setBusy(true);
+    const outcome = await commands.translationConnectionsDiscoverModels(draft);
+    setBusy(false);
+    if (outcome.status === "error") {
+      setError(outcome.error);
+      return null;
+    }
+    setError(null);
+    return outcome.data;
+  }, []);
+
+  return {
+    view,
+    error,
+    busy,
+    reload,
+    upsert,
+    remove,
+    setRole,
+    storeSecret,
+    clearSecret,
+    discoverModels,
+  };
 }

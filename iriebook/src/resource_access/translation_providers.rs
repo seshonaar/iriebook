@@ -265,6 +265,7 @@ pub fn parse_model_list(bytes: &[u8]) -> Result<Vec<ModelDescriptor>, ProviderEr
             let context_window = entry
                 .get("context_length")
                 .or_else(|| entry.get("context_window"))
+                .or_else(|| entry.get("limit").and_then(|limit| limit.get("context")))
                 .and_then(Value::as_u64)
                 .and_then(|value| u32::try_from(value).ok());
             Some(ModelDescriptor {
@@ -272,7 +273,13 @@ pub fn parse_model_list(bytes: &[u8]) -> Result<Vec<ModelDescriptor>, ProviderEr
                 context_window,
                 supports_structured_output: entry
                     .get("supports_structured_output")
-                    .and_then(Value::as_bool),
+                    .and_then(Value::as_bool)
+                    .or_else(|| {
+                        entry
+                            .get("capabilities")
+                            .and_then(|capabilities| capabilities.get("structured_output"))
+                            .and_then(Value::as_bool)
+                    }),
             })
         })
         .collect())
@@ -712,6 +719,15 @@ mod tests {
         let models = parse_model_list(bytes).unwrap();
         assert_eq!(models[0].context_window, Some(128000));
         assert_eq!(models[1].context_window, None);
+    }
+
+    #[test]
+    fn opencode_go_model_lists_map_limit_context_and_nested_structured_output() {
+        let bytes = br#"{"object":"list","data":[{"id":"deepseek-v4.1-flash","capabilities":{"structured_output":true},"limit":{"context":1000000,"output":384000}}]}"#;
+        let models = parse_model_list(bytes).unwrap();
+        assert_eq!(models[0].id, "deepseek-v4.1-flash");
+        assert_eq!(models[0].context_window, Some(1_000_000));
+        assert_eq!(models[0].supports_structured_output, Some(true));
     }
 
     #[tokio::test]
