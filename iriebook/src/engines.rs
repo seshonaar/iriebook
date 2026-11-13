@@ -28,6 +28,7 @@ pub mod analysis {
     pub mod analysis_config;
     pub mod word_analyzer;
 }
+pub mod epub_markdown;
 pub mod epub_metadata;
 pub mod quote_scan;
 
