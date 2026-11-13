@@ -15,6 +15,7 @@ use chrono::{DateTime, Utc};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::engines::analysis::analysis_config::AnalysisConfigComposer;
 use crate::engines::text_processing::markdown_transform::strip_leading_markdown_h1;
 use crate::engines::traits::{
     MarkdownTransformEngine, PreviousBooksOutcome, QuoteFixerEngine, ValidatorEngine,
@@ -235,14 +236,24 @@ impl EbookPublicationManager {
 
         let current_dir = input_path.parent().unwrap_or(Path::new("."));
         let config_dir = config_root.unwrap_or(current_dir);
-        let loaded_config = match config::load_config(config_dir) {
-            Ok(config) => config,
-            Err(error) => {
-                command_outputs.push(format!("config: {}", error));
-                config::IrieBookConfig::default()
-            }
-        };
-        let mut effective_pdf_config = loaded_config.pdf.clone();
+        let config_layers = config::load_config_layers(config_dir);
+        for issue in config_layers.issues() {
+            command_outputs.push(format!("config: {issue}"));
+        }
+        let mut effective_pdf_config = config_layers.merged_pdf();
+        let analysis_config = AnalysisConfigComposer::compose(
+            config_layers
+                .global
+                .config
+                .as_ref()
+                .map(|config| &config.word_analysis),
+            config_layers
+                .local
+                .config
+                .as_ref()
+                .map(|config| &config.word_analysis),
+            context.selected_language_tag.as_ref(),
+        );
         let pdf_profile =
             file::load_pdf_profile_document(input_path, book_config.pdf.active_profile)?;
         effective_pdf_config.enabled = pdf_profile.render.enabled;
@@ -264,7 +275,7 @@ impl EbookPublicationManager {
             true => {
                 let analysis_result = self
                     .word_analyzer
-                    .analyze(&replacement_result.content, &loaded_config.word_analysis)?;
+                    .analyze(&replacement_result.content, &analysis_config.config)?;
                 Some(WordAnalysisResult {
                     total_words: analysis_result.total_words,
                     unique_words: analysis_result.unique_words,
@@ -663,7 +674,7 @@ mod tests {
                     None,
                     Some("en"),
                 );
-            context.language = selected.profile;
+            context.language = selected.profile.clone();
             context.language_selection = selected.selection;
             context.selected_language_tag =
                 crate::utilities::translation::LanguageTag::parse("en").ok();
@@ -1512,3 +1523,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "ebook_publication_analysis_tests.rs"]
+mod analysis_tests;

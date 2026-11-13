@@ -38,26 +38,8 @@ impl LanguageSupport {
     }
 }
 
-/// Why the profile was selected.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
-#[serde(rename_all = "snake_case")]
-pub enum LanguageSelection {
-    Edition,
-    Metadata,
-    Absent,
-    Invalid,
-}
-
-impl LanguageSelection {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Edition => "edition",
-            Self::Metadata => "metadata",
-            Self::Absent => "absent",
-            Self::Invalid => "invalid",
-        }
-    }
-}
+pub use crate::utilities::book_language::{BookLanguageSelection, LanguageMismatch, LanguageSelection};
+use crate::utilities::book_language::resolve_book_language;
 
 /// The typography an engine applies to straight source quotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,24 +77,19 @@ impl PublicationLabels {
     }
 }
 
-/// A typed disagreement between the edition manifest and metadata.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct LanguageMismatch {
-    pub edition_target: String,
-    pub metadata_language: String,
-}
-
-/// The resolved profile plus its provenance.
+/// The resolved profile plus the one shared selection fact it derives from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicationLanguageSelection {
+    pub facts: BookLanguageSelection,
     pub profile: PublicationLanguageProfile,
-    pub selection: LanguageSelection,
-    /// The one selected valid tag, or `None` for absent/invalid metadata.
-    pub selected_tag: Option<LanguageTag>,
-    pub mismatch: Option<LanguageMismatch>,
-    /// Present when metadata carried a language that is not a valid tag, even if an
-    /// edition target supplied the profile.
-    pub invalid_metadata_language: Option<String>,
+}
+
+impl std::ops::Deref for PublicationLanguageSelection {
+    type Target = BookLanguageSelection;
+
+    fn deref(&self) -> &Self::Target {
+        &self.facts
+    }
 }
 
 /// The typed language fact carried out of publication.
@@ -129,15 +106,16 @@ impl PublicationLanguageSelection {
     pub fn summary(&self) -> PublicationLanguageSummary {
         PublicationLanguageSummary {
             language: self
+                .facts
                 .selected_tag
                 .as_ref()
                 .map(LanguageTag::as_str)
                 .unwrap_or("und")
                 .to_owned(),
             support: self.profile.support,
-            selection: self.selection,
-            mismatch: self.mismatch.clone(),
-            invalid_metadata_language: self.invalid_metadata_language.clone(),
+            selection: self.facts.selection,
+            mismatch: self.facts.mismatch.clone(),
+            invalid_metadata_language: self.facts.invalid_metadata_language.clone(),
         }
     }
 }
@@ -159,47 +137,20 @@ impl PublicationLanguageProfile {
         edition_target_language: Option<&str>,
         metadata_language: Option<&str>,
     ) -> PublicationLanguageSelection {
-        let edition = edition_target_language.and_then(parse_tag);
-        let metadata = metadata_language.and_then(parse_tag);
-        let metadata_invalid = metadata_language
-            .filter(|value| !value.trim().is_empty())
-            .filter(|_| metadata.is_none())
-            .map(str::to_owned);
+        Self::from_facts(resolve_book_language(
+            edition_target_language,
+            metadata_language,
+        ))
+    }
 
-        let (profile, selection, selected_tag) = match (&edition, &metadata) {
-            (Some(edition), _) => (
-                profile_for(edition),
-                LanguageSelection::Edition,
-                Some(edition.clone()),
-            ),
-            (None, Some(metadata)) => (
-                profile_for(metadata),
-                LanguageSelection::Metadata,
-                Some(metadata.clone()),
-            ),
-            (None, None) if metadata_invalid.is_some() => {
-                (generic_profile("und"), LanguageSelection::Invalid, None)
-            }
-            (None, None) => (generic_profile("und"), LanguageSelection::Absent, None),
-        };
-
-        let mismatch = match (&edition, &metadata) {
-            (Some(edition), Some(metadata)) if edition.primary() != metadata.primary() => {
-                Some(LanguageMismatch {
-                    edition_target: edition.as_str().to_owned(),
-                    metadata_language: metadata.as_str().to_owned(),
-                })
-            }
-            _ => None,
-        };
-
-        PublicationLanguageSelection {
-            profile,
-            selection,
-            selected_tag,
-            mismatch,
-            invalid_metadata_language: metadata_invalid,
-        }
+    /// Derive the publication profile from the one shared selection fact.
+    pub fn from_facts(facts: BookLanguageSelection) -> PublicationLanguageSelection {
+        let profile = facts
+            .selected_tag
+            .as_ref()
+            .map(profile_for)
+            .unwrap_or_else(|| generic_profile("und"));
+        PublicationLanguageSelection { facts, profile }
     }
 
     pub fn language(&self) -> &str {
@@ -230,14 +181,6 @@ impl PublicationLanguageProfile {
     pub fn labels(&self) -> PublicationLabels {
         PublicationLabels::from_profile(self)
     }
-}
-
-fn parse_tag(value: &str) -> Option<LanguageTag> {
-    let value = value.trim();
-    if value.is_empty() {
-        return None;
-    }
-    LanguageTag::parse(value).ok()
 }
 
 fn ro_labels() -> PreviousBooksLabels {

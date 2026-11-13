@@ -135,7 +135,7 @@ fn context_for(book_path: &Path) -> PublicationContext {
     let mut context = for_book(book_path, options).unwrap();
     if context.metadata.language.is_none() {
         let selected = PublicationLanguageProfile::resolve(None, Some("en"));
-        context.language = selected.profile;
+        context.language = selected.profile.clone();
         context.language_selection = selected.selection;
         context.selected_language_tag = LanguageTag::parse("en").ok();
     }

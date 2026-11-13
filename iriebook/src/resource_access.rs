@@ -19,6 +19,7 @@
 
 pub mod archive;
 pub mod assessment_store;
+pub mod book_language;
 pub mod calibre;
 pub mod chapter_operations;
 pub mod command;

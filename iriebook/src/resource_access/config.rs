@@ -6,7 +6,7 @@ use crate::utilities::types::PdfProfileTitlePageDocument;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Compatibility view for callers that need the merged raw PDF settings and explicit
 /// analysis words. It never carries language policy or legacy-default provenance.
@@ -54,12 +54,43 @@ impl Default for WordAnalysisConfigLayer {
     }
 }
 
-/// Raw global and library-root config layers. Analysis composition consumes these without
-/// applying language policy in resource access.
+/// One raw config layer and the issue that prevented it from loading, if any.
+#[derive(Debug, Clone, Default)]
+pub struct ConfigLayer {
+    pub config: Option<RawIrieBookConfig>,
+    pub issue: Option<String>,
+}
+
+/// Raw global and library-root config layers. A malformed layer does not discard a valid
+/// one; publication can warn and use what loaded, analysis can surface the issue typed.
 #[derive(Debug, Clone, Default)]
 pub struct ConfigLayers {
-    pub global: Option<RawIrieBookConfig>,
-    pub local: Option<RawIrieBookConfig>,
+    pub global: ConfigLayer,
+    pub local: ConfigLayer,
+}
+
+impl ConfigLayers {
+    pub fn issues(&self) -> impl Iterator<Item = &str> {
+        [self.global.issue.as_deref(), self.local.issue.as_deref()]
+            .into_iter()
+            .flatten()
+    }
+
+    pub fn has_issues(&self) -> bool {
+        self.issues().next().is_some()
+    }
+
+    /// Existing PDF precedence: defaults, then global, then library-root.
+    pub fn merged_pdf(&self) -> PdfConfig {
+        let mut pdf = PdfConfig::default();
+        if let Some(global) = &self.global.config {
+            pdf = global.pdf.clone();
+        }
+        if let Some(local) = &self.local.config {
+            pdf = local.pdf.clone();
+        }
+        pdf
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -164,59 +195,53 @@ fn default_pdf_engine() -> String {
 /// analysis words. This is a compatibility helper: it does not apply language defaults,
 /// legacy-default interpretation or cache policy.
 pub fn load_config(current_dir: &Path) -> Result<IrieBookConfig> {
+    let layers = load_config_layers(current_dir);
     let mut config = IrieBookConfig::default();
 
-    if let Some(home) = dirs::home_dir() {
-        let global_config = home.join(".iriebook/config.json");
-        if let Ok(global) = try_load_config(&global_config) {
+    for layer in [&layers.global, &layers.local] {
+        if let Some(raw) = &layer.config {
             config
                 .word_analysis
                 .excluded_words
-                .extend(global.word_analysis.config.excluded_words);
-            config.pdf = global.pdf;
+                .extend(raw.word_analysis.config.excluded_words.clone());
+            config.pdf = raw.pdf.clone();
         }
-    }
-
-    let local_config = current_dir.join("config.json");
-    if let Ok(local) = try_load_config(&local_config) {
-        config
-            .word_analysis
-            .excluded_words
-            .extend(local.word_analysis.config.excluded_words);
-        config.pdf = local.pdf;
     }
 
     Ok(config)
 }
 
-/// Load the raw global and library-root layers. Missing files are absent layers; malformed
-/// files are errors so the analysis service can surface a typed failure instead of
-/// silently substituting defaults. Language policy is applied later by the core composer.
-pub fn load_config_layers(current_dir: &Path) -> Result<ConfigLayers> {
+/// Load the raw global and library-root layers. A missing file is an absent layer; a
+/// malformed file is retained as a per-layer issue so the other valid layer is preserved.
+/// Language policy is applied later by the core composer.
+pub fn load_config_layers(current_dir: &Path) -> ConfigLayers {
     load_config_layers_with_home(current_dir, dirs::home_dir().as_deref())
 }
 
-fn load_config_layers_with_home(current_dir: &Path, home: Option<&Path>) -> Result<ConfigLayers> {
-    let global = match home {
-        Some(home) => {
-            let path = home.join(".iriebook/config.json");
-            if path.exists() {
-                Some(try_load_config(&path)?)
-            } else {
-                None
-            }
+fn load_config_layers_with_home(current_dir: &Path, home: Option<&Path>) -> ConfigLayers {
+    let global = home
+        .map(|home| ConfigLayer::from_path(home.join(".iriebook/config.json")))
+        .unwrap_or_default();
+    let local = ConfigLayer::from_path(current_dir.join("config.json"));
+    ConfigLayers { global, local }
+}
+
+impl ConfigLayer {
+    fn from_path(path: PathBuf) -> Self {
+        if !path.exists() {
+            return Self::default();
         }
-        None => None,
-    };
-
-    let local_path = current_dir.join("config.json");
-    let local = if local_path.exists() {
-        Some(try_load_config(&local_path)?)
-    } else {
-        None
-    };
-
-    Ok(ConfigLayers { global, local })
+        match try_load_config(&path) {
+            Ok(config) => Self {
+                config: Some(config),
+                issue: None,
+            },
+            Err(error) => Self {
+                config: None,
+                issue: Some(format!("{}: {error}", path.display())),
+            },
+        }
+    }
 }
 
 /// Create or update the editable library-root config with missing default sections.
