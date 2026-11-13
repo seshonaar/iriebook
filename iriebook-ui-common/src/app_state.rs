@@ -76,6 +76,7 @@ pub struct AppState {
         Arc<crate::translation_knowledge_revision::TranslationKnowledgeRevisionService>,
     publication: Arc<crate::publication::PublicationService>,
     publication_preview: Arc<crate::publication_preview::PublicationPreviewService>,
+    analysis_service: Arc<crate::analysis_cache::AnalysisService>,
     edition_manager: Arc<EditionManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
@@ -425,6 +426,9 @@ impl AppStateBuilder {
             .whitespace_trimmer
             .expect("whitespace_trimmer is required");
         let word_analyzer = self.word_analyzer.expect("word_analyzer is required");
+        let analysis_service = Arc::new(crate::analysis_cache::AnalysisService::new(
+            word_analyzer.clone(),
+        ));
         let markdown_transformer = self
             .markdown_transformer
             .expect("markdown_transformer is required");
@@ -576,6 +580,7 @@ impl AppStateBuilder {
             translation_knowledge_revision,
             publication,
             publication_preview,
+            analysis_service,
             edition_manager: Arc::new(EditionManager),
             workspace_path,
             repository_manager,
@@ -643,6 +648,10 @@ impl AppState {
         &self,
     ) -> Arc<crate::publication_preview::PublicationPreviewService> {
         self.publication_preview.clone()
+    }
+
+    pub fn analysis_service(&self) -> Arc<crate::analysis_cache::AnalysisService> {
+        self.analysis_service.clone()
     }
 
     pub fn edition_manager(&self) -> Arc<EditionManager> {

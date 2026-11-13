@@ -1,3 +1,4 @@
+pub mod analysis_context;
 pub mod companion_apply;
 pub mod companion_proposal;
 pub mod companion_text;

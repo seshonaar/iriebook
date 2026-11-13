@@ -10,6 +10,7 @@
 //! - Can be accessed from any layer
 //! - Do not contain business logic
 
+pub mod analysis_cache_key;
 pub mod assessment;
 pub mod book_language;
 pub mod chapter_operations;

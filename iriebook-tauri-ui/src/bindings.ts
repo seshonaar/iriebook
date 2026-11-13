@@ -253,9 +253,9 @@ async changeBookFile(bookPath: string, newSource: string, workspaceRoot: string)
     else return { status: "error", error: e  as any };
 }
 },
-async getBookAnalysis(bookPath: string, forceRefresh: boolean) : Promise<Result<AnalysisResponse, string>> {
+async getBookAnalysis(bookPath: string, libraryPath: string, forceRefresh: boolean) : Promise<Result<AnalysisResponse, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("get_book_analysis", { bookPath, forceRefresh }) };
+    return { status: "ok", data: await TAURI_INVOKE("get_book_analysis", { bookPath, libraryPath, forceRefresh }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1177,21 +1177,17 @@ export type AcceptanceStateView = "not_accepted" | "current" | "edited"
  */
 export type AddBookResult = { book_path: string; is_duplicate: boolean; books: BookInfo[]; new_book_index: number | null }
 /**
- * Response from get_or_compute_analysis
+ * Response from the analysis service.
  */
-export type AnalysisResponse = {
+export type AnalysisResponse = { stats: WordAnalysisStats; was_cached: boolean; cache_timestamp: number;
 /**
- * The word analysis statistics
+ * Selected BCP 47 tag, or `und`.
  */
-stats: WordAnalysisStats;
+language: string; selection: LanguageSelection;
 /**
- * Whether the result was loaded from cache (true) or freshly computed (false)
+ * `romanian`, `english`, `german`, or `none`.
  */
-was_cached: boolean;
-/**
- * Unix timestamp when the analysis was performed/cached (as f64 for JS compatibility)
- */
-cache_timestamp: number }
+defaults: string; defaults_policy_version: number }
 export type AssessmentApplyView = { finding_id: string;
 /**
  * `applied | stale | refused | report_changed`
@@ -1742,6 +1738,10 @@ export type KnowledgeView = {
  */
 revision: string | null; entries: KnowledgeEntryView[] }
 export type LanguageMismatchView = { edition_target: string; metadata_language: string }
+/**
+ * Why the language was selected.
+ */
+export type LanguageSelection = "edition" | "metadata" | "absent" | "invalid"
 export type LanguageSelectionView = "edition" | "metadata" | "absent" | "invalid"
 export type LanguageSupportView = "tested" | "generic"
 export type LineageIssue = "missing_source" | "ambiguous_source" | "duplicate_edition_id" | "duplicate_source_id"

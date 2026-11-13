@@ -13,13 +13,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-/// Cached analysis data stored in irie/analysis.json
+/// Cached analysis data stored in irie/analysis.json.
+///
+/// The typed key carries the format version, content mtime, language, defaults identity
+/// and canonical word digest. Old shapes fail to parse and are treated as a cache miss by
+/// the analysis service.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedAnalysis {
-    /// Cache format version for future compatibility
-    pub version: u32,
-    /// Unix timestamp when the book was last modified
-    pub book_modified_timestamp: u64,
+    pub key: crate::utilities::analysis_cache_key::AnalysisCacheKey,
     /// Unix timestamp when analysis was performed
     pub analysis_timestamp: u64,
     /// The actual analysis statistics
