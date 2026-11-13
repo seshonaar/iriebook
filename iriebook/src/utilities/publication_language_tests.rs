@@ -91,6 +91,8 @@ fn tested_profiles_carry_their_quote_pairs() {
         QuoteConversion::LanguageSpecific(QuoteStyle {
             opening: '\u{201E}',
             closing: '\u{201D}',
+            single_opening: '\u{2018}',
+            single_closing: '\u{2019}',
             apostrophe: '\u{2019}',
         })
     );
@@ -101,6 +103,8 @@ fn tested_profiles_carry_their_quote_pairs() {
         QuoteConversion::LanguageSpecific(QuoteStyle {
             opening: '\u{201C}',
             closing: '\u{201D}',
+            single_opening: '\u{2018}',
+            single_closing: '\u{2019}',
             apostrophe: '\u{2019}',
         })
     );
@@ -111,8 +115,25 @@ fn tested_profiles_carry_their_quote_pairs() {
         QuoteConversion::LanguageSpecific(QuoteStyle {
             opening: '\u{201E}',
             closing: '\u{201C}',
+            single_opening: '\u{201A}',
+            single_closing: '\u{2018}',
             apostrophe: '\u{2019}',
         })
+    );
+}
+
+#[test]
+fn validation_policy_is_derived_without_output_glyphs() {
+    let en = PublicationLanguageProfile::resolve(None, Some("en")).profile;
+    assert_eq!(
+        en.quote_conversion().validation_policy(),
+        QuoteValidationPolicy::BalanceSingleDialogue
+    );
+
+    let generic = PublicationLanguageProfile::resolve(None, Some("fr")).profile;
+    assert_eq!(
+        generic.quote_conversion().validation_policy(),
+        QuoteValidationPolicy::Preserve
     );
 }
 

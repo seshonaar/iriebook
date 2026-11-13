@@ -28,6 +28,7 @@ pub mod analysis {
     pub mod analysis_config;
     pub mod word_analyzer;
 }
+pub mod quote_scan;
 
 pub mod validation {
     pub mod validator;

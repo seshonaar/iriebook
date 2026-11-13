@@ -601,7 +601,7 @@ fn preview_writes_no_attempt_state_and_runs_without_editorial_state() {
 fn preview_structural_failure_is_typed_and_creates_no_attempt() {
     let fixture = fixture(false, false);
     let manuscript = fixture.edition_dir.join("manuscript.md");
-    fs::write(&manuscript, "## One\n\n'single quoted'.\n").unwrap();
+    fs::write(&manuscript, "## One\n\n\"unclosed quote.\n").unwrap();
     let preview = fixture
         .preview
         .preview(&fixture.book_path, &library_path(&fixture), options());

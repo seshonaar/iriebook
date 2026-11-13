@@ -9,7 +9,7 @@ use crate::utilities::types::{
 use crate::utilities::{
     editorial::{EditorialState, Snapshot, SnapshotContents},
     editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
-    publication_language::{PublicationLabels, QuoteConversion},
+    publication_language::{PublicationLabels, QuoteConversion, QuoteValidationPolicy},
     source_structure::{
         SourceAdoptionInput, SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment,
     },
@@ -215,18 +215,16 @@ pub trait SourceUpdatePlanningEngine: Send + Sync {
 }
 /// Trait for quote validation engines
 ///
-/// Implementations of this trait validate text content for proper quote usage,
-/// checking for dialogue quotes (single quotation marks) and balanced double quotes.
+/// Implementations validate straight source content using a narrow policy: paired single
+/// dialogue may be accepted, while double-quote balance remains enforced. The policy never
+/// carries output glyphs.
 pub trait ValidatorEngine: Send + Sync {
-    /// Validates that the content contains no dialogue quotes and has balanced double quotes
+    /// Validate straight quote structure before conversion.
     ///
-    /// # Arguments
-    /// * `content` - The text content to validate
-    ///
-    /// # Returns
-    /// * `Ok(())` if validation passes
-    /// * `Err(IrieBookError)` if single quotes or unbalanced quotes are found
-    fn validate(&self, content: &str) -> Result<(), IrieBookError>;
+    /// `Preserve` leaves single quotes untouched and therefore does not require them to be
+    /// paired. `BalanceSingleDialogue` accepts apostrophes and paired single-quoted
+    /// dialogue and rejects unmatched single dialogue.
+    fn validate(&self, content: &str, policy: QuoteValidationPolicy) -> Result<(), IrieBookError>;
 }
 
 /// Trait for quote conversion engines
