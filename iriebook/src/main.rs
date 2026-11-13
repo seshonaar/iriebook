@@ -21,7 +21,7 @@ use iriebook::resource_access::file;
 use iriebook::resource_access::git::GitClient;
 use iriebook::resource_access::pandoc::PandocConverter;
 use iriebook::resource_access::publication_context;
-use iriebook::resource_access::series_metadata::WorkspaceSeriesMetadataProvider;
+use iriebook::resource_access::series_catalog::WorkspaceSeriesCandidateProvider;
 use iriebook::utilities::types::PublicationOptions;
 
 fn main() -> Result<()> {
@@ -85,7 +85,7 @@ fn main() -> Result<()> {
         Arc::new(CalibreConverter),
         Arc::new(ZipArchiver),
         Arc::new(GitClient),
-        Arc::new(WorkspaceSeriesMetadataProvider::new(
+        Arc::new(WorkspaceSeriesCandidateProvider::new(
             input
                 .parent()
                 .unwrap_or(std::path::Path::new("."))

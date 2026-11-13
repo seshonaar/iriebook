@@ -33,7 +33,7 @@ use iriebook::resource_access::{
     google_auth::GoogleAuthenticator,
     google_docs::GoogleDocsClient,
     pandoc::PandocConverter,
-    series_metadata::{SeriesMetadataProvider, WorkspaceSeriesMetadataProvider},
+    series_catalog::{SeriesCandidateProvider, WorkspaceSeriesCandidateProvider},
     translation_connections::{CredentialVault, TranslationConnections},
 };
 use std::path::{Path, PathBuf};
@@ -81,7 +81,7 @@ pub struct AppState {
     ebook_publication_manager: Arc<EbookPublicationManager>,
     book_ui_manager: Arc<Mutex<BookUIManager>>,
     calibre_access: Arc<dyn CalibreAccess>,
-    series_metadata_provider: Arc<dyn SeriesMetadataProvider>,
+    series_candidate_provider: Arc<dyn SeriesCandidateProvider>,
 }
 
 /// Builder for creating AppState with custom dependencies
@@ -115,7 +115,7 @@ pub struct AppStateBuilder {
     calibre_access: Option<Arc<dyn CalibreAccess>>,
     archive_access: Option<Arc<dyn ArchiveAccess>>,
     diff_source: Option<Arc<dyn DiffSourceAccess>>,
-    series_metadata_provider: Option<Arc<dyn SeriesMetadataProvider>>,
+    series_candidate_provider: Option<Arc<dyn SeriesCandidateProvider>>,
     // Engine traits
     validator: Option<Arc<dyn ValidatorEngine>>,
     quote_fixer: Option<Arc<dyn QuoteFixerEngine>>,
@@ -152,7 +152,7 @@ impl AppStateBuilder {
             calibre_access: None,
             archive_access: None,
             diff_source: None,
-            series_metadata_provider: None,
+            series_candidate_provider: None,
             validator: None,
             quote_fixer: None,
             whitespace_trimmer: None,
@@ -222,12 +222,12 @@ impl AppStateBuilder {
         self
     }
 
-    /// Inject a custom SeriesMetadataProvider implementation
-    pub fn with_series_metadata_provider(
+    /// Inject a custom SeriesCandidateProvider implementation
+    pub fn with_series_candidate_provider(
         mut self,
-        provider: Arc<dyn SeriesMetadataProvider>,
+        provider: Arc<dyn SeriesCandidateProvider>,
     ) -> Self {
-        self.series_metadata_provider = Some(provider);
+        self.series_candidate_provider = Some(provider);
         self
     }
 
@@ -344,9 +344,9 @@ impl AppStateBuilder {
         if self.diff_source.is_none() {
             self.diff_source = Some(Arc::new(DiffSource::new(workspace.clone())));
         }
-        if self.series_metadata_provider.is_none() {
-            self.series_metadata_provider =
-                Some(Arc::new(WorkspaceSeriesMetadataProvider::new(workspace)));
+        if self.series_candidate_provider.is_none() {
+            self.series_candidate_provider =
+                Some(Arc::new(WorkspaceSeriesCandidateProvider::new(workspace)));
         }
         if self.validator.is_none() {
             self.validator = Some(Arc::new(Validator));
@@ -396,9 +396,9 @@ impl AppStateBuilder {
         let calibre_access = self.calibre_access.expect("calibre_access is required");
         let archive_access = self.archive_access.expect("archive_access is required");
         let diff_source = self.diff_source.expect("diff_source is required");
-        let series_metadata_provider = self
-            .series_metadata_provider
-            .expect("series_metadata_provider is required");
+        let series_candidate_provider = self
+            .series_candidate_provider
+            .expect("series_candidate_provider is required");
 
         // Engines
         let validator = self.validator.expect("validator is required");
@@ -447,7 +447,7 @@ impl AppStateBuilder {
             calibre_access.clone(),
             archive_access,
             git_access,
-            series_metadata_provider.clone(),
+            series_candidate_provider.clone(),
         ));
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
 
@@ -534,7 +534,7 @@ impl AppStateBuilder {
             ebook_publication_manager,
             book_ui_manager,
             calibre_access,
-            series_metadata_provider,
+            series_candidate_provider,
         }
     }
 }
@@ -650,9 +650,9 @@ impl AppState {
         self.book_ui_manager.clone()
     }
 
-    /// Get series metadata provider
-    pub fn series_metadata_provider(&self) -> Arc<dyn SeriesMetadataProvider> {
-        self.series_metadata_provider.clone()
+    /// Get series candidate provider
+    pub fn series_candidate_provider(&self) -> Arc<dyn SeriesCandidateProvider> {
+        self.series_candidate_provider.clone()
     }
 }
 
@@ -721,6 +721,29 @@ mod tests {
         let _docs = app_state.google_docs_manager();
         let _diff = app_state.diff_manager();
         let _pub = app_state.ebook_publication_manager();
+    }
+
+    #[test]
+    fn test_builder_injects_the_series_candidate_provider() {
+        struct StubProvider;
+
+        impl SeriesCandidateProvider for StubProvider {
+            fn candidates(&self) -> iriebook::utilities::series::SeriesCandidateSet {
+                iriebook::utilities::series::SeriesCandidateSet::default()
+            }
+        }
+
+        let provider: Arc<dyn SeriesCandidateProvider> = Arc::new(StubProvider);
+        let app_state = AppStateBuilder::new()
+            .workspace_path(PathBuf::from("/test/workspace"))
+            .with_series_candidate_provider(provider.clone())
+            .with_defaults_for_remaining()
+            .build();
+
+        assert!(Arc::ptr_eq(
+            &app_state.series_candidate_provider(),
+            &provider
+        ));
     }
 
     #[test]

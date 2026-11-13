@@ -16,7 +16,7 @@ use iriebook::resource_access::pandoc::PandocConverter;
 use iriebook::resource_access::translation_store::TranslationStore;
 use iriebook::resource_access::{
     archive::ZipArchiver, calibre::CalibreConverter, git::GitClient, publication_context,
-    series_metadata::WorkspaceSeriesMetadataProvider,
+    series_catalog::WorkspaceSeriesCandidateProvider,
 };
 use iriebook::utilities::translation::{EditionManifest, SourceId};
 use iriebook::utilities::types::PublicationOptions;
@@ -37,7 +37,7 @@ fn manager(workspace: std::path::PathBuf) -> EbookPublicationManager {
         Arc::new(CalibreConverter),
         Arc::new(ZipArchiver),
         Arc::new(GitClient),
-        Arc::new(WorkspaceSeriesMetadataProvider::new(workspace)),
+        Arc::new(WorkspaceSeriesCandidateProvider::new(workspace)),
     )
 }
 
