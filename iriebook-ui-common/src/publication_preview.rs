@@ -6,7 +6,8 @@
 
 use crate::{
     publication_run::{
-        outputs_view, produced_formats, publication_limitation_views, run_publication,
+        outputs_view, produced_formats, publication_limitation_views, requested_formats,
+        run_publication,
     },
     publication_views::{
         AttemptFailureReasonView, PublicationContextView, PublicationFailureCodeView,
@@ -17,7 +18,7 @@ use crate::{
 use iriebook::{
     managers::ebook_publication::{EbookPublicationManager, PublicationResult},
     resource_access::publication_context,
-    utilities::{publication_attempt::requested_formats, types::PublicationOptions},
+    utilities::types::PublicationOptions,
 };
 use std::{path::Path, sync::Arc};
 
@@ -95,7 +96,7 @@ impl PublicationPreviewService {
 
 fn preview_run(options: PublicationOptions, result: &PublicationResult) -> PublicationRunView {
     let requested = options.normalized();
-    let expected = requested_formats(&requested);
+    let expected = requested_formats(requested);
     let produced = produced_formats(result);
     let missing = expected
         .iter()

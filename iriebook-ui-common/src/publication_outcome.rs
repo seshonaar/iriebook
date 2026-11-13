@@ -3,8 +3,9 @@
 use crate::{
     publication_run::{outputs_view, produced_formats, publication_limitation_views},
     publication_views::{
-        PublicationOutputsView, PublicationRunView, ReadinessUnavailableReasonView,
-        failure_reason_view, format_view, language_view, limitation_view, series_view,
+        AttemptFailureReasonView, PublicationOutputsView, PublicationRunView,
+        ReadinessUnavailableReasonView, failure_reason_view, format_view, language_view,
+        limitation_view, series_view,
     },
 };
 use iriebook::{
@@ -72,7 +73,9 @@ pub(crate) fn run_view(
             .copied()
             .map(format_view)
             .collect(),
-        failure: outcome.failure.map(failure_reason_view),
+        failure: outcome.failure.map(failure_reason_view).or_else(|| {
+            (!outcome.is_complete()).then_some(AttemptFailureReasonView::PartialArtifacts)
+        }),
         complete: outcome.is_complete(),
         terminal,
         validation_error: result.and_then(|result| result.validation_error.clone()),

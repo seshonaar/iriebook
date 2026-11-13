@@ -153,7 +153,14 @@ impl PublicationService {
                         return action_failure(view, attempt_failure(error));
                     }
                 };
-                self.run_attempt(&attempts, session, book_path, library_path, options)
+                self.run_attempt(
+                    &attempts,
+                    session,
+                    projection.context.clone(),
+                    book_path,
+                    library_path,
+                    options,
+                )
             }
             Ok(readiness) if confirmation_required(readiness) => {
                 let Some(fingerprint) = acknowledgement.fingerprint.clone() else {
@@ -252,7 +259,14 @@ impl PublicationService {
                         );
                     }
                 };
-                self.run_attempt(&attempts, session, book_path, library_path, options)
+                self.run_attempt(
+                    &attempts,
+                    session,
+                    current.context.clone(),
+                    book_path,
+                    library_path,
+                    options,
+                )
             }
             Ok(readiness) => {
                 let session = match attempts.begin(
@@ -268,7 +282,14 @@ impl PublicationService {
                         return action_failure(view, attempt_failure(error));
                     }
                 };
-                self.run_attempt(&attempts, session, book_path, library_path, options)
+                self.run_attempt(
+                    &attempts,
+                    session,
+                    projection.context.clone(),
+                    book_path,
+                    library_path,
+                    options,
+                )
             }
         }
     }
@@ -401,7 +422,14 @@ impl PublicationService {
                 );
             }
         };
-        self.run_attempt(&attempts, session, book_path, library_path, options)
+        self.run_attempt(
+            &attempts,
+            session,
+            projection.context.clone(),
+            book_path,
+            library_path,
+            options,
+        )
     }
 
     pub fn resume(
@@ -464,7 +492,14 @@ impl PublicationService {
                 );
             }
         };
-        self.run_attempt(&attempts, session, book_path, library_path, options)
+        self.run_attempt(
+            &attempts,
+            session,
+            projection.context.clone(),
+            book_path,
+            library_path,
+            options,
+        )
     }
 
     pub fn abandon(
@@ -721,6 +756,7 @@ impl PublicationService {
         &self,
         attempts: &Arc<PublicationAttemptManager>,
         session: PublicationAttemptSession,
+        mut context: PublicationContext,
         book_path: &str,
         library_path: &str,
         view_options: PublicationOptions,
@@ -732,33 +768,7 @@ impl PublicationService {
             .readiness_unavailable
             .as_ref()
             .map(unavailable_reason_view);
-        let context = publication_context::for_book(Path::new(book_path), request);
-        let context = match context {
-            Ok(context) => context,
-            Err(error) => {
-                let outcome = failed_outcome(session.id(), request);
-                let finish_failure = attempts.finish(session, outcome.clone()).err();
-                let run = run_view(
-                    Some(attempt_id),
-                    &outcome,
-                    None,
-                    readiness_unavailable,
-                    false,
-                );
-                return PublicationActionView {
-                    view: self.view(book_path, library_path, view_options),
-                    prepared: None,
-                    run: Some(run),
-                    failure: Some(match finish_failure {
-                        Some(error) => attempt_failure(error),
-                        None => failure(
-                            PublicationFailureCodeView::ContextUnavailable,
-                            Some(error.to_string()),
-                        ),
-                    }),
-                };
-            }
-        };
+        context.publication_options = request.normalized();
         match run_publication(&self.publication, context, library_path) {
             Ok(result) => {
                 let outcome = attempt_outcome(&session, request, &result);
