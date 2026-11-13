@@ -28,8 +28,12 @@ use std::{
     sync::Arc,
 };
 
+/// The narrow companion port consumed by `CompanionTextManager`.
+///
+/// It contains only explicit trait-object resources and stable values; it has no book paths or
+/// local adapter types. `LocalCompanionBookContext` is the local factory that produces it.
 #[derive(Debug)]
-pub struct LocalCompanionBookContext {
+pub struct CompanionTextContext {
     pub owner_edition: EditionId,
     pub source_identity: CompanionSourceIdentity,
     pub source_language: LanguageTag,
@@ -39,6 +43,11 @@ pub struct LocalCompanionBookContext {
     pub blurb_target: Arc<dyn CompanionTargetResource>,
     pub source: Arc<dyn CompanionSourceReader>,
 }
+
+/// Local composition root. It resolves the owner manifest and source identity, then returns
+/// the narrow `CompanionTextContext`; the manager never names this type.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct LocalCompanionBookContext;
 
 #[derive(Debug, thiserror::Error)]
 pub enum CompanionContextError {
@@ -63,7 +72,7 @@ impl LocalCompanionBookContext {
         owner_folder: impl AsRef<Path>,
         workspace_root: &Path,
         locator: &dyn SourceFolderLocator,
-    ) -> Result<Self, CompanionContextError> {
+    ) -> Result<CompanionTextContext, CompanionContextError> {
         let owner_folder = owner_folder.as_ref();
         let owner_path = owner_folder.join(".iriebook/translation/edition.json");
         let owner = TranslationStore::load_edition(owner_folder)
@@ -96,7 +105,7 @@ impl LocalCompanionBookContext {
         };
         scope.verify()?;
 
-        Ok(Self {
+        Ok(CompanionTextContext {
             owner_edition: owner.edition_id,
             source_identity,
             source_language,

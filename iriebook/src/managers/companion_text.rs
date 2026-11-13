@@ -9,7 +9,7 @@ use crate::{
     managers::companion_apply::CompanionApplyManager,
     managers::companion_proposal::CompanionProposalGenerator,
     resource_access::{
-        companion_book_context::LocalCompanionBookContext,
+        companion_book_context::CompanionTextContext,
         companion_proposal_store::CompanionStoreError,
         companion_target::{
             CompanionSourceError, CompanionTargetError, CompanionTargetObservation,
@@ -40,7 +40,14 @@ use std::sync::Arc;
 
 #[derive(Debug)]
 pub struct CompanionTextManager {
-    context: LocalCompanionBookContext,
+    store: Arc<dyn crate::resource_access::companion_proposal_store::CompanionProposalStore>,
+    title_target: Arc<dyn CompanionTargetResource>,
+    blurb_target: Arc<dyn CompanionTargetResource>,
+    source: Arc<dyn crate::resource_access::companion_target::CompanionSourceReader>,
+    owner_edition: crate::utilities::translation::EditionId,
+    source_identity: crate::utilities::companion_proposal::CompanionSourceIdentity,
+    source_language: crate::utilities::translation::LanguageTag,
+    target_language: crate::utilities::translation::LanguageTag,
     apply: CompanionApplyManager,
 }
 
@@ -63,34 +70,57 @@ pub enum CompanionTextError {
 }
 
 impl CompanionTextManager {
-    pub fn new(context: LocalCompanionBookContext) -> Self {
+    pub fn new(context: CompanionTextContext) -> Self {
+        let CompanionTextContext {
+            owner_edition,
+            source_identity,
+            source_language,
+            target_language,
+            store,
+            title_target,
+            blurb_target,
+            source,
+        } = context;
         let apply = CompanionApplyManager::new(
-            context.store.clone(),
-            context.title_target.clone(),
-            context.blurb_target.clone(),
-            context.source.clone(),
-            context.owner_edition,
+            store.clone(),
+            title_target.clone(),
+            blurb_target.clone(),
+            source.clone(),
+            owner_edition,
         );
-        Self { context, apply }
+        Self {
+            store,
+            title_target,
+            blurb_target,
+            source,
+            owner_edition,
+            source_identity,
+            source_language,
+            target_language,
+            apply,
+        }
     }
 
-    pub fn context(&self) -> &LocalCompanionBookContext {
-        &self.context
+    /// Narrow resource accessor for tests and handoffs; it does not expose a local context type.
+    pub fn store(
+        &self,
+    ) -> Arc<dyn crate::resource_access::companion_proposal_store::CompanionProposalStore> {
+        self.store.clone()
     }
 
     pub fn view(&self) -> Result<CompanionTextView, CompanionTextError> {
         let title = self.read_target(CompanionTarget::Title);
         let blurb = self.read_target(CompanionTarget::Blurb);
-        let title_source = self.context.source.read_snapshot(CompanionTarget::Title);
-        let blurb_source = self.context.source.read_snapshot(CompanionTarget::Blurb);
+        let title_source = self.source.read_snapshot(CompanionTarget::Title);
+        let blurb_source = self.source.read_snapshot(CompanionTarget::Blurb);
 
-        let (proposals, mut store_issue) = match self.context.store.list_proposals() {
+        let (proposals, mut store_issue) = match self.store.list_proposals() {
             Ok(proposals) => (proposals, None),
             Err(error) => (Vec::new(), Some(store_view_error(&error))),
         };
         let mut entries = Vec::with_capacity(proposals.len());
         for proposal in proposals {
-            let mut applications = match self.context.store.read_applications(proposal.id) {
+            let mut applications = match self.store.read_applications(proposal.id) {
                 Ok(applications) => applications,
                 Err(error) => {
                     entries.clear();
@@ -105,7 +135,7 @@ impl CompanionTextManager {
             }
             let application = applications.pop();
             let source_identity_matches =
-                proposal.provenance.source_identity == self.context.source_identity;
+                proposal.provenance.source_identity == self.source_identity;
             let source = match proposal.target {
                 CompanionTarget::Title => &title_source,
                 CompanionTarget::Blurb => &blurb_source,
@@ -139,6 +169,7 @@ impl CompanionTextManager {
                 &source_error,
                 &target_error,
                 target.apply_baseline().as_ref(),
+                source.as_ref().ok(),
             );
             entries.push(CompanionProposalEntry {
                 proposal,
@@ -151,12 +182,24 @@ impl CompanionTextManager {
             });
         }
 
-        let revision = revision(&title, &blurb, &entries);
+        let revision = revision(
+            &title,
+            &blurb,
+            title_source
+                .as_ref()
+                .ok()
+                .map(|source| source.sha256.as_str()),
+            blurb_source
+                .as_ref()
+                .ok()
+                .map(|source| source.sha256.as_str()),
+            &entries,
+        );
         Ok(CompanionTextView {
-            owner_edition: self.context.owner_edition,
-            source_identity: self.context.source_identity,
-            source_language: self.context.source_language.as_str().into(),
-            target_language: self.context.target_language.as_str().into(),
+            owner_edition: self.owner_edition,
+            source_identity: self.source_identity,
+            source_language: self.source_language.as_str().into(),
+            target_language: self.target_language.as_str().into(),
             title,
             blurb,
             proposals: entries,
@@ -172,7 +215,7 @@ impl CompanionTextManager {
         provider: Arc<dyn TranslationProvider>,
         options: CompanionGenerationOptions,
     ) -> Result<CompanionProposal, CompanionTextError> {
-        let source = self.context.source.read_snapshot(target)?;
+        let source = self.source.read_snapshot(target)?;
         let target_baseline = match self.target_resource(target).observe()? {
             CompanionTargetObservation::Present(baseline) => baseline,
             CompanionTargetObservation::MissingBlurb => {
@@ -184,19 +227,19 @@ impl CompanionTextManager {
             model: options.model,
         };
         let context = CompanionGenerationContext {
-            source_identity: self.context.source_identity,
+            source_identity: self.source_identity,
             target,
             target_baseline,
             source,
-            source_language: self.context.source_language.as_str().into(),
-            target_language: self.context.target_language.as_str().into(),
-            review_language: self.context.target_language.as_str().into(),
+            source_language: self.source_language.as_str().into(),
+            target_language: self.target_language.as_str().into(),
+            review_language: self.target_language.as_str().into(),
             policy_version: COMPANION_PROMPT_POLICY_VERSION,
             model,
             reserved_output_tokens: COMPANION_RESERVED_OUTPUT_TOKENS,
             reasoning_effort: options.reasoning_effort,
         };
-        let generator = CompanionProposalGenerator::new(provider, self.context.store.clone());
+        let generator = CompanionProposalGenerator::new(provider, self.store.clone());
         Ok(generator
             .generate(context, CancellationSignal::new())
             .await?)
@@ -215,8 +258,8 @@ impl CompanionTextManager {
 
     fn target_resource(&self, target: CompanionTarget) -> &Arc<dyn CompanionTargetResource> {
         match target {
-            CompanionTarget::Title => &self.context.title_target,
-            CompanionTarget::Blurb => &self.context.blurb_target,
+            CompanionTarget::Title => &self.title_target,
+            CompanionTarget::Blurb => &self.blurb_target,
         }
     }
 
@@ -291,6 +334,7 @@ fn entry_key(
     source_error: &Option<CompanionSourceViewError>,
     target_error: &Option<CompanionTargetViewError>,
     current_target: Option<&CompanionTargetBaseline>,
+    current_source: Option<&crate::utilities::companion_proposal::CompanionSourceSnapshot>,
 ) -> String {
     #[derive(Serialize)]
     struct Material<'a> {
@@ -300,6 +344,7 @@ fn entry_key(
         source_error: &'a Option<CompanionSourceViewError>,
         target_error: &'a Option<CompanionTargetViewError>,
         current_target: Option<&'a CompanionTargetBaseline>,
+        current_source: Option<&'a crate::utilities::companion_proposal::CompanionSourceSnapshot>,
     }
     let material = Material {
         proposal,
@@ -308,6 +353,7 @@ fn entry_key(
         source_error,
         target_error,
         current_target,
+        current_source,
     };
     sha256_hex_bytes(&serde_json::to_vec(&material).expect("companion entry key serializes"))
 }
@@ -315,17 +361,23 @@ fn entry_key(
 fn revision(
     title: &CompanionTargetReading,
     blurb: &CompanionTargetReading,
+    title_source_sha256: Option<&str>,
+    blurb_source_sha256: Option<&str>,
     entries: &[CompanionProposalEntry],
 ) -> String {
     #[derive(Serialize)]
     struct Material<'a> {
         title: &'a CompanionTargetReading,
         blurb: &'a CompanionTargetReading,
+        title_source_sha256: Option<&'a str>,
+        blurb_source_sha256: Option<&'a str>,
         keys: Vec<&'a str>,
     }
     let material = Material {
         title,
         blurb,
+        title_source_sha256,
+        blurb_source_sha256,
         keys: entries.iter().map(|entry| entry.key.as_str()).collect(),
     };
     sha256_hex_bytes(&serde_json::to_vec(&material).expect("companion revision serializes"))
