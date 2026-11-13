@@ -34,6 +34,7 @@ pub mod edition_files;
 pub mod editorial_drafts;
 pub mod editorial_store;
 pub mod embedded_config;
+pub mod epub_package;
 pub mod file;
 pub mod git;
 pub mod github_auth;
