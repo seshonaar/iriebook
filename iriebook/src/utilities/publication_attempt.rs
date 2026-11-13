@@ -137,6 +137,22 @@ impl From<&ReadinessError> for ReadinessUnavailableReason {
     }
 }
 
+/// The readiness opinion captured at prepare, compared with the current opinion at confirm.
+/// `Legacy` is the total case for a stored attempt with neither a readiness snapshot nor a typed
+/// unavailable reason; the existing `Missing` confirmation refusal still governs that record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ReadinessOpinion {
+    Ready {
+        fingerprint: ReadinessFingerprint,
+        requires_confirmation: bool,
+    },
+    Unavailable {
+        reason: ReadinessUnavailableReason,
+    },
+    Legacy,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReadinessConfirmation {
     pub attempt: EbookPublicationAttemptId,
@@ -160,6 +176,22 @@ pub struct EbookPublicationAttempt {
     pub readiness_unavailable: Option<ReadinessUnavailableReason>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+}
+
+impl EbookPublicationAttempt {
+    /// The one comparison view used by confirm. It never derives a new readiness fact.
+    pub fn readiness_opinion(&self) -> ReadinessOpinion {
+        match (&self.readiness, &self.readiness_unavailable) {
+            (Some(readiness), None) => ReadinessOpinion::Ready {
+                fingerprint: readiness.fingerprint.clone(),
+                requires_confirmation: readiness.requires_confirmation,
+            },
+            (None, Some(reason)) => ReadinessOpinion::Unavailable {
+                reason: reason.clone(),
+            },
+            _ => ReadinessOpinion::Legacy,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

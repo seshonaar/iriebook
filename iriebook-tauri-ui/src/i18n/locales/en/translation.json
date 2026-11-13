@@ -463,5 +463,189 @@
       "noChange": "Mark source change not needed",
       "dismissed": "Proposed edit dismissed locally; the source change remains unresolved."
     }
+  },
+  "publication": {
+    "title": "Publication readiness",
+    "description": "Readiness is advisory. Warnings require an explicit confirmation; preview never needs one.",
+    "refresh": "Refresh readiness",
+    "busy": "Working…",
+    "loading": "Loading publication readiness…",
+    "dirty": "Save or discard the editor's unsaved changes before previewing or publishing. The pipeline reads the manuscript on disk.",
+    "readiness": "Readiness",
+    "requestedFormats": "Requested outputs",
+    "noFormatsSelected": "No output format selected in the Processing surface.",
+    "publish": "Publish",
+    "preview": "Preview",
+    "cancel": "Cancel",
+    "retry": "Retry this attempt",
+    "unknownCoverage": "Source coverage has not been established for this chapter.",
+    "empty": {
+      "nothingPublished": "Nothing is published: no chapter currently contributes content.",
+      "manuscriptEmpty": "The manuscript is empty even though published chapters exist."
+    },
+    "assessment": "Assessment: {{verdict}}{{stale}}",
+    "assessmentNone": "no verdict",
+    "assessmentStale": " (stale)",
+    "contextUnavailable": {
+      "title": "Publication context unavailable"
+    },
+    "readinessUnavailable": {
+      "title": "Readiness unavailable for this book",
+      "explanation": "This is not an unready verdict. Readiness could not be projected for this edition; publication can proceed only with an explicit acknowledgement of the reason."
+    },
+    "limitation": {
+      "readiness_excludes_markdown_structure": "Readiness does not validate Markdown structure. Publication may still stop at the shared Markdown validator.",
+      "unknown": "Readiness limitation could not be identified."
+    },
+    "language": {
+      "support": {
+        "tested": "tested language profile",
+        "generic": "generic language profile"
+      },
+      "selection": {
+        "edition": "edition target",
+        "metadata": "metadata language",
+        "absent": "no language selected",
+        "invalid": "invalid metadata language"
+      },
+      "mismatch": "The edition target is {{edition}}, but metadata says {{metadata}}. The edition target is authoritative.",
+      "invalid": "Metadata language {{language}} is not a valid tag and was not used."
+    },
+    "fact": {
+      "chapter_not_accepted": "A published chapter has not been accepted.",
+      "edited_since_acceptance": "A published chapter was edited after acceptance.",
+      "unresolved_source_change": "A source change is unresolved.",
+      "stale_source_coverage": "Source coverage is stale.",
+      "unknown_source_coverage": "Source coverage has not been established.",
+      "empty_publication_content": "No publication content is available.",
+      "generic_language_profile": "The selected language uses the generic publication profile.",
+      "retained_pending_decision": "A retained chapter still needs a publication decision.",
+      "assessment_info": "Assessment information is available; it never blocks publication."
+    },
+    "reason": {
+      "context_mismatch": "The editorial state belongs to a different edition or source identity.",
+      "missing_manuscript": "The publication manuscript snapshot {{manuscript}} is missing.",
+      "missing_chapter_snapshot": "Chapter {{chapter}} is missing its {{snapshot}} snapshot.",
+      "missing_coverage": "Chapter {{chapter}} has no source-coverage entry.",
+      "extra_coverage": "Coverage names an unknown chapter {{chapter}}.",
+      "duplicate_coverage": "Coverage has duplicate entries for chapter {{chapter}}.",
+      "missing_snapshot": "A referenced snapshot {{snapshot}} is missing.",
+      "evidence": "Readiness evidence could not be loaded: {{message}}",
+      "unknown": "Readiness is unavailable for an unidentified reason."
+    },
+    "chapter": {
+      "published": "published",
+      "excluded": "excluded",
+      "acceptance": {
+        "not_accepted": "not accepted",
+        "current": "accepted and current",
+        "edited": "edited since acceptance"
+      },
+      "coverage": {
+        "unknown": "coverage not established",
+        "current": "coverage current",
+        "stale": "coverage stale"
+      }
+    },
+    "attempt": {
+      "title": "Unresolved publication attempt",
+      "id": "Attempt {{id}}",
+      "resume": "Resume attempt",
+      "abandon": "Abandon attempt",
+      "state": {
+        "planned": "Planned",
+        "running": "Running",
+        "succeeded": "Succeeded",
+        "abandoned": "Abandoned",
+        "failed": {
+          "partial_artifacts": "Failed: partial artifacts",
+          "cancelled": "Failed: cancelled",
+          "execution_failed": "Failed: execution error"
+        }
+      }
+    },
+    "confirmation": {
+      "required": "Warnings require explicit confirmation",
+      "not_required": "No confirmation required",
+      "missing": "Confirmation is missing",
+      "matches": "Confirmation matches the current readiness",
+      "stale": "Confirmation is stale (confirmed {{confirmed}}, current {{current}})",
+      "wrong_attempt": "Confirmation belongs to attempt {{confirmed}}, not {{attempt}}",
+      "terminal": "Attempt already succeeded",
+      "readiness_unavailable": "Readiness is unavailable",
+      "abandoned": "Attempt was abandoned"
+    },
+    "confirm": {
+      "title": "Confirm publication with warnings",
+      "explanation": "Review the warnings and requested outputs. This confirmation is bound to this attempt and readiness fingerprint.",
+      "publish": "Confirm and publish"
+    },
+    "unavailable": {
+      "title": "Publish with readiness unavailable",
+      "explanation": "Readiness could not be projected for this edition. The reason will be recorded on the attempt. Publication will not be retried or confirmed automatically.",
+      "acknowledge": "Publish with unavailable readiness"
+    },
+    "run": {
+      "preview": "Preview completed",
+      "succeeded": "Publication succeeded",
+      "failed": "Publication did not succeed",
+      "notSettled": "The result is complete but the attempt was not settled; resume or abandon it.",
+      "failure": {
+        "partial_artifacts": "Some requested outputs were not produced.",
+        "cancelled": "The run was cancelled.",
+        "execution_failed": "The publication pipeline failed."
+      },
+      "structuralFailure": "Publication stopped at the shared Markdown validator: {{error}} {{limitation}}",
+      "missing": "Missing outputs: {{formats}}",
+      "unexpected": "Unexpected outputs: {{formats}}"
+    },
+    "output": {
+      "markdown": "Markdown",
+      "summary": "Summary",
+      "epub": "EPUB",
+      "pdf": "PDF",
+      "azw3": "AZW3"
+    },
+    "series": {
+      "status": {
+        "not_in_series": "Not part of a series.",
+        "unregistered": "This edition is unregistered, so previous-books lookup was skipped.",
+        "no_previous_books": "No eligible registered previous book was found.",
+        "missing_equivalent": "Earlier books exist, but none in {{language}}.",
+        "selected": "Previous books were selected.",
+        "incomplete": "Previous-books discovery was incomplete; no previous-books page was generated."
+      },
+      "selected": "{{count}} previous book(s) selected.",
+      "unregisteredSkipped": "{{count}} unregistered candidate(s) were skipped; this does not mean there were no previous books.",
+      "issues": "Previous-books discovery reported {{count}} issue(s); results may be incomplete."
+    },
+    "failure": {
+      "invalid_book_path": "The edition path is invalid.",
+      "edition_required": "Publication is available only for a translation edition.",
+      "context_unavailable": "The publication context could not be composed.",
+      "no_formats_selected": "Select at least one output format before publishing.",
+      "attempt_store_unavailable": "The machine-local publication attempt store is unavailable.",
+      "prepared_attempt_pending": "Another prepared attempt is waiting for confirmation.",
+      "prepared_attempt_missing": "The prepared attempt is no longer available; refresh readiness.",
+      "readiness_unavailable_acknowledgement_required": "Readiness is unavailable and needs an explicit acknowledgement.",
+      "readiness_changed": "Readiness changed after preparation; start again.",
+      "confirmation_required": "Confirmation is required before publishing.",
+      "confirmation_stale": "The confirmation no longer matches the current readiness.",
+      "confirmation_mismatch": "The confirmation belongs to a different attempt.",
+      "already_running": "Another publication attempt is already active.",
+      "interrupted": "An interrupted publication attempt must be resumed or abandoned.",
+      "attempt_not_found": "The publication attempt was not found for this book.",
+      "not_resumable": "This publication attempt cannot be resumed.",
+      "no_active_attempt": "No active publication attempt exists.",
+      "invalid_attempt_id": "The publication attempt identity is invalid.",
+      "store_busy": "The publication attempt store is busy.",
+      "store_missing": "The publication attempt record is missing.",
+      "store_corrupt": "The publication attempt store contains a corrupt record.",
+      "store_io": "The publication attempt store could not be read or written.",
+      "publication_failed": "Publication failed.",
+      "preview_failed": "Preview failed.",
+      "internal": "The publication action failed internally.",
+      "unknown": "The publication action failed."
+    }
   }
 }

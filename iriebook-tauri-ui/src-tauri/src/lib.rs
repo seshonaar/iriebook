@@ -11,6 +11,7 @@ mod editorial;
 mod external_open;
 mod git;
 mod infrastructure;
+mod publication;
 mod state;
 mod translation_assessment;
 mod translation_generation;
@@ -130,6 +131,13 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             companion::companion_text_generate,
             companion::companion_text_apply,
             companion::companion_text_reject,
+            // Edition publication: readiness, explicit consent, preview and recovery
+            publication::publication_view,
+            publication::publication_start,
+            publication::publication_confirm,
+            publication::publication_resume,
+            publication::publication_abandon,
+            publication::publication_preview,
             // Editorial: all state and workflows remain in shared Rust sessions
             editorial::editorial_open,
             editorial::editorial_inspect_open,

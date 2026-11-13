@@ -42,6 +42,27 @@ vi.mock("../bindings", () => ({
     companionTextGenerate: vi.fn(),
     companionTextApply: vi.fn(),
     companionTextReject: vi.fn(),
+    publicationView: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          context: {
+            state: "unavailable" as const,
+            code: { code: "edition_required" as const },
+            message: "Publication is available only for a translation edition.",
+          },
+          readiness: null,
+          active_attempt: null,
+          prepared_attempt: null,
+          attempt_store_issue: null,
+        },
+      })
+    ),
+    publicationStart: vi.fn(),
+    publicationConfirm: vi.fn(),
+    publicationResume: vi.fn(),
+    publicationAbandon: vi.fn(),
+    publicationPreview: vi.fn(),
     editorialOpen: vi.fn(),
     editorialInspectOpen: vi.fn(),
     editorialRecoverOpen: vi.fn(),

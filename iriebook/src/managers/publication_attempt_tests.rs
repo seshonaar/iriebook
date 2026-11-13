@@ -834,13 +834,210 @@ fn confirm_refuses_changed_readiness_between_prepare_and_start() {
     let error = manager
         .confirm(prepared, Some(&confirmation), Some(&changed), None)
         .unwrap_err();
-    assert!(matches!(error, PublicationAttemptError::Stale));
+    assert!(matches!(
+        error,
+        PublicationAttemptError::ReadinessChanged { .. }
+    ));
     assert!(manager.load_active(&book, edition).unwrap().is_none());
     let key = store.instance_key(&book, edition).unwrap();
     assert_eq!(
         store.load_attempt(&key, id).unwrap().state,
         AttemptState::Abandoned
     );
+}
+
+fn assert_prepared_abandoned(
+    manager: &PublicationAttemptManager,
+    store: &LocalPublicationAttemptStore,
+    book: &std::path::Path,
+    edition: EditionId,
+    id: EbookPublicationAttemptId,
+) {
+    assert!(manager.load_active(book, edition).unwrap().is_none());
+    let key = store.instance_key(book, edition).unwrap();
+    assert_eq!(
+        store.load_attempt(&key, id).unwrap().state,
+        AttemptState::Abandoned
+    );
+}
+
+#[test]
+fn confirm_refuses_ready_to_unavailable_readiness() {
+    let temp = TempDir::new().unwrap();
+    let book = book(&temp);
+    let (manager, store) = manager(&temp);
+    let edition = EditionId::new();
+    let prepared_readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            Some(&prepared_readiness),
+            None,
+        )
+        .unwrap();
+    let id = prepared.id();
+    let confirmation = confirmation(id, "a");
+    let error = manager
+        .confirm(
+            prepared,
+            Some(&confirmation),
+            None,
+            Some(ReadinessUnavailableReason::ContextMismatch),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptError::ReadinessChanged { .. }
+    ));
+    assert_prepared_abandoned(&manager, &store, &book, edition, id);
+}
+
+#[test]
+fn confirm_refuses_unavailable_to_ready_readiness() {
+    let temp = TempDir::new().unwrap();
+    let book = book(&temp);
+    let (manager, store) = manager(&temp);
+    let edition = EditionId::new();
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            None,
+            Some(ReadinessUnavailableReason::ContextMismatch),
+        )
+        .unwrap();
+    let id = prepared.id();
+    let current = readiness(Vec::new(), "a");
+    let error = manager
+        .confirm(prepared, None, Some(&current), None)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptError::ReadinessChanged { .. }
+    ));
+    assert_prepared_abandoned(&manager, &store, &book, edition, id);
+}
+
+#[test]
+fn confirm_refuses_changed_unavailable_reason() {
+    let temp = TempDir::new().unwrap();
+    let book = book(&temp);
+    let (manager, store) = manager(&temp);
+    let edition = EditionId::new();
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            None,
+            Some(ReadinessUnavailableReason::ContextMismatch),
+        )
+        .unwrap();
+    let id = prepared.id();
+    let error = manager
+        .confirm(
+            prepared,
+            None,
+            None,
+            Some(ReadinessUnavailableReason::Evidence("changed".into())),
+        )
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptError::ReadinessChanged { .. }
+    ));
+    assert_prepared_abandoned(&manager, &store, &book, edition, id);
+}
+
+#[test]
+fn confirm_compares_the_confirmation_requirement_with_the_fingerprint() {
+    let temp = TempDir::new().unwrap();
+    let book = book(&temp);
+    let (manager, store) = manager(&temp);
+    let edition = EditionId::new();
+    let prepared_readiness = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            Some(&prepared_readiness),
+            None,
+        )
+        .unwrap();
+    let id = prepared.id();
+    let confirmation = confirmation(id, "a");
+    let current = readiness(Vec::new(), "a");
+    let error = manager
+        .confirm(prepared, Some(&confirmation), Some(&current), None)
+        .unwrap_err();
+    assert!(matches!(
+        error,
+        PublicationAttemptError::ReadinessChanged { .. }
+    ));
+    assert_prepared_abandoned(&manager, &store, &book, edition, id);
+}
+
+#[test]
+fn confirm_wrong_acknowledgement_stays_stale() {
+    let temp = TempDir::new().unwrap();
+    let book = book(&temp);
+    let (manager, store) = manager(&temp);
+    let edition = EditionId::new();
+    let current = readiness(vec![ReadinessFactCode::GenericLanguageProfile], "a");
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            Some(&current),
+            None,
+        )
+        .unwrap();
+    let id = prepared.id();
+    let wrong = confirmation(id, "b");
+    let error = manager
+        .confirm(prepared, Some(&wrong), Some(&current), None)
+        .unwrap_err();
+    assert!(matches!(error, PublicationAttemptError::Stale));
+    assert_prepared_abandoned(&manager, &store, &book, edition, id);
+}
+
+#[test]
+fn abandon_prepared_clears_the_active_attempt_and_releases_the_lease() {
+    let temp = TempDir::new().unwrap();
+    let book = book(&temp);
+    let (manager, store) = manager(&temp);
+    let edition = EditionId::new();
+    let prepared = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            Some(&readiness(Vec::new(), "a")),
+            None,
+        )
+        .unwrap();
+    let first = prepared.id();
+    let abandoned = manager.abandon_prepared(prepared).unwrap();
+    assert_eq!(abandoned.id, first);
+    assert_eq!(abandoned.state, AttemptState::Abandoned);
+    assert_prepared_abandoned(&manager, &store, &book, edition, first);
+
+    let next = manager
+        .prepare(
+            &book,
+            edition,
+            PublicationOptions::default(),
+            Some(&readiness(Vec::new(), "b")),
+            None,
+        )
+        .unwrap();
+    assert_ne!(next.id(), first);
+    manager.abandon_prepared(next).unwrap();
 }
 
 #[test]

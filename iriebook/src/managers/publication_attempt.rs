@@ -10,8 +10,8 @@ use crate::{
         publication_attempt::{
             AttemptFailureReason, AttemptReadiness, AttemptState, ConfirmationStatus,
             EbookPublicationAttempt, EbookPublicationAttemptId, PublicationAttemptOutcome,
-            ReadinessConfirmation, ReadinessUnavailableReason, confirmation_required,
-            confirmation_status,
+            ReadinessConfirmation, ReadinessOpinion, ReadinessUnavailableReason,
+            confirmation_required, confirmation_status,
         },
         publication_readiness::PublicationReadiness,
         translation::EditionId,
@@ -34,6 +34,11 @@ pub enum PublicationAttemptError {
     ConfirmationRequired,
     #[error("the confirmation does not match the current readiness")]
     Stale,
+    #[error("readiness changed between prepare and confirm")]
+    ReadinessChanged {
+        prepared: ReadinessOpinion,
+        current: ReadinessOpinion,
+    },
     #[error("confirmation belongs to attempt {confirmed}, not {attempt}")]
     ConfirmationMismatch {
         confirmed: EbookPublicationAttemptId,
@@ -162,6 +167,15 @@ impl PublicationAttemptManager {
         let mut candidate = prepared.attempt.clone();
         candidate.readiness = readiness;
         candidate.readiness_unavailable = unavailable_reason;
+        let prepared_opinion = prepared.attempt.readiness_opinion();
+        let current_opinion = candidate.readiness_opinion();
+        if prepared_opinion != current_opinion {
+            self.close_prepared(&mut prepared, AttemptState::Abandoned)?;
+            return Err(PublicationAttemptError::ReadinessChanged {
+                prepared: prepared_opinion,
+                current: current_opinion,
+            });
+        }
         let status = confirmation_status(confirmation, &candidate);
         match status {
             ConfirmationStatus::NotRequired
@@ -335,6 +349,17 @@ impl PublicationAttemptManager {
         self.store.clear_active(&instance_key, attempt.id)?;
         drop(lease);
         Ok(attempt)
+    }
+
+    /// Close a live prepared attempt that has not reached `confirm`. This reuses the same
+    /// `close_prepared` path as a refused confirm: persist `Abandoned`, clear the active index,
+    /// and release the lease.
+    pub fn abandon_prepared(
+        &self,
+        mut prepared: PreparedAttempt,
+    ) -> Result<EbookPublicationAttempt, PublicationAttemptError> {
+        self.close_prepared(&mut prepared, AttemptState::Abandoned)?;
+        Ok(prepared.attempt)
     }
 
     pub fn abandon_session(

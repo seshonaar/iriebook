@@ -18,7 +18,9 @@ use iriebook::managers::{
     diff_manager::DiffManager, ebook_publication::EbookPublicationManager,
     edition_manager::EditionManager, editorial_drafts::EditorialDraftManager,
     editorial_manager::EditorialManager, google_docs_sync::GoogleDocsSyncManager,
-    repository_manager::RepositoryManager, source_structure::SourceStructureManager,
+    publication_attempt::PublicationAttemptManager,
+    publication_readiness::PublicationReadinessManager, repository_manager::RepositoryManager,
+    source_coverage::SourceCoverageManager, source_structure::SourceStructureManager,
 };
 use iriebook::resource_access::diff_source::DiffSourceAccess;
 use iriebook::resource_access::traits::{
@@ -72,6 +74,8 @@ pub struct AppState {
     translation_assessment: Arc<crate::translation_assessment::TranslationAssessmentService>,
     translation_knowledge_revision:
         Arc<crate::translation_knowledge_revision::TranslationKnowledgeRevisionService>,
+    publication: Arc<crate::publication::PublicationService>,
+    publication_preview: Arc<crate::publication_preview::PublicationPreviewService>,
     edition_manager: Arc<EditionManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
@@ -463,6 +467,31 @@ impl AppStateBuilder {
             git_access,
             series_candidate_provider.clone(),
         ));
+        let publication_readiness = Arc::new(PublicationReadinessManager::new(
+            editorial.clone(),
+            Arc::new(SourceCoverageManager::default()),
+        ));
+        let (publication_attempts, publication_attempt_issue) =
+            match PublicationAttemptManager::local_default() {
+                Ok(manager) => (Some(Arc::new(manager)), None),
+                Err(error) => (
+                    None,
+                    Some(crate::publication_views::PublicationFailureView {
+                        code: crate::publication_views::PublicationFailureCodeView::AttemptStoreUnavailable,
+                        message: Some(error.to_string()),
+                    }),
+                ),
+            };
+        let publication = Arc::new(crate::publication::PublicationService::new(
+            publication_readiness,
+            publication_attempts,
+            publication_attempt_issue,
+            ebook_publication_manager.clone(),
+        ));
+        let publication_preview =
+            Arc::new(crate::publication_preview::PublicationPreviewService::new(
+                ebook_publication_manager.clone(),
+            ));
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
 
         let generation_locks =
@@ -545,6 +574,8 @@ impl AppStateBuilder {
             translation_source_update,
             translation_assessment,
             translation_knowledge_revision,
+            publication,
+            publication_preview,
             edition_manager: Arc::new(EditionManager),
             workspace_path,
             repository_manager,
@@ -602,6 +633,16 @@ impl AppState {
         &self,
     ) -> Arc<crate::translation_knowledge_revision::TranslationKnowledgeRevisionService> {
         self.translation_knowledge_revision.clone()
+    }
+
+    pub fn publication(&self) -> Arc<crate::publication::PublicationService> {
+        self.publication.clone()
+    }
+
+    pub fn publication_preview(
+        &self,
+    ) -> Arc<crate::publication_preview::PublicationPreviewService> {
+        self.publication_preview.clone()
     }
 
     pub fn edition_manager(&self) -> Arc<EditionManager> {
@@ -702,6 +743,8 @@ mod tests {
         let _github_auth = app_state.github_authenticator();
         let _google_auth = app_state.google_authenticator();
         let _docs_client = app_state.google_docs_client();
+        let _publication = app_state.publication();
+        let _publication_preview = app_state.publication_preview();
     }
 
     #[test]
