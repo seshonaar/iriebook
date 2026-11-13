@@ -22,6 +22,20 @@ pub enum CompanionSourceViewError {
     IdentityMismatch,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompanionStoreViewError {
+    Busy,
+    Missing,
+    Corrupt,
+    Immutable,
+    AlreadyApplied,
+    OwnerEditionMismatch,
+    UnsupportedFormat(u32),
+    Io,
+    Invalid,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum CompanionTargetViewError {
@@ -107,6 +121,9 @@ pub struct CompanionTextView {
     pub title: CompanionTargetReading,
     pub blurb: CompanionTargetReading,
     pub proposals: Vec<CompanionProposalEntry>,
+    /// The proposal list is all-or-nothing. A typed issue means current title/blurb remain
+    /// readable but no proposal action is available.
+    pub store_issue: Option<CompanionStoreViewError>,
     /// Non-durable presentation revision. It is a pure hash of the current source/target
     /// observations and the produced proposal keys; it is not a readiness fingerprint.
     pub revision: String,

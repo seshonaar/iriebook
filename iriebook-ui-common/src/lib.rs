@@ -14,6 +14,7 @@ pub mod book_satellites;
 pub mod book_scanner;
 pub mod book_viewing;
 pub mod collection_management;
+pub mod companion_text;
 pub mod default_paths;
 pub mod diff_commands;
 mod edition_discovery;

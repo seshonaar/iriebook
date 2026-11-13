@@ -28,8 +28,9 @@ use crate::{
             CompanionProposalId, CompanionProposalView, CompanionTarget, CompanionTargetBaseline,
         },
         companion_text::{
-            CompanionProposalEntry, CompanionSourceViewError, CompanionTargetReading,
-            CompanionTargetReadingState, CompanionTargetViewError, CompanionTextView,
+            CompanionProposalEntry, CompanionSourceViewError, CompanionStoreViewError,
+            CompanionTargetReading, CompanionTargetReadingState, CompanionTargetViewError,
+            CompanionTextView,
         },
         hash::sha256_hex_bytes,
     },
@@ -78,20 +79,29 @@ impl CompanionTextManager {
     }
 
     pub fn view(&self) -> Result<CompanionTextView, CompanionTextError> {
-        let proposals = self.context.store.list_proposals()?;
         let title = self.read_target(CompanionTarget::Title);
         let blurb = self.read_target(CompanionTarget::Blurb);
         let title_source = self.context.source.read_snapshot(CompanionTarget::Title);
         let blurb_source = self.context.source.read_snapshot(CompanionTarget::Blurb);
 
+        let (proposals, mut store_issue) = match self.context.store.list_proposals() {
+            Ok(proposals) => (proposals, None),
+            Err(error) => (Vec::new(), Some(store_view_error(&error))),
+        };
         let mut entries = Vec::with_capacity(proposals.len());
         for proposal in proposals {
-            let mut applications = self.context.store.read_applications(proposal.id)?;
+            let mut applications = match self.context.store.read_applications(proposal.id) {
+                Ok(applications) => applications,
+                Err(error) => {
+                    entries.clear();
+                    store_issue = Some(store_view_error(&error));
+                    break;
+                }
+            };
             if applications.len() > 1 {
-                return Err(CompanionStoreError::Corrupt(
-                    "multiple companion application records for one proposal".into(),
-                )
-                .into());
+                entries.clear();
+                store_issue = Some(CompanionStoreViewError::Corrupt);
+                break;
             }
             let application = applications.pop();
             let source_identity_matches =
@@ -150,6 +160,7 @@ impl CompanionTextManager {
             title,
             blurb,
             proposals: entries,
+            store_issue,
             revision,
         })
     }
@@ -243,6 +254,22 @@ fn source_view_error(error: &CompanionSourceError) -> CompanionSourceViewError {
             CompanionSourceViewError::Unavailable { code: *code }
         }
         CompanionSourceError::Io => CompanionSourceViewError::Io,
+    }
+}
+
+fn store_view_error(error: &CompanionStoreError) -> CompanionStoreViewError {
+    match error {
+        CompanionStoreError::Busy => CompanionStoreViewError::Busy,
+        CompanionStoreError::Missing => CompanionStoreViewError::Missing,
+        CompanionStoreError::Corrupt(_) => CompanionStoreViewError::Corrupt,
+        CompanionStoreError::Immutable => CompanionStoreViewError::Immutable,
+        CompanionStoreError::AlreadyApplied => CompanionStoreViewError::AlreadyApplied,
+        CompanionStoreError::OwnerEditionMismatch => CompanionStoreViewError::OwnerEditionMismatch,
+        CompanionStoreError::UnsupportedFormat(version) => {
+            CompanionStoreViewError::UnsupportedFormat(*version)
+        }
+        CompanionStoreError::Io(_) => CompanionStoreViewError::Io,
+        CompanionStoreError::Invalid(_) => CompanionStoreViewError::Invalid,
     }
 }
 
