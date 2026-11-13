@@ -190,7 +190,8 @@ export function PublicationPanel({
   const [unavailableDialog, setUnavailableDialog] = useState(false);
   const view = publication.view;
   const busy = publication.busy;
-  const locked = disabled || dirty || busy;
+  const commandLocked = disabled || busy;
+  const newWorkLocked = commandLocked || dirty;
   const context = view?.context;
   const readiness = view?.readiness;
   const ready = readiness?.state === "ready" ? readiness : null;
@@ -276,7 +277,7 @@ export function PublicationPanel({
           <h3>{t("translation.publication.title")}</h3>
           <p>{t("translation.publication.description")}</p>
         </div>
-        <button type="button" disabled={locked} onClick={() => void publication.load()}>
+        <button type="button" disabled={commandLocked} onClick={() => void publication.load()}>
           {t("translation.publication.refresh")}
         </button>
       </div>
@@ -421,7 +422,7 @@ export function PublicationPanel({
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  disabled={locked}
+                  disabled={commandLocked}
                   data-testid="publication-resume"
                   onClick={() => void publication.resume(activeAttempt.id)}
                 >
@@ -429,7 +430,7 @@ export function PublicationPanel({
                 </button>
                 <button
                   type="button"
-                  disabled={locked}
+                  disabled={commandLocked}
                   data-testid="publication-abandon"
                   onClick={() => void publication.abandon(activeAttempt.id)}
                 >
@@ -444,7 +445,7 @@ export function PublicationPanel({
         <button
           type="button"
           disabled={
-            locked ||
+            newWorkLocked ||
             !context ||
             noFormats ||
             contextUnavailable ||
@@ -460,7 +461,7 @@ export function PublicationPanel({
         <button
           type="button"
           disabled={
-            locked || !context || noFormats || contextUnavailable || attemptRunning
+            newWorkLocked || !context || noFormats || contextUnavailable || attemptRunning
           }
           data-testid="publication-preview"
           onClick={preview}
@@ -488,7 +489,7 @@ export function PublicationPanel({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={locked}
+              disabled={newWorkLocked}
               data-testid="publication-confirm"
               onClick={confirmPrepared}
             >
@@ -496,7 +497,7 @@ export function PublicationPanel({
             </button>
             <button
               type="button"
-              disabled={locked}
+              disabled={commandLocked}
               data-testid="publication-cancel"
               onClick={cancelPrepared}
             >
@@ -519,7 +520,7 @@ export function PublicationPanel({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={locked}
+              disabled={newWorkLocked}
               data-testid="publication-acknowledge-unavailable"
               onClick={acknowledgeUnavailable}
             >
@@ -527,7 +528,7 @@ export function PublicationPanel({
             </button>
             <button
               type="button"
-              disabled={locked}
+              disabled={commandLocked}
               data-testid="publication-cancel-unavailable"
               onClick={cancelPrepared}
             >
@@ -543,7 +544,7 @@ export function PublicationPanel({
           {publication.run.attempt_id && !publication.run.complete && (
             <button
               type="button"
-              disabled={locked}
+              disabled={commandLocked}
               data-testid="publication-retry"
               onClick={() => void publication.resume(publication.run!.attempt_id!)}
             >

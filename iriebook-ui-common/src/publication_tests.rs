@@ -2,8 +2,8 @@ use super::*;
 use crate::{
     publication_preview::PublicationPreviewService,
     publication_views::{
-        PublicationFailureCodeView, PublicationReadinessStateView, ReadinessFactView,
-        ReadinessLimitationView, ReadinessUnavailableReasonView,
+        PublicationContextView, PublicationFailureCodeView, PublicationReadinessStateView,
+        ReadinessFactView, ReadinessLimitationView, ReadinessUnavailableReasonView,
     },
 };
 use iriebook::{
@@ -45,6 +45,7 @@ struct Fixture {
     edition: EditionManifest,
     source_manuscript: PathBuf,
     editorial: Arc<EditorialManager>,
+    pandoc: Arc<MockPandocAccess>,
     book_path: String,
     store: Arc<LocalPublicationAttemptStore>,
     service: PublicationService,
@@ -99,6 +100,7 @@ fn fixture(initialize: bool, accept: bool) -> Fixture {
                 .unwrap();
         }
     }
+    let pandoc = Arc::new(MockPandocAccess::new());
     let publication = Arc::new(EbookPublicationManager::new(
         Arc::new(Validator),
         Arc::new(QuoteFixer),
@@ -106,7 +108,7 @@ fn fixture(initialize: bool, accept: bool) -> Fixture {
         Arc::new(WordAnalyzer),
         Arc::new(MarkdownTransformer),
         Arc::new(WordReplacer::new()),
-        Arc::new(MockPandocAccess::new()),
+        pandoc.clone(),
         Arc::new(MockCalibreAccess::new()),
         Arc::new(MockArchiveAccess::new()),
         Arc::new(MockGitAccess::new()),
@@ -127,6 +129,7 @@ fn fixture(initialize: bool, accept: bool) -> Fixture {
         edition,
         source_manuscript,
         editorial,
+        pandoc,
         book_path: edition_manuscript.to_string_lossy().to_string(),
         store,
         service,
@@ -324,6 +327,40 @@ fn warning_start_prepares_then_confirm_runs() {
         stored.confirmation.as_ref().unwrap().fingerprint.as_str(),
         prepared.readiness_fingerprint.unwrap()
     );
+}
+
+#[test]
+fn publication_run_reuses_the_readiness_context_language() {
+    let fixture = fixture(true, true);
+    let view = fixture
+        .service
+        .view(&fixture.book_path, &library_path(&fixture), options());
+    let PublicationReadinessStateView::Ready { fingerprint, .. } = view.readiness.unwrap() else {
+        panic!("expected ready readiness");
+    };
+    let PublicationContextView::Ready { language, .. } = view.context else {
+        panic!("expected ready context");
+    };
+    let action = fixture.service.start(
+        &fixture.book_path,
+        &library_path(&fixture),
+        options(),
+        PublicationAcknowledgementView {
+            fingerprint: Some(fingerprint),
+            acknowledge_readiness_unavailable: false,
+        },
+    );
+    assert!(action.failure.is_none());
+    let run = action.run.expect("acknowledged warning start should run");
+    assert_eq!(run.language.as_ref().unwrap().language, language.language);
+    let calls = fixture.pandoc.get_calls();
+    let metadata = calls
+        .last()
+        .unwrap()
+        .custom_metadata_content
+        .as_ref()
+        .unwrap();
+    assert!(metadata.contains("language: en"), "{metadata}");
 }
 
 #[test]
@@ -678,6 +715,31 @@ fn context_failure_keeps_the_prepared_lease_and_abandon_can_still_close_it() {
     );
     assert!(abandoned.failure.is_none());
     assert!(active_attempt(&fixture).is_none());
+}
+
+#[test]
+fn missing_requested_artifact_settles_partial_and_reports_the_failure() {
+    let fixture = fixture(false, false);
+    write_manuscript(&fixture, "## One\n\nTranslation body.\n");
+    fs::remove_file(fixture.edition_dir.join("metadata.yaml")).unwrap();
+    let action = fixture.service.start(
+        &fixture.book_path,
+        &library_path(&fixture),
+        options(),
+        PublicationAcknowledgementView {
+            fingerprint: None,
+            acknowledge_readiness_unavailable: true,
+        },
+    );
+    assert!(action.failure.is_none());
+    let run = action.run.expect("run result");
+    assert!(!run.complete);
+    assert!(!run.terminal);
+    assert_eq!(
+        run.failure,
+        Some(crate::publication_views::AttemptFailureReasonView::PartialArtifacts)
+    );
+    assert!(!run.missing.is_empty());
 }
 
 #[test]

@@ -84,9 +84,10 @@ pub(crate) fn attempt_failure(error: PublicationAttemptError) -> PublicationFail
             PublicationAttemptStoreError::Busy => PublicationFailureCodeView::StoreBusy,
             PublicationAttemptStoreError::Missing => PublicationFailureCodeView::StoreMissing,
             PublicationAttemptStoreError::Corrupt(_) => PublicationFailureCodeView::StoreCorrupt,
-            PublicationAttemptStoreError::ActiveMismatch
-            | PublicationAttemptStoreError::Io(_)
-            | PublicationAttemptStoreError::UnsupportedLocation(_) => {
+            PublicationAttemptStoreError::UnsupportedLocation(_) => {
+                PublicationFailureCodeView::AttemptStoreUnavailable
+            }
+            PublicationAttemptStoreError::ActiveMismatch | PublicationAttemptStoreError::Io(_) => {
                 PublicationFailureCodeView::StoreIo
             }
         },

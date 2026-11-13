@@ -8,7 +8,11 @@ use crate::publication_views::{
 };
 use iriebook::{
     managers::ebook_publication::{EbookPublicationManager, PublicationResult, PublishArgs},
-    utilities::{publication_attempt::PublicationFormat, publication_context::PublicationContext},
+    utilities::{
+        publication_attempt::{PublicationFormat, requested_formats as core_requested_formats},
+        publication_context::PublicationContext,
+        types::PublicationOptions,
+    },
 };
 use std::path::Path;
 
@@ -34,6 +38,10 @@ pub(crate) fn run_publication(
         config_root,
         replace_pairs: replace_pairs.as_deref(),
     })
+}
+
+pub(crate) fn requested_formats(options: PublicationOptions) -> Vec<PublicationFormat> {
+    core_requested_formats(&options.normalized())
 }
 
 pub(crate) fn produced_formats(result: &PublicationResult) -> Vec<PublicationFormat> {
