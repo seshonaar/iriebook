@@ -6,6 +6,7 @@ pub mod diff_manager;
 pub mod ebook_publication;
 pub mod edition_manager;
 pub mod editorial_drafts;
+pub mod epub_import;
 pub mod editorial_manager;
 pub mod generation_locks;
 pub mod google_docs_sync;
