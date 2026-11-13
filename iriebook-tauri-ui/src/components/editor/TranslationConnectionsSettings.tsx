@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   ConnectionCapabilitiesView,
@@ -40,7 +40,14 @@ export function TranslationConnectionsSettings() {
   const connections = useTranslationConnections();
   const [draft, setDraft] = useState<ConnectionDraft>(emptyDraft);
   const [models, setModels] = useState<ConnectionModelView[]>([]);
+  const [modelFilter, setModelFilter] = useState("");
   const modelsRequest = useRef(0);
+  const filteredModels = useMemo(() => {
+    const query = modelFilter.trim().toLowerCase();
+    return query
+      ? models.filter(model => model.id.toLowerCase().includes(query))
+      : models;
+  }, [modelFilter, models]);
   const [secret, setSecret] = useState("");
   // Which connection the typed secret belongs to. The secret itself never leaves this input
   // and is never rendered back from the stored view.
@@ -49,7 +56,10 @@ export function TranslationConnectionsSettings() {
   const loadModels = async (candidate: ConnectionDraft) => {
     const request = ++modelsRequest.current;
     const discovered = await connections.discoverModels(candidate);
-    if (request === modelsRequest.current && discovered) setModels(discovered);
+    if (request === modelsRequest.current && discovered) {
+      setModels(discovered);
+      setModelFilter("");
+    }
   };
 
   const edit = (id: string) => {
@@ -69,6 +79,7 @@ export function TranslationConnectionsSettings() {
     modelsRequest.current += 1;
     setDraft(next);
     setModels([]);
+    setModelFilter("");
     setSecret("");
     setSecretFor(null);
     // Existing connections can discover models without retyping a stored key. New
@@ -84,6 +95,7 @@ export function TranslationConnectionsSettings() {
       modelsRequest.current += 1;
       setDraft(emptyDraft());
       setModels([]);
+      setModelFilter("");
     }
   };
 
@@ -176,6 +188,7 @@ export function TranslationConnectionsSettings() {
             onChange={event => {
               modelsRequest.current += 1;
               setModels([]);
+              setModelFilter("");
               setDraft({
                 ...draft,
                 kind: event.target.value,
@@ -215,20 +228,40 @@ export function TranslationConnectionsSettings() {
           </div>
         </label>
         {models.length > 0 && (
-          <label>{t("translation.connections.availableModels")}
-            <select
-              aria-label={t("translation.connections.availableModels")}
-              value=""
-              onChange={event => chooseModel(event.target.value)}
-            >
-              <option value="">{t("translation.connections.chooseModel", { count: models.length })}</option>
-              {models.map(model => (
-                <option key={model.id} value={model.id}>
-                  {model.id}{model.context_window ? ` — ${model.context_window.toLocaleString()} tokens` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="flex flex-col gap-2">
+            <label>{t("translation.connections.filterModels")}
+              <input
+                aria-label={t("translation.connections.filterModels")}
+                type="search"
+                value={modelFilter}
+                placeholder={t("translation.connections.filterModelsHint", { count: models.length })}
+                onChange={event => setModelFilter(event.target.value)}
+              />
+            </label>
+            <label>{t("translation.connections.availableModels")}
+              <select
+                aria-label={t("translation.connections.availableModels")}
+                value=""
+                disabled={filteredModels.length === 0}
+                onChange={event => chooseModel(event.target.value)}
+              >
+                <option value="">{filteredModels.length > 0
+                  ? t("translation.connections.chooseModel", { count: filteredModels.length })
+                  : t("translation.connections.noModelsMatch")}</option>
+                {filteredModels.map(model => (
+                  <option key={model.id} value={model.id}>
+                    {model.id}{model.context_window ? ` — ${model.context_window.toLocaleString()} tokens` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="text-sm">
+              {t("translation.connections.modelsShown", {
+                shown: filteredModels.length,
+                total: models.length,
+              })}
+            </p>
+          </div>
         )}
         {/* Everything below is tuning. A first connection only needs a provider and a model. */}
         <details data-testid="advanced-settings">
