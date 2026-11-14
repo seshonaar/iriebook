@@ -306,11 +306,12 @@ impl PreviousBooksOutcome {
     }
 }
 
-/// Trait for publication image-reference preflight.
+/// Shared preflight for canonical Markdown image targets.
 ///
-/// Implementations validate Markdown image targets before the publication manager writes
-/// or renders a manuscript. The contract is deliberately separate from quote validation
-/// and Markdown formatting because image asset policy changes for different reasons.
+/// Implementations validate Markdown image targets before publication writes or renders a
+/// manuscript, and before Google Docs sync replaces a local manuscript. The contract is
+/// deliberately separate from quote validation and Markdown formatting because image asset
+/// policy changes for different reasons.
 pub trait ImageReferenceValidationEngine: Send + Sync {
     fn validate(&self, content: &str, book_folder: &std::path::Path) -> Result<(), IrieBookError>;
 }

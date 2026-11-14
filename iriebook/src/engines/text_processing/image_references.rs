@@ -1,9 +1,10 @@
-//! Publication-time validation for Markdown image references.
+//! Shared preflight for canonical Markdown image references.
 //!
 //! The library stores image targets relative to the book folder. Publication writes the
 //! transformed manuscript under `irie/`, so the renderer must be told the book folder as
-//! Pandoc's resource path. This module checks that local targets are safe and present
-//! before Pandoc is allowed to silently omit them.
+//! Pandoc's resource path. Google Docs sync also runs this validator on expanded Markdown
+//! before replacing the local manuscript. This module checks that local targets are safe
+//! and present before either boundary is crossed.
 //!
 //! Slice A deliberately keeps the read-only filesystem proof (canonicalize/is-file) in
 //! this preflight engine. The access is bounded and behind
