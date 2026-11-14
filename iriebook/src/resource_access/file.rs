@@ -181,17 +181,13 @@ pub fn get_output_file_name(input_path: &Path) -> Result<PathBuf, anyhow::Error>
 }
 
 pub fn get_book_folder_file(input_path: &Path, file: &str) -> Result<PathBuf, anyhow::Error> {
-    let parent = input_path.parent();
-
-    match parent {
-        Some(dir) => Ok(dir.join(file)),
-        None => Ok(PathBuf::from(file)),
-    }
+    Ok(get_book_folder(input_path).join(file))
 }
 
 pub fn get_book_folder(input_path: &Path) -> PathBuf {
     input_path
         .parent()
+        .filter(|path| !path.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -944,6 +940,15 @@ mod tests {
         assert_eq!(output, PathBuf::from("irie/fixed.md"));
 
         Ok(())
+    }
+
+    #[test]
+    fn get_book_folder_normalizes_a_bare_relative_input_to_current_dir() {
+        assert_eq!(get_book_folder(Path::new("book.md")), PathBuf::from("."));
+        assert_eq!(
+            get_book_folder_file(Path::new("book.md"), "metadata.yaml").unwrap(),
+            PathBuf::from("./metadata.yaml")
+        );
     }
 
     #[test]

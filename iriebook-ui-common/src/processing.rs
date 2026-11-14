@@ -299,7 +299,7 @@ pub fn process_single_book(
         },
         managers::ebook_publication::{EbookPublicationManager, PublishArgs},
         resource_access::{
-            archive::ZipArchiver, calibre::CalibreConverter, git::GitClient,
+            archive::ZipArchiver, calibre::CalibreConverter, file, git::GitClient,
             pandoc::PandocConverter, publication_context,
             series_catalog::WorkspaceSeriesCandidateProvider,
         },
@@ -321,7 +321,7 @@ pub fn process_single_book(
         Arc::new(ZipArchiver),
         Arc::new(GitClient),
         Arc::new(WorkspaceSeriesCandidateProvider::new(
-            book_path.parent().unwrap_or(Path::new(".")).to_path_buf(),
+            file::get_book_folder(book_path),
         )),
     );
 

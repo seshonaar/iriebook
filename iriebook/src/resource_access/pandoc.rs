@@ -1394,6 +1394,14 @@ mod tests {
     }
 
     #[test]
+    fn resource_path_for_a_bare_relative_input_is_the_current_directory() {
+        assert_eq!(
+            book_resource_path(Path::new("book.md")).unwrap(),
+            fs::canonicalize(".").unwrap()
+        );
+    }
+
+    #[test]
     fn build_pdf_pandoc_command_uses_print_settings() {
         let config = PdfConfig::default();
         let command = build_pdf_pandoc_command(

@@ -243,8 +243,8 @@ impl EbookPublicationManager {
             },
         };
 
-        let current_dir = input_path.parent().unwrap_or(Path::new("."));
-        let config_dir = config_root.unwrap_or(current_dir);
+        let current_dir = file::get_book_folder(input_path);
+        let config_dir = config_root.unwrap_or(&current_dir);
         let config_layers = config::load_config_layers(config_dir);
         for issue in config_layers.issues() {
             command_outputs.push(format!("config: {issue}"));
@@ -320,14 +320,14 @@ impl EbookPublicationManager {
             };
 
             // Get book folder for copyright.txt lookup
-            let book_folder = input_path.parent().unwrap_or(Path::new("."));
+            let book_folder = file::get_book_folder(input_path);
 
             let metadata = &context.metadata;
 
             // Generate copyright page if copyright.txt exists
-            let revision_info = self.get_book_revision_info(book_folder);
+            let revision_info = self.get_book_revision_info(&book_folder);
             let copyright_page = self.markdown_transformer.generate_copyright_page(
-                book_folder,
+                &book_folder,
                 metadata,
                 revision_info.as_ref(),
             )?;
@@ -336,7 +336,7 @@ impl EbookPublicationManager {
             let previous_books = series_books(&selection);
             series_selection = Some(selection);
             previous_books_outcome = self.markdown_transformer.generate_previous_books_page(
-                book_folder,
+                &book_folder,
                 context.language.labels(),
                 &previous_books,
             )?;
@@ -366,7 +366,7 @@ impl EbookPublicationManager {
             // Fail before writing or running Pandoc so a missing asset cannot disappear quietly.
             if let Err(error) = self
                 .image_reference_validator
-                .validate(&formatted_text, book_folder)
+                .validate(&formatted_text, &book_folder)
             {
                 let mut result =
                     PublicationResult::validation_failure(bytes_read, error.to_string());
