@@ -18,6 +18,7 @@ pub mod traits;
 pub mod help;
 
 pub mod text_processing {
+    pub mod image_references;
     pub mod markdown_transform;
     pub mod quote_fixer;
     pub mod whitespace_trimmer;

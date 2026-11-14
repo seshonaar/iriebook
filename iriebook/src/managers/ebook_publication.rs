@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::engines::analysis::analysis_config::AnalysisConfigComposer;
+use crate::engines::text_processing::image_references::validate_local_image_targets;
 use crate::engines::text_processing::markdown_transform::strip_leading_markdown_h1;
 use crate::engines::traits::{
     MarkdownTransformEngine, PreviousBooksOutcome, QuoteFixerEngine, ValidatorEngine,
@@ -211,14 +212,16 @@ impl EbookPublicationManager {
 
         // Validate content - capture errors to display nicely instead of bubbling up
         let validation_policy = context.language.quote_conversion().validation_policy();
-        let (validation_passed, validation_error) = match self.validator.validate(&content, validation_policy) {
-            Ok(()) => (true, None),
-            Err(err) => {
-                let mut result = PublicationResult::validation_failure(bytes_read, err.to_string());
-                result.language = Some(language);
-                return Ok(result);
-            }
-        };
+        let (validation_passed, validation_error) =
+            match self.validator.validate(&content, validation_policy) {
+                Ok(()) => (true, None),
+                Err(err) => {
+                    let mut result =
+                        PublicationResult::validation_failure(bytes_read, err.to_string());
+                    result.language = Some(language.clone());
+                    return Ok(result);
+                }
+            };
 
         // Stage 2: Content Processing
         let quote_result = self
@@ -355,6 +358,15 @@ impl EbookPublicationManager {
             let formatted_text = self
                 .markdown_transformer
                 .transform(&content_with_front_matter)?;
+
+            // Image targets are relative to the book folder, not to the staged fixed.md.
+            // Fail before writing or running Pandoc so a missing asset cannot disappear quietly.
+            if let Err(error) = validate_local_image_targets(&formatted_text, book_folder) {
+                let mut result =
+                    PublicationResult::validation_failure(bytes_read, error.to_string());
+                result.language = Some(language);
+                return Ok(result);
+            }
 
             // Write the fixed content
             file::write_file(&final_output_path, &formatted_text)?;
@@ -684,6 +696,88 @@ mod tests {
                 crate::utilities::translation::LanguageTag::parse("en").ok();
         }
         context
+    }
+
+    #[test]
+    fn existing_local_image_is_accepted_for_publication() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let input_path = temp_dir.path().join("book.md");
+        let output_path = temp_dir.path().join("fixed.md");
+        fs::create_dir_all(temp_dir.path().join("images"))?;
+        fs::write(temp_dir.path().join("images/map.png"), b"image")?;
+        fs::write(&input_path, "# Chapter\n\n![Map](images/map.png)\n")?;
+        fs::write(
+            temp_dir.path().join("metadata.yaml"),
+            "---\ntitle: Test\nauthor: Author\nlanguage: en\n---\n",
+        )?;
+        register_source(&input_path);
+
+        let manager = create_test_manager();
+        let result = manager.publish(PublishArgs {
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
+            output_path: Some(&output_path),
+            enable_word_stats: false,
+            enable_publishing: true,
+            config_root: None,
+            replace_pairs: None,
+        })?;
+
+        assert!(result.validation_passed, "{:?}", result.validation_error);
+        let written = fs::read_to_string(&output_path)?;
+        assert!(written.contains("![Map](images/map.png)"), "{written}");
+        Ok(())
+    }
+
+    #[test]
+    fn missing_local_image_blocks_publication_before_writing_the_manuscript() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let input_path = temp_dir.path().join("book.md");
+        let output_path = temp_dir.path().join("fixed.md");
+        fs::write(
+            &input_path,
+            "# Chapter\n\n![Missing map](images/missing.png)\n",
+        )?;
+        fs::write(
+            temp_dir.path().join("metadata.yaml"),
+            "---\ntitle: Test\nauthor: Author\nlanguage: en\n---\n",
+        )?;
+        register_source(&input_path);
+
+        let manager = create_test_manager();
+        let result = manager.publish(PublishArgs {
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
+            output_path: Some(&output_path),
+            enable_word_stats: false,
+            enable_publishing: true,
+            config_root: None,
+            replace_pairs: None,
+        })?;
+
+        assert!(!result.validation_passed);
+        let error = result.validation_error.unwrap_or_default();
+        assert!(error.contains("Image file not found"), "{error}");
+        assert!(error.contains("images/missing.png"), "{error}");
+        assert!(
+            !output_path.exists(),
+            "validation must fail before the fixed manuscript is written"
+        );
+        Ok(())
     }
 
     #[test]
