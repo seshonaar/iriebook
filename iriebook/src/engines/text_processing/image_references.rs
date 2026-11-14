@@ -4,18 +4,33 @@
 //! transformed manuscript under `irie/`, so the renderer must be told the book folder as
 //! Pandoc's resource path. This module checks that local targets are safe and present
 //! before Pandoc is allowed to silently omit them.
+//!
+//! Slice A deliberately keeps the read-only filesystem proof (canonicalize/is-file) in
+//! this preflight engine. The access is bounded and behind
+//! `ImageReferenceValidationEngine`; if publication preflight grows beyond image targets,
+//! split the probe into resource access rather than widening this exception.
 
+use crate::engines::traits::ImageReferenceValidationEngine;
 use crate::utilities::error::IrieBookError;
 use pulldown_cmark::{Event, Options, Parser, Tag};
 use std::fs;
 use std::path::{Component, Path};
+
+/// Concrete publication preflight implementation.
+pub(crate) struct ImageReferenceValidator;
+
+impl ImageReferenceValidationEngine for ImageReferenceValidator {
+    fn validate(&self, content: &str, book_folder: &Path) -> Result<(), IrieBookError> {
+        validate_local_image_targets(content, book_folder)
+    }
+}
 
 /// Validate every local image target in `content` against `book_folder`.
 ///
 /// Remote HTTP(S) and protocol-relative targets are outside the local asset contract and
 /// are left to Pandoc. Embedded data URIs and file URLs are rejected: images belong in the
 /// book folder and must be referenced by a relative path.
-pub fn validate_local_image_targets(
+pub(crate) fn validate_local_image_targets(
     content: &str,
     book_folder: &Path,
 ) -> Result<(), IrieBookError> {

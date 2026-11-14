@@ -315,6 +315,7 @@ pub fn process_single_book(
         Arc::new(WordAnalyzer),
         Arc::new(MarkdownTransformer),
         Arc::new(WordReplacer::new()),
+        iriebook::engines::default_image_reference_validator(),
         Arc::new(PandocConverter),
         Arc::new(CalibreConverter),
         Arc::new(ZipArchiver),

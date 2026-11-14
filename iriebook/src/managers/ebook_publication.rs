@@ -16,11 +16,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::engines::analysis::analysis_config::AnalysisConfigComposer;
-use crate::engines::text_processing::image_references::validate_local_image_targets;
 use crate::engines::text_processing::markdown_transform::strip_leading_markdown_h1;
 use crate::engines::traits::{
-    MarkdownTransformEngine, PreviousBooksOutcome, QuoteFixerEngine, ValidatorEngine,
-    WhitespaceTrimmerEngine, WordAnalyzerEngine, WordReplacementEngine,
+    ImageReferenceValidationEngine, MarkdownTransformEngine, PreviousBooksOutcome,
+    QuoteFixerEngine, ValidatorEngine, WhitespaceTrimmerEngine, WordAnalyzerEngine,
+    WordReplacementEngine,
 };
 use crate::engines::translation::series_selection::select_series_previous_books;
 use crate::resource_access::series_catalog::SeriesCandidateProvider;
@@ -137,6 +137,7 @@ pub struct EbookPublicationManager {
     word_analyzer: Arc<dyn WordAnalyzerEngine>,
     markdown_transformer: Arc<dyn MarkdownTransformEngine>,
     word_replacer: Arc<dyn WordReplacementEngine>,
+    image_reference_validator: Arc<dyn ImageReferenceValidationEngine>,
     pandoc_access: Arc<dyn PandocAccess>,
     calibre_access: Arc<dyn CalibreAccess>,
     archive_access: Arc<dyn ArchiveAccess>,
@@ -154,6 +155,7 @@ impl EbookPublicationManager {
         word_analyzer: Arc<dyn WordAnalyzerEngine>,
         markdown_transformer: Arc<dyn MarkdownTransformEngine>,
         word_replacer: Arc<dyn WordReplacementEngine>,
+        image_reference_validator: Arc<dyn ImageReferenceValidationEngine>,
         pandoc_access: Arc<dyn PandocAccess>,
         calibre_access: Arc<dyn CalibreAccess>,
         archive_access: Arc<dyn ArchiveAccess>,
@@ -167,6 +169,7 @@ impl EbookPublicationManager {
             word_analyzer,
             markdown_transformer,
             word_replacer,
+            image_reference_validator,
             pandoc_access,
             calibre_access,
             archive_access,
@@ -361,7 +364,10 @@ impl EbookPublicationManager {
 
             // Image targets are relative to the book folder, not to the staged fixed.md.
             // Fail before writing or running Pandoc so a missing asset cannot disappear quietly.
-            if let Err(error) = validate_local_image_targets(&formatted_text, book_folder) {
+            if let Err(error) = self
+                .image_reference_validator
+                .validate(&formatted_text, book_folder)
+            {
                 let mut result =
                     PublicationResult::validation_failure(bytes_read, error.to_string());
                 result.language = Some(language);
@@ -668,6 +674,7 @@ mod tests {
             Arc::new(WordAnalyzer),
             Arc::new(MarkdownTransformer),
             Arc::new(WordReplacer::new()),
+            crate::engines::default_image_reference_validator(),
             Arc::new(PandocConverter),
             Arc::new(CalibreConverter),
             Arc::new(ZipArchiver),

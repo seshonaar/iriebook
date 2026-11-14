@@ -34,7 +34,8 @@ pub trait PandocAccess: Send + Sync {
     /// Converts markdown to EPUB using Pandoc
     ///
     /// # Arguments
-    /// * `original_input` - Path to the original input markdown file (for cover lookup)
+    /// * `original_input` - Path to the original input markdown file; its parent anchors
+    ///   both cover lookup and Pandoc's resource path for book-relative images
     /// * `fixed_md` - Path to the fixed markdown file to convert
     /// * `output_epub` - Path where the EPUB should be written
     /// * `custom_metadata_path` - Optional path to a custom metadata.yaml file.
@@ -58,7 +59,8 @@ pub trait PandocAccess: Send + Sync {
     /// Converts markdown to PDF using Pandoc
     ///
     /// # Arguments
-    /// * `original_input` - Path to the original input markdown file
+    /// * `original_input` - Path to the original input markdown file; its parent anchors
+    ///   Pandoc's resource path for book-relative images
     /// * `fixed_md` - Path to the fixed markdown file to convert
     /// * `output_pdf` - Path where the PDF should be written
     /// * `metadata_path` - Metadata file passed to Pandoc

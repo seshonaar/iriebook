@@ -44,6 +44,7 @@ fn manager_with(provider: Arc<dyn SeriesCandidateProvider>) -> EbookPublicationM
         Arc::new(WordAnalyzer),
         Arc::new(MarkdownTransformer),
         Arc::new(WordReplacer::new()),
+        crate::engines::default_image_reference_validator(),
         Arc::new(PandocConverter),
         Arc::new(CalibreConverter),
         Arc::new(ZipArchiver),
