@@ -87,10 +87,7 @@ fn main() -> Result<()> {
         Arc::new(ZipArchiver),
         Arc::new(GitClient),
         Arc::new(WorkspaceSeriesCandidateProvider::new(
-            input
-                .parent()
-                .unwrap_or(std::path::Path::new("."))
-                .to_path_buf(),
+            file::get_book_folder(&input),
         )),
     );
 

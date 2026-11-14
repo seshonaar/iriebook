@@ -25,11 +25,7 @@ pub struct BookFolderFacts {
 }
 
 pub fn for_book(book_path: &Path) -> Result<BookFolderFacts> {
-    let book_folder = book_path
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."))
-        .to_path_buf();
+    let book_folder = file::get_book_folder(book_path);
     let metadata = file::load_metadata(book_path)?.unwrap_or_default();
     let edition = TranslationStore::load_edition(&book_folder)?;
     let source = TranslationStore::load_source(&book_folder)?;
@@ -39,9 +35,7 @@ pub fn for_book(book_path: &Path) -> Result<BookFolderFacts> {
         book_folder.display()
     );
 
-    let edition_target = edition
-        .as_ref()
-        .map(|value| value.target_language.as_str());
+    let edition_target = edition.as_ref().map(|value| value.target_language.as_str());
     let language = resolve_book_language(edition_target, metadata.language.as_deref());
 
     Ok(BookFolderFacts {
