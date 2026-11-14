@@ -1,20 +1,21 @@
 use crate::managers::BookUIManager;
 use iriebook::engines::analysis::word_analyzer::WordAnalyzer;
 use iriebook::engines::comparison::differ::Differ;
-use iriebook::engines::default_image_reference_validator;
 use iriebook::engines::text_processing::markdown_transform::MarkdownTransformer;
 use iriebook::engines::text_processing::quote_fixer::QuoteFixer;
 use iriebook::engines::text_processing::whitespace_trimmer::WhitespaceTrimmer;
 use iriebook::engines::text_processing::word_replacement::WordReplacer;
 use iriebook::engines::traits::{
-    DifferEngine, EditorialTransitionEngine, ImageReferenceValidationEngine,
-    MarkdownTransformEngine, QuoteFixerEngine, SourceStructureEngine, TranslationChapterEngine,
-    ValidatorEngine, WhitespaceTrimmerEngine, WordAnalyzerEngine,
+    DifferEngine, EditorialTransitionEngine, GoogleDocsImageDirectiveEngine,
+    ImageReferenceValidationEngine, MarkdownTransformEngine, QuoteFixerEngine,
+    SourceStructureEngine, TranslationChapterEngine, ValidatorEngine, WhitespaceTrimmerEngine,
+    WordAnalyzerEngine,
 };
 use iriebook::engines::translation::contracts::{
     EditorialTransitions, SourceStructures, TranslationChapters,
 };
 use iriebook::engines::validation::validator::Validator;
+use iriebook::engines::{default_google_docs_image_expander, default_image_reference_validator};
 use iriebook::managers::{
     diff_manager::DiffManager, ebook_publication::EbookPublicationManager,
     edition_manager::EditionManager, editorial_drafts::EditorialDraftManager,
@@ -134,6 +135,7 @@ pub struct AppStateBuilder {
     word_analyzer: Option<Arc<dyn WordAnalyzerEngine>>,
     markdown_transformer: Option<Arc<dyn MarkdownTransformEngine>>,
     image_reference_validator: Option<Arc<dyn ImageReferenceValidationEngine>>,
+    google_docs_image_expander: Option<Arc<dyn GoogleDocsImageDirectiveEngine>>,
     differ: Option<Arc<dyn DifferEngine>>,
     // Authenticators (not trait-based yet, but included for completeness)
     github_authenticator: Option<Arc<GitHubAuthenticator>>,
@@ -173,6 +175,7 @@ impl AppStateBuilder {
             word_analyzer: None,
             markdown_transformer: None,
             image_reference_validator: None,
+            google_docs_image_expander: None,
             differ: None,
             github_authenticator: None,
             google_authenticator: None,
@@ -321,6 +324,15 @@ impl AppStateBuilder {
         self
     }
 
+    /// Inject a custom Google Docs image-directive expander
+    pub fn with_google_docs_image_expander(
+        mut self,
+        expander: Arc<dyn GoogleDocsImageDirectiveEngine>,
+    ) -> Self {
+        self.google_docs_image_expander = Some(expander);
+        self
+    }
+
     /// Inject a custom DifferEngine implementation
     pub fn with_differ(mut self, differ: Arc<dyn DifferEngine>) -> Self {
         self.differ = Some(differ);
@@ -459,6 +471,9 @@ impl AppStateBuilder {
         let image_reference_validator = self
             .image_reference_validator
             .unwrap_or_else(default_image_reference_validator);
+        let google_docs_image_expander = self
+            .google_docs_image_expander
+            .unwrap_or_else(default_google_docs_image_expander);
         let differ = self.differ.expect("differ is required");
 
         // Authenticators
@@ -483,7 +498,11 @@ impl AppStateBuilder {
                 .expect("source_structures is required"),
         ));
         let repository_manager = Arc::new(RepositoryManager::new(git_access.clone()));
-        let google_docs_manager = Arc::new(GoogleDocsSyncManager::new(google_docs_access.clone()));
+        let google_docs_manager = Arc::new(GoogleDocsSyncManager::new(
+            google_docs_access.clone(),
+            google_docs_image_expander,
+            image_reference_validator.clone(),
+        ));
         let diff_manager = Arc::new(DiffManager::new(diff_source, differ));
         let ebook_publication_manager = Arc::new(EbookPublicationManager::new(
             validator,

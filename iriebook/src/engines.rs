@@ -18,7 +18,7 @@ pub mod traits;
 pub mod help;
 
 use std::sync::Arc;
-use traits::ImageReferenceValidationEngine;
+use traits::{GoogleDocsImageDirectiveEngine, ImageReferenceValidationEngine};
 
 /// Build the default publication image-reference validator without exposing its concrete
 /// implementation outside the engine layer.
@@ -26,7 +26,14 @@ pub fn default_image_reference_validator() -> Arc<dyn ImageReferenceValidationEn
     Arc::new(text_processing::image_references::ImageReferenceValidator)
 }
 
+/// Build the default Google Docs image-directive expander without exposing its concrete
+/// implementation outside the engine layer.
+pub fn default_google_docs_image_expander() -> Arc<dyn GoogleDocsImageDirectiveEngine> {
+    Arc::new(text_processing::google_docs_images::GoogleDocsImageDirectiveExpander)
+}
+
 pub mod text_processing {
+    pub(crate) mod google_docs_images;
     pub(crate) mod image_references;
     pub mod markdown_transform;
     pub mod quote_fixer;

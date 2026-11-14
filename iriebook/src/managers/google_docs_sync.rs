@@ -9,6 +9,7 @@
 //! 2. Link book to Google Doc
 //! 3. Unlink book from Google Doc
 
+use crate::engines::traits::{GoogleDocsImageDirectiveEngine, ImageReferenceValidationEngine};
 use crate::resource_access::file;
 use crate::resource_access::traits::{DocumentSyncer, GoogleDocsAccess};
 use crate::resource_access::translation_store::TranslationStore;
@@ -20,9 +21,15 @@ use std::sync::Arc;
 // Re-export SyncResult for backward compatibility
 pub use crate::resource_access::traits::SyncResult;
 
-/// Google Docs Sync Manager for orchestrating sync workflows
+/// Google Docs Sync Manager for orchestrating sync workflows.
+///
+/// The manager owns sequencing only: exported Markdown is expanded by the injected
+/// directive engine, validated by the injected image-reference preflight, and only then
+/// written to the book.
 pub struct GoogleDocsSyncManager {
     docs_access: Arc<dyn GoogleDocsAccess>,
+    image_expander: Arc<dyn GoogleDocsImageDirectiveEngine>,
+    image_validator: Arc<dyn ImageReferenceValidationEngine>,
 }
 
 impl GoogleDocsSyncManager {
@@ -30,8 +37,18 @@ impl GoogleDocsSyncManager {
     ///
     /// # Arguments
     /// * `docs_access` - Google Docs access implementation (trait object)
-    pub fn new(docs_access: Arc<dyn GoogleDocsAccess>) -> Self {
-        Self { docs_access }
+    /// * `image_expander` - expands the text-only Google Docs image convention
+    /// * `image_validator` - validates local Markdown image targets before writing
+    pub fn new(
+        docs_access: Arc<dyn GoogleDocsAccess>,
+        image_expander: Arc<dyn GoogleDocsImageDirectiveEngine>,
+        image_validator: Arc<dyn ImageReferenceValidationEngine>,
+    ) -> Self {
+        Self {
+            docs_access,
+            image_expander,
+            image_validator,
+        }
     }
 
     /// Sync a book from its linked Google Doc
@@ -63,9 +80,13 @@ impl GoogleDocsSyncManager {
 
         // Fetch document content as markdown from Google Docs
         let markdown_content = self.docs_access.export_as_markdown(doc_id, token).await?;
+        let expanded_content = self.image_expander.expand(&markdown_content)?;
+        let book_folder = file::get_book_folder(book_path);
+        self.image_validator
+            .validate(&expanded_content, &book_folder)?;
 
-        // Write new content to file (git will track changes)
-        file::write_file(book_path, &markdown_content)
+        // Write new content only after expansion and validation both succeed.
+        file::write_file(book_path, &expanded_content)
             .map_err(|e| IrieBookError::GoogleDocsApi(format!("Failed to write file: {}", e)))?;
 
         // Update sync info status
@@ -161,7 +182,17 @@ mod tests {
     use std::sync::Arc;
 
     // Mock implementation for testing
-    struct MockGoogleDocsAccess;
+    struct MockGoogleDocsAccess {
+        content: String,
+    }
+
+    impl MockGoogleDocsAccess {
+        fn new(content: impl Into<String>) -> Self {
+            Self {
+                content: content.into(),
+            }
+        }
+    }
 
     #[async_trait::async_trait]
     impl GoogleDocsAccess for MockGoogleDocsAccess {
@@ -178,14 +209,83 @@ mod tests {
             _doc_id: &str,
             _token: &str,
         ) -> Result<String, IrieBookError> {
-            Ok("# Test Document\n\nMocked markdown content".to_string())
+            Ok(self.content.clone())
         }
+    }
+
+    fn manager(content: impl Into<String>) -> GoogleDocsSyncManager {
+        GoogleDocsSyncManager::new(
+            Arc::new(MockGoogleDocsAccess::new(content)),
+            crate::engines::default_google_docs_image_expander(),
+            crate::engines::default_image_reference_validator(),
+        )
+    }
+
+    fn book_with_sync_info() -> (tempfile::TempDir, std::path::PathBuf) {
+        let temp = tempfile::TempDir::new().unwrap();
+        let book_path = temp.path().join("book.md");
+        std::fs::write(&book_path, "Original local manuscript\n").unwrap();
+        file::save_google_docs_sync_info(&book_path, &GoogleDocsSyncInfo::new("doc-id".into()))
+            .unwrap();
+        (temp, book_path)
     }
 
     #[test]
     fn manager_can_be_created() {
-        let mock_access = Arc::new(MockGoogleDocsAccess);
-        let _manager = GoogleDocsSyncManager::new(mock_access);
+        let _manager = manager("# Test Document\n\nMocked markdown content");
         // Just testing that construction works
+    }
+
+    #[tokio::test]
+    async fn sync_expands_the_image_directive_before_writing() {
+        let (temp, book_path) = book_with_sync_info();
+        std::fs::create_dir_all(temp.path().join("images")).unwrap();
+        std::fs::write(temp.path().join("images/map.png"), b"image").unwrap();
+
+        let manager = manager("[IMAGE: images/map.png | The old city]{width=60%}\n");
+        let result = manager.sync_document(&book_path, "token").await.unwrap();
+
+        assert_eq!(result, SyncResult::Synced);
+        assert_eq!(
+            std::fs::read_to_string(&book_path).unwrap(),
+            "![The old city](images/map.png){width=60%}\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn sync_rejects_a_missing_image_without_overwriting_the_manuscript() {
+        let (_temp, book_path) = book_with_sync_info();
+        let manager = manager("[IMAGE: images/missing.png]\n");
+
+        let error = manager
+            .sync_document(&book_path, "token")
+            .await
+            .unwrap_err();
+
+        assert!(
+            error.to_string().contains("Image file not found"),
+            "{error}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&book_path).unwrap(),
+            "Original local manuscript\n"
+        );
+    }
+
+    #[tokio::test]
+    async fn sync_rejects_embedded_images_without_overwriting_the_manuscript() {
+        let (_temp, book_path) = book_with_sync_info();
+        let manager = manager("![Inline](data:image/png;base64,AAAA)\n");
+
+        let error = manager
+            .sync_document(&book_path, "token")
+            .await
+            .unwrap_err();
+
+        assert!(error.to_string().contains("Embedded image data"), "{error}");
+        assert_eq!(
+            std::fs::read_to_string(&book_path).unwrap(),
+            "Original local manuscript\n"
+        );
     }
 }
