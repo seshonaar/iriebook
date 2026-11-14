@@ -107,7 +107,9 @@ fn convert_to_epub_impl(
         });
     }
 
-    // Convert the fixed markdown content
+    // Convert the fixed markdown content. The manuscript lives under irie/, while image
+    // targets are relative to the book folder; Pandoc needs that folder as its resource path.
+    let resource_path = book_resource_path(original_input)?;
     debug!(fixed_md = %fixed_md.display(), css = %css_path, "Starting EPUB conversion");
     let mut command = build_pandoc_command(
         fixed_md,
@@ -115,6 +117,7 @@ fn convert_to_epub_impl(
         &css_path,
         &metadata_path,
         cover_path.as_deref(),
+        &resource_path,
     );
     let pandoc_output = command.output().map_err(|e| IrieBookError::FileRead {
         path: "pandoc".into(),
@@ -187,6 +190,7 @@ fn convert_to_pdf_impl(
         &title_page_metadata,
     )?;
     let pdf_filter_path = write_pdf_lua_filter(output_pdf)?;
+    let resource_path = book_resource_path(original_input)?;
 
     let mut command = build_pdf_pandoc_command(
         fixed_md,
@@ -195,6 +199,7 @@ fn convert_to_pdf_impl(
         pdf_config,
         &pdf_header_path,
         &pdf_filter_path,
+        &resource_path,
     );
     let pandoc_output = command.output().map_err(|e| IrieBookError::FileRead {
         path: "pandoc".into(),
@@ -213,6 +218,21 @@ fn convert_to_pdf_impl(
     }
 
     Ok(output)
+}
+
+/// Resolve the book folder Pandoc searches for relative image targets.
+///
+/// The final manuscript is staged under `irie/`; relative targets such as `images/...`
+/// are intentionally relative to the book folder, not to that staged file.
+fn book_resource_path(original_input: &Path) -> Result<PathBuf, IrieBookError> {
+    let book_folder = original_input
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    fs::canonicalize(book_folder).map_err(|source| IrieBookError::FileRead {
+        path: book_folder.display().to_string(),
+        source,
+    })
 }
 
 fn resolve_cover_path(
@@ -275,6 +295,7 @@ fn build_pandoc_command(
     css_path: &str,
     metadata_path: &Path,
     cover_path: Option<&Path>,
+    resource_path: &Path,
 ) -> Command {
     let mut command = Command::new(resolve_pandoc_path());
     command::remove_appimage_environment(&mut command);
@@ -282,6 +303,8 @@ fn build_pandoc_command(
         .arg(fixed_md)
         .arg("-o")
         .arg(output_epub)
+        .arg("--resource-path")
+        .arg(resource_path)
         .arg("--toc")
         .arg("-t")
         .arg("epub3")
@@ -305,6 +328,7 @@ fn build_pdf_pandoc_command(
     pdf_config: &PdfConfig,
     pdf_header_path: &Path,
     pdf_filter_path: &Path,
+    resource_path: &Path,
 ) -> Command {
     let mut command = Command::new(resolve_pandoc_path());
     command::remove_appimage_environment(&mut command);
@@ -312,6 +336,8 @@ fn build_pdf_pandoc_command(
         .arg(fixed_md)
         .arg("-o")
         .arg(output_pdf)
+        .arg("--resource-path")
+        .arg(resource_path)
         .arg("--pdf-engine")
         .arg(&resolve_pdf_engine_path(&pdf_config.pdf_engine))
         .arg("--metadata-file")
@@ -1336,6 +1362,7 @@ mod tests {
             "default.css",
             Path::new("metadata.yaml"),
             Some(Path::new("cover.jpg")),
+            Path::new("book"),
         );
 
         let args = command
@@ -1345,6 +1372,8 @@ mod tests {
 
         assert!(args.contains(&"--epub-cover-image".to_string()));
         assert!(args.contains(&"cover.jpg".to_string()));
+        assert!(args.contains(&"--resource-path".to_string()));
+        assert!(args.contains(&"book".to_string()));
     }
 
     #[test]
@@ -1355,6 +1384,7 @@ mod tests {
             "default.css",
             Path::new("metadata.yaml"),
             None,
+            Path::new("book"),
         );
 
         let args = command
@@ -1367,6 +1397,37 @@ mod tests {
     }
 
     #[test]
+    fn epub_conversion_resolves_images_from_the_book_folder() {
+        let temp_dir = TempDir::new().unwrap();
+        let book = temp_dir.path().join("book");
+        fs::create_dir_all(book.join("images")).unwrap();
+        fs::create_dir_all(book.join("irie")).unwrap();
+        image::RgbImage::from_pixel(2, 2, image::Rgb([200, 10, 20]))
+            .save(book.join("images/pic.png"))
+            .unwrap();
+        fs::write(
+            book.join("metadata.yaml"),
+            "---\ntitle: Test\nauthor: Author\nlanguage: en\n---\n",
+        )
+        .unwrap();
+        let fixed = book.join("irie/fixed.md");
+        fs::write(&fixed, "# Chapter\n\n![A picture](images/pic.png)\n").unwrap();
+        let output = book.join("book.epub");
+
+        convert_to_epub_impl(&book.join("book.md"), &fixed, &output, None, false).unwrap();
+
+        let file = File::open(&output).unwrap();
+        let mut archive = zip::ZipArchive::new(file).unwrap();
+        let has_png = (0..archive.len()).any(|index| {
+            archive
+                .by_index(index)
+                .map(|entry| entry.name().to_ascii_lowercase().ends_with(".png"))
+                .unwrap_or(false)
+        });
+        assert!(has_png, "the generated EPUB did not embed the body image");
+    }
+
+    #[test]
     fn build_pdf_pandoc_command_uses_print_settings() {
         let config = PdfConfig::default();
         let command = build_pdf_pandoc_command(
@@ -1376,6 +1437,7 @@ mod tests {
             &config,
             Path::new("pdf-style.tex"),
             Path::new("pdf-style.lua"),
+            Path::new("book"),
         );
 
         let args = command
@@ -1385,6 +1447,8 @@ mod tests {
 
         assert!(args.contains(&"fixed.md".to_string()));
         assert!(args.contains(&"book.pdf".to_string()));
+        assert!(args.contains(&"--resource-path".to_string()));
+        assert!(args.contains(&"book".to_string()));
         assert!(args.contains(&"--pdf-engine".to_string()));
         assert!(!args.contains(&"--toc".to_string()));
         assert!(args.iter().any(|a| a.ends_with("xelatex")));
@@ -1422,6 +1486,7 @@ mod tests {
             &config,
             Path::new("pdf-style.tex"),
             Path::new("pdf-style.lua"),
+            Path::new("book"),
         );
 
         for expected in command::appimage_environment_keys() {
