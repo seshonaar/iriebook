@@ -41,7 +41,11 @@ use std::path::Path;
 ///
 /// # fn example() -> Result<(), String> {
 /// let client = Arc::new(GoogleDocsClient::new());
-/// let manager = GoogleDocsSyncManager::new(client);
+/// let manager = GoogleDocsSyncManager::new(
+///     client,
+///     iriebook::engines::default_google_docs_image_expander(),
+///     iriebook::engines::default_image_reference_validator(),
+/// );
 /// link_document(
 ///     Path::new("/path/to/book.md"),
 ///     "1234567890abcdef".to_string(),
@@ -202,7 +206,11 @@ fn prepare_google_docs_book(
 /// // GoogleAuthenticator implements TokenProvider trait
 /// let authenticator = GoogleAuthenticator::new();
 /// let client = Arc::new(GoogleDocsClient::new());
-/// let manager = GoogleDocsSyncManager::new(client);
+/// let manager = GoogleDocsSyncManager::new(
+///     client,
+///     iriebook::engines::default_google_docs_image_expander(),
+///     iriebook::engines::default_image_reference_validator(),
+/// );
 /// let processor = DefaultBookProcessor;
 ///
 /// let result = sync_document(
@@ -311,7 +319,11 @@ where
 ///
 /// # fn example() -> Result<(), String> {
 /// let client = Arc::new(GoogleDocsClient::new());
-/// let manager = GoogleDocsSyncManager::new(client);
+/// let manager = GoogleDocsSyncManager::new(
+///     client,
+///     iriebook::engines::default_google_docs_image_expander(),
+///     iriebook::engines::default_image_reference_validator(),
+/// );
 /// unlink_document(
 ///     Path::new("/path/to/book.md"),
 ///     &manager
@@ -497,7 +509,11 @@ mod tests {
         let temp_dir = tempfile::TempDir::new().unwrap();
         let process_called = Arc::new(AtomicBool::new(false));
         let token_provider = MockTokenProvider::new("test-token");
-        let google_docs_manager = GoogleDocsSyncManager::new(Arc::new(MockGoogleDocsAccess));
+        let google_docs_manager = GoogleDocsSyncManager::new(
+            Arc::new(MockGoogleDocsAccess),
+            iriebook::engines::default_google_docs_image_expander(),
+            iriebook::engines::default_image_reference_validator(),
+        );
         let processor = MockBookProcessor::new(process_called.clone());
 
         let result = add_book_from_google_doc(
@@ -538,7 +554,11 @@ mod tests {
         let temp_dir = tempfile::TempDir::new().unwrap();
         let process_called = Arc::new(AtomicBool::new(false));
         let token_provider = MockTokenProvider::new("test-token");
-        let google_docs_manager = GoogleDocsSyncManager::new(Arc::new(MockGoogleDocsAccess));
+        let google_docs_manager = GoogleDocsSyncManager::new(
+            Arc::new(MockGoogleDocsAccess),
+            iriebook::engines::default_google_docs_image_expander(),
+            iriebook::engines::default_image_reference_validator(),
+        );
         let processor = MockBookProcessor::failing(process_called.clone());
 
         let result = add_book_from_google_doc(

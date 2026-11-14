@@ -50,7 +50,11 @@ async fn editions_refuse_link_and_sync_even_with_an_accidentally_copied_google_l
     )
     .unwrap();
     let docs = Arc::new(CountingDocs(AtomicUsize::new(0)));
-    let manager = GoogleDocsSyncManager::new(docs.clone());
+    let manager = GoogleDocsSyncManager::new(
+        docs.clone(),
+        iriebook::engines::default_google_docs_image_expander(),
+        iriebook::engines::default_image_reference_validator(),
+    );
     assert!(
         file::load_google_docs_sync_info(&created.manuscript_path)
             .unwrap()
@@ -104,7 +108,11 @@ async fn conflicted_or_incomplete_edition_state_fails_closed_before_network_acce
         file::save_google_docs_sync_info(&book, &GoogleDocsSyncInfo::new("copied-doc".into()))
             .unwrap();
         let docs = Arc::new(CountingDocs(AtomicUsize::new(0)));
-        let manager = GoogleDocsSyncManager::new(docs.clone());
+        let manager = GoogleDocsSyncManager::new(
+            docs.clone(),
+            iriebook::engines::default_google_docs_image_expander(),
+            iriebook::engines::default_image_reference_validator(),
+        );
         assert!(manager.sync_document(&book, "token").await.is_err());
         assert!(manager.link_document(&book, "other-doc".into()).is_err());
         assert_eq!(docs.0.load(Ordering::SeqCst), 0);

@@ -180,6 +180,7 @@ hr { border: 0; border-top: 1px solid var(--soft-rule); margin: 2.2em 0; }
     <li><a href="#chapter-headings">Chapter headings</a></li>
     <li><a href="#chapter-subtitles">Chapter titles with subtitles</a></li>
     <li><a href="#scene-breaks">Scene breaks</a></li>
+    <li><a href="#images">Images</a></li>
     <li><a href="#dedications">Dedications</a></li>
     <li><a href="#italic-lines">Italic lines and poetry</a></li>
     <li><a href="#dialogue">Dialogue and quote curling</a></li>
@@ -345,7 +346,26 @@ Ten or more prose paragraphs...</code></pre>
 </div>
 <p><strong>In practice:</strong> use a standalone <code>#</code> in Google Docs when you want full control. Long, chunky scenes separated by a blank line may still get a ❦ automatically. Short passages, poems, and dialogue clusters do not.</p>
 
-<h2 id="dedications">5. Dedications</h2>
+<h2 id="images">5. Images</h2>
+<p>Put image files in the book folder, then refer to them from Google Docs with a text directive. The image itself is never embedded in the Google Doc.</p>
+<p><strong>Convention:</strong> write a directive on its own line (or inline) with a path relative to the book folder:</p>
+<div class="source-card">
+    <p class="example-label">In your Google Doc</p>
+    <pre><code>[IMAGE: images/map.png]
+[IMAGE: images/map.png | The old city]
+[IMAGE: images/map.png | The old city]{width=60%}</code></pre>
+</div>
+<p>The examples expand to normal Markdown images during sync. Google Docs may export the brackets as escaped characters (<code>\[IMAGE: ...\]</code>); IrieBook recognizes both forms.</p>
+<ul>
+    <li>The path is relative to the <strong>book folder</strong>, not to the Google Doc or the <code>irie/</code> output folder.</li>
+    <li>The file must already exist in the book folder when sync runs. A missing, absolute, or <code>..</code> path stops the sync before the local manuscript is replaced.</li>
+    <li>The optional text after <code>|</code> becomes the image description. A standalone image with a description renders as a figure with a caption.</li>
+    <li>The optional trailing <code>{...}</code> is a native Pandoc image attribute block. Use <code>{width=60%}</code> or <code>{height=2in}</code> when the default full-width scaling is not what you want.</li>
+    <li>Pasted images are rejected. Keep the actual image file in the book folder and use the directive instead.</li>
+</ul>
+<p class="note">EPUB import already copies body images into <code>images/</code> and writes normal Markdown references. The <code>[IMAGE: ...]</code> directive is only the Google Docs authoring shorthand.</p>
+
+<h2 id="dedications">6. Dedications</h2>
 <p>A dedication becomes its own centered, unnumbered page, vertically centered on the screen, in italics, and hidden from the table of contents.</p>
 <p><strong>Convention:</strong> write the dedication as a <strong>[H3] whose entire content is italic</strong>.</p>
 <div class="example-pair">
@@ -373,7 +393,7 @@ with all my heart
     <li><strong>Consecutive</strong> dedication lines, optionally separated by blank lines, are merged into a single dedication page with multiple paragraphs.</li>
 </ul>
 
-<h2 id="italic-lines">6. Italic Lines and Poetry</h2>
+<h2 id="italic-lines">7. Italic Lines and Poetry</h2>
 <p>A paragraph line in italics (Google Docs italics) is detected as an <strong>italic line</strong> and rendered distinctly. Importantly, italic lines never trigger scene breaks before or after them. This protects multi-stanza poems from being sliced apart.</p>
 <div class="example-pair">
     <div class="source-card">
@@ -392,7 +412,7 @@ and carries every dream it will.</code></pre>
 </div>
 <p>Blank lines between italic lines are safe. No ornament will appear among them.</p>
 
-<h2 id="dialogue">7. Dialogue and Quote Curling</h2>
+<h2 id="dialogue">8. Dialogue and Quote Curling</h2>
 <p><strong>Convention:</strong> always use <strong>double quotes</strong> for dialogue. IrieBook converts them automatically into proper typographic quotes (left and right).</p>
 <div class="example-pair">
     <div class="source-card">
@@ -411,7 +431,7 @@ and carries every dream it will.</code></pre>
 <p>Formatting (italics, bold) inside quotes is left untouched by the curler.</p>
 <blockquote><p><strong>Single quotes for dialogue are forbidden.</strong> See <a href="#apostrophes">Apostrophes</a>.</p></blockquote>
 
-<h2 id="apostrophes">8. Apostrophes</h2>
+<h2 id="apostrophes">9. Apostrophes</h2>
 <p>Legitimate apostrophes (straight <code>'</code>) are auto-curled. Dialogue single quotes are <strong>rejected</strong> as errors.</p>
 <table>
     <thead><tr><th>Case</th><th>Example</th><th>Result</th></tr></thead>
@@ -425,7 +445,7 @@ and carries every dream it will.</code></pre>
 </table>
 <p><strong>Never</strong> use single quotes to wrap spoken dialogue. Use double quotes for dialogue instead. The validator lists every offending line, column, and context so you can find them fast.</p>
 
-<h2 id="whitespace">9. Whitespace (Cleaned Automatically)</h2>
+<h2 id="whitespace">10. Whitespace (Cleaned Automatically)</h2>
 <p>You can be a little messy. IrieBook tidies whitespace before shaping:</p>
 <table>
     <thead><tr><th>Issue</th><th>What happens</th></tr></thead>
@@ -439,7 +459,7 @@ and carries every dream it will.</code></pre>
 </table>
 <p>These run before the markdown shaping, so the scene-break threshold counts clean paragraphs.</p>
 
-<h2 id="word-replacement">10. Word Replacement</h2>
+<h2 id="word-replacement">11. Word Replacement</h2>
 <p>For case-sensitive, whole-word find/replace, typically to add diacritics the manuscript is missing, use <strong>Edit Metadata</strong> in the Irie app and add a replacement pair:</p>
 <div class="source-card">
     <p class="example-label">Irie metadata editor</p>
@@ -456,12 +476,12 @@ Target: René</code></pre>
 </ul>
 <p>Word replacement runs <strong>last</strong> in the pipeline, after quote curling and whitespace trimming.</p>
 
-<h2 id="special-characters">11. Special Characters and Romanian Diacritics</h2>
+<h2 id="special-characters">12. Special Characters and Romanian Diacritics</h2>
 <ul>
     <li><strong>UTF-8 BOM is stripped</strong> on read. Files Google Docs or Windows export with a leading byte-order mark are cleaned; output is always written <strong>without</strong> a BOM.</li>
 </ul>
 
-<h2 id="front-matter">12. Front Matter Pages (Auto-generated)</h2>
+<h2 id="front-matter">13. Front Matter Pages (Auto-generated)</h2>
 <h3>Copyright page</h3>
 <p><strong>Trigger:</strong> place a <strong><code>copyright.txt</code></strong> file in the book folder, next to <code>book.md</code>. If the file is absent, no copyright page is generated.</p>
 <p>The page is built from the file's contents plus your metadata:</p>
@@ -541,7 +561,7 @@ group-position: 3</code></pre>
         </section>
     </div>
 </div>
-<h2 id="metadata">13. metadata.yaml Example</h2>
+<h2 id="metadata">14. metadata.yaml Example</h2>
 <p>The <code>metadata.yaml</code> file sits in the book folder next to <code>book.md</code>. It may be wrapped in <code>---</code> frontmatter delimiters or be plain YAML. Both work.</p>
 <blockquote><p><strong>Editable in Irie:</strong> Title, author, series name, series position, and word replacements can all be edited directly in the Irie app. Click Edit Metadata on the book. Word replacements are an editor feature; do not hand-author them in <code>metadata.yaml</code>.</p></blockquote>
 <div class="source-card">
@@ -561,7 +581,7 @@ identifier:
 <p><code>language</code> defaults to <code>ro-RO</code>, <code>cover-image</code> defaults to <code>cover.jpg</code>, and <code>rights</code> defaults to the current year plus "All Rights Reserved" when absent.</p>
 <p>Set <code>belongs-to-collection</code> and <code>group-position</code> together to enable the previous-books page and title-page series banner. <code>identifier</code> entries, such as ISBN-13, appear on the copyright page as <code>scheme: text</code>.</p>
 
-<h2 id="config">14. config.json Field Reference</h2>
+<h2 id="config">15. config.json Field Reference</h2>
 <p>Configuration is read from two places: <code>~/.iriebook/config.json</code> for machine-wide defaults, then a workspace-local <code>config.json</code> in the library root. The local file wins.</p>
 <h3>Word analysis</h3>
 <ul>
@@ -591,7 +611,7 @@ identifier:
 <p>Use inch values like <code>5.5in</code>, metric values like <code>2.2cm</code>, or point values like <code>11pt</code> where shown. Set <code>enabled</code> to <code>false</code> if you only want EPUB/AZW3 output.</p>
 <p>At publish time, a <strong>page-size profile</strong> can override the page dimensions: Digest is 5.5in by 8.5in; A5 is 148 by 210 mm.</p>
 
-<h2 id="assembly-order">15. Front-matter Assembly Order</h2>
+<h2 id="assembly-order">16. Front-matter Assembly Order</h2>
 <p>Front matter is assembled in this fixed order:</p>
 <ol>
     <li><strong>Copyright page</strong> (if <code>copyright.txt</code> exists)</li>
@@ -600,7 +620,7 @@ identifier:
 </ol>
 <p>In the EPUB spine, the flow becomes: <strong>title page, then copyright, then table of contents, then dedication, then body</strong>.</p>
 
-<h2 id="validation">16. Validation Gates (What Blocks Publication)</h2>
+<h2 id="validation">17. Validation Gates (What Blocks Publication)</h2>
 <p>Validation runs as a <strong>hard gate</strong> before any output is written. If it fails, the pipeline reports a <code>validation_failure</code> result and writes <strong>no</strong> files.</p>
 <p>The gate fails when:</p>
 <ul>
@@ -609,7 +629,7 @@ identifier:
 </ul>
 <p>Everything else (whitespace, BOM, quote curling, word replacement) is non-blocking and applied silently.</p>
 
-<h2 id="cheat-sheet">17. Quick Cheat-sheet</h2>
+<h2 id="cheat-sheet">18. Quick Cheat-sheet</h2>
 <table>
     <thead><tr><th>To produce...</th><th>In Google Docs write...</th></tr></thead>
     <tbody>
@@ -618,6 +638,7 @@ identifier:
         <tr><td>Prologue / Epilogue</td><td><code>[H2] Prologue</code> or <code>[H2] Epilogue</code> (no number)</td></tr>
         <tr><td>Dedication page</td><td><code>[H3] For someone</code>, with the whole H3 italicized in Google Docs</td></tr>
         <tr><td>Scene break</td><td><code>#</code> on its own line in Google Docs; <code>#***#</code> or <code>#❧#</code> for a custom ornament; automatic at long-prose boundaries</td></tr>
+        <tr><td>Image</td><td><code>[IMAGE: images/file.png]</code>; optional description after <code>|</code> and Pandoc attributes such as <code>{width=60%}</code></td></tr>
         <tr><td>Poetry (no scene breaks)</td><td>one italic paragraph line per poem line</td></tr>
         <tr><td>Dialogue</td><td><code>"hello"</code> (straight double quotes)</td></tr>
         <tr><td>Apostrophes</td><td><code>it's</code>, <code>John's</code>, <code>'70s</code> (auto-curled)</td></tr>

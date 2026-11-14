@@ -315,6 +315,15 @@ pub trait ImageReferenceValidationEngine: Send + Sync {
     fn validate(&self, content: &str, book_folder: &std::path::Path) -> Result<(), IrieBookError>;
 }
 
+/// Trait for expanding the Google Docs text-only image convention into Markdown.
+///
+/// This is deliberately a source-ingestion transformation, not a publication policy.
+/// The resulting Markdown is validated by `ImageReferenceValidationEngine` before a sync
+/// is allowed to replace the local manuscript.
+pub trait GoogleDocsImageDirectiveEngine: Send + Sync {
+    fn expand(&self, markdown: &str) -> Result<String, IrieBookError>;
+}
+
 /// Trait for markdown transformation engines
 ///
 /// Implementations of this trait transform markdown structure for ebook formatting,
