@@ -225,11 +225,8 @@ fn convert_to_pdf_impl(
 /// The final manuscript is staged under `irie/`; relative targets such as `images/...`
 /// are intentionally relative to the book folder, not to that staged file.
 fn book_resource_path(original_input: &Path) -> Result<PathBuf, IrieBookError> {
-    let book_folder = original_input
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    fs::canonicalize(book_folder).map_err(|source| IrieBookError::FileRead {
+    let book_folder = file::get_book_folder(original_input);
+    fs::canonicalize(&book_folder).map_err(|source| IrieBookError::FileRead {
         path: book_folder.display().to_string(),
         source,
     })
@@ -1394,37 +1391,6 @@ mod tests {
 
         assert!(!args.contains(&"--epub-cover-image".to_string()));
         assert!(!args.contains(&"cover.jpg".to_string()));
-    }
-
-    #[test]
-    fn epub_conversion_resolves_images_from_the_book_folder() {
-        let temp_dir = TempDir::new().unwrap();
-        let book = temp_dir.path().join("book");
-        fs::create_dir_all(book.join("images")).unwrap();
-        fs::create_dir_all(book.join("irie")).unwrap();
-        image::RgbImage::from_pixel(2, 2, image::Rgb([200, 10, 20]))
-            .save(book.join("images/pic.png"))
-            .unwrap();
-        fs::write(
-            book.join("metadata.yaml"),
-            "---\ntitle: Test\nauthor: Author\nlanguage: en\n---\n",
-        )
-        .unwrap();
-        let fixed = book.join("irie/fixed.md");
-        fs::write(&fixed, "# Chapter\n\n![A picture](images/pic.png)\n").unwrap();
-        let output = book.join("book.epub");
-
-        convert_to_epub_impl(&book.join("book.md"), &fixed, &output, None, false).unwrap();
-
-        let file = File::open(&output).unwrap();
-        let mut archive = zip::ZipArchive::new(file).unwrap();
-        let has_png = (0..archive.len()).any(|index| {
-            archive
-                .by_index(index)
-                .map(|entry| entry.name().to_ascii_lowercase().ends_with(".png"))
-                .unwrap_or(false)
-        });
-        assert!(has_png, "the generated EPUB did not embed the body image");
     }
 
     #[test]

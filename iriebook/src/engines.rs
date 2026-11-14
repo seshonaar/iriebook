@@ -17,8 +17,17 @@ pub mod traits;
 
 pub mod help;
 
+use std::sync::Arc;
+use traits::ImageReferenceValidationEngine;
+
+/// Build the default publication image-reference validator without exposing its concrete
+/// implementation outside the engine layer.
+pub fn default_image_reference_validator() -> Arc<dyn ImageReferenceValidationEngine> {
+    Arc::new(text_processing::image_references::ImageReferenceValidator)
+}
+
 pub mod text_processing {
-    pub mod image_references;
+    pub(crate) mod image_references;
     pub mod markdown_transform;
     pub mod quote_fixer;
     pub mod whitespace_trimmer;

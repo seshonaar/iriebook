@@ -1,14 +1,15 @@
 use crate::managers::BookUIManager;
 use iriebook::engines::analysis::word_analyzer::WordAnalyzer;
 use iriebook::engines::comparison::differ::Differ;
+use iriebook::engines::default_image_reference_validator;
 use iriebook::engines::text_processing::markdown_transform::MarkdownTransformer;
 use iriebook::engines::text_processing::quote_fixer::QuoteFixer;
 use iriebook::engines::text_processing::whitespace_trimmer::WhitespaceTrimmer;
 use iriebook::engines::text_processing::word_replacement::WordReplacer;
 use iriebook::engines::traits::{
-    DifferEngine, EditorialTransitionEngine, MarkdownTransformEngine, QuoteFixerEngine,
-    SourceStructureEngine, TranslationChapterEngine, ValidatorEngine, WhitespaceTrimmerEngine,
-    WordAnalyzerEngine,
+    DifferEngine, EditorialTransitionEngine, ImageReferenceValidationEngine,
+    MarkdownTransformEngine, QuoteFixerEngine, SourceStructureEngine, TranslationChapterEngine,
+    ValidatorEngine, WhitespaceTrimmerEngine, WordAnalyzerEngine,
 };
 use iriebook::engines::translation::contracts::{
     EditorialTransitions, SourceStructures, TranslationChapters,
@@ -132,6 +133,7 @@ pub struct AppStateBuilder {
     whitespace_trimmer: Option<Arc<dyn WhitespaceTrimmerEngine>>,
     word_analyzer: Option<Arc<dyn WordAnalyzerEngine>>,
     markdown_transformer: Option<Arc<dyn MarkdownTransformEngine>>,
+    image_reference_validator: Option<Arc<dyn ImageReferenceValidationEngine>>,
     differ: Option<Arc<dyn DifferEngine>>,
     // Authenticators (not trait-based yet, but included for completeness)
     github_authenticator: Option<Arc<GitHubAuthenticator>>,
@@ -170,6 +172,7 @@ impl AppStateBuilder {
             whitespace_trimmer: None,
             word_analyzer: None,
             markdown_transformer: None,
+            image_reference_validator: None,
             differ: None,
             github_authenticator: None,
             google_authenticator: None,
@@ -309,6 +312,15 @@ impl AppStateBuilder {
         self
     }
 
+    /// Inject a custom publication image-reference validator
+    pub fn with_image_reference_validator(
+        mut self,
+        validator: Arc<dyn ImageReferenceValidationEngine>,
+    ) -> Self {
+        self.image_reference_validator = Some(validator);
+        self
+    }
+
     /// Inject a custom DifferEngine implementation
     pub fn with_differ(mut self, differ: Arc<dyn DifferEngine>) -> Self {
         self.differ = Some(differ);
@@ -444,6 +456,9 @@ impl AppStateBuilder {
         let markdown_transformer = self
             .markdown_transformer
             .expect("markdown_transformer is required");
+        let image_reference_validator = self
+            .image_reference_validator
+            .unwrap_or_else(default_image_reference_validator);
         let differ = self.differ.expect("differ is required");
 
         // Authenticators
@@ -477,6 +492,7 @@ impl AppStateBuilder {
             word_analyzer,
             markdown_transformer,
             Arc::new(WordReplacer::new()),
+            image_reference_validator,
             pandoc_access,
             calibre_access.clone(),
             archive_access,
