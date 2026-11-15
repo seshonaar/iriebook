@@ -49,6 +49,17 @@ fn export_typescript_bindings() {
         );
     }
     for command in [
+        "translationAutoPreview",
+        "translationAutoStart",
+        "translationAutoCancel",
+        "translationAutoStatus",
+    ] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated auto-translation command {command}"
+        );
+    }
+    for command in [
         "translationAssessmentView",
         "translationAssessmentStart",
         "translationAssessmentCancel",

@@ -275,6 +275,55 @@ vi.mock("../bindings", () => ({
         },
       })
     ),
+    translationAutoPreview: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          total_chapters: 2,
+          candidates: 1,
+          accepted_current: 1,
+          retired: 0,
+          empty: 0,
+          skipped_existing: 0,
+          blocked: 0,
+          reusable_completed: 0,
+          resumable: 0,
+          needs_plan: 1,
+          dirty: false,
+          active_review: false,
+          requires_reconnect: false,
+          provider: "deterministic",
+          model: "deterministic/echo",
+          connection_error: null,
+          block_code: null,
+          block_reason: null,
+          can_start: true,
+          chapters: [
+            {
+              id: "chapter-1",
+              heading: "One",
+              position: 1,
+              action: "plan",
+              acceptance: "not_accepted",
+              has_text: false,
+              source_empty: false,
+              operation: null,
+              operation_status: null,
+              detail: null,
+            },
+          ],
+        },
+      })
+    ),
+    translationAutoStart: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: "run-1" })
+    ),
+    translationAutoCancel: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
+    translationAutoStatus: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
     translationAssessmentView: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: { chapter: "chapter-1", operations: [], report: null, uninterpretable: null } })
     ),
@@ -370,6 +419,21 @@ vi.mock("../bindings", () => ({
       emit: vi.fn(),
     },
     translationGenerationFailedEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationAutoProgressEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationAutoFinishedEvent: {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+      once: vi.fn(() => Promise.resolve(() => {})),
+      emit: vi.fn(),
+    },
+    translationAutoFailedEvent: {
       listen: vi.fn(() => Promise.resolve(() => {})),
       once: vi.fn(() => Promise.resolve(() => {})),
       emit: vi.fn(),

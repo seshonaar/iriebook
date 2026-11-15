@@ -70,6 +70,7 @@ pub mod translation {
     pub mod contracts;
     pub mod editorial_adoption;
     pub mod editorial_state;
+    pub mod auto_targeting;
     pub mod editorial_validation;
     pub mod generation_assembly;
     pub mod generation_validation;

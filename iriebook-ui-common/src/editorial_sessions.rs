@@ -295,6 +295,12 @@ impl EditorialSessions {
         self.generation_locks.clone()
     }
 
+    /// The library this session registry is attached to. Auto-run uses it to refuse a request
+    /// that names a different library than the one the editor actually owns.
+    pub fn library(&self) -> &Path {
+        &self.library
+    }
+
     /// Read-only consultation. Never takes the edition lease, never inspects files: a
     /// chapter-local lock must not become an edition-wide one.
     pub fn generating_chapters(&self, id: EditionId) -> Vec<ChapterId> {

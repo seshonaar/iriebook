@@ -7,7 +7,7 @@ import {
   RefreshCw,
   Save,
 } from "lucide-react";
-import type { EditorChapter, OverlaySpan } from "../../bindings";
+import { events, type EditorChapter, type OverlaySpan } from "../../bindings";
 import { cn } from "../../lib/utils";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { useEditorialWorkspace } from "../../hooks/useEditorialWorkspace";
@@ -15,6 +15,7 @@ import { EditorialOpeningPrompt } from "./EditorialOpeningPrompt";
 import { EditorialResolution } from "./EditorialResolution";
 import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 import { TranslationGenerationPanel } from "./TranslationGenerationPanel";
+import { AutoTranslationPanel } from "./AutoTranslationPanel";
 import { TranslationSourceUpdatePanel } from "./TranslationSourceUpdatePanel";
 import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget } from "./TranslationAssessmentPanel";
@@ -57,6 +58,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const [externalTextState, setExternalTextState] = useState<{ chapterId: string; text: string } | null>(null);
   const [assessmentTarget, setAssessmentTarget] = useState<{ chapterId: string; target: AssessmentNavigationTarget } | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
+  const [autoRunning, setAutoRunning] = useState(false);
+  const autoReloadedRun = useRef<string | null>(null);
   const toolsRef = useRef<HTMLElement | null>(null);
   const editorRef = useRef<HTMLDivElement | null>(null);
   const acceptRef = useRef<HTMLButtonElement | null>(null);
@@ -82,7 +85,37 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
     active && !!chapter && !!libraryPath,
   );
   useEffect(() => { setActiveOverlay(null); }, [chapter?.id]);
-  const durablePaused = editor.recoveryPaused || editor.statusPaused;
+  // A book-wide run changes the shared editorial session underneath this widget. Listen for
+  // its progress even while this editor is on another tab, and reload once it settles.
+  useEffect(() => {
+    let alive = true;
+    const unlisteners: Array<Promise<() => void>> = [];
+    const reloadRun = (runId: string) => {
+      if (autoReloadedRun.current === runId) return;
+      autoReloadedRun.current = runId;
+      void editor.reload();
+    };
+    unlisteners.push(events.translationAutoProgressEvent.listen(event => {
+      if (!alive || event.payload.book_path !== bookPath) return;
+      const running = event.payload.state === "running";
+      if (!running) reloadRun(event.payload.run_id);
+      setAutoRunning(running);
+    }));
+    unlisteners.push(events.translationAutoFinishedEvent.listen(event => {
+      if (!alive || event.payload.book_path !== bookPath) return;
+      setAutoRunning(false);
+      reloadRun(event.payload.run_id);
+    }));
+    unlisteners.push(events.translationAutoFailedEvent.listen(event => {
+      if (!alive || event.payload.book_path !== bookPath) return;
+      setAutoRunning(false);
+    }));
+    return () => {
+      alive = false;
+      unlisteners.forEach(unlisten => void unlisten.then(off => off()));
+    };
+  }, [bookPath, editor.reload]);
+  const durablePaused = editor.recoveryPaused || editor.statusPaused || autoRunning;
   const sourceOverlays = overlays.view?.spans.filter(span => span.side === "source") ?? [];
   const translationOverlays = overlays.view?.spans.filter(span => span.side === "translation") ?? [];
   const hasLibrary = Boolean(libraryPath);
@@ -154,6 +187,17 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           {editor.statusPaused && <span role="status">{t("editor.status.paused")}</span>}
           {editor.recoveryPaused && <span role="status">{t("editor.live.paused")}</span>}
         </div>
+      )}
+
+      {active && attached && editor.view && libraryPath && (
+        <AutoTranslationPanel
+          bookPath={bookPath}
+          libraryPath={libraryPath}
+          attached={attached}
+          dirty={editor.view.dirty}
+          pending={editor.pending}
+          revision={editor.view.revision}
+        />
       )}
 
       {editor.observedStatus && (

@@ -72,6 +72,43 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
 
   const inspect = useCallback(() => openAction(() => commands.editorialInspectOpen(bookPath)), [bookPath, openAction]);
   const recover = useCallback(() => openAction(() => commands.editorialRecoverOpen(bookPath)), [bookPath, openAction]);
+  // Explicit live reload after a backend-owned run has changed the shared session. It never
+  // acknowledges pending typing, and it replaces the widget documents only when none exists.
+  const reload = useCallback((): Promise<void> => {
+    if (transportHeld.current || !attachedRef.current) return Promise.resolve();
+    if (pending.current) {
+      setError(t("translation.auto.pending"));
+      return Promise.resolve();
+    }
+    const job = queue.current.then(async () => {
+      if (!alive.current || !attachedRef.current || pending.current) return;
+      setBusy(true);
+      try {
+        const result = await commands.editorialOpen(bookPath);
+        if (!alive.current) return;
+        if (result.status === "error") throw new Error(result.error);
+        current.current = result.data;
+        setView(result.data);
+        reconnectRequired.current = result.data.requires_reconnect;
+        setNeedsReconnect(result.data.requires_reconnect);
+        setLoadedDocuments(previous => ({
+          ...previous,
+          ...Object.fromEntries(result.data.chapters.map(chapter => [chapter.id, result.data.revision])),
+        }));
+        blocked.current = false;
+        setError(null);
+      } catch (error) {
+        if (alive.current) {
+          blocked.current = true;
+          setError(String(error));
+        }
+      } finally {
+        if (alive.current) setBusy(false);
+      }
+    });
+    queue.current = job;
+    return job;
+  }, [bookPath, t]);
   const resume = useCallback((checkpointId: string) => openAction(async () => {
     const result = await commands.editorialResume(bookPath, checkpointId);
     return result.status === "error" ? result : { status: "ok", data: { type: "opened", workspace: result.data } };
@@ -337,5 +374,5 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
     return () => window.removeEventListener("beforeunload", warn);
   }, []);
 
-  return { view, opening, input, loadedDocuments, needsReconnect, reconnect, recoveryPaused, statusPaused, observedStatus, inspectStatus, confirmStatus, inspectLive, recoverLive, resumeLive, pending: input !== null, busy: busy || transportBusy, error, change, write, inspect, recover, resume, resolve, adopt, acceptAssessmentWrite };
+  return { view, opening, input, loadedDocuments, needsReconnect, reconnect, recoveryPaused, statusPaused, observedStatus, inspectStatus, confirmStatus, inspectLive, recoverLive, resumeLive, pending: input !== null, busy: busy || transportBusy, error, change, write, inspect, recover, reload, resume, resolve, adopt, acceptAssessmentWrite };
 }
