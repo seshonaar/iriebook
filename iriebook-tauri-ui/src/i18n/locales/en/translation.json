@@ -271,6 +271,71 @@
       "anchor_unverifiable": "A finding anchor could not be re-established; assess the chapter again."
     }
   },
+  "auto": {
+    "title": "Auto-translate the rest",
+    "description": "Translate and accept every chapter that has not been accepted yet, one after another. Completed attempts are reused before new ones are planned.",
+    "loading": "Reading the edition…",
+    "remaining": "{{count}} to process",
+    "remainingLabel": "To process",
+    "acceptedLabel": "Accepted",
+    "protectedLabel": "Protected text",
+    "blockedLabel": "Blocked",
+    "warning": "Yolo mode: drafts are applied and accepted without human review. Structural checks do not judge translation quality, and provider charges apply.",
+    "provider": "Using {{provider}} · {{model}}",
+    "includeExisting": "Also replace chapters that already contain text",
+    "start": "Auto-translate remaining chapters",
+    "refresh": "Refresh plan",
+    "runAgain": "Run again",
+    "stop": "Stop after current chapter",
+    "pending": "Save or discard the pending editor text before starting.",
+    "plan": "Chapter plan",
+    "protectedWarning": "{{count}} chapter(s) with existing text will be preserved.",
+    "blockedWarning": "{{count}} chapter(s) have unresolved outcomes and will stop the run if reached.",
+    "batch": "Batch {{completed}} of {{total}}",
+    "accepted": "Accepted: {{count}}",
+    "skipped": "Skipped: {{count}}",
+    "failed": "Failed: {{count}}",
+    "block": {
+      "dirty": "Save or discard unsaved editor input before auto-translating.",
+      "review": "Resolve the active Refresh review first.",
+      "reconnect": "Reconnect the editor first.",
+      "connection": "Choose a working translator connection first.",
+      "blocked": "Every remaining chapter has an unresolved attempt. Resolve those first.",
+      "nothing": "No chapters remain for this run."
+    },
+    "stage": {
+      "preparing": "Preparing chapter",
+      "planning": "Planning chapter",
+      "translating": "Translating chapter",
+      "assembling": "Assembling chapter",
+      "applying": "Applying draft and accepting",
+      "accepted": "Chapter accepted",
+      "skipped": "Chapter skipped",
+      "failed": "Run stopped",
+      "done": "Run finished"
+    },
+    "outcome": {
+      "completed": "Auto translation complete: {{accepted}} accepted, {{skipped}} skipped.",
+      "cancelled": "Auto translation stopped: {{accepted}} accepted, {{skipped}} skipped.",
+      "failed": "Auto translation stopped on a failed chapter after {{accepted}} accepted."
+    },
+    "lastRun": {
+      "completed": "Last run completed: {{accepted}} accepted, {{skipped}} skipped.",
+      "cancelled": "Last run stopped: {{accepted}} accepted, {{skipped}} skipped.",
+      "failed": "Last run failed after {{accepted}} accepted."
+    },
+    "action": {
+      "skip_retired": "Retired",
+      "skip_current": "Accepted",
+      "skip_empty": "Empty source",
+      "skip_existing": "Existing text preserved",
+      "accept_completed": "Accept generated draft",
+      "apply_completed": "Apply and accept generated draft",
+      "resume": "Resume unfinished attempt",
+      "plan": "Translate",
+      "blocked": "Blocked"
+    }
+  },
   "generation": {
     "title": "Translation generation",
     "forChapter": "Generation for {{heading}}",

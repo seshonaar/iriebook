@@ -192,6 +192,12 @@ impl TranslationGenerationService {
         self.connections.clone()
     }
 
+    /// The current translator connection's resolved provider facts. Used by the book-wide
+    /// auto-run preflight so it can name the model and pin that connection for every chapter.
+    pub(crate) fn translator_config(&self) -> Result<ProviderConfig> {
+        self.compose(None)
+    }
+
     pub fn preview(
         &self,
         book_path: &str,

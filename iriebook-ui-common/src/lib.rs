@@ -44,6 +44,7 @@ pub mod publication_views;
 mod run_progress;
 pub mod session;
 pub mod translation_assessment;
+pub mod translation_auto;
 pub mod translation_connections;
 pub mod translation_generation;
 pub mod translation_knowledge;

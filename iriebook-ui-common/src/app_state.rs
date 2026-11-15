@@ -71,6 +71,7 @@ pub struct AppState {
     translation_connections: Arc<TranslationConnections>,
     companion_text: Arc<crate::companion_text::CompanionTextService>,
     translation_generation: Arc<crate::translation_generation::TranslationGenerationService>,
+    translation_auto: Arc<crate::translation_auto::TranslationAutoService>,
     translation_source_update:
         Arc<crate::translation_source_update::TranslationSourceUpdateService>,
     translation_assessment: Arc<crate::translation_assessment::TranslationAssessmentService>,
@@ -581,6 +582,10 @@ impl AppStateBuilder {
                 structures,
                 generation_locks.clone(),
             ));
+        let translation_auto = Arc::new(crate::translation_auto::TranslationAutoService::new(
+            translation_generation.clone(),
+            editorial_sessions.clone(),
+        ));
         let translation_source_update = Arc::new(
             crate::translation_source_update::TranslationSourceUpdateService::new(
                 crate::translation_source_update::production_manager(
@@ -625,6 +630,7 @@ impl AppStateBuilder {
             translation_connections,
             companion_text,
             translation_generation,
+            translation_auto,
             translation_source_update,
             translation_assessment,
             translation_knowledge_revision,
@@ -671,6 +677,10 @@ impl AppState {
         &self,
     ) -> Arc<crate::translation_generation::TranslationGenerationService> {
         self.translation_generation.clone()
+    }
+
+    pub fn translation_auto(&self) -> Arc<crate::translation_auto::TranslationAutoService> {
+        self.translation_auto.clone()
     }
 
     pub fn translation_source_update(

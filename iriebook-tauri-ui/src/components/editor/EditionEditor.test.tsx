@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, type EditorWorkspace } from "../../bindings";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { commands, events, type AutoTranslationOutcomeView, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
 
 function fixture(): EditorWorkspace {
@@ -91,6 +91,35 @@ describe("mounted bilingual chapter presentation", () => {
     await act(async () => { finish({ status: "ok", data: { workspace: acknowledged, operation_error: null } }); });
     expect(view.state.sliceDoc()).toBe("First newer");
     expect(screen.getByTestId("editor-saved")).toHaveTextContent("editor.pending");
+  });
+
+  it("offers the book-wide auto run and reloads after it settles", async () => {
+    const finished: Array<(event: { payload: AutoTranslationOutcomeView }) => void> = [];
+    (events.translationAutoFinishedEvent.listen as unknown as Mock).mockImplementation(
+      (listener: (event: { payload: AutoTranslationOutcomeView }) => void) => {
+        finished.push(listener);
+        return Promise.resolve(() => {});
+      },
+    );
+    vi.mocked(commands.editorialOpen).mockResolvedValue({ status: "ok", data: fixture() });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    expect(await screen.findByTestId("auto-translation")).toBeInTheDocument();
+    await waitFor(() => expect(finished.length).toBeGreaterThan(0));
+    act(() => finished.forEach(listener => listener({
+      payload: {
+        run_id: "run-1",
+        book_path: "/edition/manuscript.md",
+        state: "completed",
+        total_candidates: 1,
+        accepted_count: 1,
+        skipped_count: 0,
+        accepted: [{ chapter: "c0", heading: "One", state: "accepted", message: null }],
+        skipped: [],
+        failed: null,
+        error: null,
+      },
+    })));
+    await waitFor(() => expect(commands.editorialOpen).toHaveBeenCalledWith("/edition/manuscript.md"));
   });
 
   it("shows explicit Refresh review evidence rather than silently replacing wording", async () => {

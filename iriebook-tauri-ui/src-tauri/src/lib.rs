@@ -14,6 +14,7 @@ mod infrastructure;
 mod publication;
 mod state;
 mod translation_assessment;
+mod translation_auto;
 mod translation_generation;
 mod translation_knowledge;
 mod translation_source_update;
@@ -69,6 +70,9 @@ use iriebook_ui_common::{
     translation_assessment::{
         TranslationAssessmentFailedEvent, TranslationAssessmentFinishedEvent,
         TranslationAssessmentProgressEvent,
+    },
+    translation_auto::{
+        TranslationAutoFailedEvent, TranslationAutoFinishedEvent, TranslationAutoProgressEvent,
     },
     translation_generation::{
         TranslationGenerationFailedEvent, TranslationGenerationFinishedEvent,
@@ -174,6 +178,11 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_generation::translation_generation_operations,
             translation_generation::translation_generation_operation,
             translation_generation::translation_generation_assembled,
+            // Translation: book-wide auto run over unaccepted chapters
+            translation_auto::translation_auto_preview,
+            translation_auto::translation_auto_start,
+            translation_auto::translation_auto_cancel,
+            translation_auto::translation_auto_status,
             // Translation: assessment runs, reports, findings and apply
             translation_assessment::translation_assessment_view,
             translation_assessment::translation_assessment_start,
@@ -255,6 +264,9 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             TranslationGenerationProgressEvent,
             TranslationGenerationFinishedEvent,
             TranslationGenerationFailedEvent,
+            TranslationAutoProgressEvent,
+            TranslationAutoFinishedEvent,
+            TranslationAutoFailedEvent,
             TranslationAssessmentProgressEvent,
             TranslationAssessmentFinishedEvent,
             TranslationAssessmentFailedEvent,
