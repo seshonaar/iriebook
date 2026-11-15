@@ -40,6 +40,41 @@ describe("mounted bilingual chapter presentation", () => {
     expect(screen.queryByTestId("publication-panel")).not.toBeInTheDocument();
   });
 
+  it("applies an assembled generation draft through the editor save path", async () => {
+    const generated = "Generated chapter text.\n";
+    vi.mocked(commands.translationGenerationOperations).mockResolvedValue({
+      status: "ok",
+      data: [{
+        id: "operation-1", chapter: "c0", attempt: 1, supersedes: null, status: "completed",
+        provider: "deterministic", model: "deterministic/echo",
+        created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
+        total_batches: 1, completed_batches: 1, resumable_batches: [], failed_batches: [],
+        rejected_batches: [], unknown_batches: [], acknowledged_batches: [], knowledge: null,
+        batches: [{ index: 0, passage_start: 0, passage_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, knowledge: null, state: "completed" }],
+      }],
+    });
+    vi.mocked(commands.translationGenerationAssembled).mockResolvedValue({
+      status: "ok",
+      data: { operation: "operation-1", chapter: "c0", status: "completed", complete: true,
+        text: generated, missing_batches: [], rejected_batches: [] },
+    });
+    const saved = fixture();
+    saved.revision = "r2";
+    saved.chapters[0].text = generated;
+    saved.chapters[0].saved_text = generated;
+    vi.mocked(commands.editorialSettle).mockResolvedValue({
+      status: "ok", data: { workspace: saved, operation_error: null },
+    });
+
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    fireEvent.click(await screen.findByRole("button", { name: "translation.generation.result.use" }));
+    await waitFor(() => expect(commands.editorialSettle).toHaveBeenCalledWith(
+      expect.objectContaining({ edit: { id: "c0", text: generated }, intent: { type: "save" } }),
+      "/library",
+    ));
+    expect(await screen.findByText("translation.generation.result.applied")).toBeInTheDocument();
+  });
+
   it("keeps editing available during a write and preserves newer input through acknowledgments", async () => {
     let finish!: (value: Awaited<ReturnType<typeof commands.editorialSettle>>) => void;
     vi.mocked(commands.editorialSettle).mockImplementation(() => new Promise(resolve => { finish = resolve; }));

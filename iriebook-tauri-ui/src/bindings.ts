@@ -631,6 +631,14 @@ async translationGenerationOperation(bookPath: string, operation: string) : Prom
     else return { status: "error", error: e  as any };
 }
 },
+async translationGenerationAssembled(bookPath: string, operation: string) : Promise<Result<AssembledGenerationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_assembled", { bookPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationAssessmentView(bookPath: string, libraryPath: string, chapter: string, currentText: string) : Promise<Result<AssessmentView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_assessment_view", { bookPath, libraryPath, chapter, currentText }) };
@@ -1201,6 +1209,11 @@ language: string; selection: LanguageSelection;
  * `romanian`, `english`, `german`, or `none`.
  */
 defaults: string; defaults_policy_version: number }
+/**
+ * The editable chapter text assembled from a generation attempt's validated batch outputs.
+ * Incomplete attempts carry no text: a partial chapter must not look like a translation.
+ */
+export type AssembledGenerationView = { operation: string; chapter: string; status: string; complete: boolean; text: string; missing_batches: number[]; rejected_batches: number[] }
 export type AssessmentApplyView = { finding_id: string;
 /**
  * `applied | stale | refused | report_changed`

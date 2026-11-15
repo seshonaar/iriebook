@@ -275,6 +275,61 @@ async fn a_deterministic_run_completes_and_reports_state_from_disk() {
     assert_eq!(reread.completed_batches, reread.total_batches);
 }
 
+#[test]
+fn completed_batch_snapshots_assemble_into_editable_chapter_markdown() {
+    let fixture = Fixture::new();
+    let service = fixture.service();
+    fixture.add_connection("deterministic/echo");
+    let view = service
+        .preview(&fixture.book(), fixture.request(None))
+        .unwrap();
+    let operation = view.operation.expect("a plan must be persisted");
+    let id = iriebook::utilities::chapter_operations::OperationId::try_from(operation.id.as_str())
+        .unwrap();
+    let store = OperationStore::new(&fixture.edition);
+    let mut record = store.lease().unwrap().load(id).unwrap();
+    let mut expected = Vec::new();
+    for batch in record.batches.clone() {
+        record = store
+            .lease()
+            .unwrap()
+            .dispatch(&record, batch.index, "sha256:test", chrono::Utc::now())
+            .unwrap();
+        let count = batch
+            .scope
+            .as_source_passages()
+            .map(|(start, end)| end - start)
+            .unwrap();
+        let response = (1..=count)
+            .map(|passage| {
+                expected.push(format!(
+                    "Translated batch {} paragraph {passage}.",
+                    batch.index
+                ));
+                format!(
+                    "<<<PASSAGE {passage}>>>\nTranslated batch {} paragraph {passage}.\n<<<END PASSAGE {passage}>>>\n",
+                    batch.index
+                )
+            })
+            .collect::<String>();
+        record = store
+            .lease()
+            .unwrap()
+            .record_output(&record, batch.index, &response, None, chrono::Utc::now())
+            .unwrap();
+    }
+    let mut settled = record.clone();
+    settled.settle(chrono::Utc::now()).unwrap();
+    store.lease().unwrap().save(&record, &settled).unwrap();
+
+    let assembled = service.assembled(&fixture.book(), &operation.id).unwrap();
+    assert!(assembled.complete, "{assembled:?}");
+    assert_eq!(assembled.chapter, operation.chapter);
+    assert!(assembled.missing_batches.is_empty());
+    assert!(!assembled.text.contains("PASSAGE"));
+    assert_eq!(assembled.text, format!("{}\n", expected.join("\n\n")));
+}
+
 #[tokio::test]
 async fn an_unknown_outcome_must_be_acknowledged_before_any_resend() {
     let fixture = Fixture::new();

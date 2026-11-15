@@ -54,10 +54,11 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const editor = useEditorialWorkspace(bookPath, active, libraryPath, attached);
   const [selected, setSelected] = useState<string | null>(null);
   const [toolTab, setToolTab] = useState<ToolTab>("translate");
-  const [assessmentText, setAssessmentText] = useState<{ chapterId: string; text: string } | null>(null);
+  const [externalTextState, setExternalTextState] = useState<{ chapterId: string; text: string } | null>(null);
   const [assessmentTarget, setAssessmentTarget] = useState<{ chapterId: string; target: AssessmentNavigationTarget } | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
   const toolsRef = useRef<HTMLElement | null>(null);
+  const editorRef = useRef<HTMLDivElement | null>(null);
   const acceptRef = useRef<HTMLButtonElement | null>(null);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
   const chapterIndex = editor.view?.chapters.findIndex(item => item.id === chapter?.id) ?? -1;
@@ -110,6 +111,13 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
     }
     setToolTab(key === "review" ? "assess" : "translate");
     requestAnimationFrame(() => toolsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+  };
+  const applyGeneratedTranslation = async (text: string) => {
+    if (!chapter) return;
+    setExternalTextState({ chapterId: chapter.id, text });
+    editor.change(chapter.id, text);
+    await editor.write({ type: "save" });
+    requestAnimationFrame(() => editorRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
   };
 
   return (
@@ -330,6 +338,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
               </div>
             )}
 
+            <div ref={editorRef} className="flex flex-col gap-4">
             {editor.view.chapters.map(item => (
               <div key={item.id} hidden={item.id !== chapter.id} className={item.id === chapter.id ? "grid min-h-[22rem] grid-cols-1 gap-4 lg:grid-cols-2" : "hidden"}>
                 <div className="native-actions flex min-w-0 flex-col gap-2">
@@ -342,12 +351,13 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                   <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}:${editor.loadedDocuments[item.id] ?? ""}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
                     label={t("editor.translation")} placeholder={item.text.trim() ? undefined : t("editor.workflow.translationPlaceholder")}
                     onChange={text => editor.change(item.id, text)}
-                    externalText={assessmentText?.chapterId === item.id ? assessmentText.text : undefined}
+                    externalText={externalTextState?.chapterId === item.id ? externalTextState.text : undefined}
                     target={assessmentTarget?.chapterId === item.id ? assessmentTarget.target : undefined}
                     overlays={item.id === chapter.id ? translationOverlays : []} overlaySide="translation" onOverlayActivate={setActiveOverlay} />
                 </div>
               </div>
             ))}
+            </div>
 
             {editor.view.review && (
               <div className="native-actions flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4">
@@ -378,7 +388,9 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                   <TranslationGenerationPanel bookPath={bookPath} libraryPath={libraryPath ?? ""} chapterId={chapter.id}
                     heading={chapter.heading ?? t(`editor.kind.${chapter.kind}`)}
                     disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
-                    stopDisabled={editor.needsReconnect || durablePaused || !attached} />
+                    stopDisabled={editor.needsReconnect || durablePaused || !attached}
+                    hasExistingText={hasText}
+                    onUseTranslation={applyGeneratedTranslation} />
                 </TabsContent>
                 {hasLibrary && (
                   <TabsContent forceMount value="assess" className="native-actions mt-4 data-[state=inactive]:hidden">
@@ -389,7 +401,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                       onWorkspace={(workspace, refused) => {
                         const adoptText = editor.acceptAssessmentWrite(workspace, refused);
                         const saved = workspace.chapters.find(item => item.id === chapter.id);
-                        if (adoptText && saved) setAssessmentText({ chapterId: chapter.id, text: saved.text });
+                        if (adoptText && saved) setExternalTextState({ chapterId: chapter.id, text: saved.text });
                       }} />
                   </TabsContent>
                 )}

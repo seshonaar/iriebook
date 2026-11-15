@@ -173,6 +173,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_generation::translation_generation_acknowledge,
             translation_generation::translation_generation_operations,
             translation_generation::translation_generation_operation,
+            translation_generation::translation_generation_assembled,
             // Translation: assessment runs, reports, findings and apply
             translation_assessment::translation_assessment_view,
             translation_assessment::translation_assessment_start,

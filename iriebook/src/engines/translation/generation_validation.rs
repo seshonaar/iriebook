@@ -127,7 +127,7 @@ pub fn validate(request: &ValidationRequest<'_>) -> ValidationReport {
     }
 
     let expected: Vec<u32> = request.passages.iter().map(|(index, _)| *index).collect();
-    let parsed = parse_frames(request.response);
+    let parsed = protocol::parse_frames(request.response);
     if parsed.is_empty() {
         return rejected(vec![ValidationFinding {
             kind: FindingKind::MissingPassage,
@@ -246,34 +246,6 @@ fn structure_findings(index: u32, source: &str, translation: &str) -> Vec<Valida
         ));
     }
     findings
-}
-
-/// `(index, text)` pairs in the order they appeared. Malformed frames are ignored here so
-/// coverage findings explain them, rather than a parser error hiding the reason.
-fn parse_frames(text: &str) -> Vec<(u32, &str)> {
-    let mut frames = Vec::new();
-    let mut cursor = 0usize;
-    while let Some(open_at) = text[cursor..].find(protocol::PASSAGE_OPEN) {
-        let open_at = cursor + open_at;
-        let number_start = open_at + protocol::PASSAGE_OPEN.len();
-        let Some(number_end) = text[number_start..].find(protocol::FRAME_END) else {
-            break;
-        };
-        let number_end = number_start + number_end;
-        let Ok(index) = text[number_start..number_end].trim().parse::<u32>() else {
-            cursor = number_end;
-            continue;
-        };
-        let body_start = number_end + protocol::FRAME_END.len();
-        let close_marker = protocol::close(index);
-        let Some(body_end) = text[body_start..].find(&close_marker) else {
-            cursor = body_start;
-            continue;
-        };
-        frames.push((index, &text[body_start..body_start + body_end]));
-        cursor = body_start + body_end + close_marker.len();
-    }
-    frames
 }
 
 fn fence_count(text: &str) -> usize {

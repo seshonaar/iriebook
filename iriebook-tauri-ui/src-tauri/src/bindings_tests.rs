@@ -42,6 +42,12 @@ fn export_typescript_bindings() {
             "Missing generated publication command {command}"
         );
     }
+    for command in ["translationGenerationAssembled"] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated generation command {command}"
+        );
+    }
     for command in [
         "translationAssessmentView",
         "translationAssessmentStart",

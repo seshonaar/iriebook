@@ -8,8 +8,8 @@ use iriebook_ui_common::translation_connections::{
     self as editor, ConnectionDraft, ConnectionModelView, ConnectionSettingsView,
 };
 use iriebook_ui_common::translation_generation::{
-    GenerationOperationView, GenerationPreviewView, GenerationStartRequest,
-    TranslationGenerationFailedEvent, TranslationGenerationFinishedEvent,
+    AssembledGenerationView, GenerationOperationView, GenerationPreviewView,
+    GenerationStartRequest, TranslationGenerationFailedEvent, TranslationGenerationFinishedEvent,
     TranslationGenerationProgressEvent,
 };
 
@@ -218,5 +218,18 @@ pub fn translation_generation_operation(
     app_state(&state)?
         .translation_generation()
         .operation(&book_path, &operation)
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn translation_generation_assembled(
+    state: State<'_, AppStateHolder>,
+    book_path: String,
+    operation: String,
+) -> Result<AssembledGenerationView, String> {
+    app_state(&state)?
+        .translation_generation()
+        .assembled(&book_path, &operation)
         .map_err(|error| format!("{error:#}"))
 }
