@@ -102,6 +102,7 @@ function panel() {
       attached
       dirty={false}
       pending={false}
+      busy={false}
       revision="revision-1"
     />,
   );
