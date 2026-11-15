@@ -100,9 +100,19 @@ fn a_resumable_attempt_does_not_replace_existing_text_by_default() {
 }
 
 #[test]
-fn an_unknown_outcome_blocks_the_chapter() {
+fn an_unknown_outcome_blocks_an_empty_chapter() {
     let mut f = fact();
     f.operation = AutoOperationState::Blocked;
+    assert_eq!(chapter_action(&f, false), AutoChapterAction::Blocked);
+    assert_eq!(chapter_action(&f, true), AutoChapterAction::Blocked);
+}
+
+#[test]
+fn a_blocked_attempt_does_not_override_preserved_existing_text() {
+    let mut f = fact();
+    f.operation = AutoOperationState::Blocked;
+    f.has_text = true;
+    assert_eq!(chapter_action(&f, false), AutoChapterAction::SkipExisting);
     assert_eq!(chapter_action(&f, true), AutoChapterAction::Blocked);
 }
 

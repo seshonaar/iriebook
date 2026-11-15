@@ -44,28 +44,38 @@ pub async fn translation_auto_start(
 ) -> Result<String, String> {
     let service = app_state(&state)?.translation_auto();
     let book_path = request.book_path.clone();
+    let finish_book_path = book_path.clone();
     let progress_app = app.clone();
     let finish_app = app.clone();
-    service
-        .start(
-            request,
-            std::sync::Arc::new(move |view: AutoTranslationProgressView| {
-                let _ = TranslationAutoProgressEvent(view).emit(&progress_app);
-            }),
-            Box::new(move |result| match result {
-                Ok(outcome) => {
-                    let _ = TranslationAutoFinishedEvent(outcome).emit(&finish_app);
+    match service.start(
+        request,
+        std::sync::Arc::new(move |view: AutoTranslationProgressView| {
+            let _ = TranslationAutoProgressEvent(view).emit(&progress_app);
+        }),
+        Box::new(move |result| match result {
+            Ok(outcome) => {
+                let _ = TranslationAutoFinishedEvent(outcome).emit(&finish_app);
+            }
+            Err(error) => {
+                let _ = TranslationAutoFailedEvent {
+                    book_path: finish_book_path.clone(),
+                    error,
                 }
-                Err(error) => {
-                    let _ = TranslationAutoFailedEvent {
-                        book_path: book_path.clone(),
-                        error,
-                    }
-                    .emit(&finish_app);
-                }
-            }),
-        )
-        .map_err(|error| format!("{error:#}"))
+                .emit(&finish_app);
+            }
+        }),
+    ) {
+        Ok(run_id) => Ok(run_id),
+        Err(error) => {
+            let message = format!("{error:#}");
+            let _ = TranslationAutoFailedEvent {
+                book_path,
+                error: message.clone(),
+            }
+            .emit(&app);
+            Err(message)
+        }
+    }
 }
 
 #[tauri::command]

@@ -130,6 +130,7 @@ export function useTranslationAuto(
   }, [bookPath]);
 
   const chooseIncludeExisting = useCallback((value: boolean) => {
+    includeExistingRef.current = value;
     setIncludeExisting(value);
     setOutcome(null);
     void loadPreview(value);

@@ -51,7 +51,14 @@ export function AutoTranslationPanel({
 
       {auto.error && <p role="alert" className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{auto.error}</p>}
 
-      {!preview && !auto.running && <p className="mt-3 text-sm text-muted-foreground">{t("translation.auto.loading")}</p>}
+      {!preview && !auto.running && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <p className="text-sm text-muted-foreground">{t("translation.auto.loading")}</p>
+          <Button type="button" variant="outline" size="sm" disabled={auto.busy || busy} onClick={() => void auto.reload()}>
+            {t("translation.auto.refresh")}
+          </Button>
+        </div>
+      )}
 
       {preview && !auto.running && (
         <>
@@ -112,8 +119,10 @@ export function AutoTranslationPanel({
                 <ul className="mt-2 max-h-56 overflow-auto rounded-lg border text-xs">
                   {preview.chapters.map(chapter => (
                     <li key={chapter.id} className="flex items-center justify-between gap-3 border-b px-2 py-1.5 last:border-0">
-                      <span className="min-w-0 truncate">{chapter.heading ?? chapter.id}</span>
-                      <span className="shrink-0 text-muted-foreground">
+                      <span className="min-w-0 truncate">
+                        {chapter.heading ?? t("translation.auto.chapterNumber", { number: chapter.position })}
+                      </span>
+                      <span className="shrink-0 text-muted-foreground" title={chapter.detail ?? undefined}>
                         {t(`translation.auto.action.${chapter.action}`)}
                       </span>
                     </li>
@@ -123,6 +132,15 @@ export function AutoTranslationPanel({
             )}
           </div>
         </>
+      )}
+
+      {auto.running && !progress && (
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          <p role="status" className="text-sm font-medium">{t("translation.auto.stage.preparing")}</p>
+          <Button type="button" variant="outline" onClick={() => void auto.cancel()}>
+            {t("translation.auto.stop")}
+          </Button>
+        </div>
       )}
 
       {auto.running && progress && (
@@ -135,7 +153,11 @@ export function AutoTranslationPanel({
               {progress.processed}/{progress.total_candidates}
             </span>
           </div>
-          {progress.heading && <p className="mt-1 text-lg font-semibold">{progress.heading}</p>}
+          {progress.chapter_index > 0 && (
+            <p className="mt-1 text-lg font-semibold">
+              {progress.heading ?? t("translation.auto.chapterNumber", { number: progress.chapter_index })}
+            </p>
+          )}
           {progress.total_batches > 0 && (
             <p className="text-xs text-muted-foreground">
               {t("translation.auto.batch", {
@@ -144,7 +166,9 @@ export function AutoTranslationPanel({
               })}
             </p>
           )}
-          <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+          <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted" role="progressbar"
+            aria-valuemin={0} aria-valuemax={progress.total_candidates} aria-valuenow={Math.min(progress.processed, progress.total_candidates)}
+            aria-label={t("translation.auto.progress")}>
             <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} />
           </div>
           <div className="mt-2 flex flex-wrap gap-4 text-xs">
@@ -184,12 +208,19 @@ export function AutoTranslationPanel({
       )}
 
       {!auto.running && !outcome && progress && progress.state !== "running" && (
-        <p role="status" className="mt-3 text-sm text-muted-foreground">
-          {t(`translation.auto.lastRun.${progress.state}`, {
-            accepted: progress.accepted,
-            skipped: progress.skipped,
-          })}
-        </p>
+        <div className="mt-3">
+          <p role="status" className="text-sm text-muted-foreground">
+            {t(`translation.auto.lastRun.${progress.state}`, {
+              accepted: progress.accepted,
+              skipped: progress.skipped,
+            })}
+          </p>
+          {progress.message && (
+            <p className={`mt-1 text-sm ${progress.state === "failed" ? "text-destructive" : "text-muted-foreground"}`}>
+              {progress.message}
+            </p>
+          )}
+        </div>
       )}
     </section>
   );
