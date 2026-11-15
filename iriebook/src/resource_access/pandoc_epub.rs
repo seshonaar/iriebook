@@ -45,7 +45,7 @@ impl EpubConversionAccess for PandocEpubConverter {
     fn render_markdown_ast(&self, ast_path: &Path, output: &Path) -> Result<String, IrieBookError> {
         let mut command = Command::new(resolve_pandoc_path());
         command
-            .args(["-f", "json", "-t", "gfm", "--wrap=none", "-o"])
+            .args(["-f", "json", "-t", "markdown-smart", "--wrap=none", "-o"])
             .arg(output)
             .arg(ast_path);
         command::remove_appimage_environment(&mut command);

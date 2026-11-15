@@ -89,7 +89,7 @@ pub trait EpubConversionAccess: Send + Sync {
     /// Extract an EPUB to a Pandoc JSON AST, writing extracted media into `media_dir`.
     fn extract_epub_ast(&self, epub: &Path, media_dir: &Path) -> Result<String, IrieBookError>;
 
-    /// Render a Pandoc JSON AST file to GitHub-Flavored Markdown.
+    /// Render a Pandoc JSON AST file to canonical Pandoc Markdown.
     fn render_markdown_ast(&self, ast_path: &Path, output: &Path) -> Result<String, IrieBookError>;
 }
 
