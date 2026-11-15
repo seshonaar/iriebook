@@ -196,6 +196,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           attached={attached}
           dirty={editor.view.dirty}
           pending={editor.pending}
+          busy={editor.busy}
           revision={editor.view.revision}
         />
       )}

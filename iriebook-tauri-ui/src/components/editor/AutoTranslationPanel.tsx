@@ -14,6 +14,7 @@ export function AutoTranslationPanel({
   attached,
   dirty,
   pending,
+  busy,
   revision,
 }: {
   bookPath: string;
@@ -21,6 +22,7 @@ export function AutoTranslationPanel({
   attached: boolean;
   dirty: boolean;
   pending: boolean;
+  busy: boolean;
   revision: string;
 }) {
   const { t } = useTranslation();
@@ -89,17 +91,17 @@ export function AutoTranslationPanel({
           )}
 
           <label className="mt-3 flex items-center gap-2 text-sm">
-            <Checkbox checked={auto.includeExisting} disabled={auto.busy}
+            <Checkbox checked={auto.includeExisting} disabled={auto.busy || busy}
               onCheckedChange={checked => auto.chooseIncludeExisting(checked)} />
             {t("translation.auto.includeExisting")}
           </label>
 
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <Button type="button" disabled={!preview.can_start || auto.busy || pending || dirty}
+            <Button type="button" disabled={!preview.can_start || auto.busy || busy || pending || dirty}
               onClick={() => void auto.start()}>
               {t("translation.auto.start")}
             </Button>
-            <Button type="button" variant="outline" disabled={auto.busy} onClick={() => void auto.reload()}>
+            <Button type="button" variant="outline" disabled={auto.busy || busy} onClick={() => void auto.reload()}>
               {t("translation.auto.refresh")}
             </Button>
             {preview.chapters.length > 0 && (
@@ -174,7 +176,7 @@ export function AutoTranslationPanel({
           )}
           {outcome.error && !outcome.failed && <p className="mt-1 text-sm text-destructive">{outcome.error}</p>}
           <Button type="button" variant="outline" className="mt-3"
-            disabled={!preview?.can_start || auto.busy || pending || dirty}
+            disabled={!preview?.can_start || auto.busy || busy || pending || dirty}
             onClick={() => void auto.start()}>
             {t("translation.auto.runAgain")}
           </Button>
