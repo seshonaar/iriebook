@@ -194,6 +194,10 @@ impl TranslationAutoService {
         let dirty = session.checkpoint.is_dirty();
         let active_review = session.review.is_some();
         let requires_reconnect = session.requires_reconnect;
+        let other_run_active = self.runs.lock().ok().is_some_and(|runs| {
+            runs.iter()
+                .any(|run| run.is_active() && run.book_path != book_path)
+        });
         let (block_code, block_reason) = if requires_reconnect {
             (
                 Some("reconnect".to_owned()),
@@ -209,20 +213,36 @@ impl TranslationAutoService {
                 Some("review".to_owned()),
                 Some("Resolve the active Refresh review before auto-translating.".to_owned()),
             )
+        } else if candidates == 0 {
+            (
+                Some("nothing".to_owned()),
+                Some("There are no chapters left for this run.".to_owned()),
+            )
+        } else if session.source_matches_at_last_refresh == Some(false)
+            || session
+                .saved
+                .chapters
+                .iter()
+                .any(|chapter| !chapter.retired && chapter.observed_source_differs)
+        {
+            (
+                Some("source".to_owned()),
+                Some("Refresh and reconcile the source before auto-translating.".to_owned()),
+            )
+        } else if other_run_active {
+            (
+                Some("active".to_owned()),
+                Some("Another auto translation run is already in progress.".to_owned()),
+            )
         } else if connection_error.is_some() {
             (
                 Some("connection".to_owned()),
                 Some("Choose a working translator connection before auto-translating.".to_owned()),
             )
-        } else if candidates > 0 && reusable_completed + resumable + needs_plan == 0 {
+        } else if reusable_completed + resumable + needs_plan == 0 {
             (
                 Some("blocked".to_owned()),
                 Some("Every remaining chapter is blocked by an unresolved attempt.".to_owned()),
-            )
-        } else if candidates == 0 {
-            (
-                Some("nothing".to_owned()),
-                Some("There are no chapters left for this run.".to_owned()),
             )
         } else {
             (None, None)

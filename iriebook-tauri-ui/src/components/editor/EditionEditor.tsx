@@ -109,6 +109,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
     unlisteners.push(events.translationAutoFailedEvent.listen(event => {
       if (!alive || event.payload.book_path !== bookPath) return;
       setAutoRunning(false);
+      void editor.reload();
     }));
     return () => {
       alive = false;

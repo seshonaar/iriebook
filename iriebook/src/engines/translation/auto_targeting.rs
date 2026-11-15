@@ -84,14 +84,20 @@ pub fn chapter_action(fact: &AutoChapterFact, include_existing: bool) -> AutoCha
     if fact.acceptance == AcceptanceState::Current {
         return AutoChapterAction::SkipCurrent;
     }
-    if fact.operation == AutoOperationState::Blocked {
-        return AutoChapterAction::Blocked;
-    }
     // The operator asked to preserve chapters edited after acceptance. This gate is
     // explicit and comes before completed-output reuse, so an edited chapter is never
     // silently made current by a yolo pass.
     if fact.acceptance == AcceptanceState::Edited && !include_existing {
         return AutoChapterAction::SkipExisting;
+    }
+    // An unresolved attempt is only a stop point when the run was actually going to
+    // touch this chapter. Preserved text is left alone; it must not turn an unrelated
+    // billing-uncertain chapter into a book-wide blocker.
+    if fact.operation == AutoOperationState::Blocked {
+        if fact.has_text && !include_existing {
+            return AutoChapterAction::SkipExisting;
+        }
+        return AutoChapterAction::Blocked;
     }
 
     // A completed attempt is evidence, not a suggestion to overwrite something newer. When

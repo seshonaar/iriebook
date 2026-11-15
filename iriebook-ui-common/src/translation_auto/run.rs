@@ -304,6 +304,10 @@ impl TranslationAutoService {
             !session.checkpoint.is_dirty(),
             "The editor has unsaved input; auto translation refused to overwrite it"
         );
+        ensure!(
+            session.source_matches_at_last_refresh != Some(false),
+            "The source changed since the last refresh; refresh before auto-translating"
+        );
         let id = ChapterId::try_from(chapter.id.as_str())?;
         ensure!(
             !self
@@ -326,6 +330,10 @@ impl TranslationAutoService {
             .iter()
             .find(|text| text.id == id)
             .context("Chapter text is unavailable")?;
+        ensure!(
+            !text.observed_source_differs,
+            "The chapter source has an unresolved observation; reconcile it before auto-translating"
+        );
         if record.acceptance_state() == AcceptanceState::Current {
             return Ok(ChapterStep::Skipped(chapter_result(
                 chapter,
@@ -411,6 +419,9 @@ impl TranslationAutoService {
                         .clone()
                         .context("The resumable attempt identity is missing")?
                 };
+                if run.cancel.load(Ordering::Acquire) {
+                    bail!("Auto translation was stopped");
+                }
                 publish(
                     run,
                     progress,

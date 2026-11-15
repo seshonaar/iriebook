@@ -35,6 +35,17 @@ impl TranslationAutoService {
             !view.checkpoint.is_dirty(),
             "The editor has unsaved input; the generated draft was not applied"
         );
+        ensure!(
+            view.source_matches_at_last_refresh != Some(false),
+            "The source changed since the last refresh; the generated draft was not applied"
+        );
+        ensure!(
+            !self
+                .sessions
+                .generation_locks()
+                .is_generating(view.saved.state.edition_id, id),
+            "A generation run is active for this chapter; the generated draft was not applied"
+        );
         let record = view
             .saved
             .state
@@ -51,6 +62,10 @@ impl TranslationAutoService {
             .iter()
             .find(|saved| saved.id == id)
             .context("Chapter text is unavailable")?;
+        ensure!(
+            !saved.observed_source_differs,
+            "The chapter source has an unresolved observation; the generated draft was not applied"
+        );
         let generated = normalize(text);
         let current = normalize(&saved.working);
         let matches = generated == current;
