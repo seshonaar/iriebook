@@ -44,7 +44,7 @@ export function AutoTranslationPanel({
         </div>
         {preview && (
           <Badge variant="secondary">
-            {t("translation.auto.remaining", { count: preview.candidates })}
+            {t("translation.auto.remaining", { chapters: preview.candidates })}
           </Badge>
         )}
       </div>
@@ -88,12 +88,12 @@ export function AutoTranslationPanel({
           {pending && <p role="status" className="mt-2 text-xs text-amber-300">{t("translation.auto.pending")}</p>}
           {preview.blocked > 0 && (
             <p className="mt-2 text-xs text-amber-300">
-              {t("translation.auto.blockedWarning", { count: preview.blocked })}
+              {t("translation.auto.blockedWarning", { chapters: preview.blocked })}
             </p>
           )}
           {preview.skipped_existing > 0 && (
             <p className="mt-1 text-xs text-muted-foreground">
-              {t("translation.auto.protectedWarning", { count: preview.skipped_existing })}
+              {t("translation.auto.protectedWarning", { chapters: preview.skipped_existing })}
             </p>
           )}
 
@@ -172,10 +172,10 @@ export function AutoTranslationPanel({
             <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${percent}%` }} />
           </div>
           <div className="mt-2 flex flex-wrap gap-4 text-xs">
-            <span>{t("translation.auto.accepted", { count: progress.accepted })}</span>
-            <span>{t("translation.auto.skipped", { count: progress.skipped })}</span>
+            <span>{t("translation.auto.accepted", { accepted: progress.accepted })}</span>
+            <span>{t("translation.auto.skipped", { skipped: progress.skipped })}</span>
             <span className={progress.failed > 0 ? "text-destructive" : undefined}>
-              {t("translation.auto.failed", { count: progress.failed })}
+              {t("translation.auto.failed", { failed: progress.failed })}
             </span>
           </div>
           <Button type="button" variant="outline" className="mt-3" onClick={() => void auto.cancel()}>
