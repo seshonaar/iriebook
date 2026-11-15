@@ -105,6 +105,7 @@ export function useTranslationAuto(
     setBusy(true);
     setError(null);
     setOutcome(null);
+    setProgress(null);
     const result = await commands.translationAutoStart({
       book_path: bookPath,
       library_path: libraryPath,
