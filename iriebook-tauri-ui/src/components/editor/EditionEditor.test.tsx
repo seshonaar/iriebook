@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type EditorWorkspace } from "../../bindings";
@@ -26,6 +26,18 @@ describe("mounted bilingual chapter presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Two" }));
     expect(screen.getByTestId("editor-retained")).toBeInTheDocument();
     expect(screen.getByRole("textbox", { name: "editor.source" })).toHaveTextContent("Two");
+  });
+
+  it("presents one chapter workflow and keeps publication out of the chapter workspace", async () => {
+    render(<EditionEditor bookPath="/edition/manuscript.md" active />);
+    await screen.findByRole("textbox", { name: "editor.source" });
+    const workflow = screen.getByRole("list", { name: "editor.workflow.title" });
+    const current = within(workflow).getAllByRole("listitem")
+      .find(item => item.getAttribute("aria-current") === "step");
+    expect(current).toHaveTextContent("editor.workflow.translate");
+    expect(screen.getByTestId("chapter-workflow-hint")).toHaveTextContent("editor.workflow.empty");
+    expect(screen.getByRole("tab", { name: "editor.toolsTab.translate" })).toBeInTheDocument();
+    expect(screen.queryByTestId("publication-panel")).not.toBeInTheDocument();
   });
 
   it("keeps editing available during a write and preserves newer input through acknowledgments", async () => {
