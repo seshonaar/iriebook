@@ -154,6 +154,9 @@ fn package(encryption: Vec<EpubEncryptionEntry>) -> EpubPackage {
             bytes: cover_bytes(),
         }),
         encryption,
+        stylesheets: Vec::new(),
+        content_documents: Vec::new(),
+        nav_path: None,
     }
 }
 

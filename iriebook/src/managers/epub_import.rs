@@ -4,8 +4,9 @@
 //! pure collaborators. This manager owns staging, asset copying, metadata/cover finalization
 //! and the atomic library publish.
 
-use crate::engines::epub_markdown::EpubMarkdownTransformer;
+use crate::engines::epub_markdown::{EpubMarkdownTransformer, normalize_image_attribute_quotes};
 use crate::engines::epub_metadata::EpubMetadataMapper;
+use crate::engines::epub_styles::EpubStyleSemantics;
 use crate::resource_access::epub_package::{EpubPackage, EpubPackageReader, ZipEpubPackageReader};
 use crate::resource_access::file;
 use crate::resource_access::pandoc_epub::PandocEpubConverter;
@@ -99,8 +100,9 @@ impl EpubImportManager {
             .map_err(|error| EpubImportError::Conversion {
                 message: error.to_string(),
             })?;
+        let style_facts = EpubStyleSemantics::analyze(&package);
         let transformed = EpubMarkdownTransformer
-            .transform(&ast, &package, &media_dir)
+            .transform_with_styles(&ast, &package, &media_dir, &style_facts)
             .map_err(|error| EpubImportError::Conversion {
                 message: error.to_string(),
             })?;
@@ -125,6 +127,13 @@ impl EpubImportManager {
             return Err(EpubImportError::Conversion {
                 message: "Pandoc produced an empty Markdown manuscript".into(),
             });
+        }
+        let markdown = fs::read_to_string(&manuscript_path)
+            .map_err(|error| io_error("read rendered manuscript", error))?;
+        let normalized = normalize_image_attribute_quotes(&markdown);
+        if normalized != markdown {
+            fs::write(&manuscript_path, normalized)
+                .map_err(|error| io_error("normalize image attributes", error))?;
         }
 
         let mut metadata = EpubMetadataMapper::map(&package, stem);
