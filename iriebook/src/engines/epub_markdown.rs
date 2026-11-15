@@ -3,6 +3,8 @@
 //! The transformer receives Pandoc JSON and package facts. It never invokes Pandoc,
 //! touches the filesystem, or stages an import.
 
+use crate::engines::epub_markdown_style::apply_import_styles;
+use crate::engines::epub_styles::EpubStyleFacts;
 use crate::resource_access::epub_package::{EpubPackage, EpubTocEntry};
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -24,6 +26,8 @@ pub struct EpubMarkdownTransform {
     pub warnings: Vec<String>,
 }
 
+pub use crate::engines::epub_markdown_style::normalize_image_attribute_quotes;
+
 pub struct EpubMarkdownTransformer;
 
 impl EpubMarkdownTransformer {
@@ -32,6 +36,16 @@ impl EpubMarkdownTransformer {
         ast_json: &str,
         package: &EpubPackage,
         media_dir: &Path,
+    ) -> Result<EpubMarkdownTransform> {
+        self.transform_with_styles(ast_json, package, media_dir, &EpubStyleFacts::default())
+    }
+
+    pub(crate) fn transform_with_styles(
+        &self,
+        ast_json: &str,
+        package: &EpubPackage,
+        media_dir: &Path,
+        styles: &EpubStyleFacts,
     ) -> Result<EpubMarkdownTransform> {
         let mut ast: Value = serde_json::from_str(ast_json)?;
         let blocks = ast
@@ -62,9 +76,31 @@ impl EpubMarkdownTransformer {
 
         let mut chapter_count = 0usize;
         let mut kept = Vec::new();
+        let mut missing_images = Vec::new();
         for segment in &mut segments {
             let marker = segment.marker.as_deref();
-            if marker.is_some_and(is_dropped_document) {
+            let spine_match = marker
+                .map(|marker| match_spine(package, marker))
+                .unwrap_or(SpineMatch::None);
+            let toc_entry = match &spine_match {
+                SpineMatch::Unique(index) => toc_for_path(package, &package.spine[*index].path),
+                _ => None,
+            };
+            let is_declared_nav =
+                package
+                    .nav_path
+                    .as_deref()
+                    .is_some_and(|nav| match &spine_match {
+                        SpineMatch::Unique(index) => package.spine[*index].path == nav,
+                        _ => marker.is_some_and(|marker| {
+                            marker == nav
+                                || nav.rsplit('/').next().is_some_and(|name| name == marker)
+                        }),
+                    });
+            if is_declared_nav
+                || marker.is_some_and(is_dropped_document)
+                || toc_entry.is_some_and(|entry| is_dropped_toc_title(&entry.title))
+            {
                 dropped_pages.push(marker.unwrap_or_default().to_string());
                 continue;
             }
@@ -81,9 +117,6 @@ impl EpubMarkdownTransformer {
                 continue;
             }
 
-            let spine_match = marker
-                .map(|marker| match_spine(package, marker))
-                .unwrap_or(SpineMatch::None);
             if marker.is_some() {
                 match &spine_match {
                     SpineMatch::Ambiguous => warnings.push(format!(
@@ -97,16 +130,18 @@ impl EpubMarkdownTransformer {
                     SpineMatch::Unique(_) => {}
                 }
             }
-            let toc_entry = match &spine_match {
-                SpineMatch::Unique(index) => toc_for_path(package, &package.spine[*index].path),
-                _ => None,
-            };
             let chapter = marker.is_some() && !opening && spine_match.is_chapter_candidate();
             if chapter {
                 chapter_count += 1;
                 normalize_chapter(&mut filtered, toc_entry, chapter_count, &mut warnings);
             }
 
+            let style_document_path = match &spine_match {
+                SpineMatch::Unique(index) => package.spine[*index].path.clone(),
+                _ => marker.unwrap_or_default().to_string(),
+            };
+            missing_images.extend(find_missing_image_placeholders(&filtered));
+            filtered = apply_import_styles(filtered, styles, &style_document_path);
             kept.push(filtered);
         }
         let mut kept = kept.into_iter().flatten().collect::<Vec<_>>();
@@ -119,7 +154,6 @@ impl EpubMarkdownTransformer {
         rewrite_body_images(&mut kept, media_dir, &mut body_images, &mut warnings);
         body_images.sort_by(|left, right| left.target.cmp(&right.target));
         body_images.dedup_by(|left, right| left.target == right.target);
-        let missing_images = find_missing_image_placeholders(&kept);
 
         ast["blocks"] = Value::Array(kept);
         Ok(EpubMarkdownTransform {
@@ -305,6 +339,32 @@ fn is_dropped_document(marker: &str) -> bool {
         || name == "nav.html"
         || name == "toc.html"
         || name.contains("copyright")
+}
+
+fn is_dropped_toc_title(title: &str) -> bool {
+    let title = title.trim().to_lowercase();
+    matches!(
+        title.as_str(),
+        "cover"
+            | "titel"
+            | "title"
+            | "title page"
+            | "impressum"
+            | "imprint"
+            | "copyright"
+            | "colophon"
+            | "inhalt"
+            | "inhaltsverzeichnis"
+            | "contents"
+            | "table of contents"
+            | "weitere titel der autorin"
+            | "also by"
+            | "previous books"
+            | "about this book"
+            | "über dieses buch"
+            | "despre această carte"
+            | "hat es dir gefallen?"
+    )
 }
 
 enum SpineMatch {

@@ -81,8 +81,29 @@ pub struct EpubEncryptionEntry {
     pub path: String,
 }
 
-/// Owned EPUB package facts. Nested by concern; no library or Pandoc types.
+/// Raw stylesheet text from the EPUB manifest.
+///
+/// CSS interpretation is an engine concern; the package reader only returns the bytes it
+/// found and their archive-relative path.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpubStylesheet {
+    pub path: String,
+    pub css: String,
+}
+
+/// Raw XHTML spine document text.
+///
+/// Paragraph/class semantics are derived later by a pure engine. Keeping the raw document
+/// lets that engine recover stylesheets that Pandoc's AST cannot represent, such as
+/// paragraph-level CSS italics.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EpubContentDocument {
+    pub path: String,
+    pub xhtml: String,
+}
+
+/// Owned EPUB package facts. Nested by concern; no library or Pandoc types.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EpubPackage {
     pub version: Option<String>,
     pub metadata: EpubMetadataFacts,
@@ -90,6 +111,10 @@ pub struct EpubPackage {
     pub toc: Vec<EpubTocEntry>,
     pub cover: Option<EpubCover>,
     pub encryption: Vec<EpubEncryptionEntry>,
+    pub stylesheets: Vec<EpubStylesheet>,
+    pub content_documents: Vec<EpubContentDocument>,
+    /// Manifest path declared as the EPUB navigation document, when present.
+    pub nav_path: Option<String>,
 }
 
 /// Narrow source-reader boundary for M8.2 and tests.
@@ -121,6 +146,13 @@ pub fn read_epub_package(path: &Path) -> Result<EpubPackage> {
     let toc = read_toc(&mut archive, &parsed)?;
     let cover = read_cover(&mut archive, &parsed)?;
     let encryption = read_encryption(&mut archive)?;
+    let stylesheets = read_stylesheets(&mut archive, &parsed)?;
+    let content_documents = read_content_documents(&mut archive, &spine)?;
+    let nav_path = parsed
+        .manifest
+        .values()
+        .find(|item| item.properties.iter().any(|property| property == "nav"))
+        .map(|item| item.path.clone());
 
     Ok(EpubPackage {
         version: parsed.version,
@@ -129,6 +161,9 @@ pub fn read_epub_package(path: &Path) -> Result<EpubPackage> {
         toc,
         cover,
         encryption,
+        stylesheets,
+        content_documents,
+        nav_path,
     })
 }
 
@@ -672,6 +707,50 @@ fn read_cover(archive: &mut ZipArchive<File>, parsed: &ParsedPackage) -> Result<
         media_type,
         bytes,
     }))
+}
+
+fn read_stylesheets(
+    archive: &mut ZipArchive<File>,
+    parsed: &ParsedPackage,
+) -> Result<Vec<EpubStylesheet>> {
+    let mut stylesheets = Vec::new();
+    for item in parsed.manifest.values() {
+        let is_css = item.media_type.as_deref() == Some("text/css")
+            || item.path.to_ascii_lowercase().ends_with(".css");
+        if !is_css {
+            continue;
+        }
+        if let Some(bytes) = read_optional_entry(archive, &item.path)? {
+            stylesheets.push(EpubStylesheet {
+                path: item.path.clone(),
+                css: String::from_utf8_lossy(&bytes).into_owned(),
+            });
+        }
+    }
+    Ok(stylesheets)
+}
+
+fn read_content_documents(
+    archive: &mut ZipArchive<File>,
+    spine: &[EpubSpineItem],
+) -> Result<Vec<EpubContentDocument>> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut documents = Vec::new();
+    for item in spine {
+        let is_xhtml = item.media_type.as_deref() == Some("application/xhtml+xml")
+            || item.path.to_ascii_lowercase().ends_with(".xhtml")
+            || item.path.to_ascii_lowercase().ends_with(".html");
+        if !is_xhtml || !seen.insert(item.path.clone()) {
+            continue;
+        }
+        if let Some(bytes) = read_optional_entry(archive, &item.path)? {
+            documents.push(EpubContentDocument {
+                path: item.path.clone(),
+                xhtml: String::from_utf8_lossy(&bytes).into_owned(),
+            });
+        }
+    }
+    Ok(documents)
 }
 
 fn read_encryption(archive: &mut ZipArchive<File>) -> Result<Vec<EpubEncryptionEntry>> {

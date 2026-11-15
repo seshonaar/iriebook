@@ -80,6 +80,9 @@ fn package() -> EpubPackage {
         }],
         cover: None,
         encryption: Vec::new(),
+        stylesheets: Vec::new(),
+        content_documents: Vec::new(),
+        nav_path: None,
     }
 }
 

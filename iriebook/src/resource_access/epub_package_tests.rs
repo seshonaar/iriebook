@@ -48,6 +48,7 @@ fn epub3_entries() -> Vec<(&'static str, &'static [u8])> {
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
     <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="css" href="styles/style.css" media-type="text/css"/>
     <item id="cover" href="images/cover.png" media-type="image/png" properties="cover-image"/>
   </manifest>
   <spine toc="ncx"><itemref idref="c1" linear="yes"/></spine>
@@ -67,7 +68,8 @@ fn epub3_entries() -> Vec<(&'static str, &'static [u8])> {
         ),
         ("EPUB/images/cover.png", b"cover-bytes"),
         ("EPUB/images/guide-cover.jpg", b"guide-bytes"),
-        ("EPUB/text/ch1.xhtml", b"<html><body>one</body></html>"),
+        ("EPUB/styles/style.css", b".speech { font-style: italic; }"),
+        ("EPUB/text/ch1.xhtml", b"<html><body><p class=\"speech\">one</p></body></html>"),
     ]
 }
 
@@ -112,6 +114,17 @@ fn reads_epub3_metadata_spine_nav_and_cover() {
     assert_eq!(cover.bytes, b"cover-bytes");
 
     assert!(package.encryption.is_empty());
+    assert_eq!(package.stylesheets.len(), 1);
+    assert_eq!(package.stylesheets[0].path, "EPUB/styles/style.css");
+    assert!(package.stylesheets[0].css.contains("font-style: italic"));
+    assert_eq!(package.content_documents.len(), 1);
+    assert_eq!(package.content_documents[0].path, "EPUB/text/ch1.xhtml");
+    assert!(
+        package.content_documents[0]
+            .xhtml
+            .contains("class=\"speech\"")
+    );
+    assert_eq!(package.nav_path.as_deref(), Some("EPUB/nav.xhtml"));
 }
 
 #[test]

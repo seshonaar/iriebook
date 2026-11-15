@@ -46,7 +46,9 @@ pub mod analysis {
     pub mod word_analyzer;
 }
 pub mod epub_markdown;
+pub(crate) mod epub_markdown_style;
 pub mod epub_metadata;
+pub(crate) mod epub_styles;
 pub mod quote_scan;
 
 pub mod validation {

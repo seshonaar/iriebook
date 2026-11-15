@@ -11,6 +11,9 @@ fn package(metadata: EpubMetadataFacts, cover: Option<EpubCover>) -> EpubPackage
         toc: Vec::new(),
         cover,
         encryption: Vec::new(),
+        stylesheets: Vec::new(),
+        content_documents: Vec::new(),
+        nav_path: None,
     }
 }
 
