@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Compartment, EditorState } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
-import { EditorView, type Command } from "@codemirror/view";
+import { EditorView, placeholder as markdownPlaceholder, type Command } from "@codemirror/view";
 import type { OverlaySpan } from "../../bindings";
 import { createMarkdownState, markdownLock } from "./markdownState";
 import { applyOverlays, markdownOverlays, overlaySpanAt } from "./markdownOverlays";
@@ -17,6 +17,7 @@ interface MarkdownEditorProps {
   initialText: string;
   label: string;
   readOnly?: boolean;
+  placeholder?: string;
   onChange?: (text: string) => void;
   target?: MarkdownTarget;
   /** A checked external edit (for example an applied finding) to load as one undoable
@@ -29,19 +30,19 @@ interface MarkdownEditorProps {
 }
 
 /** Replaceable Markdown widget. Persistence and chapter workflows stay in Rust. */
-export function MarkdownEditor({ documentKey, initialText, label, readOnly = false, onChange, target, externalText, overlays = [], overlaySide, onOverlayActivate }: MarkdownEditorProps) {
+export function MarkdownEditor({ documentKey, initialText, label, readOnly = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, onOverlayActivate }: MarkdownEditorProps) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lock = useRef(new Compartment());
   const attributes = useRef(new Compartment());
   const phrases = useRef(new Compartment());
-  const current = useRef({ initialText, label, readOnly, onChange, overlays, onOverlayActivate });
+  const current = useRef({ initialText, label, readOnly, placeholder, onChange, overlays, onOverlayActivate });
   const externalEdit = useRef(false);
   const appliedExternal = useRef<string | undefined>(externalText);
 
   useLayoutEffect(() => {
-    current.current = { initialText, label, readOnly, onChange, overlays, onOverlayActivate };
+    current.current = { initialText, label, readOnly, placeholder, onChange, overlays, onOverlayActivate };
   });
 
   useLayoutEffect(() => {
@@ -51,6 +52,7 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
       state: createMarkdownState(props.initialText, props.readOnly, [
         attributes.current.of(EditorView.contentAttributes.of({ "aria-label": props.label, "aria-readonly": String(props.readOnly), tabindex: "0" })),
         phrases.current.of([]),
+        ...(props.placeholder ? [markdownPlaceholder(props.placeholder)] : []),
         markdownTarget,
         markdownOverlays,
         EditorView.updateListener.of(update => {

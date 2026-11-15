@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -21,7 +21,10 @@ describe("Translations active-book presentation", () => {
     const dispatch = vi.fn();
     vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 0, activeTab: "translations" } as AppState, dispatch });
     render(<TranslationsPanel />);
-    fireEvent.change(screen.getByRole("combobox", { name: "editor.activeBook" }), { target: { value: "1" } });
+    const picker = screen.getByRole("combobox", { name: "editor.activeBook" });
+    expect(within(picker).queryByRole("option", { name: "Original" })).not.toBeInTheDocument();
+    expect(within(picker).getByRole("option", { name: "English" })).toBeInTheDocument();
+    fireEvent.change(picker, { target: { value: "1" } });
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "SET_VIEWED_BOOK", payload: 1 });
     expect(edition.selected).toBe(false);
