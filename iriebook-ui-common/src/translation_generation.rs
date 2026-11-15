@@ -8,12 +8,13 @@
 use crate::edition_lineage::{edition_folder, resolve_edition_source};
 use anyhow::{Context, Result, ensure};
 use iriebook::engines::translation::{
-    context_budget::ContextSummary, generation_validation::StructuralValidator,
-    prompt_assembly::PromptAssembler,
+    context_budget::ContextSummary, generation_assembly,
+    generation_validation::StructuralValidator, prompt_assembly::PromptAssembler,
 };
 use iriebook::managers::translation_generation::{
     GenerationOutcome, GenerationPreview, GenerationRequest, TranslationGenerationManager,
 };
+use iriebook::resource_access::editorial_store::EditorialStore;
 use iriebook::resource_access::translation_connections::TranslationConnections;
 use iriebook::resource_access::translation_providers::{ProviderConfig, ProviderKind, build};
 use iriebook::utilities::{
@@ -126,6 +127,19 @@ pub struct GenerationOutcomeView {
     /// Batches whose outcome is unknown and which still need a human acknowledgement.
     pub acknowledgement_required: Vec<u32>,
     /// Batches whose stored output did not pass structural validation.
+    pub rejected_batches: Vec<u32>,
+}
+
+/// The editable chapter text assembled from a generation attempt's validated batch outputs.
+/// Incomplete attempts carry no text: a partial chapter must not look like a translation.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct AssembledGenerationView {
+    pub operation: String,
+    pub chapter: String,
+    pub status: String,
+    pub complete: bool,
+    pub text: String,
+    pub missing_batches: Vec<u32>,
     pub rejected_batches: Vec<u32>,
 }
 
@@ -311,6 +325,46 @@ impl TranslationGenerationService {
         let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
         Ok(operation_view(&self.manager.inspect(&edition, id)?))
+    }
+
+    /// Turn a completed attempt's validated batch snapshots into editable chapter Markdown.
+    /// The durable operation remains the evidence; this method writes nothing.
+    pub fn assembled(&self, book_path: &str, operation: &str) -> Result<AssembledGenerationView> {
+        let edition = edition_folder(book_path)?;
+        let id = OperationId::try_from(operation)?;
+        let record = self.manager.inspect(&edition, id)?;
+        let view = operation_view(&record);
+        let complete = record.status == OperationStatus::Completed
+            && record.completed_outputs().len() == record.batches.len();
+        let missing_batches = record
+            .batches
+            .iter()
+            .filter(|batch| !matches!(batch.outcome, BatchOutcome::Completed { .. }))
+            .map(|batch| batch.index)
+            .collect();
+        let text = if complete {
+            let outputs = record
+                .completed_outputs()
+                .into_iter()
+                .map(|(index, snapshot)| {
+                    Ok((index, EditorialStore::read_snapshot(&edition, &snapshot)?))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            generation_assembly::assemble_batches(
+                outputs.iter().map(|(index, text)| (*index, text.as_str())),
+            )?
+        } else {
+            String::new()
+        };
+        Ok(AssembledGenerationView {
+            operation: view.id,
+            chapter: view.chapter,
+            status: view.status,
+            complete,
+            text,
+            missing_batches,
+            rejected_batches: view.rejected_batches,
+        })
     }
 
     /// Resolve the request against the connection settings as they are *now*. Nothing is

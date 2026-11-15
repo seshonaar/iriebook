@@ -71,6 +71,7 @@ pub mod translation {
     pub mod editorial_adoption;
     pub mod editorial_state;
     pub mod editorial_validation;
+    pub mod generation_assembly;
     pub mod generation_validation;
     pub mod guidance;
     pub mod knowledge_revision_prompt;

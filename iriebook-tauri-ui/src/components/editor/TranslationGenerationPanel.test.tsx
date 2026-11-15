@@ -79,6 +79,18 @@ describe("TranslationGenerationPanel", () => {
     finishedListener = null;
     mocked.translationGenerationOperations.mockResolvedValue({ status: "ok", data: [] });
     mocked.translationGenerationOperation.mockResolvedValue({ status: "ok", data: operation() });
+    mocked.translationGenerationAssembled.mockResolvedValue({
+      status: "ok",
+      data: {
+        operation: "operation-1",
+        chapter: "chapter-1",
+        status: "completed",
+        complete: true,
+        text: "Generated chapter.\n",
+        missing_batches: [],
+        rejected_batches: [],
+      },
+    });
     mocked.translationConnectionsView.mockResolvedValue({
       status: "ok",
       data: { revision: "revision-1", connections: [], roles: { translator: null, assessor: null, knowledge: null } },
@@ -127,7 +139,7 @@ describe("TranslationGenerationPanel", () => {
     render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
 
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
-    expect(await screen.findByText("deterministic/echo")).toBeInTheDocument();
+    expect(await screen.findByTestId("plan-summary")).toHaveTextContent("translation.generation.using");
     expect(mocked.translationGenerationPreview).toHaveBeenCalledWith("/library/book/manuscript.md", {
       chapter: "chapter-1",
       connection: null,
@@ -176,6 +188,36 @@ describe("TranslationGenerationPanel", () => {
 
     act(() => finishedListener?.({ payload: outcome("completed") }));
     expect(await screen.findByTestId("generation-outcome")).toHaveTextContent("translation.generation.state.completed");
+  });
+
+  it("shows the assembled draft and applies it only on explicit use", async () => {
+    mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
+    mocked.translationGenerationAssembled.mockResolvedValue({
+      status: "ok",
+      data: {
+        operation: "operation-1",
+        chapter: "chapter-1",
+        status: "completed",
+        complete: true,
+        text: "Primul paragraf.\n\nAl doilea paragraf.\n",
+        missing_batches: [],
+        rejected_batches: [],
+      },
+    });
+    const onUseTranslation = vi.fn().mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library"
+      chapterId="chapter-1" heading="One" disabled={false} onUseTranslation={onUseTranslation} />);
+    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
+    await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
+
+    act(() => finishedListener?.({ payload: outcome("completed") }));
+
+    expect(await screen.findByTestId("generated-result")).toHaveTextContent("Primul paragraf.");
+    expect(onUseTranslation).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "translation.generation.result.use" }));
+    await waitFor(() => expect(onUseTranslation).toHaveBeenCalledWith("Primul paragraf.\n\nAl doilea paragraf.\n"));
+    expect(await screen.findByText("translation.generation.result.applied")).toBeInTheDocument();
   });
 
   it("re-reads the record after a settle so recovery is visible without a reload", async () => {

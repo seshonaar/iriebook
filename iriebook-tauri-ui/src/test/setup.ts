@@ -261,6 +261,20 @@ vi.mock("../bindings", () => ({
       Promise.resolve({ status: "ok" as const, data: [] })
     ),
     translationGenerationOperation: vi.fn(),
+    translationGenerationAssembled: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          operation: "operation-1",
+          chapter: "chapter-1",
+          status: "completed",
+          complete: true,
+          text: "Generated chapter.\n",
+          missing_batches: [],
+          rejected_batches: [],
+        },
+      })
+    ),
     translationAssessmentView: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: { chapter: "chapter-1", operations: [], report: null, uninterpretable: null } })
     ),

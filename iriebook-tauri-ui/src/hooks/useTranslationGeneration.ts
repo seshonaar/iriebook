@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
   events,
+  type AssembledGenerationView,
   type GenerationOperationView,
   type GenerationOutcomeView,
   type GenerationPreviewView,
@@ -22,6 +23,9 @@ export function useTranslationGeneration(
   const [preview, setPreview] = useState<GenerationPreviewView | null>(null);
   const [live, setLive] = useState<GenerationOperationView | null>(null);
   const [outcome, setOutcome] = useState<GenerationOutcomeView | null>(null);
+  const [assembled, setAssembled] = useState<AssembledGenerationView | null>(null);
+  const [assembledBusy, setAssembledBusy] = useState(false);
+  const [assembledError, setAssembledError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef<string | null>(null);
@@ -36,10 +40,25 @@ export function useTranslationGeneration(
     setOperations(result.data);
   }, [bookPath]);
 
+  const loadAssembled = useCallback(async (operationId: string) => {
+    setAssembledBusy(true);
+    const result = await commands.translationGenerationAssembled(bookPath, operationId);
+    setAssembledBusy(false);
+    if (result.status === "error") {
+      setAssembledError(result.error);
+      return null;
+    }
+    setAssembledError(null);
+    setAssembled(result.data);
+    return result.data;
+  }, [bookPath]);
+
   useEffect(() => {
     setPreview(null);
     setLive(null);
     setOutcome(null);
+    setAssembled(null);
+    setAssembledError(null);
     void reload();
   }, [reload, chapterId]);
 
@@ -92,9 +111,16 @@ export function useTranslationGeneration(
   const latest = operations.find(operation => operation.chapter === chapterId) ?? null;
   const view = live ?? latest;
 
+  useEffect(() => {
+    if (!view || view.status !== "completed" || assembled?.operation === view.id) return;
+    void loadAssembled(view.id);
+  }, [view?.id, view?.status, assembled?.operation, loadAssembled]);
+
   const plan = useCallback(
     async () => {
       setBusy(true);
+      setAssembled(null);
+      setAssembledError(null);
       const result = await commands.translationGenerationPreview(bookPath, {
         chapter: chapterId,
         connection: null,
@@ -120,6 +146,8 @@ export function useTranslationGeneration(
     async (operationId: string) => {
       setBusy(true);
       setOutcome(null);
+      setAssembled(null);
+      setAssembledError(null);
       running.current = operationId;
       const result = await commands.translationGenerationStart(bookPath, operationId, null);
       if (result.status === "error") {
@@ -138,6 +166,7 @@ export function useTranslationGeneration(
       setError(result.error);
       return;
     }
+    setAssembled(null);
     setLive(result.data);
     void reload();
   }, [bookPath, reload, view]);
@@ -162,6 +191,8 @@ export function useTranslationGeneration(
   const regenerate = useCallback(
     async (superseded: string) => {
       setBusy(true);
+      setAssembled(null);
+      setAssembledError(null);
       const result = await commands.translationGenerationRegenerate(bookPath, superseded, {
         chapter: chapterId,
         connection: null,
@@ -183,5 +214,5 @@ export function useTranslationGeneration(
     [bookPath, libraryPath, chapterId, reload],
   );
 
-  return { view, latest, preview, outcome, error, busy, plan, start, cancel, acknowledge, regenerate, reload };
+  return { view, latest, preview, outcome, assembled, assembledBusy, assembledError, error, busy, plan, start, cancel, acknowledge, regenerate, reload, loadAssembled };
 }
