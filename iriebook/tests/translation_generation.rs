@@ -372,7 +372,12 @@ async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
     );
     assert_eq!(provider.calls().len(), 2);
 
-    let retry = ScriptedProvider::new().succeed(framed_batch(&f, &failed, 1, "second"));
+    // The fix that reserves protocol overhead may split the fixture into more than two
+    // batches. Script every unfinished batch, not a hard-coded single retry.
+    let mut retry = ScriptedProvider::new();
+    for index in 1..failed.batches.len() {
+        retry = retry.succeed(framed_batch(&f, &failed, index, "resumed"));
+    }
     let outcome = f
         .manager()
         .run(&f.edition, failed.id, &retry)
@@ -382,8 +387,8 @@ async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
         panic!("expected completion after resume");
     };
     assert_eq!(done.completed_outputs().len(), done.batches.len());
-    // Only the missing failure was resent; the finished batch was not.
-    assert_eq!(retry.calls().len(), 1);
+    // Only unfinished batches were resent; the finished first batch was not.
+    assert_eq!(retry.calls().len(), failed.batches.len() - 1);
 }
 
 #[tokio::test]
