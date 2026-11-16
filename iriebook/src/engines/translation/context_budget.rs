@@ -465,7 +465,12 @@ pub fn assemble_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>]) -> A
         });
     }
 
-    let capacity = available - with_reserve;
+    // Every accepted batch also pays the protocol overhead, and that cost is part of the
+    // available input. Reserving it here is what keeps a plan from being accepted at the
+    // input ceiling and then overflowing the answer budget by exactly one protocol header.
+    let capacity = available
+        .saturating_sub(with_reserve)
+        .saturating_sub(budget.protocol_overhead);
     let mut batches: Vec<PlannedBatch> = Vec::new();
     let mut current_start = 0u32;
     let mut current_tokens = 0u32;

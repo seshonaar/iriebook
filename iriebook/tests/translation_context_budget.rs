@@ -103,6 +103,30 @@ fn passages_are_never_split_and_coverage_is_complete() {
 }
 
 #[test]
+fn protocol_overhead_is_part_of_every_batch_budget() {
+    // 195 UTF-8 bytes estimate to 65 tokens. Two fit the passage capacity (130), but the
+    // batch's protocol overhead is also part of what is sent. The packer must reserve it
+    // before deciding the two paragraphs belong together.
+    let paragraph = format!("{}\n\n", "x".repeat(193));
+    let source = [paragraph.clone(), paragraph].concat();
+    let plan = fits(
+        ContextBudgetEngine
+            .assemble(&request(&source, "", &[]))
+            .unwrap(),
+    );
+    assert_eq!(plan.batches.len(), 2);
+    let available = BUDGET.available_input();
+    for batch in &plan.batches {
+        assert!(
+            batch.estimated_input_tokens <= available,
+            "batch {} overran available input: {} > {available}",
+            batch.index,
+            batch.estimated_input_tokens
+        );
+    }
+}
+
+#[test]
 fn essential_instructions_that_do_not_fit_are_refused_not_truncated() {
     let source = paragraph('a');
     let instructions = "Required instruction. ".repeat(40);
