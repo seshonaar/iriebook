@@ -76,6 +76,20 @@ fn styled_image(target: &str, class: &str) -> Value {
     json!({"t": "Para", "c": [{"t": "Image", "c": [["", [class], []], [], [target, ""]]}]})
 }
 
+fn linked_image(target: &str, url: &str) -> Value {
+    json!({
+        "t": "Plain",
+        "c": [{
+            "t": "Link",
+            "c": [
+                ["", [], []],
+                [{"t": "Image", "c": [["", [], []], [], [target, ""]]}],
+                [url, ""]
+            ]
+        }]
+    })
+}
+
 fn styled_span(class: &str, text: &str) -> Value {
     json!({"t": "Span", "c": [["", [class], []], [{"t": "Str", "c": text}]]})
 }
@@ -400,6 +414,27 @@ fn ambiguous_spine_marker_is_conservative() {
 }
 
 #[test]
+fn duplicate_appearances_of_the_same_cover_are_removed() {
+    let package = package(&[], &[], true);
+    let ast = ast(vec![
+        image("/tmp/media/images/cover.png"),
+        image("/tmp/media/images/cover.png"),
+    ]);
+
+    let result = transform(&ast, &package);
+    let transformed: Value = serde_json::from_str(&result.ast_json).unwrap();
+
+    assert!(!transformed.to_string().contains("cover.png"));
+    assert!(result.body_images.is_empty());
+    assert!(
+        !result
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("Cover image matched"))
+    );
+}
+
+#[test]
 fn ambiguous_cover_is_not_removed() {
     let mut package = package(&[], &[], true);
     package.cover.as_mut().unwrap().path = "EPUB/sub/images/cover.png".into();
@@ -446,6 +481,22 @@ fn remote_images_are_left_unchanged() {
     let result = transform(&ast, &package);
     assert!(result.ast_json.contains("https://example.com/pic.png"));
     assert!(result.body_images.is_empty());
+}
+
+#[test]
+fn rewrites_images_inside_link_labels() {
+    let package = package(&[], &[], false);
+    let ast = ast(vec![linked_image(
+        "/tmp/media/OEBPS/banner.jpg",
+        "https://example.com",
+    )]);
+
+    let result = transform(&ast, &package);
+
+    assert_eq!(result.body_images.len(), 1);
+    assert_eq!(result.body_images[0].target, "images/OEBPS/banner.jpg");
+    assert!(result.ast_json.contains("images/OEBPS/banner.jpg"));
+    assert!(!result.ast_json.contains("/tmp/media/OEBPS/banner.jpg"));
 }
 
 #[test]

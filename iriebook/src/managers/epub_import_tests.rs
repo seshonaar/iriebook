@@ -71,6 +71,67 @@ impl EpubConversionAccess for FakeConversion {
     }
 }
 
+struct LinkedImageConversion;
+
+impl EpubConversionAccess for LinkedImageConversion {
+    fn extract_epub_ast(&self, _epub: &Path, media_dir: &Path) -> Result<String, IrieBookError> {
+        let target = media_dir.join("OEBPS/banner.png");
+        fs::create_dir_all(target.parent().unwrap()).unwrap();
+        write_png(&target).unwrap();
+
+        Ok(json!({
+            "pandoc-api-version": [1, 23, 1, 2],
+            "meta": {},
+            "blocks": [
+                span("ch001.xhtml"),
+                {
+                    "t": "Plain",
+                    "c": [{
+                        "t": "Link",
+                        "c": [
+                            ["", [], []],
+                            [{"t": "Image", "c": [["", ["class_s6"], []], [], [target.to_str().unwrap(), ""]]}],
+                            ["https://example.com", ""]
+                        ]
+                    }]
+                }
+            ]
+        })
+        .to_string())
+    }
+
+    fn render_markdown_ast(
+        &self,
+        _ast_path: &Path,
+        output: &Path,
+    ) -> Result<String, IrieBookError> {
+        fs::write(output, "# Rendered\n").unwrap();
+        Ok("rendered".into())
+    }
+}
+
+struct UnsafeImageConversion;
+
+impl EpubConversionAccess for UnsafeImageConversion {
+    fn extract_epub_ast(&self, _epub: &Path, _media_dir: &Path) -> Result<String, IrieBookError> {
+        Ok(json!({
+            "pandoc-api-version": [1, 23, 1, 2],
+            "meta": {},
+            "blocks": [span("ch001.xhtml")]
+        })
+        .to_string())
+    }
+
+    fn render_markdown_ast(
+        &self,
+        _ast_path: &Path,
+        output: &Path,
+    ) -> Result<String, IrieBookError> {
+        fs::write(output, "![banner](/tmp/outside.jpg)\n").unwrap();
+        Ok("rendered".into())
+    }
+}
+
 struct PlaceholderConversion;
 
 impl EpubConversionAccess for PlaceholderConversion {
@@ -213,6 +274,41 @@ fn imports_a_normal_source_book() {
     assert_eq!(metadata.author, "Fixture Author");
     assert_eq!(metadata.language.as_deref(), Some("en-US"));
     assert_eq!(metadata.cover_image.as_deref(), Some("cover.jpg"));
+}
+
+#[test]
+fn linked_body_images_are_copied_into_the_book() {
+    let (_temp, library, source) = fixture();
+    let manager = EpubImportManager::new(
+        Arc::new(FakeReader {
+            package: package(Vec::new()),
+        }),
+        Arc::new(LinkedImageConversion),
+    );
+
+    let result = manager.import(&source, &library).unwrap();
+
+    assert_eq!(result.image_count, 1);
+    assert!(library.join("book/images/OEBPS/banner.png").is_file());
+    assert!(hidden_staging_entries(&library).is_empty());
+}
+
+#[test]
+fn unsafe_rendered_image_targets_abort_import() {
+    let (_temp, library, source) = fixture();
+    let manager = EpubImportManager::new(
+        Arc::new(FakeReader {
+            package: package(Vec::new()),
+        }),
+        Arc::new(UnsafeImageConversion),
+    );
+
+    let error = manager.import(&source, &library).unwrap_err();
+
+    assert!(matches!(error, super::EpubImportError::InvalidSource { .. }));
+    assert!(error.to_string().contains("invalid image references"));
+    assert!(!library.join("book").exists());
+    assert!(hidden_staging_entries(&library).is_empty());
 }
 
 #[test]
