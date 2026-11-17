@@ -521,6 +521,7 @@ fn find_cover_targets(
         }
     }
     targets.sort();
+    targets.dedup();
     targets
 }
 
@@ -671,36 +672,32 @@ fn image_target(image: &Value) -> Option<&str> {
 }
 
 fn walk_images(value: &Value, visit: &mut impl FnMut(&Value)) {
+    if let Value::Array(values) = value {
+        for child in values {
+            walk_images(child, visit);
+        }
+        return;
+    }
     if value.get("t").and_then(Value::as_str) == Some("Image") {
         visit(value);
     }
     if let Some(children) = value.get("c") {
-        match children {
-            Value::Array(values) => {
-                for child in values {
-                    walk_images(child, visit);
-                }
-            }
-            Value::Object(_) => walk_images(children, visit),
-            _ => {}
-        }
+        walk_images(children, visit);
     }
 }
 
 fn walk_images_mut(value: &mut Value, visit: &mut impl FnMut(&mut Value)) {
+    if let Value::Array(values) = value {
+        for child in values {
+            walk_images_mut(child, visit);
+        }
+        return;
+    }
     if value.get("t").and_then(Value::as_str) == Some("Image") {
         visit(value);
     }
     if let Some(children) = value.get_mut("c") {
-        match children {
-            Value::Array(values) => {
-                for child in values {
-                    walk_images_mut(child, visit);
-                }
-            }
-            Value::Object(_) => walk_images_mut(children, visit),
-            _ => {}
-        }
+        walk_images_mut(children, visit);
     }
 }
 

@@ -132,7 +132,7 @@ impl EpubImportManager {
             .map_err(|error| io_error("read rendered manuscript", error))?;
         let normalized = normalize_image_attribute_quotes(&markdown);
         if normalized != markdown {
-            fs::write(&manuscript_path, normalized)
+            fs::write(&manuscript_path, &normalized)
                 .map_err(|error| io_error("normalize image attributes", error))?;
         }
 
@@ -146,6 +146,11 @@ impl EpubImportManager {
         }
 
         copy_body_images(&transformed.body_images, &book_dir, &media_dir)?;
+        crate::engines::default_image_reference_validator()
+            .validate(&normalized, &book_dir)
+            .map_err(|error| EpubImportError::InvalidSource {
+                message: format!("Imported manuscript has invalid image references: {error}"),
+            })?;
         file::save_metadata_exact(&manuscript_path, &metadata)
             .map_err(|error| io_error("save imported metadata", error))?;
         fs::create_dir_all(book_dir.join("irie"))
