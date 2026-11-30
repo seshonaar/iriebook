@@ -434,12 +434,18 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                     </Button>
                   )}
                   {draftRunning && (
-                    <span role="status" className="text-xs text-muted-foreground">
+                    <span role="status" data-testid="draft-progress" className="text-xs text-muted-foreground">
                       {auto.progress
-                        ? t("editor.draftWithAi.progress", {
-                          processed: auto.progress.processed,
-                          total: auto.progress.total_candidates,
-                        })
+                        ? [
+                          t(`translation.auto.stage.${auto.progress.stage}`),
+                          auto.progress.heading,
+                          auto.progress.total_batches > 0
+                            ? t("translation.auto.batch", {
+                              completed: auto.progress.completed_batches,
+                              total: auto.progress.total_batches,
+                            })
+                            : null,
+                        ].filter(Boolean).join(" · ")
                         : t("editor.draftWithAi.preparing")}
                     </span>
                   )}
@@ -461,6 +467,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                   <Button ref={acceptRef} type="button" size="sm" disabled={actionDisabled} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>
                     <CheckCircle2 />{t("editor.accept")}
                   </Button>
+                  {auto.error && <p role="alert" data-testid="draft-error" className="w-full text-sm text-destructive">{auto.error}</p>}
                 </div>
               </div>
 
@@ -723,7 +730,6 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           </div>
         </section>
       )}
-      {auto.error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{auto.error}</p>}
     </section>
   );
 }

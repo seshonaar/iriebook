@@ -360,6 +360,47 @@ async fn a_scoped_run_drafts_only_the_requested_chapter() {
 }
 
 #[tokio::test]
+async fn a_scoped_draft_replaces_an_accepted_chapter_without_carrying_acceptance() {
+    let fixture = Fixture::new();
+    fixture.accept_chapter(0, "## One\nReviewed wording.\n");
+    let chapter = fixture.chapter(0).to_string();
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    fixture
+        .auto
+        .start(
+            AutoTranslationStartRequest {
+                chapter: Some(chapter),
+                accept: false,
+                include_existing: true,
+                ..fixture.request()
+            },
+            Arc::new(|_| {}),
+            Box::new(move |result| {
+                let _ = sender.send(result);
+            }),
+        )
+        .unwrap();
+    let outcome = receiver.await.unwrap().unwrap();
+    assert_eq!(outcome.state, "completed", "{outcome:?}");
+    assert_eq!(outcome.applied_count, 1, "{outcome:?}");
+    assert_eq!(outcome.accepted_count, 0, "{outcome:?}");
+
+    let view = fixture.sessions.open(&fixture.edition).unwrap();
+    let record = view
+        .saved
+        .state
+        .chapters
+        .iter()
+        .find(|record| record.id == fixture.chapter(0))
+        .unwrap();
+    assert_ne!(
+        record.acceptance_state(),
+        iriebook::utilities::editorial::AcceptanceState::Current,
+        "a redrafted chapter must be reviewed again"
+    );
+}
+
+#[tokio::test]
 async fn a_completed_attempt_is_reused_before_planning_again() {
     let fixture = Fixture::new();
     let chapter = fixture.chapter(0).to_string();
