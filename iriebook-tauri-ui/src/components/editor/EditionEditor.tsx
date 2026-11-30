@@ -41,6 +41,24 @@ import { isKnowledgeRevisionFinished, knowledgeReviewForAcceptance, useKnowledge
 import { overlayLabel } from "./overlayText";
 import { manuscriptFontSizes, manuscriptThemes, setManuscriptFontSize, setManuscriptTheme, useManuscriptFontSize, useManuscriptTheme } from "./manuscriptPreferences";
 
+const REVIEW_VISIBLE_KEY = "iriebook.review-highlights";
+
+function readReviewVisible(): boolean {
+  try {
+    return window.localStorage.getItem(REVIEW_VISIBLE_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+function saveReviewVisible(visible: boolean) {
+  try {
+    window.localStorage.setItem(REVIEW_VISIBLE_KEY, visible ? "1" : "0");
+  } catch {
+    // A blocked storage area only loses the preference.
+  }
+}
+
 type ToolTab = "translate" | "assess" | "knowledge" | "source";
 type ChapterTab = "manuscript" | "tools";
 type ChapterPresentation = "retired" | "retained" | "pending" | "edited" | "accepted" | "draft";
@@ -93,6 +111,18 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
   const [translationToolbar, setTranslationToolbar] = useState<HTMLDivElement | null>(null);
   const [translationPreview, setTranslationPreview] = useState<HTMLDivElement | null>(null);
+  const [reviewVisible, setReviewVisible] = useState(readReviewVisible);
+  const [reviewClearedAt, setReviewClearedAt] = useState(0);
+  const toggleReview = () => {
+    const next = !reviewVisible;
+    setReviewVisible(next);
+    saveReviewVisible(next);
+    if (!next) {
+      setActiveOverlay(null);
+      setManuscriptTarget(null);
+      setReviewClearedAt(value => value + 1);
+    }
+  };
   const [autoRunning, setAutoRunning] = useState(false);
   const [beforeState, setBeforeState] = useState<{ chapterId: string; status: "saving" | "saved" } | null>(null);
   const [draftConfirmOpen, setDraftConfirmOpen] = useState(false);
@@ -191,7 +221,13 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const durablePaused = editor.recoveryPaused || editor.statusPaused || autoRunning;
   const sourceOverlays = overlays.view?.spans.filter(span => span.side === "source") ?? [];
   const translationOverlays = overlays.view?.spans.filter(span => span.side === "translation") ?? [];
-  const selectedFinding = translationOverlays.find(span => span.id === activeOverlay?.id && span.kind === "finding");
+  const reviewFindings = translationOverlays.filter(span => span.kind === "finding");
+  const visibleTranslationOverlays = reviewVisible
+    ? translationOverlays
+    : translationOverlays.filter(span => span.kind !== "finding");
+  const selectedFinding = reviewVisible
+    ? translationOverlays.find(span => span.id === activeOverlay?.id && span.kind === "finding")
+    : undefined;
   const findingToolbar = chapterTab === "manuscript" && translationToolbar && translationPreview && selectedFinding?.finding_id
     ? { actionsHost: translationToolbar, previewHost: translationPreview, findingId: selectedFinding.finding_id }
     : undefined;
@@ -212,6 +248,13 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
       </p>}
       {overlayDetail.suggested_text && <p>{t("editor.overlay.suggestion", { suggestion: overlayDetail.suggested_text })}</p>}
     </div>
+  );
+  const reviewToggle = reviewFindings.length > 0 && (
+    <Button type="button" variant="ghost" size="icon" className={cn("h-7 w-7 shrink-0", !reviewVisible && "text-muted-foreground")}
+      aria-label={t("editor.toggleReview")} title={t("editor.toggleReview")}
+      aria-pressed={reviewVisible} onClick={toggleReview}>
+      <ListChecks aria-hidden="true" />
+    </Button>
   );
   const hasLibrary = Boolean(libraryPath);
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
@@ -733,8 +776,10 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                         onChange={text => editor.change(item.id, text)}
                         externalText={externalTextState?.chapterId === item.id ? externalTextState.text : undefined}
                         target={manuscriptTarget?.chapterId === item.id && manuscriptTarget.side === "translation" ? manuscriptTarget.target : undefined}
-                         overlays={item.id === chapter.id ? translationOverlays : []} overlaySide="translation"
-                         activeOverlayId={activeOverlay?.id} onOverlayActivate={setActiveOverlay}
+                         overlays={item.id === chapter.id ? visibleTranslationOverlays : []} overlaySide="translation"
+                         activeOverlayId={reviewVisible ? activeOverlay?.id : undefined} onOverlayActivate={setActiveOverlay}
+                         reviewToggle={item.id === chapter.id ? reviewToggle : undefined}
+                         clearSelectionAt={item.id === chapter.id ? reviewClearedAt : undefined}
                          toolbarActionsRef={item.id === chapter.id ? setTranslationToolbar : undefined}
                          toolbarPreviewRef={item.id === chapter.id ? setTranslationPreview : undefined}
                          toolbarDetail={item.id === chapter.id && selectedFinding ? overlayExplanation : undefined} />
@@ -771,7 +816,11 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                       chapterId={chapter.id} currentText={currentText} revision={editor.view.revision}
                       toolbar={findingToolbar}
                       disabled={actionDisabled || editor.pending || draftRunning}
-                      onNavigate={target => showManuscriptTarget(target, chapter.id)}
+                      onNavigate={target => {
+                        setReviewVisible(true);
+                        saveReviewVisible(true);
+                        showManuscriptTarget(target, chapter.id);
+                      }}
                       onNavigateLine={(side, target) => showManuscriptTarget(target, chapter.id, side)}
                       onWorkspace={(workspace, refused) => {
                         const adoptText = editor.acceptAssessmentWrite(workspace, refused);

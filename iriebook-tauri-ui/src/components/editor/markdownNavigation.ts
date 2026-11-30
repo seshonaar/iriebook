@@ -15,12 +15,15 @@ export interface MarkdownLineTarget {
 }
 
 const revealTarget = StateEffect.define<MarkdownTarget>();
+/** Remove the navigation decoration without touching the document or its history. */
+export const clearMarkdownTarget = StateEffect.define<null>();
 export const markdownTarget = StateField.define<DecorationSet>({
   create: () => Decoration.none,
   update(value, transaction) {
     // A changed document invalidates snapshot-specific findings, not just offsets.
     if (transaction.docChanged) return Decoration.none;
     for (const effect of transaction.effects) {
+      if (effect.is(clearMarkdownTarget)) return Decoration.none;
       if (effect.is(revealTarget)) {
         const { from, to, label } = effect.value;
         return from === to ? Decoration.none : Decoration.set([

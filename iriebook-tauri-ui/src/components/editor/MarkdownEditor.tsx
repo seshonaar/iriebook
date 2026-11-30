@@ -12,7 +12,7 @@ import { createMarkdownState, markdownLock } from "./markdownState";
 import { markdownParagraphNumbers } from "./markdownParagraphNumbers";
 import { applyOverlays, markdownOverlays, overlaySpanAt } from "./markdownOverlays";
 import { overlayLabel, overlayTitle } from "./overlayText";
-import { markdownTarget, navigateMarkdown, type MarkdownLineTarget, type MarkdownTarget } from "./markdownNavigation";
+import { clearMarkdownTarget, markdownTarget, navigateMarkdown, type MarkdownLineTarget, type MarkdownTarget } from "./markdownNavigation";
 
 interface MarkdownEditorProps {
   /** Change ONLY when explicitly loading a different chapter/review revision.
@@ -34,6 +34,9 @@ interface MarkdownEditorProps {
   overlaySide?: "source" | "translation";
   activeOverlayId?: string;
   onOverlayActivate?: (span: OverlaySpan | null) => void;
+  reviewToggle?: ReactNode;
+  /** Incrementing value requests a collapsed caret: a review selection must not survive hiding. */
+  clearSelectionAt?: number;
   toolbarActionsRef?: Ref<HTMLDivElement>;
   toolbarPreviewRef?: Ref<HTMLDivElement>;
   toolbarDetail?: ReactNode;
@@ -41,7 +44,7 @@ interface MarkdownEditorProps {
 }
 
 /** Replaceable Markdown widget. Persistence and chapter workflows stay in Rust. */
-export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, activeOverlayId, onOverlayActivate, toolbarActionsRef, toolbarPreviewRef, toolbarDetail, scrollContainerRef }: MarkdownEditorProps) {
+export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, activeOverlayId, onOverlayActivate, reviewToggle, clearSelectionAt = 0, toolbarActionsRef, toolbarPreviewRef, toolbarDetail, scrollContainerRef }: MarkdownEditorProps) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -128,6 +131,18 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
     if (view.current && target) navigateMarkdown(view.current, target);
   }, [target, documentKey]);
 
+  const clearedAt = useRef(clearSelectionAt);
+  useLayoutEffect(() => {
+    if (clearSelectionAt === clearedAt.current) return;
+    clearedAt.current = clearSelectionAt;
+    const editor = view.current;
+    if (!editor) return;
+    editor.dispatch({
+      selection: { anchor: editor.state.selection.main.head },
+      effects: clearMarkdownTarget.of(null),
+    });
+  }, [clearSelectionAt]);
+
   useLayoutEffect(() => {
     if (!view.current) return;
     const labels = Object.fromEntries(overlays.map(span => [span.id, overlayLabel(span, t)]));
@@ -190,6 +205,7 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
           aria-label={t("editor.search")} title={t("editor.search")} onClick={() => run(openSearchPanel)}>
           <Search aria-hidden="true" />
         </Button>
+        {reviewToggle}
         {toolbarActionsRef && <div className="contents" ref={toolbarActionsRef} />}
         {overlays.length > 0 && (
           <select className="h-8 min-w-24 max-w-52 shrink truncate rounded-md border border-input bg-background px-2 text-sm"

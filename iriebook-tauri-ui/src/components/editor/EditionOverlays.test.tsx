@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { EditorView } from "@codemirror/view";
 import { commands, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
 
@@ -89,5 +90,38 @@ describe("editor overlays", () => {
     const termActivated = await screen.findByTestId("overlay-activation");
     expect(termActivated).toHaveAttribute("data-knowledge-id", "term-1");
     expect(termActivated).toHaveTextContent(terminologyLabel);
+  });
+
+  it("hides review highlights while editing and brings them back without losing the review", async () => {
+    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
+    const translation = await screen.findByRole("region", { name: "editor.translation" });
+    const mark = () => document.querySelector("[data-overlay-id='finding:finding-1']");
+    await waitFor(() => expect(mark()).not.toBeNull());
+    fireEvent.change(within(translation).getByTestId("overlay-select-translation"),
+      { target: { value: "finding:finding-1" } });
+    expect(await screen.findByTestId("overlay-activation")).toHaveAttribute("data-finding-id", "finding-1");
+    const translationView = EditorView.findFromDOM(
+      screen.getByRole("textbox", { name: "editor.translation" }))!;
+    expect(translationView.state.selection.main.empty).toBe(false);
+
+    const toggle = within(translation).getByRole("button", { name: "editor.toggleReview" });
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    await waitFor(() => expect(mark()).toBeNull());
+    expect(screen.queryByTestId("overlay-activation")).not.toBeInTheDocument();
+    expect(translationView.state.selection.main.empty).toBe(true);
+    expect(document.querySelector(".cm-editor-target")).toBeNull();
+    expect(screen.getByRole("textbox", { name: "editor.translation" })).toHaveAttribute("contenteditable", "true");
+    expect(within(screen.getByRole("region", { name: "editor.source" }))
+      .getByTestId("overlay-select-source")).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => expect(mark()).not.toBeNull());
+    expect(within(translation).getByTestId("overlay-select-translation")).toBeInTheDocument();
+    expect(commands.translationAssessmentStart).not.toHaveBeenCalled();
+    expect(commands.translationAssessmentApply).not.toHaveBeenCalled();
   });
 });
