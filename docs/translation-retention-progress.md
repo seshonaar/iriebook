@@ -1,16 +1,19 @@
 # Editorial history retention — progress record
 
-State document for the retention slice above production `901f56f` (knowledge-review budget
-fix). This is a maintenance slice, not a milestone seal. The translation storage model stays
-portable and content-addressed; this slice only releases versions no durable record names.
+State document for the retention slice at production `ae4cd78`, above `71ae9c4`. This is a
+maintenance slice, not a milestone seal. The translation storage model stays portable and
+content-addressed; this slice only releases versions no durable record names.
 
 ## Status
 
-Implementation and headless tests are green locally. A pass was run against a copied real
-edition: 36 draft heads became 2, 236 snapshots became 55, snapshot bytes fell from 7,741,565
-to 2,232,109, and the report reclaimed 5,954,042 bytes. The copied edition's state and both
-remaining checkpoints still read. Decomposition review and independent acceptance are
-pending. Nothing is pushed.
+Implementation and headless tests are green. A pass was run against a copied real edition:
+36 draft heads became 2, 236 snapshots became 55, snapshot bytes fell from 7,741,565 to
+2,232,109, and the report reclaimed 5,954,042 bytes. The copied edition's state and both
+remaining checkpoints still read.
+
+Independent acceptance: **PASS at production `ae4cd78`**, test-only evidence commit `6971e20`,
+report `scripts/editorial-retention-evidence.md`. Core/manager **3/3**, shared open path **2/2**.
+Decomposition review is pending. Nothing is pushed.
 
 ## Why
 
@@ -69,6 +72,11 @@ It removes only unreferenced clean checkpoints and snapshots no retained record 
   dirty resume, recovery precedence and clone tests remain green.
 - `cargo test -p iriebook` and `cargo test -p iriebook-ui-common` are green.
 
+Independent acceptance at `ae4cd78` (`6971e20`) repeats the manager cases through its own
+fixture and the shared open surface: clean heads bounded with state/retained heads readable;
+dirty survives and pending skips; a symlink refuses without deletion; six clean opens stay
+bounded; dirty work still requires `ResumeRequired`.
+
 ## Expected effect
 
 Measured on a copied real edition: 36 draft heads -> 2 retained (3 while an editor is open),
@@ -79,6 +87,14 @@ after the pass. The live edition is unchanged until its app process is rebuilt a
 ## Named limits
 
 - No manual cleanup command or UI button; the pass is automatic by design.
+- No native UI case for the ten-minute settlement trigger. The clean-open trigger is covered at
+  the shared open path; settlement is covered by production integration tests, not duplicated
+  natively.
+- The independent core acceptance uses a synthetic edition, not the copied real edition; the
+  real-edition 36 -> 2 heads / 236 -> 55 snapshots measurement is production evidence, not
+  independently reproduced.
+- The symlink refusal test is Unix-only.
+- No Git-history rewrite is asserted; retention removes working-tree snapshots only.
 - No age-based deletion: an old clean head is kept if it is one of the newest two, regardless
   of age.
 - Errors are logged and do not block opening or saving.
@@ -89,5 +105,6 @@ after the pass. The live edition is unchanged until its app process is rebuilt a
 
 ## Next
 
-- Request bounded decomposition and independent acceptance on this slice.
+- Receive bounded decomposition clearance at `ae4cd78` or a later production revision whose
+  delta is empty.
 - Rebuild and reopen the live app so the automatic pass runs on the real edition.
