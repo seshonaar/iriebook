@@ -143,8 +143,10 @@ below provides explicit competing-revision preservation and resolution. Callers 
 checkpoint newer pending text before attempting canonical writes. Do not treat the
 low-level save API as a completed desktop autosave/Refresh workflow.
 
-All committed state and snapshots travel through Git. A pending intent is also durable
-and portable when an interrupted operation is shared. Locks/temp files stay excluded.
+Immutable snapshots and committed durable records travel through Git. Branch heads under
+`drafts/` are local mutable working state and stay excluded, together with locks and
+temporary files; the saved manuscript and its working snapshots already carry the text.
+A pending intent is also durable and portable when an interrupted operation is shared.
 The UI must flush and settle saves before invoking the existing Save to GitHub action;
 that UI orchestration is not wired by this storage slice. No credentials, connection
 configuration, absolute book paths, or AI request payloads are stored here.
@@ -158,8 +160,10 @@ New portable version-1 records inside `.iriebook/translation/`:
   Edits compare the complete previous checkpoint before replacing it atomically.
   Different editor branches do not share a mutable head file. A clean open starts a fresh
   branch head so two processes never own the same mutable head; a dirty head is preserved
-  and must be selected explicitly. Old snapshots remain immutable and are kept only while
-  a retained record names them (see History retention below).
+  and must be selected explicitly. Heads are local: the generated `.iriebook/.gitignore`
+  excludes `drafts/`, because a fresh head on every clean open would otherwise add and
+  retire files in Git without any wording change. Old snapshots remain immutable and are
+  kept only while a retained record names them (see History retention below).
 - `refresh-reviews/<uuid>.json`: immutable evidence containing the exact local
   checkpoint, observed saved chapter state, external manuscript snapshot, and external
   source snapshot. Merely recording or reopening a review changes no manuscript,
@@ -167,7 +171,9 @@ New portable version-1 records inside `.iriebook/translation/`:
 
 Each submitted editor edit writes its text snapshot and checkpoint **before** attempting
 canonical autosave. A conflicting external file or failed canonical save therefore
-leaves the newest successfully checkpointed local text recoverable on restart/clone.
+leaves the newest successfully checkpointed local text recoverable on restart. A clone
+carries the saved manuscript and its state-referenced snapshots, but not the local branch
+head, so resume-unsubmitted-work across machines is not claimed.
 An I/O failure before checkpoint publication still requires the widget to retain its
 input and show the error; persistence cannot guarantee a write to an unavailable disk.
 
@@ -191,7 +197,8 @@ editorial state first, and skips entirely when `pending-editorial.json` exists. 
   intent, or any other state file under `.iriebook` that contains a content hash.
 
 It removes only unreferenced clean checkpoints and snapshots no retained record names.
-Deletion is a working-tree operation: if the state is committed to Git, earlier Git
+Retiring a local draft head never changes Git status because `drafts/` is ignored.
+Snapshot deletion is a working-tree operation: if snapshots were committed, earlier Git
 history still carries the removed versions. The pass never deletes Refresh evidence,
 operation records, assessment reports, knowledge records, acceptances, or the saved
 manuscript.

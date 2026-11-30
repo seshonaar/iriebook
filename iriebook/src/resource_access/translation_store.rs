@@ -250,7 +250,7 @@ pub(super) fn lock_tagged(folder: &Path, tag: &str) -> Result<TranslationWriteLo
         Err(e) => return Err(e.into()),
     };
     let mut content = existing.clone().unwrap_or_default();
-    for rule in [".write.lock", ".tmp-*", "**/.tmp-*"] {
+    for rule in [".write.lock", ".tmp-*", "**/.tmp-*", "drafts/"] {
         if !content.lines().any(|line| line == rule) {
             if !content.is_empty() && !content.ends_with('\n') {
                 content.push('\n');
