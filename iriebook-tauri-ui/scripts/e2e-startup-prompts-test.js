@@ -32,6 +32,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition, switchTab } from "./e2e-translation-creation.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -107,19 +108,7 @@ function makeLibrary(name) {
     get chaptersJson() { return path.join(this.stateDir, "chapters.json"); } };
 }
 async function createEditionAndOpenWorkspace(driver, lib, name) {
-  await driver.wait(async () => (await driver.findElements(By.css("li[data-testid='book-item']"))).length === 1,
-    20000, "Initial book list did not load");
-  await (await locate(driver, By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"))).click();
-  await (await locate(driver, button("Create translation edition"))).click();
-  await (await locate(driver, By.css("input[id$='-name']"))).sendKeys(`${name} edition`);
-  await (await locate(driver, By.css("input[id$='-folder']"))).sendKeys(name);
-  await (await locate(driver, By.css("input[id$='-target']"))).sendKeys("en");
-  await (await locate(driver, button("Create edition"))).click();
-  await locate(driver, By.css("li[data-sonner-toast][data-type='success']"), 6000, "Edition creation toast not shown");
-  await driver.wait(async () => (await driver.findElements(By.css("li[data-testid='book-item']"))).length === 2,
-    20000, "Edition row did not appear");
-  await (await locate(driver, By.xpath(`//li[@data-book-path='${lib.editionBookPath}']//div[contains(@class,'font-medium')]`))).click();
-  await (await locate(driver, button("Translations"))).click();
+  await createTranslationEdition(driver, { name: `${name} edition`, folder: name, returnToBooks: false });
   await locate(driver, workspace, 20000, "Bilingual editorial workspace did not open");
   await driver.wait(async () => existsSync(lib.chaptersJson), 10000, "Editorial state was not initialized");
 }
@@ -177,6 +166,7 @@ async function editorContentText(driver) {
     + "return null;");
 }
 async function openEditionWorkspace(driver, lib) {
+  await switchTab(driver, "Books");
   await driver.wait(async () => (await driver.findElements(By.css("li[data-testid='book-item']"))).length === 2,
     20000, "Book list did not show both books");
   await (await locate(driver, By.xpath(`//li[@data-book-path='${lib.editionBookPath}']//div[contains(@class,'font-medium')]`))).click();

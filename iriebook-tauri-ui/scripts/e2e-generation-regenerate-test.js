@@ -22,6 +22,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition } from "./e2e-translation-creation.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -111,7 +112,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     }
   };
   const waitWorkspaceVisible = () => driver.wait(async () => driver.executeScript(
-    "const s = document.querySelector(\"section[aria-label='Bilingual editorial workspace']\"); return !!(s && s.offsetParent);"),
+    "const sections = document.querySelectorAll(\"section[aria-label='Bilingual editorial workspace']\"); return [...sections].some(s => !!s.offsetParent);"),
     20000, "workspace never became visible");
   const openTranslations = async () => {
     await settleToasts();
@@ -165,15 +166,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       `${m ?? "select"} never took ${value}`);
   };
   const createEdition = async folderName => {
-    await driver.wait(async () => (await rows()) === 1, 20000, "Initial book list did not load");
-    await press(By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"));
-    await press(By.xpath("//button[normalize-space()='Create translation edition']"));
-    await (await locate(By.css("input[id$='-name']"))).sendKeys("Generation");
-    await (await locate(By.css("input[id$='-folder']"))).sendKeys(folderName);
-    await (await locate(By.css("input[id$='-target']"))).sendKeys("en");
-    await press(By.xpath("//button[normalize-space()='Create edition']"));
-    await (await locate(By.css("li[data-sonner-toast][data-type='success']"), 15000, "Edition creation toast not shown"));
-    await settleToasts();
+    await createTranslationEdition(driver, { name: "Generation", folder: folderName });
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();

@@ -43,6 +43,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition } from "./e2e-translation-creation.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -171,7 +172,7 @@ function locatorHelpers(driver) {
     return (await driver.findElements(translationEditor))[index] ?? null;
   };
   const waitWorkspaceVisible = () => driver.wait(async () => driver.executeScript(
-    "const s = document.querySelector(\"section[aria-label='Bilingual editorial workspace']\"); return !!(s && s.offsetParent);"),
+    "const sections = document.querySelectorAll(\"section[aria-label='Bilingual editorial workspace']\"); return [...sections].some(s => !!s.offsetParent);"),
     15000, "workspace never became visible");
   const ensureEditor = async () => {
     await settleToasts();
@@ -252,19 +253,7 @@ async function bootSession(driverPort, workspacePath, sessionName) {
 }
 
 async function createEdition(driver, helpers, workspace, folderName) {
-  const { locate } = helpers;
-  await driver.wait(async () => (await helpers.rows()) === 1, 20000, "Initial book list did not load");
-  await (await locate(By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"))).click();
-  await (await locate(button("Create translation edition"))).click();
-  await (await locate(By.css("input[id$='-name']"))).sendKeys("Get Latest");
-  await (await locate(By.css("input[id$='-folder']"))).sendKeys(folderName);
-  await (await locate(By.css("input[id$='-target']"))).sendKeys("en");
-  await (await locate(button("Create edition"))).click();
-  await (await locate(By.css("li[data-sonner-toast][data-type='success']"), 6000, "Edition creation toast not shown"));
-  await helpers.settleToasts();
-  await driver.wait(async () => (await helpers.rows()) === 2, 20000, "Edition row did not appear");
-  await (await locate(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`))).click();
-  await (await locate(button("Translations"))).click();
+  await createTranslationEdition(driver, { name: "Get Latest", folder: folderName, returnToBooks: false });
   await helpers.waitWorkspaceVisible();
   await driver.wait(async () => existsSync(workspace.chaptersJson), 10000, "editorial state not initialized");
 }

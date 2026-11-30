@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 // Native Tauri smoke test. All files/config are isolated; no AI or remote Git calls.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Builder, By, until } from "selenium-webdriver";
+import { Builder, By } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition, switchTab, waitForTranslationWorkspace } from "./e2e-translation-creation.js";
+import { openManuscript, waitForTabSelected } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -38,40 +40,82 @@ async function ready(url, child) {
 }
 try {
   // Never terminate an existing dev server or WebDriver owned by another session.
-  for (const url of ["http://127.0.0.1:1420", `http://127.0.0.1:${port}/status`]) {
-    let busy = false;
-    try { await fetch(url); busy = true; } catch { /* Port is free. */ }
-    assert(!busy, `Test port already in use: ${url}`);
-  }
+  let busy = false;
+  try { await fetch(`http://127.0.0.1:${port}/status`); busy = true; } catch { /* Port is free. */ }
+  assert(!busy, `Test port already in use: http://127.0.0.1:${port}/status`);
   await buildTauriBinary(path.join(ui, "src-tauri/Cargo.toml"));
-  const vite = start(process.execPath, [path.join(ui, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", "1420", "--strictPort"], { cwd: ui });
-  await ready("http://127.0.0.1:1420", vite);
+  let vite = null;
+  try {
+    const current = await fetch("http://127.0.0.1:1420");
+    if (!current.ok) throw new Error(`Vite returned ${current.status}`);
+  } catch {
+    vite = start(process.execPath, [path.join(ui, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", "1420", "--strictPort"], { cwd: ui });
+    await ready("http://127.0.0.1:1420", vite);
+  }
   const server = start(process.env.TAURI_DRIVER_PATH || "tauri-driver", ["--native-driver", nativeDriver, "--port", String(port), "--native-port", String(port + 1)]);
   await ready(`http://127.0.0.1:${port}/status`, server);
   driver = await new Builder().usingServer(`http://127.0.0.1:${port}`)
     .withCapabilities({ browserName: "wry", "tauri:options": { application: path.resolve(ui, "../target/debug/iriebook-tauri-ui") } }).build();
   const button = text => By.xpath(`//button[normalize-space()='${text}']`);
-  await (await driver.wait(until.elementLocated(button("Create translation edition")), 20000)).click();
-  await driver.findElement(By.css("input[id$='-name']")).sendKeys("Literary English");
-  await driver.findElement(By.css("input[id$='-folder']")).sendKeys("english");
-  await driver.findElement(By.css("input[id$='-target']")).sendKeys("en");
-  await driver.findElement(button("Create edition")).click();
-  const editionPath = path.join(path.dirname(original), "translations/english/manuscript.md");
+  await createTranslationEdition(driver, { name: "Literary English", sourceName: "Original title" });
+  const editionPath = path.join(path.dirname(original), "translations/en/manuscript.md");
   await driver.wait(async () => existsSync(editionPath) && (await driver.findElements(By.css("[data-testid='book-item']"))).length === 2, 15000);
-  const choose = async value => {
-    await driver.findElement(By.css(`#edition-filter option[value='${value}']`)).click();
+  const firstEditionBytes = readFileSync(editionPath);
+
+  // A second same-language creation must allocate the next folder and must not
+  // touch the first edition's files.
+  await createTranslationEdition(driver, { name: "Second Literary English", sourceName: "Original title" });
+  const secondEditionPath = path.join(path.dirname(original), "translations/en-2/manuscript.md");
+  await driver.wait(async () => existsSync(secondEditionPath)
+    && (await driver.findElements(By.css("[data-testid='book-item']"))).length === 3, 15000,
+    "second same-language edition did not appear");
+  assert.deepEqual(readFileSync(editionPath), firstEditionBytes,
+    "second creation changed the first edition's manuscript");
+  assert.ok(existsSync(secondEditionPath), "second same-language edition did not use en-2");
+
+  // Workflow shortcuts must open the correct tools; Manuscript remains the editing surface.
+  await switchTab(driver, "Translations");
+  await waitForTranslationWorkspace(driver);
+  const clickWorkflow = async key => {
+    await driver.wait(async () => {
+      for (const element of await driver.findElements(By.css(`[data-workflow-step='${key}']`))) {
+        try {
+          if (await element.isDisplayed()) { await element.click(); return true; }
+        } catch { /* re-render */ }
+      }
+      return false;
+    }, 10000, `${key} workflow shortcut did not appear`);
   };
-  await choose("translations");
+  await clickWorkflow("translate");
+  await waitForTabSelected(driver, "Translate");
+  await clickWorkflow("review");
+  await waitForTabSelected(driver, "Review & assess");
+  await openManuscript(driver);
+  await driver.wait(async () => driver.executeScript(
+    "return [...document.querySelectorAll('section[aria-label=\\'Bilingual editorial workspace\\'] .cm-content[aria-label=\\'Translation Markdown\\']')].some(e => !!e.offsetParent);"
+  ), 5000, "Manuscript did not restore the editors");
+
+  // The Books filter is intentionally hidden for now. Exercise the live tab
+  // navigation instead of clicking a hidden control.
+  const visibleFilter = async () => {
+    for (const element of await driver.findElements(By.css("#edition-filter"))) {
+      try { if (await element.isDisplayed()) return true; } catch { /* re-render */ }
+    }
+    return false;
+  };
+  assert.equal(await visibleFilter(), false, "the Books edition filter must stay hidden");
+  await switchTab(driver, "Translations");
+  await waitForTranslationWorkspace(driver);
+  await switchTab(driver, "Books");
   await driver.wait(async () => {
     const rows = await driver.findElements(By.css("[data-testid='book-item']"));
-    return rows.length === 1 && await rows[0].getAttribute("data-book-path") === editionPath;
-  }, 10000);
-  await choose("originals");
-  await driver.wait(async () => {
-    const rows = await driver.findElements(By.css("[data-testid='book-item']"));
-    return rows.length === 1 && await rows[0].getAttribute("data-book-path") === original;
-  }, 10000);
-  console.log(`PASS: native edition creation and filters; fixtures retained at ${temp}`);
+    return rows.length === 3;
+  }, 10000, "Book rows did not return after tab navigation");
+  const paths = await Promise.all((await driver.findElements(By.css("[data-testid='book-item']")))
+    .map(row => row.getAttribute("data-book-path")));
+  assert.ok(paths.includes(original) && paths.includes(editionPath) && paths.includes(secondEditionPath),
+    `tab navigation lost a book: ${paths}`);
+  console.log(`PASS: native same-language edition allocation and Books/Translations navigation; fixtures retained at ${temp}`);
 } finally {
   try { if (driver) await driver.quit(); }
   finally { for (const child of owned.reverse()) child.kill("SIGTERM"); }

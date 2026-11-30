@@ -33,6 +33,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition } from "./e2e-translation-creation.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -193,7 +194,7 @@ async function openTranslations() {
   const active = await driver.executeScript("return document.querySelector(\"[role='tab'][aria-selected='true']\")?.textContent;");
   if (active !== "Translations") await press(By.xpath("//button[@role='tab' and normalize-space()='Translations']"));
   await driver.wait(async () => driver.executeScript(
-    "const s = document.querySelector(\"section[aria-label='Bilingual editorial workspace']\"); return !!(s && s.offsetParent);"),
+    "const sections = document.querySelectorAll(\"section[aria-label='Bilingual editorial workspace']\"); return [...sections].some(s => !!s.offsetParent);"),
     30000, "editorial workspace never became visible");
 }
 async function openEditionRow() {
@@ -395,17 +396,7 @@ try {
   await setStubMode({ target: "ready", delay_ms: 100 });
 
   driver = await bootSession();
-  await driver.wait(async () => (await driver.findElements(By.css("li[data-testid='book-item']"))).length >= 1, 30000, "book list did not load");
-  await press(By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"));
-  await press(button("Create translation edition"));
-  await (await locate(By.css("input[id$='-name']"))).sendKeys("Proposal review");
-  await (await locate(By.css("input[id$='-folder']"))).sendKeys("m59-en");
-  await (await locate(By.css("input[id$='-target']"))).sendKeys("en");
-  await press(button("Create edition"));
-  await locate(By.css("li[data-sonner-toast][data-type='success']"), 15000, "edition creation toast not shown");
-  await settleToasts();
-  await driver.wait(async () => (await driver.findElements(By.css("li[data-testid='book-item']"))).length === 2, 30000, "edition row did not appear");
-  await openEditionRow();
+  await createTranslationEdition(driver, { name: "Proposal review", folder: "m59-en", returnToBooks: false });
   await openTranslations();
 
   const ids = chapterIds();
