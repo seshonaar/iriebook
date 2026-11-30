@@ -26,6 +26,7 @@ export function useTranslationAuto(
   const [running, setRunning] = useState(false);
   const [includeExisting, setIncludeExisting] = useState(false);
   const runId = useRef<string | null>(null);
+  const settledRun = useRef<string | null>(null);
   const previewSequence = useRef(0);
   const includeExistingRef = useRef(includeExisting);
   includeExistingRef.current = includeExisting;
@@ -58,10 +59,13 @@ export function useTranslationAuto(
     const remember = (view: AutoTranslationProgressView) => {
       if (!alive || view.book_path !== bookPath) return;
       if (view.state === "running") {
+        if (settledRun.current === view.run_id) return;
         runId.current = view.run_id;
         setRunning(true);
         setOutcome(null);
       } else {
+        settledRun.current = view.run_id;
+        runId.current = null;
         setRunning(false);
       }
       setProgress(view);
@@ -77,6 +81,7 @@ export function useTranslationAuto(
     unlisteners.push(
       events.translationAutoFinishedEvent.listen(event => {
         if (!alive || event.payload.book_path !== bookPath) return;
+        settledRun.current = event.payload.run_id;
         runId.current = null;
         setRunning(false);
         setOutcome(event.payload);
@@ -121,8 +126,11 @@ export function useTranslationAuto(
       setError(result.error);
       return null;
     }
-    runId.current = result.data;
-    setRunning(true);
+    // A fast draft can finish before its start command replies.
+    if (settledRun.current !== result.data) {
+      runId.current = result.data;
+      setRunning(true);
+    }
     return result.data;
   }, [bookPath, libraryPath, chapter]);
 

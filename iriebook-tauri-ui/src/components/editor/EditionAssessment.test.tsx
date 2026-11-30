@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, type AssessmentView, type EditorWorkspace } from "../../bindings";
+import { commands, type AssessmentView, type EditorWorkspace, type OverlaySpan } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
 
 function workspace(text: string): EditorWorkspace {
@@ -34,6 +34,7 @@ function assessment(): AssessmentView {
       coverage: "complete",
       missing_batches: [],
       output_limited_batches: [],
+      rejected_finding_count: 0,
       verdict: "needs_attention",
       planned_batches: 1,
       stale: false,
@@ -74,6 +75,35 @@ describe("assessment apply in the mounted editor", () => {
         workspace: workspace("One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n"),
       },
     });
+  });
+
+  it("starts an optional AI review directly from the saved draft, including in fullscreen", async () => {
+    vi.mocked(commands.translationAssessmentStart).mockResolvedValue({
+      status: "ok", data: {
+        state: "existing", operation: null, message: null, reason: null, source_passages: null,
+        translation_passages: null, alignment_location: null,
+      },
+    });
+    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
+    const translation = await screen.findByRole("textbox", { name: "editor.translation" });
+    const fullscreen = screen.getByRole("button", { name: "editor.enterFullscreen" });
+    const dialog = fullscreen.closest("dialog")!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+    fireEvent.click(fullscreen);
+
+    expect(screen.getByRole("button", { name: "editor.accept" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("button", { name: "editor.workflow.reviewWithAi" }));
+    await waitFor(() => expect(commands.translationAssessmentStart).toHaveBeenCalledExactlyOnceWith(
+      "/library/edition/manuscript.md", { chapter: "c0", connection: null, library_path: "/library" },
+    ));
+    const workspace = screen.getByRole("dialog", { name: "editor.chapterView" });
+    expect(within(workspace).getByTestId("assessment-report")).toBeVisible();
+    fireEvent.click(within(workspace).getByRole("button", { name: "editor.workflow.backToTranslation" }));
+    await waitFor(() => expect(translation).toHaveFocus());
+    expect(screen.getByRole("textbox", { name: "editor.translation" })).toBe(translation);
+    expect(commands.translationAutoStart).not.toHaveBeenCalled();
+    expect(commands.editorialSettle).not.toHaveBeenCalled();
   });
 
   it("opens the first visible alignment difference without changing the manuscript", async () => {
@@ -134,6 +164,52 @@ describe("assessment apply in the mounted editor", () => {
     fireEvent.click(within(screen.getByRole("region", { name: "editor.translation" }))
       .getByRole("button", { name: "editor.undo" }));
     expect(view.state.sliceDoc()).toBe("One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n");
+  });
+
+  it("steps through findings and previews, applies, and undoes a correction from the translation toolbar", async () => {
+    const first: OverlaySpan = {
+      id: "finding:first", side: "translation", kind: "finding", start: 0, end: 3,
+      snapshot_id: "snapshot-current", detail: "An earlier finding", suggested_text: null,
+      finding_id: "first", knowledge_id: null, category: "phrasing", severity: "minor",
+      target: "One", applicability: "no-suggestion", source_term: null, preferred: null,
+      change_id: null, action: null, target_state: null,
+    };
+    vi.mocked(commands.translationOverlays).mockResolvedValue({
+      status: "ok", data: { source_snapshot_id: "source", translation_snapshot_id: "snapshot-current", spans: [
+        first, { ...first, id: "finding:finding-1", finding_id: "finding-1", start: 23, end: 45,
+          target: "The lantern burned low.", detail: "The dry tone turned lyrical.",
+          suggested_text: "The lantern guttered.", applicability: "ready" },
+      ] },
+    });
+    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
+    const translation = await screen.findByRole("textbox", { name: "editor.translation" });
+    const view = EditorView.findFromDOM(translation)!;
+    const editor = within(screen.getByRole("region", { name: "editor.translation" }));
+    const ribbon = editor.getByRole("toolbar");
+    const toolbar = within(ribbon);
+    const next = await toolbar.findByRole("button", { name: "editor.overlay.nextFinding" });
+    fireEvent.click(next);
+    expect(toolbar.getByRole("combobox")).toHaveValue("finding:first");
+    expect(editor.getByTestId("overlay-activation")).toHaveTextContent("An earlier finding");
+    expect(ribbon).not.toContainElement(editor.getByTestId("overlay-activation"));
+    expect(toolbar.queryByRole("button", { name: "translation.assessment.preview" })).not.toBeInTheDocument();
+    fireEvent.click(next);
+    expect(toolbar.getByRole("combobox")).toHaveValue("finding:finding-1");
+    expect(editor.getByTestId("overlay-activation")).toHaveTextContent("The dry tone turned lyrical.");
+    expect(view.state.selection.main.from).toBe(23);
+    fireEvent.click(toolbar.getByRole("button", { name: "editor.overlay.previousFinding" }));
+    expect(toolbar.getByRole("combobox")).toHaveValue("finding:first");
+    fireEvent.click(next);
+    fireEvent.click(await toolbar.findByRole("button", { name: "translation.assessment.preview" }));
+    const preview = await editor.findByTestId("toolbar-assessment-preview");
+    expect(preview).toHaveTextContent("The lantern guttered.");
+    expect(ribbon).not.toContainElement(preview);
+    expect(commands.translationAssessmentApply).not.toHaveBeenCalled();
+    fireEvent.click(toolbar.getByRole("button", { name: "translation.assessment.apply" }));
+    await waitFor(() => expect(view.state.sliceDoc()).toContain("The lantern guttered."));
+    expect(commands.translationAssessmentApply).toHaveBeenCalledTimes(1);
+    fireEvent.click(toolbar.getByRole("button", { name: "editor.undo" }));
+    expect(view.state.sliceDoc()).toContain("The lantern burned low.");
   });
 });
 

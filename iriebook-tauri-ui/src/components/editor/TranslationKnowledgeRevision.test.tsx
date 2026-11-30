@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type KnowledgeRevisionView } from "../../bindings";
+import { useKnowledgeRevision } from "../../hooks/useKnowledgeRevision";
 import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
 
 const operation = {
@@ -27,6 +28,11 @@ function view(): KnowledgeRevisionView {
   };
 }
 
+function Review({ chapter = "chapter-1", acceptance = "acceptance-1" }) {
+  const revision = useKnowledgeRevision("/library/edition/manuscript.md", "/library", chapter, true);
+  return <TranslationKnowledgeRevision revision={revision} chapter={chapter} acceptance={acceptance} />;
+}
+
 describe("knowledge revision review", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -38,8 +44,7 @@ describe("knowledge revision review", () => {
   });
 
   it("says whether a before version exists for the review to compare against", async () => {
-    render(<TranslationKnowledgeRevision bookPath="/library/edition/manuscript.md" libraryPath="/library"
-      chapter="chapter-1" acceptance="acceptance-1" active />);
+    render(<Review />);
     const before = await screen.findByTestId("knowledge-revision-before");
     expect(before).toHaveAttribute("data-available", "true");
     expect(before).toHaveTextContent("knowledge.revision.beforeAvailable");
@@ -48,15 +53,13 @@ describe("knowledge revision review", () => {
       status: "ok",
       data: { ...view(), before_available: false },
     });
-    render(<TranslationKnowledgeRevision bookPath="/library/edition/manuscript.md" libraryPath="/library"
-      chapter="chapter-2" acceptance="acceptance-2" active />);
+    render(<Review chapter="chapter-2" acceptance="acceptance-2" />);
     const missing = await screen.findAllByTestId("knowledge-revision-before");
     expect(missing[missing.length - 1]).toHaveAttribute("data-available", "false");
   });
 
   it("requires an explicit decision for every item and sends the complete set", async () => {
-    render(<TranslationKnowledgeRevision bookPath="/library/edition/manuscript.md" libraryPath="/library"
-      chapter="chapter-1" acceptance="acceptance-1" active />);
+    render(<Review />);
 
     const row = await screen.findByTestId("knowledge-change-change-1");
     const approve = screen.getByTestId("knowledge-revision-approve");

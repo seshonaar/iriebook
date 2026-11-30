@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
 import type {
@@ -7,7 +7,6 @@ import type {
   KnowledgeKindInput,
 } from "../../bindings";
 import { useTranslationKnowledge } from "../../hooks/useTranslationKnowledge";
-import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
 import { TranslationKnowledgeImport } from "./TranslationKnowledgeImport";
 
 const CATEGORIES = [
@@ -23,16 +22,14 @@ type Category = (typeof CATEGORIES)[number];
 export function TranslationKnowledgePanel({
   bookPath,
   libraryPath,
-  chapterId,
-  acceptanceId,
+  chapterReview,
   active,
   attached,
   onChanged,
 }: {
   bookPath: string;
   libraryPath: string;
-  chapterId?: string;
-  acceptanceId?: string | null;
+  chapterReview?: ReactNode;
   active: boolean;
   attached: boolean;
   onChanged?: () => void;
@@ -106,16 +103,7 @@ export function TranslationKnowledgePanel({
         </ul>
       </section>
 
-      {chapterId && (
-        <TranslationKnowledgeRevision
-          bookPath={bookPath}
-          libraryPath={libraryPath}
-          chapter={chapterId}
-          acceptance={acceptanceId ?? null}
-          active={active && attached}
-          onChanged={onChanged}
-        />
-      )}
+      {chapterReview}
 
       <TranslationKnowledgeImport
         bookPath={bookPath}

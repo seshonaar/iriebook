@@ -5,11 +5,27 @@ import {
   type KnowledgeDecisionInput,
   type KnowledgeRevisionApprovalView,
   type KnowledgeRevisionOperationView,
+  type KnowledgeRevisionRecordView,
   type KnowledgeRevisionStartView,
   type KnowledgeRevisionView,
 } from "../bindings";
 
 const EMPTY: KnowledgeRevisionView = { chapter: "", operations: [], latest: null, before_available: false };
+
+export function isKnowledgeRevisionRunning(status: string | undefined) {
+  return status === "planned" || status === "running" || status === "cancel_requested";
+}
+
+export function isKnowledgeRevisionFinished(record: KnowledgeRevisionRecordView | null | undefined) {
+  return record?.status === "applied" || record?.status === "no_change";
+}
+
+export function knowledgeReviewForAcceptance(view: KnowledgeRevisionView, chapter: string, acceptance: string | null) {
+  const matches = view.chapter === chapter && acceptance !== null;
+  const record = matches && view.latest?.acceptance === acceptance ? view.latest : null;
+  const operation = matches ? view.operations.find(candidate => candidate.acceptance === acceptance) ?? null : null;
+  return { record, operation, running: isKnowledgeRevisionRunning(operation?.status) };
+}
 
 /**
  * Review state comes only from command results and post-event reloads. The hook never predicts
@@ -29,32 +45,39 @@ export function useKnowledgeRevision(
   const [approval, setApproval] = useState<KnowledgeRevisionApprovalView | null>(null);
   const chapterRef = useRef(chapter);
   chapterRef.current = chapter;
+  const loadSequence = useRef(0);
   const failedStart = useRef<string | null>(null);
 
   const reload = useCallback(async () => {
     if (!active || !bookPath || !chapterRef.current) return;
-    const result = await commands.translationKnowledgeRevisionView(bookPath, chapterRef.current);
-    if (result.status === "error") {
-      setError(result.error);
-      return;
+    const chapter = chapterRef.current;
+    const sequence = ++loadSequence.current;
+    try {
+      const result = await commands.translationKnowledgeRevisionView(bookPath, chapter);
+      if (sequence !== loadSequence.current || chapter !== chapterRef.current) return;
+      if (result.status === "error") throw new Error(result.error);
+      setView(result.data);
+      setError(null);
+    } catch (cause) {
+      if (sequence === loadSequence.current && chapter === chapterRef.current) setError(String(cause));
     }
-    setView(result.data);
-    setError(null);
   }, [active, bookPath]);
 
   useEffect(() => {
     setStartView(null);
     setApproval(null);
     void reload();
+    return () => { loadSequence.current += 1; };
   }, [reload, chapter]);
 
   useEffect(() => {
     if (!active) return;
     const unlisteners = [
-      events.knowledgeRevisionProgressEvent.listen(() => void reload()),
-      events.knowledgeRevisionFinishedEvent.listen(() => {
-        setBusy(false);
-        void reload();
+      events.knowledgeRevisionProgressEvent.listen(({ payload }) => {
+        if (payload.chapter === chapterRef.current) void reload();
+      }),
+      events.knowledgeRevisionFinishedEvent.listen(({ payload }) => {
+        if (payload.operation.chapter === chapterRef.current) void reload();
       }),
       events.knowledgeRevisionFailedEvent.listen(payload => {
         failedStart.current = payload.payload;

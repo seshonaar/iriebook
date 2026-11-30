@@ -2,37 +2,43 @@ import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
 import type { KnowledgeChangeView, KnowledgeDecisionInput } from "../../bindings";
-import { useKnowledgeRevision } from "../../hooks/useKnowledgeRevision";
+import {
+  isKnowledgeRevisionFinished, isKnowledgeRevisionRunning, knowledgeReviewForAcceptance, type useKnowledgeRevision,
+} from "../../hooks/useKnowledgeRevision";
 
 /** Presentation only: the durable proposal, decisions and approval live in shared Rust. */
 export function TranslationKnowledgeRevision({
-  bookPath,
-  libraryPath,
+  revision,
   chapter,
   acceptance,
-  active,
-  onChanged,
+  guided = false,
+  disabled = false,
 }: {
-  bookPath: string;
-  libraryPath: string;
+  revision: ReturnType<typeof useKnowledgeRevision>;
   chapter: string;
   acceptance: string | null;
-  active: boolean;
-  onChanged?: () => void;
+  guided?: boolean;
+  disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const revision = useKnowledgeRevision(bookPath, libraryPath, chapter, active, onChanged);
-  const record = revision.view.latest;
-  const operation = record
-    ? revision.view.operations.find(candidate => candidate.id === record.operation) ?? null
-    : revision.view.operations[0] ?? null;
+  const review = knowledgeReviewForAcceptance(revision.view, chapter, acceptance);
+  const currentView = revision.view.chapter === chapter ? revision.view : null;
+  const record = guided ? review.record : currentView?.latest ?? null;
+  const operation = guided ? review.operation : currentView?.operations.find(candidate =>
+    !record || candidate.id === record.operation) ?? null;
+  const complete = isKnowledgeRevisionFinished(record);
+  const title = t(guided ? "editor.workflow.knowledgeSuggestions" : "knowledge.revision.title");
   const [decisions, setDecisions] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     setDecisions(Object.fromEntries((record?.decisions ?? []).map(decision => [decision.change, decision.accepted])));
   }, [record?.revision]);
 
-  const running = operation !== null && ["planned", "running", "cancel_requested"].includes(operation.status);
+  const running = isKnowledgeRevisionRunning(operation?.status);
+  const controlsDisabled = disabled || revision.busy;
+  const applying = record?.status === "applying";
+  const canApply = guided ? (record?.can_review && record.changes.length > 0) || applying : !complete;
+  const needsReconciliation = revision.approval?.state === "needs_reconciliation";
   const allDecided = record?.changes.every(change => decisions[change.id] !== undefined) ?? false;
   const decided = useMemo<KnowledgeDecisionInput[]>(
     () => (record?.changes ?? []).flatMap(change =>
@@ -41,27 +47,27 @@ export function TranslationKnowledgeRevision({
   );
 
   return (
-    <section aria-label={t("knowledge.revision.title")} data-testid="knowledge-revision" className="flex flex-col gap-3 rounded border p-3">
+    <section aria-label={title} data-testid="knowledge-revision" className="flex flex-col gap-3 rounded border p-3">
       <div>
-        <h4>{t("knowledge.revision.title")}</h4>
-        <p>{t("knowledge.revision.explanation")}</p>
+        <h4>{title}</h4>
+        <p>{t(guided ? "editor.workflow.knowledgeExplanation" : "knowledge.revision.explanation")}</p>
       </div>
       {revision.error && <p role="alert" className="text-destructive">{revision.error}</p>}
       {!acceptance && <p data-testid="knowledge-revision-no-acceptance">{t("knowledge.revision.noAcceptance")}</p>}
       {acceptance && (
-        <p data-testid="knowledge-revision-before" data-available={revision.view.before_available}>
-          {revision.view.before_available
+        <p data-testid="knowledge-revision-before" data-available={currentView?.before_available ?? false}>
+          {currentView?.before_available
             ? t("knowledge.revision.beforeAvailable")
             : t("knowledge.revision.beforeMissing")}
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!acceptance || revision.busy || running}
+        {!guided && <Button type="button" disabled={!acceptance || controlsDisabled || running}
           onClick={() => acceptance && void revision.start(acceptance)}>
           {operation?.status === "incomplete" ? t("knowledge.revision.resume") : t("knowledge.revision.start")}
-        </Button>
-        {operation && ["planned", "running", "cancel_requested"].includes(operation.status) && (
-          <button type="button" disabled={revision.busy || operation.status === "cancel_requested"}
+        </Button>}
+        {operation && running && (
+          <button type="button" disabled={controlsDisabled || operation.status === "cancel_requested"}
             onClick={() => void revision.cancel(operation)}>
             {t("knowledge.revision.cancel")}
           </button>
@@ -74,7 +80,7 @@ export function TranslationKnowledgeRevision({
         </div>
       )}
       {operation && (
-        <p data-testid="knowledge-revision-operation" data-status={operation.status}>
+        <p role={running ? "status" : undefined} data-testid="knowledge-revision-operation" data-status={operation.status}>
           {t("knowledge.revision.operation", {
             status: t(`knowledge.revision.operationStatus.${operation.status}`),
             completed: operation.completed_batches,
@@ -84,40 +90,45 @@ export function TranslationKnowledgeRevision({
       )}
       {record && (
         <div data-testid="knowledge-revision-record" data-status={record.status}>
-          <p>{t("knowledge.revision.status", { status: t(`knowledge.revision.recordStatus.${record.status}`) })}</p>
-          <p>{t("knowledge.revision.baseline", { revision: record.baseline_knowledge_revision ?? t("knowledge.entries.none") })}</p>
-          {record.changes.length === 0 && <p data-testid="knowledge-revision-empty">{t("knowledge.revision.empty")}</p>}
+          {!guided && <p>{t("knowledge.revision.status", { status: t(`knowledge.revision.recordStatus.${record.status}`) })}</p>}
+          {!guided && <p>{t("knowledge.revision.baseline", { revision: record.baseline_knowledge_revision ?? t("knowledge.entries.none") })}</p>}
+          {record.changes.length === 0 && (!guided || record.can_review || complete) && <p data-testid="knowledge-revision-empty">
+            {t(guided ? "editor.workflow.noKnowledge" : "knowledge.revision.empty")}
+          </p>}
           <ul className="flex flex-col gap-2">
             {record.changes.map(change => (
               <KnowledgeChangeRow key={change.id} change={change}
                 decision={decisions[change.id]}
-                busy={revision.busy}
+                busy={controlsDisabled || (guided && !record.can_review)}
+                guided={guided}
                 decide={accepted => setDecisions(previous => ({ ...previous, [change.id]: accepted }))} />
             ))}
           </ul>
-          {record.status !== "applied" && record.status !== "no_change" && (
+          {(canApply || needsReconciliation) && (
             <div className="mt-2 flex flex-wrap gap-2">
-              <Button type="button" data-testid="knowledge-revision-approve"
-                disabled={revision.busy || !allDecided}
+              {canApply && <Button type="button" data-testid="knowledge-revision-approve"
+                disabled={controlsDisabled || (!applying && !allDecided)}
                 onClick={() => operation && void revision.apply(operation.id, decided)}>
-                {t("knowledge.revision.approve")}
-              </Button>
-              {revision.approval?.state === "needs_reconciliation" && (
-                <Button type="button" disabled={revision.busy}
+                {t(guided
+                  ? (applying ? "editor.workflow.finishKnowledge" : "editor.workflow.saveKnowledge")
+                  : "knowledge.revision.approve")}
+              </Button>}
+              {needsReconciliation && (
+                <Button type="button" disabled={controlsDisabled}
                   onClick={() => operation && void revision.reconcile(operation.id)}>
                   {t("knowledge.revision.reconcile")}
                 </Button>
               )}
             </div>
           )}
-          {!allDecided && record.changes.length > 0 && <p>{t("knowledge.revision.needsDecisions")}</p>}
+          {!allDecided && record.changes.length > 0 && <p>{t(guided ? "editor.workflow.chooseKnowledge" : "knowledge.revision.needsDecisions")}</p>}
           {revision.approval && (
             <div role="status" data-testid="knowledge-revision-approval" data-state={revision.approval.state}>
               <p>{t(`knowledge.revision.approvalState.${revision.approval.state}`, {
                 changed: revision.approval.changed.join(", "),
                 target: revision.approval.conflict_target ?? "",
               })}</p>
-              {revision.approval.knowledge_revision && (
+              {!guided && revision.approval.knowledge_revision && (
                 <p>{t("knowledge.revision.appliedRevision", { revision: revision.approval.knowledge_revision })}</p>
               )}
             </div>
@@ -132,11 +143,13 @@ function KnowledgeChangeRow({
   change,
   decision,
   busy,
+  guided,
   decide,
 }: {
   change: KnowledgeChangeView;
   decision: boolean | undefined;
   busy: boolean;
+  guided: boolean;
   decide: (accepted: boolean) => void;
 }) {
   const { t } = useTranslation();
@@ -147,11 +160,13 @@ function KnowledgeChangeRow({
         <strong>{t(`knowledge.revision.action.${change.action}`)}</strong>
         {change.category && <span>{t(`knowledge.category.${change.category}`)}</span>}
         <button type="button" disabled={busy} aria-pressed={decision === true}
-          onClick={() => decide(true)}>{t("knowledge.revision.accept")}</button>
+          onClick={() => decide(true)}>{t(guided ? "editor.workflow.keepKnowledge" : "knowledge.revision.accept")}</button>
         <button type="button" disabled={busy} aria-pressed={decision === false}
-          onClick={() => decide(false)}>{t("knowledge.revision.reject")}</button>
+          onClick={() => decide(false)}>{t(guided ? "editor.workflow.dismissKnowledge" : "knowledge.revision.reject")}</button>
         {decision !== undefined && (
-          <span>{t(decision ? "knowledge.revision.decisionAccepted" : "knowledge.revision.decisionRejected")}</span>
+          <span>{t(guided
+            ? (decision ? "editor.workflow.knowledgeKept" : "editor.workflow.knowledgeDismissed")
+            : (decision ? "knowledge.revision.decisionAccepted" : "knowledge.revision.decisionRejected"))}</span>
         )}
       </div>
       {change.text && <p className="whitespace-pre-wrap">{change.text}</p>}
