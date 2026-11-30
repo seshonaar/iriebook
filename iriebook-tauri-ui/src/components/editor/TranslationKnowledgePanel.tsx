@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type {
   KnowledgeEntryDraft,
   KnowledgeEntryView,
@@ -68,9 +69,9 @@ export function TranslationKnowledgePanel({
       <section aria-label={t("knowledge.entries.title")} className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h4>{t("knowledge.entries.title")}</h4>
-          <button type="button" disabled={knowledge.busy || !attached} onClick={() => setAdding(value => !value)}>
+          <Button type="button" variant={adding ? "outline" : "default"} disabled={knowledge.busy || !attached} onClick={() => setAdding(value => !value)}>
             {adding ? t("knowledge.entries.cancel") : t("knowledge.entries.add")}
-          </button>
+          </Button>
         </div>
         <p>{t("knowledge.entries.explanation")}</p>
         {/* A durability token, not a human revision label: it is the only visible proof that
@@ -160,14 +161,14 @@ function InstructionCard({
         className="rounded border p-2"
       />
       <p>{value ? t("knowledge.manualInstructions.hash", { hash: value.hash }) : t("knowledge.manualInstructions.none")}</p>
-      <button
+      <Button
         type="button"
         disabled={busy}
         aria-label={t(`knowledge.manualInstructions.save.${level}`)}
         onClick={() => void save(value?.hash ?? null, text)}
       >
         {t(`knowledge.manualInstructions.save.${level}`)}
-      </button>
+      </Button>
     </div>
   );
 }
@@ -313,7 +314,7 @@ function KnowledgeDraftForm({
         <textarea value={rationale} onChange={event => setRationale(event.target.value)} rows={2} />
       </label>
       <div className="flex gap-2">
-        <button type="submit" disabled={busy}>{submitLabel}</button>
+        <Button type="submit" disabled={busy}>{submitLabel}</Button>
         <button type="button" disabled={busy} onClick={cancel}>{t("knowledge.entries.cancel")}</button>
       </div>
     </form>

@@ -33,16 +33,18 @@
   },
   "edition": {
     "create": "Create translation edition",
+    "openTools": "Open translation tools",
     "description": "Create an independent edition of {{name}}. Its manuscript starts empty; no AI call is made.",
+    "source": "Source manuscript",
+    "chooseSource": "Choose a source manuscript",
     "name": "Edition name",
-    "folder": "Edition folder",
     "sourceLanguage": "Source language tag (e.g. ro)",
     "targetLanguage": "Target language tag (e.g. en or de)",
     "confirm": "Create edition",
     "cancel": "Cancel",
     "creating": "Creating edition...",
     "error": "Could not create edition",
-    "created": "Edition created. Choose All translations to find it; your current book and processing selections are unchanged.",
+    "created": "Translation edition created.",
     "label": "{{name}} · {{language}} translation"
   },
   "lineage": {

@@ -1,14 +1,16 @@
-import { useLayoutEffect, useRef } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Compartment, EditorState } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView, placeholder as markdownPlaceholder, type Command } from "@codemirror/view";
 import type { OverlaySpan } from "../../bindings";
+import { cn } from "../../lib/utils";
 import { createMarkdownState, markdownLock } from "./markdownState";
+import { markdownParagraphNumbers } from "./markdownParagraphNumbers";
 import { applyOverlays, markdownOverlays, overlaySpanAt } from "./markdownOverlays";
 import { overlayLabel, overlayTitle } from "./overlayText";
-import { markdownTarget, navigateMarkdown, type MarkdownTarget } from "./markdownNavigation";
+import { markdownTarget, navigateMarkdown, type MarkdownLineTarget, type MarkdownTarget } from "./markdownNavigation";
 
 interface MarkdownEditorProps {
   /** Change ONLY when explicitly loading a different chapter/review revision.
@@ -16,10 +18,12 @@ interface MarkdownEditorProps {
   documentKey: string;
   initialText: string;
   label: string;
+  className?: string;
   readOnly?: boolean;
+  paragraphNumbers?: boolean;
   placeholder?: string;
   onChange?: (text: string) => void;
-  target?: MarkdownTarget;
+  target?: MarkdownTarget | MarkdownLineTarget;
   /** A checked external edit (for example an applied finding) to load as one undoable
    * transaction. Same-key saves leave this undefined. */
   externalText?: string;
@@ -27,22 +31,24 @@ interface MarkdownEditorProps {
   overlays?: OverlaySpan[];
   overlaySide?: "source" | "translation";
   onOverlayActivate?: (span: OverlaySpan) => void;
+  scrollContainerRef?: Ref<HTMLElement | null>;
 }
 
 /** Replaceable Markdown widget. Persistence and chapter workflows stay in Rust. */
-export function MarkdownEditor({ documentKey, initialText, label, readOnly = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, onOverlayActivate }: MarkdownEditorProps) {
+export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, onOverlayActivate, scrollContainerRef }: MarkdownEditorProps) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const lock = useRef(new Compartment());
   const attributes = useRef(new Compartment());
+  const gutter = useRef(new Compartment());
   const phrases = useRef(new Compartment());
-  const current = useRef({ initialText, label, readOnly, placeholder, onChange, overlays, onOverlayActivate });
+  const current = useRef({ initialText, label, readOnly, paragraphNumbers, placeholder, onChange, overlays, onOverlayActivate });
   const externalEdit = useRef(false);
   const appliedExternal = useRef<string | undefined>(externalText);
 
   useLayoutEffect(() => {
-    current.current = { initialText, label, readOnly, placeholder, onChange, overlays, onOverlayActivate };
+    current.current = { initialText, label, readOnly, paragraphNumbers, placeholder, onChange, overlays, onOverlayActivate };
   });
 
   useLayoutEffect(() => {
@@ -51,6 +57,7 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
       parent: host.current!,
       state: createMarkdownState(props.initialText, props.readOnly, [
         attributes.current.of(EditorView.contentAttributes.of({ "aria-label": props.label, "aria-readonly": String(props.readOnly), tabindex: "0" })),
+        gutter.current.of(props.paragraphNumbers ? markdownParagraphNumbers : []),
         phrases.current.of([]),
         ...(props.placeholder ? [markdownPlaceholder(props.placeholder)] : []),
         markdownTarget,
@@ -59,9 +66,20 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
           if (update.docChanged && !externalEdit.current) current.current.onChange?.(update.state.sliceDoc());
         }),
         EditorView.theme({
-          "&": { height: "100%", minHeight: "16rem", backgroundColor: "transparent" },
+          "&": { height: "100%", minHeight: "var(--markdown-editor-min-height, 16rem)", backgroundColor: "transparent" },
           ".cm-scroller": { overflow: "auto", fontFamily: "inherit" },
-          ".cm-content": { padding: "1rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+           ".cm-content": { padding: "1rem", whiteSpace: "pre-wrap", overflowWrap: "anywhere", fontSize: "var(--manuscript-font-size, inherit)" },
+           ".cm-cursor": { borderLeft: "3px solid var(--foreground, currentColor)", marginLeft: "-1.5px" },
+           "& .cm-selectionLayer .cm-selectionBackground": {
+             backgroundColor: "color-mix(in srgb, var(--foreground) 16%, transparent)",
+           },
+           "&.cm-focused > .cm-scroller > .cm-layer.cm-selectionLayer .cm-selectionBackground": {
+             backgroundColor: "color-mix(in srgb, var(--status-blue) 35%, transparent)",
+           },
+           "@media (prefers-reduced-motion: reduce)": {
+             // CodeMirror restarts blinking by setting the animation name inline.
+             ".cm-cursorLayer": { animationName: "none !important" },
+           },
           "&.cm-focused": { outline: "2px solid currentColor", outlineOffset: "-2px" },
           ".cm-editor-target": { textDecoration: "underline", textDecorationStyle: "double", backgroundColor: "Highlight", color: "HighlightText" },
           ".cm-overlay": { cursor: "pointer", borderRadius: "2px" },
@@ -76,12 +94,17 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
     return () => { view.current = null; editor.destroy(); };
   }, [documentKey]);
 
+  useImperativeHandle<HTMLElement | null, HTMLElement | null>(
+    scrollContainerRef, () => view.current?.scrollDOM ?? null, [documentKey],
+  );
+
   useLayoutEffect(() => {
     view.current?.dispatch({ effects: [
       lock.current.reconfigure(markdownLock(readOnly)),
       attributes.current.reconfigure(EditorView.contentAttributes.of({ "aria-label": label, "aria-readonly": String(readOnly), tabindex: "0" })),
+      gutter.current.reconfigure(paragraphNumbers ? markdownParagraphNumbers : []),
     ] });
-  }, [label, readOnly, documentKey]);
+  }, [label, readOnly, paragraphNumbers, documentKey]);
 
   useLayoutEffect(() => {
     view.current?.dispatch({ effects: phrases.current.reconfigure(EditorState.phrases.of({
@@ -135,14 +158,14 @@ export function MarkdownEditor({ documentKey, initialText, label, readOnly = fal
   };
 
   return (
-    <section className="flex min-w-0 flex-col rounded border" aria-label={label}
+    <section className={cn("flex min-w-0 flex-col rounded border", className)} aria-label={label}
       onClick={activateOverlay} onKeyDown={activateOverlay}>
-      <div className="flex gap-2 border-b p-2" role="toolbar" aria-label={t("editor.tools")}>
+      <div className="flex flex-wrap gap-1.5 border-b p-2" role="toolbar" aria-label={t("editor.tools")}>
         <button type="button" disabled={readOnly} onClick={() => run(undo)}>{t("editor.undo")}</button>
         <button type="button" disabled={readOnly} onClick={() => run(redo)}>{t("editor.redo")}</button>
         <button type="button" onClick={() => run(openSearchPanel)}>{t("editor.search")}</button>
         {overlays.length > 0 && (
-          <select aria-label={t("editor.overlays")} data-testid={overlaySide ? `overlay-select-${overlaySide}` : "overlay-selector"}
+          <select className="min-w-0 max-w-full" aria-label={t("editor.overlays")} data-testid={overlaySide ? `overlay-select-${overlaySide}` : "overlay-selector"}
             data-overlay-side={overlaySide} defaultValue=""
             onChange={event => {
               const span = overlays.find(candidate => candidate.id === event.target.value);

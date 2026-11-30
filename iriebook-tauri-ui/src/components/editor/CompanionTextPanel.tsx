@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type { TFunction } from "i18next";
 import type {
   CompanionFailureCodeView,
@@ -137,14 +138,14 @@ export function CompanionTextPanel({
           </div>
 
           <div className="flex flex-wrap gap-2">
-            <button type="button" data-testid="companion-generate-title" disabled={!canGenerate || !targetReadable(view.title)}
+             <Button type="button" data-testid="companion-generate-title" disabled={!canGenerate || !targetReadable(view.title)}
               onClick={() => void companion.generate("title")}>
               {t("translation.companion.suggestTitle")}
-            </button>
-            <button type="button" data-testid="companion-generate-blurb" disabled={!canGenerate || !targetReadable(view.blurb)}
+             </Button>
+             <Button type="button" data-testid="companion-generate-blurb" disabled={!canGenerate || !targetReadable(view.blurb)}
               onClick={() => void companion.generate("blurb")}>
               {t("translation.companion.suggestBlurb")}
-            </button>
+             </Button>
           </div>
 
           {view.store_issue && (
@@ -173,16 +174,16 @@ export function CompanionTextPanel({
 
                 <div className="flex flex-wrap gap-2">
                   {proposal.available && !proposal.applied && !proposal.source_stale && !proposal.target_stale && proposal.target_is_utf8 && (
-                    <button type="button" disabled={disabled || companion.busy}
-                      data-testid={`companion-apply-${proposal.id}`} onClick={() => applyNormal(proposal)}>
-                      {t("translation.companion.apply")}
-                    </button>
+                     <Button type="button" disabled={disabled || companion.busy}
+                       data-testid={`companion-apply-${proposal.id}`} onClick={() => applyNormal(proposal)}>
+                       {t("translation.companion.apply")}
+                     </Button>
                   )}
                   {proposal.available && !proposal.applied && !proposal.source_stale && proposal.target_stale && proposal.target_equals_suggestion && (
-                    <button type="button" disabled={disabled || companion.busy}
-                      data-testid={`companion-recover-${proposal.id}`} onClick={() => recover(proposal)}>
-                      {t("translation.companion.recover")}
-                    </button>
+                     <Button type="button" disabled={disabled || companion.busy}
+                       data-testid={`companion-recover-${proposal.id}`} onClick={() => recover(proposal)}>
+                       {t("translation.companion.recover")}
+                     </Button>
                   )}
                   {proposal.available && !proposal.applied && !proposal.source_stale && proposal.target_stale && !proposal.target_equals_suggestion && proposal.target_is_utf8 && proposal.current_target && (
                     <button type="button" disabled={disabled || companion.busy}
@@ -207,9 +208,9 @@ export function CompanionTextPanel({
                     <p>{t("translation.companion.overwriteSuggestion")}</p>
                     <pre className="whitespace-pre-wrap">{proposal.proposed_text}</pre>
                     <div className="flex gap-2">
-                      <button type="button" disabled={disabled || companion.busy} onClick={confirmOverwrite}>
-                        {t("translation.companion.confirmReplace")}
-                      </button>
+                       <Button type="button" variant="destructive" disabled={disabled || companion.busy} onClick={confirmOverwrite}>
+                         {t("translation.companion.confirmReplace")}
+                       </Button>
                       <button type="button" disabled={companion.busy} onClick={() => setOverwrite(null)}>
                         {t("translation.companion.cancel")}
                       </button>

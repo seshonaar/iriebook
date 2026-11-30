@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MoreVertical, Trash, Unlink, PencilLine } from "lucide-react";
+import { Languages, MoreVertical, Trash, Unlink, PencilLine } from "lucide-react";
 import { Checkbox } from "./ui/checkbox";
 import {
   Tooltip,
@@ -19,7 +19,7 @@ import {
 } from "./ui/dropdown-menu";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { useAppContext } from "../contexts/AppContext";
-import { openDiffTab } from "../contexts/actions";
+import { openDiffTab, setActiveTab } from "../contexts/actions";
 import { toast } from "sonner";
 
 interface BookItemProps {
@@ -202,6 +202,15 @@ export function BookItem({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {book.identity?.type === "translation" && (
+              <DropdownMenuItem onSelect={() => {
+                onView(index);
+                dispatch(setActiveTab("translations"));
+              }}>
+                <Languages aria-hidden="true" className="mr-2 h-4 w-4" />
+                <span>{t("books.edition.openTools")}</span>
+              </DropdownMenuItem>
+            )}
             {isLinked && (
               <DropdownMenuItem onClick={(e) => {
                 e.stopPropagation();

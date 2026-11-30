@@ -26,7 +26,11 @@ describe("mounted source adoption controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "editor.structure.adopt" }));
     await waitFor(() => expect(screen.queryByTestId("editor-source-adoption")).not.toBeInTheDocument());
     const nav = screen.getByRole("navigation", { name: "editor.chapters" });
-    expect(within(nav).getAllByRole("button").map(button => button.textContent)).toEqual(["old-one", "Inserted", "retained"]);
+    const chapters = within(nav).getAllByRole("button");
+    expect(chapters).toHaveLength(3);
+    expect(chapters[0]).toHaveAccessibleName("old-one");
+    expect(chapters[1]).toHaveAccessibleName("Inserted");
+    expect(chapters[2]).toHaveAccessibleName("retained");
     fireEvent.click(within(nav).getByRole("button", { name: "Inserted" }));
     const content = screen.getByRole("textbox", { name: "editor.translation" });
     expect(content).toHaveAttribute("contenteditable", "true");

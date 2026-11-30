@@ -176,13 +176,17 @@ pub fn editorial_apply(
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_settle(
-    state: State<AppStateHolder>,
+pub async fn editorial_settle(
+    state: State<'_, AppStateHolder>,
     request: EditorWriteRequest,
     library_path: Option<String>,
 ) -> Result<EditorWriteResult, String> {
     let state = state.for_library(library_path.as_deref())?;
-    api::settle(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+    tauri::async_runtime::spawn_blocking(move || {
+        api::settle(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+    })
+    .await
+    .map_err(|e| format!("Editorial save worker failed: {e}"))?
 }
 
 #[tauri::command]

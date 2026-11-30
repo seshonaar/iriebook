@@ -33,6 +33,7 @@ function assessment(): AssessmentView {
       created_at: "2026-01-01T00:00:00Z",
       coverage: "complete",
       missing_batches: [],
+      output_limited_batches: [],
       verdict: "needs_attention",
       planned_batches: 1,
       stale: false,
@@ -50,6 +51,9 @@ function assessment(): AssessmentView {
 
 describe("assessment apply in the mounted editor", () => {
   beforeEach(() => {
+    // jsdom does not provide the geometry CodeMirror uses to reveal a selection.
+    Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+    Range.prototype.getBoundingClientRect = () => new DOMRect();
     vi.clearAllMocks();
     vi.mocked(commands.editorialInspectOpen).mockResolvedValue({
       status: "ok", data: { type: "opened", workspace: workspace("One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n") },
@@ -72,15 +76,59 @@ describe("assessment apply in the mounted editor", () => {
     });
   });
 
+  it("opens the first visible alignment difference without changing the manuscript", async () => {
+    const edition = workspace("One.\r\n🕯️ Two.\r\nThree.");
+    edition.chapters[0].source = "Uno.\r\n\r\nDue.";
+    vi.mocked(commands.editorialInspectOpen).mockResolvedValue({
+      status: "ok", data: { type: "opened", workspace: edition },
+    });
+    vi.mocked(commands.translationAssessmentStart).mockResolvedValue({
+      status: "ok", data: {
+        state: "unaligned", operation: null, message: null, reason: null, source_passages: 2, translation_passages: 1,
+        alignment_location: { source_line: 3, translation_line: 2 },
+      },
+    });
+    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.toolsTab.assess" }), { button: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "translation.assessment.start" }));
+    fireEvent.click(await screen.findByRole("button", { name: "translation.assessment.goToAlignmentDifference" }));
+
+    const translation = screen.getByRole("textbox", { name: "editor.translation" });
+    const view = EditorView.findFromDOM(translation)!;
+    const { from, to } = view.state.selection.main;
+    expect(translation).toHaveFocus();
+    expect(view.state.sliceDoc(from, to)).toBe("🕯️ Two.");
+    expect(view.state.sliceDoc()).toBe(edition.chapters[0].text);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
+    fireEvent.click(screen.getByRole("button", { name: "translation.assessment.goToAlignmentSource" }));
+    const source = screen.getByRole("textbox", { name: "editor.source" });
+    const sourceView = EditorView.findFromDOM(source)!;
+    const range = sourceView.state.selection.main;
+    expect(source).toHaveFocus();
+    expect(sourceView.state.sliceDoc(range.from, range.to)).toBe("Due.");
+    expect(commands.editorialSettle).not.toHaveBeenCalled();
+  });
+
   it("loads the applied text into the mounted widget as one transaction", async () => {
     render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.toolsTab.assess" }), { button: 0 });
     const row = await screen.findByTestId("assessment-finding-finding-1");
+    fireEvent.click(withinRow(row, "translation.assessment.navigate"));
+    const content = screen.getByRole("textbox", { name: "editor.translation" });
+    const view = EditorView.findFromDOM(content)!;
+    expect(content).toHaveFocus();
+    expect(view.state.selection.main.from).toBe(23);
+    expect(view.state.selection.main.to).toBe(45);
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
     fireEvent.click(withinRow(row, "translation.assessment.preview"));
     await screen.findByTestId("assessment-preview-finding-1");
     fireEvent.click(screen.getByText("translation.assessment.apply"));
 
-    const content = screen.getByRole("textbox", { name: "editor.translation" });
-    const view = EditorView.findFromDOM(content)!;
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.manuscript" }), { button: 0 });
+    expect(screen.getByRole("textbox", { name: "editor.translation" })).toBe(content);
     await waitFor(() => expect(view.state.sliceDoc()).toBe("One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n"));
     expect(commands.translationAssessmentApply).toHaveBeenCalledTimes(1);
     fireEvent.click(within(screen.getByRole("region", { name: "editor.translation" }))

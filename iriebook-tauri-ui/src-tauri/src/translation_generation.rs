@@ -223,6 +223,19 @@ pub fn translation_generation_operation(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn translation_generation_set_knowledge_before(
+    state: State<'_, AppStateHolder>,
+    book_path: String,
+    operation: String,
+) -> Result<(), String> {
+    let service = app_state(&state)?.translation_generation();
+    tauri::async_runtime::spawn_blocking(move || service.set_knowledge_before(&book_path, &operation))
+        .await.map_err(|error| error.to_string())?
+        .map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn translation_generation_assembled(
     state: State<'_, AppStateHolder>,
     book_path: String,

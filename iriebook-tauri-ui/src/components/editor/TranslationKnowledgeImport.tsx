@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import { commands, type KnowledgeImportDecisionInput } from "../../bindings";
 import { useKnowledgeImport } from "../../hooks/useKnowledgeImport";
 
@@ -77,10 +78,10 @@ export function TranslationKnowledgeImport({
             <button type="button" disabled={!active} onClick={() => void chooseDonor()}>
               {t("knowledge.import.choose")}
             </button>
-            <button type="button" disabled={!active || importer.busy || !donorPath}
+            <Button type="button" disabled={!active || importer.busy || !donorPath}
               onClick={() => void preview()}>
               {t("knowledge.import.preview")}
-            </button>
+            </Button>
           </div>
           {importer.error && <p role="alert" className="text-destructive">{importer.error}</p>}
           {importer.preview && (
@@ -114,10 +115,10 @@ export function TranslationKnowledgeImport({
                 ))}
               </ul>
               <div className="flex flex-wrap gap-2">
-                <button type="button" disabled={importer.busy || !allDecided}
+                <Button type="button" disabled={importer.busy || !allDecided}
                   onClick={() => void importer.adopt(adoptDecisions())}>
                   {t("knowledge.import.adopt")}
-                </button>
+                </Button>
               </div>
             </div>
           )}
@@ -141,10 +142,10 @@ export function TranslationKnowledgeImport({
             <button type="button" disabled={!active} onClick={() => void chooseDonor(true)}>
               {t("knowledge.import.choose")}
             </button>
-            <button type="button" disabled={!active || importer.busy || !copyDonorPath}
+            <Button type="button" disabled={!active || importer.busy || !copyDonorPath}
               onClick={() => void importer.copyInstructions(copyDonorPath, editionInstructionHash)}>
               {t("knowledge.import.copyInstructions")}
-            </button>
+            </Button>
           </div>
           {importer.copyOutcome && (
             <div role="status" data-testid="knowledge-instruction-copy-outcome" data-state={importer.copyOutcome.state}>

@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { commands, events, type AutoTranslationOutcomeView, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
 
@@ -13,6 +13,36 @@ function fixture(): EditorWorkspace {
 
 describe("mounted bilingual chapter presentation", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: fixture() } }); });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("restores the last selected chapter for each edition and falls back if it was removed", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    });
+    const open = (path: string) => render(<EditionEditor bookPath={path} active />);
+    const first = open("/edition/manuscript.md");
+    await screen.findByRole("textbox", { name: "editor.source" });
+    fireEvent.click(screen.getByRole("button", { name: "Two" }));
+    first.unmount();
+
+    const other = open("/other/manuscript.md");
+    expect(await screen.findByRole("textbox", { name: "editor.source" })).toHaveTextContent("One");
+    other.unmount();
+
+    const reopened = open("/edition/manuscript.md");
+    expect(await screen.findByRole("textbox", { name: "editor.source" })).toHaveTextContent("Two");
+    reopened.unmount();
+
+    const shortened = fixture();
+    shortened.chapters.pop();
+    vi.mocked(commands.editorialInspectOpen).mockResolvedValueOnce({
+      status: "ok", data: { type: "opened", workspace: shortened },
+    });
+    open("/edition/manuscript.md");
+    expect(await screen.findByRole("textbox", { name: "editor.source" })).toHaveTextContent("One");
+  });
 
   it("renders readonly source, editable translation, chapter and source facts", async () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
@@ -36,8 +66,115 @@ describe("mounted bilingual chapter presentation", () => {
       .find(item => item.getAttribute("aria-current") === "step");
     expect(current).toHaveTextContent("editor.workflow.translate");
     expect(screen.getByTestId("chapter-workflow-hint")).toHaveTextContent("editor.workflow.empty");
+    expect(screen.getByRole("tab", { name: "editor.manuscript" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("tab", { name: "editor.toolsTab.translate" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "editor.save" })).toHaveClass("bg-primary");
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
     expect(screen.getByRole("tab", { name: "editor.toolsTab.translate" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "translation.generation.plan" })).toHaveClass("bg-primary");
+    expect(screen.getByRole("button", { name: "translation.generation.start" })).toHaveClass("bg-primary");
     expect(screen.queryByTestId("publication-panel")).not.toBeInTheDocument();
+  });
+
+  it("moves keyboard focus to the chosen chapter tool without remounting the manuscript", async () => {
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    const translation = await screen.findByRole("textbox", { name: "editor.translation" });
+    const workflow = screen.getByRole("list", { name: "editor.workflow.title" });
+    fireEvent.click(within(workflow).getByRole("button", { name: "editor.workflow.review" }));
+    const review = screen.getByRole("tab", { name: "editor.toolsTab.assess" });
+    await waitFor(() => expect(review).toHaveFocus());
+    expect(review).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "editor.chapterTools" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("textbox", { name: "editor.translation" })).not.toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.manuscript" }), { button: 0 });
+    expect(screen.getByRole("textbox", { name: "editor.translation" })).toBe(translation);
+  });
+
+  it("links vertical scroll positions proportionally in both directions only when enabled", async () => {
+    render(<EditionEditor bookPath="/edition/manuscript.md" active />);
+    const source = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "editor.source" }))!.scrollDOM;
+    const translation = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.scrollDOM;
+    const toggle = screen.getByRole("switch", { name: "editor.syncScroll" });
+    Object.defineProperties(source, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
+    Object.defineProperties(translation, {
+      scrollHeight: { value: 450, configurable: true },
+      clientHeight: { value: 250 },
+    });
+    const scroll = (pane: HTMLElement, top: number) => {
+      pane.scrollTop = top;
+      fireEvent.scroll(pane);
+    };
+
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    scroll(source, 400);
+    expect(translation.scrollTop).toBe(0);
+
+    fireEvent.click(toggle);
+    scroll(source, 600);
+    expect(translation.scrollTop).toBe(150);
+    fireEvent.scroll(translation);
+    expect(source.scrollTop).toBe(600);
+    scroll(translation, 50);
+    expect(source.scrollTop).toBe(200);
+    scroll(source, 1000);
+    expect(translation.scrollTop).toBe(200);
+
+    Object.defineProperty(translation, "scrollHeight", { value: 250 });
+    scroll(translation, 0);
+    expect(source.scrollTop).toBe(1000);
+
+    Object.defineProperty(translation, "scrollHeight", { value: 450 });
+    fireEvent.click(toggle);
+    scroll(translation, 80);
+    expect(source.scrollTop).toBe(1000);
+  });
+
+  it("keeps both chapter tabs and the same editor in fullscreen, and remembers the font size on reopen", async () => {
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+    });
+    const mounted = render(<EditionEditor bookPath="/edition/manuscript.md" active />);
+    const translation = await screen.findByRole("textbox", { name: "editor.translation" });
+    const fullscreen = screen.getByRole("button", { name: "editor.enterFullscreen" });
+    const dialog = fullscreen.closest("dialog")!;
+    // jsdom does not implement the native dialog's top-layer methods.
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+
+    fireEvent.click(fullscreen);
+    const expanded = screen.getByRole("dialog", { name: "editor.chapterView" });
+    expect(expanded).toContainElement(translation);
+    expect(within(expanded).getByRole("switch", { name: "editor.syncScroll" })).toBeVisible();
+    const fontSize = within(expanded).getByRole("combobox", { name: "editor.fontSize" });
+    fireEvent.change(fontSize, { target: { value: "22" } });
+    expect(expanded.style.getPropertyValue("--manuscript-font-size")).toBe("22px");
+    expect(storage.get("iriebook.manuscript-font-size")).toBe("22");
+
+    const theme = within(expanded).getByRole("combobox", { name: "editor.manuscriptTheme.label" });
+    expect(theme).toHaveValue("default");
+    fireEvent.change(theme, { target: { value: "old-book" } });
+    expect(translation.closest("section")).toHaveClass("manuscript-old-book");
+    expect(within(expanded).getByRole("textbox", { name: "editor.source" }).closest("section")).toHaveClass("manuscript-old-book");
+
+    fireEvent.mouseDown(within(expanded).getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
+    expect(within(expanded).getByRole("tab", { name: "editor.toolsTab.translate" })).toBeVisible();
+    fireEvent(expanded, new Event("cancel", { cancelable: true }));
+    expect(screen.queryByRole("dialog", { name: "editor.chapterView" })).not.toBeInTheDocument();
+    expect(fullscreen).toHaveFocus();
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.manuscript" }), { button: 0 });
+    expect(screen.getByRole("textbox", { name: "editor.translation" })).toBe(translation);
+
+    mounted.unmount();
+    render(<EditionEditor bookPath="/another/manuscript.md" active />);
+    expect(await screen.findByRole("combobox", { name: "editor.fontSize" })).toHaveValue("22");
+    const reopenedTheme = screen.getByRole("combobox", { name: "editor.manuscriptTheme.label" });
+    expect(reopenedTheme).toHaveValue("old-book");
+    const reopenedTranslation = screen.getByRole("textbox", { name: "editor.translation" });
+    fireEvent.change(reopenedTheme, { target: { value: "default" } });
+    expect(reopenedTranslation.closest("section")).not.toHaveClass("manuscript-old-book");
   });
 
   it("applies an assembled generation draft through the editor save path", async () => {
@@ -67,12 +204,13 @@ describe("mounted bilingual chapter presentation", () => {
     });
 
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
     fireEvent.click(await screen.findByRole("button", { name: "translation.generation.result.use" }));
     await waitFor(() => expect(commands.editorialSettle).toHaveBeenCalledWith(
       expect.objectContaining({ edit: { id: "c0", text: generated }, intent: { type: "save" } }),
       "/library",
     ));
-    expect(await screen.findByText("translation.generation.result.applied")).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "editor.translation" })).toHaveTextContent(generated.trim());
   });
 
   it("keeps editing available during a write and preserves newer input through acknowledgments", async () => {
@@ -81,14 +219,21 @@ describe("mounted bilingual chapter presentation", () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
     const content = await screen.findByRole("textbox", { name: "editor.translation" });
     const view = EditorView.findFromDOM(content)!;
+    const footer = content.closest("dialog")!.lastElementChild;
+    expect(footer).toHaveAttribute("role", "status");
+    expect(footer).toBeEmptyDOMElement();
     act(() => view.dispatch({ changes: { from: 0, insert: "First" } }));
+    expect(screen.getByText("editor.settleBeforeNavigation").parentElement).toBe(footer);
     expect(screen.getByRole("button", { name: "Two" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "editor.save" }));
     await waitFor(() => expect(commands.editorialSettle).toHaveBeenCalledTimes(1));
+    expect(footer).toHaveTextContent("editor.saving");
     expect(content).toHaveAttribute("contenteditable", "true");
     act(() => view.dispatch({ changes: { from: view.state.doc.length, insert: " newer" } }));
     const acknowledged = fixture(); acknowledged.revision = "r2"; acknowledged.chapters[0].text = "First";
     await act(async () => { finish({ status: "ok", data: { workspace: acknowledged, operation_error: null } }); });
+    expect(content.closest("dialog")!.lastElementChild).toBe(footer);
+    expect(footer).toHaveTextContent("editor.settleBeforeNavigation");
     expect(view.state.sliceDoc()).toBe("First newer");
     expect(screen.getByTestId("editor-saved")).toHaveTextContent("editor.pending");
   });
@@ -103,7 +248,11 @@ describe("mounted bilingual chapter presentation", () => {
     );
     vi.mocked(commands.editorialOpen).mockResolvedValue({ status: "ok", data: fixture() });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
-    expect(await screen.findByTestId("auto-translation")).toBeInTheDocument();
+    const autoPanel = await screen.findByTestId("auto-translation");
+    const disclosure = autoPanel.closest("details")!;
+    expect(disclosure).not.toHaveAttribute("open");
+    expect(disclosure.querySelector(":scope > summary")).toHaveTextContent("translation.auto.title");
+    expect(screen.getByRole("textbox", { name: "editor.translation" })).toBeVisible();
     await waitFor(() => expect(finished.length).toBeGreaterThan(0));
     act(() => finished.forEach(listener => listener({
       payload: {

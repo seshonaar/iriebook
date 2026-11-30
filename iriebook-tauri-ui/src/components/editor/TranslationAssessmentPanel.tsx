@@ -1,8 +1,11 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type { EditorWorkspace } from "../../bindings";
 import { useTranslationAssessment } from "../../hooks/useTranslationAssessment";
 import type { AssessmentFindingView, AssessmentPreviewView } from "../../bindings";
+import type { MarkdownLineTarget } from "./markdownNavigation";
+import { BatchProgress } from "./BatchProgress";
 
 export interface AssessmentNavigationTarget {
   from: number;
@@ -22,6 +25,7 @@ export function TranslationAssessmentPanel({
   revision,
   disabled,
   onNavigate,
+  onNavigateLine,
   onWorkspace,
 }: {
   bookPath: string;
@@ -31,12 +35,14 @@ export function TranslationAssessmentPanel({
   revision: string;
   disabled: boolean;
   onNavigate: (target: AssessmentNavigationTarget) => void;
+  onNavigateLine: (side: "source" | "translation", target: MarkdownLineTarget) => void;
   onWorkspace: (workspace: EditorWorkspace, refused: boolean) => void;
 }) {
   const { t } = useTranslation();
   const assessment = useTranslationAssessment(bookPath, libraryPath, chapterId, currentText, revision, !disabled);
   const view = assessment.view;
-  const latest = view?.operations[0] ?? null;
+  const latest = assessment.operation;
+  const alignment = assessment.startResult?.alignment_location;
   const report = view?.report ?? null;
   const running = assessment.running !== null
     || latest?.status === "running"
@@ -66,6 +72,7 @@ export function TranslationAssessmentPanel({
 
   const applyState = (finding: AssessmentFindingView) => assessment.applyStates[finding.id]
     ?? { state: "idle" as const, message: null };
+  const reviewedBatches = report ? report.planned_batches - report.missing_batches.length : 0;
 
   return (
     <section aria-label={t("translation.assessment.title")} data-testid="assessment-section" className="flex flex-col gap-3">
@@ -73,25 +80,51 @@ export function TranslationAssessmentPanel({
       {assessment.error && <p role="alert" className="text-destructive">{assessment.error}</p>}
 
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={disabled || assessment.busy || running}
+        <Button type="button" disabled={disabled || assessment.busy || running}
           onClick={() => void assessment.start()}>
           {t("translation.assessment.start")}
-        </button>
+        </Button>
         {latest && (latest.status === "running" || latest.status === "cancel_requested" || latest.status === "incomplete" || latest.status === "planned") && (
-          <button type="button" disabled={disabled || latest.status === "cancel_requested"}
+          <Button type="button" variant="outline" disabled={disabled || latest.status === "cancel_requested"}
             onClick={() => void assessment.cancel(latest)}>
             {t("translation.assessment.stop")}
-          </button>
+          </Button>
         )}
       </div>
 
       {assessment.startResult && assessment.startResult.state !== "planned" && (
         <div role="status" data-testid="assessment-start-result">
           {assessment.startResult.state === "unaligned" ? (
-            <p>{t("translation.assessment.unaligned", {
-              source: assessment.startResult.source_passages,
-              translation: assessment.startResult.translation_passages,
-            })}</p>
+            <>
+              <p>{t("translation.assessment.unaligned", {
+                source: assessment.startResult.source_passages,
+                translation: assessment.startResult.translation_passages,
+              })}</p>
+              {alignment && (
+                <div className="mt-2 space-y-2">
+                  <p>{t("translation.assessment.alignmentLocation", {
+                    source: alignment.source_line,
+                    translation: alignment.translation_line,
+                  })}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" size="sm" disabled={disabled}
+                      onClick={() => onNavigateLine("translation", {
+                        line: alignment.translation_line,
+                        label: t("translation.assessment.goToAlignmentDifference"),
+                      })}>
+                      {t("translation.assessment.goToAlignmentDifference")}
+                    </Button>
+                    <Button type="button" variant="ghost" size="sm" disabled={disabled}
+                      onClick={() => onNavigateLine("source", {
+                        line: alignment.source_line,
+                        label: t("translation.assessment.goToAlignmentSource"),
+                      })}>
+                      {t("translation.assessment.goToAlignmentSource")}
+                    </Button>
+                  </div>
+                </div>
+              )}
+            </>
           ) : (
             <>
               <p>{assessment.startResult.message}</p>
@@ -105,11 +138,13 @@ export function TranslationAssessmentPanel({
 
       {latest && (
         <section aria-label={t("translation.assessment.status")} data-testid="assessment-status" className="flex flex-col gap-1">
-          <p>
+          <p role="status">
             <span data-testid="assessment-status-state">{t(`translation.assessment.state.${latest.status}`)}</span>
             {" · "}
             <span>{t("translation.assessment.progress", { completed: latest.completed_batches, total: latest.total_batches })}</span>
           </p>
+          <BatchProgress label={t("translation.assessment.progressLabel")} completed={latest.completed_batches}
+            total={latest.total_batches} running={running} />
           {latest.unknown_batches.length > 0 && (
             <div role="alert" className="flex flex-col gap-2">
               <p>{t("translation.assessment.unknown", { batches: latest.unknown_batches.map(index => index + 1).join(", ") })}</p>
@@ -137,11 +172,19 @@ export function TranslationAssessmentPanel({
             <span>{t("translation.assessment.findings", { count: report.findings.length })}</span>
           </div>
           {report.coverage === "partial" && (
-            <p data-testid="assessment-partial-coverage">
-              {t("translation.assessment.partialCoverage", {
+            <div data-testid="assessment-partial-coverage">
+              <p>{t("translation.assessment.reviewedBatches", {
+                reviewed: reviewedBatches, total: report.planned_batches,
+              })}</p>
+              <p>{t("translation.assessment.partialCoverage", {
                 batches: report.missing_batches.map(index => index + 1).join(", "),
-              })}
-            </p>
+              })}</p>
+              {report.output_limited_batches.length > 0 && (
+                <p>{t("translation.assessment.outputLimited", {
+                  batches: report.output_limited_batches.map(index => index + 1).join(", "),
+                })}</p>
+              )}
+            </div>
           )}
           {report.stale && (
             <div role="status" data-testid="assessment-outdated" className="rounded border p-2">
@@ -149,7 +192,7 @@ export function TranslationAssessmentPanel({
               <p>{report.changed_facts.map(fact => t(`translation.assessment.changed.${fact}`)).join(", ")}</p>
             </div>
           )}
-          {report.findings.length === 0 && <p>{t("translation.assessment.noFindings")}</p>}
+          {reviewedBatches > 0 && report.findings.length === 0 && <p>{t("translation.assessment.noFindings")}</p>}
           <ul aria-label={t("translation.assessment.findingsList")} className="flex flex-col gap-2">
             {report.findings.map(finding => {
               const state = applyState(finding);
@@ -183,10 +226,10 @@ export function TranslationAssessmentPanel({
                       </button>
                     )}
                     {finding.applicability === "ready" && (
-                      <button type="button" disabled={disabled || assessment.busy}
-                        onClick={() => void previewFinding(finding)}>
-                        {t("translation.assessment.preview")}
-                      </button>
+                       <Button type="button" disabled={disabled || assessment.busy}
+                         onClick={() => void previewFinding(finding)}>
+                         {t("translation.assessment.preview")}
+                       </Button>
                     )}
                   </div>
                   {preview && preview.token && (
@@ -196,10 +239,10 @@ export function TranslationAssessmentPanel({
                       <p>{t("translation.assessment.target")}: {preview.target}</p>
                       <p>{t("translation.assessment.replacement")}: {preview.replacement}</p>
                       <p>{t("translation.assessment.after")}: {preview.after}</p>
-                      <button type="button" disabled={disabled || assessment.busy}
-                        onClick={() => void applyFinding(finding)}>
-                        {t("translation.assessment.apply")}
-                      </button>
+                       <Button type="button" disabled={disabled || assessment.busy}
+                         onClick={() => void applyFinding(finding)}>
+                         {t("translation.assessment.apply")}
+                       </Button>
                     </div>
                   )}
                   <p data-testid={`assessment-finding-${finding.id}-apply-state`} data-apply-state={state.state}>

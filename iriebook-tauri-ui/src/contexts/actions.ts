@@ -22,14 +22,15 @@ export const setSession = (session: SessionData | null) => ({
   payload: session,
 });
 
-export const setBooks = (books: BookInfo[]) => ({
+export const setBooks = (books: BookInfo[], openPath?: string) => ({
   type: "SET_BOOKS" as const,
   payload: books,
+  openPath,
 });
 
-export const restoreBooks = (books: BookInfo[], selectedPaths: string[]) => ({
+export const restoreBooks = (books: BookInfo[], selectedPaths: string[], translationPath: string | null = null) => ({
   type: "RESTORE_BOOKS" as const,
-  payload: { books, selectedPaths },
+  payload: { books, selectedPaths, translationPath },
 });
 
 export const applyBookCollection = (collection: ReconciledBooks) => ({

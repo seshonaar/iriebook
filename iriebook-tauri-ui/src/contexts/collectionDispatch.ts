@@ -1,5 +1,5 @@
 import { commands } from "../bindings";
-import { applyBookCollection, setError, type AppAction } from "./actions";
+import { applyBookCollection, setActiveTab, setError, type AppAction } from "./actions";
 import type { AppState } from "./AppContext";
 
 /** Serialize IPC and UI actions; collection policy lives entirely in Rust. */
@@ -15,10 +15,14 @@ export function createCollectionDispatch(getState: () => AppState, apply: (actio
         if (action.type === "SET_BOOKS") {
           const state = getState();
           const result = await commands.reconcileBookCollection(state.books, action.payload, state.viewedBookIndex);
-          apply(applyBookCollection(result));
+          const openIndex = action.openPath === undefined ? -1 : result.books.findIndex(book => book.path === action.openPath);
+          apply(applyBookCollection(openIndex < 0 ? result : { ...result, viewed_book_index: openIndex }));
         } else if (action.type === "RESTORE_BOOKS") {
           const result = await commands.restoreBookCollection(action.payload.books, action.payload.selectedPaths);
-          apply(applyBookCollection(result));
+          const editionIndex = result.books.findIndex(book =>
+            book.path === action.payload.translationPath && book.identity?.type === "translation");
+          apply(applyBookCollection(editionIndex < 0 ? result : { ...result, viewed_book_index: editionIndex }));
+          if (editionIndex >= 0) apply(setActiveTab("translations"));
         } else {
           apply(action);
         }

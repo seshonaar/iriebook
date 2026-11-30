@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type { KnowledgeChangeView, KnowledgeDecisionInput } from "../../bindings";
 import { useKnowledgeRevision } from "../../hooks/useKnowledgeRevision";
 
@@ -47,11 +48,18 @@ export function TranslationKnowledgeRevision({
       </div>
       {revision.error && <p role="alert" className="text-destructive">{revision.error}</p>}
       {!acceptance && <p data-testid="knowledge-revision-no-acceptance">{t("knowledge.revision.noAcceptance")}</p>}
+      {acceptance && (
+        <p data-testid="knowledge-revision-before" data-available={revision.view.before_available}>
+          {revision.view.before_available
+            ? t("knowledge.revision.beforeAvailable")
+            : t("knowledge.revision.beforeMissing")}
+        </p>
+      )}
       <div className="flex flex-wrap gap-2">
-        <button type="button" disabled={!acceptance || revision.busy || running}
+        <Button type="button" disabled={!acceptance || revision.busy || running}
           onClick={() => acceptance && void revision.start(acceptance)}>
           {operation?.status === "incomplete" ? t("knowledge.revision.resume") : t("knowledge.revision.start")}
-        </button>
+        </Button>
         {operation && ["planned", "running", "cancel_requested"].includes(operation.status) && (
           <button type="button" disabled={revision.busy || operation.status === "cancel_requested"}
             onClick={() => void revision.cancel(operation)}>
@@ -89,16 +97,16 @@ export function TranslationKnowledgeRevision({
           </ul>
           {record.status !== "applied" && record.status !== "no_change" && (
             <div className="mt-2 flex flex-wrap gap-2">
-              <button type="button" data-testid="knowledge-revision-approve"
+              <Button type="button" data-testid="knowledge-revision-approve"
                 disabled={revision.busy || !allDecided}
                 onClick={() => operation && void revision.apply(operation.id, decided)}>
                 {t("knowledge.revision.approve")}
-              </button>
+              </Button>
               {revision.approval?.state === "needs_reconciliation" && (
-                <button type="button" disabled={revision.busy}
+                <Button type="button" disabled={revision.busy}
                   onClick={() => operation && void revision.reconcile(operation.id)}>
                   {t("knowledge.revision.reconcile")}
-                </button>
+                </Button>
               )}
             </div>
           )}

@@ -173,6 +173,7 @@
     }
   },
   "assessment": {
+    "progressLabel": "Chapter review progress",
     "title": "Assessment",
     "forChapter": "Assessment for this chapter",
     "start": "Assess this chapter",
@@ -187,7 +188,9 @@
       "complete": "complete",
       "partial": "partial"
     },
-    "partialCoverage": "Only some batches produced a usable response. Uncovered batches: {{batches}}.",
+    "partialCoverage": "Batches without a usable review: {{batches}}.",
+    "reviewedBatches": "{{reviewed}} of {{total}} batches reviewed.",
+    "outputLimited": "The model reached its output limit on a single passage in these batches: {{batches}}.",
     "findings": "{{count}} findings",
     "findingsList": "Assessment findings",
     "noFindings": "The assessed batches found nothing to report.",
@@ -252,10 +255,13 @@
       "knowledge_selection_changed": "This build would select knowledge differently; assess again",
       "already_finished": "This assessment is already finished"
     },
-    "unaligned": "The source and working translation cannot be paired: {{source}} source passages and {{translation}} translation passages.",
+    "unaligned": "Could not align this chapter for review: {{source}} source blocks and {{translation}} translation blocks, with different numbers of nonblank lines. Check for paragraphs that were split, merged, added, or removed.",
+    "alignmentLocation": "Start comparing at source line {{source}} and translation line {{translation}}. This is the first visible layout difference; the wording change may be elsewhere.",
+    "goToAlignmentDifference": "Go to first difference in translation",
+    "goToAlignmentSource": "Show corresponding source line",
     "reason": {
       "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window.",
-      "passage_exceeds_budget": "One paragraph cannot fit a single batch.",
+      "passage_exceeds_budget": "A paired passage exceeds the review batch budget.",
       "window_too_small": "The connection's context window leaves no room for the chapter.",
       "empty_chapter": "This chapter has no translatable text.",
       "knowledge_reserve_exceeds_budget": "Knowledge reserve leaves no room for the chapter.",
@@ -273,6 +279,7 @@
   },
   "auto": {
     "title": "Auto-translate the rest",
+    "running": "Run in progress",
     "description": "Translate and accept the remaining chapters one after another. Completed attempts are reused; existing or edited text is preserved unless you opt in below.",
     "loading": "Reading the edition…",
     "remaining": "{{chapters}} to process",
@@ -341,7 +348,9 @@
     }
   },
   "generation": {
+    "progressLabel": "Chapter translation progress",
     "title": "Translation generation",
+    "controls": "Generation controls",
     "forChapter": "Generation for {{heading}}",
     "plan": "Prepare translation",
     "start": "Translate this chapter",
@@ -354,11 +363,14 @@
     "batchDetails": "Batch details",
     "result": {
       "title": "Generated translation",
+      "empty": "The draft will appear here when translation is complete.",
       "explanation": "Review the draft. Nothing is written to the chapter until you use it.",
       "loading": "Preparing the generated draft…",
       "use": "Use this translation",
       "replace": "Replace the translation with this draft",
       "applied": "Applied to the translation pane.",
+      "setBefore": "Set as before",
+      "beforeSaved": "Saved as the before version for Knowledge review.",
       "incomplete": "The attempt is incomplete. Missing batches: {{batches}}."
     },
     "refused": "Planning refused",

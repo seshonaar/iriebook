@@ -1,11 +1,14 @@
 import { useTranslation } from "react-i18next";
 import { useAppContext } from "../contexts/AppContext";
-import { setActiveTab, setViewedBook } from "../contexts/actions";
+import { setActiveTab, setBooks, setViewedBook } from "../contexts/actions";
 import { EditionEditor } from "./editor/EditionEditor";
 import { TranslationConnectionsSettings } from "./editor/TranslationConnectionsSettings";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { toast } from "sonner";
+import { CreateEditionForm } from "./CreateEditionForm";
 
 export function TranslationsPanel() {
   const { t } = useTranslation();
@@ -15,6 +18,7 @@ export function TranslationsPanel() {
     .filter(({ book }) => book.identity?.type === "translation");
   const active = state.viewedBookIndex === null ? null : state.books[state.viewedBookIndex];
   const activeEdition = active?.identity?.type === "translation" ? active : null;
+  const hasSource = state.books.some(book => book.identity?.type !== "translation");
   const [visited, setVisited] = useState<{ path: string; library: string }[]>([]);
   const editionPath = activeEdition?.path ?? null;
   useEffect(() => {
@@ -23,59 +27,51 @@ export function TranslationsPanel() {
   }, [editionPath, state.selectedFolder]);
 
   return (
-    <div className="flex flex-col gap-5">
-      <header className="rounded-xl border bg-card p-5 shadow-sm">
-        <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="min-w-0">
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">{t("editor.tab")}</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight">{t("editor.workspaceTitle")}</h1>
-            <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t("editor.workspaceDescription")}</p>
-          </div>
+    <div className="flex min-w-0 flex-col gap-3 pb-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-lg border bg-card px-4 py-3">
+        <div className="min-w-0">
+          <h1 className="text-lg font-semibold tracking-tight">{t("editor.workspaceTitle")}</h1>
+          {!activeEdition && <p className="mt-1 max-w-2xl text-sm text-muted-foreground">{t("editor.workspaceDescription")}</p>}
+        </div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <label className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-medium">
+            {t("editor.activeBook")}
+            <select
+              aria-label={t("editor.activeBook")}
+              className="h-9 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm text-foreground sm:max-w-72"
+              value={activeEdition ? state.viewedBookIndex ?? "" : ""}
+              disabled={editions.length === 0}
+              onChange={event => dispatch(setViewedBook(event.target.value === "" ? null : Number(event.target.value)))}
+            >
+              <option value="">{editions.length === 0 ? t("editor.noEditions") : t("editor.chooseBook")}</option>
+              {editions.map(({ book, index }) => <option key={book.path} value={index}>{book.display_name}</option>)}
+            </select>
+          </label>
           {activeEdition?.identity?.type === "translation" && (
-            <div className="flex flex-wrap gap-2">
+            <>
               <Badge variant="secondary">
                 {activeEdition.identity.source_language} → {activeEdition.identity.target_language}
               </Badge>
               <Badge variant="outline">{activeEdition.identity.name}</Badge>
-            </div>
+            </>
           )}
         </div>
-
-        <label className="mt-5 flex max-w-xl flex-col gap-1.5 text-sm font-medium">
-          {t("editor.activeBook")}
-          <select
-            aria-label={t("editor.activeBook")}
-            className="h-10 rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm"
-            value={state.viewedBookIndex ?? ""}
-            disabled={editions.length === 0}
-            onChange={event => dispatch(setViewedBook(event.target.value === "" ? null : Number(event.target.value)))}
-          >
-            <option value="">{editions.length === 0 ? t("editor.noEditions") : t("editor.chooseBook")}</option>
-            {editions.map(({ book, index }) => <option key={book.path} value={index}>{book.display_name}</option>)}
-          </select>
-        </label>
+        <CreateEditionForm key={state.selectedFolder} books={state.books} preferredSourcePath={active?.path}
+          disabled={state.isProcessing || state.gitOperationInProgress} onCreated={result => {
+            dispatch(setBooks(result.books, result.created_path));
+            toast.success(t("books.edition.created"));
+          }} />
       </header>
 
       {editions.length === 0 && (
         <section className="rounded-xl border border-dashed bg-muted/20 p-8 text-center">
           <h2 className="text-lg font-semibold">{t("editor.noEditions")}</h2>
-          <p className="mx-auto mt-1 max-w-xl text-sm text-muted-foreground">{t("editor.noEditionsHint")}</p>
-          <Button type="button" variant="outline" className="mt-4" onClick={() => dispatch(setActiveTab("books"))}>
-            {t("editor.goToBooks")}
-          </Button>
-        </section>
-      )}
-
-      {editions.length > 0 && !activeEdition && (
-        <section className="rounded-xl border border-dashed bg-muted/20 p-6">
-          <p className="text-sm text-muted-foreground">{t("editor.chooseEdition")}</p>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {editions.map(({ book, index }) => (
-              <Button key={book.path} type="button" variant="secondary" onClick={() => dispatch(setViewedBook(index))}>
-                {book.display_name}
-              </Button>
-            ))}
-          </div>
+          <p className="mx-auto mt-1 max-w-xl text-sm text-muted-foreground">{t(hasSource ? "editor.noEditionsHint" : "editor.noSourcesHint")}</p>
+          {!hasSource && (
+            <Button type="button" variant="outline" className="mt-4" onClick={() => dispatch(setActiveTab("books"))}>
+              {t("editor.goToBooks")}
+            </Button>
+          )}
         </section>
       )}
 
@@ -86,10 +82,11 @@ export function TranslationsPanel() {
         </div>
       ))}
 
-      <details className="rounded-xl border bg-card p-4 shadow-sm" data-testid="connections-disclosure">
-        <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+      <details className="group rounded-lg border bg-card p-3" data-testid="connections-disclosure">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 [&::-webkit-details-marker]:hidden">
+          <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
           <span className="text-sm font-semibold">{t("translation.connections.title")}</span>
-          <span className="ml-2 hidden text-xs text-muted-foreground sm:inline">{t("translation.connections.machineLocal")}</span>
+          <span className="text-xs text-muted-foreground">{t("translation.connections.machineLocal")}</span>
         </summary>
         <div className="native-actions mt-4">
           <TranslationConnectionsSettings />

@@ -24,8 +24,7 @@ describe("resolution loads versus editor acknowledgments", () => {
     const resolved = fixture("Observed", "resolved"); resolved.review = null;
     vi.mocked(commands.editorialApply).mockResolvedValue({ status: "ok", data: resolved });
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
-    await screen.findByRole("combobox");
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "observed" } });
+    fireEvent.change(await screen.findByRole("combobox", { name: "editor.resolution.choice" }), { target: { value: "observed" } });
     fireEvent.click(screen.getByRole("button", { name: "editor.resolution.publish" }));
     await waitFor(() => expect(screen.queryByTestId("editor-review-pending")).not.toBeInTheDocument());
     expect(EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.state.sliceDoc()).toBe("Observed");
@@ -39,7 +38,7 @@ describe("resolution loads versus editor acknowledgments", () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
     const content = await screen.findByRole("textbox", { name: "editor.translation" });
     const widget = EditorView.findFromDOM(content)!;
-    fireEvent.change(screen.getByRole("combobox"), { target: { value: "observed" } });
+    fireEvent.change(screen.getByRole("combobox", { name: "editor.resolution.choice" }), { target: { value: "observed" } });
     fireEvent.click(screen.getByRole("button", { name: "editor.resolution.publish" }));
     await waitFor(() => expect(commands.editorialApply).toHaveBeenCalledTimes(1));
     act(() => widget.dispatch({ changes: { from: widget.state.doc.length, insert: " newer" } }));

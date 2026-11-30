@@ -118,11 +118,13 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
     if (active && !current.current && !openingRef.current) void inspect();
   }, [active, inspect]);
 
-  const write = useCallback((intent: EditorWriteIntent, automatic = false): Promise<void> => {
+  const write = useCallback((intent: EditorWriteIntent, autosaveSequence?: number): Promise<void> => {
     if (transportHeld.current || !attachedRef.current || reconnectRequired.current || livePaused.current || statusGate.current) return Promise.resolve();
     if (timer.current) { clearTimeout(timer.current); timer.current = null; }
     const job = queue.current.then(async () => {
-      if (!alive.current || !current.current || !attachedRef.current || reconnectRequired.current || livePaused.current || statusGate.current || (automatic && (blocked.current || !pending.current))) return;
+      if (!alive.current || !current.current || !attachedRef.current || reconnectRequired.current || livePaused.current || statusGate.current) return;
+      // A queued timer only authorizes saving the edit that has finished waiting.
+      if (autosaveSequence !== undefined && (blocked.current || pending.current?.sequence !== autosaveSequence)) return;
       const captured = pending.current;
       const workspace = current.current;
       setBusy(true);
@@ -152,13 +154,22 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
     return job;
   }, [libraryPath]);
 
-  const change = useCallback((id: string, text: string) => {
-    const value = { id, text, sequence: ++sequence.current };
-    pending.current = value;
-    setInput({ id, text });
+  const scheduleAutosave = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
-    if (!blocked.current && !transportHeld.current && attachedRef.current && !reconnectRequired.current && !livePaused.current && !statusGate.current) timer.current = setTimeout(() => { void write({ type: "save" }, true); }, 500);
+    timer.current = null;
+    const edit = pending.current;
+    if (!edit || blocked.current || transportHeld.current || !attachedRef.current || reconnectRequired.current || livePaused.current || statusGate.current) return;
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      void write({ type: "save" }, edit.sequence);
+    }, 500);
   }, [write]);
+
+  const change = useCallback((id: string, text: string) => {
+    pending.current = { id, text, sequence: ++sequence.current };
+    setInput({ id, text });
+    scheduleAutosave();
+  }, [scheduleAutosave]);
 
   const applyReview = useCallback((revision: string, action: Extract<EditorAction, { type: "resolve" | "adopt" }>): Promise<void> => {
     if (transportHeld.current || !attachedRef.current || reconnectRequired.current || livePaused.current || statusGate.current) return Promise.resolve();
@@ -320,7 +331,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
         transportHeld.current = false;
         if (!alive.current) return;
         setTransportBusy(false);
-        if (pending.current && !blocked.current && attachedRef.current && !reconnectRequired.current && !livePaused.current && !statusGate.current) timer.current = setTimeout(() => { void write({ type: "save" }, true); }, 500);
+        scheduleAutosave();
       };
       try {
         await queue.current;
@@ -346,7 +357,7 @@ export function useEditorialWorkspace(bookPath: string, active: boolean, library
         };
       } catch (error) { release(); throw error; }
     });
-  }, [libraryPath, write, t]);
+  }, [libraryPath, scheduleAutosave, t]);
 
   // A finding was applied through the ordinary editor save path. Adopt the returned workspace,
   // and acknowledge local input only when the saved text is the input we already hold.
