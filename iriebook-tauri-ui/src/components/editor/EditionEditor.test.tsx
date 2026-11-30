@@ -177,6 +177,35 @@ describe("mounted bilingual chapter presentation", () => {
     expect(reopenedTranslation.closest("section")).not.toHaveClass("manuscript-old-book");
   });
 
+  it("sets the chapter's completed draft as before from the manuscript header", async () => {
+    vi.mocked(commands.translationGenerationSetKnowledgeBefore).mockResolvedValue({ status: "ok", data: null });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+
+    const button = await screen.findByRole("button", { name: "editor.setBefore" });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(commands.translationGenerationSetKnowledgeBefore).toHaveBeenCalledWith(
+      "/edition/manuscript.md",
+      "c0",
+    ));
+    expect(await screen.findByTestId("editor-before-saved")).toHaveTextContent("editor.beforeSaved");
+  });
+
+  it("reports why a draft could not be set as before", async () => {
+    vi.mocked(commands.translationGenerationSetKnowledgeBefore).mockResolvedValue({
+      status: "error",
+      error: "This chapter has no completed generated draft to set as before",
+    });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "editor.setBefore" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This chapter has no completed generated draft to set as before",
+    );
+    expect(screen.queryByTestId("editor-before-saved")).not.toBeInTheDocument();
+  });
+
   it("applies an assembled generation draft through the editor save path", async () => {
     const generated = "Generated chapter text.\n";
     vi.mocked(commands.translationGenerationOperations).mockResolvedValue({

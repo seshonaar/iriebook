@@ -55,7 +55,7 @@
     "explanation": "A completed review proposes additions, revisions, merges and removals. Accept or reject each item explicitly; accepted items publish as one knowledge revision.",
     "noAcceptance": "Accept a translated chapter before asking for a knowledge review.",
     "beforeAvailable": "A generated draft is saved as the before version, so this review can compare your target-language wording with it.",
-    "beforeMissing": "No before version is saved. Set a generated draft as before in Chapter tools to let this review compare target-language wording.",
+    "beforeMissing": "No before version is saved. Use Set as before in the chapter header to let this review compare target-language wording.",
     "start": "Review accepted chapter",
     "resume": "Resume knowledge review",
     "cancel": "Stop review",

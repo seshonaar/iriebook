@@ -639,9 +639,9 @@ async translationGenerationAssembled(bookPath: string, operation: string) : Prom
     else return { status: "error", error: e  as any };
 }
 },
-async translationGenerationSetKnowledgeBefore(bookPath: string, operation: string) : Promise<Result<null, string>> {
+async translationGenerationSetKnowledgeBefore(bookPath: string, chapter: string) : Promise<Result<null, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_generation_set_knowledge_before", { bookPath, operation }) };
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_set_knowledge_before", { bookPath, chapter }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

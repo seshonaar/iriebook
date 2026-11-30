@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { commands } from "../../bindings";
 import { Button } from "../ui/button";
 import { useTranslationGeneration } from "../../hooks/useTranslationGeneration";
 import { BatchProgress } from "./BatchProgress";
@@ -33,12 +32,10 @@ export function TranslationGenerationPanel({
   const generation = useTranslationGeneration(bookPath, libraryPath, chapterId, !disabled);
   const [applied, setApplied] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
-  const [beforeStatus, setBeforeStatus] = useState<"saving" | "saved" | null>(null);
   const view = generation.view;
   useEffect(() => {
     setApplied(false);
     setApplyError(null);
-    setBeforeStatus(null);
   }, [generation.assembled?.operation, view?.id]);
   const running = view?.status === "running" || generation.busy;
   const canResume = view && (view.status === "planned" || view.status === "incomplete") && view.resumable_batches.length > 0;
@@ -62,23 +59,7 @@ export function TranslationGenerationPanel({
     }
   };
 
-  const setAsBefore = async () => {
-    const draft = generation.assembled;
-    if (!draft?.complete) return;
-    setApplyError(null);
-    setBeforeStatus("saving");
-    try {
-      const result = await commands.translationGenerationSetKnowledgeBefore(bookPath, draft.operation);
-      if (result.status === "error") throw new Error(result.error);
-      setBeforeStatus("saved");
-    } catch (error) {
-      setBeforeStatus(null);
-      setApplyError(String(error));
-    }
-  };
-
-  return (
-    <section aria-label={t("translation.generation.title")} data-testid="generation-section" className="@container">
+  return (    <section aria-label={t("translation.generation.title")} data-testid="generation-section" className="@container">
       <div className="grid items-start gap-4 @2xl:grid-cols-[minmax(0,1fr)_minmax(0,1.75fr)]">
         <section aria-label={t("translation.generation.controls")} className="min-w-0 space-y-3">
           <h3>{t("translation.generation.forChapter", { heading })}</h3>
@@ -193,19 +174,14 @@ export function TranslationGenerationPanel({
           )}
 
           {applyError && <p role="alert" className="text-destructive">{applyError}</p>}
-          {generation.assembled?.complete && (
+          {generation.assembled?.complete && onUseTranslation && (
             <div className="flex flex-wrap items-center gap-3">
-              {onUseTranslation && <Button type="button" className="h-auto min-h-9 whitespace-normal text-left"
+              <Button type="button" className="h-auto min-h-9 whitespace-normal text-left"
                 disabled={disabled || generation.assembledBusy} onClick={() => void useGenerated()}>
                 {hasExistingText
                   ? t("translation.generation.result.replace")
                   : t("translation.generation.result.use")}
-              </Button>}
-              <Button type="button" variant="outline"
-                disabled={disabled || generation.assembledBusy || beforeStatus === "saving"} onClick={() => void setAsBefore()}>
-                {t("translation.generation.result.setBefore")}
               </Button>
-              {beforeStatus === "saved" && <span role="status" className="text-sm text-primary">{t("translation.generation.result.beforeSaved")}</span>}
               {applied && <span role="status" className="text-sm text-primary">{t("translation.generation.result.applied")}</span>}
             </div>
           )}

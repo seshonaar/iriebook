@@ -369,8 +369,6 @@
       "use": "Use this translation",
       "replace": "Replace the translation with this draft",
       "applied": "Applied to the translation pane.",
-      "setBefore": "Set as before",
-      "beforeSaved": "Saved as the before version for Knowledge review.",
       "incomplete": "The attempt is incomplete. Missing batches: {{batches}}."
     },
     "refused": "Planning refused",

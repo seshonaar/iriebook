@@ -334,8 +334,11 @@ impl TranslationGenerationService {
 
     /// Turn a completed attempt's validated batch snapshots into editable chapter Markdown.
     /// The durable operation remains the evidence; this method writes nothing.
-    pub fn set_knowledge_before(&self, book_path: &str, operation: &str) -> Result<()> {
-        self.manager.set_knowledge_before(&edition_folder(book_path)?, OperationId::try_from(operation)?)
+    pub fn set_knowledge_before(&self, book_path: &str, chapter: &str) -> Result<()> {
+        self.manager.set_knowledge_before_for_chapter(
+            &edition_folder(book_path)?,
+            ChapterId::try_from(chapter)?,
+        )
     }
 
     pub fn assembled(&self, book_path: &str, operation: &str) -> Result<AssembledGenerationView> {
