@@ -1319,7 +1319,7 @@ export type AssessmentReportView = { operation: string; provider: string; model:
 /**
  * `complete | partial`
  */
-coverage: string; missing_batches: number[]; output_limited_batches: number[];
+coverage: string; missing_batches: number[]; output_limited_batches: number[]; rejected_finding_count: number;
 /**
  * `acceptable | needs_attention | serious_issues`; absent for partial coverage.
  */

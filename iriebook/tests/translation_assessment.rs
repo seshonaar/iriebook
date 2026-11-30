@@ -481,6 +481,66 @@ async fn a_verified_finding_previews_and_applies_to_current_text() {
 }
 
 #[tokio::test]
+async fn a_bad_quote_does_not_hide_verified_findings_from_its_batch() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let operation = f.preview();
+    let provider = ScriptedProvider::new().succeed(
+        r#"{"findings":[
+            {"category":"phrasing","severity":"minor","target":"invented text","rationale":"An unusable quote."},
+            {"category":"meaning","severity":"major","target":"The lantern burned low.","rationale":"A verified quote."}
+        ]}"#,
+    );
+    f.manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    let Some(ReportReading::Applicable(verified)) =
+        f.manager().verified(&f.edition, operation.id).unwrap()
+    else {
+        panic!("expected the partial report to verify");
+    };
+    assert_eq!(
+        verified.report().coverage,
+        Coverage::Partial { batches: vec![0] }
+    );
+    assert_eq!(verified.report().rejected_finding_count(), 1);
+    assert_eq!(verified.verdict(), None);
+    assert_eq!(verified.findings().len(), 1);
+    assert_eq!(
+        verified.findings()[0].finding().anchor.target,
+        "The lantern burned low."
+    );
+
+    // Simulate the immutable report written by older builds for the same saved response.
+    let path = f.edition.join(format!(
+        ".iriebook/translation/assessments/{}.json",
+        operation.id
+    ));
+    let mut old: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    old["findings"] = serde_json::json!([]);
+    old.as_object_mut().unwrap().remove("rejected_findings");
+    let old = serde_json::to_vec(&old).unwrap();
+    std::fs::write(&path, &old).unwrap();
+    let read = || {
+        let Some(ReportReading::Applicable(verified)) =
+            f.manager().verified(&f.edition, operation.id).unwrap()
+        else {
+            panic!("expected the older partial report to verify");
+        };
+        assert_eq!(verified.report().rejected_finding_count(), 1);
+        assert_eq!(verified.findings().len(), 1);
+        verified.findings()[0].finding().id
+    };
+    assert_eq!(
+        read(),
+        read(),
+        "recovered findings must keep their identity"
+    );
+    assert_eq!(std::fs::read(path).unwrap(), old);
+}
+
+#[tokio::test]
 async fn a_malformed_response_is_partial_coverage_not_a_failed_run() {
     let f = Fixture::new(SOURCE, TRANSLATION);
     let operation = f.preview();
