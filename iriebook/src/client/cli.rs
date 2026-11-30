@@ -13,7 +13,8 @@ use anyhow::Result;
 use clap::Parser;
 use std::path::PathBuf;
 
-use crate::managers::ebook_publication::PublicationResult;
+use crate::engines::traits::PreviousBooksOutcome;
+use crate::managers::ebook_publication::{PublicationLimitation, PublicationResult};
 
 /// CLI arguments for the Fixit application
 #[derive(Parser, Debug)]
@@ -60,10 +61,32 @@ pub fn display_results(result: &PublicationResult, verbose: bool) {
         return;
     }
 
+    if let Some(language) = &result.language {
+        println!(
+            "🌐 Publication language: {} ({}, {})",
+            language.language,
+            language.support.as_str(),
+            language.selection.as_str()
+        );
+    }
+    if result.previous_books == PreviousBooksOutcome::SkippedNoLabels {
+        println!(
+            "⚠ Previous-books page skipped: this language has no generated labels; add a custom previous-books-template.md."
+        );
+    }
+    if result
+        .limitations
+        .contains(&PublicationLimitation::PdfLanguageHyphenation)
+    {
+        println!(
+            "⚠ PDF language hyphenation is not guaranteed; LaTeX/Babel language support varies by installation."
+        );
+    }
+
     // Show conversion stats
     println!(
-        "✅ Converted {} quotes and {} apostrophes",
-        result.quotes_converted, result.apostrophes_converted
+        "✅ Converted {} double quotes, {} single quotes and {} apostrophes",
+        result.quotes_converted, result.single_quotes_converted, result.apostrophes_converted
     );
 
     // Show whitespace trimming stats
@@ -120,9 +143,30 @@ pub fn format_summary(result: &PublicationResult) -> String {
         return summary;
     }
 
+    if let Some(language) = &result.language {
+        summary.push_str(&format!(
+            "🌐 Publication language: {} ({}, {})\n",
+            language.language,
+            language.support.as_str(),
+            language.selection.as_str()
+        ));
+    }
+    if result.previous_books == PreviousBooksOutcome::SkippedNoLabels {
+        summary.push_str(
+            "⚠ Previous-books page skipped: no generated labels for this language; add a custom template.\n",
+        );
+    }
+    if result
+        .limitations
+        .contains(&PublicationLimitation::PdfLanguageHyphenation)
+    {
+        summary.push_str(
+            "⚠ PDF language hyphenation is not guaranteed; LaTeX/Babel support varies by installation.\n",
+        );
+    }
     summary.push_str(&format!(
-        "✅ Converted {} quotes and {} apostrophes\n",
-        result.quotes_converted, result.apostrophes_converted
+        "✅ Converted {} double quotes, {} single quotes and {} apostrophes\n",
+        result.quotes_converted, result.single_quotes_converted, result.apostrophes_converted
     ));
     summary.push_str("✅ Trimmed whitespace:\n");
     summary.push_str(&format!(

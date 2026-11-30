@@ -10,6 +10,8 @@
     "addBookFrom": "Add book from...",
     "addFromGoogleDocs": "Google Docs",
     "addFromLocalFile": "Local file",
+    "selectSourceFile": "Select Book Source",
+    "sourceFileFilter": "Books (Markdown or EPUB)",
     "gitChanged": "Modified",
     "refresh": "Refresh List",
     "currentBookMode": "Current Book",
@@ -19,6 +21,37 @@
     "modifiedFilesDiffable": "Modified files (click to view manuscript diff):",
     "modifiedFilesNoDiff": "Modified files (no manuscript diff available):",
     "noManuscriptChanges": "No manuscript files changed"
+  },
+  "filters": {
+    "label": "Show books",
+    "all": "All books",
+    "originals": "Originals",
+    "translations": "All translations",
+    "language": "Translations: {{language}}",
+    "selectionNote": "Filters do not change the current book or processing checkboxes. Select All includes hidden books.",
+    "empty": "No books match this filter."
+  },
+  "edition": {
+    "create": "Create translation edition",
+    "openTools": "Open translation tools",
+    "description": "Create an independent edition of {{name}}. Its manuscript starts empty; no AI call is made.",
+    "source": "Source manuscript",
+    "chooseSource": "Choose a source manuscript",
+    "name": "Edition name",
+    "sourceLanguage": "Source language tag (e.g. ro)",
+    "targetLanguage": "Target language tag (e.g. en or de)",
+    "confirm": "Create edition",
+    "cancel": "Cancel",
+    "creating": "Creating edition...",
+    "error": "Could not create edition",
+    "created": "Translation edition created.",
+    "label": "{{name}} · {{language}} translation"
+  },
+  "lineage": {
+    "missing_source": "Source not found in this library. Edition files are preserved.",
+    "ambiguous_source": "Multiple originals share this source ID. Resolve the duplicate before continuing.",
+    "duplicate_edition_id": "Duplicate edition ID found. Resolve the duplicate before continuing.",
+    "duplicate_source_id": "Duplicate source ID found. Resolve the duplicate before continuing."
   },
   "viewer": {
     "loading": "Loading book details...",
@@ -42,6 +75,21 @@
     "deleting": "Deleting...",
     "success": "Book deleted successfully",
     "error": "Failed to delete book"
+  },
+  "import": {
+    "success": "EPUB imported: {{chapters}} chapter(s), {{images}} image(s)",
+    "completedWithWarnings": "Completed with warnings.",
+    "failed": "Could not add book",
+    "errors": {
+      "duplicate": "A book with this name already exists. Delete or rename it before importing.",
+      "encrypted": "This EPUB is encrypted or DRM-protected and cannot be imported.",
+      "invalid_epub": "This file is not a valid EPUB.",
+      "invalid_source": "The selected source cannot be imported.",
+      "missing_image": "The EPUB is missing an image required by its Markdown.",
+      "conversion": "The EPUB could not be converted to Markdown.",
+      "io": "The EPUB could not be written to the library.",
+      "unknown": "The EPUB could not be imported."
+    }
   },
   "duplicate": {
     "title": "Duplicate Book Found",

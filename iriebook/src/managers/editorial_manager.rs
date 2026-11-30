@@ -1,0 +1,300 @@
+//! Durable manual chapter editing and whole-chapter acceptance. No AI or Git
+//! commit is implicit. External changes block writes pending explicit Refresh.
+
+use crate::{
+    engines::traits::{EditorialTransitionEngine, TranslationChapterEngine},
+    resource_access::{
+        editorial_store::{EditorialLease, EditorialStore},
+        translation_store::TranslationStore,
+    },
+    utilities::{
+        editorial::{
+            EditorialChapter, EditorialChapterText, EditorialState, EditorialWorkspace, Snapshot,
+            SnapshotContents,
+        },
+        editorial_drafts::ChapterEdit,
+        translation::TRANSLATION_FORMAT_VERSION,
+        translation_chapters::ChapterId,
+    },
+};
+use anyhow::{Context, Result, ensure};
+use chrono::Utc;
+use std::{path::Path, sync::Arc};
+use uuid::Uuid;
+
+pub struct EditorialManager {
+    pub(super) chapters: Arc<dyn TranslationChapterEngine>,
+    pub(super) transitions: Arc<dyn EditorialTransitionEngine>,
+}
+
+impl Default for EditorialManager {
+    fn default() -> Self {
+        use crate::engines::translation::contracts::{EditorialTransitions, TranslationChapters};
+        Self::new(
+            Arc::new(TranslationChapters),
+            Arc::new(EditorialTransitions),
+        )
+    }
+}
+
+impl EditorialManager {
+    pub fn new(
+        chapters: Arc<dyn TranslationChapterEngine>,
+        transitions: Arc<dyn EditorialTransitionEngine>,
+    ) -> Self {
+        Self {
+            chapters,
+            transitions,
+        }
+    }
+
+    pub fn initialize(&self, source: &Path, edition: &Path) -> Result<EditorialWorkspace> {
+        let text = EditorialStore::initial_source(source, edition)?;
+        let lease = EditorialStore::lease(edition)?;
+        if let Some(state) = lease.load()? {
+            self.validate_captured(&lease, &state)?;
+            return workspace(edition, state);
+        }
+        let manifest =
+            TranslationStore::load_edition(edition)?.context("Edition manifest missing")?;
+        let sections = self.chapters.detect(&text)?;
+        let source_snapshot = Snapshot::new(text.clone());
+        let empty = Snapshot::new(String::new());
+        let mut snapshots = vec![source_snapshot.clone(), empty.clone()];
+        let chapters = sections
+            .into_iter()
+            .map(|section| {
+                let source = Snapshot::new(text[section.range].to_owned());
+                let chapter = EditorialChapter {
+                    id: ChapterId::new(),
+                    kind: section.kind,
+                    heading: section.heading,
+                    source: source.id.clone(),
+                    captured_manuscript: None,
+                    working: empty.id.clone(),
+                    acceptances: Vec::new(),
+                    source_resolutions: Vec::new(),
+                    retired: false,
+                };
+                snapshots.push(source);
+                chapter
+            })
+            .collect();
+        let state = EditorialState {
+            format_version: TRANSLATION_FORMAT_VERSION,
+            edition_id: manifest.edition_id,
+            source_id: manifest.source_id,
+            revision: Uuid::new_v4(),
+            source: source_snapshot.id,
+            source_structure: None,
+            manuscript: empty.id,
+            chapters,
+        };
+        self.prepare(&lease, None, &state, &snapshots, None)?;
+        lease.finish()?;
+        workspace(edition, state)
+    }
+
+    pub fn open(&self, edition: &Path) -> Result<EditorialWorkspace> {
+        let lease = EditorialStore::lease(edition)?;
+        let state = lease
+            .load()?
+            .context("Editorial workspace has not been initialized")?;
+        self.validate_captured(&lease, &state)?;
+        workspace(edition, state)
+    }
+
+    /// Read-only open for view projections. Same state and captured-snapshot validation,
+    /// without taking the edition's writer lease while the snapshots are read.
+    pub fn open_readonly(&self, edition: &Path) -> Result<EditorialWorkspace> {
+        let (state, _) = self.open_readonly_evidence(edition)?;
+        workspace(edition, state)
+    }
+
+    /// Read-only state plus every referenced snapshot, already validated. Projections that
+    /// need source evidence use this rather than reading the state twice.
+    pub fn open_readonly_evidence(
+        &self,
+        edition: &Path,
+    ) -> Result<(EditorialState, SnapshotContents)> {
+        let state = EditorialStore::read_state(edition)?;
+        let snapshots = EditorialStore::read_state_snapshots(edition, &state)?;
+        self.transitions
+            .validate_state(&state, &snapshots, self.chapters.as_ref())?;
+        Ok((state, snapshots))
+    }
+
+    pub fn save_chapter(
+        &self,
+        edition: &Path,
+        expected: &EditorialState,
+        id: ChapterId,
+        text: &str,
+    ) -> Result<EditorialWorkspace> {
+        let lease = EditorialStore::lease(edition)?;
+        let edits = self.edits_with_replacement(edition, expected, id, text)?;
+        let (updated, snapshots) = self
+            .transitions
+            .plan_edits(expected, &edits, Uuid::new_v4())?;
+        self.prepare(&lease, Some(expected), &updated, &snapshots, None)?;
+        lease.finish()?;
+        workspace(edition, updated)
+    }
+
+    /// The one "replace this chapter, retain every other working snapshot" assembly shared
+    /// by manual save and source-edit application.
+    pub(super) fn workspace_from(
+        &self,
+        edition: &Path,
+        state: EditorialState,
+    ) -> Result<EditorialWorkspace> {
+        workspace(edition, state)
+    }
+
+    pub(super) fn edits_with_replacement(
+        &self,
+        edition: &Path,
+        expected: &EditorialState,
+        id: ChapterId,
+        text: &str,
+    ) -> Result<Vec<ChapterEdit>> {
+        ensure!(
+            expected.chapters.iter().any(|chapter| chapter.id == id),
+            "Chapter does not belong to this edition"
+        );
+        expected
+            .chapters
+            .iter()
+            .map(|chapter| {
+                Ok(ChapterEdit {
+                    id: chapter.id,
+                    text: if chapter.id == id {
+                        text.to_owned()
+                    } else {
+                        EditorialStore::read_snapshot(edition, &chapter.working)?
+                    },
+                })
+            })
+            .collect()
+    }
+
+    pub fn accept_chapter(
+        &self,
+        edition: &Path,
+        expected: &EditorialState,
+        id: ChapterId,
+    ) -> Result<EditorialWorkspace> {
+        let lease = EditorialStore::lease(edition)?;
+        let mut updated = expected.clone();
+        let chapter = updated
+            .chapters
+            .iter_mut()
+            .find(|c| c.id == id)
+            .context("Chapter does not belong to this edition")?;
+        let text = EditorialStore::read_snapshot(edition, &chapter.working)?;
+        ensure!(
+            !text.trim().is_empty(),
+            "An untranslated empty chapter cannot be accepted"
+        );
+        self.chapters.detect(&text)?;
+        self.transitions
+            .append_acceptance(&mut updated, id, Uuid::new_v4(), Utc::now())?;
+        updated.revision = Uuid::new_v4();
+        self.prepare(&lease, Some(expected), &updated, &[], None)?;
+        lease.finish()?;
+        workspace(edition, updated)
+    }
+
+    pub fn recover_interrupted_save(&self, edition: &Path) -> Result<EditorialWorkspace> {
+        let lease = EditorialStore::lease(edition)?;
+        self.validated_recovery(&lease)?
+            .context("No interrupted editorial save is available")?;
+        let state = lease.finish()?;
+        workspace(edition, state)
+    }
+
+    pub fn recovery_required(&self, edition: &Path) -> Result<bool> {
+        let lease = EditorialStore::lease(edition)?;
+        Ok(self.validated_recovery(&lease)?.is_some())
+    }
+
+    fn validated_recovery(
+        &self,
+        lease: &EditorialLease<'_>,
+    ) -> Result<Option<crate::utilities::editorial::PendingEditorialWrite>> {
+        let Some(intent) = lease.pending_write()? else {
+            return Ok(None);
+        };
+        self.transitions
+            .validate_transition(intent.previous.as_ref(), &intent.next)?;
+        self.validate_captured(lease, &intent.next)?;
+        if let Some(current) = lease.stored_state()? {
+            self.validate_captured(lease, &current)?;
+        }
+        Ok(Some(intent))
+    }
+
+    /// Explicit first phase for interrupted-write recovery. Policy checks and
+    /// intent publication share a lease, just as they do for ordinary saves.
+    pub fn prepare_save(
+        &self,
+        edition: &Path,
+        expected: Option<&EditorialState>,
+        next: &EditorialState,
+        snapshots: &[Snapshot],
+    ) -> Result<()> {
+        let lease = EditorialStore::lease(edition)?;
+        self.prepare(&lease, expected, next, snapshots, None)
+    }
+    pub(super) fn validate_captured(
+        &self,
+        lease: &EditorialLease<'_>,
+        state: &EditorialState,
+    ) -> Result<()> {
+        self.transitions
+            .validate_state(state, &lease.snapshots(state)?, self.chapters.as_ref())
+    }
+
+    pub(super) fn prepare(
+        &self,
+        lease: &EditorialLease<'_>,
+        expected: Option<&EditorialState>,
+        next: &EditorialState,
+        snapshots: &[Snapshot],
+        observed: Option<&crate::utilities::editorial::SnapshotId>,
+    ) -> Result<()> {
+        lease.check_baseline(expected, observed)?;
+        if let Some(current) = lease.stored_state()? {
+            self.validate_captured(lease, &current)?;
+        }
+        self.transitions.validate_transition(expected, next)?;
+        lease.stage(snapshots)?;
+        self.validate_captured(lease, next)?;
+        lease.prepare(expected, next, observed)
+    }
+}
+
+pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {
+    let chapters = state
+        .chapters
+        .iter()
+        .map(|chapter| {
+            let observed = state.observed_descriptor(chapter.id);
+            Ok(EditorialChapterText {
+                id: chapter.id,
+                source: EditorialStore::read_snapshot(
+                    edition,
+                    observed.map_or(&chapter.source, |(entry, _)| &entry.source),
+                )?,
+                retained: observed.is_some_and(|(_, retained)| retained),
+                retired: chapter.retired,
+                observed_source_differs: observed
+                    .is_some_and(|(entry, _)| entry.source != chapter.source),
+                working: EditorialStore::read_snapshot(edition, &chapter.working)?,
+                edited_since_acceptance: chapter.acceptance_state()
+                    == crate::utilities::editorial::AcceptanceState::Edited,
+            })
+        })
+        .collect::<Result<_>>()?;
+    Ok(EditorialWorkspace { state, chapters })
+}

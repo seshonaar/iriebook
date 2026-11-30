@@ -17,11 +17,30 @@ use std::collections::HashMap;
 #[cfg(feature = "e2e-mocks")]
 use std::sync::Mutex;
 
+/// A missing entry is not a failure. Everything else is.
+#[cfg(not(feature = "e2e-mocks"))]
+fn classify_retrieval(
+    result: Result<String, keyring::Error>,
+) -> Result<Option<String>, IrieBookError> {
+    match result {
+        Ok(secret) => Ok(Some(secret)),
+        Err(keyring::Error::NoEntry) => Ok(None),
+        Err(error) => Err(IrieBookError::CredentialStorage(format!(
+            "Failed to retrieve token: {}",
+            error
+        ))),
+    }
+}
+
 const GITHUB_SERVICE_NAME: &str = "iriebook-github";
 const GITHUB_USERNAME: &str = "oauth-token";
 
 const GOOGLE_SERVICE_NAME: &str = "iriebook-google";
 const GOOGLE_USERNAME: &str = "oauth-token";
+
+/// One service for every translation provider secret. The account is the connection
+/// identity, so a connection record can name its credential without ever holding it.
+const PROVIDER_SERVICE_NAME: &str = "iriebook-translation-provider";
 
 #[cfg(feature = "e2e-mocks")]
 static MOCK_STORAGE: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
@@ -127,6 +146,28 @@ impl CredentialStore {
                     e
                 ))),
             }
+        }
+    }
+
+    /// Retrieve a token where absence is a legitimate answer. `Ok(None)` means "nothing is
+    /// stored"; `Err` means the store itself is unavailable. Callers that need this
+    /// distinction must not go through `has()`, whose boolean contract deliberately collapses
+    /// the two.
+    fn retrieve_optional(service: &str, username: &str) -> Result<Option<String>, IrieBookError> {
+        #[cfg(feature = "e2e-mocks")]
+        {
+            let storage = MOCK_STORAGE.lock().unwrap();
+            return Ok(storage
+                .as_ref()
+                .and_then(|map| map.get(&get_mock_key(service, username)).cloned()));
+        }
+
+        #[cfg(not(feature = "e2e-mocks"))]
+        {
+            let entry = Entry::new(service, username).map_err(|e| {
+                IrieBookError::CredentialStorage(format!("Failed to create keyring entry: {}", e))
+            })?;
+            classify_retrieval(entry.get_password())
         }
     }
 
@@ -237,6 +278,34 @@ impl CredentialStore {
     pub fn has_google_token() -> bool {
         Self::has(GOOGLE_SERVICE_NAME, GOOGLE_USERNAME)
     }
+
+    /// Store a translation provider secret under a connection identity.
+    pub fn store_provider_secret(account: &str, secret: &str) -> Result<(), IrieBookError> {
+        Self::store(PROVIDER_SERVICE_NAME, account, secret)
+    }
+
+    /// Retrieve a translation provider secret, or an error naming the account.
+    pub fn retrieve_provider_secret(account: &str) -> Result<String, IrieBookError> {
+        Self::retrieve(PROVIDER_SERVICE_NAME, account)
+    }
+
+    pub fn delete_provider_secret(account: &str) -> Result<(), IrieBookError> {
+        Self::delete(PROVIDER_SERVICE_NAME, account)
+    }
+
+    /// Provider-secret existence is deliberately *not* used to decide whether a vault failed:
+    /// a broken keyring would answer "no" and be mistaken for an empty one.
+    pub fn has_provider_secret(account: &str) -> bool {
+        Self::has(PROVIDER_SERVICE_NAME, account)
+    }
+
+    /// `Ok(None)` means nothing is stored for this connection; `Err` means the keyring itself
+    /// is unavailable. The two are different facts and must not be collapsed.
+    pub fn retrieve_provider_secret_optional(
+        account: &str,
+    ) -> Result<Option<String>, IrieBookError> {
+        Self::retrieve_optional(PROVIDER_SERVICE_NAME, account)
+    }
 }
 
 #[cfg(test)]
@@ -296,5 +365,26 @@ mod tests {
 
         // Retrieving should now fail
         assert!(CredentialStore::retrieve_github_token().is_err());
+    }
+}
+
+#[cfg(all(test, not(feature = "e2e-mocks")))]
+mod optional_retrieval_tests {
+    use super::*;
+
+    #[test]
+    fn a_missing_entry_is_absence_but_an_unavailable_keyring_is_an_error() {
+        assert_eq!(
+            classify_retrieval(Ok("secret".into())).unwrap(),
+            Some("secret".into())
+        );
+        assert_eq!(
+            classify_retrieval(Err(keyring::Error::NoEntry)).unwrap(),
+            None
+        );
+        let broken = classify_retrieval(Err(keyring::Error::PlatformFailure(Box::new(
+            std::io::Error::other("keyring locked"),
+        ))));
+        assert!(broken.is_err(), "a broken store must not look empty");
     }
 }

@@ -34,7 +34,8 @@ pub trait PandocAccess: Send + Sync {
     /// Converts markdown to EPUB using Pandoc
     ///
     /// # Arguments
-    /// * `original_input` - Path to the original input markdown file (for cover lookup)
+    /// * `original_input` - Path to the original input markdown file; its parent anchors
+    ///   both cover lookup and Pandoc's resource path for book-relative images
     /// * `fixed_md` - Path to the fixed markdown file to convert
     /// * `output_epub` - Path where the EPUB should be written
     /// * `custom_metadata_path` - Optional path to a custom metadata.yaml file.
@@ -58,7 +59,8 @@ pub trait PandocAccess: Send + Sync {
     /// Converts markdown to PDF using Pandoc
     ///
     /// # Arguments
-    /// * `original_input` - Path to the original input markdown file
+    /// * `original_input` - Path to the original input markdown file; its parent anchors
+    ///   Pandoc's resource path for book-relative images
     /// * `fixed_md` - Path to the fixed markdown file to convert
     /// * `output_pdf` - Path where the PDF should be written
     /// * `metadata_path` - Metadata file passed to Pandoc
@@ -77,6 +79,18 @@ pub trait PandocAccess: Send + Sync {
         pdf_config: &PdfConfig,
         embed_cover: bool,
     ) -> Result<String, IrieBookError>;
+}
+
+/// Narrow source-import boundary for EPUB-to-Pandoc conversion.
+///
+/// This is deliberately separate from the publication `PandocAccess` adapter. Consumers
+/// receive only the source-import operations they need.
+pub trait EpubConversionAccess: Send + Sync {
+    /// Extract an EPUB to a Pandoc JSON AST, writing extracted media into `media_dir`.
+    fn extract_epub_ast(&self, epub: &Path, media_dir: &Path) -> Result<String, IrieBookError>;
+
+    /// Render a Pandoc JSON AST file to canonical Pandoc Markdown.
+    fn render_markdown_ast(&self, ast_path: &Path, output: &Path) -> Result<String, IrieBookError>;
 }
 
 /// Trait for Calibre access (Kindle conversion and metadata)
@@ -207,7 +221,9 @@ pub trait GitAccess: Send + Sync {
     /// * `Err(IrieBookError)` if commit fails
     fn commit(&self, repo_path: &Path, message: &str) -> Result<String, IrieBookError>;
 
-    /// Pull with rebase, auto-resolve conflicts with --ours
+    /// Pull with rebase without auto-resolving conflicts.
+    /// The legacy method name is retained for adapter compatibility; neither side wins silently.
+    /// Local changes block the operation. Conflicts/recovery state are preserved for external resolution.
     ///
     /// # Arguments
     /// * `repo_path` - Path to the git repository
@@ -291,8 +307,8 @@ pub trait GitAccess: Send + Sync {
     /// * `Err(IrieBookError)` if operation fails
     fn discard_local_changes(&self, repo_path: &Path) -> Result<(), IrieBookError>;
 
-    /// Prepare working directory for rebase (discard uncommitted changes + clean untracked)
-    /// This is gentler than discard_local_changes - it preserves commits, only cleans working dir
+    /// Verify the working directory is safe for rebase, without changing any files.
+    /// Refuse unsaved tracked/staged/untracked changes, locks, or unfinished Git operations.
     ///
     /// # Arguments
     /// * `repo_path` - Path to the git repository

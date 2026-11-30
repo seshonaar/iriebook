@@ -1,15 +1,13 @@
 import "./App.css";
 import { AppProvider, useAppContext } from "./contexts/AppContext";
 import {
-  setLoading,
-  setError,
-  setFolder,
   setBooks,
-  setViewedBook,
   setActiveTab,
   closeDiffTab,
 } from "./contexts/actions";
 import { useSession } from "./hooks/useSession";
+import { useFolderSelection } from "./hooks/useFolderSelection";
+import { LibraryOwnerRecovery } from "./components/LibraryOwnerRecovery";
 import { useProcessingEvents } from "./hooks/useProcessingEvents";
 import { BookList } from "./components/BookList";
 import { ProcessingPanel } from "./components/ProcessingPanel";
@@ -19,6 +17,7 @@ import { GitSyncPanel } from "./components/GitSyncPanel";
 import { GitHistoryPanel } from "./components/GitHistoryPanel";
 import { DiffViewer } from "./components/DiffViewer";
 import { AnalysisResultsPanel } from "./components/AnalysisResultsPanel";
+import { TranslationsPanel } from "./components/TranslationsPanel";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { MenuBar } from "./components/MenuBar";
 import { Toaster } from "@/components/ui/sonner";
@@ -26,7 +25,7 @@ import { Button } from "./components/ui/button";
 import { FolderOpen, X } from "lucide-react";
 import { commands } from "./bindings";
 import { toast } from "sonner";
-import { useEffect, useCallback } from "react";
+import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 
@@ -50,39 +49,7 @@ function AppContent() {
   useSession();
   useProcessingEvents();
 
-  const handleSelectFolder = useCallback(async () => {
-    try {
-      dispatch(setLoading(true));
-      dispatch(setError(null));
-
-      const folderResult = await commands.selectFolder();
-      if (folderResult.status === "error") {
-        throw new Error(folderResult.error);
-      }
-      const folder = folderResult.data;
-
-      if (folder) {
-        dispatch(setFolder(folder));
-        const booksResult = await commands.scanBooks(folder);
-        if (booksResult.status === "error") {
-          throw new Error(booksResult.error);
-        }
-        dispatch(setBooks(booksResult.data));
-
-        // Auto-select first book if available
-        if (booksResult.data.length > 0) {
-           dispatch(setViewedBook(0));
-        }
-      }
-    } catch (err) {
-      toast.error(t('errors.operations.selectFolder'), {
-        description: String(err),
-      });
-      dispatch(setError(String(err)));
-    } finally {
-      dispatch(setLoading(false));
-    }
-  }, [dispatch, t]);
+  const handleSelectFolder = useFolderSelection();
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -111,7 +78,8 @@ function AppContent() {
         onSelectFolder={handleSelectFolder}
         currentFolder={state.selectedFolder}
       />
-      <div className="container mx-auto max-w-full p-6 lg:p-10 flex-1 flex flex-col overflow-auto">
+      <LibraryOwnerRecovery />
+      <div className={`container mx-auto max-w-full flex-1 flex flex-col overflow-auto ${state.activeTab === "translations" ? "p-3 sm:p-4" : "p-6 lg:p-10"}`}>
         {/* Error Display */}
         {state.error && (
           <div className="mb-6 bg-destructive/10 border border-destructive text-destructive rounded-lg p-4">
@@ -130,8 +98,7 @@ function AppContent() {
         )}
 
         {/* Main Content */}
-        {!state.loading && (
-          <div className="flex-1 flex flex-col space-y-6 overflow-hidden">
+          <div className={state.loading ? "hidden" : "flex-1 flex flex-col space-y-6 overflow-hidden"}>
             {state.selectedFolder ? (
               <Tabs
                 value={state.activeTab}
@@ -142,6 +109,7 @@ function AppContent() {
               >
                 <TabsList className="w-full mb-4 justify-start shrink-0">
                   <TabsTrigger value="books">{t('common.navigation.books') || 'Books'}</TabsTrigger>
+                  <TabsTrigger value="translations">{t('editor.tab')}</TabsTrigger>
                   <TabsTrigger value="history">{t('common.navigation.history') || 'Change History'}</TabsTrigger>
                   <TabsTrigger value="analysis">{t('common.navigation.analysis') || 'Analysis'}</TabsTrigger>
 
@@ -210,6 +178,10 @@ function AppContent() {
                   </div>
                 </TabsContent>
 
+                <TabsContent forceMount value="translations" className="flex-1 min-h-0 overflow-auto data-[state=inactive]:hidden">
+                  <TranslationsPanel />
+                </TabsContent>
+
                 <TabsContent value="history" className="flex-1 flex flex-col min-h-0 space-y-4">
                   <div className="bg-card border border-border rounded-lg p-2 shrink-0">
                     <GitSyncPanel />
@@ -247,7 +219,6 @@ function AppContent() {
               </div>
             )}
           </div>
-        )}
       </div>
       <StatusBar />
     </div>

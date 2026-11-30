@@ -165,8 +165,7 @@ pub fn init_mock_state(
     state: State<'_, AppStateHolder>,
     workspace_path: String,
 ) -> Result<(), String> {
-    state.initialize_with_mocks(PathBuf::from(workspace_path));
-    Ok(())
+    state.initialize_with_mocks(PathBuf::from(workspace_path))
 }
 
 #[cfg(not(feature = "e2e-mocks"))]

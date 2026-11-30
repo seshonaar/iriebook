@@ -17,12 +17,15 @@ import { useMemo } from "react";
 import { commands, type BookInfo, type AddBookResult } from "../bindings";
 import { RefreshCw } from "lucide-react";
 import { Button } from "./ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { useActionTarget } from "../hooks/useActionTarget";
+import { useBookListView } from "../hooks/useBookListView";
 
 export function BookList() {
   const { t } = useTranslation();
   const { state, dispatch } = useAppContext();
   const { isCurrentBookMode } = useActionTarget();
+  const { filter, setFilter, view, languages, error } = useBookListView(state.books);
 
   // Calculate if all books are selected
   const allSelected = useMemo(() => {
@@ -70,22 +73,10 @@ export function BookList() {
 
     // Rescan books to pick up changes (e.g., Google Docs sync info)
     if (state.selectedFolder) {
-      // Capture currently selected paths to preserve selection
-      const selectedPaths = new Set(
-        state.books
-          .filter((b) => b.selected)
-          .map((b) => b.path)
-      );
-
       try {
         const result = await commands.scanBooks(state.selectedFolder);
         if (result.status === "ok") {
-          // Restore selection
-          const mergedBooks = result.data.map((book) => ({
-            ...book,
-            selected: selectedPaths.has(book.path),
-          }));
-          dispatch(setBooks(mergedBooks));
+          dispatch(setBooks(result.data));
         }
       } catch (err) {
         console.error("Failed to rescan books:", err);
@@ -109,15 +100,37 @@ export function BookList() {
 
   return (
     <div className="bg-card border border-border rounded-lg p-4">
-      <div className="flex items-center justify-between mb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-lg font-semibold">
           {t('books.list.count', { count: state.books.length })}
         </h3>
-        <div className="flex items-center gap-3">
-          <AddBookButton
-            workspaceRoot={state.selectedFolder}
-            onBookAdded={handleBookAdded}
-          />
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {/* Keep the filter available for a future toolbar revision. */}
+            <div hidden>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <select id="edition-filter" aria-label={t("books.filters.label")}
+                      className="h-9 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+                      value={filter} onChange={event => setFilter(event.target.value)}>
+                      <option value="all">{t("books.filters.all")}</option>
+                      <option value="originals">{t("books.filters.originals")}</option>
+                      <option value="translations">{t("books.filters.translations")}</option>
+                      {languages.map(language => <option key={language} value={`language:${language}`}>{t("books.filters.language", { language })}</option>)}
+                    </select>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="max-w-64">
+                    {t("books.filters.selectionNote")}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            </div>
+            <AddBookButton
+              workspaceRoot={state.selectedFolder}
+              onBookAdded={handleBookAdded}
+            />
+          </div>
           {/* Select All (only in multi-select mode) */}
           {!isCurrentBookMode && (
             <div className="flex items-center gap-2 border-l border-border pl-3">
@@ -157,11 +170,14 @@ export function BookList() {
         </div>
       </div>
 
+      {error && <p role="alert" className="mb-3 text-destructive">{error}</p>}
+      {view && view.indices.length === 0 && <p className="mb-3">{t("books.filters.empty")}</p>}
+
       <ul className="space-y-2">
-        {state.books.map((book, index) => (
+        {view?.indices.map(index => (
           <BookItem
-            key={book.path}
-            book={book}
+            key={state.books[index].path}
+            book={state.books[index]}
             index={index}
             workspaceRoot={state.selectedFolder}
             isViewed={state.viewedBookIndex === index}

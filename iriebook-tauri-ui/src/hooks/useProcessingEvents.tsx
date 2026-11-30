@@ -24,13 +24,11 @@ export function useProcessingEvents() {
   const { clearCache } = useCoverImage();
 
   // Use refs to access latest state inside event listeners without re-subscribing
-  const booksRef = useRef(state.books);
   const folderRef = useRef(state.selectedFolder);
 
   useEffect(() => {
-    booksRef.current = state.books;
     folderRef.current = state.selectedFolder;
-  }, [state.books, state.selectedFolder]);
+  }, [state.selectedFolder]);
 
   useEffect(() => {
     // Set up git progress listener
@@ -126,25 +124,12 @@ export function useProcessingEvents() {
       dispatch(clearCoverStatus());
 
       const currentFolder = folderRef.current;
-      const currentBooks = booksRef.current;
 
       if (currentFolder) {
-        // Capture currently selected paths to preserve selection
-        const selectedPaths = new Set(
-          currentBooks
-            .filter((b) => b.selected)
-            .map((b) => b.path)
-        );
-
         try {
           const result = await commands.scanBooks(currentFolder);
           if (result.status === "ok") {
-            // Restore selection
-            const mergedBooks = result.data.map((book) => ({
-              ...book,
-              selected: selectedPaths.has(book.path),
-            }));
-            dispatch(setBooks(mergedBooks));
+            dispatch(setBooks(result.data));
           }
         } catch (err) {
           console.error("Failed to rescan books:", err);

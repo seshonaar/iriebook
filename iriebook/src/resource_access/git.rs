@@ -12,6 +12,8 @@ use gix::bstr::ByteSlice;
 use gix::status::index_worktree::iter::Summary;
 use std::path::Path;
 
+mod sync;
+
 /// Git client implementation using gitoxide
 pub struct GitClient;
 
@@ -65,6 +67,7 @@ impl GitAccess for GitClient {
     }
 
     fn add_all(&self, repo_path: &std::path::Path) -> Result<(), IrieBookError> {
+        sync::ensure_idle(repo_path)?;
         // 1. Open the repo
         let repo = gix::open(repo_path)
             .context("Failed to open repository")
@@ -209,6 +212,7 @@ impl GitAccess for GitClient {
     }
 
     fn commit(&self, repo_path: &Path, message: &str) -> Result<String, IrieBookError> {
+        sync::ensure_idle(repo_path)?;
         let repo = gix::open(repo_path)
             .context("Failed to open repository")
             .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
@@ -277,113 +281,11 @@ impl GitAccess for GitClient {
     }
 
     fn pull_rebase_ours(&self, repo_path: &Path) -> Result<(), IrieBookError> {
-        use std::process::Command;
-
-        // Check if there's a stale rebase in progress and abort it
-        let rebase_merge_path = repo_path.join(".git").join("rebase-merge");
-        let rebase_apply_path = repo_path.join(".git").join("rebase-apply");
-
-        if rebase_merge_path.exists() || rebase_apply_path.exists() {
-            // Try to abort the stale rebase
-            let abort_output = Command::new("git")
-                .args(["rebase", "--abort"])
-                .current_dir(repo_path)
-                .output()
-                .context("Failed to execute git rebase --abort")
-                .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-            if !abort_output.status.success() {
-                // If abort fails, forcefully remove the rebase directories
-                if rebase_merge_path.exists() {
-                    std::fs::remove_dir_all(&rebase_merge_path)
-                        .context("Failed to remove stale rebase-merge directory")
-                        .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-                }
-                if rebase_apply_path.exists() {
-                    std::fs::remove_dir_all(&rebase_apply_path)
-                        .context("Failed to remove stale rebase-apply directory")
-                        .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-                }
-            }
-        }
-
-        // First, fetch from remote to get latest changes
-        let fetch_output = Command::new("git")
-            .args(["fetch", "origin"])
-            .current_dir(repo_path)
-            .output()
-            .context("Failed to execute git fetch command")
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        if !fetch_output.status.success() {
-            let stderr = String::from_utf8_lossy(&fetch_output.stderr);
-            return Err(IrieBookError::Git(format!("Fetch failed: {}", stderr)));
-        }
-
-        // Get current branch name
-        let branch_output = Command::new("git")
-            .args(["branch", "--show-current"])
-            .current_dir(repo_path)
-            .output()
-            .context("Failed to get current branch")
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        if !branch_output.status.success() {
-            return Err(IrieBookError::Git(
-                "Failed to determine current branch".to_string(),
-            ));
-        }
-
-        let branch_name = String::from_utf8_lossy(&branch_output.stdout)
-            .trim()
-            .to_string();
-
-        // If no branch (detached HEAD) or empty repo, nothing to rebase
-        if branch_name.is_empty() {
-            return Ok(());
-        }
-
-        // Check if remote branch exists
-        let remote_branch = format!("origin/{}", branch_name);
-        let check_remote = Command::new("git")
-            .args(["rev-parse", "--verify", &remote_branch])
-            .current_dir(repo_path)
-            .output()
-            .context("Failed to check remote branch")
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        // If remote branch doesn't exist (empty repo or first push), nothing to rebase
-        if !check_remote.status.success() {
-            return Ok(());
-        }
-
-        // Rebase current branch onto origin/<branch>
-        // NOTE: During rebase, "theirs" means OUR local changes (what we're rebasing)
-        // and "ours" means upstream changes (what we're rebasing onto)
-        // So to keep our changes, we use -X theirs
-        let rebase_output = Command::new("git")
-            .args(["rebase", "-X", "theirs", &remote_branch])
-            .current_dir(repo_path)
-            .output()
-            .context("Failed to execute git rebase command")
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        if !rebase_output.status.success() {
-            let stderr = String::from_utf8_lossy(&rebase_output.stderr);
-
-            // If rebase fails, try to abort it to leave repo in clean state
-            let _ = Command::new("git")
-                .args(["rebase", "--abort"])
-                .current_dir(repo_path)
-                .output();
-
-            return Err(IrieBookError::Git(format!("Rebase failed: {}", stderr)));
-        }
-
-        Ok(())
+        sync::pull_rebase(repo_path)
     }
 
     fn push(&self, repo_path: &Path, token: &str) -> Result<(), IrieBookError> {
+        sync::ensure_idle(repo_path)?;
         use std::process::Command;
 
         let output = if token.is_empty() {
@@ -614,43 +516,7 @@ impl GitAccess for GitClient {
     }
 
     fn has_uncommitted_changes(&self, repo_path: &Path) -> Result<bool, IrieBookError> {
-        let repo = gix::open(repo_path)
-            .context("Failed to open repository")
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        // Get status iterator to check for changes
-        let status = repo
-            .status(gix::progress::Discard)
-            .context("Failed to initialize status")
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        let outcomes = status
-            .into_index_worktree_iter(Vec::<BString>::new())
-            .context("Failed to get status iterator")
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        // Check if there are any changes (modified, added, removed, etc.)
-        for outcome in outcomes {
-            let change = outcome
-                .context("Error during status iteration")
-                .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-            let summary = change
-                .summary()
-                .context("Failed to compute summary for path")
-                .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-            match summary {
-                Summary::Added | Summary::Modified | Summary::Removed | Summary::TypeChange => {
-                    // Found uncommitted changes
-                    return Ok(true);
-                }
-                _ => {} // Ignore Unchanged, IntentToAdd, etc.
-            }
-        }
-
-        // No changes found
-        Ok(false)
+        sync::has_uncommitted_changes(repo_path)
     }
 
     fn get_folder_status(
@@ -845,43 +711,7 @@ impl GitAccess for GitClient {
     }
 
     fn prepare_for_rebase(&self, repo_path: &Path) -> Result<(), IrieBookError> {
-        use std::process::Command;
-
-        // Remove stale index.lock if it exists (from previous failed git operations)
-        let index_lock_path = repo_path.join(".git").join("index.lock");
-        if index_lock_path.exists() {
-            std::fs::remove_file(&index_lock_path)
-                .context("Failed to remove stale index.lock")
-                .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-        }
-
-        // Reset working directory to HEAD (discards uncommitted changes, preserves commits)
-        // This is more atomic than 'git checkout .' and less prone to leaving stale index.lock
-        let reset_output = Command::new("git")
-            .args(["reset", "--hard", "HEAD"])
-            .current_dir(repo_path)
-            .output()
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        if !reset_output.status.success() {
-            let stderr = String::from_utf8_lossy(&reset_output.stderr);
-            return Err(IrieBookError::Git(format!("Reset failed: {}", stderr)));
-        }
-
-        // Remove all untracked files and directories (prevents conflicts with incoming commits)
-        let clean_output = Command::new("git")
-            .args(["clean", "-fd"])
-            .current_dir(repo_path)
-            .output()
-            .context("Failed to execute git clean command")
-            .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?;
-
-        if !clean_output.status.success() {
-            let stderr = String::from_utf8_lossy(&clean_output.stderr);
-            return Err(IrieBookError::Git(format!("Clean failed: {}", stderr)));
-        }
-
-        Ok(())
+        sync::prepare(repo_path)
     }
 }
 
@@ -1496,7 +1326,7 @@ mod tests {
     }
 
     #[test]
-    fn pull_rebase_ours_handles_conflicts_with_ours_strategy() {
+    fn pull_rebase_preserves_conflicts_for_external_resolution() {
         let bare_dir = TempDir::new().unwrap();
         let work_dir1 = TempDir::new().unwrap();
         let work_dir2 = TempDir::new().unwrap();
@@ -1547,20 +1377,18 @@ mod tests {
             .commit(work_dir2.path(), "change in repo2")
             .unwrap();
 
-        // Pull rebase with ours strategy should keep our changes
+        // Neither editor's wording should silently win a genuine conflict.
         let result = git_client.pull_rebase_ours(work_dir2.path());
         assert!(
-            result.is_ok(),
-            "Pull rebase should handle conflicts with ours: {:?}",
+            result.is_err(),
+            "Pull rebase should report conflicts: {:?}",
             result
         );
 
-        // Verify our changes are kept (ours strategy)
         let content = std::fs::read_to_string(file2).unwrap();
-        assert_eq!(
-            content, "changed in repo2 - OURS",
-            "Should keep our changes with ours strategy"
-        );
+        assert!(content.contains("changed in repo1"));
+        assert!(content.contains("changed in repo2 - OURS"));
+        assert!(work_dir2.path().join(".git/rebase-merge").exists());
     }
 
     #[test]

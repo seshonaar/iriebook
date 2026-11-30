@@ -547,7 +547,7 @@ impl BookMetadata {
             author: String::new(),
             belongs_to_collection: None,
             group_position: None,
-            language: Some("ro-RO".to_string()),
+            language: None,
             rights: Some(format!("© {} All Rights Reserved", current_year)),
             cover_image: Some("cover.jpg".to_string()),
             identifier: None,
@@ -565,12 +565,9 @@ impl BookMetadata {
         }
     }
 
-    /// Ensure predefined defaults are set
+    /// Ensure non-language predefined defaults are set. Language is selected by the
+    /// publication context, never by the save path.
     pub fn with_predefined_defaults(mut self) -> Self {
-        if self.language.is_none() {
-            self.language = Some("ro-RO".to_string());
-        }
-
         if self.rights.is_none() {
             let current_year = chrono::Utc::now().year();
             self.rights = Some(format!("© {} All Rights Reserved", current_year));
@@ -808,12 +805,18 @@ mod tests {
     }
 
     #[test]
+    fn metadata_with_defaults_uses_developer_placeholder_without_filename() {
+        let metadata = BookMetadata::with_defaults(std::path::Path::new(""));
+        assert_eq!(metadata.title, "Untitled Book");
+    }
+
+    #[test]
     fn metadata_with_defaults_sets_predefined_fields() {
         use std::path::Path;
         let path = Path::new("/books/test.md");
         let metadata = BookMetadata::with_defaults(path);
 
-        assert_eq!(metadata.language, Some("ro-RO".to_string()));
+        assert_eq!(metadata.language, None);
         assert_eq!(metadata.cover_image, Some("cover.jpg".to_string()));
         assert!(metadata.rights.is_some());
         assert!(
@@ -915,7 +918,7 @@ mod tests {
 
         let with_defaults = metadata.with_predefined_defaults();
 
-        assert_eq!(with_defaults.language, Some("ro-RO".to_string()));
+        assert_eq!(with_defaults.language, None);
         assert_eq!(with_defaults.cover_image, Some("cover.jpg".to_string()));
         assert!(with_defaults.rights.is_some());
         assert!(

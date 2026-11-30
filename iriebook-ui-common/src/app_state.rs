@@ -6,13 +6,23 @@ use iriebook::engines::text_processing::quote_fixer::QuoteFixer;
 use iriebook::engines::text_processing::whitespace_trimmer::WhitespaceTrimmer;
 use iriebook::engines::text_processing::word_replacement::WordReplacer;
 use iriebook::engines::traits::{
-    DifferEngine, MarkdownTransformEngine, QuoteFixerEngine, ValidatorEngine,
-    WhitespaceTrimmerEngine, WordAnalyzerEngine,
+    DifferEngine, EditorialTransitionEngine, GoogleDocsImageDirectiveEngine,
+    ImageReferenceValidationEngine, MarkdownTransformEngine, QuoteFixerEngine,
+    SourceStructureEngine, TranslationChapterEngine, ValidatorEngine, WhitespaceTrimmerEngine,
+    WordAnalyzerEngine,
+};
+use iriebook::engines::translation::contracts::{
+    EditorialTransitions, SourceStructures, TranslationChapters,
 };
 use iriebook::engines::validation::validator::Validator;
+use iriebook::engines::{default_google_docs_image_expander, default_image_reference_validator};
 use iriebook::managers::{
     diff_manager::DiffManager, ebook_publication::EbookPublicationManager,
-    google_docs_sync::GoogleDocsSyncManager, repository_manager::RepositoryManager,
+    edition_manager::EditionManager, editorial_drafts::EditorialDraftManager,
+    editorial_manager::EditorialManager, epub_import::EpubImportManager,
+    google_docs_sync::GoogleDocsSyncManager, publication_attempt::PublicationAttemptManager,
+    publication_readiness::PublicationReadinessManager, repository_manager::RepositoryManager,
+    source_coverage::SourceCoverageManager, source_structure::SourceStructureManager,
 };
 use iriebook::resource_access::diff_source::DiffSourceAccess;
 use iriebook::resource_access::traits::{
@@ -27,10 +37,21 @@ use iriebook::resource_access::{
     google_auth::GoogleAuthenticator,
     google_docs::GoogleDocsClient,
     pandoc::PandocConverter,
-    series_metadata::{SeriesMetadataProvider, WorkspaceSeriesMetadataProvider},
+    series_catalog::{SeriesCandidateProvider, WorkspaceSeriesCandidateProvider},
+    source_locator::{SourceFolderLocator, WorkspaceSourceFolderLocator},
+    translation_connections::{CredentialVault, TranslationConnections},
 };
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+
+/// Where this machine keeps connection records. Deliberately outside any workspace or book:
+/// connection configuration and credentials must never travel with a repository.
+fn default_connections_root() -> PathBuf {
+    dirs::data_local_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("iriebook")
+        .join("connections")
+}
 
 /// Centralized application state holding all managers
 ///
@@ -43,6 +64,24 @@ use std::sync::{Arc, Mutex};
 /// - All manager access goes through AppState getters
 /// - This makes UI layer thin and replaceable
 pub struct AppState {
+    editorial_sessions: Arc<crate::editorial_sessions::EditorialSessions>,
+    /// One registry for the whole application: the editor and the generation manager must
+    /// observe the same chapter ownership or the gate silently does nothing.
+    generation_locks: Arc<iriebook::managers::generation_locks::ChapterGenerationLocks>,
+    translation_connections: Arc<TranslationConnections>,
+    companion_text: Arc<crate::companion_text::CompanionTextService>,
+    translation_generation: Arc<crate::translation_generation::TranslationGenerationService>,
+    translation_auto: Arc<crate::translation_auto::TranslationAutoService>,
+    translation_source_update:
+        Arc<crate::translation_source_update::TranslationSourceUpdateService>,
+    translation_assessment: Arc<crate::translation_assessment::TranslationAssessmentService>,
+    translation_knowledge_revision:
+        Arc<crate::translation_knowledge_revision::TranslationKnowledgeRevisionService>,
+    publication: Arc<crate::publication::PublicationService>,
+    publication_preview: Arc<crate::publication_preview::PublicationPreviewService>,
+    analysis_service: Arc<crate::analysis_cache::AnalysisService>,
+    edition_manager: Arc<EditionManager>,
+    epub_import_manager: Arc<EpubImportManager>,
     workspace_path: PathBuf,
     repository_manager: Arc<RepositoryManager>,
     google_docs_manager: Arc<GoogleDocsSyncManager>,
@@ -53,7 +92,7 @@ pub struct AppState {
     ebook_publication_manager: Arc<EbookPublicationManager>,
     book_ui_manager: Arc<Mutex<BookUIManager>>,
     calibre_access: Arc<dyn CalibreAccess>,
-    series_metadata_provider: Arc<dyn SeriesMetadataProvider>,
+    series_candidate_provider: Arc<dyn SeriesCandidateProvider>,
 }
 
 /// Builder for creating AppState with custom dependencies
@@ -72,7 +111,14 @@ pub struct AppState {
 ///     .build();
 /// ```
 pub struct AppStateBuilder {
+    translation_chapters: Option<Arc<dyn TranslationChapterEngine>>,
+    editorial_transitions: Option<Arc<dyn EditorialTransitionEngine>>,
+    source_structures: Option<Arc<dyn SourceStructureEngine>>,
     workspace_path: Option<PathBuf>,
+    /// Machine-local home of connection records. Never inside a book folder.
+    connections_root: Option<PathBuf>,
+    /// Secret storage, injectable so a test never needs the real keyring.
+    connections_vault: Option<Arc<dyn CredentialVault>>,
     // Resource Access traits
     git_access: Option<Arc<dyn GitAccess>>,
     google_docs_access: Option<Arc<dyn GoogleDocsAccess>>,
@@ -80,13 +126,17 @@ pub struct AppStateBuilder {
     calibre_access: Option<Arc<dyn CalibreAccess>>,
     archive_access: Option<Arc<dyn ArchiveAccess>>,
     diff_source: Option<Arc<dyn DiffSourceAccess>>,
-    series_metadata_provider: Option<Arc<dyn SeriesMetadataProvider>>,
+    series_candidate_provider: Option<Arc<dyn SeriesCandidateProvider>>,
+    source_folder_locator: Option<Arc<dyn SourceFolderLocator>>,
+    epub_import_manager: Option<Arc<EpubImportManager>>,
     // Engine traits
     validator: Option<Arc<dyn ValidatorEngine>>,
     quote_fixer: Option<Arc<dyn QuoteFixerEngine>>,
     whitespace_trimmer: Option<Arc<dyn WhitespaceTrimmerEngine>>,
     word_analyzer: Option<Arc<dyn WordAnalyzerEngine>>,
     markdown_transformer: Option<Arc<dyn MarkdownTransformEngine>>,
+    image_reference_validator: Option<Arc<dyn ImageReferenceValidationEngine>>,
+    google_docs_image_expander: Option<Arc<dyn GoogleDocsImageDirectiveEngine>>,
     differ: Option<Arc<dyn DifferEngine>>,
     // Authenticators (not trait-based yet, but included for completeness)
     github_authenticator: Option<Arc<GitHubAuthenticator>>,
@@ -105,19 +155,28 @@ impl AppStateBuilder {
     /// Create a new builder with no dependencies set
     pub fn new() -> Self {
         Self {
+            translation_chapters: None,
+            editorial_transitions: None,
+            source_structures: None,
             workspace_path: None,
+            connections_root: None,
+            connections_vault: None,
             git_access: None,
             google_docs_access: None,
             pandoc_access: None,
             calibre_access: None,
             archive_access: None,
             diff_source: None,
-            series_metadata_provider: None,
+            series_candidate_provider: None,
+            source_folder_locator: None,
+            epub_import_manager: None,
             validator: None,
             quote_fixer: None,
             whitespace_trimmer: None,
             word_analyzer: None,
             markdown_transformer: None,
+            image_reference_validator: None,
+            google_docs_image_expander: None,
             differ: None,
             github_authenticator: None,
             google_authenticator: None,
@@ -128,6 +187,19 @@ impl AppStateBuilder {
     /// Set the workspace path (required)
     pub fn workspace_path(mut self, path: PathBuf) -> Self {
         self.workspace_path = Some(path);
+        self
+    }
+
+    /// Override where machine-local connection records live.
+    pub fn with_connections_root(mut self, path: PathBuf) -> Self {
+        self.connections_root = Some(path);
+        self
+    }
+
+    /// Inject secret storage. Without this the production keyring is used; a test that stores a
+    /// secret must inject, so "tests never touch the keyring" is structural rather than a habit.
+    pub fn with_connections_vault(mut self, vault: Arc<dyn CredentialVault>) -> Self {
+        self.connections_vault = Some(vault);
         self
     }
 
@@ -169,16 +241,47 @@ impl AppStateBuilder {
         self
     }
 
-    /// Inject a custom SeriesMetadataProvider implementation
-    pub fn with_series_metadata_provider(
+    /// Inject a custom SeriesCandidateProvider implementation
+    pub fn with_series_candidate_provider(
         mut self,
-        provider: Arc<dyn SeriesMetadataProvider>,
+        provider: Arc<dyn SeriesCandidateProvider>,
     ) -> Self {
-        self.series_metadata_provider = Some(provider);
+        self.series_candidate_provider = Some(provider);
+        self
+    }
+
+    /// Inject a source-folder locator for companion text. Tests use this to keep the lookup
+    /// deterministic without touching a real workspace walk.
+    pub fn with_source_folder_locator(mut self, locator: Arc<dyn SourceFolderLocator>) -> Self {
+        self.source_folder_locator = Some(locator);
         self
     }
 
     // --- Engine trait setters ---
+
+    pub fn with_translation_chapters(mut self, engine: Arc<dyn TranslationChapterEngine>) -> Self {
+        self.translation_chapters = Some(engine);
+        self
+    }
+
+    pub fn with_editorial_transitions(
+        mut self,
+        engine: Arc<dyn EditorialTransitionEngine>,
+    ) -> Self {
+        self.editorial_transitions = Some(engine);
+        self
+    }
+
+    pub fn with_source_structures(mut self, engine: Arc<dyn SourceStructureEngine>) -> Self {
+        self.source_structures = Some(engine);
+        self
+    }
+
+    /// Inject the EPUB source-import manager. Production uses the default ZIP + Pandoc wiring.
+    pub fn with_epub_import_manager(mut self, manager: Arc<EpubImportManager>) -> Self {
+        self.epub_import_manager = Some(manager);
+        self
+    }
 
     /// Inject a custom ValidatorEngine implementation
     pub fn with_validator(mut self, validator: Arc<dyn ValidatorEngine>) -> Self {
@@ -213,6 +316,24 @@ impl AppStateBuilder {
         self
     }
 
+    /// Inject a custom publication image-reference validator
+    pub fn with_image_reference_validator(
+        mut self,
+        validator: Arc<dyn ImageReferenceValidationEngine>,
+    ) -> Self {
+        self.image_reference_validator = Some(validator);
+        self
+    }
+
+    /// Inject a custom Google Docs image-directive expander
+    pub fn with_google_docs_image_expander(
+        mut self,
+        expander: Arc<dyn GoogleDocsImageDirectiveEngine>,
+    ) -> Self {
+        self.google_docs_image_expander = Some(expander);
+        self
+    }
+
     /// Inject a custom DifferEngine implementation
     pub fn with_differ(mut self, differ: Arc<dyn DifferEngine>) -> Self {
         self.differ = Some(differ);
@@ -244,6 +365,12 @@ impl AppStateBuilder {
     /// Call this after setting your mock dependencies to fill in the rest
     /// with production implementations.
     pub fn with_defaults_for_remaining(mut self) -> Self {
+        self.translation_chapters
+            .get_or_insert_with(|| Arc::new(TranslationChapters));
+        self.editorial_transitions
+            .get_or_insert_with(|| Arc::new(EditorialTransitions));
+        self.source_structures
+            .get_or_insert_with(|| Arc::new(SourceStructures));
         let workspace = self
             .workspace_path
             .clone()
@@ -267,9 +394,15 @@ impl AppStateBuilder {
         if self.diff_source.is_none() {
             self.diff_source = Some(Arc::new(DiffSource::new(workspace.clone())));
         }
-        if self.series_metadata_provider.is_none() {
-            self.series_metadata_provider =
-                Some(Arc::new(WorkspaceSeriesMetadataProvider::new(workspace)));
+        if self.series_candidate_provider.is_none() {
+            self.series_candidate_provider =
+                Some(Arc::new(WorkspaceSeriesCandidateProvider::new(workspace)));
+        }
+        if self.source_folder_locator.is_none() {
+            self.source_folder_locator = Some(Arc::new(WorkspaceSourceFolderLocator));
+        }
+        if self.epub_import_manager.is_none() {
+            self.epub_import_manager = Some(Arc::new(EpubImportManager::default()));
         }
         if self.validator.is_none() {
             self.validator = Some(Arc::new(Validator));
@@ -319,9 +452,9 @@ impl AppStateBuilder {
         let calibre_access = self.calibre_access.expect("calibre_access is required");
         let archive_access = self.archive_access.expect("archive_access is required");
         let diff_source = self.diff_source.expect("diff_source is required");
-        let series_metadata_provider = self
-            .series_metadata_provider
-            .expect("series_metadata_provider is required");
+        let series_candidate_provider = self
+            .series_candidate_provider
+            .expect("series_candidate_provider is required");
 
         // Engines
         let validator = self.validator.expect("validator is required");
@@ -330,9 +463,18 @@ impl AppStateBuilder {
             .whitespace_trimmer
             .expect("whitespace_trimmer is required");
         let word_analyzer = self.word_analyzer.expect("word_analyzer is required");
+        let analysis_service = Arc::new(crate::analysis_cache::AnalysisService::new(
+            word_analyzer.clone(),
+        ));
         let markdown_transformer = self
             .markdown_transformer
             .expect("markdown_transformer is required");
+        let image_reference_validator = self
+            .image_reference_validator
+            .unwrap_or_else(default_image_reference_validator);
+        let google_docs_image_expander = self
+            .google_docs_image_expander
+            .unwrap_or_else(default_google_docs_image_expander);
         let differ = self.differ.expect("differ is required");
 
         // Authenticators
@@ -344,8 +486,24 @@ impl AppStateBuilder {
             .expect("google_authenticator is required");
 
         // Build managers with injected dependencies
+        let editorial = Arc::new(EditorialManager::new(
+            self.translation_chapters
+                .expect("translation_chapters is required"),
+            self.editorial_transitions
+                .expect("editorial_transitions is required"),
+        ));
+        let drafts = Arc::new(EditorialDraftManager::new(editorial.clone()));
+        let structures = Arc::new(SourceStructureManager::new(
+            drafts.clone(),
+            self.source_structures
+                .expect("source_structures is required"),
+        ));
         let repository_manager = Arc::new(RepositoryManager::new(git_access.clone()));
-        let google_docs_manager = Arc::new(GoogleDocsSyncManager::new(google_docs_access.clone()));
+        let google_docs_manager = Arc::new(GoogleDocsSyncManager::new(
+            google_docs_access.clone(),
+            google_docs_image_expander,
+            image_reference_validator.clone(),
+        ));
         let diff_manager = Arc::new(DiffManager::new(diff_source, differ));
         let ebook_publication_manager = Arc::new(EbookPublicationManager::new(
             validator,
@@ -354,15 +512,133 @@ impl AppStateBuilder {
             word_analyzer,
             markdown_transformer,
             Arc::new(WordReplacer::new()),
+            image_reference_validator,
             pandoc_access,
             calibre_access.clone(),
             archive_access,
             git_access,
-            series_metadata_provider.clone(),
+            series_candidate_provider.clone(),
         ));
+        let publication_readiness = Arc::new(PublicationReadinessManager::new(
+            editorial.clone(),
+            Arc::new(SourceCoverageManager::default()),
+        ));
+        let (publication_attempts, publication_attempt_issue) =
+            match PublicationAttemptManager::local_default() {
+                Ok(manager) => (Some(Arc::new(manager)), None),
+                Err(error) => (
+                    None,
+                    Some(crate::publication_views::PublicationFailureView {
+                        code: crate::publication_views::PublicationFailureCodeView::AttemptStoreUnavailable,
+                        message: Some(error.to_string()),
+                    }),
+                ),
+            };
+        let publication = Arc::new(crate::publication::PublicationService::new(
+            publication_readiness,
+            publication_attempts,
+            publication_attempt_issue,
+            ebook_publication_manager.clone(),
+        ));
+        let publication_preview =
+            Arc::new(crate::publication_preview::PublicationPreviewService::new(
+                ebook_publication_manager.clone(),
+            ));
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
 
+        let generation_locks =
+            Arc::new(iriebook::managers::generation_locks::ChapterGenerationLocks::new());
+        let connections_root = self
+            .connections_root
+            .unwrap_or_else(default_connections_root);
+        let translation_connections = Arc::new(match self.connections_vault {
+            Some(vault) => TranslationConnections::with_vault(connections_root, vault),
+            None => TranslationConnections::new(connections_root),
+        });
+        let source_folder_locator = self
+            .source_folder_locator
+            .expect("source_folder_locator is required");
+        let epub_import_manager = self
+            .epub_import_manager
+            .expect("epub_import_manager is required");
+        let companion_text = Arc::new(crate::companion_text::CompanionTextService::new(
+            translation_connections.clone(),
+            source_folder_locator,
+        ));
+        let translation_generation = Arc::new(
+            crate::translation_generation::TranslationGenerationService::new(
+                crate::translation_generation::production_manager(
+                    editorial.clone(),
+                    generation_locks.clone(),
+                ),
+                translation_connections.clone(),
+            ),
+        );
+        let editorial_sessions =
+            Arc::new(crate::editorial_sessions::EditorialSessions::with_managers(
+                workspace_path.clone(),
+                editorial.clone(),
+                drafts,
+                structures,
+                generation_locks.clone(),
+            ));
+        let translation_auto = Arc::new(crate::translation_auto::TranslationAutoService::new(
+            translation_generation.clone(),
+            editorial_sessions.clone(),
+        ));
+        let translation_source_update = Arc::new(
+            crate::translation_source_update::TranslationSourceUpdateService::new(
+                crate::translation_source_update::production_manager(
+                    editorial.clone(),
+                    generation_locks.clone(),
+                ),
+                crate::translation_source_update::production_coverage(editorial.clone()),
+                editorial_sessions.clone(),
+                translation_connections.clone(),
+            ),
+        );
+        let assessment_manager = Arc::new(
+            iriebook::managers::translation_assessment::TranslationAssessmentManager::new(
+                editorial.clone(),
+                Arc::new(iriebook::engines::translation::context_budget::ContextBudgetEngine),
+                generation_locks.clone(),
+            ),
+        );
+        let translation_assessment = Arc::new(
+            crate::translation_assessment::TranslationAssessmentService::new(
+                assessment_manager,
+                editorial_sessions.clone(),
+                translation_connections.clone(),
+            ),
+        );
+        let knowledge_revision_manager = Arc::new(
+            iriebook::managers::translation_knowledge_revision::TranslationKnowledgeRevisionManager::new(
+                editorial.clone(),
+                Arc::new(iriebook::engines::translation::context_budget::ContextBudgetEngine),
+                generation_locks.clone(),
+            ),
+        );
+        let translation_knowledge_revision = Arc::new(
+            crate::translation_knowledge_revision::TranslationKnowledgeRevisionService::new(
+                knowledge_revision_manager,
+                translation_connections.clone(),
+            ),
+        );
         AppState {
+            editorial_sessions,
+            generation_locks,
+            translation_connections,
+            companion_text,
+            translation_generation,
+            translation_auto,
+            translation_source_update,
+            translation_assessment,
+            translation_knowledge_revision,
+            publication,
+            publication_preview,
+            analysis_service,
+            edition_manager: Arc::new(EditionManager),
+            epub_import_manager,
             workspace_path,
             repository_manager,
             google_docs_manager,
@@ -373,12 +649,80 @@ impl AppStateBuilder {
             ebook_publication_manager,
             book_ui_manager,
             calibre_access,
-            series_metadata_provider,
+            series_candidate_provider,
         }
     }
 }
 
 impl AppState {
+    pub fn generation_locks(
+        &self,
+    ) -> Arc<iriebook::managers::generation_locks::ChapterGenerationLocks> {
+        self.generation_locks.clone()
+    }
+
+    pub fn editorial_sessions(&self) -> Arc<crate::editorial_sessions::EditorialSessions> {
+        self.editorial_sessions.clone()
+    }
+
+    pub fn translation_connections(&self) -> Arc<TranslationConnections> {
+        self.translation_connections.clone()
+    }
+
+    pub fn companion_text(&self) -> Arc<crate::companion_text::CompanionTextService> {
+        self.companion_text.clone()
+    }
+
+    pub fn translation_generation(
+        &self,
+    ) -> Arc<crate::translation_generation::TranslationGenerationService> {
+        self.translation_generation.clone()
+    }
+
+    pub fn translation_auto(&self) -> Arc<crate::translation_auto::TranslationAutoService> {
+        self.translation_auto.clone()
+    }
+
+    pub fn translation_source_update(
+        &self,
+    ) -> Arc<crate::translation_source_update::TranslationSourceUpdateService> {
+        self.translation_source_update.clone()
+    }
+
+    pub fn translation_assessment(
+        &self,
+    ) -> Arc<crate::translation_assessment::TranslationAssessmentService> {
+        self.translation_assessment.clone()
+    }
+
+    pub fn translation_knowledge_revision(
+        &self,
+    ) -> Arc<crate::translation_knowledge_revision::TranslationKnowledgeRevisionService> {
+        self.translation_knowledge_revision.clone()
+    }
+
+    pub fn publication(&self) -> Arc<crate::publication::PublicationService> {
+        self.publication.clone()
+    }
+
+    pub fn publication_preview(
+        &self,
+    ) -> Arc<crate::publication_preview::PublicationPreviewService> {
+        self.publication_preview.clone()
+    }
+
+    pub fn analysis_service(&self) -> Arc<crate::analysis_cache::AnalysisService> {
+        self.analysis_service.clone()
+    }
+
+    pub fn edition_manager(&self) -> Arc<EditionManager> {
+        self.edition_manager.clone()
+    }
+
+    pub fn epub_import_manager(&self) -> Arc<EpubImportManager> {
+        self.epub_import_manager.clone()
+    }
+
     /// Create new AppState with all managers initialized using production implementations
     ///
     /// This is the ONLY place where managers should be constructed in production.
@@ -447,9 +791,9 @@ impl AppState {
         self.book_ui_manager.clone()
     }
 
-    /// Get series metadata provider
-    pub fn series_metadata_provider(&self) -> Arc<dyn SeriesMetadataProvider> {
-        self.series_metadata_provider.clone()
+    /// Get series candidate provider
+    pub fn series_candidate_provider(&self) -> Arc<dyn SeriesCandidateProvider> {
+        self.series_candidate_provider.clone()
     }
 }
 
@@ -473,6 +817,8 @@ mod tests {
         let _github_auth = app_state.github_authenticator();
         let _google_auth = app_state.google_authenticator();
         let _docs_client = app_state.google_docs_client();
+        let _publication = app_state.publication();
+        let _publication_preview = app_state.publication_preview();
     }
 
     #[test]
@@ -518,6 +864,33 @@ mod tests {
         let _docs = app_state.google_docs_manager();
         let _diff = app_state.diff_manager();
         let _pub = app_state.ebook_publication_manager();
+        assert!(Arc::ptr_eq(
+            &app_state.epub_import_manager(),
+            &app_state.epub_import_manager()
+        ));
+    }
+
+    #[test]
+    fn test_builder_injects_the_series_candidate_provider() {
+        struct StubProvider;
+
+        impl SeriesCandidateProvider for StubProvider {
+            fn candidates(&self) -> iriebook::utilities::series::SeriesCandidateSet {
+                iriebook::utilities::series::SeriesCandidateSet::default()
+            }
+        }
+
+        let provider: Arc<dyn SeriesCandidateProvider> = Arc::new(StubProvider);
+        let app_state = AppStateBuilder::new()
+            .workspace_path(PathBuf::from("/test/workspace"))
+            .with_series_candidate_provider(provider.clone())
+            .with_defaults_for_remaining()
+            .build();
+
+        assert!(Arc::ptr_eq(
+            &app_state.series_candidate_provider(),
+            &provider
+        ));
     }
 
     #[test]

@@ -34,17 +34,13 @@ PACMAN_PACKAGES=(
 )
 
 E2E_PACMAN_PACKAGES=(
+    webkitgtk-6.0
     xdotool
-)
-
-E2E_AUR_PACKAGES=(
-    webkit2gtk-driver
 )
 
 INSTALL_E2E=false
 INSTALL_TAURI_DRIVER=false
 DRY_RUN=false
-NO_AUR=false
 
 usage() {
     cat <<'USAGE'
@@ -56,7 +52,7 @@ Options:
   --with-e2e             Install optional UI E2E test dependencies.
   --with-tauri-driver    Install tauri-driver with cargo install --locked.
                          Implied by --with-e2e.
-  --no-aur               Do not use yay/paru for optional AUR packages.
+  --no-aur               Deprecated. No AUR packages are used anymore.
   --dry-run              Print what would be installed without changing the system.
   -h, --help             Show this help.
 
@@ -65,6 +61,11 @@ Core groups covered:
   - Runtime: git, calibre, pandoc-cli
   - PDF: texlive-xetex, KOMA-Script, LaTeX extras, plus recommended/extra TeX fonts
   - Tauri Linux: webkit2gtk-4.1, libayatana-appindicator, librsvg
+
+E2E notes:
+  - webkitgtk-6.0 provides /usr/bin/WebKitWebDriver for the tauri-driver
+    based UI E2E tests. Arch does not ship the driver in webkit2gtk-4.1,
+    and the AUR webkit2gtk-driver package has been removed.
 USAGE
 }
 
@@ -75,14 +76,6 @@ log() {
 die() {
     printf '[irie-deps] ERROR: %s\n' "$1" >&2
     exit 1
-}
-
-aur_helper() {
-    if command -v paru >/dev/null 2>&1; then
-        printf 'paru'
-    elif command -v yay >/dev/null 2>&1; then
-        printf 'yay'
-    fi
 }
 
 pacman_target_installed() {
@@ -178,37 +171,6 @@ mark_pacman_packages_explicit() {
 
     log "Marking pacman packages as explicitly installed: ${explicit[*]}"
     run_cmd sudo pacman -D --asexplicit "${explicit[@]}"
-}
-
-install_aur_packages() {
-    local helper
-    local package
-    local missing=()
-
-    [[ "$NO_AUR" == false ]] || return 0
-
-    helper=$(aur_helper || true)
-    if [[ -z "$helper" ]]; then
-        log 'No AUR helper detected (looked for paru, yay). Skipping optional AUR packages.'
-        log "Install manually if needed: $*"
-        return 0
-    fi
-
-    for package in "$@"; do
-        if ! pacman -Qq "$package" >/dev/null 2>&1; then
-            missing+=("$package")
-        fi
-    done
-
-    if [[ "${#missing[@]}" -eq 0 ]]; then
-        log 'All optional AUR packages are already installed.'
-        return
-    fi
-
-    log "Installing optional AUR packages with $helper: ${missing[*]}"
-    if ! run_cmd "$helper" -S --needed "${missing[@]}"; then
-        log "Optional AUR install failed. Continue manually if you need these packages: ${missing[*]}"
-    fi
 }
 
 ensure_rust_default_toolchain() {
@@ -314,7 +276,7 @@ verify_e2e_commands() {
 
     if [[ "${#missing[@]}" -gt 0 ]]; then
         log "Optional E2E commands are still missing from PATH: ${missing[*]}"
-        log 'UI E2E tests may need distro-specific WebKit WebDriver packaging.'
+        log 'On Arch/CachyOS, install webkitgtk-6.0 to provide WebKitWebDriver.'
         return
     fi
 
@@ -331,7 +293,7 @@ while [[ "$#" -gt 0 ]]; do
             INSTALL_TAURI_DRIVER=true
             ;;
         --no-aur)
-            NO_AUR=true
+            log 'Note: --no-aur is deprecated; no AUR packages are used anymore.'
             ;;
         --dry-run)
             DRY_RUN=true
@@ -358,10 +320,6 @@ fi
 
 install_pacman_packages "${packages[@]}"
 mark_pacman_packages_explicit "${packages[@]}"
-
-if [[ "$INSTALL_E2E" == true ]]; then
-    install_aur_packages "${E2E_AUR_PACKAGES[@]}"
-fi
 
 ensure_rust_default_toolchain
 install_tauri_driver

@@ -5,6 +5,17 @@ use predicates::prelude::*;
 use std::fs;
 use tempfile::TempDir;
 
+fn write_metadata_with_language(folder: &std::path::Path, language: &str) {
+    fs::write(
+        folder.join("metadata.yaml"),
+        format!("---\ntitle: Test\nauthor: Author\nlanguage: {language}\n---\n"),
+    )
+    .unwrap();
+    image::RgbImage::new(1, 1)
+        .save(folder.join("cover.jpg"))
+        .unwrap();
+}
+
 // Repository Manager Integration Tests
 mod repository_manager_tests {
     use super::*;
@@ -218,7 +229,7 @@ mod repository_manager_tests {
     }
 
     #[tokio::test]
-    async fn prepare_for_rebase_recovers_from_stale_index_lock() {
+    async fn prepare_for_rebase_preserves_index_lock_and_local_work() {
         let bare_dir = TempDir::new().unwrap();
         let workspace_dir = TempDir::new().unwrap();
 
@@ -246,24 +257,22 @@ mod repository_manager_tests {
         // Verify the lock exists
         assert!(index_lock_path.exists(), "Index.lock should exist");
 
-        // Attempt prepare_for_rebase - should clean up index.lock and succeed
+        // The application cannot know whether another Git process owns the lock.
         let result = git_client.prepare_for_rebase(workspace_dir.path());
         assert!(
-            result.is_ok(),
-            "Should recover from stale index.lock: {:?}",
+            result.is_err(),
+            "Should refuse an existing index.lock: {:?}",
             result
         );
 
-        // Verify the lock was cleaned up
-        assert!(!index_lock_path.exists(), "Index.lock should be cleaned up");
+        assert!(index_lock_path.exists(), "Index.lock must be preserved");
 
-        // Verify the uncommitted change was discarded
         let content = std::fs::read_to_string(&file1).unwrap();
-        assert_eq!(content, "initial", "Uncommitted change should be discarded");
+        assert_eq!(content, "modified", "Uncommitted change must be preserved");
     }
 
     #[tokio::test]
-    async fn rebase_recovers_from_stale_rebase_state() {
+    async fn rebase_preserves_existing_recovery_state() {
         let bare_dir = TempDir::new().unwrap();
         let workspace_dir = TempDir::new().unwrap();
 
@@ -292,23 +301,22 @@ mod repository_manager_tests {
             "Rebase-merge directory should exist"
         );
 
-        // Attempt pull_rebase_ours - should clean up stale state and succeed
+        // Recovery state may contain unfinished conflict resolution; never delete it.
         let result = git_client.pull_rebase_ours(workspace_dir.path());
         assert!(
-            result.is_ok(),
-            "Should recover from stale rebase state: {:?}",
+            result.is_err(),
+            "Should refuse existing rebase state: {:?}",
             result
         );
 
-        // Verify the stale directory was cleaned up
         assert!(
-            !rebase_merge_path.exists(),
-            "Rebase-merge directory should be cleaned up"
+            rebase_merge_path.exists(),
+            "Rebase-merge directory must be preserved"
         );
     }
 
     #[tokio::test]
-    async fn sync_workspace_discards_local_changes() {
+    async fn sync_workspace_preserves_unsaved_local_changes() {
         let bare_dir = TempDir::new().unwrap();
         let workspace_dir = TempDir::new().unwrap();
 
@@ -334,7 +342,7 @@ mod repository_manager_tests {
 
         // Make local changes (both tracked and untracked)
         // 1. Modify tracked file
-        std::fs::write(&tracked_file, "LOCAL CHANGES - should be discarded").unwrap();
+        std::fs::write(&tracked_file, "LOCAL CHANGES - must be preserved").unwrap();
 
         // 2. Add untracked file
         let untracked_file = workspace_dir.path().join("untracked.txt");
@@ -354,37 +362,32 @@ mod repository_manager_tests {
         assert!(untracked_file.exists());
         assert!(untracked_dir.exists());
 
-        // Run sync_workspace - should discard all local changes
+        // Sync must ask for an explicit save before integrating remote work.
         let result = repo_manager.sync_workspace(workspace_dir.path(), "").await;
         assert!(
-            result.is_ok(),
-            "sync_workspace should succeed: {:?}",
+            result.is_err(),
+            "sync_workspace should refuse unsaved work: {:?}",
             result
         );
-        assert_eq!(result.unwrap(), SyncResult::Synced);
 
-        // Verify all local changes were discarded
         assert!(
-            !git_client
+            git_client
                 .has_uncommitted_changes(workspace_dir.path())
                 .unwrap(),
-            "Should have no uncommitted changes after sync"
+            "Unsaved changes must remain after refused sync"
         );
 
-        // Tracked file should be restored to original content
         let content = std::fs::read_to_string(&tracked_file).unwrap();
         assert_eq!(
-            content, "initial content",
-            "Tracked file should be restored to original content"
+            content, "LOCAL CHANGES - must be preserved",
+            "Tracked file must retain local edits"
         );
 
-        // Untracked file should be removed
-        assert!(!untracked_file.exists(), "Untracked file should be removed");
+        assert!(untracked_file.exists(), "Untracked file must be preserved");
 
-        // Untracked directory should be removed
         assert!(
-            !untracked_dir.exists(),
-            "Untracked directory should be removed"
+            untracked_dir.exists(),
+            "Untracked directory must be preserved"
         );
     }
 
@@ -455,7 +458,7 @@ mod repository_manager_tests {
     }
 
     #[tokio::test]
-    async fn sync_workspace_discards_local_then_pulls_remote() {
+    async fn sync_workspace_refuses_unsaved_conflicts_with_remote() {
         let bare_dir = TempDir::new().unwrap();
         let workspace1_dir = TempDir::new().unwrap();
         let workspace2_dir = TempDir::new().unwrap();
@@ -514,27 +517,24 @@ mod repository_manager_tests {
                 .unwrap()
         );
 
-        // Sync workspace2 - should discard local changes AND pull remote
+        // Sync workspace2 must not replace unsaved text with incoming remote text.
         let result = repo_manager.sync_workspace(workspace2_dir.path(), "").await;
         assert!(
-            result.is_ok(),
-            "sync_workspace should succeed: {:?}",
+            result.is_err(),
+            "sync_workspace should refuse unsaved work: {:?}",
             result
         );
 
-        // Verify:
-        // 1. No uncommitted changes
         assert!(
-            !git_client
+            git_client
                 .has_uncommitted_changes(workspace2_dir.path())
                 .unwrap()
         );
 
-        // 2. File has REMOTE content (local changes were discarded)
         let content = std::fs::read_to_string(&file1_workspace2).unwrap();
         assert_eq!(
-            content, "REMOTE: updated from workspace1",
-            "Should have remote content, local changes discarded"
+            content, "LOCAL: conflicting changes",
+            "Local changes must be preserved"
         );
     }
 
@@ -928,6 +928,7 @@ fn test_basic_conversion() -> Result<(), Box<dyn std::error::Error>> {
 
     // Write test input with straight quotes
     fs::write(&input_path, r#"She said "hello" to me."#)?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     // Run fixit
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
@@ -937,7 +938,7 @@ fn test_basic_conversion() -> Result<(), Box<dyn std::error::Error>> {
         .success()
         .stdout(predicate::str::contains("Success"))
         .stdout(predicate::str::contains(
-            "Converted 2 quotes and 0 apostrophes",
+            "Converted 2 double quotes, 0 single quotes and 0 apostrophes",
         ));
 
     // Check output exists
@@ -953,21 +954,66 @@ fn test_basic_conversion() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn test_error_on_single_quotes() -> Result<(), Box<dyn std::error::Error>> {
+fn test_single_quotes_are_preserved_for_generic_language() -> Result<(), Box<dyn std::error::Error>> {
     let temp_dir = TempDir::new()?;
     let input_path = temp_dir.path().join("test.md");
+    let output_path = temp_dir.path().join("irie/fixed.md");
 
     fs::write(&input_path, "She said 'hello' to me.")?;
 
-    // Should fail with error about single quotation marks (dialogue, not apostrophes)
+    // Generic profiles explicitly preserve quote characters; nothing is normalized.
+    Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
+        .arg("--publish")
+        .arg(&input_path)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Success"))
+        .stdout(predicate::str::contains("0 single quotes"));
+
+    let output_content = fs::read_to_string(output_path)?;
+    assert!(output_content.contains("'hello'"));
+
+    Ok(())
+}
+
+#[test]
+fn test_single_quoted_dialogue_is_converted_for_english() -> Result<(), Box<dyn std::error::Error>> {
+    let temp_dir = TempDir::new()?;
+    let input_path = temp_dir.path().join("test.md");
+    let output_path = temp_dir.path().join("irie/fixed.md");
+
+    fs::write(&input_path, "She said 'hello' to me.")?;
+    write_metadata_with_language(temp_dir.path(), "en");
+
+    Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
+        .arg("--publish")
+        .arg(&input_path)
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("2 single quotes"));
+
+    let output_content = fs::read_to_string(output_path)?;
+    assert!(output_content.contains("\u{2018}hello\u{2019}"));
+    assert!(!output_content.contains('\''));
+
+    Ok(())
+}
+
+#[test]
+fn test_error_on_unmatched_single_quotes() -> Result<(), Box<dyn std::error::Error>> {
+    let temp_dir = TempDir::new()?;
+    let input_path = temp_dir.path().join("test.md");
+
+    fs::write(&input_path, "She said 'hello to me.")?;
+    write_metadata_with_language(temp_dir.path(), "en");
+
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
         .arg(&input_path)
         .assert()
         .failure()
-        .stderr(predicate::str::contains("single quotation mark"))
-        .stderr(predicate::str::contains("dialogue"))
-        .stderr(predicate::str::contains("not apostrophes"))
+        .stderr(predicate::str::contains("Unbalanced single quotes"))
+        .stderr(predicate::str::contains("Apostrophes are allowed"))
         .stderr(predicate::str::contains("Validation failed"));
 
     Ok(())
@@ -1049,6 +1095,7 @@ fn test_preserves_asterisks() -> Result<(), Box<dyn std::error::Error>> {
     let output_path = temp_dir.path().join("irie/fixed.md");
 
     fs::write(&input_path, r#"This is *italic* and "quoted"."#)?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
@@ -1075,6 +1122,7 @@ fn test_handles_romanian_text() -> Result<(), Box<dyn std::error::Error>> {
     let output_path = temp_dir.path().join("irie/fixed.md");
 
     fs::write(&input_path, "Ea a spus \"bună ziua\" în română.")?;
+    write_metadata_with_language(temp_dir.path(), "ro");
 
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
@@ -1100,6 +1148,7 @@ fn test_multiple_quotes() -> Result<(), Box<dyn std::error::Error>> {
     let output_path = temp_dir.path().join("irie/fixed.md");
 
     fs::write(&input_path, r#"First "one" and "two" and "three"."#)?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
@@ -1107,7 +1156,7 @@ fn test_multiple_quotes() -> Result<(), Box<dyn std::error::Error>> {
         .assert()
         .success()
         .stdout(predicate::str::contains(
-            "Converted 6 quotes and 0 apostrophes",
+            "Converted 6 double quotes, 0 single quotes and 0 apostrophes",
         ));
 
     let output_content = fs::read_to_string(&output_path)?;
@@ -1154,6 +1203,7 @@ fn test_quotes_and_whitespace_together() -> Result<(), Box<dyn std::error::Error
         &input_path,
         "  She  said  \"hello  world\"  and  he  replied  \"goodbye\".  \n\n\nNext  line.  ",
     )?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
         .arg("--publish")
@@ -1198,6 +1248,7 @@ fn test_bom_handling_end_to_end() -> Result<(), Box<dyn std::error::Error>> {
     // Create input file with BOM + quotes + whitespace
     let input_with_bom = "\u{FEFF}She said \"hello\" and  he  replied \"goodbye\".";
     fs::write(&input_path, input_with_bom)?;
+    write_metadata_with_language(temp_dir.path(), "en");
 
     // Run fixit
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))
@@ -1311,6 +1362,7 @@ fn test_romanian_text_with_apostrophes() -> Result<(), Box<dyn std::error::Error
         &input_path,
         r#"Ce dracu' vrei? El a spus într'un fel ciudat."#,
     )?;
+    write_metadata_with_language(temp_dir.path(), "ro");
 
     // Should succeed (not fail validation)
     Command::new(assert_cmd::cargo::cargo_bin!("iriebook"))

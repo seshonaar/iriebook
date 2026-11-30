@@ -15,17 +15,31 @@ use chrono::{DateTime, Utc};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::engines::analysis::analysis_config::AnalysisConfigComposer;
 use crate::engines::text_processing::markdown_transform::strip_leading_markdown_h1;
 use crate::engines::traits::{
-    MarkdownTransformEngine, QuoteFixerEngine, ValidatorEngine, WhitespaceTrimmerEngine,
-    WordAnalyzerEngine, WordReplacementEngine,
+    ImageReferenceValidationEngine, MarkdownTransformEngine, PreviousBooksOutcome,
+    QuoteFixerEngine, ValidatorEngine, WhitespaceTrimmerEngine, WordAnalyzerEngine,
+    WordReplacementEngine,
 };
-use crate::resource_access::series_metadata::SeriesMetadataProvider;
+use crate::engines::translation::series_selection::select_series_previous_books;
+use crate::resource_access::series_catalog::SeriesCandidateProvider;
 use crate::resource_access::traits::{ArchiveAccess, CalibreAccess, GitAccess, PandocAccess};
 use crate::resource_access::{config, file};
+use crate::utilities::publication_context::PublicationContext;
+use crate::utilities::publication_language::PublicationLanguageSummary;
+use crate::utilities::series::{SeriesRequest, SeriesSelection, SeriesStatus};
 use crate::utilities::types::{
-    BookMetadata, BookRevisionInfo, PdfPageProfile, PublicationOptions, ReplacePair,
+    BookMetadata, BookRevisionInfo, PdfPageProfile, ReplacePair, SeriesBook, roman_numeral,
 };
+
+/// Publication limitations that must be disclosed, not hidden in comments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublicationLimitation {
+    /// PDF metadata carries the resolved language, but LaTeX/Babel hyphenation support
+    /// varies by installation and is not an acceptance claim.
+    PdfLanguageHyphenation,
+}
 
 /// Result of the complete ebook publication process
 /// Contains all data produced by the pipeline for the Client to display
@@ -37,8 +51,10 @@ pub struct PublicationResult {
     pub validation_passed: bool,
     /// Validation error message (if validation failed)
     pub validation_error: Option<String>,
-    /// Number of quotes converted
+    /// Number of double quotes converted
     pub quotes_converted: usize,
+    /// Number of single dialogue quotes converted
+    pub single_quotes_converted: usize,
     /// Number of apostrophes converted
     pub apostrophes_converted: usize,
     /// Number of spaces collapsed
@@ -65,6 +81,14 @@ pub struct PublicationResult {
     pub summary_path: Option<PathBuf>,
     /// Command outputs from external tools (pandoc, calibre, archive)
     pub command_outputs: Vec<String>,
+    /// Resolved publication language summary for callers that disclose without re-resolving.
+    pub language: Option<PublicationLanguageSummary>,
+    /// Whether the previous-books page was rendered, unnecessary, or skipped for lack of labels.
+    pub previous_books: PreviousBooksOutcome,
+    /// Typed series selection, or `None` when publishing/validation did not evaluate series.
+    pub series: Option<SeriesSelection>,
+    /// Typed limitations the caller must disclose.
+    pub limitations: Vec<PublicationLimitation>,
 }
 
 impl PublicationResult {
@@ -91,30 +115,18 @@ pub struct WordAnalysisResult {
     pub top_words: Vec<(String, usize)>,
 }
 
-/// Arguments for the publish method
+/// Arguments for the publish method.
+///
+/// The caller composes `PublicationContext` once; the manager consumes it and does not
+/// resolve language or reload metadata.
 #[derive(Debug)]
 pub struct PublishArgs<'a> {
-    pub input_path: &'a Path,
+    pub context: PublicationContext,
     pub output_path: Option<&'a Path>,
     pub enable_word_stats: bool,
     pub enable_publishing: bool,
-    pub publication_options: PublicationOptions,
     pub config_root: Option<&'a Path>,
     pub replace_pairs: Option<&'a [ReplacePair]>,
-}
-
-impl<'a> Default for PublishArgs<'a> {
-    fn default() -> Self {
-        Self {
-            input_path: Path::new(""),
-            output_path: None,
-            enable_word_stats: false,
-            enable_publishing: false,
-            publication_options: PublicationOptions::default(),
-            config_root: None,
-            replace_pairs: None,
-        }
-    }
 }
 
 /// Manager for orchestrating ebook publication workflow
@@ -125,11 +137,12 @@ pub struct EbookPublicationManager {
     word_analyzer: Arc<dyn WordAnalyzerEngine>,
     markdown_transformer: Arc<dyn MarkdownTransformEngine>,
     word_replacer: Arc<dyn WordReplacementEngine>,
+    image_reference_validator: Arc<dyn ImageReferenceValidationEngine>,
     pandoc_access: Arc<dyn PandocAccess>,
     calibre_access: Arc<dyn CalibreAccess>,
     archive_access: Arc<dyn ArchiveAccess>,
     git_access: Arc<dyn GitAccess>,
-    series_metadata_provider: Arc<dyn SeriesMetadataProvider>,
+    series_candidate_provider: Arc<dyn SeriesCandidateProvider>,
 }
 
 impl EbookPublicationManager {
@@ -142,11 +155,12 @@ impl EbookPublicationManager {
         word_analyzer: Arc<dyn WordAnalyzerEngine>,
         markdown_transformer: Arc<dyn MarkdownTransformEngine>,
         word_replacer: Arc<dyn WordReplacementEngine>,
+        image_reference_validator: Arc<dyn ImageReferenceValidationEngine>,
         pandoc_access: Arc<dyn PandocAccess>,
         calibre_access: Arc<dyn CalibreAccess>,
         archive_access: Arc<dyn ArchiveAccess>,
         git_access: Arc<dyn GitAccess>,
-        series_metadata_provider: Arc<dyn SeriesMetadataProvider>,
+        series_candidate_provider: Arc<dyn SeriesCandidateProvider>,
     ) -> Self {
         Self {
             validator,
@@ -155,11 +169,12 @@ impl EbookPublicationManager {
             word_analyzer,
             markdown_transformer,
             word_replacer,
+            image_reference_validator,
             pandoc_access,
             calibre_access,
             archive_access,
             git_access,
-            series_metadata_provider,
+            series_candidate_provider,
         }
     }
 
@@ -178,15 +193,17 @@ impl EbookPublicationManager {
     /// * `Ok(PublicationResult)` - Structured processing results
     /// * `Err` - Processing error
     pub fn publish(&self, args: PublishArgs<'_>) -> Result<PublicationResult> {
-        let input_path = args.input_path;
+        let context = &args.context;
+        let input_path = context.book_path.as_path();
         let output_path = args.output_path;
         let enable_word_stats = args.enable_word_stats;
         let enable_publishing = args.enable_publishing;
-        let publication_options = args.publication_options.normalized();
+        let publication_options = context.publication_options.normalized();
         let config_root = args.config_root;
         let book_config = file::load_book_config(input_path)?.unwrap_or_default();
         let config_replace_pairs = book_config.replace_pairs.as_deref();
         let replace_pairs = args.replace_pairs.or(config_replace_pairs);
+        let language = context.language_summary();
 
         // Vector to collect command outputs
         let mut command_outputs = Vec::new();
@@ -197,18 +214,22 @@ impl EbookPublicationManager {
         let bytes_read = content.len();
 
         // Validate content - capture errors to display nicely instead of bubbling up
-        let (validation_passed, validation_error) = match self.validator.validate(&content) {
-            Ok(()) => (true, None),
-            Err(err) => {
-                return Ok(PublicationResult::validation_failure(
-                    bytes_read,
-                    err.to_string(),
-                ));
-            }
-        };
+        let validation_policy = context.language.quote_conversion().validation_policy();
+        let (validation_passed, validation_error) =
+            match self.validator.validate(&content, validation_policy) {
+                Ok(()) => (true, None),
+                Err(err) => {
+                    let mut result =
+                        PublicationResult::validation_failure(bytes_read, err.to_string());
+                    result.language = Some(language.clone());
+                    return Ok(result);
+                }
+            };
 
         // Stage 2: Content Processing
-        let quote_result = self.quote_fixer.convert(&content)?;
+        let quote_result = self
+            .quote_fixer
+            .convert(&content, context.language.quote_conversion())?;
         let trimming_result = self.whitespace_trimmer.trim(&quote_result.content)?;
 
         // Word replacement (last in the chain)
@@ -222,16 +243,26 @@ impl EbookPublicationManager {
             },
         };
 
-        let current_dir = input_path.parent().unwrap_or(Path::new("."));
-        let config_dir = config_root.unwrap_or(current_dir);
-        let loaded_config = match config::load_config(config_dir) {
-            Ok(config) => config,
-            Err(error) => {
-                command_outputs.push(format!("config: {}", error));
-                config::IrieBookConfig::default()
-            }
-        };
-        let mut effective_pdf_config = loaded_config.pdf.clone();
+        let current_dir = file::get_book_folder(input_path);
+        let config_dir = config_root.unwrap_or(&current_dir);
+        let config_layers = config::load_config_layers(config_dir);
+        for issue in config_layers.issues() {
+            command_outputs.push(format!("config: {issue}"));
+        }
+        let mut effective_pdf_config = config_layers.merged_pdf();
+        let analysis_config = AnalysisConfigComposer::compose(
+            config_layers
+                .global
+                .config
+                .as_ref()
+                .map(|config| &config.word_analysis),
+            config_layers
+                .local
+                .config
+                .as_ref()
+                .map(|config| &config.word_analysis),
+            context.selected_language_tag.as_ref(),
+        );
         let pdf_profile =
             file::load_pdf_profile_document(input_path, book_config.pdf.active_profile)?;
         effective_pdf_config.enabled = pdf_profile.render.enabled;
@@ -253,7 +284,7 @@ impl EbookPublicationManager {
             true => {
                 let analysis_result = self
                     .word_analyzer
-                    .analyze(&replacement_result.content, &loaded_config.word_analysis)?;
+                    .analyze(&replacement_result.content, &analysis_config.config)?;
                 Some(WordAnalysisResult {
                     total_words: analysis_result.total_words,
                     unique_words: analysis_result.unique_words,
@@ -269,6 +300,9 @@ impl EbookPublicationManager {
         };
 
         // Stage 3: Output Generation
+        let mut previous_books_outcome = PreviousBooksOutcome::NotNeeded;
+        let mut series_selection = None;
+        let mut limitations = Vec::new();
         let (
             output_path_result,
             epub_output_path_result,
@@ -286,25 +320,24 @@ impl EbookPublicationManager {
             };
 
             // Get book folder for copyright.txt lookup
-            let book_folder = input_path.parent().unwrap_or(Path::new("."));
+            let book_folder = file::get_book_folder(input_path);
 
-            // Load metadata for copyright page generation (pass input_path, not folder - load_metadata calls .parent() internally)
-            let metadata = file::load_metadata(input_path)?.unwrap_or_default();
+            let metadata = &context.metadata;
 
             // Generate copyright page if copyright.txt exists
-            let revision_info = self.get_book_revision_info(book_folder);
+            let revision_info = self.get_book_revision_info(&book_folder);
             let copyright_page = self.markdown_transformer.generate_copyright_page(
-                book_folder,
-                &metadata,
+                &book_folder,
+                metadata,
                 revision_info.as_ref(),
             )?;
 
-            let previous_books = self
-                .series_metadata_provider
-                .previous_books_for(input_path, &metadata)?;
-            let previous_books_page = self.markdown_transformer.generate_previous_books_page(
-                book_folder,
-                &metadata,
+            let selection = self.evaluate_series(context);
+            let previous_books = series_books(&selection);
+            series_selection = Some(selection);
+            previous_books_outcome = self.markdown_transformer.generate_previous_books_page(
+                &book_folder,
+                context.language.labels(),
                 &previous_books,
             )?;
             let pdf_only_copyright_block = self
@@ -315,7 +348,7 @@ impl EbookPublicationManager {
             let has_copyright_page = copyright_page.is_some();
             let content_with_front_matter = [
                 copyright_page.as_deref(),
-                previous_books_page.as_deref(),
+                previous_books_outcome.rendered(),
                 pdf_only_copyright_block.as_deref(),
                 Some(replacement_result.content.as_str()),
             ]
@@ -328,6 +361,18 @@ impl EbookPublicationManager {
             let formatted_text = self
                 .markdown_transformer
                 .transform(&content_with_front_matter)?;
+
+            // Image targets are relative to the book folder, not to the staged fixed.md.
+            // Fail before writing or running Pandoc so a missing asset cannot disappear quietly.
+            if let Err(error) = self
+                .image_reference_validator
+                .validate(&formatted_text, &book_folder)
+            {
+                let mut result =
+                    PublicationResult::validation_failure(bytes_read, error.to_string());
+                result.language = Some(language);
+                return Ok(result);
+            }
 
             // Write the fixed content
             file::write_file(&final_output_path, &formatted_text)?;
@@ -357,21 +402,16 @@ impl EbookPublicationManager {
                 (false, _) => {}
                 (true, Ok(output_epub)) => {
                     let embed_cover = publication_options.embed_cover;
-                    // Create temp metadata when we need to suppress Pandoc's
-                    // own frontmatter generation or metadata-driven cover lookup.
-                    let temp_metadata_path = if let Some(pandoc_metadata) =
-                        prepare_pandoc_metadata(&metadata, has_copyright_page, embed_cover)
-                    {
-                        let temp_yaml = serialize_pandoc_metadata(&pandoc_metadata)?;
-                        let temp_path = final_output_path
-                            .parent()
-                            .unwrap_or(Path::new("."))
-                            .join("temp_metadata.yaml");
-                        std::fs::write(&temp_path, temp_yaml)?;
-                        Some(temp_path)
-                    } else {
-                        None
-                    };
+                    // Pandoc honors the `language` metadata key. Give it one resolved value;
+                    // never leave a stale metadata language beside an injected tag.
+                    let temp_metadata_path = write_temp_metadata(
+                        metadata,
+                        has_copyright_page,
+                        embed_cover,
+                        context.publication_language(),
+                        &final_output_path,
+                        "temp_metadata.yaml",
+                    )?;
 
                     if publication_options.epub {
                         // Use custom metadata if we generated a copyright page (to suppress pandoc's auto copyright page)
@@ -379,7 +419,7 @@ impl EbookPublicationManager {
                             input_path,
                             &final_output_path,
                             &output_epub,
-                            temp_metadata_path.as_deref(),
+                            Some(temp_metadata_path.as_path()),
                             embed_cover,
                         )?;
                         command_outputs.push(format!("pandoc: {}", pandoc_output));
@@ -390,10 +430,7 @@ impl EbookPublicationManager {
                     if publication_options.pdf && effective_pdf_config.enabled {
                         let output_pdf =
                             profile_pdf_output_path(&output_epub, book_config.pdf.active_profile)?;
-                        let metadata_for_pdf = match temp_metadata_path.as_deref() {
-                            Some(path) => path.to_path_buf(),
-                            None => file::get_book_folder_file(input_path, "metadata.yaml")?,
-                        };
+                        let metadata_for_pdf = temp_metadata_path.clone();
 
                         let pdf_output = self.pandoc_access.convert_to_pdf(
                             input_path,
@@ -408,6 +445,7 @@ impl EbookPublicationManager {
                             result_path = output_pdf.clone();
                         }
                         pdf_output_path = Some(output_pdf);
+                        limitations.push(PublicationLimitation::PdfLanguageHyphenation);
                     }
 
                     if publication_options.azw3 {
@@ -427,9 +465,7 @@ impl EbookPublicationManager {
                     }
 
                     // Clean up temp metadata file
-                    if let Some(temp_meta) = temp_metadata_path {
-                        let _ = std::fs::remove_file(temp_meta);
-                    }
+                    let _ = std::fs::remove_file(temp_metadata_path);
                 }
                 (true, Err(_)) => {
                     // Metadata file doesn't exist, skip ebook generation
@@ -451,6 +487,7 @@ impl EbookPublicationManager {
             validation_passed,
             validation_error,
             quotes_converted: quote_result.quotes_converted,
+            single_quotes_converted: quote_result.single_quotes_converted,
             apostrophes_converted: quote_result.apostrophes_converted,
             spaces_collapsed: trimming_result.spaces_collapsed,
             tabs_converted: trimming_result.tabs_converted,
@@ -464,7 +501,24 @@ impl EbookPublicationManager {
             azw3_output_path: azw3_output_path_result,
             summary_path: summary_path_result,
             command_outputs,
+            language: Some(language),
+            previous_books: previous_books_outcome,
+            series: series_selection,
+            limitations,
         })
+    }
+
+    fn evaluate_series(&self, context: &PublicationContext) -> SeriesSelection {
+        let request = context.series_request();
+        match &request {
+            SeriesRequest::NotInSeries => SeriesSelection::terminal(SeriesStatus::NotInSeries),
+            SeriesRequest::Unregistered { .. } => {
+                SeriesSelection::terminal(SeriesStatus::Unregistered)
+            }
+            SeriesRequest::Registered { .. } => {
+                select_series_previous_books(&request, self.series_candidate_provider.candidates())
+            }
+        }
     }
 
     fn get_book_revision_info(&self, book_folder: &Path) -> Option<BookRevisionInfo> {
@@ -506,6 +560,20 @@ impl EbookPublicationManager {
     }
 }
 
+fn series_books(selection: &SeriesSelection) -> Vec<SeriesBook> {
+    selection
+        .selected
+        .iter()
+        .map(|candidate| SeriesBook {
+            title: candidate.title.clone(),
+            author: candidate.author.clone(),
+            collection: candidate.collection.clone(),
+            position: candidate.position,
+            roman_position: roman_numeral(candidate.position),
+        })
+        .collect()
+}
+
 fn profile_pdf_output_path(output_epub: &Path, profile: PdfPageProfile) -> Result<PathBuf> {
     let output_dir = output_epub.parent().unwrap_or(Path::new("."));
     let profile_dir = output_dir.join(file::pdf_profile_folder_name(profile));
@@ -522,16 +590,34 @@ fn profile_pdf_output_path(output_epub: &Path, profile: PdfPageProfile) -> Resul
     Ok(profile_dir.join(file_name).with_extension("pdf"))
 }
 
+fn write_temp_metadata(
+    metadata: &BookMetadata,
+    has_copyright_page: bool,
+    embed_cover: bool,
+    language: &str,
+    output_path: &Path,
+    file_name: &str,
+) -> Result<PathBuf> {
+    let pandoc_metadata =
+        prepare_pandoc_metadata(metadata, has_copyright_page, embed_cover, language);
+    let temp_path = output_path
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join(file_name);
+    std::fs::write(&temp_path, serialize_pandoc_metadata(&pandoc_metadata)?)?;
+    Ok(temp_path)
+}
+
 fn prepare_pandoc_metadata(
     metadata: &BookMetadata,
     has_copyright_page: bool,
     embed_cover: bool,
-) -> Option<BookMetadata> {
-    if !has_copyright_page && embed_cover {
-        return None;
-    }
-
+    language: &str,
+) -> serde_yaml::Value {
     let mut pandoc_metadata = metadata.clone();
+    // Pandoc honors `language`, and a stale BookMetadata language would otherwise win
+    // over the resolved publication profile. This view is never written back.
+    pandoc_metadata.language = Some(language.to_owned());
     if has_copyright_page {
         pandoc_metadata.rights = None;
     }
@@ -539,20 +625,22 @@ fn prepare_pandoc_metadata(
         pandoc_metadata.cover_image = None;
     }
 
-    Some(pandoc_metadata)
-}
-
-fn serialize_pandoc_metadata(metadata: &BookMetadata) -> Result<String> {
-    let mut yaml_value = serde_yaml::to_value(metadata)
-        .map_err(|e| anyhow::anyhow!("Failed to serialize metadata: {}", e))?;
-
+    let mut yaml_value =
+        serde_yaml::to_value(&pandoc_metadata).expect("BookMetadata serialization is infallible");
     if let Some(mapping) = yaml_value.as_mapping_mut() {
         mapping.retain(|_, value| !value.is_null());
     }
+    yaml_value
+}
 
-    serde_yaml::to_string(&yaml_value)
+fn serialize_pandoc_metadata(metadata: &serde_yaml::Value) -> Result<String> {
+    serde_yaml::to_string(metadata)
         .map_err(|e| anyhow::anyhow!("Failed to serialize metadata: {}", e))
 }
+
+#[cfg(test)]
+#[path = "ebook_publication_series_tests.rs"]
+mod series_tests;
 
 #[cfg(test)]
 mod tests {
@@ -567,7 +655,9 @@ mod tests {
     use crate::resource_access::calibre::CalibreConverter;
     use crate::resource_access::git::GitClient;
     use crate::resource_access::pandoc::PandocConverter;
-    use crate::resource_access::series_metadata::WorkspaceSeriesMetadataProvider;
+    use crate::resource_access::series_catalog::WorkspaceSeriesCandidateProvider;
+    use crate::resource_access::translation_store::TranslationStore;
+    use crate::utilities::types::PublicationOptions;
     use std::fs;
     use tempfile::TempDir;
 
@@ -584,12 +674,117 @@ mod tests {
             Arc::new(WordAnalyzer),
             Arc::new(MarkdownTransformer),
             Arc::new(WordReplacer::new()),
+            crate::engines::default_image_reference_validator(),
             Arc::new(PandocConverter),
             Arc::new(CalibreConverter),
             Arc::new(ZipArchiver),
             Arc::new(GitClient),
-            Arc::new(WorkspaceSeriesMetadataProvider::new(workspace_path)),
+            Arc::new(WorkspaceSeriesCandidateProvider::new(workspace_path)),
         )
+    }
+
+    fn register_source(book_path: &Path) {
+        TranslationStore::initialize_source(book_path).unwrap();
+    }
+
+    fn test_context(input_path: &Path, options: PublicationOptions) -> PublicationContext {
+        let mut context =
+            crate::resource_access::publication_context::for_book(input_path, options).unwrap();
+        // Tests that do not write metadata still exercise the tested English quote path.
+        if context.metadata.language.is_none() {
+            let selected =
+                crate::utilities::publication_language::PublicationLanguageProfile::resolve(
+                    None,
+                    Some("en"),
+                );
+            context.language = selected.profile.clone();
+            context.language_selection = selected.selection;
+            context.selected_language_tag =
+                crate::utilities::translation::LanguageTag::parse("en").ok();
+        }
+        context
+    }
+
+    #[test]
+    fn existing_local_image_is_accepted_for_publication() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let input_path = temp_dir.path().join("book.md");
+        let output_path = temp_dir.path().join("fixed.md");
+        fs::create_dir_all(temp_dir.path().join("images"))?;
+        fs::write(temp_dir.path().join("images/map.png"), b"image")?;
+        fs::write(&input_path, "# Chapter\n\n![Map](images/map.png)\n")?;
+        fs::write(
+            temp_dir.path().join("metadata.yaml"),
+            "---\ntitle: Test\nauthor: Author\nlanguage: en\n---\n",
+        )?;
+        register_source(&input_path);
+
+        let manager = create_test_manager();
+        let result = manager.publish(PublishArgs {
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
+            output_path: Some(&output_path),
+            enable_word_stats: false,
+            enable_publishing: true,
+            config_root: None,
+            replace_pairs: None,
+        })?;
+
+        assert!(result.validation_passed, "{:?}", result.validation_error);
+        let written = fs::read_to_string(&output_path)?;
+        assert!(written.contains("![Map](images/map.png)"), "{written}");
+        Ok(())
+    }
+
+    #[test]
+    fn missing_local_image_blocks_publication_before_writing_the_manuscript() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let input_path = temp_dir.path().join("book.md");
+        let output_path = temp_dir.path().join("fixed.md");
+        fs::write(
+            &input_path,
+            "# Chapter\n\n![Missing map](images/missing.png)\n",
+        )?;
+        fs::write(
+            temp_dir.path().join("metadata.yaml"),
+            "---\ntitle: Test\nauthor: Author\nlanguage: en\n---\n",
+        )?;
+        register_source(&input_path);
+
+        let manager = create_test_manager();
+        let result = manager.publish(PublishArgs {
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
+            output_path: Some(&output_path),
+            enable_word_stats: false,
+            enable_publishing: true,
+            config_root: None,
+            replace_pairs: None,
+        })?;
+
+        assert!(!result.validation_passed);
+        let error = result.validation_error.unwrap_or_default();
+        assert!(error.contains("Image file not found"), "{error}");
+        assert!(error.contains("images/missing.png"), "{error}");
+        assert!(
+            !output_path.exists(),
+            "validation must fail before the fixed manuscript is written"
+        );
+        Ok(())
     }
 
     #[test]
@@ -606,11 +801,10 @@ mod tests {
 
         // Execute without publishing
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: None,
             enable_word_stats: false,
             enable_publishing: false,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -630,6 +824,65 @@ mod tests {
     }
 
     #[test]
+    fn test_manager_uses_context_without_reloading_metadata() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let input_path = temp_dir.path().join("test.md");
+        let output_path = temp_dir.path().join("fixed.md");
+        fs::write(&input_path, r#"She said "hello"."#)?;
+        fs::write(
+            temp_dir.path().join("metadata.yaml"),
+            "---\ntitle: Test\nauthor: Author\nlanguage: en\n---\n",
+        )?;
+
+        let context = test_context(
+            &input_path,
+            PublicationOptions {
+                embed_cover: true,
+                epub: false,
+                pdf: false,
+                azw3: false,
+            },
+        );
+        // Move the on-disk metadata after composition. The manager must use the context.
+        fs::write(
+            temp_dir.path().join("metadata.yaml"),
+            "---\ntitle: Test\nauthor: Author\nlanguage: ro\n---\n",
+        )?;
+
+        let manager = create_test_manager();
+        let result = manager.publish(PublishArgs {
+            context,
+            output_path: Some(&output_path),
+            enable_word_stats: false,
+            enable_publishing: true,
+            config_root: None,
+            replace_pairs: None,
+        })?;
+
+        let content = fs::read_to_string(&output_path)?;
+        assert!(content.contains('\u{201C}'));
+        assert!(!content.contains('\u{201E}'));
+        assert_eq!(result.quotes_converted, 2);
+
+        let metadata_after = fs::read_to_string(temp_dir.path().join("metadata.yaml"))?;
+        assert!(metadata_after.contains("language: ro"));
+        assert!(!metadata_after.contains("lang:"));
+        assert_eq!(
+            result
+                .language
+                .as_ref()
+                .map(|language| language.language.as_str()),
+            Some("en")
+        );
+        assert_eq!(
+            result.language.as_ref().map(|language| language.selection),
+            Some(crate::utilities::publication_language::LanguageSelection::Metadata)
+        );
+
+        Ok(())
+    }
+
+    #[test]
     fn test_pandoc_metadata_removes_cover_image_when_embedding_disabled() {
         let metadata = BookMetadata {
             title: "Book".to_string(),
@@ -639,25 +892,31 @@ mod tests {
             ..Default::default()
         };
 
-        let pandoc_metadata = prepare_pandoc_metadata(&metadata, false, false).unwrap();
-
-        assert_eq!(pandoc_metadata.rights, Some("Copyright".to_string()));
-        assert_eq!(pandoc_metadata.cover_image, None);
+        let pandoc_metadata = prepare_pandoc_metadata(&metadata, false, false, "und");
 
         let temp_yaml = serialize_pandoc_metadata(&pandoc_metadata).unwrap();
+        assert!(temp_yaml.contains("rights: Copyright"));
+        assert!(temp_yaml.contains("language: und"));
         assert!(!temp_yaml.contains("cover-image"));
+        assert!(!temp_yaml.contains("\nlang:"));
     }
 
     #[test]
-    fn test_pandoc_metadata_keeps_original_metadata_when_no_suppression_needed() {
+    fn test_pandoc_metadata_always_materializes_resolved_language() {
         let metadata = BookMetadata {
             title: "Book".to_string(),
             author: "Author".to_string(),
+            language: Some("ro-RO".to_string()),
             cover_image: Some("cover.jpg".to_string()),
             ..Default::default()
         };
 
-        assert!(prepare_pandoc_metadata(&metadata, false, true).is_none());
+        let pandoc_metadata = prepare_pandoc_metadata(&metadata, false, true, "de-de");
+        let temp_yaml = serialize_pandoc_metadata(&pandoc_metadata).unwrap();
+
+        assert!(temp_yaml.contains("language: de-de"));
+        assert!(!temp_yaml.contains("language: ro-RO"));
+        assert!(!temp_yaml.contains("\nlang:"));
     }
 
     #[test]
@@ -675,11 +934,10 @@ mod tests {
 
         // Execute with publishing enabled
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: Some(&output_path),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -721,16 +979,18 @@ mod tests {
         let manager = create_test_manager();
 
         manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
             output_path: Some(&output_path),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions {
-                epub: false,
-                pdf: false,
-                azw3: false,
-                ..PublicationOptions::default()
-            },
             config_root: None,
             replace_pairs: None,
         })?;
@@ -752,6 +1012,8 @@ mod tests {
             previous_dir.join("metadata.yaml"),
             "---\ntitle: Primul volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 1\n---\n",
         )?;
+        fs::write(previous_dir.join("book.md"), "# Primul volum")?;
+        register_source(&previous_dir.join("book.md"));
 
         let current_dir = temp_dir.path().join("current");
         fs::create_dir_all(&current_dir)?;
@@ -761,21 +1023,24 @@ mod tests {
         fs::write(current_dir.join("copyright.txt"), "All Rights Reserved")?;
         fs::write(
             current_dir.join("metadata.yaml"),
-            "---\ntitle: Al doilea volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 2\n---\n",
+            "---\ntitle: Al doilea volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 2\nlanguage: ro-RO\n---\n",
         )?;
+        register_source(&input_path);
 
         let manager = create_test_manager_for_workspace(temp_dir.path().to_path_buf());
         manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
             output_path: Some(&output_path),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions {
-                epub: false,
-                pdf: false,
-                azw3: false,
-                ..PublicationOptions::default()
-            },
             config_root: None,
             replace_pairs: None,
         })?;
@@ -797,6 +1062,56 @@ mod tests {
     }
 
     #[test]
+    fn test_manager_surfaces_generic_previous_books_skip() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let previous_dir = temp_dir.path().join("previous");
+        fs::create_dir_all(&previous_dir)?;
+        fs::write(
+            previous_dir.join("metadata.yaml"),
+            "---\ntitle: Primul volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 1\nlanguage: ro-RO\n---\n",
+        )?;
+        fs::write(previous_dir.join("book.md"), "# Primul volum")?;
+        register_source(&previous_dir.join("book.md"));
+
+        let current_dir = temp_dir.path().join("current");
+        fs::create_dir_all(&current_dir)?;
+        let input_path = current_dir.join("book.md");
+        let output_path = current_dir.join("fixed.md");
+        fs::write(&input_path, "## Capitolul 1\n\nContent.")?;
+        fs::write(
+            current_dir.join("metadata.yaml"),
+            "---\ntitle: Al doilea volum\nauthor: Jane Doe\nbelongs-to-collection: Saga\ngroup-position: 2\nlanguage: fr-FR\n---\n",
+        )?;
+        register_source(&input_path);
+
+        let manager = create_test_manager_for_workspace(temp_dir.path().to_path_buf());
+        let result = manager.publish(PublishArgs {
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
+            output_path: Some(&output_path),
+            enable_word_stats: false,
+            enable_publishing: true,
+            config_root: None,
+            replace_pairs: None,
+        })?;
+
+        assert_eq!(result.previous_books, PreviousBooksOutcome::SkippedNoLabels);
+        let content = fs::read_to_string(&output_path)?;
+        assert!(!content.contains("Cartea anterioară"));
+        assert!(!content.contains("Previous book"));
+        assert!(!current_dir.join("previous-books-template.md").exists());
+
+        Ok(())
+    }
+
+    #[test]
     fn test_manager_inserts_bnr_box_after_previous_books() -> Result<()> {
         let temp_dir = TempDir::new()?;
         let previous_dir = temp_dir.path().join("previous");
@@ -805,6 +1120,8 @@ mod tests {
             previous_dir.join("metadata.yaml"),
             "---\ntitle: Example Book\nauthor: Jane Doe\nbelongs-to-collection: Example Series\ngroup-position: 1\n---\n",
         )?;
+        fs::write(previous_dir.join("book.md"), "# Example Book")?;
+        register_source(&previous_dir.join("book.md"));
 
         let current_dir = temp_dir.path().join("current");
         fs::create_dir_all(&current_dir)?;
@@ -814,8 +1131,9 @@ mod tests {
         fs::write(current_dir.join("copyright.txt"), "All Rights Reserved")?;
         fs::write(
             current_dir.join("metadata.yaml"),
-            "---\ntitle: Example Sequel\nauthor: Jane Doe\nbelongs-to-collection: Example Series\ngroup-position: 2\n---\n",
+            "---\ntitle: Example Sequel\nauthor: Jane Doe\nbelongs-to-collection: Example Series\ngroup-position: 2\nlanguage: ro-RO\n---\n",
         )?;
+        register_source(&input_path);
 
         let mut book_config = crate::utilities::types::BookConfig::default();
         book_config.pdf.active_profile = PdfPageProfile::Bookbite;
@@ -840,16 +1158,18 @@ mod tests {
 
         let manager = create_test_manager_for_workspace(temp_dir.path().to_path_buf());
         manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(
+                &input_path,
+                PublicationOptions {
+                    epub: false,
+                    pdf: false,
+                    azw3: false,
+                    ..PublicationOptions::default()
+                },
+            ),
             output_path: Some(&output_path),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions {
-                epub: false,
-                pdf: false,
-                azw3: false,
-                ..PublicationOptions::default()
-            },
             config_root: None,
             replace_pairs: None,
         })?;
@@ -884,11 +1204,10 @@ mod tests {
 
         // Execute with custom output path
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: Some(&custom_output),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -927,11 +1246,10 @@ mod tests {
 
         // Execute without publishing (verbose is now handled by Client, not Manager)
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: None,
             enable_word_stats: false,
             enable_publishing: false,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -958,11 +1276,10 @@ mod tests {
 
         // Execute processing with explicit output path
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: Some(&output_path),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -997,11 +1314,10 @@ mod tests {
 
         // Execute without specifying output path (should auto-generate)
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: None,
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -1038,11 +1354,10 @@ mod tests {
 
         // Execute with enable_word_stats=false (default behavior)
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: None,
             enable_word_stats: false,
             enable_publishing: false,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -1071,11 +1386,10 @@ mod tests {
 
         // Execute with enable_word_stats=true
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: None,
             enable_word_stats: true,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -1108,11 +1422,10 @@ mod tests {
 
         // Execute with enable_publishing=false
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: None,
             enable_word_stats: false,
             enable_publishing: false,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -1152,11 +1465,10 @@ mod tests {
 
         // Execute with enable_publishing=true
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: Some(&output_path),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -1196,11 +1508,10 @@ mod tests {
 
         // Execute with enable_word_stats=true, enable_publishing=false
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: None,
             enable_word_stats: true,
             enable_publishing: false,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: None,
         })?;
@@ -1247,11 +1558,10 @@ mod tests {
 
         // Execute with replace pairs and publishing enabled
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: Some(&output_path),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: Some(&replace_pairs),
         })?;
@@ -1294,11 +1604,10 @@ mod tests {
 
         // Execute
         let result = manager.publish(PublishArgs {
-            input_path: &input_path,
+            context: test_context(&input_path, PublicationOptions::default()),
             output_path: Some(&output_path),
             enable_word_stats: false,
             enable_publishing: true,
-            publication_options: PublicationOptions::default(),
             config_root: None,
             replace_pairs: Some(&replace_pairs),
         })?;
@@ -1319,3 +1628,11 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "ebook_publication_analysis_tests.rs"]
+mod analysis_tests;
+
+#[cfg(test)]
+#[path = "ebook_publication_quote_tests.rs"]
+mod quote_tests;

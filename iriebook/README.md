@@ -35,7 +35,7 @@ Your wife exports beautiful books from Google Docs to markdown, but the quotes a
 ## Installation
 
 ```bash
-cd /home/andrei/work/ebook_processing/tools/iriebook
+cd /path/to/iriebook
 cargo build --release
 ```
 
@@ -453,7 +453,7 @@ MIT - Use it, fix your books, be happy!
 
 ## Credits
 
-Built with 🎺 by Andrei for his wife's vampire novels.
+Built with 🎺 by the maintainer for his wife's vampire novels.
 
 Architecture refactored to the Righting Software Method through 6 phases of systematic transformation.
 

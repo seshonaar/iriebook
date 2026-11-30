@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useReducer, ReactNode } from "react";
+import { createContext, useContext, useRef, useState, ReactNode } from "react";
 import type {
   SessionData,
   BookInfo,
@@ -12,7 +12,7 @@ import type {
 import type { LogEntryType } from "../bindings/LogEntryType";
 import type { ProcessingProgress } from "../bindings/ProcessingProgress";
 import type { GitAuthStatus } from "../bindings/GitAuthStatus";
-import { sortBooks } from "../lib/utils";
+import { createCollectionDispatch } from "./collectionDispatch";
 import type { AppAction } from "./actions";
 
 export type { AppAction } from "./actions";
@@ -70,8 +70,8 @@ export interface AppState {
   // Diff tabs (Phase 5)
   openDiffTabs: DiffTab[];
   activeDiffTabId: string | null;
-  activeTab: string; // "books", "history", "analysis", or a diff tab ID
-  lastActiveStaticTab: string; // "books", "history", "analysis" - to restore when closing diff tabs
+  activeTab: string; // "books", "translations", "history", "analysis", or a diff tab ID
+  lastActiveStaticTab: string; // Static tab restored when closing diff tabs
 
   // Cover loading state (managed by events from Rust)
   coverStatus: Record<string, CoverStatus>;
@@ -119,11 +119,19 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         selectedFolder: action.payload?.folder_path || null,
       };
 
-    case "SET_BOOKS":
-      return { ...state, books: sortBooks(action.payload) };
+    case "APPLY_BOOK_COLLECTION":
+      return { ...state, books: action.payload.books, viewedBookIndex: action.payload.viewed_book_index };
 
     case "SET_FOLDER":
       return { ...state, selectedFolder: action.payload };
+
+    case "SET_LIBRARY_VIEW":
+      return {
+        ...state,
+        selectedFolder: action.payload.folder,
+        books: action.payload.books,
+        viewedBookIndex: action.payload.viewedBookIndex,
+      };
 
     case "TOGGLE_BOOK": {
       const newBooks = [...state.books];
@@ -268,7 +276,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
     }
 
     case "SET_ACTIVE_TAB": {
-      const isStatic = ["books", "history", "analysis"].includes(action.payload);
+      const isStatic = ["books", "translations", "history", "analysis"].includes(action.payload);
       return {
         ...state,
         activeTab: action.payload,
@@ -299,14 +307,23 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 // Context
 interface AppContextValue {
   state: AppState;
-  dispatch: React.Dispatch<AppAction>;
+  dispatch: (action: AppAction) => Promise<void>;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
 
 // Provider
 export function AppProvider({ children }: { children: ReactNode }) {
-  const [state, dispatch] = useReducer(appReducer, initialState);
+  const [state, setState] = useState(initialState);
+  const current = useRef(state);
+  const adapter = useRef<ReturnType<typeof createCollectionDispatch> | null>(null);
+  if (!adapter.current) {
+    adapter.current = createCollectionDispatch(() => current.current, action => {
+      current.current = appReducer(current.current, action);
+      setState(current.current);
+    });
+  }
+  const dispatch = adapter.current;
 
   return (
     <AppContext.Provider value={{ state, dispatch }}>

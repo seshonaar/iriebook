@@ -1,12 +1,13 @@
 //! Quote conversion logic using a state machine
 //!
-//! Converts straight double quotes (") to curly quotes (" and ")
-//! Converts straight apostrophes (') to curly apostrophes (')
-//! while preserving asterisks and other markdown formatting
+//! Converts straight double quotes to the profile double pair, paired single-quoted
+//! dialogue to the profile single pair, and apostrophes to the profile apostrophe, while
+//! preserving source quote levels and markdown formatting.
 
+use crate::engines::quote_scan::{SingleQuoteRole, scan_single_quotes};
 use crate::engines::traits::QuoteFixerEngine;
-use crate::engines::validation::validator::{SingleQuoteType, classify_single_quote};
 use crate::utilities::error::IrieBookError;
+use crate::utilities::publication_language::QuoteConversion;
 use anyhow::Result;
 
 /// State of the quote parser
@@ -25,6 +26,8 @@ pub struct ConversionResult {
     pub content: String,
     /// Number of double quotes converted
     pub quotes_converted: usize,
+    /// Number of single dialogue quotes converted
+    pub single_quotes_converted: usize,
     /// Number of apostrophes converted
     pub apostrophes_converted: usize,
 }
@@ -33,44 +36,63 @@ pub struct ConversionResult {
 pub struct QuoteFixer;
 
 impl QuoteFixerEngine for QuoteFixer {
-    fn convert(&self, content: &str) -> Result<ConversionResult, IrieBookError> {
-        Ok(convert_quotes_impl(content))
+    fn convert(
+        &self,
+        content: &str,
+        conversion: QuoteConversion,
+    ) -> Result<ConversionResult, IrieBookError> {
+        Ok(convert_quotes_impl(content, conversion))
     }
 }
 
-/// Convert straight quotes and apostrophes to curly versions (free function for backward compatibility)
+/// Convert straight quotes and apostrophes using one explicit language policy.
 ///
-/// Assumes validation has already passed (no quotation marks, balanced quotes)
-pub fn convert_quotes(content: &str) -> Result<ConversionResult> {
-    Ok(QuoteFixer.convert(content)?)
+/// Assumes validation passed under the matching policy: single dialogue is paired (or
+/// preserved) and double quotes are balanced.
+pub fn convert_quotes(content: &str, conversion: QuoteConversion) -> Result<ConversionResult> {
+    Ok(QuoteFixer.convert(content, conversion)?)
 }
 
 /// Implementation of the quote conversion logic (infallible)
-fn convert_quotes_impl(content: &str) -> ConversionResult {
+fn convert_quotes_impl(content: &str, conversion: QuoteConversion) -> ConversionResult {
+    let (opening, closing, single_opening, single_closing, apostrophe) = match conversion {
+        QuoteConversion::LanguageSpecific(style) => (
+            style.opening,
+            style.closing,
+            style.single_opening,
+            style.single_closing,
+            style.apostrophe,
+        ),
+        QuoteConversion::Preserve => {
+            return ConversionResult {
+                content: content.to_owned(),
+                quotes_converted: 0,
+                single_quotes_converted: 0,
+                apostrophes_converted: 0,
+            };
+        }
+    };
+
     let mut result = String::with_capacity(content.len());
     let mut state = QuoteState::Outside;
     let mut quotes_converted = 0;
+    let mut single_quotes_converted = 0;
     let mut apostrophes_converted = 0;
 
     let chars: Vec<char> = content.chars().collect();
+    let single_scan = scan_single_quotes(content);
+    let mut single_roles = vec![None; chars.len()];
+    for token in &single_scan.tokens {
+        single_roles[token.index] = Some(token.role);
+    }
 
     for (idx, &ch) in chars.iter().enumerate() {
         match ch {
             '"' => {
-                // Context for decision-making (unused for now, but useful for future enhancements)
-                let _prev = idx.checked_sub(1).map(|i| chars[i]);
-                let _next = chars.get(idx + 1).copied();
-
                 // Decide if opening or closing based on state
                 let (replacement, new_state) = match state {
-                    QuoteState::Outside => {
-                        // Should be opening quote (U+201C: LEFT DOUBLE QUOTATION MARK)
-                        ('\u{201C}', QuoteState::InsideDouble)
-                    }
-                    QuoteState::InsideDouble => {
-                        // Should be closing quote (U+201D: RIGHT DOUBLE QUOTATION MARK)
-                        ('\u{201D}', QuoteState::Outside)
-                    }
+                    QuoteState::Outside => (opening, QuoteState::InsideDouble),
+                    QuoteState::InsideDouble => (closing, QuoteState::Outside),
                 };
 
                 result.push(replacement);
@@ -78,26 +100,20 @@ fn convert_quotes_impl(content: &str) -> ConversionResult {
                 quotes_converted += 1;
             }
 
-            '\'' => {
-                // Get context for classification
-                let prev = idx.checked_sub(1).map(|i| chars[i]);
-                let next = chars.get(idx + 1).copied();
-
-                // Classify this single quote
-                let quote_type = classify_single_quote(prev, next);
-
-                match quote_type {
-                    SingleQuoteType::Apostrophe => {
-                        // Convert to curly apostrophe (U+2019: RIGHT SINGLE QUOTATION MARK)
-                        result.push('\u{2019}');
-                        apostrophes_converted += 1;
-                    }
-                    SingleQuoteType::QuotationMark => {
-                        // Leave as-is (will be caught by validator in earlier stage)
-                        result.push(ch);
-                    }
+            '\'' => match single_roles[idx].unwrap_or(SingleQuoteRole::Apostrophe) {
+                SingleQuoteRole::Apostrophe => {
+                    result.push(apostrophe);
+                    apostrophes_converted += 1;
                 }
-            }
+                SingleQuoteRole::Opening => {
+                    result.push(single_opening);
+                    single_quotes_converted += 1;
+                }
+                SingleQuoteRole::Closing => {
+                    result.push(single_closing);
+                    single_quotes_converted += 1;
+                }
+            },
 
             // Preserve everything else as-is (including asterisks!)
             _ => {
@@ -109,6 +125,7 @@ fn convert_quotes_impl(content: &str) -> ConversionResult {
     ConversionResult {
         content: result,
         quotes_converted,
+        single_quotes_converted,
         apostrophes_converted,
     }
 }
@@ -116,11 +133,24 @@ fn convert_quotes_impl(content: &str) -> ConversionResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utilities::publication_language::QuoteStyle;
+
+    const ENGLISH: QuoteConversion = QuoteConversion::LanguageSpecific(QuoteStyle {
+        opening: '\u{201C}',
+        closing: '\u{201D}',
+        single_opening: '\u{2018}',
+        single_closing: '\u{2019}',
+        apostrophe: '\u{2019}',
+    });
+
+    fn convert(input: &str) -> Result<ConversionResult> {
+        convert_quotes(input, ENGLISH)
+    }
 
     #[test]
     fn converts_simple_dialogue() {
         let input = r#"She said "hello" to me."#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Check that quotes were converted
         assert!(result.content.contains('\u{201C}')); // Left curly quote
@@ -135,7 +165,7 @@ mod tests {
     #[test]
     fn converts_multiple_quotes() {
         let input = r#"First "one" and "two" and "three"."#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         assert_eq!(result.quotes_converted, 6);
         assert!(!result.content.contains('"'));
@@ -144,7 +174,7 @@ mod tests {
     #[test]
     fn preserves_asterisks() {
         let input = r#"She *really* said "hello""#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Asterisks must be completely unchanged
         assert!(result.content.contains("*really*"));
@@ -154,7 +184,7 @@ mod tests {
     #[test]
     fn handles_empty_quotes() {
         let input = r#"She said """#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Should have opening and closing curly quotes right next to each other
         assert!(result.content.contains("\u{201C}\u{201D}"));
@@ -164,7 +194,7 @@ mod tests {
     #[test]
     fn handles_quotes_at_line_start() {
         let input = r#""Hello," she said."#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Should start with left curly quote
         assert!(result.content.starts_with('\u{201C}'));
@@ -174,7 +204,7 @@ mod tests {
     #[test]
     fn handles_quotes_at_line_end() {
         let input = r#"She said "hello""#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Should end with right curly quote
         assert!(result.content.ends_with('\u{201D}'));
@@ -184,7 +214,7 @@ mod tests {
     #[test]
     fn handles_multiline_content() {
         let input = "Line 1 with \"quote\"\nLine 2 with \"another\"\nLine 3";
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         assert_eq!(result.quotes_converted, 4);
         assert!(!result.content.contains('"'));
@@ -194,7 +224,7 @@ mod tests {
     #[test]
     fn alternates_quotes_correctly() {
         let input = r#""One" "Two" "Three""#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         assert_eq!(result.quotes_converted, 6);
 
@@ -209,7 +239,7 @@ mod tests {
     #[test]
     fn preserves_romanian_characters() {
         let input = "Ea a spus \"bună ziua\" și \"la revedere\".";
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         assert_eq!(result.quotes_converted, 4);
         // UTF-8 characters must be preserved
@@ -220,7 +250,7 @@ mod tests {
     #[test]
     fn handles_dialogue_with_punctuation() {
         let input = r#""Hello!" she exclaimed. "How are you?""#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         assert_eq!(result.quotes_converted, 4);
         assert!(!result.content.contains('"'));
@@ -229,7 +259,7 @@ mod tests {
     #[test]
     fn preserves_other_markdown() {
         let input = r#"This is *italic* and **bold** and "quoted"."#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         assert!(result.content.contains("*italic*"));
         assert!(result.content.contains("**bold**"));
@@ -239,7 +269,7 @@ mod tests {
     #[test]
     fn quote_count_matches_input() {
         let input = r#"One "two" three "four" five "six""#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Should have 6 curly quotes total (3 opening + 3 closing)
         let left_count = result.content.matches('\u{201C}').count();
@@ -253,7 +283,7 @@ mod tests {
     #[test]
     fn no_straight_quotes_remain() {
         let input = r#"Test "one" and "two""#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Absolutely no straight quotes should remain
         assert!(!result.content.contains('"'));
@@ -263,7 +293,7 @@ mod tests {
     #[test]
     fn converts_contractions_to_curly_apostrophe() {
         let input = "It's working and can't be stopped.";
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Should convert apostrophes to curly (U+2019)
         assert!(result.content.contains("It\u{2019}s"));
@@ -275,7 +305,7 @@ mod tests {
     #[test]
     fn converts_possessives_to_curly_apostrophe() {
         let input = "John's book and James' car.";
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Should convert possessive apostrophes
         assert!(result.content.contains("John\u{2019}s"));
@@ -286,7 +316,7 @@ mod tests {
     #[test]
     fn converts_abbreviated_years_to_curly() {
         let input = "Back in the '70s and '80s.";
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Should convert year apostrophes
         assert!(result.content.contains("\u{2019}70s"));
@@ -297,7 +327,7 @@ mod tests {
     #[test]
     fn converts_omitted_letters_to_curly() {
         let input = "'cause I said 'til tomorrow.";
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Should convert omitted letter apostrophes
         assert!(result.content.contains("\u{2019}cause"));
@@ -306,20 +336,9 @@ mod tests {
     }
 
     #[test]
-    fn preserves_single_quotation_marks_unchanged() {
-        // Isolated quotation marks should NOT be converted (they'll be caught by validator)
-        let input = "She said ' and ' to me.";
-        let result = convert_quotes(input).unwrap();
-
-        // Isolated quote marks should remain as straight quotes
-        assert!(result.content.contains("' and '"));
-        assert_eq!(result.apostrophes_converted, 0);
-    }
-
-    #[test]
     fn mixed_quotes_and_apostrophes() {
         let input = r#"It's "working" in the '70s"#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         // Double quotes should be curly
         assert!(result.content.contains("\u{201C}working\u{201D}"));
@@ -337,9 +356,51 @@ mod tests {
     #[test]
     fn counts_apostrophes_and_quotes_separately() {
         let input = r#"John's "book" from the '70s is "great""#;
-        let result = convert_quotes(input).unwrap();
+        let result = convert(input).unwrap();
 
         assert_eq!(result.quotes_converted, 4); // Two pairs of double quotes
         assert_eq!(result.apostrophes_converted, 2); // John's and '70s
     }
+
+    #[test]
+    fn uses_explicit_romanian_quote_pairs() {
+        let conversion = QuoteConversion::LanguageSpecific(QuoteStyle {
+            opening: '\u{201E}',
+            closing: '\u{201D}',
+            single_opening: '\u{2018}',
+            single_closing: '\u{2019}',
+            apostrophe: '\u{2019}',
+        });
+        let result = convert_quotes("Ea a spus \"bună\".", conversion).unwrap();
+
+        assert_eq!(result.content, "Ea a spus \u{201E}bună\u{201D}.");
+    }
+
+    #[test]
+    fn uses_explicit_german_quote_pairs() {
+        let conversion = QuoteConversion::LanguageSpecific(QuoteStyle {
+            opening: '\u{201E}',
+            closing: '\u{201C}',
+            single_opening: '\u{201A}',
+            single_closing: '\u{2018}',
+            apostrophe: '\u{2019}',
+        });
+        let result = convert_quotes("Er sagte \"Hallo\".", conversion).unwrap();
+
+        assert_eq!(result.content, "Er sagte \u{201E}Hallo\u{201C}.");
+    }
+
+    #[test]
+    fn preserve_leaves_quotes_and_apostrophes_untouched() {
+        let result = convert_quotes("It's \"working\".", QuoteConversion::Preserve).unwrap();
+
+        assert_eq!(result.content, "It's \"working\".");
+        assert_eq!(result.quotes_converted, 0);
+        assert_eq!(result.single_quotes_converted, 0);
+        assert_eq!(result.apostrophes_converted, 0);
+    }
 }
+
+#[cfg(test)]
+#[path = "quote_fixer_single_quote_tests.rs"]
+mod single_quote_tests;

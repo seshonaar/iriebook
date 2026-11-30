@@ -299,10 +299,13 @@ pub fn process_single_book(
         },
         managers::ebook_publication::{EbookPublicationManager, PublishArgs},
         resource_access::{
-            archive::ZipArchiver, calibre::CalibreConverter, git::GitClient,
-            pandoc::PandocConverter, series_metadata::WorkspaceSeriesMetadataProvider,
+            archive::ZipArchiver, calibre::CalibreConverter, file, git::GitClient,
+            pandoc::PandocConverter, publication_context,
+            series_catalog::WorkspaceSeriesCandidateProvider,
         },
     };
+
+    let context = publication_context::for_book(book_path, publication_options)?;
 
     // Create the manager with all dependencies
     let manager = EbookPublicationManager::new(
@@ -312,12 +315,13 @@ pub fn process_single_book(
         Arc::new(WordAnalyzer),
         Arc::new(MarkdownTransformer),
         Arc::new(WordReplacer::new()),
+        iriebook::engines::default_image_reference_validator(),
         Arc::new(PandocConverter),
         Arc::new(CalibreConverter),
         Arc::new(ZipArchiver),
         Arc::new(GitClient),
-        Arc::new(WorkspaceSeriesMetadataProvider::new(
-            book_path.parent().unwrap_or(Path::new(".")).to_path_buf(),
+        Arc::new(WorkspaceSeriesCandidateProvider::new(
+            file::get_book_folder(book_path),
         )),
     );
 
@@ -329,11 +333,10 @@ pub fn process_single_book(
 
     // Process the book
     let result = manager.publish(PublishArgs {
-        input_path: book_path,
+        context,
         output_path: None,
         enable_word_stats: word_stats.is_enabled(),
         enable_publishing: publish.is_enabled(),
-        publication_options,
         config_root,
         replace_pairs: replace_pairs.as_deref(),
     })?;
@@ -355,8 +358,12 @@ pub fn process_single_book(
     }
 
     output.push_str(&format!(
-        "  - Quotes converted: {}\n",
+        "  - Double quotes converted: {}\n",
         result.quotes_converted
+    ));
+    output.push_str(&format!(
+        "  - Single quotes converted: {}\n",
+        result.single_quotes_converted
     ));
     output.push_str(&format!(
         "  - Apostrophes converted: {}\n",

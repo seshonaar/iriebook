@@ -11,11 +11,18 @@
     "test": "vitest",
     "test:run": "vitest run",
     "test:e2e": "bash run_e2e_with_ui.sh",
-    "test:e2e:smoke": "node scripts/run-tauri-driver-e2e.js",
     "test:e2e:diff": "node scripts/e2e-diff-test.js",
-    "test:e2e:google-auth": "node scripts/e2e-google-auth-test.js"
+    "test:e2e:google-auth": "node scripts/e2e-google-auth-test.js",
+    "test:e2e:translation": "node scripts/e2e-translation-test.js"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.1",
+    "@codemirror/lang-markdown": "^6.5.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/search": "^6.7.2",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.43.15",
+    "@lezer/highlight": "^1.2.5",
     "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-tabs": "^1.1.13",
     "@radix-ui/react-tooltip": "^1.2.8",
