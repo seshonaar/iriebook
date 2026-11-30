@@ -496,16 +496,14 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                 ? "fixed inset-0 h-dvh max-h-none overflow-auto bg-background p-3 sm:p-5"
                 : "relative overflow-visible bg-transparent",
             )}>
-            <header className="min-w-0 shrink-0 rounded-lg border bg-card p-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs text-muted-foreground">
-                      {t("editor.chapterPosition", { number: chapterNumber, total: chapterTotal })}
-                    </span>
-                  </div>
-                  <h2 className="break-words text-xl font-semibold tracking-tight">{chapterLabel}</h2>
-                  <div className="mt-1 flex flex-wrap gap-1" role="status" aria-live="polite">
+            <header className="min-w-0 shrink-0 rounded-lg border bg-card p-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="text-xs text-muted-foreground">
+                    {t("editor.chapterPosition", { number: chapterNumber, total: chapterTotal })}
+                  </span>
+                  <h2 className="break-words text-lg font-semibold tracking-tight">{chapterLabel}</h2>
+                  <div className="flex flex-wrap gap-1" role="status" aria-live="polite">
                     <Badge data-testid="editor-saved" variant={chapter.saved && !pendingHere ? "secondary" : "outline"}>
                       {t(chapter.saved && !pendingHere ? "editor.saved" : "editor.pending")}
                     </Badge>
@@ -522,7 +520,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                     {editor.view.source_matches_at_last_refresh === false && <Badge data-testid="editor-source-stale" variant="destructive">{t("editor.sourceStale")}</Badge>}
                   </div>
                 </div>
-                <div className={cn("flex w-full min-w-0 flex-wrap items-center gap-2 lg:justify-end", fullscreen ? "sm:w-auto" : "lg:w-auto")}>
+                <div className={cn("flex w-full min-w-0 flex-wrap items-center gap-1.5 lg:justify-end", fullscreen ? "sm:w-auto" : "lg:w-auto")}>
                   <Button type="button" variant="outline" size="icon" aria-label={t("editor.previousChapter")} title={t("editor.previousChapter")}
                     disabled={!previousChapter || navigationDisabled} onClick={() => previousChapter && selectChapter(previousChapter.id)}>
                     <ArrowLeft />
@@ -616,8 +614,12 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                 </div>
               </div>
 
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-2">
-                <ol aria-label={t("editor.workflow.title")} className="flex flex-wrap gap-1">
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-1.5">
+                <TabsList aria-label={t("editor.chapterView")} className="h-auto">
+                  <TabsTrigger ref={manuscriptTabRef} value="manuscript">{t("editor.manuscript")}</TabsTrigger>
+                  <TabsTrigger value="tools">{t("editor.chapterTools")}</TabsTrigger>
+                </TabsList>
+                <ol aria-label={t("editor.workflow.title")} className="flex flex-wrap gap-0.5">
                   {workflow.map((step, index) => {
                     const number = index + 1;
                     const current = workflowStep === number;
@@ -636,15 +638,15 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                             || (step.key === "translate" && (!hasLibrary || chapter.retired))
                             || (step.key === "knowledge" && (!acceptance || chapter.retired))}
                           className={cn(
-                            "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60",
+                            "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60",
                             current ? "bg-status-blue/10 text-status-blue" : "text-muted-foreground",
                           )}
                         >
                           <span aria-hidden="true" className={cn(
-                            "flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                            "flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold",
                             current ? "bg-status-blue text-status-blue-foreground" : done ? "bg-status-blue/15 text-status-blue" : "bg-muted text-muted-foreground",
                           )}>
-                            {done ? <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" /> : number}
+                            {done ? <CheckCircle2 aria-hidden="true" className="h-3 w-3" /> : number}
                           </span>
                           {step.label}
                         </button>
@@ -652,47 +654,40 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                     );
                   })}
                 </ol>
-                <p data-testid="chapter-workflow-hint" title={workflowHint} className="min-w-0 flex-[1_1_12rem] truncate text-xs text-muted-foreground">{workflowHint}</p>
+                <p data-testid="chapter-workflow-hint" title={workflowHint} className="min-w-0 flex-[1_1_8rem] truncate text-xs text-muted-foreground">{workflowHint}</p>
+                <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                  {chapterTab === "manuscript" && (
+                    <>
+                      <div className="flex items-center gap-1.5">
+                        <label htmlFor={scrollSyncId} className="cursor-pointer">{t("editor.syncScroll")}</label>
+                        <Switch id={scrollSyncId} role="switch" checked={scrollSynced} onCheckedChange={checked => {
+                          mirroredScroll.current = new WeakMap();
+                          setScrollSynced(checked);
+                        }} />
+                      </div>
+                      <label className="flex items-center gap-1.5">
+                        {t("editor.manuscriptTheme.label")}
+                        <select value={manuscriptTheme} onChange={event => setManuscriptTheme(event.target.value)}
+                          className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground">
+                          {manuscriptThemes.map(theme => <option key={theme} value={theme}>{t(`editor.manuscriptTheme.${theme}`)}</option>)}
+                        </select>
+                      </label>
+                    </>
+                  )}
+                  <label htmlFor={fontSizeId} className="flex items-center gap-1.5">
+                    {t("editor.fontSize")}
+                    <select id={fontSizeId} value={fontSize} onChange={event => setManuscriptFontSize(event.target.value)}
+                      className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground">
+                      {manuscriptFontSizes.map(size => <option key={size} value={size}>{t("editor.fontSizeOption", { size })}</option>)}
+                    </select>
+                  </label>
+                  <Button ref={fullscreenButton} type="button" variant="outline" size="sm" onClick={toggleFullscreen}>
+                    {fullscreen ? <Minimize2 /> : <Maximize2 />}
+                    {t(fullscreen ? "editor.exitFullscreen" : "editor.enterFullscreen")}
+                  </Button>
+                </div>
               </div>
             </header>
-
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-              <TabsList aria-label={t("editor.chapterView")} className="h-auto">
-                <TabsTrigger ref={manuscriptTabRef} value="manuscript">{t("editor.manuscript")}</TabsTrigger>
-                <TabsTrigger value="tools">{t("editor.chapterTools")}</TabsTrigger>
-              </TabsList>
-              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
-                {chapterTab === "manuscript" && (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <label htmlFor={scrollSyncId} className="cursor-pointer">{t("editor.syncScroll")}</label>
-                      <Switch id={scrollSyncId} role="switch" checked={scrollSynced} onCheckedChange={checked => {
-                        mirroredScroll.current = new WeakMap();
-                        setScrollSynced(checked);
-                      }} />
-                    </div>
-                    <label className="flex items-center gap-2">
-                      {t("editor.manuscriptTheme.label")}
-                      <select value={manuscriptTheme} onChange={event => setManuscriptTheme(event.target.value)}
-                        className="h-8 rounded-md border border-input bg-background px-2 text-foreground">
-                        {manuscriptThemes.map(theme => <option key={theme} value={theme}>{t(`editor.manuscriptTheme.${theme}`)}</option>)}
-                      </select>
-                    </label>
-                  </>
-                )}
-                <label htmlFor={fontSizeId} className="flex items-center gap-2">
-                  {t("editor.fontSize")}
-                  <select id={fontSizeId} value={fontSize} onChange={event => setManuscriptFontSize(event.target.value)}
-                    className="h-8 rounded-md border border-input bg-background px-2 text-foreground">
-                    {manuscriptFontSizes.map(size => <option key={size} value={size}>{t("editor.fontSizeOption", { size })}</option>)}
-                  </select>
-                </label>
-                <Button ref={fullscreenButton} type="button" variant="outline" size="sm" onClick={toggleFullscreen}>
-                  {fullscreen ? <Minimize2 /> : <Maximize2 />}
-                  {t(fullscreen ? "editor.exitFullscreen" : "editor.enterFullscreen")}
-                </Button>
-              </div>
-            </div>
 
             {/* Keep both panels mounted so tab changes preserve editor history and tool state. */}
             <TabsContent value="manuscript" forceMount hidden={chapterTab !== "manuscript"}
