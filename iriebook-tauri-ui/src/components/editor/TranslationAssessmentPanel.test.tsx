@@ -162,10 +162,10 @@ describe("assessment panel", () => {
     expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("");
 
     fireEvent.click(within(ready).getByText("translation.assessment.navigate"));
-    expect(onNavigate).toHaveBeenCalledWith({ from: 23, to: 45, label: "The lantern burned low." });
+    expect(onNavigate).toHaveBeenCalledWith({ from: 23, to: 45, label: "The lantern burned low." }, "finding-ready");
   });
 
-  it("previews an opaque token, applies through the returned workspace, and records applied", async () => {
+  it("previews an opaque token, applies through the returned workspace, records applied and offers the next item", async () => {
     vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
       status: "ok",
       data: { finding_id: finding.id, report_operation: "operation-1", state: "ready", token: "opaque-token", target: finding.target,
@@ -177,13 +177,18 @@ describe("assessment panel", () => {
       status: "ok", data: { finding_id: finding.id, state: "applied", message: null, workspace: saved },
     });
     const onWorkspace = vi.fn();
-    renderPanel(vi.fn(), onWorkspace);
+    const onApplied = vi.fn();
+    render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
+      chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
+      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()}
+      onWorkspace={onWorkspace} onApplied={onApplied} />);
     const row = await screen.findByTestId("assessment-finding-finding-ready");
     fireEvent.click(within(row).getByText("translation.assessment.preview"));
     await screen.findByTestId("assessment-preview-finding-ready");
     fireEvent.click(screen.getByText("translation.assessment.apply"));
 
     await waitFor(() => expect(row).toHaveAttribute("data-apply-state", "applied"));
+    expect(onApplied).toHaveBeenCalledWith("finding-ready");
     expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("translation.assessment.applyState.applied");
     expect(commands.translationAssessmentApply).toHaveBeenCalledWith(
       "/library/edition/manuscript.md",

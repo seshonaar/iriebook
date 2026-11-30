@@ -113,6 +113,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const [translationPreview, setTranslationPreview] = useState<HTMLDivElement | null>(null);
   const [reviewVisible, setReviewVisible] = useState(readReviewVisible);
   const [reviewClearedAt, setReviewClearedAt] = useState(0);
+  const pendingAdvance = useRef<{ chapterId: string; snapshot: string; order: string[]; applied: string } | null>(null);
   const toggleReview = () => {
     const next = !reviewVisible;
     setReviewVisible(next);
@@ -249,6 +250,37 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
       {overlayDetail.suggested_text && <p>{t("editor.overlay.suggestion", { suggestion: overlayDetail.suggested_text })}</p>}
     </div>
   );
+  const advanceAfterApply = (findingId: string) => {
+    if (!chapter) return;
+    const index = reviewFindings.findIndex(span => span.finding_id === findingId);
+    const order = index >= 0
+      ? [...reviewFindings.slice(index + 1), ...reviewFindings.slice(0, index)].map(span => span.id)
+      : reviewFindings.filter(span => span.finding_id !== findingId).map(span => span.id);
+    pendingAdvance.current = {
+      chapterId: chapter.id,
+      snapshot: overlays.view?.translation_snapshot_id ?? "",
+      order,
+      applied: findingId,
+    };
+  };
+  useEffect(() => {
+    const pending = pendingAdvance.current;
+    const view = overlays.view;
+    if (!pending || !view || !chapter || chapter.id !== pending.chapterId) return;
+    // Wait for the projection of the text that the apply saved, not the pre-apply ranges.
+    if (view.translation_snapshot_id === pending.snapshot) return;
+    pendingAdvance.current = null;
+    const fresh = view.spans.filter(span => span.side === "translation" && span.kind === "finding");
+    const next = pending.order.map(id => fresh.find(span => span.id === id)).find(Boolean)
+      ?? fresh.find(span => span.finding_id !== pending.applied)
+      ?? fresh[0];
+    if (!next) return;
+    setActiveOverlay(next);
+    setManuscriptTarget({ chapterId: pending.chapterId, side: "translation",
+      target: { from: next.start, to: next.end, label: overlayLabel(next, t) } });
+  }, [overlays.view, chapter, t]);
+  useEffect(() => { pendingAdvance.current = null; }, [chapter?.id]);
+
   const reviewToggle = reviewFindings.length > 0 && (
     <Button type="button" variant="ghost" size="icon" className={cn("h-7 w-7 shrink-0", !reviewVisible && "text-muted-foreground")}
       aria-label={t("editor.toggleReview")} title={t("editor.toggleReview")}
@@ -816,11 +848,15 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                       chapterId={chapter.id} currentText={currentText} revision={editor.view.revision}
                       toolbar={findingToolbar}
                       disabled={actionDisabled || editor.pending || draftRunning}
-                      onNavigate={target => {
+                      onNavigate={(target, findingId) => {
                         setReviewVisible(true);
                         saveReviewVisible(true);
+                        const span = translationOverlays.find(candidate =>
+                          candidate.kind === "finding" && candidate.finding_id === findingId);
+                        if (span) setActiveOverlay(span);
                         showManuscriptTarget(target, chapter.id);
                       }}
+                      onApplied={advanceAfterApply}
                       onNavigateLine={(side, target) => showManuscriptTarget(target, chapter.id, side)}
                       onWorkspace={(workspace, refused) => {
                         const adoptText = editor.acceptAssessmentWrite(workspace, refused);
