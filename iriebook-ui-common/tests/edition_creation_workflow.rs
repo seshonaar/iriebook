@@ -7,7 +7,7 @@ use tempfile::TempDir;
 
 fn request() -> EditionCreationRequest {
     EditionCreationRequest {
-        folder_name: "english".into(),
+        folder_name: Some("english".into()),
         name: "Literary English".into(),
         source_language: "ro".into(),
         target_language: "en".into(),
@@ -26,7 +26,17 @@ fn creation_uses_cached_manager_and_returns_a_classified_rescan() {
         &state.edition_manager(),
         &state.edition_manager()
     ));
-    let result = create_edition_with_rescan(&state, &source, request()).unwrap();
+    let automatic = serde_json::from_value(serde_json::json!({
+        "name": "Literary English",
+        "source_language": "ro",
+        "target_language": "en"
+    }))
+    .unwrap();
+    let result = create_edition_with_rescan(&state, &source, automatic).unwrap();
+    assert_eq!(
+        std::path::Path::new(&result.created_path),
+        folder.join("translations/en/manuscript.md")
+    );
     assert_eq!(result.books.len(), 2);
     assert!(
         result

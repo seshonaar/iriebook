@@ -11,7 +11,8 @@ use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 pub struct EditionCreationRequest {
-    pub folder_name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder_name: Option<String>,
     pub name: String,
     pub source_language: String,
     pub target_language: String,
