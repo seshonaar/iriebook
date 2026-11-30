@@ -104,6 +104,7 @@ pub struct AssessmentReportView {
     pub coverage: String,
     pub missing_batches: Vec<u32>,
     pub output_limited_batches: Vec<u32>,
+    pub rejected_finding_count: u32,
     /// `acceptable | needs_attention | serious_issues`; absent for partial coverage.
     pub verdict: Option<String>,
     pub planned_batches: u32,
@@ -699,6 +700,7 @@ fn report_view(
         coverage,
         missing_batches,
         output_limited_batches: report.output_limited_batches().to_vec(),
+        rejected_finding_count: report.rejected_finding_count(),
         verdict: report.verdict.map(verdict_label).map(str::to_owned),
         planned_batches: report.planned_batches,
         stale: stale.is_stale(),

@@ -86,12 +86,15 @@ pub(super) fn resolve(batch: u32, passages: &[&str], snapshot: &str) -> BatchOut
         };
         let slice = slice.concat();
         for finding in parsed.findings {
-            if !finding.target.trim().is_empty() && !slice.contains(&finding.target) {
-                return BatchOutcome::Invalid(Violation::TargetAbsent {
-                    index: findings.len(),
-                });
-            }
-            findings.push(finding);
+            findings.push(
+                if !finding.target.trim().is_empty() && !slice.contains(&finding.target) {
+                    Err(Violation::TargetAbsent {
+                        index: findings.len(),
+                    })
+                } else {
+                    Ok(finding)
+                },
+            );
         }
     }
     if covered != passages.len() {

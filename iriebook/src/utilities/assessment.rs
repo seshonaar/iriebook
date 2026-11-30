@@ -109,7 +109,7 @@ pub struct Finding {
     pub suggestion: Option<String>,
 }
 
-/// Why a batch response was not usable. A batch with any of these does not count as covered.
+/// Why a response or finding was unusable. A batch with a violation is not fully covered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Violation {
     Malformed(String),
@@ -125,6 +125,10 @@ pub enum Violation {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BatchOutcome {
     Valid(Vec<Finding>),
+    Partial {
+        findings: Vec<Finding>,
+        rejected: Vec<Violation>,
+    },
     Invalid(Violation),
 }
 
@@ -135,56 +139,72 @@ pub enum Coverage {
     Partial { batches: Vec<u32> },
 }
 
-/// Resolve one batch's response against the translation it assessed. Anything unverifiable
-/// rejects the whole batch: a batch that silently dropped a finding would be a coverage lie.
+/// Resolve one batch's response against the translation it assessed. Unverifiable findings
+/// do not contribute edits or complete coverage.
 pub fn resolve_batch(batch: u32, translation: &str, response: &str) -> BatchOutcome {
     let parsed: ModelResponse = match serde_json::from_str(response) {
         Ok(parsed) => parsed,
         Err(error) => return BatchOutcome::Invalid(Violation::Malformed(error.to_string())),
     };
-    resolve_findings(batch, translation, parsed.findings)
+    resolve_findings(batch, translation, parsed.findings.into_iter().map(Ok))
 }
 
 pub(crate) fn resolve_findings(
     batch: u32,
     translation: &str,
-    model_findings: Vec<ModelFinding>,
+    model_findings: impl IntoIterator<Item = std::result::Result<ModelFinding, Violation>>,
 ) -> BatchOutcome {
-    let mut findings = Vec::with_capacity(model_findings.len());
+    let mut findings = Vec::new();
+    let mut rejected = Vec::new();
     for (index, finding) in model_findings.into_iter().enumerate() {
-        if finding.target.trim().is_empty() {
-            return BatchOutcome::Invalid(Violation::EmptyTarget { index });
+        match finding.and_then(|finding| resolve_finding(batch, translation, index, finding)) {
+            Ok(finding) => findings.push(finding),
+            Err(violation) => rejected.push(violation),
         }
-        if finding.rationale.trim().is_empty() {
-            return BatchOutcome::Invalid(Violation::EmptyRationale { index });
-        }
-        let Some(start) = translation.find(&finding.target) else {
-            return BatchOutcome::Invalid(Violation::TargetAbsent { index });
-        };
-        // `find == rfind` is the exact uniqueness test, including overlapping occurrences that
-        // a non-overlapping match count would miss ("aa" in "aaa").
-        if translation.rfind(&finding.target) != Some(start) {
-            return BatchOutcome::Invalid(Violation::TargetAmbiguous { index });
-        }
-        let end = start + finding.target.len();
-        let (context_before, context_after) = context_around(translation, start, end);
-        findings.push(Finding {
-            id: Uuid::new_v4(),
-            batch,
-            category: finding.category,
-            severity: finding.severity,
-            anchor: ResolvedAnchor {
-                target: finding.target,
-                start,
-                end,
-                context_before,
-                context_after,
-            },
-            rationale: finding.rationale,
-            suggestion: finding.suggestion,
-        });
     }
-    BatchOutcome::Valid(findings)
+    if rejected.is_empty() {
+        BatchOutcome::Valid(findings)
+    } else {
+        BatchOutcome::Partial { findings, rejected }
+    }
+}
+
+fn resolve_finding(
+    batch: u32,
+    translation: &str,
+    index: usize,
+    finding: ModelFinding,
+) -> std::result::Result<Finding, Violation> {
+    if finding.target.trim().is_empty() {
+        return Err(Violation::EmptyTarget { index });
+    }
+    if finding.rationale.trim().is_empty() {
+        return Err(Violation::EmptyRationale { index });
+    }
+    let start = translation
+        .find(&finding.target)
+        .ok_or(Violation::TargetAbsent { index })?;
+    // `find == rfind` also catches overlapping occurrences such as "aa" in "aaa".
+    if translation.rfind(&finding.target) != Some(start) {
+        return Err(Violation::TargetAmbiguous { index });
+    }
+    let end = start + finding.target.len();
+    let (context_before, context_after) = context_around(translation, start, end);
+    Ok(Finding {
+        id: Uuid::new_v4(),
+        batch,
+        category: finding.category,
+        severity: finding.severity,
+        anchor: ResolvedAnchor {
+            target: finding.target,
+            start,
+            end,
+            context_before,
+            context_after,
+        },
+        rationale: finding.rationale,
+        suggestion: finding.suggestion,
+    })
 }
 
 /// Coverage from the plan's count and the outcomes that exist. Every index in `0..planned` must
@@ -378,6 +398,8 @@ pub struct AssessmentReport {
     pub coverage: Coverage,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     output_limited_batches: Vec<u32>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    rejected_findings: std::collections::BTreeMap<u32, u32>,
     pub verdict: Option<Verdict>,
     /// Crate-visible on purpose. A surface outside this crate can read the report's provenance,
     /// coverage and verdict, but the only findings it can render are the ones `verify` re-anchored
@@ -405,15 +427,44 @@ impl AssessmentReport {
             .filter(|(_, outcome)| matches!(outcome, BatchOutcome::Invalid(Violation::OutputLimit)))
             .map(|(index, _)| index as u32)
             .collect();
-        let mut findings: Vec<Finding> = outcomes
+        let rejected_findings = outcomes
             .iter()
             .take(planned as usize)
-            .filter_map(|outcome| match outcome {
-                BatchOutcome::Valid(findings) => Some(findings.iter().cloned()),
-                BatchOutcome::Invalid(_) => None,
+            .enumerate()
+            .filter_map(|(index, outcome)| match outcome {
+                BatchOutcome::Partial { rejected, .. } => Some((
+                    index as u32,
+                    u32::try_from(rejected.len()).unwrap_or(u32::MAX),
+                )),
+                _ => None,
             })
-            .flatten()
             .collect();
+        let findings: Vec<Finding> = outcomes
+            .iter()
+            .take(planned as usize)
+            .flat_map(|outcome| match outcome {
+                BatchOutcome::Valid(findings) | BatchOutcome::Partial { findings, .. } => {
+                    findings.as_slice()
+                }
+                BatchOutcome::Invalid(_) => &[],
+            })
+            .cloned()
+            .collect();
+        let findings = Self::merge_findings(findings);
+        let verdict = verdict(&coverage, &findings);
+        Self {
+            format_version: ASSESSMENT_FORMAT_VERSION,
+            provenance,
+            planned_batches: planned,
+            coverage,
+            output_limited_batches,
+            rejected_findings,
+            verdict,
+            findings,
+        }
+    }
+
+    fn merge_findings(mut findings: Vec<Finding>) -> Vec<Finding> {
         // Identity includes category and rationale so identical findings are adjacent, and the
         // merge takes the highest severity. Severity is the only input to SeriousIssues; letting
         // list order decide it would under-report the one direction that matters.
@@ -451,21 +502,58 @@ impl AssessmentReport {
             }
             merged.push(finding);
         }
-        let findings = merged;
-        let verdict = verdict(&coverage, &findings);
-        Self {
-            format_version: ASSESSMENT_FORMAT_VERSION,
-            provenance,
-            planned_batches: planned,
-            coverage,
-            output_limited_batches,
-            verdict,
-            findings,
-        }
+        merged
     }
 
     pub fn output_limited_batches(&self) -> &[u32] {
         &self.output_limited_batches
+    }
+
+    pub fn rejected_finding_count(&self) -> u32 {
+        self.rejected_findings
+            .values()
+            .copied()
+            .fold(0, u32::saturating_add)
+    }
+
+    pub(crate) fn recoverable_batches(&self) -> Vec<u32> {
+        match &self.coverage {
+            Coverage::Complete => Vec::new(),
+            Coverage::Partial { batches } => batches
+                .iter()
+                .copied()
+                .filter(|batch| {
+                    !self.rejected_findings.contains_key(batch)
+                        && !self.output_limited_batches.contains(batch)
+                })
+                .collect(),
+        }
+    }
+
+    /// Older reports discarded an entire batch on the first bad anchor. A read can enrich
+    /// that report from the original response with stable finding IDs, without rewriting it.
+    pub(crate) fn restore_partial_batch(&mut self, batch: u32, outcome: BatchOutcome) -> bool {
+        if self.rejected_findings.contains_key(&batch) {
+            return false;
+        }
+        let BatchOutcome::Partial { findings, rejected } = outcome else {
+            return false;
+        };
+        self.rejected_findings
+            .insert(batch, u32::try_from(rejected.len()).unwrap_or(u32::MAX));
+        let operation = self.provenance.operation;
+        let mut findings = Self::merge_findings(findings);
+        for finding in &mut findings {
+            let name = format!(
+                "iriebook:assessment:{operation}:{batch}:{}:{}:{:?}:{}",
+                finding.anchor.start, finding.anchor.end, finding.category, finding.rationale,
+            );
+            finding.id = Uuid::new_v5(&Uuid::NAMESPACE_OID, name.as_bytes());
+        }
+        self.findings.extend(findings);
+        self.findings
+            .sort_by_key(|finding| (finding.batch, finding.anchor.start, finding.anchor.end));
+        true
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -511,7 +599,7 @@ impl AssessmentReport {
         if let Coverage::Partial { batches } = &self.coverage {
             ensure!(
                 !batches.is_empty(),
-                "Partial coverage must name the batches that did not contribute"
+                "Partial coverage must name the batches that were not fully verified"
             );
             ensure!(
                 batches.iter().all(|batch| *batch < self.planned_batches),
@@ -529,14 +617,27 @@ impl AssessmentReport {
             );
             for finding in &self.findings {
                 ensure!(
-                    !batches.contains(&finding.batch),
+                    !batches.contains(&finding.batch)
+                        || self.rejected_findings.contains_key(&finding.batch),
                     "A finding cannot come from an uncovered batch"
                 );
             }
+            ensure!(
+                self.rejected_findings
+                    .iter()
+                    .all(|(batch, count)| *count > 0
+                        && batches.contains(batch)
+                        && !self.output_limited_batches.contains(batch)),
+                "Rejected findings must name a partially verified batch"
+            );
         } else {
             ensure!(
                 self.output_limited_batches.is_empty(),
                 "Complete coverage cannot have output-limited batches"
+            );
+            ensure!(
+                self.rejected_findings.is_empty(),
+                "Complete coverage cannot have rejected findings"
             );
         }
         ensure!(
@@ -596,19 +697,28 @@ mod tests {
     }
 
     #[test]
-    fn an_absent_or_ambiguous_target_rejects_the_batch() {
+    fn an_absent_or_ambiguous_target_leaves_the_batch_partial() {
         assert_eq!(
             resolve_batch(0, "Ana walked.", &response("ran", Severity::Minor)),
-            BatchOutcome::Invalid(Violation::TargetAbsent { index: 0 })
+            BatchOutcome::Partial {
+                findings: vec![],
+                rejected: vec![Violation::TargetAbsent { index: 0 }]
+            }
         );
         assert_eq!(
             resolve_batch(0, "Ana and Ana walked.", &response("Ana", Severity::Minor)),
-            BatchOutcome::Invalid(Violation::TargetAmbiguous { index: 0 })
+            BatchOutcome::Partial {
+                findings: vec![],
+                rejected: vec![Violation::TargetAmbiguous { index: 0 }]
+            }
         );
         // Overlapping occurrences: a non-overlapping match count would call this unique.
         assert_eq!(
             resolve_batch(0, "aaa", &response("aa", Severity::Minor)),
-            BatchOutcome::Invalid(Violation::TargetAmbiguous { index: 0 })
+            BatchOutcome::Partial {
+                findings: vec![],
+                rejected: vec![Violation::TargetAmbiguous { index: 0 }]
+            }
         );
     }
 

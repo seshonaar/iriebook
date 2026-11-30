@@ -647,7 +647,11 @@ impl TranslationAssessmentManager {
         ))
     }
 
-    fn read_with_gate(&self, edition: &Path, report: AssessmentReport) -> Result<ReportReading> {
+    fn read_with_gate(
+        &self,
+        edition: &Path,
+        mut report: AssessmentReport,
+    ) -> Result<ReportReading> {
         // Absence is a gate refusal; an unreadable store or snapshot is an I/O error and must
         // not be reported as if the durable fact were gone.
         let operation = OperationStore::new(edition).read_optional(report.provenance.operation)?;
@@ -655,18 +659,70 @@ impl TranslationAssessmentManager {
             EditorialStore::read_snapshot_optional(edition, &report.provenance.chapter_source)?;
         let translation =
             EditorialStore::read_snapshot_optional(edition, &report.provenance.translation)?;
-        Ok(
-            match verify(
-                &report,
+        let verify_report = |report: &AssessmentReport| {
+            verify(
+                report,
                 operation.as_ref(),
                 source.as_deref(),
                 translation.as_deref(),
                 self.contexts.as_ref(),
-            ) {
-                Ok(verified) => ReportReading::Applicable(verified),
+            )
+        };
+        let verified = match verify_report(&report) {
+            Ok(verified) => verified,
+            Err(reason) => return Ok(ReportReading::Uninterpretable { report, reason }),
+        };
+        if let (Some(operation), Some(translation)) = (&operation, &translation)
+            && self.restore_legacy_findings(edition, operation, translation, &mut report)?
+        {
+            return Ok(match verify_report(&report) {
+                Ok(recovered) => ReportReading::Applicable(recovered),
                 Err(reason) => ReportReading::Uninterpretable { report, reason },
-            },
+            });
+        }
+        Ok(ReportReading::Applicable(verified))
+    }
+
+    fn restore_legacy_findings(
+        &self,
+        edition: &Path,
+        operation: &ChapterOperation,
+        translation: &str,
+        report: &mut AssessmentReport,
+    ) -> Result<bool> {
+        let batches = report.recoverable_batches();
+        if batches.is_empty() || operation.status != OperationStatus::Completed {
+            return Ok(false);
+        }
+        let work = operation.assessment()?;
+        let passages = assessment_passages(
+            translation,
+            self.contexts.as_ref(),
+            &work.partition.algorithm,
         )
+        .context("The assessment uses an unsupported passage partition")?;
+        let passages: Vec<_> = passages.iter().map(|passage| passage.text).collect();
+        let mut restored = false;
+        for index in batches {
+            let batch = operation.batch(index)?;
+            let (start, end) = batch
+                .scope
+                .as_paired_passages()
+                .context("Expected paired assessment passages")?;
+            let slice = passages
+                .get(start as usize..end as usize)
+                .context("Assessment batch is outside the saved translation")?;
+            let crate::utilities::chapter_operations::BatchOutcome::Completed { output, .. } =
+                &batch.outcome
+            else {
+                continue;
+            };
+            if let Some(response) = EditorialStore::read_snapshot_optional(edition, output)? {
+                restored |= report
+                    .restore_partial_batch(index, batch_output::resolve(index, slice, &response));
+            }
+        }
+        Ok(restored)
     }
 
     /// Build and publish the report for a completed assessment. If a crash published it before
@@ -711,11 +767,14 @@ impl TranslationAssessmentManager {
             };
             let response = EditorialStore::read_snapshot(edition, output)?;
             let outcome = batch_output::resolve(batch.index, &slice, &response);
-            if matches!(
-                outcome,
-                assessment::BatchOutcome::Invalid(assessment::Violation::OutputLimit)
-            ) {
-                tracing::warn!(operation = %operation.id, batch = batch.index, "assessment passage reached the output limit");
+            match &outcome {
+                assessment::BatchOutcome::Invalid(assessment::Violation::OutputLimit) => {
+                    tracing::warn!(operation = %operation.id, batch = batch.index, "assessment passage reached the output limit")
+                }
+                assessment::BatchOutcome::Partial { findings, rejected } => {
+                    tracing::warn!(operation = %operation.id, batch = batch.index, verified = findings.len(), rejected = rejected.len(), "assessment batch returned unverifiable findings")
+                }
+                _ => {}
             }
             outcomes.push(outcome);
         }
