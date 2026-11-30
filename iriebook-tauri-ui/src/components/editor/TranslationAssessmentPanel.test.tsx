@@ -199,6 +199,29 @@ describe("assessment panel", () => {
     ));
   });
 
+  it("drops a preview when the text changes so apply always matches what is on screen", async () => {
+    vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
+      status: "ok",
+      data: { finding_id: finding.id, report_operation: "operation-1", state: "ready", token: "opaque-token", target: finding.target,
+        replacement: finding.suggestion, range_start: 23, range_end: 45, navigation_start: 23, navigation_end: 45,
+        context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
+    });
+    const rendered = render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
+      chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
+      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()} />);
+    const row = await screen.findByTestId("assessment-finding-finding-ready");
+    fireEvent.click(within(row).getByText("translation.assessment.preview"));
+    await screen.findByTestId("assessment-preview-finding-ready");
+
+    rendered.rerender(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
+      chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low. Pasted elsewhere.\n\nThree.\n"}
+      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()} />);
+
+    expect(screen.queryByTestId("assessment-preview-finding-ready")).not.toBeInTheDocument();
+    expect(screen.queryByText("translation.assessment.apply")).not.toBeInTheDocument();
+    expect(commands.translationAssessmentApply).not.toHaveBeenCalled();
+  });
+
   it("records a stale preview as a no-op without a workspace", async () => {
     vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
       status: "ok",
