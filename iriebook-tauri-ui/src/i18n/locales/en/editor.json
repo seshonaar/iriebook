@@ -3,7 +3,7 @@
   "undo": "Undo",
   "redo": "Redo",
   "search": "Find / replace",
-  "overlays": "Overlays",
+  "overlays": "Jump to highlight",
   "toggleReview": "Review highlights",
   "overlay": {
     "previousFinding": "Previous issue",

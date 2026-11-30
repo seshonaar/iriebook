@@ -34,6 +34,7 @@ export function TranslationAssessmentPanel({
   onNavigate,
   onNavigateLine,
   onWorkspace,
+  onApplied,
   toolbar,
 }: {
   ref?: Ref<TranslationAssessmentActions>;
@@ -43,9 +44,11 @@ export function TranslationAssessmentPanel({
   currentText: string;
   revision: string;
   disabled: boolean;
-  onNavigate: (target: AssessmentNavigationTarget) => void;
+  onNavigate: (target: AssessmentNavigationTarget, findingId: string) => void;
   onNavigateLine: (side: "source" | "translation", target: MarkdownLineTarget) => void;
   onWorkspace: (workspace: EditorWorkspace, refused: boolean) => void;
+  /** Called after a correction was saved, so the surface can move to the next finding. */
+  onApplied?: (findingId: string) => void;
   toolbar?: { actionsHost: HTMLElement; previewHost: HTMLElement; findingId: string };
 }) {
   const { t } = useTranslation();
@@ -79,6 +82,7 @@ export function TranslationAssessmentPanel({
       const saved = result.workspace.chapters.find(chapter => chapter.id === chapterId);
       onWorkspace(result.workspace, result.state === "refused");
       if (saved) void assessment.reload(saved.text);
+      if (result.state === "applied") onApplied?.(finding.id);
     }
     setPreviews(previous => {
       const next = { ...previous };
@@ -302,7 +306,7 @@ export function TranslationAssessmentPanel({
                         from: finding.navigation_start!,
                         to: finding.navigation_end!,
                         label: finding.target ?? "",
-                      })}>
+                      }, finding.id)}>
                         {t("translation.assessment.navigate")}
                       </button>
                     )}

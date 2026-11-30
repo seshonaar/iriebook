@@ -22,7 +22,7 @@ function workspace(text: string): EditorWorkspace {
   };
 }
 
-function assessment(): AssessmentView {
+function assessment(overrides: Record<string, unknown> = {}): AssessmentView {
   return {
     chapter: "c0",
     operations: [],
@@ -45,6 +45,7 @@ function assessment(): AssessmentView {
         applicability: "ready", target: "The lantern burned low.", range_start: 23, range_end: 45,
         navigation_start: 23, navigation_end: 45, context_matches: true, snapshot_id: "snapshot-current",
       }],
+      ...overrides,
     },
     uninterpretable: null,
   };
@@ -164,6 +165,78 @@ describe("assessment apply in the mounted editor", () => {
     fireEvent.click(within(screen.getByRole("region", { name: "editor.translation" }))
       .getByRole("button", { name: "editor.undo" }));
     expect(view.state.sliceDoc()).toBe("One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n");
+  });
+
+  it("moves to the next finding after a correction is applied", async () => {
+    const text = "One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n";
+    const firstStart = text.indexOf("The lantern burned low.");
+    const appliedText = text.replace("The lantern burned low.", "The lantern guttered.");
+    const secondStart = appliedText.indexOf("Three.");
+    const span = (id: string, findingId: string, start: number, end: number, detail: string): OverlaySpan => ({
+      id, side: "translation", kind: "finding", start, end, snapshot_id: "snapshot", detail,
+      suggested_text: null, finding_id: findingId, knowledge_id: null, category: "phrasing",
+      severity: "minor", target: id === "finding:first" ? "The lantern burned low." : "Three.",
+      applicability: "ready", source_term: null, preferred: null,
+      change_id: null, action: null, target_state: null,
+    });
+    let applied = false;
+    vi.mocked(commands.translationOverlays).mockImplementation(async () => ({
+      status: "ok", data: {
+        source_snapshot_id: "source",
+        translation_snapshot_id: applied ? "snapshot-after" : "snapshot-before",
+        spans: applied
+          ? [span("finding:second", "second", secondStart, secondStart + 6, "Second issue.")]
+          : [
+            span("finding:first", "first", firstStart, firstStart + 21, "First issue."),
+            span("finding:second", "second", text.indexOf("Three."), text.indexOf("Three.") + 6, "Second issue."),
+          ],
+      },
+    }));
+    const secondFinding = {
+      id: "second", category: "phrasing", severity: "minor", target: "Three.",
+      rationale: "Second issue.", suggestion: "Third.", applicability: "ready",
+      range_start: secondStart, range_end: secondStart + 6, navigation_start: secondStart,
+      navigation_end: secondStart + 6, context_matches: true, snapshot_id: "snapshot-after",
+    };
+    vi.mocked(commands.translationAssessmentView).mockResolvedValue({
+      status: "ok", data: assessment({
+        findings: [{
+          id: "first", category: "phrasing", severity: "minor", target: "The lantern burned low.",
+          rationale: "First issue.", suggestion: "The lantern guttered.", applicability: "ready",
+          range_start: firstStart, range_end: firstStart + 21, navigation_start: firstStart,
+          navigation_end: firstStart + 21, context_matches: true, snapshot_id: "snapshot-before",
+        }, secondFinding],
+      }),
+    });
+    vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
+      status: "ok", data: {
+        finding_id: "first", report_operation: "operation-1", state: "ready", token: "token-first",
+        target: "The lantern burned low.", replacement: "The lantern guttered.",
+        range_start: firstStart, range_end: firstStart + 21, navigation_start: firstStart,
+        navigation_end: firstStart + 21, context_matches: true, before: "The ", after: "\n\nThree.",
+        snapshot_id: "snapshot-before",
+      },
+    });
+    vi.mocked(commands.translationAssessmentApply).mockImplementation(async () => {
+      applied = true;
+      const saved = workspace(appliedText);
+      saved.revision = "r2";
+      return { status: "ok", data: { finding_id: "first", state: "applied", message: null, workspace: saved } };
+    });
+    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
+    const translation = await screen.findByRole("region", { name: "editor.translation" });
+    await waitFor(() => expect(document.querySelector("[data-overlay-id='finding:first']")).not.toBeNull());
+    fireEvent.change(within(translation).getByTestId("overlay-select-translation"),
+      { target: { value: "finding:first" } });
+    fireEvent.click(within(translation).getByRole("button", { name: "translation.assessment.preview" }));
+    fireEvent.click(await within(translation).findByRole("button", { name: "translation.assessment.apply" }));
+
+    await waitFor(() => expect(within(translation).getByTestId("overlay-select-translation"))
+      .toHaveValue("finding:second"));
+    const view = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!;
+    expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe("Three.");
+    expect(within(translation).getByTestId("overlay-activation")).toHaveTextContent("Second issue.");
+    expect(commands.translationAssessmentApply).toHaveBeenCalledTimes(1);
   });
 
   it("steps through findings and previews, applies, and undoes a correction from the translation toolbar", async () => {
