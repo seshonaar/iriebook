@@ -156,8 +156,10 @@ New portable version-1 records inside `.iriebook/translation/`:
 - `drafts/<uuid>.json`: one branch's current checkpoint, with its own identity and
   revision UUID, complete saved baseline, and ordered chapter IDs/text snapshot refs.
   Edits compare the complete previous checkpoint before replacing it atomically.
-  Different editor branches do not share a mutable head file. Old content snapshots
-  remain immutable and are not pruned when this small checkpoint advances.
+  Different editor branches do not share a mutable head file. A clean open starts a fresh
+  branch head so two processes never own the same mutable head; a dirty head is preserved
+  and must be selected explicitly. Old snapshots remain immutable and are kept only while
+  a retained record names them (see History retention below).
 - `refresh-reviews/<uuid>.json`: immutable evidence containing the exact local
   checkpoint, observed saved chapter state, external manuscript snapshot, and external
   source snapshot. Merely recording or reopening a review changes no manuscript,
@@ -168,6 +170,31 @@ canonical autosave. A conflicting external file or failed canonical save therefo
 leaves the newest successfully checkpointed local text recoverable on restart/clone.
 An I/O failure before checkpoint publication still requires the widget to retain its
 input and show the error; persistence cannot guarantee a write to an unavailable disk.
+
+## History retention
+
+Snapshots are evidence, not a version-control system: the app must capture exact bytes
+before a Git commit exists, and libraries need not be Git repositories at all. Because a
+checkpoint advances in place and each edit writes a new content-addressed text version,
+old versions accumulate unless a retention pass releases the ones no record names.
+
+One best-effort pass runs when a clean edition opens, before the new clean head is
+created. A long editing session repeats it after a successful save or acceptance, at most
+once every ten minutes. The pass holds the book's writer lock, validates the current
+editorial state first, and skips entirely when `pending-editorial.json` exists. It keeps:
+
+- every dirty checkpoint, because it contains wording not yet saved;
+- every checkpoint named by immutable Refresh evidence;
+- the newest two clean checkpoints, so a second idle editor instance is not surprised;
+- every snapshot named by the current state, any retained checkpoint, acceptance,
+  operation, assessment, knowledge record, before record, Refresh evidence, pending
+  intent, or any other state file under `.iriebook` that contains a content hash.
+
+It removes only unreferenced clean checkpoints and snapshots no retained record names.
+Deletion is a working-tree operation: if the state is committed to Git, earlier Git
+history still carries the removed versions. The pass never deletes Refresh evidence,
+operation records, assessment reports, knowledge records, acceptances, or the saved
+manuscript.
 
 Explicit Refresh flushes a pending branch only when both saved state and canonical
 manuscript still match its baseline. Otherwise it captures the competing revisions
@@ -284,7 +311,8 @@ Managers compose those two engine calls under the existing resource-owned lease,
 use snapshots → intent → manuscript → manifest → checkpoint advancement. Stores see
 the flat engine-computed chapter order and hash-verified references, not retention rules.
 The existing three crash windows and stale-checkpoint recovery contract apply unchanged.
-Immutable Refresh records retain earlier choices/baselines; snapshots are not pruned.
+Immutable Refresh records retain earlier choices/baselines; retention keeps the snapshots
+those records name.
 
 Optional fields are omitted from untouched legacy records, which reopen unchanged.
 New readers validate both shapes; older builds reject the unfamiliar fields rather than

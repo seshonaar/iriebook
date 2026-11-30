@@ -21,6 +21,7 @@ pub mod companion_text;
 pub mod diff_trimmer;
 pub mod editorial;
 pub mod editorial_drafts;
+pub mod editorial_retention;
 pub mod error;
 pub mod hash;
 pub mod knowledge_import;
