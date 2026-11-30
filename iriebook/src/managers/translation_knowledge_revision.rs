@@ -205,9 +205,15 @@ impl TranslationKnowledgeRevisionManager {
 
         let knowledge = TranslationKnowledgeManager.read(edition)?;
         let guidance = TranslationGuidanceManager.read(&request.source, edition)?;
+        let selected_before = if request.proposal.is_none() {
+            EditorialStore::knowledge_before(edition, request.chapter, &acceptance.source)?
+        } else {
+            None
+        };
         let proposal = request
             .proposal
             .as_deref()
+            .or(selected_before.as_deref())
             .filter(|text| !text.trim().is_empty());
         let baseline_knowledge = knowledge
             .clone()

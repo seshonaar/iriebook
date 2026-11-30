@@ -113,6 +113,7 @@ pub struct Finding {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Violation {
     Malformed(String),
+    OutputLimit,
     EmptyTarget { index: usize },
     EmptyRationale { index: usize },
     TargetAbsent { index: usize },
@@ -141,8 +142,16 @@ pub fn resolve_batch(batch: u32, translation: &str, response: &str) -> BatchOutc
         Ok(parsed) => parsed,
         Err(error) => return BatchOutcome::Invalid(Violation::Malformed(error.to_string())),
     };
-    let mut findings = Vec::with_capacity(parsed.findings.len());
-    for (index, finding) in parsed.findings.into_iter().enumerate() {
+    resolve_findings(batch, translation, parsed.findings)
+}
+
+pub(crate) fn resolve_findings(
+    batch: u32,
+    translation: &str,
+    model_findings: Vec<ModelFinding>,
+) -> BatchOutcome {
+    let mut findings = Vec::with_capacity(model_findings.len());
+    for (index, finding) in model_findings.into_iter().enumerate() {
         if finding.target.trim().is_empty() {
             return BatchOutcome::Invalid(Violation::EmptyTarget { index });
         }
@@ -367,6 +376,8 @@ pub struct AssessmentReport {
     pub provenance: AssessmentProvenance,
     pub planned_batches: u32,
     pub coverage: Coverage,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    output_limited_batches: Vec<u32>,
     pub verdict: Option<Verdict>,
     /// Crate-visible on purpose. A surface outside this crate can read the report's provenance,
     /// coverage and verdict, but the only findings it can render are the ones `verify` re-anchored
@@ -387,6 +398,13 @@ impl AssessmentReport {
         // findings, so this build stamps the policy they were made under.
         provenance.prompt = self::ASSESSMENT_PROMPT.to_string();
         let coverage = coverage(planned, outcomes);
+        let output_limited_batches = outcomes
+            .iter()
+            .take(planned as usize)
+            .enumerate()
+            .filter(|(_, outcome)| matches!(outcome, BatchOutcome::Invalid(Violation::OutputLimit)))
+            .map(|(index, _)| index as u32)
+            .collect();
         let mut findings: Vec<Finding> = outcomes
             .iter()
             .take(planned as usize)
@@ -440,9 +458,14 @@ impl AssessmentReport {
             provenance,
             planned_batches: planned,
             coverage,
+            output_limited_batches,
             verdict,
             findings,
         }
+    }
+
+    pub fn output_limited_batches(&self) -> &[u32] {
+        &self.output_limited_batches
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -494,12 +517,27 @@ impl AssessmentReport {
                 batches.iter().all(|batch| *batch < self.planned_batches),
                 "Partial coverage names a batch outside the plan"
             );
+            ensure!(
+                self.output_limited_batches
+                    .iter()
+                    .all(|batch| batches.contains(batch))
+                    && self
+                        .output_limited_batches
+                        .windows(2)
+                        .all(|pair| pair[0] < pair[1]),
+                "Output-limited batches must be unique, ordered, and uncovered"
+            );
             for finding in &self.findings {
                 ensure!(
                     !batches.contains(&finding.batch),
                     "A finding cannot come from an uncovered batch"
                 );
             }
+        } else {
+            ensure!(
+                self.output_limited_batches.is_empty(),
+                "Complete coverage cannot have output-limited batches"
+            );
         }
         ensure!(
             self.verdict == verdict(&self.coverage, &self.findings),

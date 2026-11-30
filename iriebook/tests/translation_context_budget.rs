@@ -48,6 +48,7 @@ fn request_with_reserve<'a>(
 ) -> ContextRequest<'a> {
     ContextRequest {
         budget: BUDGET,
+        preferred_input_tokens: None,
         instructions,
         chapter_source: source,
         previous_accepted: None,
@@ -212,6 +213,7 @@ fn a_window_that_cannot_reserve_output_is_refused() {
         ContextBudgetEngine
             .assemble(&ContextRequest {
                 budget: tiny,
+                preferred_input_tokens: None,
                 instructions: "",
                 chapter_source: &source,
                 previous_accepted: None,

@@ -77,9 +77,13 @@ struct Fixture {
 
 impl Fixture {
     fn new(translation: &str) -> Self {
+        Self::with_source(SOURCE, translation)
+    }
+
+    fn with_source(source: &str, translation: &str) -> Self {
         let root = TempDir::new().unwrap();
         let source_file = root.path().join("source.md");
-        fs::write(&source_file, SOURCE).unwrap();
+        fs::write(&source_file, source).unwrap();
         let project = TranslationStore::initialize_source(&source_file).unwrap();
         let edition = root.path().join("english");
         fs::create_dir(&edition).unwrap();
@@ -193,6 +197,59 @@ impl Fixture {
             .decide(&self.edition, id, &decisions)
             .unwrap();
     }
+}
+
+#[test]
+fn knowledge_review_freezes_the_explicit_before_version_for_the_accepted_source() {
+    let f = Fixture::new(ACCEPTED);
+    let state = EditorialStore::read_state(&f.edition).unwrap();
+    let source = state.chapters[0].source.clone();
+    let before = "The lantern flared like a lamp.";
+    EditorialStore::lease(&f.edition)
+        .unwrap()
+        .set_knowledge_before(f.chapter, source.clone(), before.into())
+        .unwrap();
+    let mut request = f.request();
+    request.proposal = None;
+    let KnowledgeRevisionPreview::Planned { operation, .. } =
+        f.manager().preview(&f.edition, request).unwrap()
+    else {
+        panic!("expected a review plan");
+    };
+    let proposal = operation
+        .knowledge_revision()
+        .unwrap()
+        .inputs
+        .proposal
+        .as_ref()
+        .unwrap();
+    EditorialStore::lease(&f.edition)
+        .unwrap()
+        .set_knowledge_before(f.chapter, source, "A different draft.".into())
+        .unwrap();
+    assert_eq!(
+        EditorialStore::read_snapshot(&f.edition, proposal).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn a_full_chapter_review_fits_the_review_budget_not_the_translation_one() {
+    let paragraph = "A sentence long enough to weigh on the review budget. ".repeat(140);
+    let source = format!("{paragraph}\n\n{paragraph}\n\n{paragraph}\n");
+    let accepted = format!("{paragraph}\n\n{paragraph}\n\n{paragraph}\n");
+    let f = Fixture::with_source(&source, &accepted);
+    let effort = ReasoningEffort::None;
+    let translation = ContextBudget::for_window(Some(1_000_000), effort);
+    let review = ContextBudget::for_assessment_window(Some(1_000_000), effort);
+    assert!(translation.available_input() < review.available_input());
+    let mut request = f.request_with(review);
+    request.proposal = None;
+    let preview = f.manager().preview(&f.edition, request).unwrap();
+    assert!(
+        matches!(preview, KnowledgeRevisionPreview::Planned { .. }),
+        "a full chapter must fit the shape a review actually answers: {preview:?}"
+    );
 }
 
 #[tokio::test]
