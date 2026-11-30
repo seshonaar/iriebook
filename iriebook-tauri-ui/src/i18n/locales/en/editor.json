@@ -4,6 +4,7 @@
   "redo": "Redo",
   "search": "Find / replace",
   "overlays": "Overlays",
+  "toggleReview": "Review highlights",
   "overlay": {
     "previousFinding": "Previous issue",
     "nextFinding": "Next issue",
