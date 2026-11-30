@@ -4,7 +4,7 @@ import { Compartment, EditorState } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView, placeholder as markdownPlaceholder, type Command } from "@codemirror/view";
-import { ChevronLeft, ChevronRight, Redo2, Search, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Redo2, Search, Undo2 } from "lucide-react";
 import type { OverlaySpan } from "../../bindings";
 import { cn } from "../../lib/utils";
 import { Button } from "../ui/button";
@@ -183,6 +183,8 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
     navigateMarkdown(view.current, { from: span.start, to: span.end, label: overlayLabel(span, t) });
     onOverlayActivate?.(span);
   };
+  const selectedOverlayId = overlays.some(span => span.id === activeOverlayId) ? activeOverlayId! : "";
+  const selectedOverlay = overlays.find(span => span.id === selectedOverlayId);
   const findings = overlays.filter(span => span.kind === "finding");
   const findingIndex = findings.findIndex(span => span.id === activeOverlayId);
   const previousFinding = findings[findingIndex < 0 ? findings.length - 1 : findingIndex - 1];
@@ -208,16 +210,24 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
         {reviewToggle}
         {toolbarActionsRef && <div className="contents" ref={toolbarActionsRef} />}
         {overlays.length > 0 && (
-          <select className="h-9 min-w-24 max-w-52 shrink rounded-md border border-input bg-background px-2 py-0 text-sm leading-6"
-            aria-label={t("editor.overlays")} data-testid={overlaySide ? `overlay-select-${overlaySide}` : "overlay-selector"}
-            data-overlay-side={overlaySide} value={overlays.some(span => span.id === activeOverlayId) ? activeOverlayId : ""}
-            onChange={event => {
-              if (event.target.value) navigateOverlay(overlays.find(span => span.id === event.target.value));
-              else onOverlayActivate?.(null);
-            }}>
-            <option value="">{t("editor.overlays")}</option>
-            {overlays.map(span => <option key={span.id} value={span.id}>{overlayLabel(span, t)}</option>)}
-          </select>
+          // The native select is transparent on top: it keeps keyboard and driver behavior,
+          // while ordinary text (not the platform's select text) draws the label and chevron.
+          <div className="relative h-8 min-w-24 max-w-52 shrink-0 rounded-md focus-within:ring-1 focus-within:ring-ring">
+            <span aria-hidden="true" className="pointer-events-none flex h-full items-center gap-1 rounded-md border border-input bg-background px-2 text-sm">
+              <span className="truncate">{selectedOverlay ? overlayLabel(selectedOverlay, t) : t("editor.overlays")}</span>
+              <ChevronDown className="ml-auto size-3.5 shrink-0 text-muted-foreground" />
+            </span>
+            <select className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+              aria-label={t("editor.overlays")} data-testid={overlaySide ? `overlay-select-${overlaySide}` : "overlay-selector"}
+              data-overlay-side={overlaySide} value={selectedOverlayId}
+              onChange={event => {
+                if (event.target.value) navigateOverlay(overlays.find(span => span.id === event.target.value));
+                else onOverlayActivate?.(null);
+              }}>
+              <option value="">{t("editor.overlays")}</option>
+              {overlays.map(span => <option key={span.id} value={span.id}>{overlayLabel(span, t)}</option>)}
+            </select>
+          </div>
         )}
         {findings.length > 0 && (
           <>
