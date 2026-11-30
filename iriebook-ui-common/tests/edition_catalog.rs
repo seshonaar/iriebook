@@ -8,7 +8,7 @@ use tempfile::TempDir;
 
 fn request(folder: &str, language: &str) -> CreateEditionRequest {
     CreateEditionRequest {
-        folder_name: folder.into(),
+        folder_name: Some(folder.into()),
         name: folder.into(),
         source_language: "ro".into(),
         target_language: language.into(),

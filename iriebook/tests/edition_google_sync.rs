@@ -42,7 +42,7 @@ async fn editions_refuse_link_and_sync_even_with_an_accidentally_copied_google_l
     let created = EditionManager::create_edition(
         &source,
         CreateEditionRequest {
-            folder_name: "english".into(),
+            folder_name: Some("english".into()),
             name: "English".into(),
             source_language: "ro".into(),
             target_language: "en".into(),

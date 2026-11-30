@@ -58,7 +58,7 @@ async fn an_edition_can_be_created_filtered_saved_and_continued_from_another_clo
         &state,
         &original,
         EditionCreationRequest {
-            folder_name: "english".into(),
+            folder_name: Some("english".into()),
             name: "Literary English".into(),
             source_language: "ro".into(),
             target_language: "en".into(),

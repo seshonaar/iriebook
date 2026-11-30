@@ -15,13 +15,25 @@ use std::{
 
 pub struct EditionSeed {
     source_folder: PathBuf,
+    folder_stem: String,
+    automatic_folder: bool,
     metadata: String,
     assets: BTreeSet<PathBuf>,
 }
 
 impl EditionSeed {
-    pub fn prepare(source: &Path, folder_name: &str, language: &LanguageTag) -> Result<Self> {
-        validate_folder(folder_name)?;
+    pub fn prepare(
+        source: &Path,
+        folder_name: Option<&str>,
+        language: &LanguageTag,
+    ) -> Result<Self> {
+        let folder_stem = match folder_name {
+            Some(name) => {
+                validate_folder(name)?;
+                name.to_owned()
+            }
+            None => automatic_folder_stem(language),
+        };
         ensure!(
             fs::symlink_metadata(source)?.file_type().is_file(),
             "Original manuscript must be a regular file"
@@ -80,13 +92,14 @@ impl EditionSeed {
         collect_assets(folder, Path::new(""), &mut assets)?;
         Ok(Self {
             source_folder: folder.to_path_buf(),
+            folder_stem,
+            automatic_folder: folder_name.is_none(),
             metadata: serde_yaml::to_string(&metadata)?,
             assets,
         })
     }
 
-    pub fn reserve(&self, folder_name: &str) -> Result<PathBuf> {
-        validate_folder(folder_name)?;
+    pub fn reserve(&self) -> Result<PathBuf> {
         let root = self.source_folder.join("translations");
         match fs::create_dir(&root) {
             Ok(()) => {}
@@ -98,19 +111,37 @@ impl EditionSeed {
             }
             Err(e) => return Err(e.into()),
         }
-        let destination = root.join(folder_name);
-        fs::create_dir(&destination).with_context(|| {
-            format!(
-                "Edition destination already exists or cannot be created: {}",
-                destination.display()
-            )
-        })?;
-        #[cfg(unix)]
-        {
-            fs::File::open(&self.source_folder)?.sync_all()?;
-            fs::File::open(&root)?.sync_all()?;
+        for suffix in 1..=u64::MAX {
+            let destination = if suffix == 1 {
+                root.join(&self.folder_stem)
+            } else {
+                root.join(format!("{}-{suffix}", self.folder_stem))
+            };
+            match fs::create_dir(&destination) {
+                Ok(()) => {
+                    #[cfg(unix)]
+                    {
+                        fs::File::open(&self.source_folder)?.sync_all()?;
+                        fs::File::open(&root)?.sync_all()?;
+                    }
+                    return Ok(destination);
+                }
+                Err(e)
+                    if self.automatic_folder && e.kind() == std::io::ErrorKind::AlreadyExists =>
+                {
+                    continue;
+                }
+                Err(e) => {
+                    return Err(e).with_context(|| {
+                        format!(
+                            "Edition destination already exists or cannot be created: {}",
+                            destination.display()
+                        )
+                    });
+                }
+            }
         }
-        Ok(destination)
+        bail!("No edition directory available under {}", root.display())
     }
 
     pub fn write(&self, folder: &Path, manifest: &EditionManifest) -> Result<()> {
@@ -155,6 +186,20 @@ fn write_synced(path: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     Ok(())
+}
+
+fn automatic_folder_stem(language: &LanguageTag) -> String {
+    // Long tags fall back to their primary subtag to leave room for a numeric suffix.
+    let stem = if language.as_str().len() <= 80 {
+        language.as_str()
+    } else {
+        language.primary()
+    };
+    if validate_folder(stem).is_ok() {
+        stem.to_owned()
+    } else {
+        format!("edition-{stem}")
+    }
 }
 
 fn validate_folder(name: &str) -> Result<()> {

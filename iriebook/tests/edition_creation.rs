@@ -22,7 +22,7 @@ fn original(root: &Path) -> std::path::PathBuf {
 
 fn request(folder: &str) -> CreateEditionRequest {
     CreateEditionRequest {
-        folder_name: folder.into(),
+        folder_name: Some(folder.into()),
         name: "Literary English".into(),
         source_language: "ro".into(),
         target_language: "en".into(),
@@ -106,6 +106,76 @@ fn multiple_same_language_editions_are_allowed_but_existing_directories_are_neve
     fs::create_dir(&reserved).unwrap();
     assert!(EditionManager::create_edition(&source, request("reserved")).is_err());
     assert_eq!(fs::read_dir(reserved).unwrap().count(), 0);
+}
+
+#[test]
+fn automatic_folders_use_normalized_languages_and_skip_occupied_paths() {
+    let root = TempDir::new().unwrap();
+    let source = original(root.path());
+    let translations = source.parent().unwrap().join("translations");
+    let automatic = |language: &str| CreateEditionRequest {
+        folder_name: None,
+        target_language: language.into(),
+        ..request("unused")
+    };
+
+    let first = EditionManager::create_edition(&source, automatic("EN")).unwrap();
+    assert_eq!(first.manuscript_path, translations.join("en/manuscript.md"));
+    fs::write(&first.manuscript_path, "Keep first draft").unwrap();
+    let second = EditionManager::create_edition(&source, automatic("en")).unwrap();
+    assert_eq!(
+        second.manuscript_path,
+        translations.join("en-2/manuscript.md")
+    );
+    assert_ne!(first.manifest.edition_id, second.manifest.edition_id);
+    fs::write(translations.join("en-3"), "Keep occupied path").unwrap();
+    let third = EditionManager::create_edition(&source, automatic("en")).unwrap();
+    assert_eq!(
+        third.manuscript_path,
+        translations.join("en-4/manuscript.md")
+    );
+    assert_eq!(
+        fs::read_to_string(first.manuscript_path).unwrap(),
+        "Keep first draft"
+    );
+    assert_eq!(
+        fs::read_to_string(translations.join("en-3")).unwrap(),
+        "Keep occupied path"
+    );
+    let regional = EditionManager::create_edition(&source, automatic("en-GB")).unwrap();
+    assert_eq!(
+        regional.manuscript_path,
+        translations.join("en-gb/manuscript.md")
+    );
+    let reserved = EditionManager::create_edition(&source, automatic("con")).unwrap();
+    assert_eq!(
+        reserved.manuscript_path,
+        translations.join("edition-con/manuscript.md")
+    );
+}
+
+#[test]
+fn concurrent_automatic_reservations_allocate_distinct_folders() {
+    use iriebook::resource_access::edition_files::EditionSeed;
+    use iriebook::utilities::translation::LanguageTag;
+
+    let root = TempDir::new().unwrap();
+    let source = original(root.path());
+    let start = std::sync::Barrier::new(2);
+    let reserve = || {
+        let seed = EditionSeed::prepare(&source, None, &LanguageTag::parse("en").unwrap()).unwrap();
+        start.wait();
+        seed.reserve().unwrap()
+    };
+
+    let folders = std::thread::scope(|scope| {
+        let first = scope.spawn(reserve);
+        let second = scope.spawn(reserve);
+        [first.join().unwrap(), second.join().unwrap()]
+    });
+    let translations = source.parent().unwrap().join("translations");
+    assert!(folders.contains(&translations.join("en")));
+    assert!(folders.contains(&translations.join("en-2")));
 }
 
 #[test]
@@ -217,9 +287,13 @@ fn failed_creation_preserves_files_and_never_publishes_a_complete_edition() {
     let root = TempDir::new().unwrap();
     let source = original(root.path());
     let project = TranslationStore::initialize_source(&source).unwrap();
-    let seed =
-        EditionSeed::prepare(&source, "interrupted", &LanguageTag::parse("en").unwrap()).unwrap();
-    let folder = seed.reserve("interrupted").unwrap();
+    let seed = EditionSeed::prepare(
+        &source,
+        Some("interrupted"),
+        &LanguageTag::parse("en").unwrap(),
+    )
+    .unwrap();
+    let folder = seed.reserve().unwrap();
     let manifest = EditionManifest::new(project.source_id, "English", "ro", "en").unwrap();
     // An unexpected existing file forces a real failure after publishing the pending marker.
     fs::write(folder.join("metadata.yaml"), "Keep existing work").unwrap();

@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
 pub struct CreateEditionRequest {
-    pub folder_name: String,
+    pub folder_name: Option<String>,
     pub name: String,
     pub source_language: String,
     pub target_language: String,
@@ -28,7 +28,7 @@ impl EditionManager {
         // Validate/capture publication inputs before allocating destination files.
         let language = LanguageTag::parse(&request.target_language)?;
         LanguageTag::parse(&request.source_language)?;
-        let seed = EditionSeed::prepare(source, &request.folder_name, &language)?;
+        let seed = EditionSeed::prepare(source, request.folder_name.as_deref(), &language)?;
         let project = TranslationStore::initialize_source(source)?;
         let manifest = EditionManifest::new(
             project.source_id,
@@ -36,7 +36,7 @@ impl EditionManager {
             &request.source_language,
             &request.target_language,
         )?;
-        let folder = seed.reserve(&request.folder_name)?;
+        let folder = seed.reserve()?;
         // A failed creation keeps its files and pending marker for explicit recovery.
         // It is never discovered as a completed book, and a retry never overwrites it.
         seed.write(&folder, &manifest).with_context(|| {
