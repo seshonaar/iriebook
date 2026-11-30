@@ -9,16 +9,25 @@ const tab = label => By.xpath(`//*[self::button or @role='tab'][normalize-space(
 
 export async function waitForTabSelected(driver, label, timeout = 10_000) {
   await driver.wait(async () => driver.executeScript(`
-    const tab = [...document.querySelectorAll("[role='tab'], button")]
-      .find(element => element.textContent?.trim() === arguments[0]);
-    return tab?.getAttribute("aria-selected") === "true";
+    return [...document.querySelectorAll("[role='tab'], button")]
+      .some(element => element.textContent?.trim() === arguments[0]
+        && element.getAttribute("aria-selected") === "true"
+        && !!element.offsetParent);
   `, label), timeout, `${label} tab did not become active`);
 }
 
 async function clickTab(driver, label, timeout = 10_000) {
-  const element = await driver.wait(until.elementLocated(tab(label)), timeout, `${label} tab did not appear`);
-  await driver.executeScript("arguments[0].scrollIntoView({block: 'center'});", element);
-  await element.click();
+  await driver.wait(async () => {
+    for (const element of await driver.findElements(tab(label))) {
+      try {
+        if (!(await element.isDisplayed())) continue;
+        await driver.executeScript("arguments[0].scrollIntoView({block: 'center'});", element);
+        await element.click();
+        return true;
+      } catch { /* hidden retained workspace or re-render */ }
+    }
+    return false;
+  }, timeout, `${label} tab did not become clickable`);
   await waitForTabSelected(driver, label, timeout);
 }
 
