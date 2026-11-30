@@ -145,24 +145,24 @@ export function TranslationAssessmentPanel({
 
   const correctionBubble = toolbar && toolbarFinding && createPortal(
     <div data-testid="correction-bubble"
-      className="mx-2 mt-2 max-h-[30dvh] overflow-auto rounded-lg border border-border bg-background p-3 text-sm text-foreground shadow-sm">
+      className="mx-2 mt-2 max-h-[30dvh] overflow-auto rounded-lg border border-border bg-background p-3 text-base leading-relaxed text-foreground shadow-sm">
       <p className="font-medium">{t("editor.overlay.whyFlagged")}</p>
       <p>{toolbarFinding.rationale}</p>
       {toolbarFinding.suggestion && (
         <p className="mt-1"><span className="font-medium">{t("translation.assessment.suggestion")}: </span>{toolbarFinding.suggestion}</p>
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm"
+        <Button type="button" size="sm" className="text-sm"
           disabled={disabled || assessment.busy || toolbarFinding.applicability !== "ready"
             || !previews[toolbarFinding.id]?.token}
           onClick={() => void applyFinding(toolbarFinding)}>
           {t("translation.assessment.apply")}
         </Button>
         {toolbarFinding.applicability === "ready" && !previews[toolbarFinding.id]?.token && (
-          <span role="status" className="text-xs text-muted-foreground">{t("translation.assessment.preparing")}</span>
+          <span role="status" className="text-sm text-muted-foreground">{t("translation.assessment.preparing")}</span>
         )}
         {toolbarFinding.applicability !== "ready" && (
-          <span className="text-xs text-muted-foreground">
+          <span className="text-sm text-muted-foreground">
             {t(`translation.assessment.unavailable.${toolbarFinding.applicability}`)}
           </span>
         )}
