@@ -975,8 +975,11 @@ mod tests {
 
     #[test]
     fn generates_output_path_preserves_directory() -> Result<()> {
-        let input = Path::new("/home/andrei/work/ebook_processing/books/Vampires.md");
-        let output = generate_output_path(input)?;
+        let temp_dir = TempDir::new()?;
+        let books = temp_dir.path().join("books");
+        fs::create_dir_all(&books)?;
+        let input = books.join("Vampires.md");
+        let output = generate_output_path(&input)?;
 
         assert!(output.to_str().unwrap().contains("/books/"));
         assert!(output.to_str().unwrap().ends_with("fixed.md"));

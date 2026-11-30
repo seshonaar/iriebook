@@ -8,7 +8,7 @@ Keep following the repository's other engineering and architectural instructions
 
 Reuse the existing sessions through `opencode api`. Do not spawn replacement
 subagents for these roles. If a session is unavailable or its identity is uncertain,
-ask Andrei rather than silently replacing it.
+ask the maintainer rather than silently replacing it.
 
 - Main implementation: `ses_e86a4a33cffeDXJucV6WIuPCQn`.
 - Volatility-based decomposition reviewer: `ses_e83f783d6ffefcp2s145pGUVfS`.

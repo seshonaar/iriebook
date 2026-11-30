@@ -27,7 +27,7 @@ Test-only evidence for the guided Accept -> knowledge -> next-chapter journey.
   - same-language folders `translations/en` and `translations/en-2` remain correct.
 
 Final strengthened rerun against the shared working-tree build passed with fixtures at
-`/home/andrei/.cache/opencode/translation-guided-e2e-ujK7Ad`.
+`/home/user/.cache/opencode/translation-guided-e2e-ujK7Ad`.
 
 A zero-suggestion guided review (Next chapter persisting `no_change` through `apply([])`) is
 covered by widget tests and was not expanded into native scope.
