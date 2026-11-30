@@ -76,6 +76,19 @@ describe("mounted bilingual chapter presentation", () => {
     expect(screen.queryByTestId("publication-panel")).not.toBeInTheDocument();
   });
 
+  it("offers a configure link in the tools when the active role has no connection", async () => {
+    const openSettings = vi.fn();
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active
+      onOpenTranslationSettings={openSettings} />);
+    await screen.findByRole("textbox", { name: "editor.source" });
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
+
+    const hint = await screen.findByTestId("translation-settings-hint");
+    expect(hint).toHaveTextContent("translation.settings.missing.translate");
+    fireEvent.click(within(hint).getByRole("button", { name: "translation.settings.configure" }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+  });
+
   it("takes Review back to the translation without remounting the manuscript", async () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     const translation = await screen.findByRole("textbox", { name: "editor.translation" });

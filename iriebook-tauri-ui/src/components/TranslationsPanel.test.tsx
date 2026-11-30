@@ -64,6 +64,19 @@ describe("Translations active-book presentation", () => {
     expect(commands.editorialInspectOpen).not.toHaveBeenCalled();
   });
 
+  it("opens machine-local translation settings from the workspace header", async () => {
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
+      selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });
+    render(<TranslationsPanel />);
+
+    expect(screen.queryByTestId("connections-disclosure")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "translation.settings.open" }));
+
+    expect(await screen.findByRole("heading", { name: "translation.settings.title" })).toBeInTheDocument();
+    expect(await screen.findByTestId("connections-section")).toBeInTheDocument();
+    expect(commands.translationConnectionsView).toHaveBeenCalled();
+  });
+
   it("retains live widget input/history across tabs, active books, and temporary rescans", async () => {
     const dispatch = vi.fn();
     const state = { selectedFolder: "/library", books: [original, edition], viewedBookIndex: 1, activeTab: "translations" } as AppState;
