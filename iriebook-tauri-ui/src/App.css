@@ -10,6 +10,8 @@
   --popover-foreground: hsl(240 10% 3.9%);
   --primary: hsl(195 96% 39%);
   --primary-foreground: hsl(210 40% 98%);
+  --status-blue: hsl(205 85% 30%);
+  --status-blue-foreground: hsl(0 0% 100%);
   --secondary: hsl(240 4.8% 95.9%);
   --secondary-foreground: hsl(240 5.9% 10%);
   --muted: hsl(240 4.8% 95.9%);
@@ -39,6 +41,8 @@
   --popover-foreground: hsl(0 0% 98%);
   --primary: hsl(210.3 100% 28.6%);
   --primary-foreground: hsl(210 40% 98%);
+  --status-blue: hsl(202 90% 73%);
+  --status-blue-foreground: hsl(217 55% 14%);
   --secondary: hsl(240 3.7% 15.9%);
   --secondary-foreground: hsl(0 0% 98%);
   --muted: hsl(240 3.7% 15.9%);
@@ -66,6 +70,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-status-blue: var(--status-blue);
+  --color-status-blue-foreground: var(--status-blue-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -155,4 +161,48 @@ body {
   background-color: var(--background);
   color: var(--foreground);
   font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
+}
+
+/* Each CodeMirror line ends at a Markdown newline, even when its text wraps. */
+.manuscript-editor .cm-content .cm-line {
+  padding-block-end: 0.65em;
+}
+
+.manuscript-editor .cm-editor .cm-gutters {
+  background: var(--background);
+  border-color: var(--border);
+  color: color-mix(in srgb, var(--foreground) 70%, var(--background));
+  font-size: calc(var(--manuscript-font-size, 1em) * 0.85);
+}
+
+.manuscript-editor .cm-paragraphNumbers .cm-gutterElement {
+  min-width: 1.9em;
+  padding-inline: 0.3em;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.manuscript-old-book {
+  color-scheme: light;
+  --background: #f3e6cb;
+  --foreground: #000;
+  --border: #cbb58d;
+  --input: #a8926c;
+  --accent: #e6d4af;
+  --accent-foreground: #000;
+  --ring: #715735;
+  --status-blue: #37649a;
+  --destructive: #a2221c;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+/* Keep Markdown formatting, but use ink color for syntax inside the manuscript. */
+.manuscript-old-book .cm-line :where(span:not(.cm-editor-target)) {
+  color: inherit;
+}
+
+.manuscript-old-book .cm-panels {
+  background-color: var(--accent);
+  color: var(--foreground);
 }

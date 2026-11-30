@@ -28,7 +28,12 @@ export function useTranslationAssessment(
   active: boolean,
 ) {
   const [view, setView] = useState<AssessmentView | null>(null);
-  const [startResult, setStartResult] = useState<AssessmentStartView | null>(null);
+  const [live, setLive] = useState<AssessmentOperationView | null>(null);
+  const [startResult, setStartResult] = useState<{
+    chapterId: string;
+    revision: string;
+    view: AssessmentStartView;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState<string | null>(null);
@@ -61,6 +66,7 @@ export function useTranslationAssessment(
 
   useEffect(() => {
     setStartResult(null);
+    setLive(null);
     setApplyStates({});
     revisionRef.current = revision;
     void reload();
@@ -79,18 +85,21 @@ export function useTranslationAssessment(
     const unlisteners: Array<Promise<() => void>> = [];
     unlisteners.push(
       events.translationAssessmentProgressEvent.listen(event => {
-        if (event.payload.id !== runningRef.current && !startingRef.current) return;
-        if (startingRef.current) setRunning(event.payload.id);
-        void reload();
+        const operation = event.payload;
+        if (operation.chapter !== chapterId || (operation.id !== runningRef.current && !startingRef.current)) return;
+        if (startingRef.current) setRunning(operation.id);
+        setLive(operation);
       }),
     );
     unlisteners.push(
       events.translationAssessmentFinishedEvent.listen(event => {
-        if (event.payload.operation.id !== runningRef.current && !startingRef.current) return;
+        const operation = event.payload.operation;
+        if (operation.chapter !== chapterId || (operation.id !== runningRef.current && !startingRef.current)) return;
         settledStart.current = true;
         startingRef.current = false;
         setRunning(null);
         setBusy(false);
+        setLive(null);
         void reload();
       }),
     );
@@ -101,6 +110,7 @@ export function useTranslationAssessment(
         startingRef.current = false;
         setRunning(null);
         setBusy(false);
+        setLive(null);
         // Reload the durable state first, then restore the failure reason; reload normally
         // clears the error when the read itself succeeds.
         void reload().then(() => setError(event.payload));
@@ -109,12 +119,13 @@ export function useTranslationAssessment(
     return () => {
       unlisteners.forEach(unlisten => void unlisten.then(off => off()));
     };
-  }, [active, reload]);
+  }, [active, chapterId, reload]);
 
   const start = useCallback(async () => {
     setBusy(true);
     setError(null);
     setStartResult(null);
+    setLive(null);
     startingRef.current = true;
     failedStart.current = null;
     settledStart.current = false;
@@ -129,7 +140,7 @@ export function useTranslationAssessment(
       setError(result.error);
       return null;
     }
-    setStartResult(result.data);
+    setStartResult({ chapterId, revision, view: result.data });
     const failure = failedStart.current;
     const settled = settledStart.current;
     failedStart.current = null;
@@ -141,11 +152,13 @@ export function useTranslationAssessment(
       return result.data;
     }
     if (!settled && result.data.state === "planned" && result.data.operation) {
-      setRunning(result.data.operation.id);
+      const operation = result.data.operation;
+      setRunning(operation.id);
+      setLive(previous => previous?.id === operation.id ? previous : operation);
     }
     if (!settled) void reload();
     return result.data;
-  }, [bookPath, chapterId, libraryPath, reload]);
+  }, [bookPath, chapterId, libraryPath, reload, revision]);
 
   const cancel = useCallback(async (operation: AssessmentOperationView) => {
     setBusy(true);
@@ -156,6 +169,7 @@ export function useTranslationAssessment(
       return;
     }
     setRunning(null);
+    setLive(null);
     void reload();
   }, [bookPath, reload]);
 
@@ -226,7 +240,8 @@ export function useTranslationAssessment(
 
   return {
     view,
-    startResult,
+    operation: (live?.chapter === chapterId && live.id === running ? live : view?.operations[0]) ?? null,
+    startResult: startResult?.chapterId === chapterId && startResult.revision === revision ? startResult.view : null,
     busy,
     error,
     running,

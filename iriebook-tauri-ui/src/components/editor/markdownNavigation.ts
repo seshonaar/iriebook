@@ -9,6 +9,11 @@ export interface MarkdownTarget {
   label: string;
 }
 
+export interface MarkdownLineTarget {
+  line: number;
+  label: string;
+}
+
 const revealTarget = StateEffect.define<MarkdownTarget>();
 export const markdownTarget = StateField.define<DecorationSet>({
   create: () => Decoration.none,
@@ -28,7 +33,14 @@ export const markdownTarget = StateField.define<DecorationSet>({
   provide: field => EditorView.decorations.from(field),
 });
 
-export function navigateMarkdown(view: EditorView, target: MarkdownTarget): boolean {
+export function navigateMarkdown(view: EditorView, target: MarkdownTarget | MarkdownLineTarget): boolean {
+  if ("line" in target) {
+    if (!Number.isInteger(target.line) || target.line < 1 || target.line > view.state.doc.lines) return false;
+    const { from, to, text } = view.state.doc.line(target.line);
+    // The editor preserves CRLF verbatim; select the line's content only.
+    const end = text.endsWith("\r") ? to - 1 : to;
+    return navigateMarkdown(view, { from, to: end, label: target.label });
+  }
   const { from, to, label } = target;
   if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from || to > view.state.doc.length) return false;
   view.dispatch({

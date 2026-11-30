@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type BookInfo, type EditorWorkspace } from "../bindings";
 import { useAppContext, type AppState } from "../contexts/AppContext";
 import { TranslationsPanel } from "./TranslationsPanel";
+import { BookList } from "./BookList";
 
 vi.mock("../contexts/AppContext", () => ({ useAppContext: vi.fn() }));
 
@@ -17,6 +18,36 @@ const workspace: EditorWorkspace = { requires_reconnect: false, edition_id: "edi
 describe("Translations active-book presentation", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace } }); });
 
+  it("creates from a source chosen in Translations when the library has no editions yet", async () => {
+    const dispatch = vi.fn();
+    const other = { ...original, path: "/novel/other.md", display_name: "Other", metadata: { language: "fr" } };
+    const books = [original, other, edition];
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, other], viewedBookIndex: null,
+      selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch });
+    vi.mocked(commands.createTranslationEdition).mockResolvedValue({ status: "ok", data: { books, created_path: edition.path } });
+    render(<TranslationsPanel />);
+
+    fireEvent.click(screen.getByRole("button", { name: "books.edition.create" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "books.edition.source" }), { target: { value: other.path } });
+    expect(screen.getByLabelText("books.edition.sourceLanguage")).toHaveValue("fr");
+    for (const [field, value] of [["name", "English"], ["targetLanguage", "en"]]) {
+      fireEvent.change(screen.getByLabelText(`books.edition.${field}`), { target: { value } });
+    }
+    fireEvent.click(screen.getByRole("button", { name: "books.edition.confirm" }));
+
+    await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ type: "SET_BOOKS", payload: books, openPath: edition.path }));
+    expect(commands.createTranslationEdition).toHaveBeenCalledWith(other.path, {
+      name: "English", source_language: "fr", target_language: "en",
+    });
+  });
+
+  it("does not show edition creation in Books even with an original selected", async () => {
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original], viewedBookIndex: 0,
+      selectedFolder: "/novel", activeTab: "books" } as AppState, dispatch: vi.fn() });
+    await act(async () => { render(<BookList />); });
+    expect(screen.queryByRole("button", { name: "books.edition.create" })).not.toBeInTheDocument();
+  });
+
   it("dispatches shared active-book selection without changing processing checkboxes", () => {
     const dispatch = vi.fn();
     vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 0, activeTab: "translations" } as AppState, dispatch });
@@ -24,6 +55,8 @@ describe("Translations active-book presentation", () => {
     const picker = screen.getByRole("combobox", { name: "editor.activeBook" });
     expect(within(picker).queryByRole("option", { name: "Original" })).not.toBeInTheDocument();
     expect(within(picker).getByRole("option", { name: "English" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "English" })).not.toBeInTheDocument();
+    expect(screen.queryByText("editor.chooseEdition")).not.toBeInTheDocument();
     fireEvent.change(picker, { target: { value: "1" } });
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(dispatch).toHaveBeenCalledWith({ type: "SET_VIEWED_BOOK", payload: 1 });

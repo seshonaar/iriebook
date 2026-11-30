@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type { EditorOpening } from "../../bindings";
 
 interface Props {
@@ -17,7 +18,7 @@ export function EditorialOpeningPrompt({ opening, busy, recover, resume, inspect
     <section data-testid="editor-recovery-prompt" aria-label={t("editor.recoveryTitle")} className="rounded border p-4">
       <h3>{t("editor.recoveryTitle")}</h3>
       <p>{t("editor.recoveryExplanation")}</p>
-      <button type="button" disabled={busy} onClick={() => void recover()}>{t("editor.recoverPublication")}</button>
+      <Button type="button" disabled={busy} onClick={() => void recover()}>{t("editor.recoverPublication")}</Button>
     </section>
   );
   if (opening?.type === "resume_required") return (
@@ -30,13 +31,13 @@ export function EditorialOpeningPrompt({ opening, busy, recover, resume, inspect
           <code>{checkpoint.id}</code>
           <span>{t(checkpoint.dirty ? "editor.dirtyCheckpoint" : "editor.cleanCheckpoint")}</span>
           <code>{checkpoint.revision}</code>
-          <button type="button" disabled={busy || (!!ownedCheckpointId && checkpoint.id !== ownedCheckpointId)} aria-label={t("editor.resumeBranch", { id: checkpoint.id })}
-            onClick={() => void resume(checkpoint.id)}>{t("editor.resume")}</button>
+          <Button type="button" disabled={busy || (!!ownedCheckpointId && checkpoint.id !== ownedCheckpointId)} aria-label={t("editor.resumeBranch", { id: checkpoint.id })}
+            onClick={() => void resume(checkpoint.id)}>{t("editor.resume")}</Button>
         </li>)}
       </ul>
       {opening.after_recovery && opening.checkpoints.length === 0 && <>
         <p>{t("editor.noCheckpointAfterRecovery")}</p>
-        <button type="button" disabled={busy} onClick={() => void inspect()}>{t("editor.openRecovered")}</button>
+        <Button type="button" disabled={busy} onClick={() => void inspect()}>{t("editor.openRecovered")}</Button>
       </>}
     </section>
   );

@@ -56,7 +56,7 @@ describe("assessment start recovery", () => {
       finishStart({
         status: "ok",
         data: { state: "planned", operation: operation(), message: null, reason: null,
-          source_passages: null, translation_passages: null },
+          source_passages: null, translation_passages: null, alignment_location: null },
       });
       await starting;
     });
@@ -91,7 +91,7 @@ describe("assessment start recovery", () => {
       finishStart({
         status: "ok",
         data: { state: "planned", operation: operation(), message: null, reason: null,
-          source_passages: null, translation_passages: null },
+          source_passages: null, translation_passages: null, alignment_location: null },
       });
       await starting;
     });

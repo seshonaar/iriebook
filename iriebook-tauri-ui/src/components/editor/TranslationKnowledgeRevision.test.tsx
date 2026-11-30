@@ -23,6 +23,7 @@ function view(): KnowledgeRevisionView {
       }],
       decisions: [], applied_knowledge_revision: null, reconciled: false, can_review: true,
     },
+    before_available: true,
   };
 }
 
@@ -34,6 +35,23 @@ describe("knowledge revision review", () => {
       status: "ok",
       data: { state: "applied", record: null, knowledge_revision: "knowledge-2", changed: [], conflict_change: null, conflict_target: null },
     });
+  });
+
+  it("says whether a before version exists for the review to compare against", async () => {
+    render(<TranslationKnowledgeRevision bookPath="/library/edition/manuscript.md" libraryPath="/library"
+      chapter="chapter-1" acceptance="acceptance-1" active />);
+    const before = await screen.findByTestId("knowledge-revision-before");
+    expect(before).toHaveAttribute("data-available", "true");
+    expect(before).toHaveTextContent("knowledge.revision.beforeAvailable");
+
+    vi.mocked(commands.translationKnowledgeRevisionView).mockResolvedValue({
+      status: "ok",
+      data: { ...view(), before_available: false },
+    });
+    render(<TranslationKnowledgeRevision bookPath="/library/edition/manuscript.md" libraryPath="/library"
+      chapter="chapter-2" acceptance="acceptance-2" active />);
+    const missing = await screen.findAllByTestId("knowledge-revision-before");
+    expect(missing[missing.length - 1]).toHaveAttribute("data-available", "false");
   });
 
   it("requires an explicit decision for every item and sends the complete set", async () => {

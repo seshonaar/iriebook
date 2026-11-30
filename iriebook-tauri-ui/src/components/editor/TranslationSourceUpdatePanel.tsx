@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type { EditorWorkspace, SourceUpdateChangeView } from "../../bindings";
 import { useTranslationSourceUpdate } from "../../hooks/useTranslationSourceUpdate";
 
@@ -31,7 +32,7 @@ export function TranslationSourceUpdatePanel({
   disabled: boolean;
   stopDisabled?: boolean;
   onWorkspace: (workspace: EditorWorkspace) => void;
-  onNavigate: (target: SourceUpdateNavigationTarget) => void;
+  onNavigate: (target: SourceUpdateNavigationTarget, chapterId: string) => void;
 }) {
   const { t } = useTranslation();
   const source = useTranslationSourceUpdate(bookPath, active, workspace.revision);
@@ -90,18 +91,21 @@ export function TranslationSourceUpdatePanel({
   const activeProposalChange = proposal?.changes.find(change => change.id === activeChange) ?? proposal?.changes[0] ?? null;
   const activeIndex = activeProposalChange && proposal ? proposal.changes.findIndex(change => change.id === activeProposalChange.id) : -1;
   const activeDismissed = activeProposalChange ? dismissed.includes(activeProposalChange.id) : false;
-  const navigate = (change: SourceUpdateChangeView | null) => {
+  const selectChange = (change: SourceUpdateChangeView | undefined) => {
     if (!change) return;
     setActiveChange(change.id);
     setApplyState(null);
-    if (change.edit?.navigation_start != null && change.edit.navigation_end != null) {
+  };
+  const showChange = () => {
+    const change = activeProposalChange;
+    if (selectedChapter && change?.edit?.navigation_start != null && change.edit.navigation_end != null) {
       onNavigate({
         from: change.edit.navigation_start,
         to: change.edit.navigation_end,
         label: t("translation.sourceUpdate.proposal.navigateLabel", {
           kind: t(`translation.sourceUpdate.change.${change.kind}`),
         }),
-      });
+      }, selectedChapter);
     }
   };
 
@@ -186,27 +190,27 @@ export function TranslationSourceUpdatePanel({
                 {chapter.retained && <span> · {t("translation.sourceUpdate.retained")}</span>}
                 {chapter.retired && <span> · {t("translation.sourceUpdate.retired")}</span>}
                 {chapter.affected && (
-                  <button type="button" className="ml-2" disabled={disabled}
+                   <Button type="button" className="ml-2" disabled={disabled}
                     aria-label={t("translation.sourceUpdate.planFor", { heading })}
                     onClick={() => { setSelected(chapter.chapter); void source.plan(chapter.chapter, libraryPath); }}>
                     {t("translation.sourceUpdate.plan")}
-                  </button>
+                   </Button>
                 )}
                 {canRetire && (
-                  <button type="button" className="ml-2" disabled={publicationDisabled}
-                    data-testid={`source-retire-${chapter.chapter}`}
+                   <Button type="button" variant="destructive" className="ml-2" disabled={publicationDisabled}
+                     data-testid={`source-retire-${chapter.chapter}`}
                     aria-label={t("translation.sourceUpdate.retireFor", { heading })}
                     onClick={() => void retire(chapter.chapter, true)}>
                     {t("translation.sourceUpdate.retire")}
-                  </button>
+                   </Button>
                 )}
                 {chapter.can_restore && (
-                  <button type="button" className="ml-2" disabled={publicationDisabled}
-                    data-testid={`source-restore-${chapter.chapter}`}
+                   <Button type="button" className="ml-2" disabled={publicationDisabled}
+                     data-testid={`source-restore-${chapter.chapter}`}
                     aria-label={t("translation.sourceUpdate.restoreFor", { heading })}
                     onClick={() => void retire(chapter.chapter, false)}>
                     {t("translation.sourceUpdate.restore")}
-                  </button>
+                   </Button>
                 )}
               </li>
             );
@@ -248,7 +252,7 @@ export function TranslationSourceUpdatePanel({
               </p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" disabled={disabled || activeIndex <= 0}
-                  onClick={() => navigate(proposal.changes[activeIndex - 1] ?? null)}>
+                   onClick={() => selectChange(proposal.changes[activeIndex - 1])}>
                   {t("translation.sourceUpdate.proposal.previous")}
                 </button>
                 <span data-testid="proposal-position">
@@ -259,13 +263,13 @@ export function TranslationSourceUpdatePanel({
                 </span>
                 <button type="button"
                   disabled={disabled || activeIndex < 0 || activeIndex >= proposal.changes.length - 1}
-                  onClick={() => navigate(proposal.changes[activeIndex + 1] ?? null)}>
+                   onClick={() => selectChange(proposal.changes[activeIndex + 1])}>
                   {t("translation.sourceUpdate.proposal.next")}
                 </button>
                 <button type="button" disabled={disabled
                   || activeProposalChange?.edit?.navigation_start == null
                   || activeProposalChange.edit.navigation_end == null}
-                  onClick={() => navigate(activeProposalChange)}>
+                   onClick={showChange}>
                   {t("translation.sourceUpdate.proposal.show")}
                 </button>
               </div>
@@ -275,7 +279,7 @@ export function TranslationSourceUpdatePanel({
                     data-action={change.edit?.action ?? "none"} data-target-state={change.edit?.target_state ?? "none"}
                     data-resolved={change.resolution !== null}>
                     <button type="button" aria-current={change.id === activeProposalChange?.id ? "true" : undefined}
-                      onClick={() => navigate(change)}>
+                       onClick={() => selectChange(change)}>
                       {change.position + 1}. {t(`translation.sourceUpdate.change.${change.kind}`)}
                       {change.edit && ` · ${t(`translation.sourceUpdate.action.${change.edit.action}`)}`}
                       {change.edit && ` · ${t(`translation.sourceUpdate.targetState.${change.edit.target_state}`)}`}
@@ -313,10 +317,10 @@ export function TranslationSourceUpdatePanel({
                     && activeProposalChange.edit.target_state === "ready"
                     && activeProposalChange.resolution === null
                     && !activeDismissed && (
-                    <button type="button" disabled={publicationDisabled || source.busy} data-testid="proposal-apply"
+                     <Button type="button" disabled={publicationDisabled || source.busy} data-testid="proposal-apply"
                       onClick={() => void applySelectedEdit()}>
                       {t("translation.sourceUpdate.proposal.apply")}
-                    </button>
+                     </Button>
                   )}
                   {activeDismissed && (
                     <p role="status" data-testid="proposal-dismissed">
@@ -350,45 +354,45 @@ export function TranslationSourceUpdatePanel({
                       }}>
                       {t("translation.sourceUpdate.proposal.reject")}
                     </button>
-                    <button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-no-change"
+                     <Button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-no-change"
                       onClick={() => void resolveSelected("no_change_needed")}>
                       {t("translation.sourceUpdate.proposal.noChange")}
-                    </button>
-                    <button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-manual"
+                     </Button>
+                     <Button type="button" disabled={publicationDisabled || !rationale.trim()} data-testid="proposal-manual"
                       onClick={() => void resolveSelected("manual")}>
                       {t("translation.sourceUpdate.proposal.manual")}
-                    </button>
+                     </Button>
                   </div>
                 </div>
               )}
               {proposal.can_advance && (
-                <button type="button" disabled={publicationDisabled || source.busy} data-testid="proposal-advance"
+                 <Button type="button" disabled={publicationDisabled || source.busy} data-testid="proposal-advance"
                   onClick={() => void advanceCoverage()}>
                   {t("translation.sourceUpdate.proposal.advance")}
-                </button>
+                 </Button>
               )}
             </section>
           )}
 
           <div className="flex flex-wrap gap-2">
-            {selectedCoverage.affected && <button type="button" aria-label={t("translation.sourceUpdate.plan")}
+             {selectedCoverage.affected && <Button type="button" aria-label={t("translation.sourceUpdate.plan")}
               disabled={disabled || source.busy}
               onClick={() => void source.plan(selectedChapter, libraryPath)}>
               {t("translation.sourceUpdate.plan")}
-            </button>}
-            <button type="button" aria-label={t("translation.sourceUpdate.start")}
+             </Button>}
+             <Button type="button" aria-label={t("translation.sourceUpdate.start")}
               disabled={disabled || running || !visiblePreview?.operation}
               onClick={() => visiblePreview?.operation && void source.start(visiblePreview.operation.id)}>
               {t("translation.sourceUpdate.start")}
-            </button>
-            {canResume && view && <button type="button" aria-label={t("translation.sourceUpdate.resume")}
+             </Button>
+             {canResume && view && <Button type="button" aria-label={t("translation.sourceUpdate.resume")}
               disabled={disabled || running} onClick={() => void source.start(view.id)}>
               {t("translation.sourceUpdate.resume")}
-            </button>}
-            {canStop && view && <button type="button" aria-label={t("translation.sourceUpdate.stop")}
+             </Button>}
+             {canStop && view && <Button type="button" variant="outline" aria-label={t("translation.sourceUpdate.stop")}
               disabled={stopDisabled ?? disabled} onClick={() => void source.cancel(view.id)}>
               {t("translation.sourceUpdate.stop")}
-            </button>}
+             </Button>}
           </div>
 
           {visiblePreview?.state === "no_changes" && <p role="status">{t("translation.sourceUpdate.noChanges")}</p>}

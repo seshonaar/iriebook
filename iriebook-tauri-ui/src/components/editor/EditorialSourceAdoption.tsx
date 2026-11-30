@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type { EditorAssignment, EditorWorkspace } from "../../bindings";
 import { useEditorialSourceReview } from "../../hooks/useEditorialSourceReview";
 
@@ -24,9 +25,9 @@ export function EditorialSourceAdoption({ workspace, disabled, adopt, libraryPat
     <p>{t("editor.structure.explanation")}</p>
     {source.error && <p role="alert" className="text-destructive">{source.error}</p>}
     {source.busy && <p role="status">{t("editor.structure.loading")}</p>}
-    <button type="button" disabled={locked} onClick={() => {
+    <Button type="button" disabled={locked} onClick={() => {
       setChoices({}); setConfirmed(false); void source.inspect();
-    }}>{t("editor.structure.preview")}</button>
+    }}>{t("editor.structure.preview")}</Button>
     {source.preview && <>
       <details>
         <summary>{t("editor.structure.previousEvidence")}</summary>
@@ -63,7 +64,7 @@ export function EditorialSourceAdoption({ workspace, disabled, adopt, libraryPat
             </select>
           </label>
         </li>)}</ol>
-        <button type="submit" disabled={locked}>{t("editor.structure.plan")}</button>
+        <Button type="submit" disabled={locked}>{t("editor.structure.plan")}</Button>
       </form>
     </>}
     {source.plan && <section data-testid="editor-source-publication-order" aria-label={t("editor.structure.publicationOrder")}>
@@ -78,9 +79,9 @@ export function EditorialSourceAdoption({ workspace, disabled, adopt, libraryPat
       {source.plan.retained.length === 0 && <p>{t("editor.structure.noRetained")}</p>}
       <p>{t("editor.structure.preservation")}</p>
       <label><input type="checkbox" checked={confirmed} disabled={locked} onChange={event => setConfirmed(event.target.checked)} />{t("editor.structure.confirmOrder")}</label>
-      <button type="button" disabled={locked || !confirmed} onClick={() => adopt(source.plan!.checkpoint_revision, source.plan!.review_id, source.plan!.active)}>
+      <Button type="button" disabled={locked || !confirmed} onClick={() => adopt(source.plan!.checkpoint_revision, source.plan!.review_id, source.plan!.active)}>
         {t("editor.structure.adopt")}
-      </button>
+      </Button>
     </section>}
   </section>;
 }

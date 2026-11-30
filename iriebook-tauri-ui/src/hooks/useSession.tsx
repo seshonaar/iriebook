@@ -10,6 +10,7 @@ import {
   setError,
 } from "../contexts/actions";
 import { commands, type SessionData, type BookPath } from "../bindings";
+import { readTranslationLocation, saveTranslationLocation } from "../translationLocation";
 
 // Default debounce delay for session save (can be overridden for testing)
 export const SESSION_SAVE_DEBOUNCE_MS = 500;
@@ -24,6 +25,7 @@ export function useSession() {
 
   // Track whether initial load has completed (to avoid saving during load)
   const isInitialLoadRef = useRef(true);
+  const locationRestored = useRef(false);
   // Track the save timeout for cleanup
   const saveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -60,13 +62,15 @@ export function useSession() {
               throw new Error(booksResult.error);
             }
 
-            await dispatch(restoreBooks(booksResult.data, session.selected_book_paths));
+            const editionPath = readTranslationLocation("edition", session.folder_path);
+            await dispatch(restoreBooks(booksResult.data, session.selected_book_paths, editionPath));
           }
         }
       } catch (error) {
         console.error(t('errors.operations.loadSession'), error);
         dispatch(setError(`${t('errors.operations.loadSession')}: ${error}`));
       } finally {
+        locationRestored.current = true;
         dispatch(setLoading(false));
         // Mark initial load as complete after a tick to let React batch updates
         setTimeout(() => {
@@ -77,6 +81,15 @@ export function useSession() {
 
     loadInitialSession();
   }, [dispatch, t]);
+
+  const viewedBook = state.viewedBookIndex === null ? undefined : state.books[state.viewedBookIndex];
+  const translationPath = state.activeTab === "translations" && viewedBook?.identity?.type === "translation"
+    ? viewedBook.path : null;
+  useEffect(() => {
+    if (locationRestored.current && !state.loading && state.selectedFolder) {
+      saveTranslationLocation("edition", state.selectedFolder, translationPath);
+    }
+  }, [state.loading, state.selectedFolder, translationPath]);
 
   // Auto-save session whenever relevant state changes
   useEffect(() => {

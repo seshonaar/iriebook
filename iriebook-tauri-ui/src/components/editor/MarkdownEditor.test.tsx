@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EditorView } from "@codemirror/view";
+import { defaultHighlightStyle } from "@codemirror/language";
+import { tags } from "@lezer/highlight";
 import { StrictMode } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -9,6 +11,41 @@ function view() {
 }
 
 describe("MarkdownEditor widget", () => {
+  it("numbers source and translation paragraphs independently and skips blank lines", () => {
+    const changed = vi.fn();
+    render(<>
+      <MarkdownEditor documentKey="source" initialText={"First\n\nSecond\nThird"} label="Source" readOnly paragraphNumbers />
+      <MarkdownEditor documentKey="translation" initialText={"One\n \t\nTwo"} label="Translation" onChange={changed} paragraphNumbers />
+    </>);
+    const numbers = (editor: EditorView) => [...editor.scrollDOM.querySelectorAll(
+      ".cm-paragraphNumbers .cm-gutterElement:not(:first-child)",
+    )].map(marker => marker.textContent);
+    const source = EditorView.findFromDOM(screen.getByRole("textbox", { name: "Source" }))!;
+    expect(numbers(source)).toEqual(["1", "2", "3"]);
+    expect(numbers(view())).toEqual(["1", "2"]);
+    expect(changed).not.toHaveBeenCalled();
+
+    act(() => view().dispatch({ changes: { from: 3, insert: "\nNew paragraph" } }));
+    expect(numbers(view())).toEqual(["1", "2", "3"]);
+    expect(numbers(source)).toEqual(["1", "2", "3"]);
+    expect(changed).toHaveBeenLastCalledWith("One\nNew paragraph\n \t\nTwo");
+  });
+
+  it("keeps Markdown asterisks in the normal foreground", () => {
+    render(<MarkdownEditor documentKey="one" initialText={"# Heading\n\n* *italic* and **bold**"} label="Translation" />);
+    const mutedClass = defaultHighlightStyle.style([tags.processingInstruction])!;
+    const mutedMarkers = [...view().contentDOM.getElementsByClassName(mutedClass)].map(node => node.textContent);
+    expect(mutedMarkers).toEqual(["#"]);
+  });
+
+  it("draws a stylable caret only while the manuscript is editable", () => {
+    const { rerender } = render(<MarkdownEditor documentKey="one" initialText="Draft" label="Translation" />);
+    expect(view().scrollDOM.querySelector(".cm-cursorLayer")).toBeInTheDocument();
+
+    rerender(<MarkdownEditor documentKey="one" initialText="Draft" label="Translation" readOnly />);
+    expect(view().scrollDOM.querySelector(".cm-cursorLayer")).not.toBeInTheDocument();
+  });
+
   it("reports exact edits, keeps history on acknowledgment, and uses the latest callback", () => {
     const first = vi.fn();
     const latest = vi.fn();

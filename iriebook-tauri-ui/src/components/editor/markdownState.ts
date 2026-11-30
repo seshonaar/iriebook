@@ -3,11 +3,17 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { defaultHighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { search, searchKeymap } from "@codemirror/search";
-import { EditorView, keymap } from "@codemirror/view";
+import { drawSelection, EditorView, keymap } from "@codemirror/view";
+import { styleTags, tags } from "@lezer/highlight";
 
 /** Widget configuration only. No canonical state, persistence, or chapter policy. */
 export function markdownLock(readOnly: boolean): Extension {
-  return [EditorState.readOnly.of(readOnly), EditorView.editable.of(!readOnly)];
+  return [
+    EditorState.readOnly.of(readOnly),
+    EditorView.editable.of(!readOnly),
+    // Drawing the caret lets the editor set its width independently of the webview.
+    ...(readOnly ? [] : [drawSelection()]),
+  ];
 }
 
 export function createMarkdownState(text: string, readOnly: boolean, extensions: Extension = [], lock = new Compartment()) {
@@ -23,7 +29,9 @@ export function createMarkdownState(text: string, readOnly: boolean, extensions:
       EditorState.changeFilter.of(transaction => !transaction.startState.readOnly),
       EditorView.lineWrapping,
       history(),
-      markdown(),
+      markdown({ extensions: [{ props: [
+        styleTags({ "EmphasisMark ListMark": tags.punctuation }),
+      ] }] }),
       syntaxHighlighting(defaultHighlightStyle),
       search(),
       keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),

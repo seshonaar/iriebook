@@ -178,6 +178,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_generation::translation_generation_operations,
             translation_generation::translation_generation_operation,
             translation_generation::translation_generation_assembled,
+            translation_generation::translation_generation_set_knowledge_before,
             // Translation: book-wide auto run over unaccepted chapters
             translation_auto::translation_auto_preview,
             translation_auto::translation_auto_start,

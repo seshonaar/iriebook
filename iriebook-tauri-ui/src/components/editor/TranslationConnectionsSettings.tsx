@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type {
   ConnectionCapabilitiesView,
   ConnectionDraft,
@@ -160,13 +161,13 @@ export function TranslationConnectionsSettings() {
                 }}
               />
             </label>
-            <button
+            <Button
               type="button"
               disabled={connections.busy || secretFor !== connection.id || secret.trim() === ""}
               onClick={() => void saveSecret(connection.id)}
             >
               {t("translation.connections.storeSecret")}
-            </button>
+            </Button>
             <button type="button" disabled={connections.busy} onClick={() => void connections.clearSecret(connection.id)}>
               {t("translation.connections.clearSecret")}
             </button>
@@ -293,9 +294,9 @@ export function TranslationConnectionsSettings() {
             </label>
           </div>
         </details>
-        <button type="button" disabled={connections.busy || !connections.view} onClick={() => void save()}>
+        <Button type="button" disabled={connections.busy || !connections.view} onClick={() => void save()}>
           {t("translation.connections.save")}
-        </button>
+        </Button>
         {connections.view?.revision && (
           <p className="text-sm">{t("translation.connections.revision")}: <code>{connections.view.revision}</code></p>
         )}

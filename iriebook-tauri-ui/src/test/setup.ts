@@ -261,6 +261,9 @@ vi.mock("../bindings", () => ({
       Promise.resolve({ status: "ok" as const, data: [] })
     ),
     translationGenerationOperation: vi.fn(),
+    translationGenerationSetKnowledgeBefore: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
     translationGenerationAssembled: vi.fn(() =>
       Promise.resolve({
         status: "ok" as const,

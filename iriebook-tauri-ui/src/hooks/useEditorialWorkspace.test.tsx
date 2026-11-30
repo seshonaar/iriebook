@@ -21,12 +21,42 @@ describe("editor-local debounce and response ownership", () => {
     await waitFor(() => expect(result.current.view).not.toBeNull());
     vi.useFakeTimers();
     vi.mocked(commands.editorialSettle).mockResolvedValue({ status: "ok", data: { workspace: workspace("Latest", "r2"), operation_error: null } });
-    act(() => { result.current.change("chapter", "First"); result.current.change("chapter", "Latest"); });
+    act(() => result.current.change("chapter", "First"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(400); });
+    act(() => result.current.change("chapter", "Latest"));
     expect(result.current.pending).toBe(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(499); });
+    expect(commands.editorialSettle).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(commands.editorialSettle).toHaveBeenCalledTimes(1);
     expect(commands.editorialSettle).toHaveBeenCalledWith({ edition_id: "edition", expected_revision: "r1", edit: { id: "chapter", text: "Latest" }, intent: { type: "save" } }, null);
     expect(result.current.pending).toBe(false);
+  });
+
+  it("gives newer typing a full debounce even when an older autosave is queued", async () => {
+    let finish!: (value: { status: "ok"; data: EditorWriteResult }) => void;
+    vi.mocked(commands.editorialSettle)
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+      .mockResolvedValue({ status: "ok", data: { workspace: workspace("Latest", "r3"), operation_error: null } });
+    const { result } = renderHook(() => useEditorialWorkspace("/edition/manuscript.md", true));
+    await waitFor(() => expect(result.current.view).not.toBeNull());
+    vi.useFakeTimers();
+
+    act(() => result.current.change("chapter", "First"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    act(() => result.current.change("chapter", "Queued"));
+    await act(async () => { await vi.advanceTimersByTimeAsync(500); });
+    act(() => result.current.change("chapter", "Latest"));
+    await act(async () => { finish({ status: "ok", data: { workspace: workspace("First", "r2"), operation_error: null } }); });
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(499); });
+    expect(commands.editorialSettle).toHaveBeenCalledTimes(1);
+    expect(result.current.input?.text).toBe("Latest");
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(commands.editorialSettle).toHaveBeenCalledTimes(2);
+    expect(commands.editorialSettle).toHaveBeenLastCalledWith({
+      edition_id: "edition", expected_revision: "r2", edit: { id: "chapter", text: "Latest" }, intent: { type: "save" },
+    }, null);
   });
 
   it("applies an unchanged acknowledgment without resetting the revision or input", async () => {

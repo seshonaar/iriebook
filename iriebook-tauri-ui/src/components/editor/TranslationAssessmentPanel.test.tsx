@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { commands, type AssessmentView, type EditorWorkspace } from "../../bindings";
+import { commands, events, type AssessmentView, type EditorWorkspace } from "../../bindings";
 import { TranslationAssessmentPanel } from "./TranslationAssessmentPanel";
 
 const finding = {
@@ -60,6 +60,7 @@ function assessment(overrides: Partial<AssessmentView["report"]> = {}): Assessme
       created_at: "2026-01-01T00:00:00Z",
       coverage: "complete",
       missing_batches: [],
+      output_limited_batches: [],
       verdict: "needs_attention",
       planned_batches: 1,
       stale: false,
@@ -92,14 +93,47 @@ function workspace(): EditorWorkspace {
 function renderPanel(onNavigate = vi.fn(), onWorkspace = vi.fn()) {
   return render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
     chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
-    revision="revision-1" disabled={false} onNavigate={onNavigate} onWorkspace={onWorkspace} />);
+    revision="revision-1" disabled={false} onNavigate={onNavigate} onNavigateLine={vi.fn()} onWorkspace={onWorkspace} />);
 }
 
 describe("assessment panel", () => {
+  it("shows review progress as each completed batch is reported", async () => {
+    const planned = { ...operation, id: "new-review", status: "planned", completed_batches: 0, total_batches: 3 };
+    vi.mocked(commands.translationAssessmentStart).mockResolvedValueOnce({
+      status: "ok", data: {
+        state: "planned", operation: planned, message: null, reason: null, source_passages: null,
+        translation_passages: null, alignment_location: null,
+      },
+    });
+    const listeners = vi.mocked(events.translationAssessmentProgressEvent.listen);
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "translation.assessment.start" }));
+    const progress = await screen.findByRole("progressbar", { name: "translation.assessment.progressLabel" });
+    await waitFor(() => expect(progress).toHaveAttribute("max", "3"));
+    expect(progress).toHaveAttribute("value", "0");
+    act(() => listeners.mock.lastCall![0]({
+      event: "translation-assessment-progress-event", id: 0,
+      payload: { ...planned, status: "running", completed_batches: 1 },
+    }));
+    expect(progress).toHaveAttribute("value", "1");
+  });
+
   beforeEach(() => {
     vi.mocked(commands.translationAssessmentView).mockResolvedValue({ status: "ok", data: assessment() });
     vi.mocked(commands.translationAssessmentPreview).mockReset();
     vi.mocked(commands.translationAssessmentApply).mockReset();
+  });
+
+  it("explains an output-limited review without implying any batch passed", async () => {
+    vi.mocked(commands.translationAssessmentView).mockResolvedValueOnce({
+      status: "ok", data: assessment({
+        coverage: "partial", missing_batches: [0], output_limited_batches: [0], verdict: null, findings: [],
+      }),
+    });
+    renderPanel();
+    expect(await screen.findByText("translation.assessment.outputLimited")).toBeInTheDocument();
+    expect(screen.getByText("translation.assessment.reviewedBatches")).toBeInTheDocument();
+    expect(screen.queryByText("translation.assessment.noFindings")).not.toBeInTheDocument();
   });
 
   it("renders the report, the gate states, and only a ready finding gets a preview", async () => {

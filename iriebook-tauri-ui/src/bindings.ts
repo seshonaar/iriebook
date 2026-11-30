@@ -639,6 +639,14 @@ async translationGenerationAssembled(bookPath: string, operation: string) : Prom
     else return { status: "error", error: e  as any };
 }
 },
+async translationGenerationSetKnowledgeBefore(bookPath: string, operation: string) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_generation_set_knowledge_before", { bookPath, operation }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationAutoPreview(bookPath: string, libraryPath: string, includeExisting: boolean) : Promise<Result<AutoTranslationPreviewView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_auto_preview", { bookPath, libraryPath, includeExisting }) };
@@ -1256,6 +1264,7 @@ defaults: string; defaults_policy_version: number }
  * Incomplete attempts carry no text: a partial chapter must not look like a translation.
  */
 export type AssembledGenerationView = { operation: string; chapter: string; status: string; complete: boolean; text: string; missing_batches: number[]; rejected_batches: number[] }
+export type AssessmentAlignmentLocation = { source_line: number; translation_line: number }
 export type AssessmentApplyView = { finding_id: string;
 /**
  * `applied | stale | refused | report_changed`
@@ -1310,7 +1319,7 @@ export type AssessmentReportView = { operation: string; provider: string; model:
 /**
  * `complete | partial`
  */
-coverage: string; missing_batches: number[];
+coverage: string; missing_batches: number[]; output_limited_batches: number[];
 /**
  * `acceptable | needs_attention | serious_issues`; absent for partial coverage.
  */
@@ -1332,7 +1341,7 @@ state: string; operation: AssessmentOperationView | null; message: string | null
 /**
  * Machine-readable reason for a context refusal.
  */
-reason: string | null; source_passages: number | null; translation_passages: number | null }
+reason: string | null; source_passages: number | null; translation_passages: number | null; alignment_location: AssessmentAlignmentLocation | null }
 export type AssessmentView = { chapter: string; operations: AssessmentOperationView[]; report: AssessmentReportView | null;
 /**
  * Present only when the report failed the verification gate. Findings are never shown in
@@ -1575,7 +1584,7 @@ context_header: string | null }
  * Display name for UI presentation (user-friendly label)
  */
 export type DisplayName = string
-export type EditionCreationRequest = { folder_name: string; name: string; source_language: string; target_language: string }
+export type EditionCreationRequest = { folder_name?: string | null; name: string; source_language: string; target_language: string }
 export type EditionCreationResult = { books: BookInfo[]; created_path: string }
 export type EditorAcceptance = { id: string; accepted_at: string; source_manuscript: string; source: string; translation: string }
 export type EditorAction = { type: "edit"; chapter_id: string; text: string } | { type: "flush" } | { type: "accept"; chapter_id: string } | { type: "refresh" } | { type: "resolve"; review_id: string; chapters: EditorChapterInput[] } | { type: "adopt"; review_id: string; assignments: EditorAssignment[] }
@@ -1863,7 +1872,12 @@ operations: KnowledgeRevisionOperationView[];
 /**
  * The newest operation and its durable review record.
  */
-latest: KnowledgeRevisionRecordView | null }
+latest: KnowledgeRevisionRecordView | null;
+/**
+ * An explicit pre-edit draft was saved for the chapter's current source, so review can
+ * compare target-language wording rather than only source against acceptance.
+ */
+before_available: boolean }
 export type KnowledgeView = {
 /**
  * `None` means no knowledge file has been recorded yet.

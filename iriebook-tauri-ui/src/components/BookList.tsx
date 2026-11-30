@@ -17,17 +17,15 @@ import { useMemo } from "react";
 import { commands, type BookInfo, type AddBookResult } from "../bindings";
 import { RefreshCw } from "lucide-react";
 import { Button } from "./ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./ui/tooltip";
 import { useActionTarget } from "../hooks/useActionTarget";
 import { useBookListView } from "../hooks/useBookListView";
-import { CreateEditionForm } from "./CreateEditionForm";
-import { toast } from "sonner";
 
 export function BookList() {
   const { t } = useTranslation();
   const { state, dispatch } = useAppContext();
   const { isCurrentBookMode } = useActionTarget();
   const { filter, setFilter, view, languages, error } = useBookListView(state.books);
-  const currentBook = state.viewedBookIndex === null ? null : state.books[state.viewedBookIndex];
 
   // Calculate if all books are selected
   const allSelected = useMemo(() => {
@@ -102,15 +100,37 @@ export function BookList() {
 
   return (
     <div className="bg-card border border-border rounded-lg p-4">
-      <div className="flex items-center justify-between mb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-lg font-semibold">
           {t('books.list.count', { count: state.books.length })}
         </h3>
-        <div className="flex items-center gap-3">
-          <AddBookButton
-            workspaceRoot={state.selectedFolder}
-            onBookAdded={handleBookAdded}
-          />
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            {/* Keep the filter available for a future toolbar revision. */}
+            <div hidden>
+              <TooltipProvider>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <select id="edition-filter" aria-label={t("books.filters.label")}
+                      className="h-9 min-w-0 max-w-full rounded-md border border-input bg-background px-2 text-sm"
+                      value={filter} onChange={event => setFilter(event.target.value)}>
+                      <option value="all">{t("books.filters.all")}</option>
+                      <option value="originals">{t("books.filters.originals")}</option>
+                      <option value="translations">{t("books.filters.translations")}</option>
+                      {languages.map(language => <option key={language} value={`language:${language}`}>{t("books.filters.language", { language })}</option>)}
+                    </select>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom" className="max-w-64">
+                    {t("books.filters.selectionNote")}
+                  </TooltipContent>
+                </Tooltip>
+              </TooltipProvider>
+            </div>
+            <AddBookButton
+              workspaceRoot={state.selectedFolder}
+              onBookAdded={handleBookAdded}
+            />
+          </div>
           {/* Select All (only in multi-select mode) */}
           {!isCurrentBookMode && (
             <div className="flex items-center gap-2 border-l border-border pl-3">
@@ -150,22 +170,8 @@ export function BookList() {
         </div>
       </div>
 
-      <div className="mb-3 space-y-2">
-        <label htmlFor="edition-filter">{t("books.filters.label")}</label>{" "}
-        <select id="edition-filter" className="border rounded p-1 bg-background" value={filter} onChange={event => setFilter(event.target.value)}>
-          <option value="all">{t("books.filters.all")}</option>
-          <option value="originals">{t("books.filters.originals")}</option>
-          <option value="translations">{t("books.filters.translations")}</option>
-          {languages.map(language => <option key={language} value={`language:${language}`}>{t("books.filters.language", { language })}</option>)}
-        </select>
-        <p className="text-xs text-muted-foreground">{t("books.filters.selectionNote")}</p>
-        {error && <p role="alert" className="text-destructive">{error}</p>}
-        {view && view.indices.length === 0 && <p>{t("books.filters.empty")}</p>}
-        {currentBook && <CreateEditionForm key={currentBook.path} source={currentBook} disabled={state.isProcessing || state.gitOperationInProgress} onCreated={result => {
-          dispatch(setBooks(result.books));
-          toast.success(t("books.edition.created"));
-        }} />}
-      </div>
+      {error && <p role="alert" className="mb-3 text-destructive">{error}</p>}
+      {view && view.indices.length === 0 && <p className="mb-3">{t("books.filters.empty")}</p>}
 
       <ul className="space-y-2">
         {view?.indices.map(index => (

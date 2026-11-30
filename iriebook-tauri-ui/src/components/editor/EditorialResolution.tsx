@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Button } from "../ui/button";
 import type { EditorChapter, EditorChapterInput, EditorReviewChapter, EditorWorkspace } from "../../bindings";
 import { MarkdownEditor } from "./MarkdownEditor";
 
@@ -46,7 +47,7 @@ export function EditorialResolution({ workspace, disabled, resolve }: Props) {
             })} />
         </li>)}
       </ol>
-      <button type="submit" disabled={disabled}>{t("editor.resolution.publish")}</button>
+      <Button type="submit" disabled={disabled}>{t("editor.resolution.publish")}</Button>
     </form>
   </section>;
 }

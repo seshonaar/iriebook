@@ -1,15 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
+  ChevronDown,
+  LoaderCircle,
+  Maximize2,
+  Minimize2,
   RefreshCw,
   Save,
 } from "lucide-react";
 import { events, type EditorChapter, type OverlaySpan } from "../../bindings";
 import { cn } from "../../lib/utils";
+import { readTranslationLocation, saveTranslationLocation } from "../../translationLocation";
 import { MarkdownEditor } from "./MarkdownEditor";
+import type { MarkdownLineTarget } from "./markdownNavigation";
 import { useEditorialWorkspace } from "../../hooks/useEditorialWorkspace";
 import { EditorialOpeningPrompt } from "./EditorialOpeningPrompt";
 import { EditorialResolution } from "./EditorialResolution";
@@ -22,11 +28,14 @@ import { TranslationAssessmentPanel, type AssessmentNavigationTarget } from "./T
 import { CompanionTextPanel } from "./CompanionTextPanel";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import { Switch } from "../ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
 import { overlayLabel } from "./overlayText";
+import { manuscriptFontSizes, manuscriptThemes, setManuscriptFontSize, setManuscriptTheme, useManuscriptFontSize, useManuscriptTheme } from "./manuscriptPreferences";
 
 type ToolTab = "translate" | "assess" | "knowledge" | "source";
+type ChapterTab = "manuscript" | "tools";
 type ChapterPresentation = "retired" | "retained" | "pending" | "edited" | "accepted" | "draft";
 
 function chapterPresentation(chapter: EditorChapter, pendingHere: boolean): ChapterPresentation {
@@ -53,16 +62,38 @@ function presentationLabelKey(state: ChapterPresentation): string {
 export function EditionEditor({ bookPath, active, libraryPath, attached = true }: { bookPath: string; active: boolean; libraryPath?: string; attached?: boolean }) {
   const { t } = useTranslation();
   const editor = useEditorialWorkspace(bookPath, active, libraryPath, attached);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState(() => readTranslationLocation("chapter", bookPath));
+  const selectChapter = (chapterId: string) => {
+    setSelected(chapterId);
+    saveTranslationLocation("chapter", bookPath, chapterId);
+  };
+  const [chapterTab, setChapterTab] = useState<ChapterTab>("manuscript");
+  const [fullscreen, setFullscreen] = useState(false);
+  const fontSize = useManuscriptFontSize();
+  const manuscriptTheme = useManuscriptTheme();
+  const [scrollSynced, setScrollSynced] = useState(true);
+  const scrollSyncId = useId();
+  const fontSizeId = useId();
+  const workspaceDialog = useRef<HTMLDialogElement>(null);
+  const fullscreenButton = useRef<HTMLButtonElement>(null);
   const [toolTab, setToolTab] = useState<ToolTab>("translate");
   const [externalTextState, setExternalTextState] = useState<{ chapterId: string; text: string } | null>(null);
-  const [assessmentTarget, setAssessmentTarget] = useState<{ chapterId: string; target: AssessmentNavigationTarget } | null>(null);
+  const [manuscriptTarget, setManuscriptTarget] = useState<{
+    chapterId: string;
+    side: "source" | "translation";
+    target: AssessmentNavigationTarget | MarkdownLineTarget;
+  } | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
   const [autoRunning, setAutoRunning] = useState(false);
   const autoReloadedRun = useRef<string | null>(null);
-  const toolsRef = useRef<HTMLElement | null>(null);
-  const editorRef = useRef<HTMLDivElement | null>(null);
+  const translateTabRef = useRef<HTMLButtonElement>(null);
+  const assessTabRef = useRef<HTMLButtonElement>(null);
+  const manuscriptTabRef = useRef<HTMLButtonElement>(null);
   const acceptRef = useRef<HTMLButtonElement | null>(null);
+  const translationPaneRef = useRef<HTMLDivElement>(null);
+  const sourceScroller = useRef<HTMLElement | null>(null);
+  const translationScroller = useRef<HTMLElement | null>(null);
+  const mirroredScroll = useRef(new WeakMap<HTMLElement, number>());
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
   const chapterIndex = editor.view?.chapters.findIndex(item => item.id === chapter?.id) ?? -1;
   const chapterNumber = chapterIndex >= 0 ? chapterIndex + 1 : 1;
@@ -72,6 +103,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const chapterLabel = chapter?.heading ?? t(`editor.kind.${chapter?.kind ?? "chapter"}`, { number: chapterNumber });
   const presentation = chapter ? chapterPresentation(chapter, pendingHere) : "draft";
   const hasText = currentText.trim().length > 0;
+  const isAccepted = chapter?.accepted && !pendingHere;
   const workflowStep = chapter?.retired ? 0 : !hasText ? 1 : pendingHere || !chapter?.accepted || chapter?.edited_since_acceptance ? 2 : 4;
   const previousChapter = chapterIndex > 0 ? editor.view?.chapters[chapterIndex - 1] : undefined;
   const nextChapter = chapterIndex >= 0 ? editor.view?.chapters[chapterIndex + 1] : undefined;
@@ -85,6 +117,15 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
     active && !!chapter && !!libraryPath,
   );
   useEffect(() => { setActiveOverlay(null); }, [chapter?.id]);
+  useEffect(() => {
+    if (active || !fullscreen) return;
+    const dialog = workspaceDialog.current;
+    if (dialog) {
+      dialog.close();
+      dialog.open = true;
+    }
+    setFullscreen(false);
+  }, [active, fullscreen]);
   // A book-wide run changes the shared editorial session underneath this widget. Listen for
   // its progress even while this editor is on another tab, and reload once it settles.
   useEffect(() => {
@@ -122,6 +163,11 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const hasLibrary = Boolean(libraryPath);
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const navigationDisabled = actionDisabled || editor.pending;
+  const manuscriptEditorClassName = cn(
+    "manuscript-editor rounded-none border-0 [--markdown-editor-min-height:0px]",
+    manuscriptTheme === "old-book" && "manuscript-old-book",
+    fullscreen ? "min-h-0 flex-1" : "h-[clamp(18rem,52dvh,46rem)]",
+  );
   const workflowHint = chapter?.retired
     ? t("editor.workflow.retired")
     : !hasText
@@ -134,158 +180,196 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
             ? t("editor.workflow.accepted")
             : t("editor.workflow.draft");
   const workflow = [
-    { key: "translate", label: t("editor.workflow.translate"), hint: t("editor.workflow.translateHint") },
-    { key: "review", label: t("editor.workflow.review"), hint: t("editor.workflow.reviewHint") },
-    { key: "accept", label: t("editor.workflow.accept"), hint: t("editor.workflow.acceptHint") },
+    { key: "translate", label: t("editor.workflow.translate") },
+    { key: "review", label: t("editor.workflow.review") },
+    { key: "accept", label: t("editor.workflow.accept") },
   ];
   const openWorkflowStep = (key: string) => {
     if (key === "accept") {
       acceptRef.current?.focus();
       return;
     }
-    setToolTab(key === "review" ? "assess" : "translate");
-    requestAnimationFrame(() => toolsRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+    const review = key === "review" && hasLibrary;
+    setToolTab(review ? "assess" : "translate");
+    setChapterTab("tools");
+    requestAnimationFrame(() => (review ? assessTabRef : translateTabRef).current?.focus());
+  };
+  const showManuscriptTarget = (
+    target: AssessmentNavigationTarget | MarkdownLineTarget,
+    chapterId: string,
+    side: "source" | "translation" = "translation",
+  ) => {
+    selectChapter(chapterId);
+    setManuscriptTarget({ chapterId, side, target });
+    setChapterTab("manuscript");
   };
   const applyGeneratedTranslation = async (text: string) => {
     if (!chapter) return;
     setExternalTextState({ chapterId: chapter.id, text });
     editor.change(chapter.id, text);
     await editor.write({ type: "save" });
-    requestAnimationFrame(() => editorRef.current?.scrollIntoView?.({ behavior: "smooth", block: "start" }));
+    setChapterTab("manuscript");
+    manuscriptTabRef.current?.focus();
+  };
+
+  const toggleFullscreen = () => {
+    const dialog = workspaceDialog.current;
+    if (!dialog) return;
+    // Reuse the inline dialog node so the editors keep their selection and undo history.
+    dialog.close();
+    if (fullscreen) dialog.open = true;
+    else dialog.showModal();
+    setFullscreen(!fullscreen);
+    fullscreenButton.current?.focus();
+  };
+
+  const syncScroll = ({ target }: UIEvent) => {
+    const source = sourceScroller.current;
+    const translation = translationScroller.current;
+    if (!source || !translation || (target !== source && target !== translation)) return;
+    const [scrolled, other] = target === source ? [source, translation] : [translation, source];
+    const top = scrolled.scrollTop;
+    // The browser also emits a scroll event for the mirrored pane.
+    if (mirroredScroll.current.get(scrolled) === top) return;
+    mirroredScroll.current.delete(scrolled);
+    const range = scrolled.scrollHeight - scrolled.clientHeight;
+    const otherRange = other.scrollHeight - other.clientHeight;
+    if (range <= 0 || otherRange <= 0) return;
+    const progress = Math.min(1, Math.max(0, top / range));
+    const position = Math.round(progress * otherRange);
+    if (other.scrollTop === position) return;
+    other.scrollTop = position;
+    mirroredScroll.current.set(other, other.scrollTop);
   };
 
   return (
-    <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-col gap-4">
+    <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-col gap-3">
       {editor.error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">{editor.error}</p>}
-      {editor.busy && <p role="status" className="text-sm text-muted-foreground">{t("editor.saving")}</p>}
 
-      <div className="native-actions">
+      {editor.opening && <div className="native-actions">
         <EditorialOpeningPrompt opening={editor.opening} busy={editor.busy || editor.needsReconnect || editor.statusPaused || !attached}
           ownedCheckpointId={editor.view?.checkpoint_id}
           recover={editor.view ? editor.recoverLive : editor.recover}
           resume={editor.view ? editor.resumeLive : editor.resume}
           inspect={editor.view ? editor.inspectLive : editor.inspect} />
-      </div>
+      </div>}
 
       {editor.needsReconnect && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
           <p>{t("editor.connection.required")}</p>
-          <Button type="button" variant="outline" size="sm" disabled={editor.busy || editor.statusPaused || !attached} onClick={() => void editor.reconnect()}>
+          <Button type="button" size="sm" disabled={editor.busy || editor.statusPaused || !attached} onClick={() => void editor.reconnect()}>
             {t("editor.connection.reconnect")}
           </Button>
         </div>
       )}
 
-      {editor.view && libraryPath && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card/60 px-3 py-2 text-xs text-muted-foreground">
-          <span className="font-medium uppercase tracking-wide">{t("editor.diagnostics")}</span>
-          <Button type="button" variant="ghost" size="sm" disabled={editor.busy || !attached} onClick={() => void editor.inspectStatus()}>
-            {t("editor.status.inspect")}
-          </Button>
-          <Button type="button" variant="ghost" size="sm" disabled={editor.busy || editor.needsReconnect || editor.statusPaused || !attached} onClick={() => void editor.inspectLive()}>
-            {t("editor.live.inspect")}
-          </Button>
-          {editor.statusPaused && <span role="status">{t("editor.status.paused")}</span>}
-          {editor.recoveryPaused && <span role="status">{t("editor.live.paused")}</span>}
-        </div>
-      )}
-
       {active && attached && editor.view && libraryPath && (
-        <AutoTranslationPanel
-          bookPath={bookPath}
-          libraryPath={libraryPath}
-          attached={attached}
-          dirty={editor.view.dirty}
-          pending={editor.pending}
-          busy={editor.busy}
-          revision={editor.view.revision}
-        />
+        <details className="group rounded-lg border bg-card">
+          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+            <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
+            <span className="font-medium">{t("translation.auto.title")}</span>
+            {autoRunning && <Badge variant="secondary" role="status">{t("translation.auto.running")}</Badge>}
+          </summary>
+          <div className="px-3 pb-3">
+            <AutoTranslationPanel
+              bookPath={bookPath}
+              libraryPath={libraryPath}
+              attached={attached}
+              dirty={editor.view.dirty}
+              pending={editor.pending}
+              busy={editor.busy}
+              revision={editor.view.revision}
+            />
+          </div>
+        </details>
       )}
 
-      {editor.observedStatus && (
-        <section aria-label={t("editor.status.title")} className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
-          <p>{t("editor.status.explanation")}</p>
-          <p>{t("editor.status.acknowledged")}: <code>{editor.view?.revision}</code></p>
-          <p>{t("editor.status.observed")}: <code>{editor.observedStatus.workspace.revision}</code></p>
-          <code>{editor.observedStatus.workspace.checkpoint_id}</code>
-          {editor.observedStatus.workspace.chapters.map(chapter => <pre key={chapter.id} className="whitespace-pre-wrap">{chapter.text}</pre>)}
-          {(editor.observedStatus.recovery_required || editor.observedStatus.requires_resume) && <p>{t("editor.status.recoveryRequired")}</p>}
-          <div>
-            <Button type="button" variant="outline" size="sm" disabled={editor.busy || !attached} onClick={() => void editor.confirmStatus()}>
-              {t("editor.status.confirm")}
-            </Button>
-          </div>
-        </section>
-      )}
+      {editor.statusPaused && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">{t("editor.status.paused")}</p>}
+      {editor.recoveryPaused && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">{t("editor.live.paused")}</p>}
 
       {!editor.view && !editor.opening && editor.error && (
         <div>
-          <Button type="button" variant="outline" disabled={editor.busy} onClick={() => void editor.inspect()}>{t("editor.retryOpen")}</Button>
+          <Button type="button" disabled={editor.busy} onClick={() => void editor.inspect()}>{t("editor.retryOpen")}</Button>
         </div>
       )}
-      {!editor.view && !editor.opening && !editor.busy && !editor.error && <p className="text-muted-foreground">{t("editor.chooseEdition")}</p>}
 
       {editor.view && chapter && (
-        <div className="grid min-h-0 gap-4 xl:grid-cols-[17rem_minmax(0,1fr)]">
-          <aside className="flex min-h-0 min-w-0 flex-col gap-2 xl:sticky xl:top-0 xl:max-h-[calc(100vh-12rem)]">
-            <div className="flex items-end justify-between gap-2">
+        <div className="grid min-h-0 gap-3 lg:grid-cols-[12rem_minmax(0,1fr)]">
+          <aside className="flex min-h-0 min-w-0 flex-col gap-2 rounded-lg border bg-card p-2 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-10rem)] lg:self-start">
+            <div className="flex items-center justify-between gap-2 px-2 py-1">
               <h3 className="text-sm font-semibold">{t("editor.chapters")}</h3>
               <span className="text-xs text-muted-foreground">{chapterNumber}/{chapterTotal}</span>
             </div>
-            <nav aria-label={t("editor.chapters")} className="flex min-h-0 gap-1 overflow-x-auto pb-1 xl:flex-col xl:overflow-y-auto xl:overflow-x-visible xl:pr-1 xl:pb-0">
+            <nav aria-label={t("editor.chapters")} className="flex min-h-0 gap-1 overflow-x-auto pb-1 lg:flex-col lg:overflow-y-auto lg:overflow-x-hidden lg:pb-0">
               {editor.view.chapters.map((item, index) => {
                 const itemPresentation = chapterPresentation(item, item.id === chapter.id && pendingHere);
                 const itemLabel = item.heading ?? t(`editor.kind.${item.kind}`, { number: index + 1 });
                 return (
                   <div
                     key={item.id}
-                    className={cn(
-                      "min-w-[11rem] rounded-lg border transition-colors xl:min-w-0",
-                      item.id === chapter.id
-                        ? "border-primary/60 bg-primary/10"
-                        : "border-transparent hover:border-border hover:bg-muted/60",
-                    )}
+                    className="w-40 shrink-0 lg:w-auto"
                   >
                     <button
                       type="button"
                       data-testid={`chapter-${item.id}`}
                       aria-current={item.id === chapter.id ? "page" : undefined}
                       disabled={editor.pending || editor.busy}
-                      onClick={() => setSelected(item.id)}
-                      className="flex w-full items-start justify-between gap-2 px-3 pt-2 text-left text-sm"
+                      onClick={() => selectChapter(item.id)}
+                      aria-label={itemLabel}
+                      className={cn(
+                        "flex w-full items-start justify-between gap-2 rounded-md border px-2 py-1.5 text-left text-sm transition-colors focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60",
+                        item.id === chapter.id
+                          ? "border-primary/60 bg-primary/10"
+                          : "border-transparent hover:border-border hover:bg-muted/60",
+                      )}
                     >
-                      <span className="min-w-0 flex-1 truncate font-medium">{itemLabel}</span>
-                      {itemPresentation === "accepted" && <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words font-medium">{itemLabel}</span>
+                        <span aria-hidden="true" className={cn(
+                          "block text-xs",
+                          itemPresentation === "accepted" ? "text-status-blue" : "text-muted-foreground",
+                        )}>
+                          {t(presentationLabelKey(itemPresentation))}
+                        </span>
+                      </span>
+                      {itemPresentation === "accepted" && <CheckCircle2 aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0 text-status-blue" />}
                     </button>
-                    <span aria-hidden="true" className={cn(
-                      "block px-3 pb-2 text-xs",
-                      itemPresentation === "accepted" ? "text-primary" : "text-muted-foreground",
-                    )}>
-                      {t(presentationLabelKey(itemPresentation))}
-                    </span>
                   </div>
                 );
               })}
             </nav>
           </aside>
 
-          <div className="flex min-w-0 flex-col gap-4">
-            <header className="rounded-xl border bg-card p-4 shadow-sm">
-              <div className="flex flex-wrap items-start justify-between gap-4">
+          <Tabs value={chapterTab} onValueChange={value => setChapterTab(value as ChapterTab)} asChild>
+          <dialog ref={workspaceDialog} open role={fullscreen ? undefined : "presentation"}
+            aria-label={fullscreen ? t("editor.chapterView") : undefined}
+            onCancel={event => {
+              event.preventDefault();
+              toggleFullscreen();
+            }}
+            style={{ "--manuscript-font-size": `${fontSize}px` } as CSSProperties}
+            className={cn(
+              "m-0 flex w-full min-w-0 max-w-none flex-col gap-3 text-foreground",
+              fullscreen
+                ? "fixed inset-0 h-dvh max-h-none overflow-auto bg-background p-3 sm:p-5"
+                : "relative overflow-visible bg-transparent",
+            )}>
+            <header className="min-w-0 shrink-0 rounded-lg border bg-card p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <Badge variant="outline">{t(`editor.kind.${chapter.kind}`, { number: chapterNumber })}</Badge>
                     <span className="text-xs text-muted-foreground">
                       {t("editor.chapterPosition", { number: chapterNumber, total: chapterTotal })}
                     </span>
                   </div>
-                  <h2 className="mt-2 text-2xl font-semibold tracking-tight">{chapterLabel}</h2>
-                  <div className="mt-2 flex flex-wrap gap-2" role="status" aria-live="polite">
+                  <h2 className="break-words text-xl font-semibold tracking-tight">{chapterLabel}</h2>
+                  <div className="mt-1 flex flex-wrap gap-1" role="status" aria-live="polite">
                     <Badge data-testid="editor-saved" variant={chapter.saved && !pendingHere ? "secondary" : "outline"}>
                       {t(chapter.saved && !pendingHere ? "editor.saved" : "editor.pending")}
                     </Badge>
-                    <Badge data-testid="editor-accepted" variant={chapter.accepted && !pendingHere ? "default" : "outline"}>
-                      {t(chapter.accepted && !pendingHere ? "editor.accepted" : "editor.notAccepted")}
+                    <Badge data-testid="editor-accepted" variant="outline"
+                      className={isAccepted ? "border-status-blue/40 bg-status-blue/15 text-status-blue" : undefined}>
+                      {t(isAccepted ? "editor.accepted" : "editor.notAccepted")}
                     </Badge>
                     {(chapter.edited_since_acceptance || (pendingHere && chapter.acceptances.length > 0)) && (
                       <Badge data-testid="editor-edited" variant="outline">{t("editor.edited")}</Badge>
@@ -296,29 +380,29 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                     {editor.view.source_matches_at_last_refresh === false && <Badge data-testid="editor-source-stale" variant="destructive">{t("editor.sourceStale")}</Badge>}
                   </div>
                 </div>
-                <div className="flex w-full min-w-0 flex-wrap items-center gap-2 lg:w-auto lg:justify-end">
+                <div className={cn("flex w-full min-w-0 flex-wrap items-center gap-2 lg:justify-end", fullscreen ? "sm:w-auto" : "lg:w-auto")}>
                   <Button type="button" variant="outline" size="icon" aria-label={t("editor.previousChapter")} title={t("editor.previousChapter")}
-                    disabled={!previousChapter || navigationDisabled} onClick={() => previousChapter && setSelected(previousChapter.id)}>
+                    disabled={!previousChapter || navigationDisabled} onClick={() => previousChapter && selectChapter(previousChapter.id)}>
                     <ArrowLeft />
                   </Button>
                   <Button type="button" variant="outline" size="icon" aria-label={t("editor.nextChapter")} title={t("editor.nextChapter")}
-                    disabled={!nextChapter || navigationDisabled} onClick={() => nextChapter && setSelected(nextChapter.id)}>
+                    disabled={!nextChapter || navigationDisabled} onClick={() => nextChapter && selectChapter(nextChapter.id)}>
                     <ArrowRight />
                   </Button>
-                  <Button type="button" variant="outline" disabled={actionDisabled} onClick={() => void editor.write({ type: "save" })}>
+                  <Button type="button" size="sm" disabled={actionDisabled} onClick={() => void editor.write({ type: "save" })}>
                     <Save />{t("editor.save")}
                   </Button>
-                  <Button type="button" variant="outline" disabled={actionDisabled} onClick={() => void editor.write({ type: "refresh" })}>
+                  <Button type="button" size="sm" variant="ghost" disabled={actionDisabled} onClick={() => void editor.write({ type: "refresh" })}>
                     <RefreshCw />{t("editor.refresh")}
                   </Button>
-                  <Button ref={acceptRef} type="button" disabled={actionDisabled} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>
+                  <Button ref={acceptRef} type="button" size="sm" disabled={actionDisabled} onClick={() => void editor.write({ type: "accept", chapter_id: chapter.id })}>
                     <CheckCircle2 />{t("editor.accept")}
                   </Button>
                 </div>
               </div>
 
-              <div className="mt-4 rounded-lg border border-border/70 bg-background/40 p-3">
-                <ol aria-label={t("editor.workflow.title")} className="grid gap-2 sm:grid-cols-3">
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t pt-2">
+                <ol aria-label={t("editor.workflow.title")} className="flex flex-wrap gap-1">
                   {workflow.map((step, index) => {
                     const number = index + 1;
                     const current = workflowStep === number;
@@ -333,102 +417,127 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                           type="button"
                           data-workflow-step={step.key}
                           onClick={() => openWorkflowStep(step.key)}
+                          disabled={step.key === "accept" && actionDisabled}
                           className={cn(
-                            "flex w-full min-w-0 items-start gap-3 rounded-lg border px-3 py-2 text-left transition-colors hover:bg-muted/40",
-                            current ? "border-primary/60 bg-primary/10" : "border-border/60 bg-card/40",
+                            "flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60",
+                            current ? "bg-status-blue/10 text-status-blue" : "text-muted-foreground",
                           )}
                         >
-                          <span className={cn(
-                            "mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                            current ? "bg-primary text-primary-foreground" : done ? "bg-primary/15 text-primary" : "bg-muted text-muted-foreground",
+                          <span aria-hidden="true" className={cn(
+                            "flex size-5 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
+                            current ? "bg-status-blue text-status-blue-foreground" : done ? "bg-status-blue/15 text-status-blue" : "bg-muted text-muted-foreground",
                           )}>
                             {done ? <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" /> : number}
                           </span>
-                          <span className="min-w-0">
-                            <span className="block text-sm font-medium">{step.label}</span>
-                            <span className="block text-xs text-muted-foreground">{step.hint}</span>
-                          </span>
+                          {step.label}
                         </button>
                       </li>
                     );
                   })}
                 </ol>
-                <p data-testid="chapter-workflow-hint" className="mt-3 text-sm text-muted-foreground">{workflowHint}</p>
+                {chapterTab === "manuscript" && !fullscreen && <Button type="button" variant="link" size="sm" className="h-auto px-2 py-1 md:hidden" onClick={() => translationPaneRef.current?.focus()}>
+                  {t("editor.workflow.jumpToTranslation")}
+                </Button>}
+                <p data-testid="chapter-workflow-hint" title={workflowHint} className="min-w-0 flex-[1_1_12rem] truncate text-xs text-muted-foreground">{workflowHint}</p>
               </div>
-
-              {editor.pending && <p className="mt-3 text-sm text-amber-500">{t("editor.settleBeforeNavigation")}</p>}
             </header>
 
-            {!hasText && !chapter.retired && (
-              <div data-testid="empty-chapter-start" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-primary/40 bg-primary/5 p-4">
-                <p className="text-sm text-muted-foreground">{t("editor.workflow.emptyCallout")}</p>
-                <Button type="button" size="sm" onClick={() => openWorkflowStep("translate")}>
-                  {t("editor.workflow.openTranslate")}
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+              <TabsList aria-label={t("editor.chapterView")} className="h-auto">
+                <TabsTrigger ref={manuscriptTabRef} value="manuscript">{t("editor.manuscript")}</TabsTrigger>
+                <TabsTrigger value="tools">{t("editor.chapterTools")}</TabsTrigger>
+              </TabsList>
+              <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+                {chapterTab === "manuscript" && (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <label htmlFor={scrollSyncId} className="cursor-pointer">{t("editor.syncScroll")}</label>
+                      <Switch id={scrollSyncId} role="switch" checked={scrollSynced} onCheckedChange={checked => {
+                        mirroredScroll.current = new WeakMap();
+                        setScrollSynced(checked);
+                      }} />
+                    </div>
+                    <label className="flex items-center gap-2">
+                      {t("editor.manuscriptTheme.label")}
+                      <select value={manuscriptTheme} onChange={event => setManuscriptTheme(event.target.value)}
+                        className="h-8 rounded-md border border-input bg-background px-2 text-foreground">
+                        {manuscriptThemes.map(theme => <option key={theme} value={theme}>{t(`editor.manuscriptTheme.${theme}`)}</option>)}
+                      </select>
+                    </label>
+                  </>
+                )}
+                <label htmlFor={fontSizeId} className="flex items-center gap-2">
+                  {t("editor.fontSize")}
+                  <select id={fontSizeId} value={fontSize} onChange={event => setManuscriptFontSize(event.target.value)}
+                    className="h-8 rounded-md border border-input bg-background px-2 text-foreground">
+                    {manuscriptFontSizes.map(size => <option key={size} value={size}>{t("editor.fontSizeOption", { size })}</option>)}
+                  </select>
+                </label>
+                <Button ref={fullscreenButton} type="button" variant="outline" size="sm" onClick={toggleFullscreen}>
+                  {fullscreen ? <Minimize2 /> : <Maximize2 />}
+                  {t(fullscreen ? "editor.exitFullscreen" : "editor.enterFullscreen")}
                 </Button>
               </div>
-            )}
-
-            {overlays.error && <p role="alert" className="text-destructive">{overlays.error}</p>}
-            {activeOverlay && (
-              <div role="status" data-testid="overlay-activation" data-overlay-id={activeOverlay.id}
-                data-overlay-kind={activeOverlay.kind} data-overlay-side={activeOverlay.side}
-                data-snapshot-id={activeOverlay.snapshot_id}
-                data-overlay-start={activeOverlay.start} data-overlay-end={activeOverlay.end}
-                data-overlay-offset-unit="utf16"
-                data-finding-id={activeOverlay.finding_id ?? undefined}
-                data-knowledge-id={activeOverlay.knowledge_id ?? undefined}
-                className="rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm">
-                <p>{overlayLabel(activeOverlay, t)}</p>
-                {activeOverlay.detail && <p>{activeOverlay.detail}</p>}
-                {activeOverlay.suggested_text && <p>{t("editor.overlay.suggestion", { suggestion: activeOverlay.suggested_text })}</p>}
-              </div>
-            )}
-
-            <div ref={editorRef} className="flex flex-col gap-4">
-            {editor.view.chapters.map(item => (
-              <div key={item.id} hidden={item.id !== chapter.id} className={item.id === chapter.id ? "grid min-h-[22rem] grid-cols-1 gap-4 lg:grid-cols-2" : "hidden"}>
-                <div className="native-actions flex min-w-0 flex-col gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("editor.source")}</p>
-                  <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly
-                    overlays={item.id === chapter.id ? sourceOverlays : []} overlaySide="source" onOverlayActivate={setActiveOverlay} />
-                </div>
-                <div className="native-actions flex min-w-0 flex-col gap-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("editor.translation")}</p>
-                  <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}:${editor.loadedDocuments[item.id] ?? ""}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
-                    label={t("editor.translation")} placeholder={item.text.trim() ? undefined : t("editor.workflow.translationPlaceholder")}
-                    onChange={text => editor.change(item.id, text)}
-                    externalText={externalTextState?.chapterId === item.id ? externalTextState.text : undefined}
-                    target={assessmentTarget?.chapterId === item.id ? assessmentTarget.target : undefined}
-                    overlays={item.id === chapter.id ? translationOverlays : []} overlaySide="translation" onOverlayActivate={setActiveOverlay} />
-                </div>
-              </div>
-            ))}
             </div>
 
-            {editor.view.review && (
-              <div className="native-actions flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4">
-                <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
-                  disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />
-                <EditorialSourceAdoption key={`structure:${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
-                  libraryPath={libraryPath}
-                  disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />
-              </div>
-            )}
-
-            <section ref={toolsRef} className="rounded-xl border bg-card p-4 shadow-sm">
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold">{t("editor.chapterTools")}</h3>
-                  <p className="text-xs text-muted-foreground">{t("editor.chapterToolsHint")}</p>
+            {/* Keep both panels mounted so tab changes preserve editor history and tool state. */}
+            <TabsContent value="manuscript" forceMount hidden={chapterTab !== "manuscript"}
+              className={cn("mt-0 min-w-0", fullscreen && chapterTab === "manuscript" ? "flex min-h-72 flex-1 flex-col gap-3" : "space-y-3")}>
+              {overlays.error && <p role="alert" className="text-destructive">{overlays.error}</p>}
+              {activeOverlay && (
+                <div role="status" data-testid="overlay-activation" data-overlay-id={activeOverlay.id}
+                  data-overlay-kind={activeOverlay.kind} data-overlay-side={activeOverlay.side}
+                  data-snapshot-id={activeOverlay.snapshot_id}
+                  data-overlay-start={activeOverlay.start} data-overlay-end={activeOverlay.end}
+                  data-overlay-offset-unit="utf16"
+                  data-finding-id={activeOverlay.finding_id ?? undefined}
+                  data-knowledge-id={activeOverlay.knowledge_id ?? undefined}
+                  className="rounded-lg border border-primary/40 bg-primary/5 p-3 text-sm">
+                  <p>{overlayLabel(activeOverlay, t)}</p>
+                  {activeOverlay.detail && <p>{activeOverlay.detail}</p>}
+                  {activeOverlay.suggested_text && <p>{t("editor.overlay.suggestion", { suggestion: activeOverlay.suggested_text })}</p>}
                 </div>
-                <span className="text-xs text-muted-foreground">{t("editor.workflow.optional")}</span>
+              )}
+
+              <div className={fullscreen ? "min-h-0 flex-1" : undefined}>
+                {editor.view.chapters.map(item => (
+                  <div key={item.id} hidden={item.id !== chapter.id}
+                    className={item.id !== chapter.id ? "hidden" : cn("grid min-w-0 gap-3", fullscreen ? "h-full grid-cols-2" : "md:grid-cols-2")}
+                    onScrollCapture={scrollSynced && active && chapterTab === "manuscript" && item.id === chapter.id ? syncScroll : undefined}>
+                    <div className="native-actions flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-muted/25">
+                      <p className="border-b px-3 py-2 text-sm font-semibold text-muted-foreground">{t("editor.source")}</p>
+                      <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly paragraphNumbers
+                        className={manuscriptEditorClassName}
+                        scrollContainerRef={item.id === chapter.id ? sourceScroller : undefined}
+                        target={manuscriptTarget?.chapterId === item.id && manuscriptTarget.side === "source" ? manuscriptTarget.target : undefined}
+                        overlays={item.id === chapter.id ? sourceOverlays : []} overlaySide="source" onOverlayActivate={setActiveOverlay} />
+                    </div>
+                    <div ref={item.id === chapter.id ? translationPaneRef : undefined} tabIndex={-1}
+                      className="native-actions flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-primary/40 bg-card focus-visible:outline-2 focus-visible:outline-ring">
+                      <p className="border-b border-primary/25 bg-primary/10 px-3 py-2 text-sm font-semibold">{t("editor.translation")}</p>
+                      <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}:${editor.loadedDocuments[item.id] ?? ""}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
+                        label={t("editor.translation")} placeholder={item.text.trim() ? undefined : t("editor.workflow.translationPlaceholder")}
+                        paragraphNumbers
+                        className={manuscriptEditorClassName}
+                        scrollContainerRef={item.id === chapter.id ? translationScroller : undefined}
+                        onChange={text => editor.change(item.id, text)}
+                        externalText={externalTextState?.chapterId === item.id ? externalTextState.text : undefined}
+                        target={manuscriptTarget?.chapterId === item.id && manuscriptTarget.side === "translation" ? manuscriptTarget.target : undefined}
+                        overlays={item.id === chapter.id ? translationOverlays : []} overlaySide="translation" onOverlayActivate={setActiveOverlay} />
+                    </div>
+                  </div>
+                ))}
               </div>
-              <Tabs value={toolTab} onValueChange={value => setToolTab(value as ToolTab)} className="mt-3">
-                <TabsList className="grid h-auto w-full grid-cols-2 gap-1 bg-muted p-1 sm:grid-cols-4">
-                  <TabsTrigger value="translate">{t("editor.toolsTab.translate")}</TabsTrigger>
-                  {hasLibrary && <TabsTrigger value="assess">{t("editor.toolsTab.assess")}</TabsTrigger>}
-                  {hasLibrary && <TabsTrigger value="knowledge">{t("editor.toolsTab.knowledge")}</TabsTrigger>}
-                  {hasLibrary && <TabsTrigger value="source">{t("editor.toolsTab.source")}</TabsTrigger>}
+
+            </TabsContent>
+
+            <TabsContent value="tools" forceMount hidden={chapterTab !== "tools"} className="mt-0 min-w-0 rounded-lg border bg-card p-3">
+              <Tabs value={toolTab} onValueChange={value => setToolTab(value as ToolTab)}>
+                <TabsList aria-label={t("editor.chapterTools")} className="flex h-auto w-fit max-w-full flex-wrap justify-start gap-1">
+                  <TabsTrigger ref={translateTabRef} value="translate" className="whitespace-normal px-2">{t("editor.toolsTab.translate")}</TabsTrigger>
+                  {hasLibrary && <TabsTrigger ref={assessTabRef} value="assess" className="whitespace-normal px-2">{t("editor.toolsTab.assess")}</TabsTrigger>}
+                  {hasLibrary && <TabsTrigger value="knowledge" className="whitespace-normal px-2">{t("editor.toolsTab.knowledge")}</TabsTrigger>}
+                  {hasLibrary && <TabsTrigger value="source" className="whitespace-normal px-2">{t("editor.toolsTab.source")}</TabsTrigger>}
                 </TabsList>
                 <TabsContent forceMount value="translate" className="native-actions mt-4 data-[state=inactive]:hidden">
                   <TranslationGenerationPanel bookPath={bookPath} libraryPath={libraryPath ?? ""} chapterId={chapter.id}
@@ -440,10 +549,12 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                 </TabsContent>
                 {hasLibrary && (
                   <TabsContent forceMount value="assess" className="native-actions mt-4 data-[state=inactive]:hidden">
+                    <p className="mb-3 text-xs text-muted-foreground">{t("editor.workflow.optional")}</p>
                     <TranslationAssessmentPanel bookPath={bookPath} libraryPath={libraryPath!}
                       chapterId={chapter.id} currentText={currentText} revision={editor.view.revision}
                       disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
-                      onNavigate={target => setAssessmentTarget({ chapterId: chapter.id, target })}
+                      onNavigate={target => showManuscriptTarget(target, chapter.id)}
+                      onNavigateLine={(side, target) => showManuscriptTarget(target, chapter.id, side)}
                       onWorkspace={(workspace, refused) => {
                         const adoptText = editor.acceptAssessmentWrite(workspace, refused);
                         const saved = workspace.chapters.find(item => item.id === chapter.id);
@@ -467,17 +578,28 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                       disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached}
                       stopDisabled={editor.needsReconnect || durablePaused || !attached}
                       onWorkspace={workspace => { editor.acceptAssessmentWrite(workspace, false); }}
-                      onNavigate={target => setAssessmentTarget({ chapterId: chapter.id, target })} />
+                      onNavigate={showManuscriptTarget} />
                   </TabsContent>
                 )}
               </Tabs>
-            </section>
+            </TabsContent>
+
+            {editor.view.review && (
+              <div className="native-actions flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4">
+                <EditorialResolution key={`${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
+                  disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} resolve={(revision, reviewId, chapters) => void editor.resolve(revision, reviewId, chapters)} />
+                <EditorialSourceAdoption key={`structure:${editor.view.review.id}:${editor.view.revision}`} workspace={editor.view}
+                  libraryPath={libraryPath}
+                  disabled={editor.busy || editor.pending || editor.needsReconnect || durablePaused || !attached} adopt={(revision, reviewId, assignments) => void editor.adopt(revision, reviewId, assignments)} />
+              </div>
+            )}
 
             {hasLibrary && (
-              <details className="rounded-xl border bg-card p-4 shadow-sm" data-testid="book-setup">
-                <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+              <details hidden={fullscreen} className="group rounded-lg border bg-card p-3" data-testid="book-setup">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 [&::-webkit-details-marker]:hidden">
+                  <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
                   <span className="text-sm font-semibold">{t("editor.bookSetup")}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">{t("editor.bookSetupHint")}</span>
+                  <span className="text-xs text-muted-foreground">{t("editor.bookSetupHint")}</span>
                 </summary>
                 <div className="native-actions mt-4">
                   <CompanionTextPanel bookPath={bookPath} libraryPath={libraryPath!}
@@ -487,8 +609,46 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                 </div>
               </details>
             )}
-          </div>
+            <div role="status" className="flex h-5 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground">
+              {editor.busy && (
+                <>
+                  <LoaderCircle aria-hidden="true" className="size-3 shrink-0 motion-safe:animate-spin" />
+                  <span className="truncate">{t("editor.saving")}</span>
+                </>
+              )}
+              {!editor.busy && editor.pending && (
+                <span className="truncate" title={t("editor.settleBeforeNavigation")}>{t("editor.settleBeforeNavigation")}</span>
+              )}
+            </div>
+          </dialog>
+          </Tabs>
         </div>
+      )}
+      {editor.view && libraryPath && (
+        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card/60 px-3 py-2 text-xs text-muted-foreground">
+          <span className="font-medium">{t("editor.diagnostics")}</span>
+          <Button type="button" variant="ghost" size="sm" disabled={editor.busy || !attached} onClick={() => void editor.inspectStatus()}>
+            {t("editor.status.inspect")}
+          </Button>
+          <Button type="button" variant="ghost" size="sm" disabled={editor.busy || editor.needsReconnect || editor.statusPaused || !attached} onClick={() => void editor.inspectLive()}>
+            {t("editor.live.inspect")}
+          </Button>
+        </div>
+      )}
+      {editor.observedStatus && (
+        <section aria-label={t("editor.status.title")} className="flex flex-col gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 text-sm">
+          <p>{t("editor.status.explanation")}</p>
+          <p>{t("editor.status.acknowledged")}: <code>{editor.view?.revision}</code></p>
+          <p>{t("editor.status.observed")}: <code>{editor.observedStatus.workspace.revision}</code></p>
+          <code>{editor.observedStatus.workspace.checkpoint_id}</code>
+          {editor.observedStatus.workspace.chapters.map(chapter => <pre key={chapter.id} className="whitespace-pre-wrap">{chapter.text}</pre>)}
+          {(editor.observedStatus.recovery_required || editor.observedStatus.requires_resume) && <p>{t("editor.status.recoveryRequired")}</p>}
+          <div>
+            <Button type="button" size="sm" disabled={editor.busy || !attached} onClick={() => void editor.confirmStatus()}>
+              {t("editor.status.confirm")}
+            </Button>
+          </div>
+        </section>
       )}
     </section>
   );

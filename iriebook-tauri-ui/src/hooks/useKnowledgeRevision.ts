@@ -9,7 +9,7 @@ import {
   type KnowledgeRevisionView,
 } from "../bindings";
 
-const EMPTY: KnowledgeRevisionView = { chapter: "", operations: [], latest: null };
+const EMPTY: KnowledgeRevisionView = { chapter: "", operations: [], latest: null, before_available: false };
 
 /**
  * Review state comes only from command results and post-event reloads. The hook never predicts

@@ -23,6 +23,17 @@ describe("collection command adapter", () => {
     expect(h.state().viewedBookIndex).toBe(0);
   });
 
+  it("opens a newly created book by path after reconciliation changes its index", async () => {
+    const created = { ...book, path: "/edition.md" };
+    vi.mocked(commands.reconcileBookCollection).mockResolvedValueOnce({
+      books: [created, { ...book, selected: true }], viewed_book_index: 1,
+    });
+    const h = harness();
+    await h.dispatch(setBooks([book, created], created.path));
+    expect(h.state().viewedBookIndex).toBe(0);
+    expect(h.state().books[1].selected).toBe(true);
+  });
+
   it("queues row actions and later rescans behind an in-flight command", async () => {
     let resolve!: (value: ReconciledBooks) => void;
     vi.mocked(commands.reconcileBookCollection).mockImplementationOnce(() => new Promise(r => { resolve = r; }));

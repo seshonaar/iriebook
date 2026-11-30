@@ -355,8 +355,10 @@ describe("TranslationSourceUpdatePanel", () => {
 
     expect(await screen.findByTestId("source-proposal")).toBeInTheDocument();
     expect(screen.getByTestId("proposal-counts")).toHaveTextContent("translation.sourceUpdate.proposal.counts");
+    await user.click(within(screen.getByTestId("proposal-change-change-1")).getByRole("button"));
+    expect(onNavigate).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "translation.sourceUpdate.proposal.show" }));
-    expect(onNavigate).toHaveBeenCalledWith(expect.objectContaining({ from: 0, to: 6 }));
+    expect(onNavigate).toHaveBeenCalledWith(expect.objectContaining({ from: 0, to: 6 }), "chapter-1");
 
     await user.click(screen.getByTestId("proposal-apply"));
     await waitFor(() => expect(mocked.translationSourceApply).toHaveBeenCalledWith(

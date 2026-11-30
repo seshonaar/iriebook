@@ -199,7 +199,7 @@ export function AutoTranslationPanel({
             </p>
           )}
           {outcome.error && !outcome.failed && <p className="mt-1 text-sm text-destructive">{outcome.error}</p>}
-          <Button type="button" variant="outline" className="mt-3"
+          <Button type="button" className="mt-3"
             disabled={!preview?.can_start || auto.busy || busy || pending || dirty}
             onClick={() => void auto.start()}>
             {t("translation.auto.runAgain")}
