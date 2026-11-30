@@ -8,6 +8,7 @@ import {
   ChevronDown,
   LoaderCircle,
   Maximize2,
+  Sparkles,
   Minimize2,
   RefreshCw,
   Save,
@@ -31,7 +32,9 @@ import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
+import { ConfirmDialog } from "../ConfirmDialog";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
+import { useTranslationAuto } from "../../hooks/useTranslationAuto";
 import { overlayLabel } from "./overlayText";
 import { manuscriptFontSizes, manuscriptThemes, setManuscriptFontSize, setManuscriptTheme, useManuscriptFontSize, useManuscriptTheme } from "./manuscriptPreferences";
 
@@ -87,6 +90,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
   const [autoRunning, setAutoRunning] = useState(false);
   const [beforeState, setBeforeState] = useState<{ chapterId: string; status: "saving" | "saved" } | null>(null);
+  const [draftConfirmOpen, setDraftConfirmOpen] = useState(false);
   const [beforeError, setBeforeError] = useState<string | null>(null);
   const autoReloadedRun = useRef<string | null>(null);
   const translateTabRef = useRef<HTMLButtonElement>(null);
@@ -167,6 +171,22 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const navigationDisabled = actionDisabled || editor.pending;
   const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
+  const auto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", chapter?.id);
+  const draftRunning = auto.running || auto.busy;
+  const draftChapterHasText = (chapter?.text ?? "").trim().length > 0;
+  const startDraft = async () => {
+    auto.chooseIncludeExisting(true);
+    // A saved draft is not an accepted translation: the editor still reviews and accepts it.
+    await auto.start(false);
+  };
+  const requestDraft = async () => {
+    if (!chapter) return;
+    if (draftChapterHasText) {
+      setDraftConfirmOpen(true);
+      return;
+    }
+    await startDraft();
+  };
   const setDraftAsBefore = async () => {
     if (!chapter) return;
     setBeforeError(null);
@@ -289,13 +309,10 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           </summary>
           <div className="px-3 pb-3">
             <AutoTranslationPanel
-              bookPath={bookPath}
-              libraryPath={libraryPath}
-              attached={attached}
+              auto={auto}
               dirty={editor.view.dirty}
               pending={editor.pending}
               busy={editor.busy}
-              revision={editor.view.revision}
             />
           </div>
         </details>
@@ -406,6 +423,26 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                     disabled={!nextChapter || navigationDisabled} onClick={() => nextChapter && selectChapter(nextChapter.id)}>
                     <ArrowRight />
                   </Button>
+                  <Button type="button" size="sm" data-testid="draft-with-ai"
+                    disabled={actionDisabled || draftRunning} onClick={() => void requestDraft()}>
+                    {draftRunning ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Sparkles aria-hidden="true" />}
+                    {t(draftRunning ? "editor.draftWithAi.running" : "editor.draftWithAi.action")}
+                  </Button>
+                  {auto.running && (
+                    <Button type="button" size="sm" variant="outline" onClick={() => void auto.cancel()}>
+                      {t("editor.draftWithAi.stop")}
+                    </Button>
+                  )}
+                  {draftRunning && (
+                    <span role="status" className="text-xs text-muted-foreground">
+                      {auto.progress
+                        ? t("editor.draftWithAi.progress", {
+                          processed: auto.progress.processed,
+                          total: auto.progress.total_candidates,
+                        })
+                        : t("editor.draftWithAi.preparing")}
+                    </span>
+                  )}
                   <Button type="button" size="sm" disabled={actionDisabled} onClick={() => void editor.write({ type: "save" })}>
                     <Save />{t("editor.save")}
                   </Button>
@@ -676,6 +713,14 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
           </div>
         </section>
       )}
+      {auto.error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{auto.error}</p>}
+      <ConfirmDialog open={draftConfirmOpen} onOpenChange={setDraftConfirmOpen}
+        title={t("editor.draftWithAi.confirmTitle")}
+        description={t("editor.draftWithAi.confirmBody")}
+        confirmText={t("editor.draftWithAi.confirm")}
+        cancelText={t("editor.draftWithAi.cancel")}
+        onConfirm={() => void startDraft()}
+        onCancel={() => setDraftConfirmOpen(false)} />
     </section>
   );
 }

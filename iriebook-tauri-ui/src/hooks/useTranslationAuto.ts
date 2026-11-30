@@ -16,6 +16,7 @@ export function useTranslationAuto(
   libraryPath: string,
   enabled: boolean,
   revision: string,
+  chapter?: string,
 ) {
   const [preview, setPreview] = useState<AutoTranslationPreviewView | null>(null);
   const [progress, setProgress] = useState<AutoTranslationProgressView | null>(null);
@@ -31,7 +32,7 @@ export function useTranslationAuto(
 
   const loadPreview = useCallback(async (overwrite: boolean) => {
     const sequence = ++previewSequence.current;
-    const result = await commands.translationAutoPreview(bookPath, libraryPath, overwrite);
+    const result = await commands.translationAutoPreview(bookPath, libraryPath, overwrite, chapter ?? null);
     if (sequence !== previewSequence.current) return null;
     if (result.status === "error") {
       setError(result.error);
@@ -40,7 +41,7 @@ export function useTranslationAuto(
     setError(null);
     setPreview(result.data);
     return result.data;
-  }, [bookPath, libraryPath]);
+  }, [bookPath, libraryPath, chapter]);
 
   useEffect(() => {
     if (!enabled || !libraryPath || running) return;
@@ -101,7 +102,7 @@ export function useTranslationAuto(
     };
   }, [bookPath, enabled, loadPreview]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (accept = true) => {
     setBusy(true);
     setError(null);
     setOutcome(null);
@@ -110,6 +111,8 @@ export function useTranslationAuto(
       book_path: bookPath,
       library_path: libraryPath,
       include_existing: includeExistingRef.current,
+      chapter: chapter ?? null,
+      accept,
     });
     setBusy(false);
     if (result.status === "error") {
@@ -121,7 +124,7 @@ export function useTranslationAuto(
     runId.current = result.data;
     setRunning(true);
     return result.data;
-  }, [bookPath, libraryPath]);
+  }, [bookPath, libraryPath, chapter]);
 
   const cancel = useCallback(async () => {
     if (!runId.current) return;

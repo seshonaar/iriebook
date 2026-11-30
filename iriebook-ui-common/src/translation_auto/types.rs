@@ -66,6 +66,7 @@ pub struct AutoTranslationProgressView {
     pub chapter_index: u32,
     pub total_candidates: u32,
     pub processed: u32,
+    /// Chapters applied so far, whether or not this run also accepted them.
     pub accepted: u32,
     pub skipped: u32,
     pub failed: u32,
@@ -79,7 +80,7 @@ pub struct AutoTranslationProgressView {
 pub struct AutoTranslationChapterResultView {
     pub chapter: String,
     pub heading: Option<String>,
-    /// `accepted | skipped | failed`
+    /// `accepted | applied | skipped | failed`
     pub state: String,
     pub message: Option<String>,
 }
@@ -92,8 +93,11 @@ pub struct AutoTranslationOutcomeView {
     pub state: String,
     pub total_candidates: u32,
     pub accepted_count: u32,
+    /// Drafts saved without acceptance, when the run did not ask for it.
+    pub applied_count: u32,
     pub skipped_count: u32,
     pub accepted: Vec<AutoTranslationChapterResultView>,
+    pub applied: Vec<AutoTranslationChapterResultView>,
     pub skipped: Vec<AutoTranslationChapterResultView>,
     pub failed: Option<AutoTranslationChapterResultView>,
     pub error: Option<String>,
@@ -107,6 +111,11 @@ pub struct AutoTranslationStartRequest {
     /// Explicit opt-in to replace saved text that is not a completed, matching generation
     /// result. The default keeps every existing or edited chapter untouched.
     pub include_existing: bool,
+    /// Restrict the run to one chapter. Absent means the whole book's remaining chapters.
+    pub chapter: Option<String>,
+    /// Whether an applied draft also becomes the accepted translation. A scoped draft leaves
+    /// acceptance to the editor, so learned knowledge is never taught by machine text alone.
+    pub accept: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Type, Event)]

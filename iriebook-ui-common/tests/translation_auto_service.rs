@@ -187,6 +187,8 @@ impl Fixture {
             book_path: self.book(),
             library_path: self.library(),
             include_existing: false,
+            chapter: None,
+            accept: true,
         }
     }
 }
@@ -196,7 +198,7 @@ fn preview_plans_empty_unaccepted_chapters() {
     let fixture = Fixture::new();
     let preview = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), false)
+        .preview(&fixture.book(), &fixture.library(), false, None)
         .unwrap();
     assert!(preview.can_start, "{preview:?}");
     assert_eq!(preview.total_chapters, 2);
@@ -213,7 +215,7 @@ fn accepted_chapters_are_not_candidates() {
     fixture.accept_chapter(0, "## One\nAccepted first chapter.\n");
     let preview = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), false)
+        .preview(&fixture.book(), &fixture.library(), false, None)
         .unwrap();
     assert_eq!(preview.accepted_current, 1);
     assert_eq!(preview.candidates, 1);
@@ -228,7 +230,7 @@ fn existing_text_is_preserved_until_the_operator_opts_in() {
 
     let safe = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), false)
+        .preview(&fixture.book(), &fixture.library(), false, None)
         .unwrap();
     assert_eq!(safe.skipped_existing, 1);
     assert_eq!(safe.candidates, 0);
@@ -237,7 +239,7 @@ fn existing_text_is_preserved_until_the_operator_opts_in() {
 
     let overwrite = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), true)
+        .preview(&fixture.book(), &fixture.library(), true, None)
         .unwrap();
     assert_eq!(overwrite.skipped_existing, 0);
     assert_eq!(overwrite.candidates, 1);
@@ -261,7 +263,7 @@ fn unsaved_editor_input_blocks_the_run() {
 
     let preview = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), false)
+        .preview(&fixture.book(), &fixture.library(), false, None)
         .unwrap();
     assert!(preview.dirty);
     assert!(!preview.can_start);
@@ -300,10 +302,61 @@ async fn a_book_wide_run_plans_translates_applies_and_accepts() {
     );
     let preview = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), false)
+        .preview(&fixture.book(), &fixture.library(), false, None)
         .unwrap();
     assert_eq!(preview.accepted_current, 2);
     assert_eq!(preview.candidates, 0);
+}
+
+#[tokio::test]
+async fn a_scoped_run_drafts_only_the_requested_chapter() {
+    let fixture = Fixture::new();
+    let chapter = fixture.chapter(0).to_string();
+    let preview = fixture
+        .auto
+        .preview(&fixture.book(), &fixture.library(), true, Some(&chapter))
+        .unwrap();
+    assert_eq!(preview.total_chapters, 1, "{preview:?}");
+    assert_eq!(preview.candidates, 1);
+    assert!(preview.can_start);
+    assert_eq!(preview.chapters[0].id, chapter);
+
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    fixture
+        .auto
+        .start(
+            AutoTranslationStartRequest {
+                chapter: Some(chapter.clone()),
+                ..fixture.request()
+            },
+            Arc::new(|_| {}),
+            Box::new(move |result| {
+                let _ = sender.send(result);
+            }),
+        )
+        .unwrap();
+    let outcome = receiver.await.unwrap().unwrap();
+    assert_eq!(outcome.state, "completed", "{outcome:?}");
+    assert_eq!(outcome.accepted_count, 1, "{outcome:?}");
+
+    let view = fixture.sessions.open(&fixture.edition).unwrap();
+    let acceptance = |index: usize| {
+        view.saved
+            .state
+            .chapters
+            .iter()
+            .find(|record| record.id == fixture.chapter(index))
+            .unwrap()
+            .acceptance_state()
+    };
+    assert_eq!(
+        acceptance(0),
+        iriebook::utilities::editorial::AcceptanceState::Current
+    );
+    assert_ne!(
+        acceptance(1),
+        iriebook::utilities::editorial::AcceptanceState::Current
+    );
 }
 
 #[tokio::test]
@@ -339,7 +392,7 @@ async fn a_completed_attempt_is_reused_before_planning_again() {
 
     let preview = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), false)
+        .preview(&fixture.book(), &fixture.library(), false, None)
         .unwrap();
     assert_eq!(preview.reusable_completed, 1);
     assert_eq!(preview.needs_plan, 1);

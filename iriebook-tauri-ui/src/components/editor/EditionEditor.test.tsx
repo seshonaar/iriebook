@@ -206,6 +206,44 @@ describe("mounted bilingual chapter presentation", () => {
     expect(screen.queryByTestId("editor-before-saved")).not.toBeInTheDocument();
   });
 
+  it("drafts the chapter with one confirmed action and leaves acceptance to the editor", async () => {
+    const written = fixture();
+    written.chapters[0].text = "Existing translation.\n";
+    vi.mocked(commands.editorialInspectOpen).mockResolvedValue({
+      status: "ok", data: { type: "opened", workspace: written },
+    });
+    vi.mocked(commands.translationAutoStart).mockResolvedValue({ status: "ok", data: "run-1" });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "editor.draftWithAi.action" }));
+    expect(await screen.findByText("editor.draftWithAi.confirmTitle")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "editor.draftWithAi.confirm" }));
+
+    await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      include_existing: true,
+      chapter: "c0",
+      accept: false,
+    }));
+  });
+
+  it("drafts an empty chapter without asking about a replacement", async () => {
+    vi.mocked(commands.translationAutoStart).mockResolvedValue({ status: "ok", data: "run-1" });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "editor.draftWithAi.action" }));
+
+    await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      include_existing: true,
+      chapter: "c0",
+      accept: false,
+    }));
+    expect(screen.queryByText("editor.draftWithAi.confirmTitle")).not.toBeInTheDocument();
+  });
+
   it("applies an assembled generation draft through the editor save path", async () => {
     const generated = "Generated chapter text.\n";
     vi.mocked(commands.translationGenerationOperations).mockResolvedValue({
@@ -290,8 +328,10 @@ describe("mounted bilingual chapter presentation", () => {
         state: "completed",
         total_candidates: 1,
         accepted_count: 1,
+        applied_count: 0,
         skipped_count: 0,
         accepted: [{ chapter: "c0", heading: "One", state: "accepted", message: null }],
+        applied: [],
         skipped: [],
         failed: null,
         error: null,
