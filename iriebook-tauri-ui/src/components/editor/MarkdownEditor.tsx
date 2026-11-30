@@ -1,11 +1,13 @@
-import { useImperativeHandle, useLayoutEffect, useRef, type Ref } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Compartment, EditorState } from "@codemirror/state";
 import { redo, undo } from "@codemirror/commands";
 import { openSearchPanel } from "@codemirror/search";
 import { EditorView, placeholder as markdownPlaceholder, type Command } from "@codemirror/view";
+import { ChevronLeft, ChevronRight, Redo2, Search, Undo2 } from "lucide-react";
 import type { OverlaySpan } from "../../bindings";
 import { cn } from "../../lib/utils";
+import { Button } from "../ui/button";
 import { createMarkdownState, markdownLock } from "./markdownState";
 import { markdownParagraphNumbers } from "./markdownParagraphNumbers";
 import { applyOverlays, markdownOverlays, overlaySpanAt } from "./markdownOverlays";
@@ -30,12 +32,16 @@ interface MarkdownEditorProps {
   /** Ranges and labels from the shared Rust overlay projection. Never recomputed here. */
   overlays?: OverlaySpan[];
   overlaySide?: "source" | "translation";
-  onOverlayActivate?: (span: OverlaySpan) => void;
+  activeOverlayId?: string;
+  onOverlayActivate?: (span: OverlaySpan | null) => void;
+  toolbarActionsRef?: Ref<HTMLDivElement>;
+  toolbarPreviewRef?: Ref<HTMLDivElement>;
+  toolbarDetail?: ReactNode;
   scrollContainerRef?: Ref<HTMLElement | null>;
 }
 
 /** Replaceable Markdown widget. Persistence and chapter workflows stay in Rust. */
-export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, onOverlayActivate, scrollContainerRef }: MarkdownEditorProps) {
+export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, activeOverlayId, onOverlayActivate, toolbarActionsRef, toolbarPreviewRef, toolbarDetail, scrollContainerRef }: MarkdownEditorProps) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -157,27 +163,63 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
     current.current.onOverlayActivate?.(span);
   };
 
+  const navigateOverlay = (span: OverlaySpan | undefined) => {
+    if (!span || !view.current) return;
+    navigateMarkdown(view.current, { from: span.start, to: span.end, label: overlayLabel(span, t) });
+    onOverlayActivate?.(span);
+  };
+  const findings = overlays.filter(span => span.kind === "finding");
+  const findingIndex = findings.findIndex(span => span.id === activeOverlayId);
+  const previousFinding = findings[findingIndex < 0 ? findings.length - 1 : findingIndex - 1];
+  const nextFinding = findings[findingIndex + 1];
+
   return (
     <section className={cn("flex min-w-0 flex-col rounded border", className)} aria-label={label}
       onClick={activateOverlay} onKeyDown={activateOverlay}>
-      <div className="flex flex-wrap gap-1.5 border-b p-2" role="toolbar" aria-label={t("editor.tools")}>
-        <button type="button" disabled={readOnly} onClick={() => run(undo)}>{t("editor.undo")}</button>
-        <button type="button" disabled={readOnly} onClick={() => run(redo)}>{t("editor.redo")}</button>
-        <button type="button" onClick={() => run(openSearchPanel)}>{t("editor.search")}</button>
+      <div className="flex shrink-0 flex-nowrap items-center gap-1 overflow-x-auto whitespace-nowrap border-b px-2 py-1"
+        role="toolbar" aria-label={t("editor.tools")}>
+        <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0"
+          aria-label={t("editor.undo")} title={t("editor.undo")} disabled={readOnly} onClick={() => run(undo)}>
+          <Undo2 aria-hidden="true" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0"
+          aria-label={t("editor.redo")} title={t("editor.redo")} disabled={readOnly} onClick={() => run(redo)}>
+          <Redo2 aria-hidden="true" />
+        </Button>
+        <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0"
+          aria-label={t("editor.search")} title={t("editor.search")} onClick={() => run(openSearchPanel)}>
+          <Search aria-hidden="true" />
+        </Button>
+        {toolbarActionsRef && <div className="contents" ref={toolbarActionsRef} />}
         {overlays.length > 0 && (
-          <select className="min-w-0 max-w-full" aria-label={t("editor.overlays")} data-testid={overlaySide ? `overlay-select-${overlaySide}` : "overlay-selector"}
-            data-overlay-side={overlaySide} defaultValue=""
+          <select className="h-8 min-w-24 max-w-52 shrink truncate rounded-md border border-input bg-background px-2 text-sm"
+            aria-label={t("editor.overlays")} data-testid={overlaySide ? `overlay-select-${overlaySide}` : "overlay-selector"}
+            data-overlay-side={overlaySide} value={overlays.some(span => span.id === activeOverlayId) ? activeOverlayId : ""}
             onChange={event => {
-              const span = overlays.find(candidate => candidate.id === event.target.value);
-              if (!span || !view.current) return;
-              navigateMarkdown(view.current, { from: span.start, to: span.end, label: overlayLabel(span, t) });
-              current.current.onOverlayActivate?.(span);
+              if (event.target.value) navigateOverlay(overlays.find(span => span.id === event.target.value));
+              else onOverlayActivate?.(null);
             }}>
             <option value="">{t("editor.overlays")}</option>
             {overlays.map(span => <option key={span.id} value={span.id}>{overlayLabel(span, t)}</option>)}
           </select>
         )}
+        {findings.length > 0 && (
+          <>
+            <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0"
+              aria-label={t("editor.overlay.previousFinding")} title={t("editor.overlay.previousFinding")}
+              disabled={!previousFinding} onClick={() => navigateOverlay(previousFinding)}>
+              <ChevronLeft aria-hidden="true" />
+            </Button>
+            <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0"
+              aria-label={t("editor.overlay.nextFinding")} title={t("editor.overlay.nextFinding")}
+              disabled={!nextFinding} onClick={() => navigateOverlay(nextFinding)}>
+              <ChevronRight aria-hidden="true" />
+            </Button>
+          </>
+        )}
       </div>
+      {toolbarDetail}
+      {toolbarPreviewRef && <div className="shrink-0 empty:hidden" ref={toolbarPreviewRef} />}
       <div className="min-h-0 flex-1" ref={host} />
     </section>
   );

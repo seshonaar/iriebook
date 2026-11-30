@@ -188,12 +188,15 @@
       "complete": "complete",
       "partial": "partial"
     },
-    "partialCoverage": "Batches without a usable review: {{batches}}.",
-    "reviewedBatches": "{{reviewed}} of {{total}} batches reviewed.",
+    "partialCoverage": "Review coverage is incomplete for batches {{batches}}.",
+    "reviewedBatches": "{{reviewed}} of {{total}} batches fully verified.",
+    "rejectedFindings_one": "{{count}} suggested finding could not be verified and was omitted.",
+    "rejectedFindings_other": "{{count}} suggested findings could not be verified and were omitted.",
     "outputLimited": "The model reached its output limit on a single passage in these batches: {{batches}}.",
     "findings": "{{count}} findings",
     "findingsList": "Assessment findings",
     "noFindings": "The assessed batches found nothing to report.",
+    "noVerifiedFindings": "No verified findings to show. The review was incomplete.",
     "noReport": "No assessment report yet.",
     "outdated": "This report is outdated: the chapter or its context changed after it was assessed. Findings remain readable and are checked against the current text.",
     "changed": {

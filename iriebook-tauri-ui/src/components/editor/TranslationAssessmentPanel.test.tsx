@@ -61,6 +61,7 @@ function assessment(overrides: Partial<AssessmentView["report"]> = {}): Assessme
       coverage: "complete",
       missing_batches: [],
       output_limited_batches: [],
+      rejected_finding_count: 0,
       verdict: "needs_attention",
       planned_batches: 1,
       stale: false,
@@ -133,7 +134,18 @@ describe("assessment panel", () => {
     renderPanel();
     expect(await screen.findByText("translation.assessment.outputLimited")).toBeInTheDocument();
     expect(screen.getByText("translation.assessment.reviewedBatches")).toBeInTheDocument();
+    expect(screen.getByText("translation.assessment.noVerifiedFindings")).toBeInTheDocument();
     expect(screen.queryByText("translation.assessment.noFindings")).not.toBeInTheDocument();
+  });
+
+  it("shows verified findings and explains the omissions in a partial batch", async () => {
+    vi.mocked(commands.translationAssessmentView).mockResolvedValueOnce({
+      status: "ok", data: assessment({ coverage: "partial", missing_batches: [0], rejected_finding_count: 2, verdict: null }),
+    });
+    renderPanel();
+    expect(await screen.findByText("translation.assessment.rejectedFindings")).toBeInTheDocument();
+    expect(screen.getByTestId("assessment-finding-finding-ready")).toBeVisible();
+    expect(screen.queryByText("translation.assessment.noVerifiedFindings")).not.toBeInTheDocument();
   });
 
   it("renders the report, the gate states, and only a ready finding gets a preview", async () => {

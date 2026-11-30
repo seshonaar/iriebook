@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useCallback, useImperativeHandle, useState, type Ref } from "react";
+import { createPortal } from "react-dom";
+import { Check, Eye } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
 import type { EditorWorkspace } from "../../bindings";
@@ -13,11 +15,16 @@ export interface AssessmentNavigationTarget {
   label: string;
 }
 
+export interface TranslationAssessmentActions {
+  start: () => void;
+}
+
 /**
  * Assessment presentation for one chapter. The report and finding rows come only from the
  * command result; preview tokens are opaque; apply goes back through the shared editor save path.
  */
 export function TranslationAssessmentPanel({
+  ref,
   bookPath,
   libraryPath,
   chapterId,
@@ -27,7 +34,9 @@ export function TranslationAssessmentPanel({
   onNavigate,
   onNavigateLine,
   onWorkspace,
+  toolbar,
 }: {
+  ref?: Ref<TranslationAssessmentActions>;
   bookPath: string;
   libraryPath: string;
   chapterId: string;
@@ -37,6 +46,7 @@ export function TranslationAssessmentPanel({
   onNavigate: (target: AssessmentNavigationTarget) => void;
   onNavigateLine: (side: "source" | "translation", target: MarkdownLineTarget) => void;
   onWorkspace: (workspace: EditorWorkspace, refused: boolean) => void;
+  toolbar?: { actionsHost: HTMLElement; previewHost: HTMLElement; findingId: string };
 }) {
   const { t } = useTranslation();
   const assessment = useTranslationAssessment(bookPath, libraryPath, chapterId, currentText, revision, !disabled);
@@ -48,6 +58,10 @@ export function TranslationAssessmentPanel({
     || latest?.status === "running"
     || latest?.status === "cancel_requested";
   const [previews, setPreviews] = useState<Record<string, AssessmentPreviewView>>({});
+  const start = useCallback(() => {
+    if (!disabled && !assessment.busy && !running) void assessment.start();
+  }, [assessment.start, assessment.busy, disabled, running]);
+  useImperativeHandle(ref, () => ({ start }), [start]);
 
   const previewFinding = async (finding: AssessmentFindingView) => {
     const preview = await assessment.preview(finding.id, report?.operation ?? "");
@@ -72,16 +86,76 @@ export function TranslationAssessmentPanel({
 
   const applyState = (finding: AssessmentFindingView) => assessment.applyStates[finding.id]
     ?? { state: "idle" as const, message: null };
+  const toolbarFinding = view?.chapter === chapterId
+    ? report?.findings.find(finding => finding.id === toolbar?.findingId)
+    : undefined;
+  const correction = (finding: AssessmentFindingView, ribbon?: NonNullable<typeof toolbar>) => {
+    const preview = previews[finding.id];
+    const state = applyState(finding);
+    const canPreview = finding.applicability === "ready";
+    const canApply = canPreview && preview?.token && preview.report_operation === report?.operation;
+    const actionDisabled = disabled || assessment.busy;
+    const applyLabel = t("translation.assessment.apply");
+    const applyButton = canApply && (
+      <Button type="button" size={ribbon ? "icon" : "sm"} className={ribbon ? "h-7 w-7" : undefined}
+        disabled={actionDisabled} aria-label={ribbon ? applyLabel : undefined}
+        title={ribbon ? applyLabel : undefined} onClick={() => void applyFinding(finding)}>
+        {ribbon ? <Check aria-hidden="true" /> : applyLabel}
+      </Button>
+    );
+    const previewLabel = t("translation.assessment.preview");
+    const previewButton = canPreview && (
+      <Button type="button" size={ribbon ? "icon" : "sm"} variant="outline"
+        className={ribbon ? "h-7 w-7 shrink-0" : undefined}
+        aria-label={ribbon ? previewLabel : undefined} title={ribbon ? previewLabel : undefined}
+        disabled={actionDisabled} onClick={() => void previewFinding(finding)}>
+        {ribbon ? <Eye aria-hidden="true" /> : previewLabel}
+      </Button>
+    );
+    const details = (
+      <>
+        {canApply && (
+          <div data-testid={ribbon ? "toolbar-assessment-preview" : `assessment-preview-${finding.id}`}
+            className={ribbon ? "mx-2 mt-2 max-h-[25dvh] overflow-auto break-words rounded border p-2 text-sm" : "rounded border p-2"}>
+            <p>{t("translation.assessment.previewTitle")}</p>
+            <p>{t("translation.assessment.before")}: {preview.before}</p>
+            <p>{t("translation.assessment.target")}: {preview.target}</p>
+            <p>{t("translation.assessment.replacement")}: {preview.replacement}</p>
+            <p>{t("translation.assessment.after")}: {preview.after}</p>
+            {!ribbon && applyButton}
+          </div>
+        )}
+        <p role={ribbon ? "status" : undefined} data-testid={ribbon ? undefined : `assessment-finding-${finding.id}-apply-state`}
+          data-apply-state={state.state} className={ribbon ? "px-2 text-sm empty:hidden" : undefined}>
+          {state.state === "idle"
+            ? ""
+            : state.state === "refused" && state.message
+              ? state.message
+              : t(`translation.assessment.applyState.${state.state}`)}
+        </p>
+        {ribbon && assessment.error && <p role="alert" className="px-2 text-sm text-destructive">{assessment.error}</p>}
+      </>
+    );
+    return ribbon ? (
+      <>
+        {createPortal(<>{previewButton}{applyButton}</>, ribbon.actionsHost)}
+        {createPortal(details, ribbon.previewHost)}
+      </>
+    ) : (
+      <div className="flex flex-col items-start gap-2">{previewButton}{details}</div>
+    );
+  };
   const reviewedBatches = report ? report.planned_batches - report.missing_batches.length : 0;
 
   return (
     <section aria-label={t("translation.assessment.title")} data-testid="assessment-section" className="flex flex-col gap-3">
+      {toolbar && toolbarFinding && correction(toolbarFinding, toolbar)}
       <h3>{t("translation.assessment.forChapter")}</h3>
       {assessment.error && <p role="alert" className="text-destructive">{assessment.error}</p>}
 
       <div className="flex flex-wrap gap-2">
         <Button type="button" disabled={disabled || assessment.busy || running}
-          onClick={() => void assessment.start()}>
+           onClick={start}>
           {t("translation.assessment.start")}
         </Button>
         {latest && (latest.status === "running" || latest.status === "cancel_requested" || latest.status === "incomplete" || latest.status === "planned") && (
@@ -179,6 +253,9 @@ export function TranslationAssessmentPanel({
               <p>{t("translation.assessment.partialCoverage", {
                 batches: report.missing_batches.map(index => index + 1).join(", "),
               })}</p>
+              {report.rejected_finding_count > 0 && <p>{t("translation.assessment.rejectedFindings", {
+                count: report.rejected_finding_count,
+              })}</p>}
               {report.output_limited_batches.length > 0 && (
                 <p>{t("translation.assessment.outputLimited", {
                   batches: report.output_limited_batches.map(index => index + 1).join(", "),
@@ -192,11 +269,12 @@ export function TranslationAssessmentPanel({
               <p>{report.changed_facts.map(fact => t(`translation.assessment.changed.${fact}`)).join(", ")}</p>
             </div>
           )}
-          {reviewedBatches > 0 && report.findings.length === 0 && <p>{t("translation.assessment.noFindings")}</p>}
+          {report.findings.length === 0 && <p>{t(report.coverage === "complete"
+            ? "translation.assessment.noFindings"
+            : "translation.assessment.noVerifiedFindings")}</p>}
           <ul aria-label={t("translation.assessment.findingsList")} className="flex flex-col gap-2">
             {report.findings.map(finding => {
               const state = applyState(finding);
-              const preview = previews[finding.id];
               const navigable = finding.applicability === "ready" || finding.applicability === "no-suggestion";
               return (
                 <li key={finding.id} data-testid={`assessment-finding-${finding.id}`}
@@ -225,33 +303,8 @@ export function TranslationAssessmentPanel({
                         {t("translation.assessment.navigate")}
                       </button>
                     )}
-                    {finding.applicability === "ready" && (
-                       <Button type="button" disabled={disabled || assessment.busy}
-                         onClick={() => void previewFinding(finding)}>
-                         {t("translation.assessment.preview")}
-                       </Button>
-                    )}
                   </div>
-                  {preview && preview.token && (
-                    <div data-testid={`assessment-preview-${finding.id}`} className="rounded border p-2">
-                      <p>{t("translation.assessment.previewTitle")}</p>
-                      <p>{t("translation.assessment.before")}: {preview.before}</p>
-                      <p>{t("translation.assessment.target")}: {preview.target}</p>
-                      <p>{t("translation.assessment.replacement")}: {preview.replacement}</p>
-                      <p>{t("translation.assessment.after")}: {preview.after}</p>
-                       <Button type="button" disabled={disabled || assessment.busy}
-                         onClick={() => void applyFinding(finding)}>
-                         {t("translation.assessment.apply")}
-                       </Button>
-                    </div>
-                  )}
-                  <p data-testid={`assessment-finding-${finding.id}-apply-state`} data-apply-state={state.state}>
-                    {state.state === "idle"
-                      ? ""
-                      : state.state === "refused" && state.message
-                        ? state.message
-                        : t(`translation.assessment.applyState.${state.state}`)}
-                  </p>
+                  {correction(finding)}
                 </li>
               );
             })}
