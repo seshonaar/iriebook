@@ -1,4 +1,4 @@
-import { useCallback, useImperativeHandle, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Check, Eye } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -58,6 +58,9 @@ export function TranslationAssessmentPanel({
     || latest?.status === "running"
     || latest?.status === "cancel_requested";
   const [previews, setPreviews] = useState<Record<string, AssessmentPreviewView>>({});
+  // A preview describes one exact text. Once the editor buffer changes, the token must not be
+  // offered for apply: the user previews again against what they are now looking at.
+  useEffect(() => { setPreviews({}); }, [currentText]);
   const start = useCallback(() => {
     if (!disabled && !assessment.busy && !running) void assessment.start();
   }, [assessment.start, assessment.busy, disabled, running]);
