@@ -683,6 +683,16 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                 <span className="truncate" title={t("editor.settleBeforeNavigation")}>{t("editor.settleBeforeNavigation")}</span>
               )}
             </div>
+            {/* Fullscreen puts this dialog in the browser's top layer, above every z-index
+                outside it. A confirmation rendered as its sibling would be painted behind
+                the workspace, so it lives inside the same top-layer subtree. */}
+            <ConfirmDialog open={draftConfirmOpen} onOpenChange={setDraftConfirmOpen}
+              title={t("editor.draftWithAi.confirmTitle")}
+              description={t("editor.draftWithAi.confirmBody")}
+              confirmText={t("editor.draftWithAi.confirm")}
+              cancelText={t("editor.draftWithAi.cancel")}
+              onConfirm={() => void startDraft()}
+              onCancel={() => setDraftConfirmOpen(false)} />
           </dialog>
           </Tabs>
         </div>
@@ -714,13 +724,6 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
         </section>
       )}
       {auto.error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{auto.error}</p>}
-      <ConfirmDialog open={draftConfirmOpen} onOpenChange={setDraftConfirmOpen}
-        title={t("editor.draftWithAi.confirmTitle")}
-        description={t("editor.draftWithAi.confirmBody")}
-        confirmText={t("editor.draftWithAi.confirm")}
-        cancelText={t("editor.draftWithAi.cancel")}
-        onConfirm={() => void startDraft()}
-        onCancel={() => setDraftConfirmOpen(false)} />
     </section>
   );
 }

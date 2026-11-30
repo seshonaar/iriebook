@@ -228,6 +228,27 @@ describe("mounted bilingual chapter presentation", () => {
     }));
   });
 
+  it("keeps the draft confirmation inside the fullscreen top layer", async () => {
+    const written = fixture();
+    written.chapters[0].text = "Existing translation.\n";
+    vi.mocked(commands.editorialInspectOpen).mockResolvedValue({
+      status: "ok", data: { type: "opened", workspace: written },
+    });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    const fullscreen = await screen.findByRole("button", { name: "editor.enterFullscreen" });
+    // jsdom does not implement the native dialog's top-layer methods.
+    const dialog = fullscreen.closest("dialog")!;
+    dialog.showModal = () => { dialog.open = true; };
+    dialog.close = () => { dialog.open = false; };
+
+    fireEvent.click(fullscreen);
+    fireEvent.click(screen.getByRole("button", { name: "editor.draftWithAi.action" }));
+
+    const title = await screen.findByText("editor.draftWithAi.confirmTitle");
+    const workspace = screen.getByRole("dialog", { name: "editor.chapterView" });
+    expect(workspace).toContainElement(title);
+  });
+
   it("drafts an empty chapter without asking about a replacement", async () => {
     vi.mocked(commands.translationAutoStart).mockResolvedValue({ status: "ok", data: "run-1" });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
