@@ -208,7 +208,7 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
         {reviewToggle}
         {toolbarActionsRef && <div className="contents" ref={toolbarActionsRef} />}
         {overlays.length > 0 && (
-          <select className="h-8 min-w-24 max-w-52 shrink truncate rounded-md border border-input bg-background px-2 text-sm"
+          <select className="h-9 min-w-24 max-w-52 shrink rounded-md border border-input bg-background px-2 py-0 text-sm leading-6"
             aria-label={t("editor.overlays")} data-testid={overlaySide ? `overlay-select-${overlaySide}` : "overlay-selector"}
             data-overlay-side={overlaySide} value={overlays.some(span => span.id === activeOverlayId) ? activeOverlayId : ""}
             onChange={event => {
