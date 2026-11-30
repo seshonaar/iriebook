@@ -186,6 +186,16 @@ body {
   color-scheme: light;
   --background: #f3e6cb;
   --foreground: #000;
+  --card: #f3e6cb;
+  --card-foreground: #000;
+  --popover: #f3e6cb;
+  --popover-foreground: #000;
+  --primary: #715735;
+  --primary-foreground: #fbf3e2;
+  --secondary: #e6d4af;
+  --secondary-foreground: #000;
+  --muted: #e6d4af;
+  --muted-foreground: #5a4a33;
   --border: #cbb58d;
   --input: #a8926c;
   --accent: #e6d4af;

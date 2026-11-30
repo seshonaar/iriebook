@@ -145,7 +145,7 @@ export function TranslationAssessmentPanel({
 
   const correctionBubble = toolbar && toolbarFinding && createPortal(
     <div data-testid="correction-bubble"
-      className="mx-2 mt-2 max-h-[30dvh] overflow-auto rounded-lg border bg-card p-3 text-sm shadow-sm">
+      className="mx-2 mt-2 max-h-[30dvh] overflow-auto rounded-lg border border-border bg-background p-3 text-sm text-foreground shadow-sm">
       <p className="font-medium">{t("editor.overlay.whyFlagged")}</p>
       <p>{toolbarFinding.rationale}</p>
       {toolbarFinding.suggestion && (

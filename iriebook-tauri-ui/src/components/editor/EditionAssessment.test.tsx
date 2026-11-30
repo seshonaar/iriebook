@@ -290,6 +290,7 @@ describe("assessment apply in the mounted editor", () => {
     expect(toolbar.getByRole("combobox")).toHaveValue("finding:first");
     fireEvent.click(next);
     const bubble = await editor.findByTestId("correction-bubble");
+    expect(bubble.closest("section")).toBe(screen.getByRole("region", { name: "editor.translation" }));
     expect(bubble).toHaveTextContent("The dry tone turned lyrical.");
     expect(bubble).toHaveTextContent("The lantern guttered.");
     expect(ribbon).not.toContainElement(bubble);
