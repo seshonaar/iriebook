@@ -17,6 +17,8 @@ use super::{
 
 enum ChapterStep {
     Accepted(AutoTranslationChapterResultView),
+    /// Draft saved without acceptance, with its "before" version recorded for knowledge review.
+    Applied(AutoTranslationChapterResultView),
     Skipped(AutoTranslationChapterResultView),
 }
 
@@ -156,6 +158,29 @@ impl TranslationAutoService {
                             &run,
                             "running",
                             "accepted",
+                            Some(&chapter),
+                            index,
+                            total,
+                            accepted_count,
+                            skipped_count,
+                            0,
+                            0,
+                            0,
+                            chapter.operation.clone(),
+                            None,
+                        ),
+                    );
+                }
+                Ok(ChapterStep::Applied(result)) => {
+                    accepted_count += 1;
+                    accepted.push(result);
+                    publish(
+                        &run,
+                        &progress,
+                        make_progress(
+                            &run,
+                            "running",
+                            "applied",
                             Some(&chapter),
                             index,
                             total,
@@ -384,10 +409,14 @@ impl TranslationAutoService {
                     id,
                     &assembled.text,
                     request.include_existing,
+                    request.accept,
                 )? {
-                    ApplyOutcome::Applied => Ok(ChapterStep::Accepted(chapter_result(
-                        chapter, "accepted", None,
-                    ))),
+                    ApplyOutcome::Applied if request.accept => Ok(ChapterStep::Accepted(
+                        chapter_result(chapter, "accepted", None),
+                    )),
+                    ApplyOutcome::Applied => {
+                        Ok(settle_draft(&self.generation, &request.book_path, chapter))
+                    }
                     ApplyOutcome::AlreadyCurrent => Ok(ChapterStep::Skipped(chapter_result(
                         chapter,
                         "skipped",
@@ -494,10 +523,14 @@ impl TranslationAutoService {
                             id,
                             &assembled.text,
                             request.include_existing,
+                            request.accept,
                         )? {
-                            ApplyOutcome::Applied => Ok(ChapterStep::Accepted(chapter_result(
-                                chapter, "accepted", None,
-                            ))),
+                            ApplyOutcome::Applied if request.accept => Ok(ChapterStep::Accepted(
+                                chapter_result(chapter, "accepted", None),
+                            )),
+                            ApplyOutcome::Applied => {
+                                Ok(settle_draft(&self.generation, &request.book_path, chapter))
+                            }
                             ApplyOutcome::AlreadyCurrent => {
                                 Ok(ChapterStep::Skipped(chapter_result(
                                     chapter,
@@ -687,6 +720,21 @@ fn make_progress(
     }
 }
 
+/// Save the generated draft without accepting it, and record it as the before version that
+/// knowledge review compares against. A draft that cannot be recorded still counts as saved:
+/// the message says what is missing rather than pretending the text was not written.
+fn settle_draft(
+    generation: &crate::translation_generation::TranslationGenerationService,
+    book_path: &str,
+    chapter: &AutoTranslationChapterView,
+) -> ChapterStep {
+    let message = generation
+        .set_knowledge_before(book_path, &chapter.id)
+        .err()
+        .map(|error| format!("Draft saved, but the before version was not recorded: {error:#}"));
+    ChapterStep::Applied(chapter_result(chapter, "applied", message))
+}
+
 fn publish(run: &AutoRun, progress: &AutoProgressSink, view: AutoTranslationProgressView) {
     run.store(view.clone());
     progress(view);
@@ -731,19 +779,32 @@ fn terminal_outcome(
     run: &AutoRun,
     state: &str,
     total_candidates: u32,
-    accepted: Vec<AutoTranslationChapterResultView>,
+    changed: Vec<AutoTranslationChapterResultView>,
     skipped: Vec<AutoTranslationChapterResultView>,
     failed: Option<AutoTranslationChapterResultView>,
     error: Option<String>,
 ) -> AutoTranslationOutcomeView {
+    // One list carries both outcomes in progress order; the durable outcome keeps the
+    // distinction, because a saved draft that was never accepted must not read as accepted.
+    let applied: Vec<_> = changed
+        .iter()
+        .filter(|chapter| chapter.state == "applied")
+        .cloned()
+        .collect();
+    let accepted: Vec<_> = changed
+        .into_iter()
+        .filter(|chapter| chapter.state != "applied")
+        .collect();
     AutoTranslationOutcomeView {
         run_id: run.run_id.clone(),
         book_path: run.book_path.clone(),
         state: state.into(),
         total_candidates,
         accepted_count: accepted.len() as u32,
+        applied_count: applied.len() as u32,
         skipped_count: skipped.len() as u32,
         accepted,
+        applied,
         skipped,
         failed,
         error,

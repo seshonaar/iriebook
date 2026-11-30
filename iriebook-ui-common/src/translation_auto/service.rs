@@ -94,6 +94,7 @@ impl TranslationAutoService {
         book_path: &str,
         library_path: &str,
         include_existing: bool,
+        chapter: Option<&str>,
     ) -> Result<AutoTranslationPreviewView> {
         self.ensure_active_library(library_path)?;
         let edition = edition_folder(book_path)?;
@@ -114,6 +115,9 @@ impl TranslationAutoService {
         let mut candidates = 0u32;
 
         for (index, text) in session.saved.chapters.iter().enumerate() {
+            if chapter.is_some_and(|scope| scope != text.id.to_string()) {
+                continue;
+            }
             let record = session
                 .saved
                 .state
@@ -284,6 +288,7 @@ impl TranslationAutoService {
             &request.book_path,
             &request.library_path,
             request.include_existing,
+            request.chapter.as_deref(),
         )?;
         ensure!(
             preview.can_start,

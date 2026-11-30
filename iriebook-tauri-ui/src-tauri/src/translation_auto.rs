@@ -26,10 +26,16 @@ pub fn translation_auto_preview(
     book_path: String,
     library_path: String,
     include_existing: bool,
+    chapter: Option<String>,
 ) -> Result<AutoTranslationPreviewView, String> {
     app_state(&state)?
         .translation_auto()
-        .preview(&book_path, &library_path, include_existing)
+        .preview(
+            &book_path,
+            &library_path,
+            include_existing,
+            chapter.as_deref(),
+        )
         .map_err(|error| format!("{error:#}"))
 }
 

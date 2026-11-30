@@ -326,9 +326,9 @@
       "done": "Run finished"
     },
     "outcome": {
-      "completed": "Auto translation complete: {{accepted}} accepted, {{skipped}} skipped.",
-      "cancelled": "Auto translation stopped: {{accepted}} accepted, {{skipped}} skipped.",
-      "failed": "Auto translation stopped on a failed chapter after {{accepted}} accepted."
+      "completed": "Auto translation complete: {{accepted}} accepted, {{applied}} drafted, {{skipped}} skipped.",
+      "cancelled": "Auto translation stopped: {{accepted}} accepted, {{applied}} drafted, {{skipped}} skipped.",
+      "failed": "Auto translation stopped on a failed chapter after {{accepted}} accepted and {{applied}} drafted."
     },
     "lastRun": {
       "completed": "Last run completed: {{accepted}} accepted, {{skipped}} skipped.",
@@ -345,7 +345,8 @@
       "resume": "Resume unfinished attempt",
       "plan": "Translate",
       "blocked": "Blocked"
-    }
+    },
+    "applied": "Drafted: {{applied}}"
   },
   "generation": {
     "progressLabel": "Chapter translation progress",

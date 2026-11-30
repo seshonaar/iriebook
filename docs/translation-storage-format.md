@@ -187,9 +187,10 @@ New raw source wording is captured as evidence, not silently adopted as source c
 ### Knowledge review baseline and explicit "before" text (M4/M5)
 
 - `knowledge-before-<chapter>.json`: the chapter's declared pre-edit target text, with
-  the source snapshot it belongs to and a snapshot reference. It is written only when a
-  completed generated draft is explicitly set as before; generation itself never treats
-  an accepted or generated translation as input. A record whose source snapshot no
+  the source snapshot it belongs to and a snapshot reference. It is written when a
+  completed generated draft is explicitly set as before, and automatically for a scoped
+  one-click draft. Generation itself never treats an accepted or generated translation
+  as input. A record whose source snapshot no
   longer matches the accepted chapter is ignored rather than applied to different prose.
 - Knowledge review reads that record when the caller supplies no proposal, and freezes
   the referenced snapshot into the review baseline. Later replacements therefore cannot

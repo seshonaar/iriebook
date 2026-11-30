@@ -1,5 +1,5 @@
 import { useTranslation } from "react-i18next";
-import { useTranslationAuto } from "../../hooks/useTranslationAuto";
+import type { useTranslationAuto } from "../../hooks/useTranslationAuto";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
@@ -9,24 +9,17 @@ import { Checkbox } from "../ui/checkbox";
  * the chapter loop itself lives in Rust.
  */
 export function AutoTranslationPanel({
-  bookPath,
-  libraryPath,
-  attached,
+  auto,
   dirty,
   pending,
   busy,
-  revision,
 }: {
-  bookPath: string;
-  libraryPath: string;
-  attached: boolean;
+  auto: ReturnType<typeof useTranslationAuto>;
   dirty: boolean;
   pending: boolean;
   busy: boolean;
-  revision: string;
 }) {
   const { t } = useTranslation();
-  const auto = useTranslationAuto(bookPath, libraryPath, attached, revision);
   const preview = auto.preview;
   const progress = auto.progress;
   const outcome = auto.outcome;
@@ -189,6 +182,7 @@ export function AutoTranslationPanel({
           <p role="status" className="text-sm">
             {t(`translation.auto.outcome.${outcome.state}`, {
               accepted: outcome.accepted_count,
+              applied: outcome.applied_count,
               skipped: outcome.skipped_count,
             })}
           </p>

@@ -87,7 +87,6 @@
   "pending": "Not yet saved",
   "accepted": "Accepted",
   "notAccepted": "Not accepted",
-  "draft": "Draft",
   "edited": "Edited since acceptance",
   "retained": "Retained chapter",
   "sourceDiffers": "Observed source differs from translation capture",
@@ -189,5 +188,17 @@
     "publish": "Save explicit chapter resolution",
     "unsettled": "Pending editor input must be saved and explicitly Refreshed before resolving a review. Your input is preserved."
   },
-  "retired": "Retired from publication"
+  "retired": "Retired from publication",
+  "draft": "Draft",
+  "draftWithAi": {
+    "action": "Draft with AI",
+    "running": "Drafting…",
+    "preparing": "Preparing…",
+    "progress": "Chapter drafted: {{processed}} of {{total}}",
+    "stop": "Stop",
+    "confirmTitle": "Draft this chapter with AI?",
+    "confirmBody": "The current translation of this chapter will be replaced by a new AI draft. Your source text and learned knowledge stay as they are.",
+    "confirm": "Replace and draft",
+    "cancel": "Cancel"
+  }
 }

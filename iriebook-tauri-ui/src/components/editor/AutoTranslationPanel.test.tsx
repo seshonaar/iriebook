@@ -9,6 +9,7 @@ import {
   type AutoTranslationProgressView,
 } from "../../bindings";
 import { AutoTranslationPanel } from "./AutoTranslationPanel";
+import { useTranslationAuto } from "../../hooks/useTranslationAuto";
 
 const mocked = vi.mocked(commands);
 const mockedEvents = vi.mocked(events);
@@ -81,8 +82,10 @@ function outcome(overrides: Partial<AutoTranslationOutcomeView> = {}): AutoTrans
     state: "completed",
     total_candidates: 1,
     accepted_count: 1,
+    applied_count: 0,
     skipped_count: 0,
     accepted: [{ chapter: "chapter-1", heading: "One", state: "accepted", message: null }],
+    applied: [],
     skipped: [],
     failed: null,
     error: null,
@@ -94,18 +97,13 @@ let progressListener: ((event: { payload: AutoTranslationProgressView }) => void
 let finishedListener: ((event: { payload: AutoTranslationOutcomeView }) => void) | null = null;
 let failedListener: ((event: { payload: { book_path: string; error: string } }) => void) | null = null;
 
+function Host() {
+  const auto = useTranslationAuto("/edition/manuscript.md", "/library", true, "revision-1");
+  return <AutoTranslationPanel auto={auto} dirty={false} pending={false} busy={false} />;
+}
+
 function panel() {
-  return render(
-    <AutoTranslationPanel
-      bookPath="/edition/manuscript.md"
-      libraryPath="/library"
-      attached
-      dirty={false}
-      pending={false}
-      busy={false}
-      revision="revision-1"
-    />,
-  );
+  return render(<Host />);
 }
 
 describe("AutoTranslationPanel", () => {
@@ -149,6 +147,8 @@ describe("AutoTranslationPanel", () => {
       book_path: "/edition/manuscript.md",
       library_path: "/library",
       include_existing: false,
+      chapter: null,
+      accept: true,
     }));
   });
 
@@ -160,6 +160,7 @@ describe("AutoTranslationPanel", () => {
       "/edition/manuscript.md",
       "/library",
       true,
+      null,
     ));
   });
 

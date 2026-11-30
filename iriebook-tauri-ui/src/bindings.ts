@@ -647,9 +647,9 @@ async translationGenerationSetKnowledgeBefore(bookPath: string, chapter: string)
     else return { status: "error", error: e  as any };
 }
 },
-async translationAutoPreview(bookPath: string, libraryPath: string, includeExisting: boolean) : Promise<Result<AutoTranslationPreviewView, string>> {
+async translationAutoPreview(bookPath: string, libraryPath: string, includeExisting: boolean, chapter: string | null) : Promise<Result<AutoTranslationPreviewView, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_auto_preview", { bookPath, libraryPath, includeExisting }) };
+    return { status: "ok", data: await TAURI_INVOKE("translation_auto_preview", { bookPath, libraryPath, includeExisting, chapter }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1351,7 +1351,7 @@ uninterpretable: string | null }
 export type AttemptFailureReasonView = "partial_artifacts" | "cancelled" | "execution_failed"
 export type AutoTranslationChapterResultView = { chapter: string; heading: string | null;
 /**
- * `accepted | skipped | failed`
+ * `accepted | applied | skipped | failed`
  */
 state: string; message: string | null }
 export type AutoTranslationChapterView = { id: string; heading: string | null;
@@ -1377,7 +1377,11 @@ export type AutoTranslationOutcomeView = { run_id: string; book_path: string;
 /**
  * `completed | cancelled | failed`
  */
-state: string; total_candidates: number; accepted_count: number; skipped_count: number; accepted: AutoTranslationChapterResultView[]; skipped: AutoTranslationChapterResultView[]; failed: AutoTranslationChapterResultView | null; error: string | null }
+state: string; total_candidates: number; accepted_count: number;
+/**
+ * Drafts saved without acceptance, when the run did not ask for it.
+ */
+applied_count: number; skipped_count: number; accepted: AutoTranslationChapterResultView[]; applied: AutoTranslationChapterResultView[]; skipped: AutoTranslationChapterResultView[]; failed: AutoTranslationChapterResultView | null; error: string | null }
 export type AutoTranslationPreviewView = { total_chapters: number; candidates: number; accepted_current: number; retired: number; empty: number; skipped_existing: number; blocked: number; reusable_completed: number; resumable: number; needs_plan: number; dirty: boolean; active_review: boolean; requires_reconnect: boolean; provider: string | null; model: string | null; connection_error: string | null;
 /**
  * `dirty | review | reconnect | connection | nothing`
@@ -1396,13 +1400,26 @@ stage: string; chapter: string | null; heading: string | null;
 /**
  * 1-based position in the candidate sequence.
  */
-chapter_index: number; total_candidates: number; processed: number; accepted: number; skipped: number; failed: number; total_batches: number; completed_batches: number; operation: string | null; message: string | null }
+chapter_index: number; total_candidates: number; processed: number;
+/**
+ * Chapters applied so far, whether or not this run also accepted them.
+ */
+accepted: number; skipped: number; failed: number; total_batches: number; completed_batches: number; operation: string | null; message: string | null }
 export type AutoTranslationStartRequest = { book_path: string; library_path: string;
 /**
  * Explicit opt-in to replace saved text that is not a completed, matching generation
  * result. The default keeps every existing or edited chapter untouched.
  */
-include_existing: boolean }
+include_existing: boolean;
+/**
+ * Restrict the run to one chapter. Absent means the whole book's remaining chapters.
+ */
+chapter: string | null;
+/**
+ * Whether an applied draft also becomes the accepted translation. A scoped draft leaves
+ * acceptance to the editor, so learned knowledge is never taught by machine text alone.
+ */
+accept: boolean }
 export type BatchKnowledgeView = { selected_tokens: number; terminology_included: number; terminology_omitted: number; terminology_irrelevant: number }
 /**
  * Book-local operational settings stored in config.json.

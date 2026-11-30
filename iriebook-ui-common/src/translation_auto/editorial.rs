@@ -16,6 +16,7 @@ impl TranslationAutoService {
         id: ChapterId,
         text: &str,
         include_existing: bool,
+        accept: bool,
     ) -> Result<ApplyOutcome> {
         ensure!(
             !text.trim().is_empty(),
@@ -106,6 +107,9 @@ impl TranslationAutoService {
             );
         }
 
+        if !accept {
+            return Ok(ApplyOutcome::Applied);
+        }
         let settlement =
             self.sessions
                 .settle(edition_id, expected, None, EditorialIntent::Accept(id))?;
