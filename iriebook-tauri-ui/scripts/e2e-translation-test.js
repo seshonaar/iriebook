@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition, switchTab, waitForTranslationWorkspace } from "./e2e-translation-creation.js";
-import { openManuscript, waitForTabSelected } from "./e2e-translation-layout.js";
+import { openManuscript, openTool, waitForTabSelected } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -87,8 +87,16 @@ try {
     }, 10000, `${key} workflow shortcut did not appear`);
   };
   await clickWorkflow("translate");
-  await waitForTabSelected(driver, "Translate");
+  await waitForTabSelected(driver, "Manuscript");
+  await driver.wait(async () => await driver.executeScript(
+    "return document.activeElement?.getAttribute('data-testid');") === "draft-with-ai",
+    5000, "Draft workflow shortcut did not focus the header Draft with AI action");
   await clickWorkflow("review");
+  await waitForTabSelected(driver, "Manuscript");
+  await driver.wait(async () => await driver.executeScript(
+    "return document.activeElement?.getAttribute('aria-label');") === "Translation Markdown",
+    5000, "Review workflow shortcut did not focus the Manuscript translation");
+  await openTool(driver, "Review & assess");
   await waitForTabSelected(driver, "Review & assess");
   await openManuscript(driver);
   await driver.wait(async () => driver.executeScript(
