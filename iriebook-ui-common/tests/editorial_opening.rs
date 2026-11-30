@@ -113,6 +113,31 @@ fn structured_open_distinguishes_clean_reopen_from_explicit_dirty_resume() {
 }
 
 #[test]
+fn ordinary_clean_opens_retire_dead_heads_without_a_manual_cleanup() {
+    let f = Fixture::new();
+    for _ in 0..6 {
+        let sessions = f.sessions();
+        assert!(
+            matches!(
+                api::inspect_open(&sessions, f.path()).unwrap(),
+                api::EditorOpening::Opened { .. }
+            ),
+            "a clean edition must keep opening without a prompt"
+        );
+    }
+    let drafts = f
+        .book
+        .parent()
+        .unwrap()
+        .join(".iriebook/translation/drafts");
+    let count = fs::read_dir(drafts).unwrap().count();
+    assert!(
+        count <= 3,
+        "clean opens must not accumulate dead heads; found {count}"
+    );
+}
+
+#[test]
 fn interrupted_publication_has_precedence_and_recovery_does_not_resume_a_branch() {
     let f = Fixture::new();
     let sessions = f.sessions();

@@ -1,11 +1,17 @@
 //! Library-bound ownership for portable editor branches. Navigation never reloads
 //! an existing session; external observations enter only through explicit Refresh.
+//!
+//! A clean open creates a fresh branch head rather than reusing an old one: a head is mutable,
+//! and two processes must never share one. The previous clean head contains no wording the
+//! saved manuscript does not already have, so history retention retires it. Dirty heads are
+//! never guessed around; they require explicit resume.
 
 use anyhow::{Context, Result, bail, ensure};
 use iriebook::{
     managers::{
         editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
-        generation_locks::ChapterGenerationLocks, source_structure::SourceStructureManager,
+        editorial_retention::EditorialRetentionManager, generation_locks::ChapterGenerationLocks,
+        source_structure::SourceStructureManager,
     },
     utilities::{
         editorial::{EditorialState, EditorialWorkspace},
@@ -22,6 +28,7 @@ use std::{
         Arc, Mutex, MutexGuard,
         atomic::{AtomicBool, Ordering},
     },
+    time::{Duration, Instant},
 };
 
 mod lifecycle;
@@ -109,7 +116,12 @@ struct Session {
     review: Option<RefreshReview>,
     source_matches_at_last_refresh: Option<bool>,
     requires_resume: bool,
+    last_retention: Instant,
 }
+
+/// A long editing session can orphan many text versions without ever closing. Retention is
+/// best-effort and throttled so ordinary saves do not pay for a directory scan each time.
+const RETENTION_INTERVAL: Duration = Duration::from_secs(10 * 60);
 
 pub struct EditorialSessions {
     settlement_busy: AtomicBool,
@@ -196,6 +208,28 @@ impl EditorialSessions {
                 after_recovery: false,
             });
         }
+        // A clean open starts a fresh branch head so two processes never share a mutable head.
+        // The previous clean heads are interchangeable with the saved baseline now; retire the
+        // dead ones before creating this session's head. Dirty heads returned above, and the
+        // retention pass refuses to guess around a pending write.
+        match EditorialRetentionManager.cleanup(&edition) {
+            Ok(report) if report.deleted_checkpoints > 0 || report.deleted_snapshots > 0 => {
+                tracing::info!(
+                    deleted_checkpoints = report.deleted_checkpoints,
+                    deleted_snapshots = report.deleted_snapshots,
+                    reclaimed_bytes = report.reclaimed_bytes,
+                    "Retired dead editorial history"
+                );
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(
+                    edition = %edition.display(),
+                    error = %format!("{error:#}"),
+                    "Editorial history retention was skipped"
+                );
+            }
+        }
         let workspace = self.editorial.initialize(&source, &edition)?;
         ensure!(
             !sessions.contains_key(&workspace.state.edition_id),
@@ -213,6 +247,7 @@ impl EditorialSessions {
                 review: None,
                 source_matches_at_last_refresh: None,
                 requires_resume: false,
+                last_retention: Instant::now(),
             },
         );
         Ok(EditorialOpeningState::Opened(Box::new(view(
@@ -284,6 +319,7 @@ impl EditorialSessions {
                 review: None,
                 source_matches_at_last_refresh: None,
                 requires_resume: false,
+                last_retention: Instant::now(),
             },
         );
         view(&sessions[&id], &self.drafts)
@@ -363,6 +399,7 @@ impl EditorialSessions {
                     .edit(&session.edition, &session.checkpoint, edit.id, &edit.text)?;
             session.review = None;
         }
+        let refresh_intent = matches!(&intent, EditorialIntent::Refresh);
         let result = match intent {
             EditorialIntent::Save => self
                 .drafts
@@ -398,6 +435,32 @@ impl EditorialSessions {
             }
             Err(error) => Some(format!("{error:#}")),
         };
+        if operation_error.is_none()
+            && !refresh_intent
+            && session.last_retention.elapsed() >= RETENTION_INTERVAL
+        {
+            match EditorialRetentionManager
+                .cleanup_protected(&session.edition, &[session.checkpoint.id])
+            {
+                Ok(report) if report.deleted_checkpoints > 0 || report.deleted_snapshots > 0 => {
+                    tracing::info!(
+                        deleted_checkpoints = report.deleted_checkpoints,
+                        deleted_snapshots = report.deleted_snapshots,
+                        reclaimed_bytes = report.reclaimed_bytes,
+                        "Retired dead editorial history after settlement"
+                    );
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(
+                        edition = %session.edition.display(),
+                        error = %format!("{error:#}"),
+                        "Editorial history retention was skipped after settlement"
+                    );
+                }
+            }
+            session.last_retention = Instant::now();
+        }
         Ok(EditorialSettlement {
             view: view(session, &self.drafts)?,
             operation_error,
