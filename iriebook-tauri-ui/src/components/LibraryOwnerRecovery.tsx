@@ -1,0 +1,49 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import { commands, type EditorLibraryStatus } from "../bindings";
+import { useAppContext } from "../contexts/AppContext";
+import { setError, setLibraryView } from "../contexts/actions";
+
+/** Explicit presentation reattachment to an observed Rust owner, never a switch. */
+export function LibraryOwnerRecovery() {
+  const { t } = useTranslation();
+  const { state, dispatch } = useAppContext();
+  const [status, setStatus] = useState<EditorLibraryStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setLocalError] = useState<string | null>(null);
+  const inspect = async () => {
+    setBusy(true); setStatus(null); setLocalError(null);
+    try {
+      const result = await commands.editorialInspectLibraryStatus();
+      if (result.status === "error") throw new Error(result.error);
+      setStatus(result.data);
+    } catch (error) { setLocalError(String(error)); }
+    finally { setBusy(false); }
+  };
+  const confirm = async () => {
+    if (!status) return;
+    setBusy(true); setLocalError(null);
+    try {
+      const result = await commands.editorialConfirmLibraryStatus(status, state.selectedFolder ?? "");
+      if (result.status === "error") throw new Error(result.error);
+      // One atomic view replacement: never pair the newly attached catalog with the
+      // previous folder or the previous catalog with the new folder.
+      dispatch(setLibraryView(result.data.presentation_path, result.data.books,
+        result.data.presentation_path !== state.selectedFolder ? (result.data.books.length ? 0 : null) : state.viewedBookIndex));
+      dispatch(setError(null)); setStatus(null);
+    } catch (error) { setLocalError(String(error)); }
+    finally { setBusy(false); }
+  };
+  if (!state.selectedFolder) return null;
+  return <section aria-label={t("editor.owner.title")} className="px-6 py-2">
+    <button type="button" disabled={busy || state.loading} onClick={() => void inspect()}>{t("editor.owner.inspect")}</button>
+    {error && <p role="alert">{error}</p>}
+    {status && <div role="status">
+      <p>{t("editor.owner.explanation")}</p>
+      <p>{t("editor.owner.displayed")}: <code>{state.selectedFolder}</code></p>
+      <p>{t("editor.owner.actual")}: <code>{status.library_path}</code></p>
+      <code>{status.generation}</code>
+      <button type="button" disabled={busy || state.loading} onClick={() => void confirm()}>{t("editor.owner.confirm")}</button>
+    </div>}
+  </section>;
+}

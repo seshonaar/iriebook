@@ -6,8 +6,11 @@
 //! - Converts newlines to paragraph breaks
 //! - Cleans up formatting artifacts
 
-use crate::engines::traits::MarkdownTransformEngine;
+use crate::engines::traits::{MarkdownTransformEngine, PreviousBooksOutcome};
 use crate::utilities::error::IrieBookError;
+use crate::utilities::publication_language::{
+    PreviousBooksLabels, PublicationLabels, tested_previous_books_labels,
+};
 use crate::utilities::types::{
     BookMetadata, BookRevisionInfo, CopyrightRenderingConfig, SeriesBook,
 };
@@ -24,14 +27,6 @@ use std::path::Path;
 
 const PREVIOUS_BOOKS_TEMPLATE_FILE: &str = "previous-books-template.md";
 const DEFAULT_PREVIOUS_BOOKS_TEMPLATE: &str = "{{#single_previous_book}}\n# {{previous_books_heading_singular}} {.previous-books-page .unnumbered .unlisted}\n{{/single_previous_book}}\n{{#multiple_previous_books}}\n# {{previous_books_heading_plural}} {.previous-books-page .unnumbered .unlisted}\n{{/multiple_previous_books}}\n\n<div class=\"previous-books-list\">\n\n{{#books}}\n<p class=\"previous-book-entry\"><span class=\"previous-book-number\">{{roman}}.</span> <span class=\"previous-book-title\"><em>{{title}}</em></span></p>\n{{/books}}\n\n</div>\n";
-const PREVIOUS_BOOKS_HEADING_SINGULAR_RO: &str =
-    include_str!("../../../assets/i18n/ro-RO/previous-books-heading-singular.txt");
-const PREVIOUS_BOOKS_HEADING_PLURAL_RO: &str =
-    include_str!("../../../assets/i18n/ro-RO/previous-books-heading-plural.txt");
-const PREVIOUS_BOOKS_HEADING_SINGULAR_EN: &str =
-    include_str!("../../../assets/i18n/en-US/previous-books-heading-singular.txt");
-const PREVIOUS_BOOKS_HEADING_PLURAL_EN: &str =
-    include_str!("../../../assets/i18n/en-US/previous-books-heading-plural.txt");
 
 fn render_pdf_only_copyright_block(config: &CopyrightRenderingConfig) -> Option<String> {
     match config {
@@ -373,22 +368,23 @@ impl MarkdownTransformEngine for MarkdownTransformer {
     fn generate_previous_books_page(
         &self,
         book_folder: &Path,
-        metadata: &BookMetadata,
+        labels: PublicationLabels,
         previous_books: &[SeriesBook],
-    ) -> Result<Option<String>, IrieBookError> {
+    ) -> Result<PreviousBooksOutcome, IrieBookError> {
         if previous_books.is_empty() {
-            return Ok(None);
+            return Ok(PreviousBooksOutcome::NotNeeded);
         }
 
         let template_path = book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE);
         if !template_path.exists() {
-            std::fs::write(
-                &template_path,
-                default_previous_books_template(metadata.language.as_deref()),
-            )
-            .map_err(|source| IrieBookError::FileWrite {
-                path: template_path.to_string_lossy().to_string(),
-                source,
+            if labels.previous_books.is_none() {
+                return Ok(PreviousBooksOutcome::SkippedNoLabels);
+            }
+            std::fs::write(&template_path, DEFAULT_PREVIOUS_BOOKS_TEMPLATE).map_err(|source| {
+                IrieBookError::FileWrite {
+                    path: template_path.to_string_lossy().to_string(),
+                    source,
+                }
             })?;
         }
 
@@ -398,35 +394,53 @@ impl MarkdownTransformEngine for MarkdownTransformer {
                 source,
             })?;
 
-        Ok(Some(render_previous_books_template(
-            &template,
-            previous_books,
-        )))
+        // The generated default keeps placeholders so a later language change is applied
+        // at render time. A user-edited template is still rendered, not overwritten.
+        let generated_default = is_generated_default(&template);
+        if generated_default && labels.previous_books.is_none() {
+            return Ok(PreviousBooksOutcome::SkippedNoLabels);
+        }
+        let template = if generated_default {
+            DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+        } else {
+            template.as_str()
+        };
+
+        Ok(PreviousBooksOutcome::Rendered(
+            render_previous_books_template(template, labels, previous_books),
+        ))
     }
 }
 
-fn default_previous_books_template(language: Option<&str>) -> String {
-    let (singular, plural) = previous_books_headings(language);
+/// Detect the current placeholder default and the exact legacy generated defaults that
+/// froze one tested language's headings into the file. Arbitrary custom heading text is
+/// intentionally not normalized into a match.
+fn is_generated_default(template: &str) -> bool {
+    template == DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+        || tested_previous_books_labels()
+            .iter()
+            .any(|labels| template == legacy_generated_default(*labels).as_str())
+}
+
+fn legacy_generated_default(labels: PreviousBooksLabels) -> String {
     DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+        .replace("{{previous_books_heading_singular}}", labels.singular)
+        .replace("{{previous_books_heading_plural}}", labels.plural)
+}
+
+fn render_previous_books_template(
+    template: &str,
+    labels: PublicationLabels,
+    previous_books: &[SeriesBook],
+) -> String {
+    let (singular, plural) = labels
+        .previous_books
+        .map(|labels| (labels.singular, labels.plural))
+        .unwrap_or(("", ""));
+    let template = template
         .replace("{{previous_books_heading_singular}}", singular)
-        .replace("{{previous_books_heading_plural}}", plural)
-}
-
-fn previous_books_headings(language: Option<&str>) -> (&'static str, &'static str) {
-    match language.and_then(|language| language.split(['-', '_']).next()) {
-        Some("en") => (
-            PREVIOUS_BOOKS_HEADING_SINGULAR_EN.trim(),
-            PREVIOUS_BOOKS_HEADING_PLURAL_EN.trim(),
-        ),
-        _ => (
-            PREVIOUS_BOOKS_HEADING_SINGULAR_RO.trim(),
-            PREVIOUS_BOOKS_HEADING_PLURAL_RO.trim(),
-        ),
-    }
-}
-
-fn render_previous_books_template(template: &str, previous_books: &[SeriesBook]) -> String {
-    let template = render_previous_books_conditionals(template, previous_books.len());
+        .replace("{{previous_books_heading_plural}}", plural);
+    let template = render_previous_books_conditionals(&template, previous_books.len());
     let Some(block_start) = template.find("{{#books}}") else {
         return template;
     };
@@ -1061,9 +1075,30 @@ fn strip_one_leading_blank_line(markdown: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::utilities::publication_language::PublicationLanguageProfile;
     use crate::utilities::types::{CopyrightRenderingConfig, Identifier};
     use std::fs;
     use tempfile::TempDir;
+
+    fn labels_for(language: &str) -> PublicationLabels {
+        PublicationLanguageProfile::resolve(None, Some(language))
+            .profile
+            .labels()
+    }
+
+    fn rendered(outcome: PreviousBooksOutcome) -> String {
+        match outcome {
+            PreviousBooksOutcome::Rendered(page) => page,
+            other => panic!("expected rendered previous-books page, got {other:?}"),
+        }
+    }
+
+    fn legacy_generated_template(language: &str) -> String {
+        let labels = labels_for(language).previous_books.unwrap();
+        DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+            .replace("{{previous_books_heading_singular}}", labels.singular)
+            .replace("{{previous_books_heading_plural}}", labels.plural)
+    }
 
     // ==========================================
     // Chapter Renumbering Tests (TDD)
@@ -2192,8 +2227,8 @@ More text.
         }];
 
         let page = transformer
-            .generate_previous_books_page(book_folder, &BookMetadata::default(), &previous_books)
-            .unwrap()
+            .generate_previous_books_page(book_folder, labels_for("ro"), &previous_books)
+            .map(rendered)
             .unwrap();
 
         assert!(book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE).exists());
@@ -2208,10 +2243,6 @@ More text.
         let transformer = MarkdownTransformer;
         let temp_dir = TempDir::new().unwrap();
         let book_folder = temp_dir.path();
-        let metadata = BookMetadata {
-            language: Some("en-US".to_string()),
-            ..Default::default()
-        };
         let previous_books = vec![
             SeriesBook {
                 title: "First volume".to_string(),
@@ -2226,8 +2257,8 @@ More text.
         ];
 
         let page = transformer
-            .generate_previous_books_page(book_folder, &metadata, &previous_books)
-            .unwrap()
+            .generate_previous_books_page(book_folder, labels_for("en-US"), &previous_books)
+            .map(rendered)
             .unwrap();
 
         assert!(page.contains("Previous books"));
@@ -2239,11 +2270,9 @@ More text.
         let transformer = MarkdownTransformer;
         let temp_dir = TempDir::new().unwrap();
         let book_folder = temp_dir.path();
-        fs::write(
-            book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE),
-            "## Previous volumes\n\n{{#books}}\n{{roman}}. {{title}} de {{author}}\n{{/books}}",
-        )
-        .unwrap();
+        let template =
+            "## Previous volumes\n\n{{#books}}\n{{roman}}. {{title}} de {{author}}\n{{/books}}";
+        fs::write(book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE), template).unwrap();
         let previous_books = vec![
             SeriesBook {
                 title: "Primul volum".to_string(),
@@ -2260,13 +2289,196 @@ More text.
         ];
 
         let page = transformer
-            .generate_previous_books_page(book_folder, &BookMetadata::default(), &previous_books)
-            .unwrap()
+            .generate_previous_books_page(book_folder, labels_for("fr"), &previous_books)
+            .map(rendered)
             .unwrap();
 
+        assert_eq!(
+            fs::read_to_string(book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE)).unwrap(),
+            template
+        );
         assert!(page.contains("## Previous volumes"));
         assert!(page.contains("II. Al doilea volum de Iulia Balint"));
         assert!(!page.contains("Cărțile anterioare"));
+    }
+
+    #[test]
+    fn generated_default_updates_headings_when_language_changes() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let ro = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("ro"), &previous_books)
+                .unwrap(),
+        );
+        let en = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("en"), &previous_books)
+                .unwrap(),
+        );
+
+        assert!(ro.contains("Cartea anterioară"));
+        assert!(en.contains("Previous book"));
+        assert!(!en.contains("Cartea anterioară"));
+        assert_eq!(
+            fs::read_to_string(book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE)).unwrap(),
+            DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+        );
+    }
+
+    #[test]
+    fn generated_default_skips_for_generic_instead_of_rendering_stale_headings() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let _ = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("ro"), &previous_books)
+                .unwrap(),
+        );
+        let generic = transformer
+            .generate_previous_books_page(book_folder, labels_for("fr"), &previous_books)
+            .unwrap();
+
+        assert_eq!(generic, PreviousBooksOutcome::SkippedNoLabels);
+    }
+
+    #[test]
+    fn legacy_generated_default_updates_headings_when_language_changes() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        fs::write(
+            book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE),
+            legacy_generated_template("ro"),
+        )
+        .unwrap();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let page = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("en"), &previous_books)
+                .unwrap(),
+        );
+
+        assert!(page.contains("Previous book"));
+        assert!(!page.contains("Cartea anterioară"));
+    }
+
+    #[test]
+    fn custom_heading_in_default_structure_is_not_classified_as_generated() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        let template = DEFAULT_PREVIOUS_BOOKS_TEMPLATE
+            .replace("{{previous_books_heading_singular}}", "My Books")
+            .replace("{{previous_books_heading_plural}}", "My Books");
+        fs::write(book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE), template).unwrap();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let tested = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("en"), &previous_books)
+                .unwrap(),
+        );
+        let generic = rendered(
+            transformer
+                .generate_previous_books_page(book_folder, labels_for("fr"), &previous_books)
+                .unwrap(),
+        );
+
+        assert!(tested.contains("My Books"));
+        assert!(generic.contains("My Books"));
+    }
+
+    #[test]
+    fn legacy_generated_default_skips_for_generic() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        fs::write(
+            book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE),
+            legacy_generated_template("ro"),
+        )
+        .unwrap();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let outcome = transformer
+            .generate_previous_books_page(book_folder, labels_for("fr"), &previous_books)
+            .unwrap();
+
+        assert_eq!(outcome, PreviousBooksOutcome::SkippedNoLabels);
+    }
+
+    #[test]
+    fn generic_with_previous_books_and_no_template_skips() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let result = transformer
+            .generate_previous_books_page(book_folder, labels_for("fr"), &previous_books)
+            .unwrap();
+
+        assert_eq!(result, PreviousBooksOutcome::SkippedNoLabels);
+        assert!(!book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE).exists());
+    }
+
+    #[test]
+    fn generic_custom_template_renders_heading_placeholders_empty() {
+        let transformer = MarkdownTransformer;
+        let temp_dir = TempDir::new().unwrap();
+        let book_folder = temp_dir.path();
+        fs::write(
+            book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE),
+            "{{#single_previous_book}}\n# {{previous_books_heading_singular}}\n{{/single_previous_book}}\n{{#books}}\n{{title}}\n{{/books}}",
+        )
+        .unwrap();
+        let previous_books = vec![SeriesBook {
+            title: "Primul volum".to_string(),
+            roman_position: "I".to_string(),
+            ..Default::default()
+        }];
+
+        let page = transformer
+            .generate_previous_books_page(book_folder, labels_for("fr"), &previous_books)
+            .map(rendered)
+            .unwrap();
+
+        assert!(page.contains("# \n"));
+        assert!(page.contains("Primul volum"));
+        assert!(!page.contains("Previous book"));
+        assert!(!page.contains("Cartea anterioară"));
     }
 
     #[test]
@@ -2293,8 +2505,8 @@ More text.
         ];
 
         let page = transformer
-            .generate_previous_books_page(book_folder, &BookMetadata::default(), &previous_books)
-            .unwrap()
+            .generate_previous_books_page(book_folder, labels_for("en"), &previous_books)
+            .map(rendered)
             .unwrap();
 
         assert!(page.contains("# Many previous books"));

@@ -1,4 +1,5 @@
 use anyhow::{Result, bail};
+use iriebook::resource_access::companion_target::ensure_blurb_file;
 use serde::Serialize;
 use specta::Type;
 use std::fs;
@@ -37,11 +38,16 @@ pub fn ensure_book_satellite_file(book_path: &Path, file_name: &str) -> Result<P
     let book_dir = book_path
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Book file has no parent directory"))?;
-    let satellite_path = book_dir.join(file_name);
-
-    if !satellite_path.exists() {
-        fs::write(&satellite_path, "")?;
-    }
+    let satellite_path = if file_name.eq_ignore_ascii_case("blurb.md") {
+        ensure_blurb_file(book_dir)
+            .map_err(|error| anyhow::anyhow!("Could not ensure blurb: {error:?}"))?
+    } else {
+        let satellite_path = book_dir.join(file_name);
+        if !satellite_path.exists() {
+            fs::write(&satellite_path, "")?;
+        }
+        satellite_path
+    };
 
     Ok(satellite_path)
 }
@@ -63,6 +69,19 @@ mod tests {
         assert!(satellite_path.exists());
         assert_eq!(fs::read_to_string(satellite_path)?, "");
 
+        Ok(())
+    }
+
+    #[test]
+    fn preserves_an_existing_blurb() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let book_path = temp_dir.path().join("book.md");
+        fs::write(&book_path, "# Book")?;
+        fs::write(temp_dir.path().join("blurb.md"), "Keep the blurb")?;
+
+        let satellite_path = ensure_book_satellite_file(&book_path, "blurb.md")?;
+        assert_eq!(satellite_path, temp_dir.path().join("blurb.md"));
+        assert_eq!(fs::read_to_string(satellite_path)?, "Keep the blurb");
         Ok(())
     }
 

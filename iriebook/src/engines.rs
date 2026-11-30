@@ -17,7 +17,24 @@ pub mod traits;
 
 pub mod help;
 
+use std::sync::Arc;
+use traits::{GoogleDocsImageDirectiveEngine, ImageReferenceValidationEngine};
+
+/// Build the default publication image-reference validator without exposing its concrete
+/// implementation outside the engine layer.
+pub fn default_image_reference_validator() -> Arc<dyn ImageReferenceValidationEngine> {
+    Arc::new(text_processing::image_references::ImageReferenceValidator)
+}
+
+/// Build the default Google Docs image-directive expander without exposing its concrete
+/// implementation outside the engine layer.
+pub fn default_google_docs_image_expander() -> Arc<dyn GoogleDocsImageDirectiveEngine> {
+    Arc::new(text_processing::google_docs_images::GoogleDocsImageDirectiveExpander)
+}
+
 pub mod text_processing {
+    pub(crate) mod google_docs_images;
+    pub(crate) mod image_references;
     pub mod markdown_transform;
     pub mod quote_fixer;
     pub mod whitespace_trimmer;
@@ -25,8 +42,14 @@ pub mod text_processing {
 }
 
 pub mod analysis {
+    pub mod analysis_config;
     pub mod word_analyzer;
 }
+pub mod epub_markdown;
+pub(crate) mod epub_markdown_style;
+pub mod epub_metadata;
+pub(crate) mod epub_styles;
+pub mod quote_scan;
 
 pub mod validation {
     pub mod validator;
@@ -34,4 +57,33 @@ pub mod validation {
 
 pub mod comparison {
     pub mod differ;
+}
+
+pub mod translation {
+    pub mod application;
+    pub mod assessment;
+    pub mod assessment_prompt;
+    pub mod assessment_verification;
+    pub mod chapters;
+    pub mod companion_prompt;
+    pub mod context_budget;
+    pub mod contracts;
+    pub mod editorial_adoption;
+    pub mod editorial_state;
+    pub mod auto_targeting;
+    pub mod editorial_validation;
+    pub mod generation_assembly;
+    pub mod generation_validation;
+    pub mod guidance;
+    pub mod knowledge_revision_prompt;
+    pub mod knowledge_selection;
+    pub mod packing;
+    pub mod prompt_assembly;
+    pub mod protocol;
+    pub mod series_selection;
+    pub mod source_coverage;
+    pub mod source_evolution;
+    pub mod source_structure;
+    pub mod source_update_planning;
+    pub mod source_update_prompt;
 }

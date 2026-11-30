@@ -4,13 +4,13 @@ use crate::state::AppStateHolder;
 use iriebook::utilities::types::{PdfPageProfile, PdfProfileImageKind};
 use iriebook_ui_common::ui_state::{BookInfo, PublishEnabled, WordStatsEnabled};
 use iriebook_ui_common::{
-    AddBookResult, AnalysisResponse, BatchProcessor, BookConfig, BookListChangedEvent,
-    BookMetadata, BookOutputLink, ChangeBookResult, CoverReloadEvent, CoverStatus, PdfProfileState,
-    ProcessingUpdateEvent, add_book_with_rescan, book_scanner, change_book_with_rescan,
-    check_for_duplicate, collect_distinct_authors, collect_distinct_series,
-    delete_book_with_rescan, get_available_book_outputs, get_or_compute_analysis,
-    get_pdf_profile_state, load_book_config, load_metadata, replace_pdf_profile_image_slot,
-    save_book_config, save_metadata, set_active_pdf_profile,
+    AddBookError, AddBookErrorCode, AddBookResult, AnalysisResponse, BatchProcessor, BookConfig,
+    BookListChangedEvent, BookMetadata, BookOutputLink, ChangeBookResult, CoverReloadEvent,
+    CoverStatus, PdfProfileState, ProcessingUpdateEvent, add_book_with_rescan, book_scanner,
+    change_book_with_rescan, check_for_duplicate, collect_distinct_authors, collect_distinct_series,
+    delete_book_with_rescan, get_available_book_outputs, get_pdf_profile_state, load_book_config,
+    load_metadata, replace_pdf_profile_image_slot, save_book_config, save_metadata,
+    set_active_pdf_profile,
 };
 use std::path::PathBuf;
 use tauri::State;
@@ -26,11 +26,18 @@ pub fn scan_books(
     app_state_holder: State<AppStateHolder>,
 ) -> Result<Vec<BookInfo>, String> {
     let path_buf = PathBuf::from(path);
+    let books = book_scanner::scan_for_books(&path_buf).map_err(|e| e.to_string())?;
 
     // Initialize AppState with this workspace path
-    app_state_holder.initialize(path_buf.clone());
+    app_state_holder.initialize(path_buf.clone())?;
 
-    // Set up cover loaded callback to emit events
+    bind_cover_events(&app, &app_state_holder);
+
+    Ok(books)
+}
+
+pub(crate) fn bind_cover_events(app: &tauri::AppHandle, app_state_holder: &AppStateHolder) {
+    // Desktop event wiring follows whichever shared owner is now active.
     if let Some(app_state) = app_state_holder.get() {
         let app_handle = app.clone();
         let book_ui_manager = app_state.book_ui_manager();
@@ -39,8 +46,6 @@ pub fn scan_books(
             let _ = CoverReloadEvent { book_path }.emit(&app_handle);
         });
     }
-
-    book_scanner::scan_for_books(&path_buf).map_err(|e| e.to_string())
 }
 
 // ============= COVER IMAGES =============
@@ -197,11 +202,19 @@ pub async fn start_processing(
 
 #[tauri::command]
 #[specta::specta]
-pub fn add_book(workspace_root: String, source_md: String) -> Result<AddBookResult, String> {
+pub fn add_book(
+    state: State<'_, AppStateHolder>,
+    workspace_root: String,
+    source_md: String,
+) -> Result<AddBookResult, AddBookError> {
     let workspace = PathBuf::from(workspace_root);
     let source = PathBuf::from(source_md);
+    let app_state = state.get().ok_or_else(|| AddBookError {
+        code: AddBookErrorCode::Unknown,
+        message: "App state not initialized".to_string(),
+    })?;
 
-    add_book_with_rescan(&workspace, &source).map_err(|e| e.to_string())
+    add_book_with_rescan(&workspace, &source, &app_state.epub_import_manager())
 }
 
 #[tauri::command]
@@ -241,12 +254,17 @@ pub fn change_book_file(
 #[tauri::command]
 #[specta::specta]
 pub fn get_book_analysis(
+    state: State<'_, AppStateHolder>,
     book_path: String,
+    library_path: String,
     force_refresh: bool,
 ) -> Result<AnalysisResponse, String> {
-    let path = PathBuf::from(book_path);
-
-    get_or_compute_analysis(&path, force_refresh)
+    let app_state = state.for_library(Some(&library_path))?;
+    app_state.analysis_service().get_or_compute(
+        &PathBuf::from(book_path),
+        std::path::Path::new(&library_path),
+        force_refresh,
+    )
 }
 
 #[tauri::command]

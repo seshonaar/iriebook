@@ -6,13 +6,10 @@ use crate::utilities::types::PdfProfileTitlePageDocument;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-const DEFAULT_EXCLUDED_WORDS: &[&str] = &[
-    // Common Romanian words that's > 3 chars
-    "într", "care", "este", "sunt", "dacă", "pentru",
-];
-
+/// Compatibility view for callers that need the merged raw PDF settings and explicit
+/// analysis words. It never carries language policy or legacy-default provenance.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct IrieBookConfig {
     #[serde(default)]
@@ -21,10 +18,79 @@ pub struct IrieBookConfig {
     pub pdf: PdfConfig,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// Raw on-disk config. `word_analysis` keeps the storage-format provenance marker; the
+/// analyzer never sees this type.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct RawIrieBookConfig {
+    #[serde(default)]
+    pub word_analysis: WordAnalysisConfigLayer,
+    #[serde(default)]
+    pub pdf: PdfConfig,
+}
+
+/// Engine-facing analysis config. Language policy and storage provenance stay outside it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct WordAnalysisConfig {
-    #[serde(default = "default_excluded_words")]
+    #[serde(default)]
     pub excluded_words: HashSet<String>,
+}
+
+/// Raw analysis section, including the config-format version marker. Missing/zero means a
+/// legacy section; version 2 means current explicit config.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WordAnalysisConfigLayer {
+    #[serde(default)]
+    pub defaults_version: u32,
+    #[serde(flatten)]
+    pub config: WordAnalysisConfig,
+}
+
+impl Default for WordAnalysisConfigLayer {
+    fn default() -> Self {
+        Self {
+            defaults_version: 2,
+            config: WordAnalysisConfig::default(),
+        }
+    }
+}
+
+/// One raw config layer and the issue that prevented it from loading, if any.
+#[derive(Debug, Clone, Default)]
+pub struct ConfigLayer {
+    pub config: Option<RawIrieBookConfig>,
+    pub issue: Option<String>,
+}
+
+/// Raw global and library-root config layers. A malformed layer does not discard a valid
+/// one; publication can warn and use what loaded, analysis can surface the issue typed.
+#[derive(Debug, Clone, Default)]
+pub struct ConfigLayers {
+    pub global: ConfigLayer,
+    pub local: ConfigLayer,
+}
+
+impl ConfigLayers {
+    pub fn issues(&self) -> impl Iterator<Item = &str> {
+        [self.global.issue.as_deref(), self.local.issue.as_deref()]
+            .into_iter()
+            .flatten()
+    }
+
+    pub fn has_issues(&self) -> bool {
+        self.issues().next().is_some()
+    }
+
+    /// Existing PDF precedence: defaults, then global, then library-root.
+    pub fn merged_pdf(&self) -> PdfConfig {
+        let mut pdf = PdfConfig::default();
+        if let Some(global) = &self.global.config {
+            pdf = global.pdf.clone();
+        }
+        if let Some(local) = &self.local.config {
+            pdf = local.pdf.clone();
+        }
+        pdf
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -57,14 +123,6 @@ pub struct PdfConfig {
     pub pdf_engine: String,
 }
 
-impl Default for WordAnalysisConfig {
-    fn default() -> Self {
-        Self {
-            excluded_words: default_excluded_words(),
-        }
-    }
-}
-
 impl Default for PdfConfig {
     fn default() -> Self {
         Self {
@@ -83,13 +141,6 @@ impl Default for PdfConfig {
             pdf_engine: default_pdf_engine(),
         }
     }
-}
-
-fn default_excluded_words() -> HashSet<String> {
-    DEFAULT_EXCLUDED_WORDS
-        .iter()
-        .map(|s| s.to_string())
-        .collect()
 }
 
 fn default_pdf_enabled() -> bool {
@@ -140,39 +191,60 @@ fn default_pdf_engine() -> String {
     "xelatex".to_string()
 }
 
-/// Load configuration with merging: defaults + global + local
-///
-/// All three levels are merged together:
-/// - Defaults provide base Romanian stopwords
-/// - Global config adds user-wide customizations
-/// - Local config adds project-specific customizations
+/// Load raw configuration for callers that only need merged PDF settings and explicit
+/// analysis words. This is a compatibility helper: it does not apply language defaults,
+/// legacy-default interpretation or cache policy.
 pub fn load_config(current_dir: &Path) -> Result<IrieBookConfig> {
-    // Start with defaults
+    let layers = load_config_layers(current_dir);
     let mut config = IrieBookConfig::default();
 
-    // Merge global config (~/.iriebook/config.json)
-    if let Some(home) = dirs::home_dir() {
-        let global_config = home.join(".iriebook/config.json");
-        if let Ok(global) = try_load_config(&global_config) {
+    for layer in [&layers.global, &layers.local] {
+        if let Some(raw) = &layer.config {
             config
                 .word_analysis
                 .excluded_words
-                .extend(global.word_analysis.excluded_words);
-            config.pdf = global.pdf;
+                .extend(raw.word_analysis.config.excluded_words.clone());
+            config.pdf = raw.pdf.clone();
         }
     }
 
-    // Merge local config
-    let local_config = current_dir.join("config.json");
-    if let Ok(local) = try_load_config(&local_config) {
-        config
-            .word_analysis
-            .excluded_words
-            .extend(local.word_analysis.excluded_words);
-        config.pdf = local.pdf;
-    }
-
     Ok(config)
+}
+
+/// Load the raw global and library-root layers. A missing file is an absent layer; a
+/// malformed file is retained as a per-layer issue so the other valid layer is preserved.
+/// Language policy is applied later by the core composer.
+pub fn load_config_layers(current_dir: &Path) -> ConfigLayers {
+    load_config_layers_with_home(current_dir, dirs::home_dir().as_deref())
+}
+
+pub(crate) fn load_config_layers_with_home(
+    current_dir: &Path,
+    home: Option<&Path>,
+) -> ConfigLayers {
+    let global = home
+        .map(|home| ConfigLayer::from_path(home.join(".iriebook/config.json")))
+        .unwrap_or_default();
+    let local = ConfigLayer::from_path(current_dir.join("config.json"));
+    ConfigLayers { global, local }
+}
+
+impl ConfigLayer {
+    fn from_path(path: PathBuf) -> Self {
+        if !path.exists() {
+            return Self::default();
+        }
+        match try_load_config(&path) {
+            Ok(config) => Self {
+                config: Some(config),
+                issue: None,
+            },
+            Err(error) => Self {
+                config: None,
+                issue: Some(format!("{}: {error}", path.display())),
+            },
+        }
+    }
 }
 
 /// Create or update the editable library-root config with missing default sections.
@@ -180,7 +252,7 @@ pub fn load_config(current_dir: &Path) -> Result<IrieBookConfig> {
 /// Existing valid settings are preserved. Invalid JSON is never overwritten.
 pub fn ensure_config_defaults(config_root: &Path) -> Result<()> {
     let config_path = config_root.join("config.json");
-    let default_value = serde_json::to_value(IrieBookConfig::default())
+    let mut default_value = serde_json::to_value(RawIrieBookConfig::default())
         .context("Failed to serialize default config")?;
 
     if !config_path.exists() {
@@ -204,6 +276,15 @@ pub fn ensure_config_defaults(config_root: &Path) -> Result<()> {
     }
     if !default_value.is_object() {
         anyhow::bail!("Default config root must be a JSON object");
+    }
+
+    // Never promote an existing legacy section by stamping a new version onto it. Only a
+    // newly created file or a newly added word_analysis section gets version 2.
+    if current.get("word_analysis").is_some()
+        && let Some(default_word_analysis) =
+            default_value.get_mut("word_analysis").and_then(|value| value.as_object_mut())
+    {
+        default_word_analysis.remove("defaults_version");
     }
 
     let changed = merge_missing_defaults(&mut current, &default_value);
@@ -242,13 +323,13 @@ fn merge_missing_defaults(current: &mut serde_json::Value, defaults: &serde_json
     changed
 }
 
-fn try_load_config(path: &Path) -> Result<IrieBookConfig> {
+fn try_load_config(path: &Path) -> Result<RawIrieBookConfig> {
     if !path.exists() {
         anyhow::bail!("Config file does not exist");
     }
 
     let content = std::fs::read_to_string(path)?;
-    let config: IrieBookConfig = serde_json::from_str(&content)?;
+    let config: RawIrieBookConfig = serde_json::from_str(&content)?;
     Ok(config)
 }
 
@@ -263,15 +344,13 @@ mod tests {
         let temp_dir = TempDir::new()?;
         let config = load_config(temp_dir.path())?;
 
-        assert!(config.word_analysis.excluded_words.contains("care"));
-        assert!(config.word_analysis.excluded_words.contains("este"));
-        assert!(config.word_analysis.excluded_words.contains("sunt"));
+        assert!(config.word_analysis.excluded_words.is_empty());
 
         Ok(())
     }
 
     #[test]
-    fn loads_local_config_and_merges_with_defaults() -> Result<()> {
+    fn loads_local_config_without_language_defaults() -> Result<()> {
         let temp_dir = TempDir::new()?;
         let config_path = temp_dir.path().join("config.json");
 
@@ -286,29 +365,27 @@ mod tests {
 
         let config = load_config(temp_dir.path())?;
 
-        // Local words should be present
         assert!(config.word_analysis.excluded_words.contains("custom1"));
         assert!(config.word_analysis.excluded_words.contains("custom2"));
-
-        // Defaults should still be present (merged, not replaced)
-        assert!(config.word_analysis.excluded_words.contains("care"));
-        assert!(config.word_analysis.excluded_words.contains("este"));
-        assert!(config.word_analysis.excluded_words.contains("pentru"));
+        assert!(!config.word_analysis.excluded_words.contains("care"));
+        assert!(!config.word_analysis.excluded_words.contains("este"));
+        assert!(!config.word_analysis.excluded_words.contains("pentru"));
 
         Ok(())
     }
 
     #[test]
-    fn invalid_json_falls_back_to_defaults() -> Result<()> {
+    fn invalid_json_falls_back_to_neutral_raw_config() -> Result<()> {
         let temp_dir = TempDir::new()?;
         let config_path = temp_dir.path().join("config.json");
 
         // Write malformed JSON
         fs::write(&config_path, "{ invalid json }")?;
 
-        // Should fall back to defaults without crashing
+        // The compatibility loader ignores the bad layer; language defaults belong to the
+        // analysis composer, not this raw config.
         let config = load_config(temp_dir.path())?;
-        assert!(config.word_analysis.excluded_words.contains("care"));
+        assert!(config.word_analysis.excluded_words.is_empty());
 
         Ok(())
     }
@@ -322,15 +399,13 @@ mod tests {
     }
 
     #[test]
-    fn default_config_has_romanian_stopwords() {
+    fn default_config_has_no_language_specific_words() {
         let config = IrieBookConfig::default();
+        assert!(config.word_analysis.excluded_words.is_empty());
 
-        assert!(config.word_analysis.excluded_words.contains("într"));
-        assert!(config.word_analysis.excluded_words.contains("care"));
-        assert!(config.word_analysis.excluded_words.contains("este"));
-        assert!(config.word_analysis.excluded_words.contains("sunt"));
-        assert!(config.word_analysis.excluded_words.contains("dacă"));
-        assert!(config.word_analysis.excluded_words.contains("pentru"));
+        let raw = RawIrieBookConfig::default();
+        assert_eq!(raw.word_analysis.defaults_version, 2);
+        assert!(raw.word_analysis.config.excluded_words.is_empty());
     }
 
     #[test]
@@ -362,7 +437,8 @@ mod tests {
 
         let config = try_load_config(&config_path)?;
         assert_eq!(config.pdf, PdfConfig::default());
-        assert!(config.word_analysis.excluded_words.contains("care"));
+        assert_eq!(config.word_analysis.defaults_version, 2);
+        assert!(config.word_analysis.config.excluded_words.is_empty());
 
         Ok(())
     }
@@ -387,7 +463,8 @@ mod tests {
         assert!(value.get("pdf").is_some());
 
         let config = try_load_config(&config_path)?;
-        assert!(config.word_analysis.excluded_words.contains("custom"));
+        assert_eq!(config.word_analysis.defaults_version, 0);
+        assert!(config.word_analysis.config.excluded_words.contains("custom"));
         assert_eq!(config.pdf, PdfConfig::default());
 
         Ok(())
@@ -412,6 +489,8 @@ mod tests {
         assert_eq!(config.pdf.font_family, "Liberation Serif");
         assert_eq!(config.pdf.page_width, "5.5in");
         assert_eq!(config.pdf.inner_margin, "2.2cm");
+        assert_eq!(config.word_analysis.defaults_version, 2);
+        assert!(config.word_analysis.config.excluded_words.is_empty());
 
         Ok(())
     }
@@ -427,23 +506,8 @@ mod tests {
 
         Ok(())
     }
-
-    #[test]
-    fn default_excluded_words_function_returns_correct_set() {
-        let excluded = default_excluded_words();
-
-        // Check prepositions
-        assert!(excluded.contains("într"));
-        assert!(excluded.contains("pentru"));
-
-        // Check pronouns
-        assert!(excluded.contains("care"));
-
-        // Check verbs
-        assert!(excluded.contains("este"));
-        assert!(excluded.contains("sunt"));
-
-        // Check conjunctions
-        assert!(excluded.contains("dacă"));
-    }
 }
+
+#[cfg(test)]
+#[path = "config_m7_tests.rs"]
+mod m7_tests;

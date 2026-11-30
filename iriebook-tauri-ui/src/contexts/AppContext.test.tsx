@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { appReducer, initialState, type AppState } from "./AppContext";
 import {
   setSession,
-  setBooks,
+  applyBookCollection,
   toggleBook,
   toggleAllBooks,
   setProcessing,
@@ -80,8 +80,8 @@ describe("appReducer", () => {
     });
   });
 
-  describe("SET_BOOKS", () => {
-    it("should set books with sorting applied", () => {
+  describe("APPLY_BOOK_COLLECTION", () => {
+    it("renders the backend collection in its supplied order", () => {
       const books: BookInfo[] = [
         createMockBook({
           path: "/path/b" as any,
@@ -95,16 +95,16 @@ describe("appReducer", () => {
         }),
       ];
 
-      const newState = appReducer(initialState, setBooks(books));
+      const newState = appReducer(initialState, applyBookCollection({ books, viewed_book_index: 1 }));
 
-      // Should be sorted by author (Alpha before Zeta)
+      // Ordering and identity matching are Rust policies, not reducer policies.
       expect(newState.books).toHaveLength(2);
-      expect(newState.books[0].metadata?.author).toBe("Alpha Author");
-      expect(newState.books[1].metadata?.author).toBe("Zeta Author");
+      expect(newState.books).toBe(books);
+      expect(newState.viewedBookIndex).toBe(1);
     });
 
     it("should handle empty books array", () => {
-      const newState = appReducer(initialState, setBooks([]));
+      const newState = appReducer(initialState, applyBookCollection({ books: [], viewed_book_index: null }));
       expect(newState.books).toEqual([]);
     });
   });
@@ -568,6 +568,13 @@ describe("appReducer", () => {
   });
 
   describe("SET_ACTIVE_TAB", () => {
+    it("remembers Translations as a static tab when returning from a diff", () => {
+      const translations = appReducer(initialState, setActiveTab("translations"));
+      expect(translations.lastActiveStaticTab).toBe("translations");
+      const diff = appReducer(translations, openDiffTab({ commitHash: "abc", filePath: "manuscript.md", title: "Changes", diffData: createMockDiffComparison() }));
+      const closed = appReducer(diff, closeDiffTab(diff.activeTab));
+      expect(closed.activeTab).toBe("translations");
+    });
     it("should update lastActiveStaticTab when switching to static tab", () => {
       const state: AppState = {
         ...initialState,

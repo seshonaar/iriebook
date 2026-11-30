@@ -19,9 +19,11 @@
 mod git_access;
 mod google_docs_access;
 mod publication_access;
+mod translation_provider;
 
 pub use git_access::{GitCall, MockGitAccess};
 pub use google_docs_access::{GoogleDocsCall, MockGoogleDocsAccess};
 pub use publication_access::{
     ArchiveCall, CalibreCall, MockArchiveAccess, MockCalibreAccess, MockPandocAccess, PandocCall,
 };
+pub use translation_provider::ScriptedProvider;

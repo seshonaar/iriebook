@@ -13,13 +13,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-/// Cached analysis data stored in irie/analysis.json
+/// Cached analysis data stored in irie/analysis.json.
+///
+/// The typed key carries the format version, content mtime, language, defaults identity
+/// and canonical word digest. Old shapes fail to parse and are treated as a cache miss by
+/// the analysis service.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedAnalysis {
-    /// Cache format version for future compatibility
-    pub version: u32,
-    /// Unix timestamp when the book was last modified
-    pub book_modified_timestamp: u64,
+    pub key: crate::utilities::analysis_cache_key::AnalysisCacheKey,
     /// Unix timestamp when analysis was performed
     pub analysis_timestamp: u64,
     /// The actual analysis statistics
@@ -180,17 +181,13 @@ pub fn get_output_file_name(input_path: &Path) -> Result<PathBuf, anyhow::Error>
 }
 
 pub fn get_book_folder_file(input_path: &Path, file: &str) -> Result<PathBuf, anyhow::Error> {
-    let parent = input_path.parent();
-
-    match parent {
-        Some(dir) => Ok(dir.join(file)),
-        None => Ok(PathBuf::from(file)),
-    }
+    Ok(get_book_folder(input_path).join(file))
 }
 
 pub fn get_book_folder(input_path: &Path) -> PathBuf {
     input_path
         .parent()
+        .filter(|path| !path.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .unwrap_or_else(|| PathBuf::from("."))
 }
@@ -509,19 +506,21 @@ pub fn replace_pdf_profile_image(
 ///
 /// Validates before saving, uses atomic write pattern
 pub fn save_metadata(book_path: &Path, metadata: &BookMetadata) -> Result<()> {
-    // Validate first
+    save_metadata_exact(book_path, &metadata.clone().with_predefined_defaults())
+}
+
+/// Save metadata exactly as supplied, without applying predefined defaults.
+///
+/// This is for imports that must preserve an absent cover/rights field. Validation and the
+/// atomic YAML write are shared with `save_metadata`.
+pub fn save_metadata_exact(book_path: &Path, metadata: &BookMetadata) -> Result<()> {
     metadata
         .validate()
         .map_err(|e| anyhow::anyhow!("Validation failed: {}", e))?;
 
     let metadata_path = get_book_folder_file(book_path, "metadata.yaml")?;
-
-    // Ensure predefined defaults are set
-    let metadata_with_defaults = metadata.clone().with_predefined_defaults();
-
-    // Serialize with frontmatter delimiters
-    let yaml_content = serde_yaml::to_string(&metadata_with_defaults)
-        .context("Failed to serialize metadata to YAML")?;
+    let yaml_content =
+        serde_yaml::to_string(metadata).context("Failed to serialize metadata to YAML")?;
     let full_content = format!("---\n{}---\n", yaml_content);
 
     write_file(&metadata_path, &full_content)
@@ -892,6 +891,8 @@ pub fn delete_book_folder(book_path: &Path) -> Result<()> {
         anyhow::bail!("Cannot delete empty parent path");
     }
 
+    super::edition_deletion::validate(book_path)?;
+
     fs::remove_dir_all(parent_dir)
         .with_context(|| format!("Failed to delete book folder: {}", parent_dir.display()))?;
 
@@ -942,6 +943,15 @@ mod tests {
     }
 
     #[test]
+    fn get_book_folder_normalizes_a_bare_relative_input_to_current_dir() {
+        assert_eq!(get_book_folder(Path::new("book.md")), PathBuf::from("."));
+        assert_eq!(
+            get_book_folder_file(Path::new("book.md"), "metadata.yaml").unwrap(),
+            PathBuf::from("./metadata.yaml")
+        );
+    }
+
+    #[test]
     fn generates_output_path_with_directory() -> Result<()> {
         // Use temp directory since we need to create irie/ subfolder
         let temp_dir = TempDir::new()?;
@@ -965,8 +975,11 @@ mod tests {
 
     #[test]
     fn generates_output_path_preserves_directory() -> Result<()> {
-        let input = Path::new("/home/andrei/work/ebook_processing/books/Vampires.md");
-        let output = generate_output_path(input)?;
+        let temp_dir = TempDir::new()?;
+        let books = temp_dir.path().join("books");
+        fs::create_dir_all(&books)?;
+        let input = books.join("Vampires.md");
+        let output = generate_output_path(&input)?;
 
         assert!(output.to_str().unwrap().contains("/books/"));
         assert!(output.to_str().unwrap().ends_with("fixed.md"));
@@ -1376,7 +1389,7 @@ identifier:
 
         match loaded {
             Some(metadata) => {
-                assert_eq!(metadata.language, Some("ro-RO".to_string()));
+                assert_eq!(metadata.language, None);
                 assert_eq!(metadata.cover_image, Some("cover.jpg".to_string()));
                 assert!(metadata.rights.is_some());
                 assert!(
@@ -1389,6 +1402,33 @@ identifier:
             }
             None => panic!("Expected metadata to be loaded"),
         }
+
+        Ok(())
+    }
+
+    #[test]
+    fn save_metadata_exact_preserves_absent_defaults() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let book_path = temp_dir.path().join("book.md");
+        fs::write(&book_path, "content")?;
+
+        let metadata = BookMetadata {
+            title: "Test".to_string(),
+            author: "Author".to_string(),
+            belongs_to_collection: None,
+            group_position: None,
+            language: None,
+            rights: None,
+            cover_image: None,
+            identifier: None,
+        };
+
+        save_metadata_exact(&book_path, &metadata)?;
+
+        let loaded = load_metadata(&book_path)?.expect("metadata");
+        assert_eq!(loaded.rights, None);
+        assert_eq!(loaded.cover_image, None);
+        assert_eq!(loaded.language, None);
 
         Ok(())
     }
@@ -1498,7 +1538,7 @@ identifier:
             Some(m) => {
                 assert_eq!(m.title, "test_book");
                 assert_eq!(m.author, "Unknown Author");
-                assert_eq!(m.language, Some("ro-RO".to_string()));
+                assert_eq!(m.language, None);
             }
             None => panic!("Expected metadata to exist"),
         }

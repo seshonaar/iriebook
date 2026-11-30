@@ -10,6 +10,33 @@
 //! - Can be accessed from any layer
 //! - Do not contain business logic
 
+pub mod analysis_cache_key;
+pub mod assessment;
+pub mod book_language;
+pub mod chapter_operations;
+pub mod companion_apply;
+pub mod companion_generation;
+pub mod companion_proposal;
+pub mod companion_text;
 pub mod diff_trimmer;
+pub mod editorial;
+pub mod editorial_drafts;
+pub mod editorial_retention;
 pub mod error;
+pub mod hash;
+pub mod knowledge_import;
+pub mod knowledge_revision;
+pub mod publication_attempt;
+pub mod publication_context;
+pub mod publication_language;
+pub mod publication_readiness;
+pub mod series;
+pub mod source_coverage;
+pub mod source_evolution;
+pub mod source_structure;
+pub mod source_update_application;
+pub mod source_update_proposal;
+pub mod translation;
+pub mod translation_chapters;
+pub mod translation_knowledge;
 pub mod types;

@@ -2,6 +2,9 @@ use iriebook::utilities::types::PublicationOptions;
 use iriebook_ui_common::AppState;
 #[cfg(feature = "e2e-mocks")]
 use iriebook_ui_common::app_state::AppStateBuilder;
+use iriebook_ui_common::editorial_libraries::{
+    EditorLibrarySwitchRequest, EditorLibrarySwitchResult, EditorialLibraries,
+};
 use std::path::PathBuf;
 use std::sync::{Arc, RwLock};
 use tokio::sync::{Mutex, oneshot};
@@ -26,46 +29,77 @@ impl Default for GoogleAuthState {
     }
 }
 
-/// State management for AppState (holds all managers)
-/// Using RwLock<Option<Arc<AppState>>> to allow initialization after folder selection
+/// Thin desktop access to shared retained library owners and publication preferences.
 pub struct AppStateHolder {
-    app_state: Arc<RwLock<Option<Arc<AppState>>>>,
+    libraries: EditorialLibraries,
     publication_options: Arc<RwLock<PublicationOptions>>,
 }
 
 impl AppStateHolder {
+    pub fn inspect_library_status(
+        &self,
+    ) -> Result<iriebook_ui_common::editorial_libraries::EditorLibraryStatus, String> {
+        self.libraries
+            .inspect_status()
+            .map_err(|e| format!("{e:#}"))
+    }
+
+    pub fn confirm_library_status(
+        &self,
+        status: iriebook_ui_common::editorial_libraries::EditorLibraryStatus,
+        displayed_library: String,
+    ) -> Result<iriebook_ui_common::editorial_libraries::EditorLibraryAttachment, String> {
+        self.libraries
+            .confirm_presentation(status, Some(std::path::Path::new(&displayed_library)))
+            .map_err(|e| format!("{e:#}"))
+    }
     pub fn new() -> Self {
         Self {
-            app_state: Arc::new(RwLock::new(None)),
+            libraries: EditorialLibraries::default(),
             publication_options: Arc::new(RwLock::new(PublicationOptions::default())),
         }
     }
 
-    pub fn initialize(&self, workspace_path: PathBuf) {
-        let mut state = self.app_state.write().unwrap();
-        *state = Some(Arc::new(AppState::new(workspace_path)));
+    pub fn initialize(&self, workspace_path: PathBuf) -> Result<(), String> {
+        self.libraries
+            .initialize(workspace_path, AppState::new)
+            .map_err(|e| format!("{e:#}"))
     }
 
     #[cfg(feature = "e2e-mocks")]
-    pub fn initialize_with_mocks(&self, workspace_path: PathBuf) {
-        // Use real GitClient for e2e tests - the test creates a real git repo
-        // Only mock the external tools (Pandoc, Calibre, Archive) and remote services (Google Docs)
-        let app_state = AppStateBuilder::new()
-            .workspace_path(workspace_path)
-            .with_google_docs_access(Arc::new(MockGoogleDocsAccess::new()))
-            .with_pandoc_access(Arc::new(MockPandocAccess::new()))
-            .with_calibre_access(Arc::new(MockCalibreAccess::new()))
-            .with_archive_access(Arc::new(MockArchiveAccess::new()))
-            .with_defaults_for_remaining() // This will use real GitClient
-            .build();
-
-        let mut state = self.app_state.write().unwrap();
-        *state = Some(Arc::new(app_state));
+    pub fn initialize_with_mocks(&self, workspace_path: PathBuf) -> Result<(), String> {
+        self.libraries
+            .initialize(workspace_path, mock_library_state)
+            .map_err(|e| format!("{e:#}"))
     }
 
     pub fn get(&self) -> Option<Arc<AppState>> {
-        // Clone the Arc (cheap) - derefs Option<Arc<T>> and clones the Arc
-        self.app_state.read().unwrap().as_ref().map(Arc::clone)
+        self.libraries.get()
+    }
+
+    pub fn for_library(&self, library: Option<&str>) -> Result<Arc<AppState>, String> {
+        match library {
+            Some(path) => self
+                .libraries
+                .for_library(std::path::Path::new(path))
+                .map_err(|e| format!("{e:#}")),
+            None => self.get().ok_or_else(|| "App state not initialized".into()),
+        }
+    }
+
+    pub fn switch_library(
+        &self,
+        request: EditorLibrarySwitchRequest,
+    ) -> Result<EditorLibrarySwitchResult, String> {
+        // Normal AppState construction is shared; E2E injects the same existing
+        // external-tool mocks used at startup, without a workflow bypass.
+        #[cfg(not(feature = "e2e-mocks"))]
+        let create = AppState::new;
+        #[cfg(feature = "e2e-mocks")]
+        let create = mock_library_state;
+        self.libraries
+            .switch(request, create)
+            .map_err(|e| format!("{e:#}"))
     }
 
     pub fn publication_options(&self) -> PublicationOptions {
@@ -77,8 +111,25 @@ impl AppStateHolder {
     }
 }
 
+#[cfg(feature = "e2e-mocks")]
+fn mock_library_state(workspace_path: PathBuf) -> AppState {
+    // Real GitClient, mocked external publication tools and Google Docs only.
+    AppStateBuilder::new()
+        .workspace_path(workspace_path)
+        .with_google_docs_access(Arc::new(MockGoogleDocsAccess::new()))
+        .with_pandoc_access(Arc::new(MockPandocAccess::new()))
+        .with_calibre_access(Arc::new(MockCalibreAccess::new()))
+        .with_archive_access(Arc::new(MockArchiveAccess::new()))
+        .with_defaults_for_remaining()
+        .build()
+}
+
 impl Default for AppStateHolder {
     fn default() -> Self {
         Self::new()
     }
 }
+
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;

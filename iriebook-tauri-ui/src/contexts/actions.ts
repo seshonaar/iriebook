@@ -7,6 +7,7 @@ import type {
   DeviceFlowInfo,
   DiffComparison,
   CoverStatus,
+  ReconciledBooks,
 } from "../bindings";
 import type { LogEntryType } from "../bindings/LogEntryType";
 import type { ProcessingProgress } from "../bindings/ProcessingProgress";
@@ -21,14 +22,33 @@ export const setSession = (session: SessionData | null) => ({
   payload: session,
 });
 
-export const setBooks = (books: BookInfo[]) => ({
+export const setBooks = (books: BookInfo[], openPath?: string) => ({
   type: "SET_BOOKS" as const,
   payload: books,
+  openPath,
+});
+
+export const restoreBooks = (books: BookInfo[], selectedPaths: string[], translationPath: string | null = null) => ({
+  type: "RESTORE_BOOKS" as const,
+  payload: { books, selectedPaths, translationPath },
+});
+
+export const applyBookCollection = (collection: ReconciledBooks) => ({
+  type: "APPLY_BOOK_COLLECTION" as const,
+  payload: collection,
 });
 
 export const setFolder = (folder: string | null) => ({
   type: "SET_FOLDER" as const,
   payload: folder,
+});
+
+/** One atomic replacement of the visible library view. Choosing a different root
+ *  must never expose a new folder paired with the previous catalog, which would
+ *  register a retained editor for a book outside the new library. */
+export const setLibraryView = (folder: string | null, books: BookInfo[], viewedBookIndex: number | null) => ({
+  type: "SET_LIBRARY_VIEW" as const,
+  payload: { folder, books, viewedBookIndex },
 });
 
 export const setViewedBook = (index: number | null) => ({
@@ -191,7 +211,10 @@ export const clearCoverStatus = () => ({
 export type AppAction =
   | ReturnType<typeof setSession>
   | ReturnType<typeof setBooks>
+  | ReturnType<typeof restoreBooks>
+  | ReturnType<typeof applyBookCollection>
   | ReturnType<typeof setFolder>
+  | ReturnType<typeof setLibraryView>
   | ReturnType<typeof setViewedBook>
   | ReturnType<typeof toggleBook>
   | ReturnType<typeof toggleAllBooks>

@@ -18,20 +18,45 @@
 //! - Makes testing easier through mocking/stubbing
 
 pub mod archive;
+pub mod assessment_store;
+pub mod book_language;
 pub mod calibre;
+pub mod chapter_operations;
 pub mod command;
+pub mod companion_book_context;
+pub mod companion_proposal_store;
+pub mod companion_target;
 pub mod config;
 pub mod credential_storage;
 pub mod diff_source;
+mod edition_deletion;
+pub mod edition_files;
+pub mod editorial_drafts;
+pub mod editorial_retention;
+pub mod editorial_store;
 pub mod embedded_config;
+pub mod epub_package;
 pub mod file;
 pub mod git;
 pub mod github_auth;
 pub mod google_auth;
 pub mod google_docs;
+pub mod knowledge_revision_store;
 pub mod pandoc;
-pub mod series_metadata;
+pub mod pandoc_epub;
+pub mod publication_attempt_store;
+pub mod publication_context;
+pub mod series_catalog;
+pub mod source_locator;
+pub mod source_update_proposal_store;
 pub mod traits;
+pub mod translation_connections;
+pub mod translation_instructions;
+pub mod translation_knowledge;
+pub mod translation_provider;
+pub mod translation_providers;
+pub mod translation_store;
+pub mod workspace_walk;
 
 // Re-export commonly used types for convenience
 pub use credential_storage::CredentialStore;
@@ -40,5 +65,5 @@ pub use git::GitClient;
 pub use github_auth::{DeviceFlowData, GitHubAuthenticator, PollResult};
 pub use google_auth::{AuthCodeTokenResponse, AuthFlow, GoogleAuthenticator};
 pub use google_docs::GoogleDocsClient;
-pub use series_metadata::{SeriesMetadataProvider, WorkspaceSeriesMetadataProvider};
+pub use series_catalog::{SeriesCandidateProvider, WorkspaceSeriesCandidateProvider};
 pub use traits::GoogleDocInfo;

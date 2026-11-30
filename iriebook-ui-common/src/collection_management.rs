@@ -7,6 +7,7 @@
 use crate::book_scanner::scan_for_books;
 use crate::ui_state::BookInfo;
 use anyhow::{Context, Result};
+use iriebook::managers::epub_import::{EpubImportError, EpubImportManager};
 use iriebook::resource_access::file;
 use serde::Serialize;
 use specta::Type;
@@ -37,6 +38,62 @@ pub struct AddBookResult {
     pub books: Vec<BookInfo>,
     #[specta(type = Option<u32>)]
     pub new_book_index: Option<usize>,
+    pub import_summary: Option<EpubImportSummary>,
+}
+
+/// Presentation-safe facts returned by an EPUB import. Markdown adds leave this `None`.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct EpubImportSummary {
+    pub chapter_count: u32,
+    pub image_count: u32,
+    pub dropped_pages: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum AddBookErrorCode {
+    Duplicate,
+    Encrypted,
+    InvalidEpub,
+    InvalidSource,
+    MissingImage,
+    Conversion,
+    Io,
+    Unknown,
+}
+
+/// Typed add/import failure. The display message is a fallback; UI copy is selected by code.
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct AddBookError {
+    pub code: AddBookErrorCode,
+    pub message: String,
+}
+
+impl std::fmt::Display for AddBookError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for AddBookError {}
+
+impl From<EpubImportError> for AddBookError {
+    fn from(error: EpubImportError) -> Self {
+        let code = match &error {
+            EpubImportError::Duplicate { .. } => AddBookErrorCode::Duplicate,
+            EpubImportError::Encrypted { .. } => AddBookErrorCode::Encrypted,
+            EpubImportError::InvalidEpub { .. } => AddBookErrorCode::InvalidEpub,
+            EpubImportError::InvalidSource { .. } => AddBookErrorCode::InvalidSource,
+            EpubImportError::MissingImage { .. } => AddBookErrorCode::MissingImage,
+            EpubImportError::Conversion { .. } => AddBookErrorCode::Conversion,
+            EpubImportError::Io { .. } => AddBookErrorCode::Io,
+        };
+        Self {
+            code,
+            message: error.to_string(),
+        }
+    }
 }
 
 /// Result of changing a book's source file
@@ -84,15 +141,41 @@ pub fn check_for_duplicate(workspace_root: &Path, md_filename: &str) -> Result<O
 /// 4. Returns comprehensive result for UI to consume
 ///
 /// Framework-agnostic, testable without UI widgets
-pub fn add_book_with_rescan(workspace_root: &Path, source_md: &Path) -> Result<AddBookResult> {
-    // Add book using core file operations
-    let (book_path, is_duplicate) = file::add_book_to_workspace(workspace_root, source_md)?;
+pub fn add_book_with_rescan(
+    workspace_root: &Path,
+    source: &Path,
+    epub_import: &EpubImportManager,
+) -> Result<AddBookResult, AddBookError> {
+    if source
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("epub"))
+    {
+        let imported = epub_import.import(source, workspace_root)?;
+        let books = rescan(workspace_root)?;
+        let new_book_index = books
+            .iter()
+            .position(|book| book.path.as_path() == imported.book_path);
+        return Ok(AddBookResult {
+            book_path: imported.book_path,
+            is_duplicate: false,
+            books,
+            new_book_index,
+            import_summary: Some(EpubImportSummary {
+                chapter_count: imported.chapter_count as u32,
+                image_count: imported.image_count as u32,
+                dropped_pages: imported.dropped_pages,
+                warnings: imported.warnings,
+            }),
+        });
+    }
 
-    // Rescan workspace to get updated book list
-    let books = scan_for_books(workspace_root)
-        .with_context(|| format!("Failed to rescan workspace: {}", workspace_root.display()))?;
-
-    // Find the newly added book in the list (by path matching)
+    let (book_path, is_duplicate) =
+        file::add_book_to_workspace(workspace_root, source).map_err(|error| AddBookError {
+            code: AddBookErrorCode::InvalidSource,
+            message: error.to_string(),
+        })?;
+    let books = rescan(workspace_root)?;
     let new_book_index = books
         .iter()
         .position(|book| book.path.as_path() == book_path);
@@ -102,7 +185,17 @@ pub fn add_book_with_rescan(workspace_root: &Path, source_md: &Path) -> Result<A
         is_duplicate,
         books,
         new_book_index,
+        import_summary: None,
     })
+}
+
+fn rescan(workspace_root: &Path) -> Result<Vec<BookInfo>, AddBookError> {
+    scan_for_books(workspace_root)
+        .with_context(|| format!("Failed to rescan workspace: {}", workspace_root.display()))
+        .map_err(|error| AddBookError {
+            code: AddBookErrorCode::Io,
+            message: error.to_string(),
+        })
 }
 
 /// Change a book's source file with automatic rescanning and index tracking
@@ -144,19 +237,17 @@ pub fn change_book_with_rescan(
 /// 3. Rescans the workspace to get updated book list
 /// 4. Returns the updated book list
 pub fn delete_book_with_rescan(book_path: &Path, workspace_root: &Path) -> Result<Vec<BookInfo>> {
-    // 1. Safety check: book_path must be within workspace_root
-    // We check if the parent of book_path (the book folder) is a child of workspace_root
-    // e.g. workspace/book_folder/book.md -> parent is workspace/book_folder -> parent is workspace
-    let book_folder = book_path
+    // Resolve actual filesystem boundaries; a lexical prefix accepts ../ traversal.
+    anyhow::ensure!(
+        std::fs::symlink_metadata(book_path)?.file_type().is_file(),
+        "Book must be a regular manuscript file, not a symlink"
+    );
+    let canonical_book = book_path.canonicalize()?;
+    let canonical_workspace = workspace_root.canonicalize()?;
+    let book_folder = canonical_book
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Book path has no parent: {}", book_path.display()))?;
-
-    // Canonicalize paths for safer comparison if possible, but fallback to direct check
-    // since temp paths might be complex.
-    // For now, simple starts_with check on absolute paths or relative matching.
-
-    // We assume both are absolute or relative in the same way.
-    if !book_folder.starts_with(workspace_root) {
+    if !book_folder.starts_with(&canonical_workspace) {
         anyhow::bail!(
             "Security Error: Cannot delete book outside workspace. Book: {}, Workspace: {}",
             book_folder.display(),
@@ -165,12 +256,12 @@ pub fn delete_book_with_rescan(book_path: &Path, workspace_root: &Path) -> Resul
     }
 
     // Double check that we are not deleting the workspace root itself
-    if book_folder == workspace_root {
+    if book_folder == canonical_workspace {
         anyhow::bail!("Security Error: Cannot delete workspace root");
     }
 
     // 2. Delete the book folder
-    file::delete_book_folder(book_path)?;
+    file::delete_book_folder(&canonical_book)?;
 
     // 3. Rescan workspace
     let books = scan_for_books(workspace_root)
@@ -220,7 +311,8 @@ mod tests {
         fs::write(&source_md, "# My Book")?;
 
         // Add book with rescan
-        let result = add_book_with_rescan(workspace_root, &source_md)?;
+        let result =
+            add_book_with_rescan(workspace_root, &source_md, &EpubImportManager::default())?;
 
         // Should not be a duplicate
         assert!(!result.is_duplicate);
@@ -245,12 +337,14 @@ mod tests {
         // Create and add first book
         let source_md = temp_dir.path().join("story.md");
         fs::write(&source_md, "# Original")?;
-        let first_result = add_book_with_rescan(workspace_root, &source_md)?;
+        let first_result =
+            add_book_with_rescan(workspace_root, &source_md, &EpubImportManager::default())?;
         assert!(!first_result.is_duplicate);
 
         // Update source and add again
         fs::write(&source_md, "# Updated")?;
-        let second_result = add_book_with_rescan(workspace_root, &source_md)?;
+        let second_result =
+            add_book_with_rescan(workspace_root, &source_md, &EpubImportManager::default())?;
 
         // Should be detected as duplicate
         assert!(second_result.is_duplicate);
@@ -274,7 +368,8 @@ mod tests {
         fs::write(&source_md, "# Find Me")?;
 
         // Add book
-        let result = add_book_with_rescan(workspace_root, &source_md)?;
+        let result =
+            add_book_with_rescan(workspace_root, &source_md, &EpubImportManager::default())?;
 
         // New book index should be valid
         assert!(result.new_book_index.is_some());
@@ -295,7 +390,8 @@ mod tests {
         // Create and add a book
         let source_md = temp_dir.path().join("mybook.md");
         fs::write(&source_md, "# Original")?;
-        let add_result = add_book_with_rescan(workspace_root, &source_md)?;
+        let add_result =
+            add_book_with_rescan(workspace_root, &source_md, &EpubImportManager::default())?;
 
         // Create new source file
         let new_source = temp_dir.path().join("updated.md");
@@ -326,7 +422,8 @@ mod tests {
         // Create and add a book
         let source_md = temp_dir.path().join("mybook.md");
         fs::write(&source_md, "# Original")?;
-        let add_result = add_book_with_rescan(workspace_root, &source_md)?;
+        let add_result =
+            add_book_with_rescan(workspace_root, &source_md, &EpubImportManager::default())?;
 
         // Change book file
         let new_source = temp_dir.path().join("updated.md");
@@ -356,7 +453,8 @@ mod tests {
         // Create and add a book
         let source_md = temp_dir.path().join("todelete.md");
         fs::write(&source_md, "# To Delete")?;
-        let add_result = add_book_with_rescan(workspace_root, &source_md)?;
+        let add_result =
+            add_book_with_rescan(workspace_root, &source_md, &EpubImportManager::default())?;
 
         assert!(!add_result.books.is_empty());
         let book_path = add_result.book_path;
@@ -374,3 +472,7 @@ mod tests {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "collection_management_m8_tests.rs"]
+mod m8_tests;

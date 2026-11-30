@@ -52,12 +52,12 @@ export function AnalysisResultsPanel() {
     }
   }, [state.books, selectedBookPath]);
 
-  const fetchAnalysis = useCallback(async (bookPath: string, forceRefresh: boolean) => {
+  const fetchAnalysis = useCallback(async (bookPath: string, libraryRoot: string, forceRefresh: boolean) => {
     setIsLoading(true);
     setError(null);
 
     try {
-      const result = await commands.getBookAnalysis(bookPath, forceRefresh);
+      const result = await commands.getBookAnalysis(bookPath, libraryRoot, forceRefresh);
       if (result.status === "error") {
         throw new Error(result.error);
       }
@@ -70,16 +70,16 @@ export function AnalysisResultsPanel() {
     }
   }, []);
 
-  // Fetch analysis when selected book changes
+  // Fetch analysis when selected book or library changes
   useEffect(() => {
-    if (selectedBookPath) {
-      fetchAnalysis(selectedBookPath, false);
+    if (selectedBookPath && state.selectedFolder) {
+      fetchAnalysis(selectedBookPath, state.selectedFolder, false);
     }
-  }, [selectedBookPath, fetchAnalysis]);
+  }, [selectedBookPath, state.selectedFolder, fetchAnalysis]);
 
   const handleRefresh = () => {
-    if (selectedBookPath) {
-      fetchAnalysis(selectedBookPath, true);
+    if (selectedBookPath && state.selectedFolder) {
+      fetchAnalysis(selectedBookPath, state.selectedFolder, true);
     }
   };
 
@@ -124,11 +124,17 @@ export function AnalysisResultsPanel() {
               {bookName || t("analysis.header.selectBook")}
             </h2>
             {analysisData && !isLoading && (
-              <p className="text-sm text-muted-foreground">
-                {analysisData.was_cached
-                  ? formatTimeAgo(analysisData.cache_timestamp, t)
-                  : t("analysis.cache.freshAnalysis")}
-              </p>
+              <>
+                <p className="text-sm text-muted-foreground">
+                  {analysisData.was_cached
+                    ? formatTimeAgo(analysisData.cache_timestamp, t)
+                    : t("analysis.cache.freshAnalysis")}
+                </p>
+                <p className="text-sm text-muted-foreground" data-testid="analysis-language-defaults">
+                  {t("analysis.languageDefaults.label")}:{" "}
+                  {t(`analysis.languageDefaults.${analysisData.defaults}`)}
+                </p>
+              </>
             )}
           </div>
           <Button

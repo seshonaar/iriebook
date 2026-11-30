@@ -8,12 +8,23 @@ pub mod analysis_cache;
 pub mod app_state;
 pub mod batch_google_docs_sync;
 pub mod batch_processing;
+pub mod book_catalog;
+pub mod book_reconciliation;
 pub mod book_satellites;
 pub mod book_scanner;
 pub mod book_viewing;
 pub mod collection_management;
+pub mod companion_text;
 pub mod default_paths;
 pub mod diff_commands;
+mod edition_discovery;
+pub mod edition_lineage;
+pub mod edition_operations;
+pub mod editorial_commands;
+pub mod editorial_git;
+pub mod editorial_libraries;
+pub mod editorial_sessions;
+pub mod editorial_sync;
 pub mod git_operations;
 pub mod git_state;
 pub mod google_auth_operations;
@@ -24,12 +35,28 @@ pub mod managers;
 pub mod metadata_utils;
 pub mod pdf_profiles;
 pub mod processing;
+pub mod publication;
+mod publication_failure;
+mod publication_outcome;
+pub mod publication_preview;
+mod publication_run;
+pub mod publication_views;
+mod run_progress;
 pub mod session;
+pub mod translation_assessment;
+pub mod translation_auto;
+pub mod translation_connections;
+pub mod translation_generation;
+pub mod translation_knowledge;
+pub mod translation_knowledge_import;
+pub mod translation_knowledge_revision;
+pub mod translation_overlays;
+pub mod translation_source_update;
 pub mod ui_state;
 
 // Re-export commonly used types
 pub use actions::{AppAction, LogEntryPayload, LogEntryType, ProcessingProgress};
-pub use analysis_cache::{AnalysisResponse, get_or_compute_analysis};
+pub use analysis_cache::{AnalysisResponse, AnalysisService};
 pub use app_state::AppState;
 pub use batch_google_docs_sync::BatchGoogleDocsSyncProcessor;
 pub use batch_processing::BatchProcessor;
@@ -40,8 +67,8 @@ pub use book_satellites::{
 pub use book_scanner::scan_for_books;
 pub use book_viewing::{BookOutputFormat, BookOutputLink, get_available_book_outputs};
 pub use collection_management::{
-    AddBookResult, ChangeBookResult, add_book_with_rescan, change_book_with_rescan,
-    check_for_duplicate, delete_book_with_rescan,
+    AddBookError, AddBookErrorCode, AddBookResult, ChangeBookResult, EpubImportSummary,
+    add_book_with_rescan, change_book_with_rescan, check_for_duplicate, delete_book_with_rescan,
 };
 pub use default_paths::get_default_library_path;
 pub use diff_commands::{

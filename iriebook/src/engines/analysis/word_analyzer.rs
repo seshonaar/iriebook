@@ -286,7 +286,9 @@ mod tests {
     #[test]
     fn handles_only_stopwords() -> Result<()> {
         let input = "într într într";
-        let config = WordAnalysisConfig::default();
+        let config = WordAnalysisConfig {
+            excluded_words: HashSet::from(["într".to_string()]),
+        };
         let result = analyze_words(input, &config)?;
 
         assert_eq!(result.total_words, 3);

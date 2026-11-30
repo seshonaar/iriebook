@@ -1,9 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, waitFor, cleanup } from "@testing-library/react";
+import { act, renderHook, waitFor, cleanup } from "@testing-library/react";
 import { useSession } from "./useSession";
 import { AppProvider, useAppContext } from "../contexts/AppContext";
 import { commands } from "../bindings";
 import type { BookInfo, SessionData } from "../bindings";
+import { setActiveTab } from "../contexts/actions";
+import { readTranslationLocation, saveTranslationLocation } from "../translationLocation";
 import React from "react";
 
 // Get the mocked commands
@@ -42,6 +44,43 @@ describe("useSession", () => {
 
   afterEach(() => {
     cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("reopens the last translation edition by path after the library is restored", async () => {
+    const library = "/test/folder" as NonNullable<SessionData["folder_path"]>;
+    const edition = createMockBook({
+      path: "/test/folder/translation/manuscript.md" as BookInfo["path"],
+      identity: { type: "translation", edition_id: "edition", source_id: "source", name: "English",
+        source_language: "ro", target_language: "en", source_path: "/test/folder/original.md", issues: [] },
+    });
+    const other = createMockBook();
+    const storage = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    });
+    saveTranslationLocation("edition", library, edition.path);
+    mockedCommands.loadSession.mockResolvedValueOnce({
+      status: "ok", data: { folder_path: library, selected_book_paths: [], current_book_mode: false },
+    });
+    mockedCommands.scanBooks.mockResolvedValueOnce({ status: "ok", data: [edition, other] });
+    mockedCommands.restoreBookCollection.mockResolvedValueOnce({ books: [other, edition], viewed_book_index: 0 });
+
+    const { result } = renderHook(() => {
+      useSession();
+      return useAppContext();
+    }, { wrapper: createWrapper() });
+
+    await waitFor(() => expect(result.current.state.activeTab).toBe("translations"));
+    expect(result.current.state.viewedBookIndex).toBe(1);
+    expect(result.current.state.books[1].selected).toBe(false);
+
+    await act(async () => { await result.current.dispatch(setActiveTab("books")); });
+    expect(readTranslationLocation("edition", library)).toBeNull();
+    await act(async () => { await result.current.dispatch(setActiveTab("translations")); });
+    expect(readTranslationLocation("edition", library)).toBe(edition.path);
   });
 
   it("should call loadSession on mount", async () => {
@@ -139,7 +178,7 @@ describe("useSession", () => {
     unmount();
   });
 
-  it("should restore book selection state from session", async () => {
+  it("delegates session selection restoration and renders the Rust result", async () => {
     const mockSession: SessionData = {
       folder_path: "/test/folder" as any,
       selected_book_paths: ["/test/folder/book1" as any],
@@ -172,6 +211,11 @@ describe("useSession", () => {
       data: mockBooks,
     });
 
+    mockedCommands.restoreBookCollection.mockResolvedValueOnce({
+      books: [{ ...mockBooks[0], selected: true }, mockBooks[1]],
+      viewed_book_index: 0,
+    });
+
     const { result, unmount } = renderHook(
       () => {
         useSession();
@@ -192,6 +236,7 @@ describe("useSession", () => {
       (b) => b.path === "/test/folder/book2"
     );
     expect(book2?.selected).toBe(false);
+    expect(mockedCommands.restoreBookCollection).toHaveBeenCalledWith(mockBooks, mockSession.selected_book_paths);
 
     unmount();
   });

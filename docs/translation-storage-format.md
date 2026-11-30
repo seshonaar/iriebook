@@ -1,0 +1,328 @@
+# Translation manifest format, version 1
+
+This documents the M1 identity schema and the initial M2 editorial-state schema.
+Assessment, knowledge, source-update coverage, and generation operations remain
+future work; these formats do not imply those features are implemented.
+
+## Files
+
+- Original book: `.iriebook/translations/project.json`
+- Translation edition: `.iriebook/translation/edition.json`
+- Local writer lock and ignore rules: `.iriebook/.write.lock`, `.iriebook/.gitignore`
+
+An original keeps its existing Markdown filename. `project.json` records
+`format_version`, a UUID `source_id`, and that folder-relative `manuscript` filename.
+One source manifest cannot be reused for a second manuscript in the same folder.
+
+An edition manifest records `format_version`, UUID `edition_id`, `source_id`, its
+editorial `name`, `source_language`, `target_language`, and `manuscript` filename.
+Multiple editions may share a language or label; IDs distinguish them. Language tags
+are case-insensitive and normalized to lowercase. Validation checks tag shape rather
+than registry membership; this does not claim full BCP 47 registry validation.
+
+Lineage is an ID relationship. Discovery must resolve it against source manifests in
+the library, detect duplicate IDs or missing sources, and surface ambiguity. There is
+no second mutable list of editions in the source manifest and no absolute source path
+that breaks when a library is cloned or moved. A move does not change identity.
+
+## Write and recovery contract
+
+`TranslationStore` is the filesystem adapter. It initializes source identity
+idempotently and publishes edition manifests only after their manuscript exists.
+It does not create a complete edition or copy publication assets itself.
+
+`EditionManager` coordinates creation through the `EditionSeed` filesystem adapter:
+reserve a new destination, write `.iriebook/translation/pending.json`, write independent
+publication inputs, then publish the complete edition manifest last. Pending files
+are retained on failure, not treated as a book, and never overwritten by an implicit
+retry. Explicit recovery is currently external. A complete manifest takes precedence
+over an obsolete pending marker left by interrupted cleanup.
+
+Metadata preserves factual/unknown YAML fields and sets the requested publication
+language. The manuscript starts empty; source text and companion prose are not
+silently copied. Config starts with independent publication defaults, without
+source-specific replacement rules. Supported image, CSS, and font assets are copied
+with relative paths intact. Hidden directories/files, `translations/`, `irie/`, and
+`yard/` are excluded; arbitrary JSON/config files and Google sync links are not copied.
+
+- Validate before writing; reject unknown fields, duplicate fields, malformed JSON,
+  nil/malformed identities, unsafe manuscript paths, and unsupported versions.
+- Format 1 has no predecessor migration. Older/future versions are rejected explicitly;
+  never infer defaults or rewrite an unreadable manifest.
+- Write a uniquely named temporary file in the same directory, flush/sync it, then
+  atomically publish the manifest. Creation must not overwrite an existing manifest.
+  On Unix, sync the parent directory after publication.
+- Serialize cooperating writers through an OS-backed per-book advisory lock. It is
+  explicitly unlocked when the writer guard leaves scope, and the OS releases it on
+  process exit/crash. Explicit unlock prevents a concurrently forked/duplicated file
+  descriptor from extending the writer's lock lifetime. A leftover lock filename is
+  not itself a live lock.
+- Manifest saves compare the complete loaded baseline with current state. A stale
+  save fails without replacement. Identity, source lineage, and manuscript filename
+  cannot change through the edition-save API.
+- Source and edition roles are mutually exclusive within one book folder.
+- Incomplete `.tmp-*` files are never authoritative and are not silently deleted.
+- Scoped Git ignore rules exclude local locks and temporary files, not manifests or
+  future editorial snapshots. Existing scoped ignore rules are preserved.
+- Reject symlinked storage components, manifests, and lock files. This is defensive
+  path validation, not a sandbox against hostile concurrent filesystem replacement.
+
+Noncooperating external editors do not acquire the advisory lock. M2 must reconcile
+explicit Refresh against editor baselines; this adapter does not promise to prevent
+an arbitrary external edit occurring between its comparison and atomic replacement.
+
+Editorial snapshots and acceptance now use the transaction contract below. Knowledge,
+assessments, and generation operation/checkpoint schemas are not implemented yet.
+
+## Editorial state and immutable snapshots (M2)
+
+Additional files inside an edition's `.iriebook/translation/`:
+
+- `chapters.json`: format version, edition/source IDs, unique revision UUID, full
+  captured source and publication-manuscript snapshot references, and ordered chapters.
+- `snapshots/<sha256>.md`: exact UTF-8 content, without newline normalization or
+  Markdown reserialization. References are strictly lowercase 64-digit SHA-256 hashes,
+  not arbitrary relative paths. Identical source/draft/acceptance content is deduplicated.
+- `pending-editorial.json`: a durable prepared transaction containing `format_version`,
+  `previous` (null for initialization), and `next` chapter states. It is normally removed
+  after commit. It is not the M1 edition-creation `pending.json` marker.
+
+Each chapter records its stable UUID, section kind, display heading, captured source
+snapshot, working-text snapshot, and ordered acceptance records. Each acceptance has
+its own UUID and UTC timestamp plus the exact full-source, chapter-source, and whole
+translation snapshots it approved. Acceptance records are retained after later edits
+and reacceptance; editing never silently replaces the accepted baseline. Acceptance
+does not make a Git commit or claim that subsequently changed external source text
+has been covered. `edited_since_acceptance` compares the current working text with
+the last acceptance, independently of saved-to-disk status.
+
+The publication manuscript is the exact concatenation of the ordered working chapter
+texts. It remains an ordinary editable Markdown file, not a generated-only artifact.
+Empty working chapters contribute no source-language fallback. Initialization refuses
+a nonempty pre-existing translation until an explicit import/reconciliation workflow
+can assign it safely. Initialization captures even uncommitted source text by content;
+no Git commit is required to recover that baseline.
+
+### Editorial write transaction
+
+`EditorialManager` orchestrates chapter editing/acceptance; `EditorialStore` handles
+the filesystem through a resource-owned `EditorialLease`. Chapter detection,
+source partition/acceptance rules, and checkpoint-successor policy live in injectable
+translation engines. Stores perform file-intrinsic checks only (schema/identity shape,
+lineage, manifest comparisons, snapshot hashes, pending intents, and disk legality).
+Managers materialize immutable text and invoke the engines **after acquiring the lease**,
+not before locking. A normal save holds that same per-book OS lock through all phases:
+
+1. Compare the complete loaded chapter state and canonical manuscript with their
+   expected baselines. Refuse stale writers, external edits, or an existing pending
+   intent. Validate edition lineage and reject malformed/unsupported state.
+2. Publish every missing immutable snapshot atomically and sync it. Never replace an
+   existing snapshot; verify its content hash instead. Validate full source partition,
+   working-text concatenation, and every referenced acceptance snapshot.
+3. Atomically publish the prepared transaction intent.
+4. Atomically replace the ordinary manuscript with the prepared manuscript snapshot.
+5. Atomically publish `chapters.json` last, then remove the completed intent and sync
+   the directory. Old immutable outputs are never automatically pruned.
+
+`EditorialManager::prepare_save` and `recover_interrupted_save` expose the real
+interruption boundaries, not testing-only production mocks. They orchestrate policy
+validation while the lease owns the lock; `prepare`/`finish` on the lease handle only
+storage publication/recovery. Disk recovery sequencing remains inside the store.
+On restart, a pending intent blocks ordinary opens,
+edits, and acceptance until **explicit** recovery. Recovery validates all outputs and
+requires the manifest to match the recorded previous or next state. Before the new
+manifest has committed, the manuscript must exactly match the previous or prepared
+text. After manifest commit, only the prepared text permits intent cleanup. A third
+revision, missing output, invalid hash, or conflicting manifest stops recovery without
+overwriting external work. Snapshots and intent remain available for inspection.
+
+An arbitrary simultaneous noncooperating filesystem edit between the final comparison
+and atomic replacement remains outside the advisory-lock guarantee. Low-level
+`EditorialStore` only blocks detected external changes; the checkpoint/Refresh layer
+below provides explicit competing-revision preservation and resolution. Callers must
+checkpoint newer pending text before attempting canonical writes. Do not treat the
+low-level save API as a completed desktop autosave/Refresh workflow.
+
+All committed state and snapshots travel through Git. A pending intent is also durable
+and portable when an interrupted operation is shared. Locks/temp files stay excluded.
+The UI must flush and settle saves before invoking the existing Save to GitHub action;
+that UI orchestration is not wired by this storage slice. No credentials, connection
+configuration, absolute book paths, or AI request payloads are stored here.
+
+## Editor checkpoints and explicit Refresh (M2)
+
+New portable version-1 records inside `.iriebook/translation/`:
+
+- `drafts/<uuid>.json`: one branch's current checkpoint, with its own identity and
+  revision UUID, complete saved baseline, and ordered chapter IDs/text snapshot refs.
+  Edits compare the complete previous checkpoint before replacing it atomically.
+  Different editor branches do not share a mutable head file. A clean open starts a fresh
+  branch head so two processes never own the same mutable head; a dirty head is preserved
+  and must be selected explicitly. Old snapshots remain immutable and are kept only while
+  a retained record names them (see History retention below).
+- `refresh-reviews/<uuid>.json`: immutable evidence containing the exact local
+  checkpoint, observed saved chapter state, external manuscript snapshot, and external
+  source snapshot. Merely recording or reopening a review changes no manuscript,
+  chapter acceptance, or source coverage.
+
+Each submitted editor edit writes its text snapshot and checkpoint **before** attempting
+canonical autosave. A conflicting external file or failed canonical save therefore
+leaves the newest successfully checkpointed local text recoverable on restart/clone.
+An I/O failure before checkpoint publication still requires the widget to retain its
+input and show the error; persistence cannot guarantee a write to an unavailable disk.
+
+## History retention
+
+Snapshots are evidence, not a version-control system: the app must capture exact bytes
+before a Git commit exists, and libraries need not be Git repositories at all. Because a
+checkpoint advances in place and each edit writes a new content-addressed text version,
+old versions accumulate unless a retention pass releases the ones no record names.
+
+One best-effort pass runs when a clean edition opens, before the new clean head is
+created. A long editing session repeats it after a successful save or acceptance, at most
+once every ten minutes. The pass holds the book's writer lock, validates the current
+editorial state first, and skips entirely when `pending-editorial.json` exists. It keeps:
+
+- every dirty checkpoint, because it contains wording not yet saved;
+- every checkpoint named by immutable Refresh evidence;
+- the newest two clean checkpoints, so a second idle editor instance is not surprised;
+- every snapshot named by the current state, any retained checkpoint, acceptance,
+  operation, assessment, knowledge record, before record, Refresh evidence, pending
+  intent, or any other state file under `.iriebook` that contains a content hash.
+
+It removes only unreferenced clean checkpoints and snapshots no retained record names.
+Deletion is a working-tree operation: if the state is committed to Git, earlier Git
+history still carries the removed versions. The pass never deletes Refresh evidence,
+operation records, assessment reports, knowledge records, acceptances, or the saved
+manuscript.
+
+Explicit Refresh flushes a pending branch only when both saved state and canonical
+manuscript still match its baseline. Otherwise it captures the competing revisions
+without overwriting either. It never guesses where externally edited Markdown belongs:
+resolution requires an explicit complete ordered assignment of text to stable chapter
+IDs. The UI can prefill unchanged chapter text, but must not infer uncertain alignment.
+An arbitrary manual merge is supported; choosing local or external text preserves the
+other side's immutable snapshot. Resolution never accepts chapters automatically.
+
+Resolving a review compares its checkpoint revision, observed saved state, and exact
+external manuscript hash under the same book lock. New local edits, external text, or
+saved-state changes invalidate the review. Source structure/correspondence changes in
+saved project state are blocked pending separate structural reconciliation. Existing
+acceptance evidence from both the editor baseline and observed state must survive.
+New raw source wording is captured as evidence, not silently adopted as source coverage.
+
+### Knowledge review baseline and explicit "before" text (M4/M5)
+
+- `knowledge-before-<chapter>.json`: the chapter's declared pre-edit target text, with
+  the source snapshot it belongs to and a snapshot reference. It is written when a
+  completed generated draft is explicitly set as before, and automatically for a scoped
+  one-click draft. Generation itself never treats an accepted or generated translation
+  as input. A record whose source snapshot no
+  longer matches the accepted chapter is ignored rather than applied to different prose.
+- Knowledge review reads that record when the caller supplies no proposal, and freezes
+  the referenced snapshot into the review baseline. Later replacements therefore cannot
+  change an already planned review.
+
+An explicit review-resolution write includes optional `observed_manuscript` in its
+`pending-editorial.json` intent. That immutable snapshot is the precise allowed
+pre-publication manuscript baseline, rather than the older saved chapter manuscript.
+Recovery uses the same conflict checks and never overwrites a third external revision.
+Ordinary intents omit the field; existing version-1 intents without it retain their
+original behavior. Older builds reject the additional field rather than misreading it.
+
+After manuscript/manifest publication, the branch checkpoint advances last. A crash
+between those steps retains both the old branch and the committed new manuscript/state.
+Resume the checkpoint and Refresh explicitly; never automatically replay a stale branch.
+Refresh reviews remain immutable even after successful resolution.
+
+`EditorialSessions` in `iriebook-ui-common` owns cached branches through AppState.
+It confines paths to the library and rejects ambiguous lineage. Ordinary navigation
+returns the same cached checkpoint; stale revision-token actions are rejected. Restart
+with dirty branches requires explicit checkpoint selection, not silent latest-file
+selection or abandonment. Source freshness is a separate optional fact **at the last
+explicit Refresh**; resolving translation wording does not turn known source staleness
+into a current-source claim. Unknown freshness is not reported as current.
+
+Desktop commands, editor widgets/debounce, structural reconciliation, and save-before-
+Git orchestration are not wired by this slice. Core checkpoint/Refresh APIs do not
+imply that the bilingual editor is already available.
+
+### Source structural review (read-only)
+
+`SourceStructureManager` builds a deterministic preview from an existing Refresh
+review, its checkpoint's validated full-source ranges, and persisted chapter IDs.
+It exposes exact-evidence matches, new sections, unresolved old IDs/new sections,
+and separate source/saved/pending wording with acceptance evidence. No provisional
+new UUID becomes an identity merely by opening a preview.
+
+Explicit correspondence planning requires every new source section once in order,
+assigned to a unique known old identity or explicitly new. All unused old identities
+are retained separately; no choice implicitly duplicates, merges, or removes wording.
+The plan is bound to the Refresh review ID, checkpoint revision, and observed source
+hash. Current checkpoint, saved state, and external manuscript are checked under the
+book lock. Plans are read-only observations, not future write authorization: any
+adoption API must revalidate its inputs at publication.
+
+Source observations remain pinned to the last explicit Refresh. This is intentionally
+not a claim that the live source has remained unchanged. An intervening live source
+edit enters the workspace only through another Refresh.
+
+This slice introduces no files or schema changes and does not persist correspondence
+choices. `chapters.json` remains the captured editorial baseline; plans do not change
+source coverage, acceptance, publication order/text, or checkpoint state. Durable
+structural adoption is a separate explicit action, described below.
+
+### Explicit source-structure adoption
+
+Adoption is distinct from preview/plan and requires a current immutable Refresh review,
+a settled (not dirty) checkpoint, unchanged saved state, and no competing external
+translation manuscript. Pending/competing translation edits must be saved or explicitly
+resolved first. The source stays pinned to that Refresh observation, not a newer live
+source read. New local/saved/external-translation revisions invalidate the adoption.
+
+Version-1 `chapters.json` has optional fail-closed extensions:
+
+- `source_structure`: the adopted observation's `review_id`, full-source snapshot,
+  ordered active `chapters`, and `retained` descriptors. Each descriptor records stable
+  ID, kind/heading, exact section snapshot, and its full observed manuscript snapshot.
+  Full context matters for Markdown references defined outside a section. Retained
+  descriptors keep their last observation, not an invented position in the new source.
+- `chapters[].captured_manuscript`: absent on original chapters (their captured full
+  source is still the existing top-level `source`). Newly inserted untranslated chapters
+  capture the observed full manuscript here. Existing chapters' captured source,
+  manuscript reference, working text, and acceptance history do not change on adoption.
+
+The top-level `source` is **not replaced by the observed source**. Observed correspondence
+and translation coverage are distinct. Accepting an old chapter's wording records its
+old captured source; it cannot clear the difference from newly observed wording.
+New chapters begin empty and unaccepted; accepting them later uses their own capture.
+Reopening exposes observed source text and retained/source-difference facts separately
+from the captured translation baseline. Ordinary save/accept/translation-resolution
+cannot silently change an adopted structure.
+
+SourceStructureEngine validates explicit assignments into correspondence/retention sets.
+EditorialTransitionEngine constructs the new state and snapshots: active chapters in
+assignment order, then unassigned chapters in prior publication order. All prior wording
+remains in the publication; retaining a chapter is not permission to delete it. New
+sections get caller-allocated fresh IDs and empty text, never copied source or duplicated
+translation. Repeated adoption may restore a retained identity explicitly.
+
+Managers compose those two engine calls under the existing resource-owned lease, then
+use snapshots → intent → manuscript → manifest → checkpoint advancement. Stores see
+the flat engine-computed chapter order and hash-verified references, not retention rules.
+The existing three crash windows and stale-checkpoint recovery contract apply unchanged.
+Immutable Refresh records retain earlier choices/baselines; retention keeps the snapshots
+those records name.
+
+Optional fields are omitted from untouched legacy records, which reopen unchanged.
+New readers validate both shapes; older builds reject the unfamiliar fields rather than
+misreading adopted chapters. No new files, database, live source watching, AI calls,
+narrow translation updates, removal of retained wording, or coverage advancement are
+introduced. Desktop adoption controls remain to be wired.
+
+## Evidence
+
+`iriebook/tests/translation_storage.rs` covers moved sources, distinct same-language
+editions, stale/concurrent saves, live locks, interrupted-write leftovers, malformed
+and unsupported manifests, symlink rejection, role separation, and a real Git clone
+that retains identities while excluding machine-local writer artifacts.
