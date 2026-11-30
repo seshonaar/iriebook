@@ -243,12 +243,11 @@ impl TranslationKnowledgeRevisionService {
             chapter,
             acceptance,
             model: ModelProvenance::new(kind_label(config.kind), config.model.clone())?,
-            // A review reads source, accepted text and the before draft, but returns changes
-            // with short quotes rather than a full translation. Budgeting it like translation
-            // output reserves an answer it never writes and refuses whole chapters for lack of
-            // input room.
+            // A review reads the whole chapter once, but returns a compact change set rather
+            // than findings or a translation. Budgeting it proportionally reserves an answer
+            // that does not exist and refuses ordinary chapters once reasoning takes its share.
             budget:
-                iriebook::engines::translation::context_budget::ContextBudget::for_assessment_window(
+                iriebook::engines::translation::context_budget::ContextBudget::for_knowledge_review_window(
                     config.context_window,
                     effort,
                 ),

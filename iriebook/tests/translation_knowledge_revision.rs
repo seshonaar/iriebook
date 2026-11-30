@@ -235,16 +235,27 @@ fn knowledge_review_freezes_the_explicit_before_version_for_the_accepted_source(
 
 #[test]
 fn a_full_chapter_review_fits_the_review_budget_not_the_translation_one() {
-    let paragraph = "A sentence long enough to weigh on the review budget. ".repeat(140);
+    let paragraph = "A sentence long enough to weigh on the review budget. ".repeat(400);
     let source = format!("{paragraph}\n\n{paragraph}\n\n{paragraph}\n");
-    let accepted = format!("{paragraph}\n\n{paragraph}\n\n{paragraph}\n");
+    let accepted = source.clone();
     let f = Fixture::with_source(&source, &accepted);
-    let effort = ReasoningEffort::None;
+    let effort = ReasoningEffort::Medium;
     let translation = ContextBudget::for_window(Some(1_000_000), effort);
-    let review = ContextBudget::for_assessment_window(Some(1_000_000), effort);
+    let review = ContextBudget::for_knowledge_review_window(Some(1_000_000), effort);
     assert!(translation.available_input() < review.available_input());
+
+    // Assessment packs paired passages and may deliberately keep batches small; that shape
+    // still refuses a whole chapter under a medium-effort reserve. Knowledge review reads the
+    // chapter once and must not inherit that proportional ceiling.
+    let assessment = ContextBudget::for_assessment_window(Some(1_000_000), effort);
+    assert!(matches!(
+        f.preview_with(assessment),
+        KnowledgeRevisionPreview::Refused(_)
+    ));
+
     let mut request = f.request_with(review);
     request.proposal = None;
+    request.effort = effort;
     let preview = f.manager().preview(&f.edition, request).unwrap();
     assert!(
         matches!(preview, KnowledgeRevisionPreview::Planned { .. }),

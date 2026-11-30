@@ -142,6 +142,32 @@ impl ContextBudget {
         Self::with_output_ratio(window, effort, FINDINGS_TO_PAIRED_INPUT_PERCENT)
     }
 
+    /// Knowledge review reads the whole chapter source, the accepted translation and the
+    /// before draft in one call, then answers with a compact change set. Its answer does not
+    /// grow with the reading, so the declared window stays usable for input and only a bounded
+    /// answer reserve is withheld.
+    ///
+    /// A proportional output ratio is wrong for this shape: at `medium` effort the reserve is
+    /// mostly reasoning, and deriving the usable window from that reserve shrank a
+    /// million-token connection to a few thousand input tokens, refusing ordinary chapters.
+    pub fn for_knowledge_review_window(window: Option<u32>, effort: ReasoningEffort) -> Self {
+        /// Answer room after reasoning, enough for a chapter's consolidated change set.
+        const ANSWER_TOKENS: u32 = 4_096;
+
+        let declared = window.unwrap_or(Self::FALLBACK_CONTEXT_WINDOW);
+        let answer = ANSWER_TOKENS.min(declared / 4).max(256);
+        let reserved_output = answer
+            .saturating_mul(100)
+            .saturating_div(100 - Self::reasoning_share_percent(effort))
+            .min(declared / 4);
+        Self {
+            context_window: declared,
+            reserved_output,
+            safety_headroom: (declared / 16).clamp(256, 8_192),
+            protocol_overhead: Self::PROTOCOL_OVERHEAD,
+        }
+    }
+
     /// Generation sends the accepted translation as reference input. It needs room in the
     /// model window but does not consume the answer budget for translating new source.
     pub fn for_generation_window(window: Option<u32>) -> Self {
@@ -671,6 +697,31 @@ fn select_neighbours(neighbours: &[&str], capacity: u32) -> (Vec<usize>, u32) {
 #[cfg(test)]
 mod budget_policy_tests {
     use super::*;
+
+    #[test]
+    fn a_knowledge_review_keeps_the_declared_window_for_input() {
+        for effort in [
+            ReasoningEffort::None,
+            ReasoningEffort::Low,
+            ReasoningEffort::Medium,
+            ReasoningEffort::High,
+        ] {
+            let budget = ContextBudget::for_knowledge_review_window(Some(1_000_000), effort);
+            assert_eq!(budget.context_window, 1_000_000);
+            assert!(
+                budget.available_input() > 900_000,
+                "{effort:?} review left only {} input tokens",
+                budget.available_input()
+            );
+            let answer = budget.reserved_output
+                * (100 - ContextBudget::reasoning_share_percent(effort))
+                / 100;
+            assert!(
+                answer >= 4_000,
+                "{effort:?} review left only {answer} answer tokens"
+            );
+        }
+    }
 
     #[test]
     fn a_declared_window_never_packs_more_input_than_the_output_reservation_can_answer() {
