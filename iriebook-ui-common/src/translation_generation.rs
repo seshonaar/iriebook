@@ -8,13 +8,12 @@
 use crate::edition_lineage::{edition_folder, resolve_edition_source};
 use anyhow::{Context, Result, ensure};
 use iriebook::engines::translation::{
-    context_budget::ContextSummary, generation_assembly,
-    generation_validation::StructuralValidator, prompt_assembly::PromptAssembler,
+    context_budget::ContextSummary, generation_validation::StructuralValidator,
+    prompt_assembly::PromptAssembler,
 };
 use iriebook::managers::translation_generation::{
     GenerationOutcome, GenerationPreview, GenerationRequest, TranslationGenerationManager,
 };
-use iriebook::resource_access::editorial_store::EditorialStore;
 use iriebook::resource_access::translation_connections::TranslationConnections;
 use iriebook::resource_access::translation_providers::{ProviderConfig, ProviderKind, build};
 use iriebook::utilities::{
@@ -335,6 +334,10 @@ impl TranslationGenerationService {
 
     /// Turn a completed attempt's validated batch snapshots into editable chapter Markdown.
     /// The durable operation remains the evidence; this method writes nothing.
+    pub fn set_knowledge_before(&self, book_path: &str, operation: &str) -> Result<()> {
+        self.manager.set_knowledge_before(&edition_folder(book_path)?, OperationId::try_from(operation)?)
+    }
+
     pub fn assembled(&self, book_path: &str, operation: &str) -> Result<AssembledGenerationView> {
         let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
@@ -349,16 +352,7 @@ impl TranslationGenerationService {
             .map(|batch| batch.index)
             .collect();
         let text = if complete {
-            let outputs = record
-                .completed_outputs()
-                .into_iter()
-                .map(|(index, snapshot)| {
-                    Ok((index, EditorialStore::read_snapshot(&edition, &snapshot)?))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            generation_assembly::assemble_batches(
-                outputs.iter().map(|(index, text)| (*index, text.as_str())),
-            )?
+            self.manager.assemble_completed(&edition, &record)?
         } else {
             String::new()
         };
@@ -399,12 +393,11 @@ impl TranslationGenerationService {
                 kind_label(config.kind),
                 config.model.clone(),
             )?,
-            // The connection declares its window and effort when it knows them; otherwise the
-            // domain policy answers. Nothing here picks a number by hand.
-            budget: iriebook::engines::translation::context_budget::ContextBudget::for_window(
-                config.context_window,
-                effort,
-            ),
+            // The window bounds total input; the core planner caps source by effort separately.
+            budget:
+                iriebook::engines::translation::context_budget::ContextBudget::for_generation_window(
+                    config.context_window,
+                ),
             effort,
         };
         Ok((edition, request))

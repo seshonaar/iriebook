@@ -14,6 +14,7 @@ use crate::{
         translation::{
             assessment::{AssessmentReport, Finding, Verdict},
             context_budget::segmentation_digest,
+            packing::assessment_passages,
         },
     },
     utilities::{
@@ -118,13 +119,14 @@ pub fn verify(
         return Err(Uninterpretable::WrongText);
     }
 
-    let source_passages = segmenter.segment(source);
-    if segmenter.segmenter() != work.partition.algorithm
-        || segmentation_digest(&source_passages) != work.partition.digest
-    {
+    let algorithm = &work.partition.algorithm;
+    let source_passages = assessment_passages(source, segmenter, algorithm)
+        .ok_or(Uninterpretable::PartitionDiverged)?;
+    if segmentation_digest(&source_passages) != work.partition.digest {
         return Err(Uninterpretable::PartitionDiverged);
     }
-    let translation_passages = segmenter.segment(translation);
+    let translation_passages = assessment_passages(translation, segmenter, algorithm)
+        .ok_or(Uninterpretable::PartitionDiverged)?;
     if translation_passages.len() != source_passages.len() {
         return Err(Uninterpretable::PairDiverged);
     }

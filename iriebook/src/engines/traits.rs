@@ -106,6 +106,13 @@ pub trait TranslationContextEngine: Send + Sync {
         request: &crate::engines::translation::context_budget::ContextRequest<'_>,
     ) -> anyhow::Result<crate::engines::translation::context_budget::Assembly>;
 
+    /// Pack generation source under an output-derived cap independent of reference context.
+    fn assemble_generation(
+        &self,
+        request: &crate::engines::translation::context_budget::ContextRequest<'_>,
+        effort: crate::utilities::chapter_operations::ReasoningEffort,
+    ) -> anyhow::Result<crate::engines::translation::context_budget::Assembly>;
+
     /// Pack pre-built units. The assessment planner supplies aligned pairs; translation uses
     /// `assemble`. Both share one packing rule.
     fn assemble_units(

@@ -1,10 +1,12 @@
 //! The generation service resolves connections at the moment of action, reads status back
 //! from disk, and never lets a synthetic acknowledgement pass for a translation.
 
+use iriebook::engines::translation::context_budget::passages;
 use iriebook::managers::{
     editorial_manager::EditorialManager, generation_locks::ChapterGenerationLocks,
 };
 use iriebook::resource_access::chapter_operations::OperationStore;
+use iriebook::resource_access::editorial_store::EditorialStore;
 use iriebook::resource_access::translation_connections::{
     ConnectionRecord, CredentialVault, TranslationConnections,
 };
@@ -51,17 +53,19 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
+        let paragraph = "Paragraph text long enough to occupy a measurable budget. ".repeat(2);
+        Self::with_source(&format!(
+            "## One\n{paragraph}\n\n{paragraph}\n\n## Two\nSource two.\n"
+        ))
+    }
+
+    fn with_source(text: &str) -> Self {
         let root = TempDir::new().unwrap();
         // Both books live at scanning depth: the source in its own folder, the edition in a
         // sibling folder, so lineage is discovered the way it is in a real library.
         let source = root.path().join("book/source.md");
         std::fs::create_dir(source.parent().unwrap()).unwrap();
-        let paragraph = "Paragraph text long enough to occupy a measurable budget. ".repeat(2);
-        std::fs::write(
-            &source,
-            format!("## One\n{paragraph}\n\n{paragraph}\n\n## Two\nSource two.\n"),
-        )
-        .unwrap();
+        std::fs::write(&source, text).unwrap();
         let project = TranslationStore::initialize_source(&source).unwrap();
         let edition = root.path().join("english");
         std::fs::create_dir(&edition).unwrap();
@@ -277,7 +281,8 @@ async fn a_deterministic_run_completes_and_reports_state_from_disk() {
 
 #[test]
 fn completed_batch_snapshots_assemble_into_editable_chapter_markdown() {
-    let fixture = Fixture::new();
+    let fixture =
+        Fixture::with_source("## One\nFirst paragraph.\nSecond paragraph.\n\nNew scene.\n");
     let service = fixture.service();
     fixture.add_connection("deterministic/echo");
     let view = service
@@ -288,28 +293,27 @@ fn completed_batch_snapshots_assemble_into_editable_chapter_markdown() {
         .unwrap();
     let store = OperationStore::new(&fixture.edition);
     let mut record = store.lease().unwrap().load(id).unwrap();
-    let mut expected = Vec::new();
+    let source = EditorialStore::read_snapshot(
+        &fixture.edition,
+        &record.translation().unwrap().inputs.chapter_source,
+    )
+    .unwrap();
+    let segmented = passages(&source);
     for batch in record.batches.clone() {
         record = store
             .lease()
             .unwrap()
             .dispatch(&record, batch.index, "sha256:test", chrono::Utc::now())
             .unwrap();
-        let count = batch
-            .scope
-            .as_source_passages()
-            .map(|(start, end)| end - start)
-            .unwrap();
-        let response = (1..=count)
-            .map(|passage| {
-                expected.push(format!(
-                    "Translated batch {} paragraph {passage}.",
-                    batch.index
-                ));
-                format!(
-                    "<<<PASSAGE {passage}>>>\nTranslated batch {} paragraph {passage}.\n<<<END PASSAGE {passage}>>>\n",
-                    batch.index
-                )
+        let (start, end) = batch.scope.as_source_passages().unwrap();
+        let response = segmented[start as usize..end as usize]
+            .iter()
+            .enumerate()
+            .map(|(index, passage)| {
+                let number = index + 1;
+                let translated = passage.text.trim_end().replace("paragraph", "paragraf");
+                let spaced = translated.replace('\n', "\n\n");
+                format!("<<<PASSAGE {number}>>>\n{spaced}\n<<<END PASSAGE {number}>>>\n")
             })
             .collect::<String>();
         record = store
@@ -327,7 +331,7 @@ fn completed_batch_snapshots_assemble_into_editable_chapter_markdown() {
     assert_eq!(assembled.chapter, operation.chapter);
     assert!(assembled.missing_batches.is_empty());
     assert!(!assembled.text.contains("PASSAGE"));
-    assert_eq!(assembled.text, format!("{}\n", expected.join("\n\n")));
+    assert_eq!(assembled.text, source.replace("paragraph", "paragraf"));
 }
 
 #[tokio::test]

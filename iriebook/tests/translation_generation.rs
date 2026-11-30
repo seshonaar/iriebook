@@ -73,10 +73,10 @@ fn framed_batch(
         .map(|position| {
             let index = position - start + 1;
             // Append the marker rather than prepend it: a heading must stay at line start.
-            framed(
-                index,
-                &format!("{}{label}", segmented[position as usize].text),
-            )
+            let source = segmented[position as usize]
+                .text
+                .trim_end_matches(['\r', '\n']);
+            framed(index, &format!("{source} {label}"))
         })
         .collect()
 }
@@ -91,15 +91,17 @@ struct Fixture {
 
 impl Fixture {
     fn new() -> Self {
-        let root = TempDir::new().unwrap();
-        let source = root.path().join("source.md");
         let paragraph =
             "Paragraph text that is long enough to occupy a measurable budget. ".repeat(2);
-        fs::write(
-            &source,
-            format!("## One\n{paragraph}\n\n{paragraph}\n\n{paragraph}\n\n## Two\nSource two.\n"),
-        )
-        .unwrap();
+        Self::with_manuscript(&format!(
+            "## One\n{paragraph}\n\n{paragraph}\n\n{paragraph}\n\n## Two\nSource two.\n"
+        ))
+    }
+
+    fn with_manuscript(manuscript: &str) -> Self {
+        let root = TempDir::new().unwrap();
+        let source = root.path().join("source.md");
+        fs::write(&source, manuscript).unwrap();
         let project = TranslationStore::initialize_source(&source).unwrap();
         let edition = root.path().join("english");
         fs::create_dir(&edition).unwrap();
@@ -310,6 +312,14 @@ async fn a_successful_run_completes_every_batch_and_releases_the_chapter() {
     };
     assert_eq!(done.completed_outputs().len(), done.batches.len());
     assert_eq!(provider.calls().len(), done.batches.len());
+    f.manager()
+        .set_knowledge_before(&f.edition, done.id)
+        .unwrap();
+    let source = &done.translation().unwrap().inputs.chapter_source;
+    assert_eq!(
+        EditorialStore::knowledge_before(&f.edition, done.chapter, source).unwrap(),
+        Some(f.manager().assemble_completed(&f.edition, &done).unwrap())
+    );
     for (_, output) in done.completed_outputs() {
         assert!(
             !EditorialStore::read_snapshot(&f.edition, &output)
@@ -332,8 +342,8 @@ async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
             f.request_with(
                 chapter,
                 ContextBudget {
-                    context_window: 200,
-                    reserved_output: 50,
+                    context_window: 230,
+                    reserved_output: 80,
                     safety_headroom: 30,
                     protocol_overhead: 20,
                 },
@@ -438,7 +448,6 @@ async fn an_unknown_outcome_needs_acknowledgement_before_anything_is_resent() {
 async fn changed_editorial_evidence_refuses_resume() {
     let f = Fixture::new();
     let operation = f.preview();
-    // Accepting the chapter changes the baseline the plan was made against.
     let drafts = EditorialDraftManager::default();
     let started = drafts.start(&f.edition).unwrap();
     let edited = drafts
@@ -462,6 +471,67 @@ async fn changed_editorial_evidence_refuses_resume() {
         .unwrap();
     assert!(matches!(outcome, GenerationOutcome::InputsChanged { .. }));
     assert!(provider.calls().is_empty());
+}
+
+#[tokio::test]
+async fn new_generation_does_not_budget_or_send_the_accepted_translation() {
+    use iriebook::utilities::chapter_operations::ReasoningEffort;
+
+    let paragraph = "Source paragraph. ".repeat(500);
+    let f = Fixture::with_manuscript(&format!(
+        "## One\n{paragraph}\n\n{paragraph}\n\n{paragraph}\n"
+    ));
+    let chapter = f.chapter();
+    let drafts = EditorialDraftManager::default();
+    let started = drafts.start(&f.edition).unwrap();
+    let baseline = format!("## One\n{}\n", "Accepted wording. ".repeat(1_760));
+    let edited = drafts
+        .edit(&f.edition, &started, chapter, &baseline)
+        .unwrap();
+    let saved = drafts.flush(&f.edition, &edited).unwrap();
+    drafts.accept(&f.edition, &saved, chapter).unwrap();
+
+    let effort = ReasoningEffort::Medium;
+    let mut request = f.request_with(
+        chapter,
+        ContextBudget::for_generation_window(Some(1_000_000)),
+    );
+    request.effort = effort;
+    let preview = f.manager().preview(&f.edition, request).unwrap();
+    let GenerationPreview::Planned { operation, summary } = preview else {
+        panic!("the source should fit without the baseline: {preview:?}");
+    };
+    assert_eq!(summary.previous_accepted_tokens, 0);
+    assert_eq!(summary.reserved_output_per_batch, 32_768);
+    let scopes: Vec<_> = operation
+        .batches
+        .iter()
+        .map(|batch| batch.scope.as_source_passages().unwrap())
+        .collect();
+    assert_eq!(scopes, [(0, 2), (2, 3)]);
+    assert!(
+        operation
+            .translation()
+            .unwrap()
+            .inputs
+            .previous_accepted
+            .is_none()
+    );
+    let provider = ScriptedProvider::new();
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    assert!(matches!(outcome, GenerationOutcome::Completed(_)));
+    let calls = provider.calls();
+    assert_eq!(calls.len(), operation.batches.len());
+    assert!(
+        calls
+            .iter()
+            .flat_map(|call| &call.messages)
+            .all(|message| { !message.content.contains("Accepted wording") })
+    );
 }
 
 /// A provider that holds the first request open until the test releases it, and then reports
@@ -1331,8 +1401,8 @@ fn guidance_that_exceeds_the_knowledge_allowance_refuses_before_persisting() {
             f.request_with(
                 chapter,
                 ContextBudget {
-                    context_window: 200,
-                    reserved_output: 40,
+                    context_window: 240,
+                    reserved_output: 80,
                     safety_headroom: 20,
                     protocol_overhead: 10,
                 },
@@ -1378,8 +1448,8 @@ fn preview_discloses_omitted_and_not_applicable_terminology_from_the_plan() {
             f.request_with(
                 chapter,
                 ContextBudget {
-                    context_window: 200,
-                    reserved_output: 40,
+                    context_window: 240,
+                    reserved_output: 80,
                     safety_headroom: 20,
                     protocol_overhead: 10,
                 },

@@ -17,6 +17,7 @@ use iriebook::{
         TranslationKnowledgeRevisionManager,
     },
     resource_access::{
+        editorial_store::EditorialStore,
         translation_connections::TranslationConnections,
         translation_providers::{ProviderConfig, build},
         translation_store::TranslationStore,
@@ -101,6 +102,9 @@ pub struct KnowledgeRevisionView {
     pub operations: Vec<KnowledgeRevisionOperationView>,
     /// The newest operation and its durable review record.
     pub latest: Option<KnowledgeRevisionRecordView>,
+    /// An explicit pre-edit draft was saved for the chapter's current source, so review can
+    /// compare target-language wording rather than only source against acceptance.
+    pub before_available: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Type)]
@@ -199,10 +203,20 @@ impl TranslationKnowledgeRevisionService {
                     .and_then(|record| record_view(&record))
             })
             .transpose()?;
+        let current_source = EditorialStore::read_state(&edition)?
+            .chapters
+            .iter()
+            .find(|candidate| candidate.id == chapter)
+            .map(|candidate| candidate.source.clone());
+        let before_available = match current_source {
+            Some(source) => EditorialStore::knowledge_before(&edition, chapter, &source)?.is_some(),
+            None => false,
+        };
         Ok(KnowledgeRevisionView {
             chapter: chapter.to_string(),
             operations: operations.iter().map(operation_view).collect(),
             latest,
+            before_available,
         })
     }
 
@@ -229,10 +243,15 @@ impl TranslationKnowledgeRevisionService {
             chapter,
             acceptance,
             model: ModelProvenance::new(kind_label(config.kind), config.model.clone())?,
-            budget: iriebook::engines::translation::context_budget::ContextBudget::for_window(
-                config.context_window,
-                effort,
-            ),
+            // A review reads source, accepted text and the before draft, but returns changes
+            // with short quotes rather than a full translation. Budgeting it like translation
+            // output reserves an answer it never writes and refuses whole chapters for lack of
+            // input room.
+            budget:
+                iriebook::engines::translation::context_budget::ContextBudget::for_assessment_window(
+                    config.context_window,
+                    effort,
+                ),
             effort,
             review_language: manifest.target_language.as_str().to_owned(),
             source,

@@ -32,6 +32,18 @@ impl TranslationContextEngine for ContextBudgetEngine {
         Ok(assemble(request))
     }
 
+    fn assemble_generation(
+        &self,
+        request: &ContextRequest<'_>,
+        effort: ReasoningEffort,
+    ) -> Result<Assembly> {
+        let units = single_units(request.chapter_source);
+        let source_limit = request
+            .budget
+            .answerable_input(effort, ContextBudget::OUTPUT_TO_INPUT_PERCENT);
+        Ok(pack_units(request, &units, source_limit))
+    }
+
     fn assemble_units(
         &self,
         request: &ContextRequest<'_>,
@@ -119,32 +131,51 @@ impl ContextBudget {
     /// The effect worth knowing: a declared 1 000 000-token window does not produce a
     /// million-token batch. It produces the largest batch this policy can answer honestly.
     pub fn for_window(window: Option<u32>, effort: ReasoningEffort) -> Self {
+        Self::with_output_ratio(window, effort, Self::OUTPUT_TO_INPUT_PERCENT)
+    }
+
+    /// Assessment reads both texts but returns findings with short quotes and optional
+    /// corrections, rather than generating a full translation. Keep half the paired
+    /// input as a planning allowance for the visible report, in addition to reasoning.
+    pub fn for_assessment_window(window: Option<u32>, effort: ReasoningEffort) -> Self {
+        const FINDINGS_TO_PAIRED_INPUT_PERCENT: u32 = 50;
+        Self::with_output_ratio(window, effort, FINDINGS_TO_PAIRED_INPUT_PERCENT)
+    }
+
+    /// Generation sends the accepted translation as reference input. It needs room in the
+    /// model window but does not consume the answer budget for translating new source.
+    pub fn for_generation_window(window: Option<u32>) -> Self {
         let declared = window.unwrap_or(Self::FALLBACK_CONTEXT_WINDOW);
-        // A quarter of the window, capped: enough for a long batch, small enough that one
-        // request stays bounded.
-        let reserved_output = (declared / 4).clamp(1_024, 32_768);
-        let safety_headroom = (declared / 16).clamp(256, 8_192);
-        let protocol_overhead = Self::PROTOCOL_OVERHEAD;
-
-        // What the reservation can answer once reasoning has taken its share of it, and the
-        // source that answer corresponds to. This is the real per-batch input capacity.
-        let answer_tokens =
-            reserved_output.saturating_mul(100 - Self::reasoning_share_percent(effort)) / 100;
-        let answerable_input = answer_tokens.saturating_mul(100) / Self::OUTPUT_TO_INPUT_PERCENT;
-
-        // Never claim more window than the model declares.
-        let context_window = declared.min(
-            answerable_input
-                .saturating_add(reserved_output)
-                .saturating_add(safety_headroom)
-                .saturating_add(protocol_overhead),
-        );
         Self {
-            context_window,
-            reserved_output,
-            safety_headroom,
-            protocol_overhead,
+            context_window: declared,
+            reserved_output: (declared / 4).clamp(1_024, 32_768),
+            safety_headroom: (declared / 16).clamp(256, 8_192),
+            protocol_overhead: Self::PROTOCOL_OVERHEAD,
         }
+    }
+
+    fn with_output_ratio(
+        window: Option<u32>,
+        effort: ReasoningEffort,
+        output_to_input: u32,
+    ) -> Self {
+        let mut budget = Self::for_generation_window(window);
+        budget.context_window = budget.context_window.min(
+            budget
+                .answerable_input(effort, output_to_input)
+                .saturating_add(budget.reserved_output)
+                .saturating_add(budget.safety_headroom)
+                .saturating_add(budget.protocol_overhead),
+        );
+        budget
+    }
+
+    fn answerable_input(&self, effort: ReasoningEffort, output_to_input: u32) -> u32 {
+        let answer_tokens = self
+            .reserved_output
+            .saturating_mul(100 - Self::reasoning_share_percent(effort))
+            / 100;
+        answer_tokens.saturating_mul(100) / output_to_input
     }
 
     pub fn validate(&self) -> Result<()> {
@@ -321,6 +352,8 @@ pub struct ContextRefusal {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContextRequest<'a> {
     pub budget: ContextBudget,
+    /// Aim for this total input per batch. A larger unit may still fit on its own.
+    pub preferred_input_tokens: Option<u32>,
     /// Frozen authorial instructions. Essential: never truncated.
     pub instructions: &'a str,
     /// The chapter source being translated. Essential, batched by passage.
@@ -371,6 +404,10 @@ pub fn assemble(request: &ContextRequest<'_>) -> Assembly {
 /// (`single_units`, `aligned_units`) produce exactly that. A future producer that cannot promise
 /// it must add an ascending check here rather than hand the packer a range that describes nothing.
 pub fn assemble_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>]) -> Assembly {
+    pack_units(request, units, u32::MAX)
+}
+
+fn pack_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>], source_limit: u32) -> Assembly {
     let budget = request.budget;
     if let Err(error) = budget.validate() {
         return Assembly::Refused(ContextRefusal {
@@ -468,9 +505,14 @@ pub fn assemble_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>]) -> A
     // Every accepted batch also pays the protocol overhead, and that cost is part of the
     // available input. Reserving it here is what keeps a plan from being accepted at the
     // input ceiling and then overflowing the answer budget by exactly one protocol header.
-    let capacity = available
-        .saturating_sub(with_reserve)
-        .saturating_sub(budget.protocol_overhead);
+    let fixed_input = with_reserve.saturating_add(budget.protocol_overhead);
+    let capacity = available.saturating_sub(fixed_input).min(source_limit);
+    let preferred_capacity = request
+        .preferred_input_tokens
+        .unwrap_or(available)
+        .min(available)
+        .saturating_sub(fixed_input)
+        .min(capacity);
     let mut batches: Vec<PlannedBatch> = Vec::new();
     let mut current_start = 0u32;
     let mut current_tokens = 0u32;
@@ -500,7 +542,7 @@ pub fn assemble_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>]) -> A
                 },
             });
         }
-        if current_tokens.saturating_add(unit.estimated_tokens()) > capacity
+        if current_tokens.saturating_add(unit.estimated_tokens()) > preferred_capacity
             && unit.index() > current_start
         {
             batches.push(batch(

@@ -45,11 +45,20 @@ pub fn messages(prompt: &BatchPrompt<'_>) -> Vec<Message> {
     system.push_str(prompt.source_language);
     system.push_str(
         ".\n\nRules:\n\
-         - Preserve meaning, voice, tone, setting and cultural identity. Translate idiomatically.\n\
+         - Write idiomatic prose in the target language. Avoid copying source-language syntax or \
+           idioms when they sound unnatural in the target language.\n\
+         - Preserve meaning, voice, tone, setting and cultural identity. Recast phrasing and \
+           sentence rhythm within each source line to recreate its effect on the reader, including \
+           humor, tension, tenderness or surprise. Match shifts in register: let reflective or \
+           philosophical passages retain their formal cadence and weight when the source reaches \
+           for them. Do not flatten elevated diction into casual speech. Preserve deliberate \
+           awkwardness or strangeness when it contributes to the effect.\n\
+         - Keep the facts and events unchanged. Preserve what is implied, ambiguous or left unsaid.\n\
          - Keep Markdown structure, headings, lists, emphasis, links and image references intact.\n\
          - Never translate or alter URLs, identifiers, code, or footnotes' reference labels.\n\
          - Do not add, omit, explain, summarize or annotate anything.\n\
-         - Keep paragraph boundaries exactly as supplied.",
+         - Translate each nonblank source line onto exactly one line. Do not wrap, split or merge \
+           paragraph lines. Keep blank lines only where the source has them; they can mark scene breaks.",
     );
     if !prompt.instructions.trim().is_empty() {
         system.push_str("\n\nAuthorial guidance (binding, apply consistently):\n");

@@ -24,11 +24,15 @@ use iriebook::{
         chapter_operations::OperationStore,
         editorial_store::EditorialStore,
         translation_instructions::InstructionLevel,
-        translation_provider::{ProviderError, ProviderErrorKind},
+        translation_provider::{
+            FinishReason, ProviderError, ProviderErrorKind, TranslationResponse,
+        },
         translation_store::TranslationStore,
     },
     utilities::{
-        chapter_operations::{ModelProvenance, OperationKind, OperationStatus, ReasoningEffort},
+        chapter_operations::{
+            ModelProvenance, OperationKind, OperationStatus, ReasoningEffort, TokenUsage,
+        },
         translation::EditionManifest,
         translation_chapters::ChapterId,
         translation_knowledge::{Guidance, KnowledgeKind},
@@ -138,6 +142,105 @@ fn empty_response() -> String {
     r#"{"findings":[]}"#.into()
 }
 
+fn truncated_response() -> TranslationResponse {
+    TranslationResponse {
+        // Even valid-looking JSON is not a complete review when the provider reports truncation.
+        text: empty_response(),
+        usage: None,
+        finish: FinishReason::Truncated,
+    }
+}
+
+#[tokio::test]
+async fn truncated_review_retries_smaller_groups_at_the_same_effort() {
+    let f = Fixture::new(SOURCE, TRANSLATION);
+    let mut request = f.request();
+    request.effort = ReasoningEffort::Medium;
+    let AssessmentPreview::Planned { operation, .. } =
+        f.manager().preview(&f.edition, request).unwrap()
+    else {
+        panic!("expected a plan");
+    };
+    assert_eq!(operation.batches.len(), 1);
+    let provider = ScriptedProvider::new()
+        .then(Ok(TranslationResponse {
+            text: String::new(),
+            usage: Some(TokenUsage {
+                input_tokens: 100,
+                output_tokens: operation.batches[0].reserved_output_tokens,
+            }),
+            finish: FinishReason::Complete,
+        }))
+        .succeed(empty_response())
+        .then(Ok(truncated_response()))
+        .succeed(r#"{"findings":[{"category":"voice","severity":"minor","target":"The lantern burned low.","rationale":"Tone shifted."}]}"#)
+        .succeed(empty_response());
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    let AssessmentOutcome::Completed { report, .. } = outcome else {
+        panic!("expected a report");
+    };
+    assert_eq!(report.coverage, Coverage::Complete);
+    let Some(ReportReading::Applicable(verified)) =
+        f.manager().verified(&f.edition, operation.id).unwrap()
+    else {
+        panic!("expected verified findings");
+    };
+    assert_eq!(verified.findings().len(), 1);
+    let calls = provider.calls();
+    assert_eq!(calls.len(), 5);
+    assert!(
+        calls
+            .iter()
+            .all(|call| call.reasoning_effort == Some(ReasoningEffort::Medium))
+    );
+    assert!(
+        !calls[1]
+            .messages
+            .last()
+            .unwrap()
+            .content
+            .contains("The lantern burned low.")
+    );
+    assert!(
+        calls[3]
+            .messages
+            .last()
+            .unwrap()
+            .content
+            .contains("The lantern burned low.")
+    );
+    assert!(
+        !calls[4]
+            .messages
+            .last()
+            .unwrap()
+            .content
+            .contains("The lantern burned low.")
+    );
+}
+
+#[tokio::test]
+async fn truncated_single_passage_reports_no_coverage_and_does_not_retry() {
+    let f = Fixture::new("Une seule scène.\n", "A single scene.\n");
+    let operation = f.preview();
+    let provider = ScriptedProvider::new().then(Ok(truncated_response()));
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    let AssessmentOutcome::Completed { report, .. } = outcome else {
+        panic!("expected a report");
+    };
+    assert_eq!(report.coverage, Coverage::Partial { batches: vec![0] });
+    assert_eq!(report.output_limited_batches(), &[0]);
+    assert_eq!(provider.calls().len(), 1);
+}
+
 fn one_finding() -> String {
     r#"{"findings":[{"category":"voice","severity":"major","target":"The lantern burned low.","rationale":"The dry tone turned lyrical.","suggestion":"The lantern guttered."}]}"#.into()
 }
@@ -238,7 +341,51 @@ fn an_unaligned_working_translation_refuses_before_persisting() {
     };
     assert_eq!(refusal.source_passages, 3);
     assert_eq!(refusal.translation_passages, 1);
+    assert_eq!(refusal.source_line, 3);
+    assert_eq!(refusal.translation_line, 1);
     assert!(OperationStore::new(&f.edition).list().unwrap().is_empty());
+}
+
+#[test]
+fn unaligned_review_points_to_the_first_visible_layout_difference() {
+    let f = Fixture::new(SOURCE, "One.\nTwo.\nA split line.\nThree.\n");
+    let AssessmentPreview::Unaligned(refusal) =
+        f.manager().preview(&f.edition, f.request()).unwrap()
+    else {
+        panic!("expected an alignment refusal");
+    };
+    assert_eq!((refusal.source_line, refusal.translation_line), (3, 2));
+}
+
+#[tokio::test]
+async fn review_survives_manual_blank_line_cleanup_and_verifies_exact_wording() {
+    let cleaned = "One quiet sentence.\nThe lantern burned low.\n\nThree.\n";
+    let f = Fixture::new(SOURCE, cleaned);
+    let operation = f.preview();
+    let outcome = f
+        .manager()
+        .run(
+            &f.edition,
+            operation.id,
+            &ScriptedProvider::new().succeed(one_finding()),
+        )
+        .await
+        .unwrap();
+    assert!(matches!(outcome, AssessmentOutcome::Completed { .. }));
+    let Some(ReportReading::Applicable(verified)) =
+        f.manager().verified(&f.edition, operation.id).unwrap()
+    else {
+        panic!("the saved report should verify against the unchanged manuscript");
+    };
+    assert_eq!(verified.findings().len(), 1);
+    assert_eq!(
+        verified.findings()[0].finding().anchor.target,
+        "The lantern burned low."
+    );
+    assert_eq!(
+        f.editorial.open(&f.edition).unwrap().chapters[0].working,
+        cleaned
+    );
 }
 
 #[tokio::test]
@@ -358,6 +505,150 @@ async fn a_malformed_response_is_partial_coverage_not_a_failed_run() {
         panic!("a structural report with partial coverage must still verify");
     };
     assert!(verified.findings().is_empty());
+}
+
+#[tokio::test]
+async fn a_long_scene_batches_at_existing_paragraph_lines_without_changing_spacing() {
+    let source = format!("{}\n", "Prima propoziție lungă pentru buget. \n".repeat(14));
+    let translation = format!("{}\n", "A long sentence for the budget. \n".repeat(14));
+    let f = Fixture::new(&source, &translation);
+    let preview = f
+        .manager()
+        .preview(
+            &f.edition,
+            f.request_with(ContextBudget {
+                context_window: 450,
+                reserved_output: 100,
+                safety_headroom: 50,
+                protocol_overhead: 10,
+            }),
+        )
+        .unwrap();
+    let AssessmentPreview::Planned { operation, summary } = preview else {
+        panic!("expected a review split across existing lines, got {preview:?}");
+    };
+    assert_eq!(summary.passage_count, 14);
+    assert!(operation.batches.len() > 1);
+    let mut provider = ScriptedProvider::new();
+    for _ in &operation.batches {
+        provider = provider.succeed(empty_response());
+    }
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    assert!(matches!(outcome, AssessmentOutcome::Completed { .. }));
+    assert!(matches!(
+        f.manager().verified(&f.edition, operation.id).unwrap(),
+        Some(ReportReading::Applicable(_))
+    ));
+    assert_eq!(
+        f.editorial.open(&f.edition).unwrap().chapters[0].working,
+        translation
+    );
+}
+
+#[test]
+fn an_oversized_single_line_does_not_prompt_for_a_scene_break() {
+    let source = "Prima propoziție lungă pentru buget. ".repeat(40);
+    let translation = "A long sentence for the budget. ".repeat(40);
+    let f = Fixture::new(&source, &translation);
+    let preview = f
+        .manager()
+        .preview(
+            &f.edition,
+            f.request_with(ContextBudget {
+                context_window: 450,
+                reserved_output: 100,
+                safety_headroom: 50,
+                protocol_overhead: 10,
+            }),
+        )
+        .unwrap();
+    let AssessmentPreview::Refused(refusal) = preview else {
+        panic!("expected an oversized passage refusal");
+    };
+    assert!(refusal.message.contains("larger context window"));
+    assert!(
+        !refusal
+            .message
+            .contains("split the paragraph in the source")
+    );
+    assert!(OperationStore::new(&f.edition).list().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn medium_review_starts_with_small_batches_and_isolates_a_long_passage() {
+    let source_short = "O propoziție lungă pentru buget. ".repeat(145);
+    let translation_short = "A long sentence for the budget. ".repeat(145);
+    let source_long = "O propoziție lungă pentru buget. ".repeat(530);
+    let translation_long = "A long sentence for the budget. ".repeat(530);
+    let source = format!("{source_short}\n\n{source_short}\n\n{source_long}\n\n{source_short}\n");
+    let translation = format!(
+        "{translation_short}\n\n{translation_short}\n\n{translation_long}\n\n{translation_short}\n"
+    );
+    let f = Fixture::new(&source, &translation);
+    let effort = ReasoningEffort::Medium;
+    let mut request = f.request_with(ContextBudget::for_assessment_window(
+        Some(1_000_000),
+        effort,
+    ));
+    request.effort = effort;
+    let AssessmentPreview::Planned { operation, summary } =
+        f.manager().preview(&f.edition, request).unwrap()
+    else {
+        panic!("expected the unusually long passage to fit by itself");
+    };
+    assert_eq!(
+        operation
+            .batches
+            .iter()
+            .map(|batch| batch.scope.as_paired_passages().unwrap())
+            .collect::<Vec<_>>(),
+        [(0, 2), (2, 3), (3, 4)]
+    );
+    assert!(summary.batches[0].estimated_input_tokens <= 8_000);
+    assert!(summary.batches[1].estimated_input_tokens > 8_000);
+}
+
+#[tokio::test]
+async fn million_token_assessor_fits_long_passages_without_splitting_them() {
+    let source_paragraph = "O propoziție lungă pentru buget. ".repeat(530);
+    let translated_paragraph = "A long sentence for the budget. ".repeat(530);
+    let source = format!("{source_paragraph}\n\n{source_paragraph}\n");
+    let translation = format!("{translated_paragraph}\n\n{translated_paragraph}\n");
+    let f = Fixture::new(&source, &translation);
+    let effort = ReasoningEffort::High;
+    let mut request = f.request_with(ContextBudget::for_assessment_window(
+        Some(1_000_000),
+        effort,
+    ));
+    request.effort = effort;
+    let preview = f.manager().preview(&f.edition, request).unwrap();
+    let AssessmentPreview::Planned { operation, summary } = preview else {
+        panic!("expected each paragraph pair to fit its own batch, got {preview:?}");
+    };
+    assert_eq!(summary.passage_count, 2);
+    assert_eq!(operation.batches.len(), 2);
+    let mut provider = ScriptedProvider::new();
+    for _ in &operation.batches {
+        provider = provider.succeed(empty_response());
+    }
+    let outcome = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    assert!(matches!(outcome, AssessmentOutcome::Completed { .. }));
+    assert!(matches!(
+        f.manager().verified(&f.edition, operation.id).unwrap(),
+        Some(ReportReading::Applicable(_))
+    ));
+    assert_eq!(
+        f.editorial.open(&f.edition).unwrap().chapters[0].working,
+        translation
+    );
 }
 
 #[tokio::test]

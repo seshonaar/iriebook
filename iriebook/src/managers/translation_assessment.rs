@@ -5,6 +5,8 @@
 //! has an outcome, and publishes one immutable report. It holds no edition lease across a
 //! provider call and never renders a finding itself: discovery goes through the gate.
 
+mod batch_output;
+
 use crate::{
     engines::{
         traits::TranslationContextEngine,
@@ -15,7 +17,7 @@ use crate::{
                 Assembly, ContextBudget, ContextRefusal, ContextRequest, ContextSummary,
                 RefusalReason, segmentation_digest,
             },
-            packing::{AlignmentRefusal, aligned_units},
+            packing::{AlignmentRefusal, assessment_pairing, assessment_passages},
         },
     },
     managers::{
@@ -28,13 +30,15 @@ use crate::{
         assessment_store::AssessmentStore,
         chapter_operations::OperationStore,
         editorial_store::EditorialStore,
-        translation_provider::{ProviderErrorKind, TranslationProvider, TranslationRequest},
+        translation_provider::{
+            CancellationSignal, FinishReason, ProviderError, ProviderErrorKind,
+            TranslationProvider, TranslationRequest,
+        },
         translation_store::TranslationStore,
     },
     utilities::{
         assessment::{
             self, AssessmentEvidence, AssessmentProvenance, AssessmentReport, AssessmentStaleness,
-            resolve_batch,
         },
         chapter_operations::{
             AssessmentInputs, AssessmentPlan, AssessmentWork, BatchScope, ChapterOperation,
@@ -49,9 +53,13 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use chrono::Utc;
 use std::{
+    ops::Range,
     path::{Path, PathBuf},
     sync::Arc,
 };
+
+// Leave room for review reasoning even when the window can pack much more text.
+const PREFERRED_REVIEW_INPUT_TOKENS: u32 = 8_000;
 
 pub struct TranslationAssessmentManager {
     editorial: Arc<EditorialManager>,
@@ -59,6 +67,48 @@ pub struct TranslationAssessmentManager {
     locks: Arc<ChapterGenerationLocks>,
     /// Live assessment runs in this process, through the shared registry.
     runs: OperationRuns,
+}
+
+async fn dispatch_review_batch(
+    provider: &dyn TranslationProvider,
+    cancellation: &CancellationSignal,
+    range: Range<usize>,
+    request: TranslationRequest,
+    make_request: impl Fn(Range<usize>) -> TranslationRequest,
+) -> Result<batch_output::BatchOutput, ProviderError> {
+    let mut output = batch_output::BatchOutput::default();
+    let mut pending = vec![range.clone()];
+    let mut first_request = Some(request);
+    while let Some(range) = pending.pop() {
+        let request = first_request
+            .take()
+            .unwrap_or_else(|| make_request(range.clone()));
+        let limit = request.reserved_output_tokens;
+        let mut response = provider.translate(request, cancellation.clone()).await?;
+        // Some endpoints omit the finish reason for an empty completion at the token limit.
+        if response.finish == FinishReason::Complete
+            && response.text.trim().is_empty()
+            && response
+                .usage
+                .is_some_and(|usage| usage.output_tokens >= limit)
+        {
+            response.finish = FinishReason::Truncated;
+        }
+        let finish = response.finish.clone();
+        output.record(range.clone(), response);
+        if finish == FinishReason::Truncated && range.len() > 1 {
+            let middle = range.start + range.len() / 2;
+            tracing::info!(
+                passages = range.len(),
+                "retrying assessment at smaller passage groups"
+            );
+            pending.push(middle..range.end);
+            pending.push(range.start..middle);
+        } else if finish != FinishReason::Complete {
+            break;
+        }
+    }
+    Ok(output)
 }
 
 /// What the caller asks for. The assessor role is resolved by the caller; this manager records
@@ -174,23 +224,51 @@ impl TranslationAssessmentManager {
             .context("Chapter source text is unavailable")?;
         let source_text = EditorialStore::read_snapshot(edition, &chapter.source)?;
         let translation_text = EditorialStore::read_snapshot(edition, &chapter.working)?;
-        let units = match aligned_units(&source_text, &translation_text) {
-            Ok(units) => units,
-            Err(refusal) => return Ok(AssessmentPreview::Unaligned(refusal)),
+        let mut pairing =
+            match assessment_pairing(&source_text, &translation_text, self.contexts.as_ref()) {
+                Ok(pairing) => pairing,
+                Err(refusal) => return Ok(AssessmentPreview::Unaligned(refusal)),
+            };
+        let context = ContextRequest {
+            budget: request.budget,
+            preferred_input_tokens: Some(PREFERRED_REVIEW_INPUT_TOKENS),
+            instructions: &sources.instructions,
+            chapter_source: &source_text,
+            previous_accepted: None,
+            neighbours: &[],
+            knowledge_reserve_tokens: knowledge_allowance,
         };
-        let assembly = self.contexts.assemble_units(
-            &ContextRequest {
-                budget: request.budget,
-                instructions: &sources.instructions,
-                chapter_source: &source_text,
-                previous_accepted: None,
-                neighbours: &[],
-                knowledge_reserve_tokens: knowledge_allowance,
-            },
-            &units,
-        )?;
+        let mut assembly = self.contexts.assemble_units(&context, &pairing.units())?;
+        // Blank lines mark scene breaks; an oversized scene can still be reviewed in
+        // batches if its existing manuscript lines can be paired on both sides.
+        if matches!(
+            &assembly,
+            Assembly::Refused(ContextRefusal {
+                reason: RefusalReason::PassageExceedsBudget { .. },
+                ..
+            })
+        ) && let Some(finer) = pairing.finer_pairing(&source_text, &translation_text)
+        {
+            pairing = finer;
+            assembly = self.contexts.assemble_units(&context, &pairing.units())?;
+        }
         let plan = match assembly {
-            Assembly::Refused(refusal) => return Ok(AssessmentPreview::Refused(refusal)),
+            Assembly::Refused(mut refusal) => {
+                if let RefusalReason::PassageExceedsBudget {
+                    passage,
+                    passage_tokens,
+                    available_input,
+                } = refusal.reason
+                {
+                    refusal.message = format!(
+                        "Review passage {} needs {passage_tokens} tokens, but only {available_input} \
+                         fit in one batch. It cannot be safely split at existing line breaks. \
+                         Try lowering the assessor's reasoning effort or using a larger context window.",
+                        passage.saturating_add(1)
+                    );
+                }
+                return Ok(AssessmentPreview::Refused(refusal));
+            }
             Assembly::Fits(plan) => plan,
         };
         let guidance_tokens = sources.guidance_tokens();
@@ -222,10 +300,10 @@ impl TranslationAssessmentManager {
             &review_language,
         )?;
         let knowledge_selector = sources.selector(self.contexts.estimator());
-        let segmented = self.contexts.segment(&source_text);
         let mut batches = Vec::with_capacity(plan.batches.len());
         for batch in &plan.batches {
-            let slice: Vec<&str> = segmented
+            let slice: Vec<&str> = pairing
+                .source
                 .get(batch.passage_start as usize..batch.passage_end as usize)
                 .context("Planned passage range is outside the captured chapter")?
                 .iter()
@@ -267,10 +345,7 @@ impl TranslationAssessmentManager {
                 inputs,
                 batches,
                 estimator: plan.summary.estimator.clone(),
-                partition: Partition::new(
-                    self.contexts.segmenter(),
-                    segmentation_digest(&segmented),
-                )?,
+                partition: Partition::new(pairing.algorithm, segmentation_digest(&pairing.source))?,
                 knowledge_selector,
             },
             Utc::now(),
@@ -324,14 +399,19 @@ impl TranslationAssessmentManager {
             "assessment run ownership acquired"
         );
         let source_text = EditorialStore::read_snapshot(edition, &current.chapter_source)?;
-        let segmented = self.contexts.segment(&source_text);
+        let work = operation.assessment()?;
+        let algorithm = &work.partition.algorithm;
+        let Some(segmented) = assessment_passages(&source_text, self.contexts.as_ref(), algorithm)
+        else {
+            return Ok(AssessmentOutcome::SegmentationChanged(operation));
+        };
         let knowledge_selector = translation_evidence::selector_identity(
             operation.assessment()?.inputs.knowledge.is_some(),
             self.contexts.estimator(),
         );
         let current_work = OperationWork::AssessChapter(AssessmentWork {
             inputs: current,
-            partition: Partition::new(self.contexts.segmenter(), segmentation_digest(&segmented))?,
+            partition: Partition::new(algorithm, segmentation_digest(&segmented))?,
             knowledge_selector,
         });
         match operation.resume_verdict(&current_work) {
@@ -353,7 +433,12 @@ impl TranslationAssessmentManager {
             None => String::new(),
         };
         let translation_text = EditorialStore::read_snapshot(edition, &work.inputs.translation)?;
-        let translation_passages = self.contexts.segment(&translation_text);
+        let translation_passages = assessment_passages(
+            &translation_text,
+            self.contexts.as_ref(),
+            &work.partition.algorithm,
+        )
+        .context("The assessment uses an unsupported passage partition")?;
 
         if let Some(reset) = operation_runs::reset_retryable(&store, &operation)? {
             operation = reset;
@@ -385,21 +470,22 @@ impl TranslationAssessmentManager {
                 Some(snapshot) => EditorialStore::read_snapshot(edition, snapshot)?,
                 None => String::new(),
             };
-            let messages = assessment_prompt::messages(&AssessmentPrompt {
-                source_language: &work.inputs.source_language,
-                target_language: &work.inputs.target_language,
-                review_language: &work.inputs.review_language,
-                instructions: &instructions,
-                knowledge: &knowledge,
-                source: &source_slice,
-                translation: &translation_slice,
-            });
-            let request = TranslationRequest {
+            let make_request = |range: Range<usize>| TranslationRequest {
                 model: operation.model.model.clone(),
-                messages,
+                messages: assessment_prompt::messages(&AssessmentPrompt {
+                    source_language: &work.inputs.source_language,
+                    target_language: &work.inputs.target_language,
+                    review_language: &work.inputs.review_language,
+                    instructions: &instructions,
+                    knowledge: &knowledge,
+                    source: &source_slice[range.clone()],
+                    translation: &translation_slice[range],
+                }),
                 reserved_output_tokens: batch.reserved_output_tokens,
                 reasoning_effort: Some(operation.budget.reasoning_effort),
             };
+            let range = 0..source_slice.len();
+            let request = make_request(range.clone());
             let digest = format!(
                 "sha256:{}",
                 SnapshotId::for_text(
@@ -413,7 +499,7 @@ impl TranslationAssessmentManager {
                 batch = index,
                 "assessment dispatch beginning"
             );
-            operation = store
+            let dispatched = store
                 .lease()?
                 .dispatch(&operation, index, digest, Utc::now())?;
             tracing::info!(
@@ -421,16 +507,16 @@ impl TranslationAssessmentManager {
                 batch = index,
                 "assessment dispatch recorded"
             );
-            match provider.translate(request, guard.signal().clone()).await {
-                Ok(response) => {
-                    // The raw response is the durable output. Structural resolution happens
-                    // once, at consolidation: a malformed response is an assessed batch with
-                    // no contribution, never a reason to discard what the model said.
+            let response =
+                dispatch_review_batch(provider, guard.signal(), range, request, make_request).await;
+            operation = dispatched;
+            match response {
+                Ok(output) => {
                     operation = store.lease()?.record_output(
                         &operation,
                         index,
-                        &response.text,
-                        response.usage,
+                        &output.snapshot()?,
+                        output.usage(),
                         Utc::now(),
                     )?;
                 }
@@ -596,14 +682,19 @@ impl TranslationAssessmentManager {
         }
         let work = operation.assessment()?;
         let translation_text = EditorialStore::read_snapshot(edition, &work.inputs.translation)?;
-        let passages = self.contexts.segment(&translation_text);
+        let passages = assessment_passages(
+            &translation_text,
+            self.contexts.as_ref(),
+            &work.partition.algorithm,
+        )
+        .context("The assessment uses an unsupported passage partition")?;
         let mut outcomes = Vec::with_capacity(operation.batches.len());
         for batch in &operation.batches {
             let (start, end) = batch
                 .scope
                 .as_paired_passages()
                 .context("An assessment report needs paired batch scopes")?;
-            let slice: String = passages
+            let slice: Vec<&str> = passages
                 .get(start as usize..end as usize)
                 .context("The working translation no longer pairs with the planned batch")?
                 .iter()
@@ -619,7 +710,14 @@ impl TranslationAssessmentManager {
                 ),
             };
             let response = EditorialStore::read_snapshot(edition, output)?;
-            outcomes.push(resolve_batch(batch.index, &slice, &response));
+            let outcome = batch_output::resolve(batch.index, &slice, &response);
+            if matches!(
+                outcome,
+                assessment::BatchOutcome::Invalid(assessment::Violation::OutputLimit)
+            ) {
+                tracing::warn!(operation = %operation.id, batch = batch.index, "assessment passage reached the output limit");
+            }
+            outcomes.push(outcome);
         }
         let report = AssessmentReport::consolidate(
             AssessmentProvenance {

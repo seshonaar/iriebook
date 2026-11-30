@@ -7,7 +7,7 @@
 //! It deliberately makes **no semantic claim**. A structurally valid response can still be a
 //! poor translation, and this type never says otherwise.
 
-use crate::engines::translation::protocol;
+use super::{generation_assembly::content_lines, protocol};
 use serde::{Deserialize, Serialize};
 
 /// The only scope this engine claims. Named so no caller can read it as fidelity.
@@ -30,6 +30,7 @@ pub enum FindingKind {
     UnbalancedInlineCode,
     ProtectedReferenceChanged,
     HeadingStructureChanged,
+    ParagraphCountChanged,
 }
 
 /// One structural reason the response cannot be accepted as complete.
@@ -138,7 +139,7 @@ pub fn validate(request: &ValidationRequest<'_>) -> ValidationReport {
 
     let mut findings = Vec::new();
     let mut seen: Vec<u32> = Vec::new();
-    for (index, text) in &parsed {
+    for (index, _) in &parsed {
         if !expected.contains(index) {
             findings.push(ValidationFinding {
                 kind: FindingKind::UnexpectedPassage,
@@ -153,13 +154,6 @@ pub fn validate(request: &ValidationRequest<'_>) -> ValidationReport {
             });
         } else {
             seen.push(*index);
-        }
-        if text.trim().is_empty() {
-            findings.push(ValidationFinding {
-                kind: FindingKind::EmptyPassage,
-                passage: Some(*index),
-                detail: "The passage was returned empty".into(),
-            });
         }
     }
     for wanted in &expected {
@@ -219,6 +213,19 @@ fn structure_findings(index: u32, source: &str, translation: &str) -> Vec<Valida
         detail: detail.into(),
     };
 
+    let source_lines = content_lines(source).count();
+    let translated_lines = content_lines(translation).count();
+    if source_lines > 0 && translated_lines == 0 {
+        findings.push(push(
+            FindingKind::EmptyPassage,
+            "The passage was returned empty",
+        ));
+    } else if source_lines != translated_lines {
+        findings.push(push(
+            FindingKind::ParagraphCountChanged,
+            "Translate each nonblank source line onto one line; do not split or merge paragraphs",
+        ));
+    }
     if fence_count(source) != fence_count(translation)
         || !fence_count(translation).is_multiple_of(2)
     {

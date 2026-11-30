@@ -103,6 +103,7 @@ pub struct AssessmentReportView {
     /// `complete | partial`
     pub coverage: String,
     pub missing_batches: Vec<u32>,
+    pub output_limited_batches: Vec<u32>,
     /// `acceptable | needs_attention | serious_issues`; absent for partial coverage.
     pub verdict: Option<String>,
     pub planned_batches: u32,
@@ -141,6 +142,13 @@ pub struct AssessmentStartView {
     pub reason: Option<String>,
     pub source_passages: Option<u32>,
     pub translation_passages: Option<u32>,
+    pub alignment_location: Option<AssessmentAlignmentLocation>,
+}
+
+#[derive(Debug, Clone, Serialize, Type)]
+pub struct AssessmentAlignmentLocation {
+    pub source_line: u32,
+    pub translation_line: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -315,7 +323,7 @@ impl TranslationAssessmentService {
                 crate::translation_generation::kind_label(config.kind),
                 config.model.clone(),
             )?,
-            budget: ContextBudget::for_window(config.context_window, effort),
+            budget: ContextBudget::for_assessment_window(config.context_window, effort),
             effort,
             // Current product default: rationales are written in the target language. A
             // user-chosen review language would enter here and be frozen by the manager.
@@ -344,6 +352,7 @@ impl TranslationAssessmentService {
                     reason: None,
                     source_passages: None,
                     translation_passages: None,
+                    alignment_location: None,
                 })
             }
             AssessmentPreview::Refused(refusal) => Ok(AssessmentStartView {
@@ -355,6 +364,7 @@ impl TranslationAssessmentService {
                 )),
                 source_passages: None,
                 translation_passages: None,
+                alignment_location: None,
             }),
             AssessmentPreview::Unaligned(refusal) => Ok(AssessmentStartView {
                 state: "unaligned".into(),
@@ -363,6 +373,10 @@ impl TranslationAssessmentService {
                 reason: None,
                 source_passages: Some(refusal.source_passages),
                 translation_passages: Some(refusal.translation_passages),
+                alignment_location: Some(AssessmentAlignmentLocation {
+                    source_line: refusal.source_line,
+                    translation_line: refusal.translation_line,
+                }),
             }),
         }
     }
@@ -684,6 +698,7 @@ fn report_view(
         created_at: report.provenance.created_at.to_rfc3339(),
         coverage,
         missing_batches,
+        output_limited_batches: report.output_limited_batches().to_vec(),
         verdict: report.verdict.map(verdict_label).map(str::to_owned),
         planned_batches: report.planned_batches,
         stale: stale.is_stale(),

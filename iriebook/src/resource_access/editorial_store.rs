@@ -6,12 +6,13 @@
 //! replaced unless they still exactly match the transaction's recorded baseline.
 
 use super::translation_store::{
-    TranslationStore, TranslationWriteLock, atomic_write, atomic_write_bytes, ensure_regular_file,
-    lock, read_manifest, state_folder,
+    TranslationStore, TranslationWriteLock, VersionedFile, atomic_write, atomic_write_bytes,
+    ensure_regular_file, lock, read_manifest, state_folder,
 };
 use crate::utilities::{
     editorial::{EditorialState, PendingEditorialWrite, Snapshot, SnapshotContents, SnapshotId},
     translation::{EditionManifest, TRANSLATION_FORMAT_VERSION, validate_version},
+    translation_chapters::ChapterId,
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -24,6 +25,22 @@ const PARTS: &[&str] = &[".iriebook", "translation"];
 const STATE: &str = "chapters.json";
 const PENDING: &str = "pending-editorial.json";
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KnowledgeBefore {
+    format_version: u32,
+    source: SnapshotId,
+    translation: SnapshotId,
+}
+
+impl VersionedFile for KnowledgeBefore {
+    const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
+}
+
+fn before_path(edition: &Path, chapter: ChapterId) -> Result<PathBuf> {
+    Ok(folder(edition)?.join(format!("knowledge-before-{chapter}.json")))
+}
+
 pub struct EditorialStore;
 
 /// Owns one book's writer lock. All reads, staging, intent publication and
@@ -35,6 +52,18 @@ pub struct EditorialLease<'a> {
 }
 
 impl EditorialStore {
+    pub fn knowledge_before(
+        edition: &Path,
+        chapter: ChapterId,
+        source: &SnapshotId,
+    ) -> Result<Option<String>> {
+        let before: Option<KnowledgeBefore> = read_manifest(&before_path(edition, chapter)?)?;
+        before
+            .filter(|before| &before.source == source)
+            .map(|before| Self::read_snapshot(edition, &before.translation))
+            .transpose()
+    }
+
     pub fn lease(edition: &Path) -> Result<EditorialLease<'_>> {
         let folder = folder(edition)?;
         let guard = lock(folder.parent().unwrap())?;
@@ -226,6 +255,27 @@ fn read_current(edition: &Path) -> Result<Option<EditorialState>> {
 }
 
 impl EditorialLease<'_> {
+    pub fn set_knowledge_before(
+        &self,
+        chapter: ChapterId,
+        source: SnapshotId,
+        text: String,
+    ) -> Result<()> {
+        let snapshot = Snapshot::new(text);
+        self.stage(std::slice::from_ref(&snapshot))?;
+        let path = before_path(self.edition, chapter)?;
+        let existing: Option<KnowledgeBefore> = read_manifest(&path)?;
+        atomic_write(
+            &path,
+            &KnowledgeBefore {
+                format_version: KnowledgeBefore::FORMAT_VERSION,
+                source,
+                translation: snapshot.id,
+            },
+            existing.is_some(),
+        )
+    }
+
     pub fn load(&self) -> Result<Option<EditorialState>> {
         read_current(self.edition)
     }

@@ -12,6 +12,7 @@ use crate::{
                 Assembly, ContextBudget, ContextRefusal, ContextRequest, ContextSummary,
                 RefusalReason, segmentation_digest,
             },
+            generation_assembly,
             generation_validation::ValidationRequest,
             knowledge_selection,
             prompt_assembly::BatchPrompt,
@@ -232,28 +233,20 @@ impl TranslationGenerationManager {
             .find(|candidate| candidate.id == request.chapter)
             .map(|candidate| candidate.source.clone())
             .context("Chapter source text is unavailable")?;
-        let previous_accepted = workspace
-            .state
-            .chapters
-            .iter()
-            .find(|chapter| chapter.id == request.chapter)
-            .and_then(|chapter| chapter.acceptances.last())
-            .map(|accepted| accepted.translation.clone());
-        let previous_text = previous_accepted
-            .as_ref()
-            .map(|id| EditorialStore::read_snapshot(edition, id))
-            .transpose()?;
-
-        let assembly = self.contexts.assemble(&ContextRequest {
-            budget: request.budget,
-            instructions: &sources.instructions,
-            chapter_source: &chapter_source,
-            previous_accepted: previous_text.as_deref(),
-            // Surrounding material is optional and currently omitted: the workspace cannot
-            // yet offer adjacent chapters without inventing relevance.
-            neighbours: &[],
-            knowledge_reserve_tokens: knowledge_allowance,
-        })?;
+        let assembly = self.contexts.assemble_generation(
+            &ContextRequest {
+                budget: request.budget,
+                preferred_input_tokens: None,
+                instructions: &sources.instructions,
+                chapter_source: &chapter_source,
+                previous_accepted: None,
+                // Surrounding material is optional and currently omitted: the workspace cannot
+                // yet offer adjacent chapters without inventing relevance.
+                neighbours: &[],
+                knowledge_reserve_tokens: knowledge_allowance,
+            },
+            request.effort,
+        )?;
         let plan = match assembly {
             Assembly::Refused(refusal) => return Ok(GenerationPreview::Refused(refusal)),
             Assembly::Fits(plan) => plan,
@@ -442,16 +435,6 @@ impl TranslationGenerationManager {
             Some(id) => EditorialStore::read_snapshot(edition, id)?,
             None => String::new(),
         };
-        // The selection is frozen with the plan: the run reads exactly the block the plan
-        // recorded, never today's knowledge and never a fresh recomputation.
-        let accepted = operation
-            .translation()?
-            .inputs
-            .previous_accepted
-            .as_ref()
-            .map(|id| EditorialStore::read_snapshot(edition, id))
-            .transpose()?;
-
         // A resume dispatches only what the record says is missing. Explicitly retryable
         // batches are returned to `Planned` here; nothing else is ever re-queued.
         if let Some(reset) = operation_runs::reset_retryable(&store, &operation)? {
@@ -483,7 +466,7 @@ impl TranslationGenerationManager {
                 knowledge: &knowledge,
                 source_language: manifest.source_language.as_str(),
                 target_language: manifest.target_language.as_str(),
-                previous_accepted: accepted.as_deref(),
+                previous_accepted: None,
                 neighbours: &[],
                 passages: &slice,
             });
@@ -566,6 +549,65 @@ impl TranslationGenerationManager {
         operation_surface::inspect(edition, id, OperationKind::TranslateChapter, &self.locks)
     }
 
+    pub fn set_knowledge_before(&self, edition: &Path, id: OperationId) -> Result<()> {
+        let operation = self.read(edition, id)?;
+        ensure!(
+            operation.status == OperationStatus::Completed,
+            "Only a completed translation can be set as before"
+        );
+        let source = operation.translation()?.inputs.chapter_source.clone();
+        let text = self.assemble_completed(edition, &operation)?;
+        let lease = EditorialStore::lease(edition)?;
+        let state = lease.load()?.context("Editorial workspace is missing")?;
+        ensure!(
+            state
+                .chapters
+                .iter()
+                .any(|chapter| chapter.id == operation.chapter && chapter.source == source),
+            "The generated draft no longer matches the chapter source"
+        );
+        lease.set_knowledge_before(operation.chapter, source, text)
+    }
+
+    pub fn assemble_completed(
+        &self,
+        edition: &Path,
+        operation: &ChapterOperation,
+    ) -> Result<String> {
+        let work = operation.translation()?;
+        let source = EditorialStore::read_snapshot(edition, &work.inputs.chapter_source)?;
+        let passages = self.contexts.segment(&source);
+        ensure!(
+            work.partition.algorithm == self.contexts.segmenter()
+                && work.partition.digest == segmentation_digest(&passages),
+            "The captured chapter's passage partition no longer matches the translation attempt"
+        );
+        let batches = operation
+            .completed_outputs()
+            .into_iter()
+            .map(|(index, output)| {
+                let (start, end) = operation
+                    .batch(index)?
+                    .scope
+                    .as_source_passages()
+                    .context("Translation batch has no source passages")?;
+                let source_passages = passages
+                    .get(start as usize..end as usize)
+                    .context("Planned passage range is outside the captured chapter")?;
+                Ok((
+                    index,
+                    source_passages,
+                    EditorialStore::read_snapshot(edition, &output)?,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        generation_assembly::assemble_batches(
+            batches
+                .iter()
+                .map(|(index, source, output)| (*index, *source, output.as_str())),
+        )
+    }
+
     pub fn operations(&self, edition: &Path) -> Result<Vec<ChapterOperation>> {
         operation_surface::operations(edition, OperationKind::TranslateChapter, &self.locks)
     }
@@ -622,7 +664,9 @@ impl TranslationGenerationManager {
             source_manuscript: workspace.state.manuscript.clone(),
             chapter_source: found.source.clone(),
             previous_source: None,
-            previous_accepted: found.acceptances.last().map(|a| a.translation.clone()),
+            // Legacy plans carrying accepted target text must be regenerated rather than
+            // resuming with different inputs. Acceptance history is not generation evidence.
+            previous_accepted: None,
             instructions,
             knowledge,
             source_language: Some(source_language.to_owned()),
