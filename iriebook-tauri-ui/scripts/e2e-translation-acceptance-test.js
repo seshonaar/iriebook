@@ -2,7 +2,8 @@
 // Native M1 acceptance test. All files/config are isolated; no AI or remote Git calls.
 //
 // Acceptance coverage:
-//   1. Edition creation preserves the current book and processing checkbox.
+//   1. Creation lives on Translations, uses the viewed original, opens the new edition there,
+//      and preserves the original's processing checkbox.
 //   2. Edition/original/language filters never change the current book or checkboxes.
 //   3. "Refresh List" preserves selection and the current book (Rust reconciliation).
 //   4. Edition metadata edits independently; the original's metadata stays untouched.
@@ -20,6 +21,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition, switchTab, waitForTranslationWorkspace } from "./e2e-translation-creation.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -32,7 +34,7 @@ const originalMetadata = path.join(originalDir, "metadata.yaml");
 mkdirSync(originalDir, { recursive: true });
 writeFileSync(original, "## First chapter\nOriginal prose\n");
 writeFileSync(originalMetadata, "title: Original title\nauthor: Test Author\nlanguage: ro\n");
-const editionDir = path.join(originalDir, "translations", "english");
+const editionDir = path.join(originalDir, "translations", "en");
 const edition = path.join(editionDir, "manuscript.md");
 const editionMetadata = path.join(editionDir, "metadata.yaml");
 const port = Number(process.env.ACCEPTANCE_DRIVER_PORT || 9675);
@@ -68,7 +70,6 @@ const dialogTitle = By.xpath(`//h2[normalize-space()='Delete Book']`);
 const dialogDelete = By.xpath(`//button[normalize-space()='Delete']`);
 const errorToast = By.css("li[data-sonner-toast][data-type='error']");
 const viewerTitle = By.css("h2.text-2xl");
-const filterOption = value => By.css(`#edition-filter option[value='${value}']`);
 
 // ---- Polling helpers (never bare findElement on async UI) ------------------
 async function locate(locator, timeout = 10000, message) {
@@ -76,7 +77,14 @@ async function locate(locator, timeout = 10000, message) {
 }
 async function rows() { return driver.findElements(By.css("li[data-testid='book-item']")); }
 async function rowPaths() {
-  return Promise.all((await rows()).map(element => element.getAttribute("data-book-path")));
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await Promise.all((await rows()).map(element => element.getAttribute("data-book-path")));
+    } catch (error) {
+      if (error.name !== "StaleElementReferenceError" || attempt >= 8) throw error;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
 }
 async function checked(boxPath) {
   // Rows vanish while a reconciled view reloads - absent is inconclusive (null).
@@ -95,12 +103,47 @@ async function viewerHeadingIs(expected, timeout, message) {
 async function clickRow(rowPath) {
   await (await locate(rowName(rowPath))).click();
 }
-async function chooseFilter(value) {
-  await (await locate(filterOption(value))).click();
+async function hasVisibleCreateEdition() {
+  for (const element of await driver.findElements(button("Create translation edition"))) {
+    try { if (await element.isDisplayed()) return true; } catch { /* re-render */ }
+  }
+  return false;
+}
+async function hasVisibleEditionFilter() {
+  for (const element of await driver.findElements(By.css("#edition-filter"))) {
+    try { if (await element.isDisplayed()) return true; } catch { /* re-render */ }
+  }
+  return false;
+}
+async function waitToastText(locator, timeout = 10000) {
+  let text = "";
+  await driver.wait(async () => {
+    for (const element of await driver.findElements(locator)) {
+      try {
+        const candidate = (await element.getText()).trim();
+        if (candidate) { text = candidate; return true; }
+      } catch { /* toast re-render */ }
+    }
+    return false;
+  }, timeout, "toast text did not appear");
+  return text;
+}
+async function clickFresh(locator, timeout = 5000) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const element = await locate(locator, timeout);
+      await element.click();
+      return;
+    } catch (error) {
+      if (!["StaleElementReferenceError", "ElementClickInterceptedError", "ElementNotInteractableError"].includes(error.name)
+          || attempt >= 8) throw error;
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+  }
 }
 async function openMenuAndDelete(rowPath) {
-  await (await locate(rowMenu(rowPath))).click();
-  await (await locate(menuDelete, 5000)).click();
+  await clickFresh(rowMenu(rowPath));
+  await clickFresh(menuDelete);
   await locate(dialogTitle, 5000, "Confirm dialog did not open");
   // The dialog's entrance animation can briefly put a transforming layer over
   // the button; retry the click while it settles.
@@ -129,62 +172,68 @@ try {
   driver = await new Builder().usingServer(`http://127.0.0.1:${port}`)
     .withCapabilities({ browserName: "wry", "tauri:options": { application: path.resolve(ui, "../target/debug/iriebook-tauri-ui") } }).build();
 
-  // ---- 1. Creation preserves the current book and processing checkbox ----
+  // ---- 1. Creation lives on Translations and uses the viewed original ----
   await driver.wait(async () => (await rows()).length === 1, 20000, "Initial book list did not load");
   // Processing checkboxes only exist in multi-select mode; the app boots in current-book mode.
   // The toggle input itself is sr-only (visually hidden) - click its label like a user would.
   await (await locate(By.css("label[for='current-book-mode']"))).click();
   await locate(rowCheckbox(original), 5000, "Processing checkbox not rendered in multi-select mode");
   await clickRow(original);
-  await locate(button("Create translation edition"), 10000, "Create edition entry did not appear for viewed original");
   const originalName = await viewerHeading();
   assert.ok(originalName, "Viewer heading did not render for the original");
+  assert.equal(await hasVisibleCreateEdition(), false,
+    "Books must not show translation edition creation after the move");
   await (await locate(rowCheckbox(original))).click();
   await driver.wait(async () => checked(original), 5000, "Processing checkbox did not toggle on");
 
-  await (await locate(button("Create translation edition"))).click();
-  await (await locate(By.css("input[id$='-name']"))).sendKeys("Literary English");
-  await (await locate(By.css("input[id$='-folder']"))).sendKeys("english");
-  await (await locate(By.css("input[id$='-target']"))).sendKeys("en");
-  await (await locate(button("Create edition"))).click();
-
-  await locate(By.css("li[data-sonner-toast][data-type='success']"), 6000, "Creation success toast not shown");
+  const created = await createTranslationEdition(driver, {
+    name: "Literary English", folder: "english", sourceName: originalName,
+  });
+  assert.ok(created.activeValue !== "" && created.activeText,
+    `creation did not open the new edition on Translations: ${JSON.stringify(created)}`);
+  assert.match(created.activeHeader, /Literary English/,
+    `creation did not make the new edition active: ${JSON.stringify(created.activeHeader)}`);
   await driver.wait(async () => existsSync(edition) && (await rows()).length === 2, 20000, "Edition files/list did not appear");
   assert.equal(await checked(original), true, "Creation changed the original's processing checkbox");
-  await viewerHeadingIs(originalName, 5000, "Creation changed the current book");
   const editionRowText = await (await locate(bookRow(edition))).getText();
   assert.match(editionRowText, /Literary English/, "Edition row missing its name");
   assert.match(editionRowText, /en translation/, "Edition row missing its language label");
   assert.equal(await checked(edition), false, "Edition should start unselected for processing");
-  console.log("PASS 1: creation preserves current book and processing checkbox");
+  await clickRow(original);
+  await viewerHeadingIs(originalName, 5000, "Returning to Books did not restore the original view");
+  console.log("PASS 1: creation from Translations used the viewed original, opened the edition, and preserved the original's processing checkbox");
 
-  // ---- 2. Filters never change the current book or checkboxes ----
-  await chooseFilter("translations");
-  await driver.wait(async () => {
-    const paths = await rowPaths();
-    return paths.length === 1 && paths[0] === edition;
-  }, 10000, "Translations filter did not isolate the edition");
-  await viewerHeadingIs(originalName, 5000, "Translations filter changed the current book");
-  await chooseFilter("originals");
-  await driver.wait(async () => {
-    const paths = await rowPaths();
-    return paths.length === 1 && paths[0] === original;
-  }, 10000, "Originals filter did not isolate the original");
-  assert.equal(await checked(original), true, "Filtering changed the processing checkbox");
-  await chooseFilter("language:en");
-  await driver.wait(async () => {
-    const paths = await rowPaths();
-    return paths.length === 1 && paths[0] === edition;
-  }, 10000, "Language filter did not isolate the English edition");
-  await viewerHeadingIs(originalName, 5000, "Language filter changed the current book");
-  await chooseFilter("all");
-  await driver.wait(async () => (await rows()).length === 2, 10000, "All-books filter did not restore both rows");
-  console.log("PASS 2: filters preserve current book and checkboxes");
+  // ---- 2. Hidden Books filter does not replace normal tab navigation ----
+  assert.equal(await hasVisibleEditionFilter(), false, "the Books edition filter must stay hidden");
+  await clickRow(edition);
+  const editionHeading = await viewerHeading();
+  assert.ok(editionHeading, "Edition heading did not render before tab navigation");
+  await switchTab(driver, "Translations");
+  await waitForTranslationWorkspace(driver);
+  await switchTab(driver, "Books");
+  await driver.wait(async () => (await rows()).length === 2, 10000,
+    "Book rows did not return after switching back from Translations");
+  await driver.wait(async () => (await checked(original)) === true, 5000,
+    "Tab navigation changed the original processing checkbox");
+  const paths = await rowPaths();
+  assert.ok(paths.includes(original) && paths.includes(edition), `tab navigation lost a book: ${paths}`);
+  await viewerHeadingIs(editionHeading, 5000, "Tab navigation changed the current edition");
+
+  await clickRow(original);
+  await viewerHeadingIs(originalName, 5000, "Could not return to the original after tab navigation");
+  await switchTab(driver, "Translations");
+  await switchTab(driver, "Books");
+  await driver.wait(async () => (await rows()).length === 2, 10000,
+    "Book rows did not return after the second tab round-trip");
+  await driver.wait(async () => (await checked(original)) === true, 5000,
+    "Second tab navigation changed the original processing checkbox");
+  await viewerHeadingIs(originalName, 5000, "Second tab navigation changed the current book");
+  console.log("PASS 2: hidden Books filter leaves tab navigation and current-book state intact");
 
   // ---- 3. Refresh List preserves selection and current book ----
   await (await locate(By.css("button[title='Refresh List']"))).click();
-  // The rescan + reconcile apply atomically, but the filtered view reloads in
-  // between: rows and heading legitimately vanish for a moment (null = skip).
+  // The rescan + reconcile apply atomically, but the view reloads in between:
+  // rows and heading legitimately vanish for a moment (null = skip).
   // A rendered checkbox must never read false, and the restored state must
   // hold for a full streak before we call it settled.
   let streak = 0;
@@ -203,7 +252,6 @@ try {
   // ---- 4. Edition metadata edits independently ----
   await clickRow(edition);
   await locate(button("Edit Metadata"), 10000, "Edition viewer did not open");
-  assert.equal((await driver.findElements(button("Create translation edition"))).length, 0, "Editions must not offer edition creation");
   await (await locate(button("Edit Metadata"))).click();
   const titleInput = await locate(By.id("title"), 5000, "Metadata title field missing");
   await titleInput.clear();
@@ -220,7 +268,7 @@ try {
   // ---- 5. Delete Book refuses on a source containing editions ----
   await openMenuAndDelete(original);
   await locate(errorToast, 10000, "No error toast after refused delete");
-  const toastText = await (await locate(errorToast)).getText();
+  const toastText = await waitToastText(errorToast);
   assert.match(toastText, /Failed to delete book/, "Refusal toast missing its title");
   assert.match(toastText, /no files were removed/, "Refusal toast missing the no-files-removed promise");
   assert.ok(existsSync(original), "Original manuscript was removed by a refused delete");

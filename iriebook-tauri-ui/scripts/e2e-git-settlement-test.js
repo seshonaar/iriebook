@@ -28,6 +28,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, Key, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition } from "./e2e-translation-creation.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -191,8 +192,8 @@ async function showEditionEditor(driver, bookPath) {
   const translationsTab = await locate(driver, tab("Translations"), 10000);
   if (!(await translationsTab.getAttribute("aria-selected") === "true")) await translationsTab.click();
   await driver.wait(async () => driver.executeScript(
-    "const s = document.querySelector(\"section[aria-label='Bilingual editorial workspace']\");"
-    + "return !!(s && s.offsetParent);"), 10000, "Edition workspace never became visible");
+    "const sections = document.querySelectorAll(\"section[aria-label='Bilingual editorial workspace']\");"
+    + "return [...sections].some(section => !!section.offsetParent);"), 10000, "Edition workspace never became visible");
 }
 // Nav buttons disable while the editor is busy or holds transport ownership.
 async function clickChapter(driver, name) {
@@ -232,17 +233,7 @@ try {
   driver1 = await bootSession(port, library);
 
   // ---- Session 1: edition with deterministic pending input ----------------
-  await driver1.wait(async () => (await rows(driver1)).length === 1, 20000, "Initial book list did not load");
-  await (await locate(driver1, By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"))).click();
-  await (await locate(driver1, button("Create translation edition"))).click();
-  await (await locate(driver1, By.css("input[id$='-name']"))).sendKeys("Git Settlement");
-  await (await locate(driver1, By.css("input[id$='-folder']"))).sendKeys("git-en");
-  await (await locate(driver1, By.css("input[id$='-target']"))).sendKeys("en");
-  await (await locate(driver1, button("Create edition"))).click();
-  await locate(driver1, By.css("li[data-sonner-toast][data-type='success']"), 6000, "Edition creation toast not shown");
-  await driver1.wait(async () => (await rows(driver1)).length === 2, 20000, "Edition row did not appear");
-  await (await locate(driver1, By.xpath(`//li[@data-book-path='${editionBookPath}']//div[contains(@class,'font-medium')]`))).click();
-  await (await locate(driver1, button("Translations"))).click();
+  await createTranslationEdition(driver1, { name: "Git Settlement", folder: "git-en", returnToBooks: false });
   await locate(driver1, workspace, 20000, "Bilingual editorial workspace did not open");
   await driver1.wait(async () => existsSync(chaptersJson), 10000, "Editorial state was not initialized");
   const before = await readState(chaptersJson);

@@ -36,6 +36,8 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, Key, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { openManuscript, openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -69,7 +71,7 @@ function makeLibrary(name) {
   writeFileSync(path.join(originalDir, "novel.md"), `## Chapter One\n\n${FIRST}\n${SECOND}\n`);
   writeFileSync(path.join(originalDir, "metadata.yaml"),
     `title: ${name} title\nauthor: Test Author\nlanguage: ro\n`);
-  const editionDir = path.join(originalDir, "translations", `${name}-en`);
+  const editionDir = path.join(originalDir, "translations", "en");
   return { library, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     chaptersJson: path.join(editionDir, ".iriebook", "translation", "chapters.json"),
@@ -138,7 +140,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       await settleToasts();
     }
     await driver.wait(async () => driver.executeScript(
-      "const s = document.querySelector(\"section[aria-label='Bilingual editorial workspace']\"); return !!(s && s.offsetParent);"),
+      "const sections = document.querySelectorAll(\"section[aria-label='Bilingual editorial workspace']\"); return [...sections].some(s => !!s.offsetParent);"),
       20000, "workspace never became visible");
   };
   const setSelectValue = async (loc, value, m) => {
@@ -201,15 +203,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     }, 15000, `the backend never recorded ${name} as the ${roleLabel} role`);
   };
   const createEdition = async folderName => {
-    await driver.wait(async () => (await rows()) === 1, 20000, "Initial book list did not load");
-    await press(By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"));
-    await press(By.xpath("//button[normalize-space()='Create translation edition']"));
-    await (await locate(By.css("input[id$='-name']"))).sendKeys("Assessment");
-    await (await locate(By.css("input[id$='-folder']"))).sendKeys(folderName);
-    await (await locate(By.css("input[id$='-target']"))).sendKeys("en");
-    await press(By.xpath("//button[normalize-space()='Create edition']"));
-    await (await locate(By.css("li[data-sonner-toast][data-type='success']"), 15000, "Edition creation toast not shown"));
-    await settleToasts();
+    await createTranslationEdition(driver, { name: "Assessment", folder: folderName });
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
@@ -220,6 +214,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await openTool(driver, "Review & assess");
     await locate(assessmentSection, 20000, "assessment section missing");
   };
   return { locate, press, pressElement, text, rows, settleToasts, createEdition, openEdition,
@@ -262,6 +257,7 @@ async function visibleTranslationEditors(driver) {
  *  CodeMirror path, then wait for the durable save. Start/end are both outside the sentences so
  *  the edit is a safe word-level change, not a new passage. */
 async function editTranslation(driver, helpers, workspace, where, text) {
+  await openManuscript(driver);
   const editors = await visibleTranslationEditors(driver);
   assert.equal(editors.length, 1, `expected one visible translation editor, saw ${editors.length}`);
   const editor = editors[0];
@@ -273,6 +269,7 @@ async function editTranslation(driver, helpers, workspace, where, text) {
   await driver.actions().sendKeys(text).perform();
   await driver.wait(async () => (await helpers.text(savedFact)) === "Saved", 30000,
     "the edit never settled as saved");
+  await openTool(driver, "Review & assess");
   return readFileSync(workspace.editionBookPath, "utf8");
 }
 
@@ -280,6 +277,7 @@ async function editTranslation(driver, helpers, workspace, where, text) {
  *  explicit SPACE key, and line breaks with ENTER: a period followed by a space inside one
  *  sendKeys lost the space under WebKit, and a line break is what the segmenter counts anyway. */
 async function typeTranslation(driver, helpers, workspace, lines) {
+  await openManuscript(driver);
   const editors = await visibleTranslationEditors(driver);
   assert.equal(editors.length, 1, `expected one visible translation editor, saw ${editors.length}`);
   const editor = editors[0];
@@ -369,6 +367,7 @@ try {
       `the working translation must hold both fixture sentences before it is assessed; saw ${JSON.stringify(typed)}`);
     assert.equal((await driver.findElements(reportSection)).length, 0,
       "typing a translation must not create a report");
+    await openTool(driver, "Review & assess");
 
     const connection = await helpers.addStubConnection("Stub assessor", endpoint);
     await helpers.assignRole("Assessor", connection.id, "Stub assessor");

@@ -27,6 +27,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
+import { createTranslationEdition } from "./e2e-translation-creation.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -121,7 +122,7 @@ function helpers(driver, workspace, connectionsFile) {
       await settleToasts();
     }
     await driver.wait(async () => driver.executeScript(
-      "const s = document.querySelector(\"section[aria-label='Bilingual editorial workspace']\"); return !!(s && s.offsetParent);"),
+      "const sections = document.querySelectorAll(\"section[aria-label='Bilingual editorial workspace']\"); return [...sections].some(s => !!s.offsetParent);"),
       20000, "workspace never became visible");
   };
   const typeInto = async (loc, value, label) => {
@@ -131,14 +132,7 @@ function helpers(driver, workspace, connectionsFile) {
   };
   const createEdition = async (folderName, expectedRows) => {
     await settleToasts();
-    await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
-    await press(By.xpath("(//li[@data-book-path])[1]//div[contains(@class,'font-medium')]"));
-    await press(By.xpath("//button[normalize-space()='Create translation edition']"));
-    await typeInto(By.css("input[id$='-name']"), folderName, "edition name");
-    await typeInto(By.css("input[id$='-folder']"), folderName, "edition folder");
-    await typeInto(By.css("input[id$='-target']"), "en", "edition target");
-    await press(By.xpath("//button[normalize-space()='Create edition']"));
-    await (await locate(By.css("li[data-sonner-toast][data-type='success']"), 15000, "Edition creation toast not shown"));
+    await createTranslationEdition(driver, { name: folderName, folder: folderName });
     await settleToasts();
     if (expectedRows !== undefined) {
       await driver.wait(async () => (await rows()) === expectedRows, 20000,
