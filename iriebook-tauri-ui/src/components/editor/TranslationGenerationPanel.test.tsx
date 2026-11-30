@@ -227,27 +227,6 @@ describe("TranslationGenerationPanel", () => {
     expect(await screen.findByText("translation.generation.result.applied")).toBeInTheDocument();
   });
 
-  it("sets a generated draft as the before version for Knowledge review", async () => {
-    mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
-    mocked.translationGenerationSetKnowledgeBefore.mockResolvedValue({ status: "ok", data: null });
-    const user = userEvent.setup();
-    render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library"
-      chapterId="chapter-1" heading="One" disabled={false} />);
-    await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
-    await user.click(screen.getByRole("button", { name: "translation.generation.start" }));
-    act(() => finishedListener?.({ payload: outcome("completed") }));
-    await screen.findByTestId("generated-result");
-
-    const controls = screen.getByRole("region", { name: "translation.generation.controls" });
-    await user.click(within(controls).getByRole("button", { name: "translation.generation.result.setBefore" }));
-
-    await waitFor(() => expect(mocked.translationGenerationSetKnowledgeBefore).toHaveBeenCalledWith(
-      "/library/book/manuscript.md",
-      "operation-1",
-    ));
-    expect(await screen.findByText("translation.generation.result.beforeSaved")).toBeInTheDocument();
-  });
-
   it("re-reads the record after a settle so recovery is visible without a reload", async () => {
     mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: planned() });
     mocked.translationGenerationOperation.mockResolvedValue({

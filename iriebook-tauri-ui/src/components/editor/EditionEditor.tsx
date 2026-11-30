@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   ArrowRight,
+  BookmarkPlus,
   CheckCircle2,
   ChevronDown,
   LoaderCircle,
@@ -11,7 +12,7 @@ import {
   RefreshCw,
   Save,
 } from "lucide-react";
-import { events, type EditorChapter, type OverlaySpan } from "../../bindings";
+import { commands, events, type EditorChapter, type OverlaySpan } from "../../bindings";
 import { cn } from "../../lib/utils";
 import { readTranslationLocation, saveTranslationLocation } from "../../translationLocation";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -85,6 +86,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   } | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
   const [autoRunning, setAutoRunning] = useState(false);
+  const [beforeState, setBeforeState] = useState<{ chapterId: string; status: "saving" | "saved" } | null>(null);
+  const [beforeError, setBeforeError] = useState<string | null>(null);
   const autoReloadedRun = useRef<string | null>(null);
   const translateTabRef = useRef<HTMLButtonElement>(null);
   const assessTabRef = useRef<HTMLButtonElement>(null);
@@ -163,6 +166,20 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const hasLibrary = Boolean(libraryPath);
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const navigationDisabled = actionDisabled || editor.pending;
+  const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
+  const setDraftAsBefore = async () => {
+    if (!chapter) return;
+    setBeforeError(null);
+    setBeforeState({ chapterId: chapter.id, status: "saving" });
+    try {
+      const result = await commands.translationGenerationSetKnowledgeBefore(bookPath, chapter.id);
+      if (result.status === "error") throw new Error(result.error);
+      setBeforeState({ chapterId: chapter.id, status: "saved" });
+    } catch (error) {
+      setBeforeState(null);
+      setBeforeError(String(error));
+    }
+  };
   const manuscriptEditorClassName = cn(
     "manuscript-editor rounded-none border-0 [--markdown-editor-min-height:0px]",
     manuscriptTheme === "old-book" && "manuscript-old-book",
@@ -392,6 +409,15 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                   <Button type="button" size="sm" disabled={actionDisabled} onClick={() => void editor.write({ type: "save" })}>
                     <Save />{t("editor.save")}
                   </Button>
+                  <Button type="button" size="sm" variant="outline" data-testid="editor-set-before"
+                    disabled={actionDisabled || beforeState?.status === "saving"}
+                    title={t("editor.setBeforeHint")} onClick={() => void setDraftAsBefore()}>
+                    <BookmarkPlus aria-hidden="true" />{t("editor.setBefore")}
+                  </Button>
+                  {beforeSaved && <span role="status" data-testid="editor-before-saved" className="text-xs font-medium text-status-blue">
+                    {t("editor.beforeSaved")}
+                  </span>}
+                  {beforeError && <p role="alert" className="w-full text-sm text-destructive">{beforeError}</p>}
                   <Button type="button" size="sm" variant="ghost" disabled={actionDisabled} onClick={() => void editor.write({ type: "refresh" })}>
                     <RefreshCw />{t("editor.refresh")}
                   </Button>

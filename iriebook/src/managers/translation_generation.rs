@@ -549,6 +549,24 @@ impl TranslationGenerationManager {
         operation_surface::inspect(edition, id, OperationKind::TranslateChapter, &self.locks)
     }
 
+    /// Save the newest completed generated draft for one chapter as the before version that
+    /// knowledge review compares against. A chapter with no completed attempt has nothing to
+    /// declare, and an older attempt is never chosen silently.
+    pub fn set_knowledge_before_for_chapter(
+        &self,
+        edition: &Path,
+        chapter: ChapterId,
+    ) -> Result<()> {
+        let operation = self
+            .operations(edition)?
+            .into_iter()
+            .find(|operation| {
+                operation.chapter == chapter && operation.status == OperationStatus::Completed
+            })
+            .context("This chapter has no completed generated draft to set as before")?;
+        self.set_knowledge_before(edition, operation.id)
+    }
+
     pub fn set_knowledge_before(&self, edition: &Path, id: OperationId) -> Result<()> {
         let operation = self.read(edition, id)?;
         ensure!(
