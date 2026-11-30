@@ -20,7 +20,7 @@ fn git(directory: &Path, args: &[&str]) -> String {
 }
 
 #[test]
-fn accepted_snapshots_and_later_drafts_survive_real_git_save_and_clone() {
+fn accepted_snapshots_and_unaccepted_edits_survive_clone_without_local_heads() {
     let root = TempDir::new().unwrap();
     let repo = root.path().join("books");
     fs::create_dir(&repo).unwrap();
@@ -64,6 +64,11 @@ fn accepted_snapshots_and_later_drafts_survive_real_git_save_and_clone() {
         )
         .unwrap();
     assert!(edited.chapters[0].edited_since_acceptance);
+    // A branch head is local mutable working state, not portable evidence. It must not
+    // appear in the library's Git history even when every other file is added.
+    let drafts = edition.join(".iriebook/translation/drafts");
+    fs::create_dir_all(&drafts).unwrap();
+    fs::write(drafts.join("local-head.json"), "{}\n").unwrap();
     git(&repo, &["add", "."]);
     git(
         &repo,
@@ -72,6 +77,7 @@ fn accepted_snapshots_and_later_drafts_survive_real_git_save_and_clone() {
     let tracked = git(&repo, &["ls-files"]);
     assert!(tracked.contains("chapters.json"));
     assert!(tracked.contains("/snapshots/"));
+    assert!(!tracked.contains("/drafts/"));
     assert!(!tracked.contains(".write.lock"));
     assert!(!tracked.contains("pending-editorial.json"));
     assert!(
@@ -92,6 +98,12 @@ fn accepted_snapshots_and_later_drafts_survive_real_git_save_and_clone() {
     let reopened = EditorialManager::default()
         .open(&clone.join("novel/translations/english"))
         .unwrap();
+    assert!(
+        !clone
+            .join("novel/translations/english/.iriebook/translation/drafts/local-head.json")
+            .exists(),
+        "local branch heads must not travel through Git"
+    );
     assert_eq!(reopened.state, edited.state);
     assert!(reopened.chapters[0].edited_since_acceptance);
     assert_eq!(
