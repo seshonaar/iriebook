@@ -37,6 +37,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
 import { useTranslationAuto } from "../../hooks/useTranslationAuto";
+import { useTranslationConnections } from "../../hooks/useTranslationConnections";
 import { isKnowledgeRevisionFinished, knowledgeReviewForAcceptance, useKnowledgeRevision } from "../../hooks/useKnowledgeRevision";
 import { overlayLabel } from "./overlayText";
 import { manuscriptFontSizes, manuscriptThemes, setManuscriptFontSize, setManuscriptTheme, useManuscriptFontSize, useManuscriptTheme } from "./manuscriptPreferences";
@@ -84,7 +85,14 @@ function presentationLabelKey(state: ChapterPresentation): string {
 }
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
-export function EditionEditor({ bookPath, active, libraryPath, attached = true }: { bookPath: string; active: boolean; libraryPath?: string; attached?: boolean }) {
+export function EditionEditor({ bookPath, active, libraryPath, attached = true, onOpenTranslationSettings, settingsRevision = 0 }: {
+  bookPath: string;
+  active: boolean;
+  libraryPath?: string;
+  attached?: boolean;
+  onOpenTranslationSettings?: () => void;
+  settingsRevision?: number;
+}) {
   const { t } = useTranslation();
   const editor = useEditorialWorkspace(bookPath, active, libraryPath, attached);
   const [selected, setSelected] = useState(() => readTranslationLocation("chapter", bookPath));
@@ -102,6 +110,18 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const workspaceDialog = useRef<HTMLDialogElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const [toolTab, setToolTab] = useState<ToolTab>("translate");
+  // Role checks only matter while the tools are visible and the workspace can actually open
+  // the canonical settings dialog. Hidden visited editions stay quiet.
+  const connections = useTranslationConnections(
+    active && chapterTab === "tools" && onOpenTranslationSettings !== undefined,
+    settingsRevision,
+  );
+  const requiredRole = toolTab === "translate" ? "translator"
+    : toolTab === "assess" ? "assessor"
+      : toolTab === "knowledge" ? "knowledge"
+        : null;
+  const roleMissing = requiredRole !== null && connections.view !== null
+    && connections.view.roles[requiredRole] === null;
   const [externalTextState, setExternalTextState] = useState<{ chapterId: string; text: string } | null>(null);
   const [manuscriptTarget, setManuscriptTarget] = useState<{
     chapterId: string;
@@ -830,6 +850,15 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                   {hasLibrary && <TabsTrigger value="knowledge" className="whitespace-normal px-2">{t("editor.toolsTab.knowledge")}</TabsTrigger>}
                   {hasLibrary && <TabsTrigger value="source" className="whitespace-normal px-2">{t("editor.toolsTab.source")}</TabsTrigger>}
                 </TabsList>
+                {roleMissing && onOpenTranslationSettings && (
+                  <div data-testid="translation-settings-hint"
+                    className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed bg-muted/20 px-3 py-2 text-sm">
+                    <span className="text-muted-foreground">{t(`translation.settings.missing.${toolTab}`)}</span>
+                    <Button type="button" size="sm" variant="outline" onClick={onOpenTranslationSettings}>
+                      {t("translation.settings.configure")}
+                    </Button>
+                  </div>
+                )}
                 <TabsContent forceMount value="translate" className="native-actions mt-4 data-[state=inactive]:hidden">
                   <TranslationGenerationPanel bookPath={bookPath} libraryPath={libraryPath ?? ""} chapterId={chapter.id}
                     heading={chapter.heading ?? t(`editor.kind.${chapter.kind}`)}

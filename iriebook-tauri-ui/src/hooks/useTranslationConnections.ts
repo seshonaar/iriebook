@@ -13,8 +13,11 @@ type Outcome<T> = { status: "ok"; data: T } | { status: "error"; error: string }
  * sends that view's revision, and the backend reloads, checks, applies and saves against it.
  * Nothing here patches the view optimistically: a rejected write leaves the rendered state
  * exactly as the backend last described it.
+ *
+ * `enabled` lets a tool panel wait until it is visible, and `refreshToken` re-reads the roles
+ * after the settings dialog closes so a Configure hint disappears as soon as it is satisfied.
  */
-export function useTranslationConnections() {
+export function useTranslationConnections(enabled = true, refreshToken: unknown = 0) {
   const [view, setView] = useState<ConnectionSettingsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,8 +39,8 @@ export function useTranslationConnections() {
   }, [apply]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (enabled) void reload();
+  }, [enabled, refreshToken, reload]);
 
   const write = useCallback(
     async (action: (expectedRevision: string) => Promise<Outcome<ConnectionSettingsView>>) => {

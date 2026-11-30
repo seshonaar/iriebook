@@ -2,11 +2,11 @@ import { useTranslation } from "react-i18next";
 import { useAppContext } from "../contexts/AppContext";
 import { setActiveTab, setBooks, setViewedBook } from "../contexts/actions";
 import { EditionEditor } from "./editor/EditionEditor";
-import { TranslationConnectionsSettings } from "./editor/TranslationConnectionsSettings";
+import { TranslationSettingsDialog } from "./editor/TranslationSettingsDialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { useEffect, useState } from "react";
-import { ChevronDown } from "lucide-react";
+import { Settings } from "lucide-react";
 import { toast } from "sonner";
 import { CreateEditionForm } from "./CreateEditionForm";
 
@@ -20,6 +20,8 @@ export function TranslationsPanel() {
   const activeEdition = active?.identity?.type === "translation" ? active : null;
   const hasSource = state.books.some(book => book.identity?.type !== "translation");
   const [visited, setVisited] = useState<{ path: string; library: string }[]>([]);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsRevision, setSettingsRevision] = useState(0);
   const editionPath = activeEdition?.path ?? null;
   useEffect(() => {
     if (editionPath && state.selectedFolder) setVisited(paths => paths.some(item => item.path === editionPath && item.library === state.selectedFolder)
@@ -55,6 +57,11 @@ export function TranslationsPanel() {
               <Badge variant="outline">{activeEdition.identity.name}</Badge>
             </>
           )}
+          <Button type="button" variant="outline" size="icon"
+            aria-label={t("translation.settings.open")} title={t("translation.settings.open")}
+            onClick={() => setSettingsOpen(true)}>
+            <Settings aria-hidden="true" />
+          </Button>
         </div>
         <CreateEditionForm key={state.selectedFolder} books={state.books} preferredSourcePath={active?.path}
           disabled={state.isProcessing || state.gitOperationInProgress} onCreated={result => {
@@ -78,20 +85,16 @@ export function TranslationsPanel() {
       {/* Keep visited widget input/history alive across book and tab switches. */}
       {visited.map(({ path, library }) => (
         <div key={`${library}:${path}`} hidden={editionPath !== path || library !== state.selectedFolder}>
-          <EditionEditor bookPath={path} libraryPath={library} attached={library === state.selectedFolder} active={library === state.selectedFolder && editionPath === path && state.activeTab === "translations"} />
+          <EditionEditor bookPath={path} libraryPath={library} attached={library === state.selectedFolder} active={library === state.selectedFolder && editionPath === path && state.activeTab === "translations"}
+            onOpenTranslationSettings={() => setSettingsOpen(true)}
+            settingsRevision={settingsRevision} />
         </div>
       ))}
 
-      <details className="group rounded-lg border bg-card p-3" data-testid="connections-disclosure">
-        <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 [&::-webkit-details-marker]:hidden">
-          <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
-          <span className="text-sm font-semibold">{t("translation.connections.title")}</span>
-          <span className="text-xs text-muted-foreground">{t("translation.connections.machineLocal")}</span>
-        </summary>
-        <div className="native-actions mt-4">
-          <TranslationConnectionsSettings />
-        </div>
-      </details>
+      <TranslationSettingsDialog open={settingsOpen} onOpenChange={next => {
+        setSettingsOpen(next);
+        if (!next) setSettingsRevision(value => value + 1);
+      }} />
     </div>
   );
 }

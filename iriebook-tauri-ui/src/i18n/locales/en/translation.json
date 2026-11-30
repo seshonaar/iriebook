@@ -62,6 +62,16 @@
       "unavailable": "Credential store unavailable"
     }
   },
+  "settings": {
+    "title": "Translation settings",
+    "open": "Translation settings",
+    "configure": "Configure connections",
+    "missing": {
+      "translate": "No translator connection is assigned yet.",
+      "assess": "No assessor connection is assigned yet.",
+      "knowledge": "No knowledge connection is assigned yet."
+    }
+  },
   "companion": {
     "title": "Title and blurb",
     "description": "Suggest a translated title or blurb, then review it. Nothing is applied until you choose Apply.",
