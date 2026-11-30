@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type UIEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -109,8 +109,9 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
     target: AssessmentNavigationTarget | MarkdownLineTarget;
   } | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
-  const [translationToolbar, setTranslationToolbar] = useState<HTMLDivElement | null>(null);
   const [translationPreview, setTranslationPreview] = useState<HTMLDivElement | null>(null);
+  const [revealSelectionAt, setRevealSelectionAt] = useState(0);
+  const revealSelection = useCallback(() => setRevealSelectionAt(value => value + 1), []);
   const [reviewVisible, setReviewVisible] = useState(readReviewVisible);
   const [reviewClearedAt, setReviewClearedAt] = useState(0);
   const pendingAdvance = useRef<{ chapterId: string; snapshot: string; order: string[]; applied: string } | null>(null);
@@ -229,8 +230,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
   const selectedFinding = reviewVisible
     ? translationOverlays.find(span => span.id === activeOverlay?.id && span.kind === "finding")
     : undefined;
-  const findingToolbar = chapterTab === "manuscript" && translationToolbar && translationPreview && selectedFinding?.finding_id
-    ? { actionsHost: translationToolbar, previewHost: translationPreview, findingId: selectedFinding.finding_id }
+  const findingToolbar = chapterTab === "manuscript" && translationPreview && selectedFinding?.finding_id
+    ? { previewHost: translationPreview, findingId: selectedFinding.finding_id }
     : undefined;
   const overlayDetail = selectedFinding ?? (activeOverlay?.kind !== "finding" ? activeOverlay : null);
   const overlayExplanation = overlayDetail && (
@@ -812,9 +813,8 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                          activeOverlayId={reviewVisible ? activeOverlay?.id : undefined} onOverlayActivate={setActiveOverlay}
                          reviewToggle={item.id === chapter.id ? reviewToggle : undefined}
                          clearSelectionAt={item.id === chapter.id ? reviewClearedAt : undefined}
-                         toolbarActionsRef={item.id === chapter.id ? setTranslationToolbar : undefined}
-                         toolbarPreviewRef={item.id === chapter.id ? setTranslationPreview : undefined}
-                         toolbarDetail={item.id === chapter.id && selectedFinding ? overlayExplanation : undefined} />
+                         revealSelectionAt={item.id === chapter.id ? revealSelectionAt : undefined}
+                         toolbarPreviewRef={item.id === chapter.id ? setTranslationPreview : undefined} />
                     </div>
                   </div>
                 ))}
@@ -857,6 +857,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true }
                         showManuscriptTarget(target, chapter.id);
                       }}
                       onApplied={advanceAfterApply}
+                      onBubbleShown={revealSelection}
                       onNavigateLine={(side, target) => showManuscriptTarget(target, chapter.id, side)}
                       onWorkspace={(workspace, refused) => {
                         const adoptText = editor.acceptAssessmentWrite(workspace, refused);

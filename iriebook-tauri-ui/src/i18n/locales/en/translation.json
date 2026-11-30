@@ -225,6 +225,12 @@
     },
     "navigate": "Show in chapter",
     "preview": "Preview correction",
+    "preparing": "Preparing the suggested correction…",
+    "unavailable": {
+      "no-suggestion": "No suggested wording; use the text itself.",
+      "ambiguous": "This passage occurs more than once, so no correction can be applied safely.",
+      "absent": "This passage is no longer present in the translation."
+    },
     "previewTitle": "Preview",
     "before": "Before",
     "target": "Target",

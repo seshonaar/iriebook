@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useImperativeHandle, useState, type Ref } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
 import { Check, Eye } from "lucide-react";
 import { useTranslation } from "react-i18next";
@@ -35,6 +35,7 @@ export function TranslationAssessmentPanel({
   onNavigateLine,
   onWorkspace,
   onApplied,
+  onBubbleShown,
   toolbar,
 }: {
   ref?: Ref<TranslationAssessmentActions>;
@@ -49,7 +50,9 @@ export function TranslationAssessmentPanel({
   onWorkspace: (workspace: EditorWorkspace, refused: boolean) => void;
   /** Called after a correction was saved, so the surface can move to the next finding. */
   onApplied?: (findingId: string) => void;
-  toolbar?: { actionsHost: HTMLElement; previewHost: HTMLElement; findingId: string };
+  /** The correction bubble changed size or appeared; keep the selected text in view. */
+  onBubbleShown?: () => void;
+  toolbar?: { previewHost: HTMLElement; findingId: string };
 }) {
   const { t } = useTranslation();
   const assessment = useTranslationAssessment(bookPath, libraryPath, chapterId, currentText, revision, !disabled);
@@ -63,15 +66,22 @@ export function TranslationAssessmentPanel({
   const [previews, setPreviews] = useState<Record<string, AssessmentPreviewView>>({});
   // A preview describes one exact text. Once the editor buffer changes, the token must not be
   // offered for apply: the user previews again against what they are now looking at.
-  useEffect(() => { setPreviews({}); }, [currentText]);
+  useEffect(() => {
+    setPreviews({});
+    inFlight.current = null;
+  }, [currentText]);
   const start = useCallback(() => {
     if (!disabled && !assessment.busy && !running) void assessment.start();
   }, [assessment.start, assessment.busy, disabled, running]);
   useImperativeHandle(ref, () => ({ start }), [start]);
 
+  const textRef = useRef(currentText);
+  textRef.current = currentText;
   const previewFinding = async (finding: AssessmentFindingView) => {
+    const text = currentText;
     const preview = await assessment.preview(finding.id, report?.operation ?? "");
-    if (preview) setPreviews(previous => ({ ...previous, [finding.id]: preview }));
+    // A response for an older buffer must not repopulate a preview the editor already discarded.
+    if (preview && textRef.current === text) setPreviews(previous => ({ ...previous, [finding.id]: preview }));
   };
 
   const applyFinding = async (finding: AssessmentFindingView) => {
@@ -96,67 +106,106 @@ export function TranslationAssessmentPanel({
   const toolbarFinding = view?.chapter === chapterId
     ? report?.findings.find(finding => finding.id === toolbar?.findingId)
     : undefined;
-  const correction = (finding: AssessmentFindingView, ribbon?: NonNullable<typeof toolbar>) => {
-    const preview = previews[finding.id];
+  const inFlight = useRef<string | null>(null);
+  // Selecting a finding is the request for its correction: the bubble opens immediately and the
+  // opaque apply token arrives on its own. There is no separate preview step in the ribbon.
+  useEffect(() => {
+    if (!toolbarFinding || toolbarFinding.applicability !== "ready") return;
+    if (previews[toolbarFinding.id] || inFlight.current === toolbarFinding.id) return;
+    inFlight.current = toolbarFinding.id;
+    void previewFinding(toolbarFinding).finally(() => {
+      if (inFlight.current === toolbarFinding.id) inFlight.current = null;
+    });
+  }, [toolbarFinding, previews]);
+
+  // Lay out the bubble first, then keep the selected text in view: the bubble adds height above
+  // the editor, which would otherwise push the highlighted line out of the viewport.
+  const bubbleToken = toolbar ? previews[toolbar.findingId]?.token : undefined;
+  useEffect(() => {
+    if (toolbar) onBubbleShown?.();
+  }, [toolbar?.findingId, bubbleToken, onBubbleShown]);
+
+  const applyStateLine = (finding: AssessmentFindingView, inBubble: boolean) => {
     const state = applyState(finding);
+    if (state.state === "idle") {
+      // The list keeps a stable row target even before an attempt; the bubble stays compact.
+      return inBubble ? null : (
+        <p data-testid={`assessment-finding-${finding.id}-apply-state`} data-apply-state="idle" className="text-sm" />
+      );
+    }
+    return (
+      <p role="status" data-testid={inBubble ? "correction-apply-state" : `assessment-finding-${finding.id}-apply-state`}
+        data-apply-state={state.state} className="text-sm">
+        {state.state === "refused" && state.message
+          ? state.message
+          : t(`translation.assessment.applyState.${state.state}`)}
+      </p>
+    );
+  };
+
+  const correctionBubble = toolbar && toolbarFinding && createPortal(
+    <div data-testid="correction-bubble"
+      className="mx-2 mt-2 max-h-[30dvh] overflow-auto rounded-lg border bg-card p-3 text-sm shadow-sm">
+      <p className="font-medium">{t("editor.overlay.whyFlagged")}</p>
+      <p>{toolbarFinding.rationale}</p>
+      {toolbarFinding.suggestion && (
+        <p className="mt-1"><span className="font-medium">{t("translation.assessment.suggestion")}: </span>{toolbarFinding.suggestion}</p>
+      )}
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm"
+          disabled={disabled || assessment.busy || toolbarFinding.applicability !== "ready"
+            || !previews[toolbarFinding.id]?.token}
+          onClick={() => void applyFinding(toolbarFinding)}>
+          {t("translation.assessment.apply")}
+        </Button>
+        {toolbarFinding.applicability === "ready" && !previews[toolbarFinding.id]?.token && (
+          <span role="status" className="text-xs text-muted-foreground">{t("translation.assessment.preparing")}</span>
+        )}
+        {toolbarFinding.applicability !== "ready" && (
+          <span className="text-xs text-muted-foreground">
+            {t(`translation.assessment.unavailable.${toolbarFinding.applicability}`)}
+          </span>
+        )}
+        {applyStateLine(toolbarFinding, true)}
+        {assessment.error && <p role="alert" className="text-sm text-destructive">{assessment.error}</p>}
+      </div>
+    </div>, toolbar.previewHost);
+
+  const correction = (finding: AssessmentFindingView) => {
+    const preview = previews[finding.id];
     const canPreview = finding.applicability === "ready";
     const canApply = canPreview && preview?.token && preview.report_operation === report?.operation;
     const actionDisabled = disabled || assessment.busy;
-    const applyLabel = t("translation.assessment.apply");
-    const applyButton = canApply && (
-      <Button type="button" size={ribbon ? "icon" : "sm"} className={ribbon ? "h-7 w-7" : undefined}
-        disabled={actionDisabled} aria-label={ribbon ? applyLabel : undefined}
-        title={ribbon ? applyLabel : undefined} onClick={() => void applyFinding(finding)}>
-        {ribbon ? <Check aria-hidden="true" /> : applyLabel}
-      </Button>
-    );
-    const previewLabel = t("translation.assessment.preview");
-    const previewButton = canPreview && (
-      <Button type="button" size={ribbon ? "icon" : "sm"} variant="outline"
-        className={ribbon ? "h-7 w-7 shrink-0" : undefined}
-        aria-label={ribbon ? previewLabel : undefined} title={ribbon ? previewLabel : undefined}
-        disabled={actionDisabled} onClick={() => void previewFinding(finding)}>
-        {ribbon ? <Eye aria-hidden="true" /> : previewLabel}
-      </Button>
-    );
-    const details = (
-      <>
+    return (
+      <div className="flex flex-col items-start gap-2">
+        {canPreview && (
+          <Button type="button" size="sm" variant="outline" disabled={actionDisabled}
+            onClick={() => void previewFinding(finding)}>
+            {t("translation.assessment.preview")}
+          </Button>
+        )}
         {canApply && (
-          <div data-testid={ribbon ? "toolbar-assessment-preview" : `assessment-preview-${finding.id}`}
-            className={ribbon ? "mx-2 mt-2 max-h-[25dvh] overflow-auto break-words rounded border p-2 text-sm" : "rounded border p-2"}>
+          <div data-testid={`assessment-preview-${finding.id}`} className="rounded border p-2">
             <p>{t("translation.assessment.previewTitle")}</p>
             <p>{t("translation.assessment.before")}: {preview.before}</p>
             <p>{t("translation.assessment.target")}: {preview.target}</p>
             <p>{t("translation.assessment.replacement")}: {preview.replacement}</p>
             <p>{t("translation.assessment.after")}: {preview.after}</p>
-            {!ribbon && applyButton}
+            <Button type="button" size="sm" disabled={actionDisabled}
+              onClick={() => void applyFinding(finding)}>
+              {t("translation.assessment.apply")}
+            </Button>
           </div>
         )}
-        <p role={ribbon ? "status" : undefined} data-testid={ribbon ? undefined : `assessment-finding-${finding.id}-apply-state`}
-          data-apply-state={state.state} className={ribbon ? "px-2 text-sm empty:hidden" : undefined}>
-          {state.state === "idle"
-            ? ""
-            : state.state === "refused" && state.message
-              ? state.message
-              : t(`translation.assessment.applyState.${state.state}`)}
-        </p>
-        {ribbon && assessment.error && <p role="alert" className="px-2 text-sm text-destructive">{assessment.error}</p>}
-      </>
-    );
-    return ribbon ? (
-      <>
-        {createPortal(<>{previewButton}{applyButton}</>, ribbon.actionsHost)}
-        {createPortal(details, ribbon.previewHost)}
-      </>
-    ) : (
-      <div className="flex flex-col items-start gap-2">{previewButton}{details}</div>
+        {applyStateLine(finding, false)}
+      </div>
     );
   };
   const reviewedBatches = report ? report.planned_batches - report.missing_batches.length : 0;
 
   return (
     <section aria-label={t("translation.assessment.title")} data-testid="assessment-section" className="flex flex-col gap-3">
-      {toolbar && toolbarFinding && correction(toolbarFinding, toolbar)}
+      {correctionBubble}
       <h3>{t("translation.assessment.forChapter")}</h3>
       {assessment.error && <p role="alert" className="text-destructive">{assessment.error}</p>}
 

@@ -37,14 +37,14 @@ interface MarkdownEditorProps {
   reviewToggle?: ReactNode;
   /** Incrementing value requests a collapsed caret: a review selection must not survive hiding. */
   clearSelectionAt?: number;
-  toolbarActionsRef?: Ref<HTMLDivElement>;
+  /** Incrementing value scrolls the current selection back into view after a layout shift. */
+  revealSelectionAt?: number;
   toolbarPreviewRef?: Ref<HTMLDivElement>;
-  toolbarDetail?: ReactNode;
   scrollContainerRef?: Ref<HTMLElement | null>;
 }
 
 /** Replaceable Markdown widget. Persistence and chapter workflows stay in Rust. */
-export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, activeOverlayId, onOverlayActivate, reviewToggle, clearSelectionAt = 0, toolbarActionsRef, toolbarPreviewRef, toolbarDetail, scrollContainerRef }: MarkdownEditorProps) {
+export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, activeOverlayId, onOverlayActivate, reviewToggle, clearSelectionAt = 0, revealSelectionAt = 0, toolbarPreviewRef, scrollContainerRef }: MarkdownEditorProps) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -131,6 +131,17 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
     if (view.current && target) navigateMarkdown(view.current, target);
   }, [target, documentKey]);
 
+  const revealedAt = useRef(revealSelectionAt);
+  useLayoutEffect(() => {
+    if (revealSelectionAt === revealedAt.current) return;
+    revealedAt.current = revealSelectionAt;
+    requestAnimationFrame(() => {
+      const editor = view.current;
+      if (!editor) return;
+      editor.dispatch({ effects: EditorView.scrollIntoView(editor.state.selection.main.head, { y: "center" }) });
+    });
+  }, [revealSelectionAt]);
+
   const clearedAt = useRef(clearSelectionAt);
   useLayoutEffect(() => {
     if (clearSelectionAt === clearedAt.current) return;
@@ -208,7 +219,6 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
           <Search aria-hidden="true" />
         </Button>
         {reviewToggle}
-        {toolbarActionsRef && <div className="contents" ref={toolbarActionsRef} />}
         {overlays.length > 0 && (
           // The native select is transparent on top: it keeps keyboard and driver behavior,
           // while ordinary text (not the platform's select text) draws the label and chevron.
@@ -244,7 +254,6 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
           </>
         )}
       </div>
-      {toolbarDetail}
       {toolbarPreviewRef && <div className="shrink-0 empty:hidden" ref={toolbarPreviewRef} />}
       <div className="min-h-0 flex-1" ref={host} />
     </section>

@@ -60,7 +60,7 @@ describe("editor overlays", () => {
     });
   });
 
-  it("renders command-owned ranges and exposes the finding on keyboard activation", async () => {
+  it("renders command-owned ranges and selects a finding from the highlight dropdown", async () => {
     render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
     const mark = await waitFor(() => {
       const element = document.querySelector<HTMLElement>("[data-overlay-id='finding:finding-1']");
@@ -74,11 +74,7 @@ describe("editor overlays", () => {
     const translation = screen.getByRole("region", { name: "editor.translation" });
     const navigator = within(translation).getByTestId("overlay-select-translation");
     fireEvent.change(navigator, { target: { value: "finding:finding-1" } });
-    const activated = await screen.findByTestId("overlay-activation");
-    expect(activated).toHaveAttribute("data-finding-id", "finding-1");
-    expect(activated).toHaveTextContent(findingLabel);
-    expect(activated).toHaveTextContent("The dry tone turned lyrical.");
-    expect(activated).toHaveTextContent("editor.overlay.suggestion");
+    expect(navigator).toHaveValue("finding:finding-1");
 
     const source = screen.getByRole("region", { name: "editor.source" });
     const sourceOverlay = source.querySelector<HTMLElement>("[data-overlay-kind='terminology']");
@@ -99,7 +95,7 @@ describe("editor overlays", () => {
     await waitFor(() => expect(mark()).not.toBeNull());
     fireEvent.change(within(translation).getByTestId("overlay-select-translation"),
       { target: { value: "finding:finding-1" } });
-    expect(await screen.findByTestId("overlay-activation")).toHaveAttribute("data-finding-id", "finding-1");
+    expect(within(translation).getByTestId("overlay-select-translation")).toHaveValue("finding:finding-1");
     const translationView = EditorView.findFromDOM(
       screen.getByRole("textbox", { name: "editor.translation" }))!;
     expect(translationView.state.selection.main.empty).toBe(false);
@@ -110,7 +106,6 @@ describe("editor overlays", () => {
 
     expect(toggle).toHaveAttribute("aria-pressed", "false");
     await waitFor(() => expect(mark()).toBeNull());
-    expect(screen.queryByTestId("overlay-activation")).not.toBeInTheDocument();
     expect(translationView.state.selection.main.empty).toBe(true);
     expect(document.querySelector(".cm-editor-target")).toBeNull();
     expect(screen.getByRole("textbox", { name: "editor.translation" })).toHaveAttribute("contenteditable", "true");

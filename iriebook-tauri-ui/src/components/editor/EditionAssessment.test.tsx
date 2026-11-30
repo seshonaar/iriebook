@@ -228,18 +228,33 @@ describe("assessment apply in the mounted editor", () => {
     await waitFor(() => expect(document.querySelector("[data-overlay-id='finding:first']")).not.toBeNull());
     fireEvent.change(within(translation).getByTestId("overlay-select-translation"),
       { target: { value: "finding:first" } });
-    fireEvent.click(within(translation).getByRole("button", { name: "translation.assessment.preview" }));
     fireEvent.click(await within(translation).findByRole("button", { name: "translation.assessment.apply" }));
+    expect(commands.translationAssessmentPreview).toHaveBeenCalledTimes(1);
 
     await waitFor(() => expect(within(translation).getByTestId("overlay-select-translation"))
       .toHaveValue("finding:second"));
     const view = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!;
     expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe("Three.");
-    expect(within(translation).getByTestId("overlay-activation")).toHaveTextContent("Second issue.");
+    expect(await within(translation).findByTestId("correction-bubble")).toHaveTextContent("Second issue.");
     expect(commands.translationAssessmentApply).toHaveBeenCalledTimes(1);
   });
 
   it("steps through findings and previews, applies, and undoes a correction from the translation toolbar", async () => {
+    vi.mocked(commands.translationAssessmentView).mockResolvedValue({
+      status: "ok", data: assessment({
+        findings: [{
+          id: "first", category: "phrasing", severity: "minor", target: "One",
+          rationale: "An earlier finding", suggestion: null, applicability: "no-suggestion",
+          range_start: 0, range_end: 3, navigation_start: 0, navigation_end: 3,
+          context_matches: true, snapshot_id: "snapshot-current",
+        }, {
+          id: "finding-1", category: "voice", severity: "major", target: "The lantern burned low.",
+          rationale: "The dry tone turned lyrical.", suggestion: "The lantern guttered.",
+          applicability: "ready", range_start: 23, range_end: 45, navigation_start: 23,
+          navigation_end: 45, context_matches: true, snapshot_id: "snapshot-current",
+        }],
+      }),
+    });
     const first: OverlaySpan = {
       id: "finding:first", side: "translation", kind: "finding", start: 0, end: 3,
       snapshot_id: "snapshot-current", detail: "An earlier finding", suggested_text: null,
@@ -263,22 +278,24 @@ describe("assessment apply in the mounted editor", () => {
     const next = await toolbar.findByRole("button", { name: "editor.overlay.nextFinding" });
     fireEvent.click(next);
     expect(toolbar.getByRole("combobox")).toHaveValue("finding:first");
-    expect(editor.getByTestId("overlay-activation")).toHaveTextContent("An earlier finding");
-    expect(ribbon).not.toContainElement(editor.getByTestId("overlay-activation"));
+    const firstBubble = await editor.findByTestId("correction-bubble");
+    expect(firstBubble).toHaveTextContent("An earlier finding");
+    expect(ribbon).not.toContainElement(firstBubble);
     expect(toolbar.queryByRole("button", { name: "translation.assessment.preview" })).not.toBeInTheDocument();
     fireEvent.click(next);
     expect(toolbar.getByRole("combobox")).toHaveValue("finding:finding-1");
-    expect(editor.getByTestId("overlay-activation")).toHaveTextContent("The dry tone turned lyrical.");
+    await waitFor(() => expect(editor.getByTestId("correction-bubble")).toHaveTextContent("The dry tone turned lyrical."));
     expect(view.state.selection.main.from).toBe(23);
     fireEvent.click(toolbar.getByRole("button", { name: "editor.overlay.previousFinding" }));
     expect(toolbar.getByRole("combobox")).toHaveValue("finding:first");
     fireEvent.click(next);
-    fireEvent.click(await toolbar.findByRole("button", { name: "translation.assessment.preview" }));
-    const preview = await editor.findByTestId("toolbar-assessment-preview");
-    expect(preview).toHaveTextContent("The lantern guttered.");
-    expect(ribbon).not.toContainElement(preview);
+    const bubble = await editor.findByTestId("correction-bubble");
+    expect(bubble).toHaveTextContent("The dry tone turned lyrical.");
+    expect(bubble).toHaveTextContent("The lantern guttered.");
+    expect(ribbon).not.toContainElement(bubble);
+    expect(toolbar.queryByRole("button", { name: "translation.assessment.preview" })).not.toBeInTheDocument();
     expect(commands.translationAssessmentApply).not.toHaveBeenCalled();
-    fireEvent.click(toolbar.getByRole("button", { name: "translation.assessment.apply" }));
+    fireEvent.click(within(bubble).getByRole("button", { name: "translation.assessment.apply" }));
     await waitFor(() => expect(view.state.sliceDoc()).toContain("The lantern guttered."));
     expect(commands.translationAssessmentApply).toHaveBeenCalledTimes(1);
     fireEvent.click(toolbar.getByRole("button", { name: "editor.undo" }));
