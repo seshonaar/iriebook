@@ -17,6 +17,7 @@ impl TranslationAutoService {
         text: &str,
         include_existing: bool,
         accept: bool,
+        redo_current: bool,
     ) -> Result<ApplyOutcome> {
         ensure!(
             !text.trim().is_empty(),
@@ -54,7 +55,7 @@ impl TranslationAutoService {
             .iter()
             .find(|record| record.id == id)
             .context("Chapter does not belong to this edition")?;
-        if record.acceptance_state() == AcceptanceState::Current {
+        if record.acceptance_state() == AcceptanceState::Current && !redo_current {
             return Ok(ApplyOutcome::AlreadyCurrent);
         }
         let saved = view

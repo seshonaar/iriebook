@@ -75,13 +75,24 @@ impl AutoChapterAction {
     }
 }
 
-/// One decision for one chapter. `include_existing` is the operator's explicit opt-in to
-/// replace saved chapter text that is not just a completed, matching generation result.
-pub fn chapter_action(fact: &AutoChapterFact, include_existing: bool) -> AutoChapterAction {
+/// One decision for one chapter.
+///
+/// `include_existing` is the operator's explicit opt-in to replace saved chapter text that is
+/// not just a completed, matching generation result. `redo_current` is the narrower, explicit
+/// request to draft one named chapter again even though it is already accepted: a replacement
+/// still has to be reviewed, so acceptance is not carried over.
+pub fn chapter_action(
+    fact: &AutoChapterFact,
+    include_existing: bool,
+    redo_current: bool,
+) -> AutoChapterAction {
     if fact.retired {
         return AutoChapterAction::SkipRetired;
     }
     if fact.acceptance == AcceptanceState::Current {
+        if redo_current && include_existing && !fact.source_empty {
+            return AutoChapterAction::Plan;
+        }
         return AutoChapterAction::SkipCurrent;
     }
     // The operator asked to preserve chapters edited after acceptance. This gate is

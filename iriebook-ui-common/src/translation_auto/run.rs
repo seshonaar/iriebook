@@ -359,7 +359,11 @@ impl TranslationAutoService {
             !text.observed_source_differs,
             "The chapter source has an unresolved observation; reconcile it before auto-translating"
         );
-        if record.acceptance_state() == AcceptanceState::Current {
+        // A named chapter the operator asked to redraft is a replacement, not a no-op. Its old
+        // acceptance is not carried over: the new draft is applied and stays unaccepted.
+        let redo_current =
+            request.chapter.as_deref() == Some(chapter.id.as_str()) && request.include_existing;
+        if record.acceptance_state() == AcceptanceState::Current && !redo_current {
             return Ok(ChapterStep::Skipped(chapter_result(
                 chapter,
                 "skipped",
@@ -410,6 +414,7 @@ impl TranslationAutoService {
                     &assembled.text,
                     request.include_existing,
                     request.accept,
+                    redo_current,
                 )? {
                     ApplyOutcome::Applied if request.accept => Ok(ChapterStep::Accepted(
                         chapter_result(chapter, "accepted", None),
@@ -524,6 +529,7 @@ impl TranslationAutoService {
                             &assembled.text,
                             request.include_existing,
                             request.accept,
+                            redo_current,
                         )? {
                             ApplyOutcome::Applied if request.accept => Ok(ChapterStep::Accepted(
                                 chapter_result(chapter, "accepted", None),

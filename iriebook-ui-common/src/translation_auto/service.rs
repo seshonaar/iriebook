@@ -157,7 +157,11 @@ impl TranslationAutoService {
                 completed_matches_text,
                 operation: operation_state,
             };
-            let action = chapter_action(&fact, include_existing);
+            let action = chapter_action(
+                &fact,
+                include_existing,
+                chapter.is_some_and(|scope| scope == text.id.to_string()),
+            );
             let action_label = action.label();
             match action {
                 AutoChapterAction::SkipCurrent => accepted_current += 1,
