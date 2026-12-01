@@ -335,6 +335,7 @@ owed. No native run starts before that handoff.
   the export state uses `never_exported`; and storage now records
   printer/interior/cover labels, binding, PDF standard, geometry version, and
   render-contract version in the snapshot.
+- Real wrap render landed in `1e52d6b`: neutral page/role/guide transform plan, page setup, role shifts, background resize, guide move, PDF/X-4 export, and CLI validation. The contract fixture produced a valid PDF; the export reported one overset warning for the manager gate, so no finished-export claim is made yet.
 - Book-local cover storage landed: versioned `config.json`, atomic writes,
   book-relative template copy with SHA-256 identity, verified template loading
   that requires a regular file and refuses symlinks or escapes, and the pure
