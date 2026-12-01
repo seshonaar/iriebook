@@ -26,8 +26,10 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
+import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -78,7 +80,7 @@ function makeLibrary(name, paragraphCount = 40) {
   git('commit -m "Initial library state"', library);
   git(`remote add origin ${JSON.stringify(bare)}`, library);
   git("push -q origin main", library);
-  const editionDir = path.join(originalDir, "translations", `${name}-en`);
+  const editionDir = path.join(originalDir, "translations", "en");
   return { library, bare, originalDir, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     chaptersJson: path.join(editionDir, ".iriebook", "translation", "chapters.json"),
@@ -86,18 +88,16 @@ function makeLibrary(name, paragraphCount = 40) {
 }
 
 const generationSection = By.css("[data-testid='generation-section']");
-const planButton = By.xpath("//button[@aria-label='Plan this chapter']");
+const planButton = By.xpath("//button[@aria-label='Prepare translation']");
 const startButton = By.xpath("//button[@aria-label='Translate this chapter']");
-const resumeButton = By.xpath("//button[@aria-label='Resume']");
-const connectionsDisclosure = By.css("[data-testid='connections-disclosure']");
-const connectionsSummary = By.css("[data-testid='connections-disclosure'] > summary");
+const resumeButton = By.xpath("//button[@aria-label='Continue translation']");
 const nameInput = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
 const translatorRole = By.xpath("//select[@aria-label='Translator']");
-const planSummary = By.css("dl[data-testid='plan-summary']");
+const planSummary = By.css("[data-testid='plan-summary']");
 const generationStatus = By.css("[data-testid='generation-status']");
 const generationProgress = By.css("[data-testid='generation-progress']");
 const generationOutcome = By.css("[data-testid='generation-outcome']");
@@ -109,7 +109,18 @@ function locatorHelpers(driver, workspace, connectionsFile) {
   const press = async (loc, t = 15000, m) => {
     // A toast can steal a click on WebKit; let pending ones clear first.
     await settleToasts().catch(() => {});
-    const element = await locate(loc, t, m);
+    const element = await driver.wait(async () => {
+      // Retained editions stay mounted but hidden, and WebKit reports off-screen controls as
+      // hidden: scroll each candidate into view and take the first one that is really visible.
+      for (const candidate of await driver.findElements(loc)) {
+        try {
+          if (await candidate.isDisplayed()) return candidate;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", candidate);
+          if (await candidate.isDisplayed()) return candidate;
+        } catch { /* stale between find and probe */ }
+      }
+      return false;
+    }, t, m ?? `Element not found: ${loc}`);
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     try {
       await driver.wait(until.elementIsVisible(element), 5000);
@@ -157,7 +168,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
    *  once, because a click can land on an auto-dismissing toast overlay and vanish. */
   const planChapter = async () => {
     for (let attempt = 1; attempt <= 3; attempt++) {
-      await press(planButton, 15000, "Plan this chapter button missing");
+      await press(planButton, 15000, "Prepare translation button missing");
       const outcome = await driver.wait(async () => {
         if ((await driver.findElements(planSummary)).length) return "summary";
         const alerts = await driver.findElements(By.css("[data-testid='generation-section'] p[role='alert']"));
@@ -172,6 +183,16 @@ function locatorHelpers(driver, workspace, connectionsFile) {
   };
   const summaryValues = async () => {
     const dl = await locate(planSummary);
+    // The plan's numbers live under a collapsed "technical details" disclosure; hidden text
+    // reads as empty in WebKit, so open it before reading the pairs.
+    const details = await dl.findElement(By.css("details"));
+    if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
+      const toggle = await details.findElement(By.css("summary"));
+      await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", toggle);
+      await toggle.click();
+    }
+    await driver.wait(async () => (await driver.executeScript("return arguments[0].open", details)) === true,
+      5000, "technical details must be open before reading the plan");
     const pairs = await dl.findElements(By.css("dt"));
     const values = await dl.findElements(By.css("dd"));
     const out = {};
@@ -199,6 +220,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await openTool(driver, "Translate");
     await driver.wait(async () => existsSync(workspace.chaptersJson), 15000, "editorial state not initialized");
   };
   const openEdition = async () => {
@@ -206,6 +228,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await openTool(driver, "Translate");
     await locate(generationSection, 20000, "generation section missing");
   };
   const advancedSettings = By.css("[data-testid='advanced-settings']");
@@ -219,10 +242,10 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       5000, "advanced settings must be open before its fields are filled");
   };
   const openConnections = async () => {
-    const details = await locate(connectionsDisclosure, 15000, "connections disclosure missing");
-    if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
-      await press(connectionsSummary);
-    }
+    await openSettingsConnections(driver, press, locate);
+  };
+  const closeConnections = async () => {
+    await closeSettings(driver, press);
   };
   const addConnection = async (name, model, expectedModel = model) => {
     await openConnections();
@@ -251,6 +274,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       const connection = settings.connections.find(item => item.name === name);
       return connection && settings.roles.translator === connection.id;
     }, 15000, `the backend never recorded ${name} as the translator role`);
+    await closeConnections();
   };
   const selectedTranslator = () => driver.executeScript(
     "return arguments[0].selectedOptions[0]?.textContent?.trim() ?? null", driver.findElement(translatorRole));
@@ -322,7 +346,7 @@ try {
   let failedTotal = 0;
   let completedBatch;
   try {
-    await helpers.createEdition("generation-clone-en");
+    await helpers.createEdition("en");
     await helpers.addConnection("Offline fail-2", "deterministic/fail-batch-2");
     await helpers.assignTranslator("Offline fail-2");
 
@@ -374,10 +398,10 @@ try {
   const clone = {
     ...w,
     library: cloneDir,
-    editionDir: path.join(cloneDir, "original", "translations", "generation-clone-en"),
-    editionBookPath: path.join(cloneDir, "original", "translations", "generation-clone-en", "manuscript.md"),
-    chaptersJson: path.join(cloneDir, "original", "translations", "generation-clone-en", ".iriebook", "translation", "chapters.json"),
-    operationsDir: path.join(cloneDir, "original", "translations", "generation-clone-en", ".iriebook", "translation", "operations"),
+    editionDir: path.join(cloneDir, "original", "translations", "en"),
+    editionBookPath: path.join(cloneDir, "original", "translations", "en", "manuscript.md"),
+    chaptersJson: path.join(cloneDir, "original", "translations", "en", ".iriebook", "translation", "chapters.json"),
+    operationsDir: path.join(cloneDir, "original", "translations", "en", ".iriebook", "translation", "operations"),
   };
   const clonedRecord = only(operationsOf(clone), "the clone must carry the attempt record");
   assert.equal(clonedRecord.id, only(operationsOf(w), "original attempt missing").id,

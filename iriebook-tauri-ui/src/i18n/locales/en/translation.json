@@ -64,9 +64,20 @@
   },
   "settings": {
     "title": "Translation settings",
-    "description": "Connections, models, and the role each one serves.",
+    "description": "Appearance and AI connections for this machine.",
     "open": "Translation settings",
     "configure": "Configure connections",
+    "tab": {
+      "appearance": "Appearance",
+      "connections": "AI Connection"
+    },
+    "appearance": {
+      "title": "Appearance",
+      "description": "Reading and editing preferences stored on this machine.",
+      "syncScrollHint": "Keep the source and translation panes aligned while scrolling.",
+      "fontSizeHint": "Applies to both Markdown editors.",
+      "themeHint": "Changes the manuscript paper style."
+    },
     "missing": {
       "translate": "No translator connection is assigned yet.",
       "assess": "No assessor connection is assigned yet.",
@@ -181,6 +192,39 @@
       "already_applied": "This suggestion was already applied.",
       "stale_source": "The source changed after this suggestion was created.",
       "unknown": "The companion action failed."
+    }
+  },
+  "structureValidation": {
+    "title": "Structure validation",
+    "description": "Check the saved chapters with the same rules publication uses. Quotes are checked for now.",
+    "run": "Validate structure",
+    "rerun": "Validate again",
+    "running": "Validating…",
+    "close": "Close structure validation",
+    "pending": "Save pending chapter changes before validating.",
+    "clean": "No structure issues found in the saved chapters.",
+    "count": "{{count}} issues",
+    "position": "{{current}} of {{total}}",
+    "line": "Line {{line}}",
+    "previous": "Previous issue",
+    "next": "Next issue",
+    "suggested": "Suggested correction",
+    "apply": "Apply correction",
+    "applying": "Applying…",
+    "correction": {
+      "insert_opening": "Insert {{mark}} at the start of this paragraph.",
+      "insert_closing": "Insert {{mark}} at the end of this paragraph."
+    },
+    "applyState": {
+      "applied": "Correction applied and saved.",
+      "stale": "The chapter changed; validate it again.",
+      "refused": "The correction was not saved."
+    },
+    "kind": {
+      "single_opening": "Unmatched opening single quote",
+      "single_closing": "Unmatched closing single quote",
+      "double_opening": "Unmatched opening double quote",
+      "double_closing": "Unmatched closing double quote"
     }
   },
   "assessment": {
@@ -299,6 +343,8 @@
   },
   "auto": {
     "title": "Auto-translate the rest",
+    "open": "Auto-translate",
+    "close": "Close auto-translate",
     "running": "Run in progress",
     "description": "Translate and accept the remaining chapters one after another. Completed attempts are reused; existing or edited text is preserved unless you opt in below.",
     "loading": "Reading the edition…",

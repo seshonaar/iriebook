@@ -108,7 +108,7 @@ try {
     .withCapabilities({ browserName: "wry", "tauri:options": { application: path.resolve(ui, "../target/debug/iriebook-tauri-ui") } }).build();
   liveDriver = driver;
 
-  const editionDir = path.join(rootA.library, "original", "translations", "status-en");
+  const editionDir = path.join(rootA.library, "original", "translations", "en");
   const editionBookPath = path.join(editionDir, "manuscript.md");
   const manuscript = editionBookPath;
   const stateDir = path.join(editionDir, ".iriebook", "translation");
@@ -155,7 +155,7 @@ try {
   };
 
   // ---- SETUP: rootA edition with settled wording and one acceptance --------
-  await createTranslationEdition(driver, { name: "Status edition", folder: "status-en", returnToBooks: false });
+  await createTranslationEdition(driver, { name: "Status edition", folder: "en", returnToBooks: false });
   await locate(workspace, 20000, "workspace did not open");
   await driver.wait(async () => existsSync(chaptersJson), 10000, "editorial state not initialized");
 

@@ -35,6 +35,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, Key, until } from "selenium-webdriver";
+import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
 import { openManuscript, openTool } from "./e2e-translation-layout.js";
@@ -86,8 +87,6 @@ const reportSection = By.css("[data-testid='assessment-report']");
 const verdict = By.css("[data-testid='assessment-verdict']");
 const outdatedBanner = By.css("[data-testid='assessment-outdated']");
 const emptyState = By.css("[data-testid='assessment-empty']");
-const connectionsDisclosure = By.css("[data-testid='connections-disclosure']");
-const connectionsSummary = By.css("[data-testid='connections-disclosure'] > summary");
 const connectionName = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
@@ -108,7 +107,18 @@ function locatorHelpers(driver, workspace, connectionsFile) {
   };
   const press = async (loc, t = 15000, m) => {
     await settleToasts().catch(() => {});
-    const element = await locate(loc, t, m);
+    const element = await driver.wait(async () => {
+      // Retained editions stay mounted but hidden, and WebKit reports off-screen controls as
+      // hidden: scroll each candidate into view and take the first one that is really visible.
+      for (const candidate of await driver.findElements(loc)) {
+        try {
+          if (await candidate.isDisplayed()) return candidate;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", candidate);
+          if (await candidate.isDisplayed()) return candidate;
+        } catch { /* stale between find and probe */ }
+      }
+      return false;
+    }, t, m ?? `Element not found: ${loc}`);
     await pressElement(element, m);
     return element;
   };
@@ -153,10 +163,10 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       `${m ?? "select"} never took ${value}`);
   };
   const openConnections = async () => {
-    const details = await locate(connectionsDisclosure, 15000, "connections disclosure missing");
-    if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
-      await press(connectionsSummary);
-    }
+    await openSettingsConnections(driver, press, locate);
+  };
+  const closeConnections = async () => {
+    await closeSettings(driver, press);
   };
   const openAdvanced = async () => {
     const details = await locate(By.css("[data-testid='advanced-settings']"), 10000, "advanced settings disclosure missing");
@@ -201,6 +211,7 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       const role = roleLabel.toLowerCase();
       return settings.roles[role] === connectionId;
     }, 15000, `the backend never recorded ${name} as the ${roleLabel} role`);
+    await closeConnections();
   };
   const createEdition = async folderName => {
     await createTranslationEdition(driver, { name: "Assessment", folder: folderName });

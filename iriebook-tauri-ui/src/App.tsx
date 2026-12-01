@@ -79,7 +79,7 @@ function AppContent() {
         currentFolder={state.selectedFolder}
       />
       <LibraryOwnerRecovery />
-      <div className={`container mx-auto max-w-full flex-1 flex flex-col overflow-auto ${state.activeTab === "translations" ? "p-3 sm:p-4" : "p-6 lg:p-10"}`}>
+      <div className={`container mx-auto max-w-full flex-1 flex flex-col ${state.activeTab === "translations" ? "overflow-hidden p-3 sm:p-4" : "overflow-auto p-6 lg:p-10"}`}>
         {/* Error Display */}
         {state.error && (
           <div className="mb-6 bg-destructive/10 border border-destructive text-destructive rounded-lg p-4">
@@ -178,7 +178,7 @@ function AppContent() {
                   </div>
                 </TabsContent>
 
-                <TabsContent forceMount value="translations" className="flex-1 min-h-0 overflow-auto data-[state=inactive]:hidden">
+                <TabsContent forceMount value="translations" className="flex-1 min-h-0 overflow-hidden data-[state=inactive]:hidden">
                   <TranslationsPanel />
                 </TabsContent>
 

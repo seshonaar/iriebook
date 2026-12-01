@@ -64,6 +64,52 @@ describe("Translations active-book presentation", () => {
     expect(commands.editorialInspectOpen).not.toHaveBeenCalled();
   });
 
+  it("separates workspace controls from active-book controls", async () => {
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
+      selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });
+    render(<TranslationsPanel />);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    const workspace = screen.getByRole("region", { name: "editor.workspaceTitle" });
+    const active = screen.getByRole("region", { name: "editor.activeBook" });
+    expect(within(workspace).getByRole("button", { name: "books.edition.create" })).toBeInTheDocument();
+    expect(within(workspace).getByRole("button", { name: "translation.settings.open" })).toBeInTheDocument();
+    expect(within(active).getByRole("combobox", { name: "editor.activeBook" })).toBeInTheDocument();
+    const actions = within(active).getByTestId("active-book-actions");
+    expect(actions).toHaveClass("ml-auto");
+    expect(within(actions).getByTestId("book-setup-open")).toBeInTheDocument();
+    expect(within(actions).getByTestId("auto-translate")).toBeInTheDocument();
+    expect(within(actions).getByTestId("validate-structure")).toBeInTheDocument();
+  });
+
+  it("opens book setup from the active-book controls", async () => {
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
+      selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });
+    render(<TranslationsPanel />);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    expect(screen.getByTestId("companion-panel")).not.toBeVisible();
+    fireEvent.click(screen.getByTestId("book-setup-open"));
+    expect(await screen.findByTestId("companion-panel")).toBeVisible();
+  });
+
+  it("opens the auto-translate surface from the active-book controls", async () => {
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
+      selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });
+    render(<TranslationsPanel />);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    expect(screen.getByTestId("auto-translation")).not.toBeVisible();
+    fireEvent.click(screen.getByTestId("auto-translate"));
+    expect(await screen.findByTestId("auto-translation")).toBeVisible();
+  });
+
+  it("offers book-level structure validation beside the active-book commands", async () => {
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
+      selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });
+    render(<TranslationsPanel />);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    fireEvent.click(screen.getByTestId("validate-structure"));
+    await waitFor(() => expect(commands.translationStructureValidation).toHaveBeenCalled());
+  });
+
   it("opens machine-local translation settings from the workspace header", async () => {
     vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
       selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });
@@ -73,6 +119,14 @@ describe("Translations active-book presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "translation.settings.open" }));
 
     expect(await screen.findByRole("heading", { name: "translation.settings.title" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "translation.settings.tab.appearance" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("switch", { name: "editor.syncScroll" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "editor.fontSize" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "editor.manuscriptTheme.label" })).toBeInTheDocument();
+    expect(screen.queryByTestId("connections-section")).not.toBeInTheDocument();
+    expect(commands.translationConnectionsView).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "translation.settings.tab.connections" }), { button: 0 });
     expect(await screen.findByTestId("connections-section")).toBeInTheDocument();
     expect(screen.queryByText("translation.connections.machineLocal")).not.toBeInTheDocument();
     expect(commands.translationConnectionsView).toHaveBeenCalled();

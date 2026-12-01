@@ -32,8 +32,10 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
+import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -46,7 +48,7 @@ const original = path.join(originalDir, "novel.md");
 mkdirSync(originalDir, { recursive: true });
 writeFileSync(path.join(originalDir, "metadata.yaml"), "title: Source update title\nauthor: Test Author\nlanguage: ro\n");
 
-const editionDir = path.join(originalDir, "translations", "m58-en");
+const editionDir = path.join(originalDir, "translations", "en");
 const editionBookPath = path.join(editionDir, "manuscript.md");
 const stateDir = path.join(editionDir, ".iriebook", "translation");
 const chaptersJson = path.join(stateDir, "chapters.json");
@@ -127,8 +129,6 @@ const outcomeFact = By.css("[data-testid='source-update-outcome']");
 const savedFact = By.css("[data-testid='editor-saved']");
 const acceptedFact = By.css("[data-testid='editor-accepted']");
 const retiredFact = By.css("[data-testid='editor-retired']");
-const connectionsDisclosure = By.css("[data-testid='connections-disclosure']");
-const connectionsSummary = By.css("[data-testid='connections-disclosure'] > summary");
 const nameInput = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
@@ -137,7 +137,7 @@ const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
 const translatorRole = By.xpath("//select[@aria-label='Translator']");
 const button = text => By.xpath(`//button[normalize-space()='${text}']`);
-const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[normalize-space()='${text}']`);
+const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[@aria-label='${text}']`);
 const coverageRow = id => By.css(`[data-testid='source-coverage-${id}']`);
 const retireControl = id => By.css(`[data-testid='source-retire-${id}']`);
 const restoreControl = id => By.css(`[data-testid='source-restore-${id}']`);
@@ -266,7 +266,7 @@ async function summaryValues() {
   return out;
 }
 async function adoptSections(values) {
-  await press(button("Refresh external changes"));
+  await refreshExternalChanges(press);
   await locate(adoption, 25000, "source adoption region did not appear");
   await press(button("Preview refreshed source structure"));
   for (let index = 0; index < values.length; index++) {
@@ -296,8 +296,7 @@ async function restart(label) {
   driver = await bootSession(label);
 }
 async function addStubConnection() {
-  const details = await locate(connectionsDisclosure, 20000, "connections disclosure missing");
-  if ((await driver.executeScript("return arguments[0].open", details)) !== true) await press(connectionsSummary);
+  await openSettingsConnections(driver, press, locate);
   await (await locate(nameInput, 15000, "connection name input missing")).sendKeys("Stub updater");
   await setSelectValue(kindSelect, "open_ai_compatible", "connection kind select missing");
   await (await locate(modelInput, 15000, "connection model input missing")).sendKeys("stub-updater");
@@ -319,6 +318,7 @@ async function addStubConnection() {
   await setSelectValue(translatorRole, connection.id, "translator role select missing");
   await driver.wait(() => JSON.parse(readFileSync(connectionsFile, "utf8")).roles.translator === connection.id,
     15000, "the backend never recorded the translator role");
+  await closeSettings(driver, press);
   return connection.id;
 }
 
@@ -339,7 +339,7 @@ try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch(`http://127.0.0.1:${stubPort}/v1/models`)).ok) break; } catch { /* starting */ } await new Promise(resolve => setTimeout(resolve, 100)); }
 
   driver = await bootSession("setup");
-  await createTranslationEdition(driver, { name: "Source update", folder: "m58-en", returnToBooks: false });
+  await createTranslationEdition(driver, { name: "Source update", folder: "en", returnToBooks: false });
   await openTranslations();
 
   const ids = chapterIds();
@@ -482,7 +482,7 @@ try {
   // A structural change (a new section) is what opens an unresolved Refresh review; a text-only
   // edit is observed by the ordinary freshness fact instead.
   writeFileSync(original, `${revisedSource}\n## Four\nDelta source paragraph.\n`);
-  await press(button("Refresh external changes"));
+  await refreshExternalChanges(press);
   await locate(adoption, 25000, "source adoption region did not appear for the refusal check");
   const retireDuringReview = await locate(retireControl(two), 10000, "retire control missing during review");
   assert.equal(await retireDuringReview.isEnabled(), false,

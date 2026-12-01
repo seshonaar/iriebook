@@ -44,6 +44,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -110,10 +111,10 @@ function makeWorkspace(name) {
   git(`remote add origin ${JSON.stringify(bare)}`, library);
   git("push -q origin main", library);
   return { library, bare,
-    editionDir: path.join(originalDir, "translations", `${name}-en`),
-    editionBookPath: path.join(originalDir, "translations", `${name}-en`, "manuscript.md"),
-    stateDir: path.join(originalDir, "translations", `${name}-en`, ".iriebook", "translation"),
-    chaptersJson: path.join(originalDir, "translations", `${name}-en`, ".iriebook", "translation", "chapters.json"),
+    editionDir: path.join(originalDir, "translations", "en"),
+    editionBookPath: path.join(originalDir, "translations", "en", "manuscript.md"),
+    stateDir: path.join(originalDir, "translations", "en", ".iriebook", "translation"),
+    chaptersJson: path.join(originalDir, "translations", "en", ".iriebook", "translation", "chapters.json"),
     editionRel: `original/translations/${name}-en/manuscript.md` };
 }
 /** Advance the temporary origin from a throwaway clone; returns the new head. */
@@ -387,7 +388,7 @@ try {
     assert.ok(aRefusedText?.includes("!"), "the local wording must survive the refused edit");
     assert.ok(!aRefusedText?.includes("Remote collaborator wording."),
       "the pulled wording must not be adopted into the open editor");
-    await (await helpers.locate(button("Refresh external changes"))).click();
+    await refreshExternalChanges(press);
     await helpers.locate(reviewForm, 15000, "explicit Refresh must surface the pulled manuscript against the checkpoint");
     assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li select"))).length === 2,
       "the competing review must offer one wording choice per observed chapter");
@@ -493,7 +494,7 @@ try {
     assert.ok((await helpers.editorText()).endsWith("Preserved local wording.!"),
       "the editor must stay editable after the refused batch");
 
-    await (await helpers.locate(button("Refresh external changes"))).click();
+    await refreshExternalChanges(press);
     await helpers.locate(reviewForm, 15000, "explicit Refresh must surface the competing state");
     assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li select"))).length === 2,
       "the competing review must offer one wording choice per observed chapter");

@@ -44,3 +44,13 @@ export async function openTool(driver, label) {
   await openChapterTools(driver);
   await clickTab(driver, label);
 }
+
+/**
+ * Refresh external changes now lives in the chapter actions menu, not on a visible button.
+ * `press` is the calling script's own helper so the menu is opened the same way as the rest.
+ */
+export async function refreshExternalChanges(press) {
+  await press(By.css("[data-testid='editor-actions-menu']"), 15000, "chapter actions menu missing");
+  await press(By.xpath("//*[@role='menuitem'][normalize-space()='Refresh external changes']"), 15000,
+    "refresh external changes menu item missing");
+}

@@ -28,6 +28,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -79,7 +80,6 @@ const previewRegion = By.css("[data-testid='knowledge-import-preview']");
 const importOutcome = By.css("[data-testid='knowledge-import-outcome']");
 const copyOutcome = By.css("[data-testid='knowledge-instruction-copy-outcome']");
 const copyButton = By.xpath("//button[normalize-space()='Copy donor edition instructions']");
-const connectionsDisclosure = By.css("[data-testid='connections-disclosure']");
 
 function helpers(driver, workspace, connectionsFile) {
   const locate = (loc, t = 20000, m) => driver.wait(until.elementLocated(loc), t, m ?? `Element not found: ${loc}`);
@@ -91,7 +91,18 @@ function helpers(driver, workspace, connectionsFile) {
   };
   const press = async (loc, t = 15000, m) => {
     await settleToasts().catch(() => {});
-    const element = await locate(loc, t, m);
+    const element = await driver.wait(async () => {
+      // Retained editions stay mounted but hidden, and WebKit reports off-screen controls as
+      // hidden: scroll each candidate into view and take the first one that is really visible.
+      for (const candidate of await driver.findElements(loc)) {
+        try {
+          if (await candidate.isDisplayed()) return candidate;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", candidate);
+          if (await candidate.isDisplayed()) return candidate;
+        } catch { /* stale between find and probe */ }
+      }
+      return false;
+    }, t, m ?? `Element not found: ${loc}`);
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     await driver.wait(until.elementIsVisible(element), 5000);
     await driver.wait(until.elementIsEnabled(element), 20000, `control never became enabled: ${m ?? "element"}`);
@@ -144,6 +155,7 @@ function helpers(driver, workspace, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${manuscript}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await openTool(driver, "Knowledge");
     await locate(knowledgePanel, 20000, "knowledge panel missing");
   };
   return { locate, press, text, rows, createEdition, openEdition, settleToasts };
@@ -204,8 +216,8 @@ try {
   for (let i = 0; i < 100; i++) { try { if ((await fetch("http://127.0.0.1:1420")).ok) break; } catch { /* starting */ } await new Promise(r => setTimeout(r, 100)); }
 
   const w = makeLibrary("import");
-  const receiver = w.edition("import-receiver-en");
-  const donor = w.edition("import-donor-en");
+  const receiver = w.edition("en");
+  const donor = w.edition("en-2");
   const driver = await bootSession(port, w.library, path.join(scratch, "driver.log"));
   const h = helpers(driver, w);
   try {

@@ -29,8 +29,10 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, Key, until } from "selenium-webdriver";
+import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -61,7 +63,7 @@ function makeLibrary(name) {
   mkdirSync(originalDir, { recursive: true });
   writeFileSync(path.join(originalDir, "novel.md"), `## Chapter One\n\n${FIRST} ${SECOND}\n`);
   writeFileSync(path.join(originalDir, "metadata.yaml"), `title: ${name} title\nauthor: Test Author\nlanguage: ro\n`);
-  const editionDir = path.join(originalDir, "translations", `${name}-en`);
+  const editionDir = path.join(originalDir, "translations", "en");
   return { library, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     chaptersJson: path.join(editionDir, ".iriebook", "translation", "chapters.json"),
@@ -78,8 +80,6 @@ const revisionOperation = By.css("[data-testid='knowledge-revision-operation']")
 const approveButton = By.css("[data-testid='knowledge-revision-approve']");
 const approval = By.css("[data-testid='knowledge-revision-approval']");
 const changeRows = By.css("li[data-testid^='knowledge-change-']");
-const connectedDisclosure = By.css("[data-testid='connections-disclosure']");
-const connectionsSummary = By.css("[data-testid='connections-disclosure'] > summary");
 const nameInput = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
@@ -101,7 +101,18 @@ function helpers(driver, workspace, connectionsFile) {
   };
   const press = async (loc, t = 15000, m) => {
     await settleToasts().catch(() => {});
-    const element = await locate(loc, t, m);
+    const element = await driver.wait(async () => {
+      // Retained editions stay mounted but hidden, and WebKit reports off-screen controls as
+      // hidden: scroll each candidate into view and take the first one that is really visible.
+      for (const candidate of await driver.findElements(loc)) {
+        try {
+          if (await candidate.isDisplayed()) return candidate;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", candidate);
+          if (await candidate.isDisplayed()) return candidate;
+        } catch { /* stale between find and probe */ }
+      }
+      return false;
+    }, t, m ?? `Element not found: ${loc}`);
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     await driver.wait(until.elementIsVisible(element), 5000);
     await driver.wait(until.elementIsEnabled(element), 20000, `control never became enabled: ${m ?? "element"}`);
@@ -133,8 +144,10 @@ function helpers(driver, workspace, connectionsFile) {
     await driver.wait(async () => (await element.getAttribute("value")) === value, 5000, `${m} never took ${value}`);
   };
   const openConnections = async () => {
-    const details = await locate(connectedDisclosure, 15000, "connections disclosure missing");
-    if ((await driver.executeScript("return arguments[0].open", details)) !== true) await press(connectionsSummary);
+    await openSettingsConnections(driver, press, locate);
+  };
+  const closeConnections = async () => {
+    await closeSettings(driver, press);
   };
   const openAdvanced = async () => {
     const details = await locate(By.css("[data-testid='advanced-settings']"), 10000, "advanced settings missing");
@@ -166,6 +179,7 @@ function helpers(driver, workspace, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await openTool(driver, "Knowledge");
     await locate(knowledgePanel, 20000, "knowledge panel missing");
   };
   const addStubConnection = async (name, endpoint) => {
@@ -188,6 +202,7 @@ function helpers(driver, workspace, connectionsFile) {
     await setSelectValue(knowledgeRole, saved.id, "knowledge role select missing");
     await driver.wait(async () => JSON.parse(readFileSync(connectionsFile(), "utf8")).roles.knowledge === saved.id,
       15000, "the knowledge role was not recorded");
+    await closeConnections();
     return saved;
   };
   return { locate, press, text, rows, createEdition, openEdition, addStubConnection, settleToasts };
@@ -355,6 +370,8 @@ try {
     try {
       await h.createEdition(folder);
       await typeTranslation(driver, h, w, ["## Chapter One", "", `${FIRST} ${SECOND}`]);
+      // Typing needs the manuscript surface; the knowledge tool opens after the wording exists.
+      await openTool(driver, "Knowledge");
       await h.locate(assessmentSection, 15000, "the workspace never finished opening");
       await instrument(driver);
       const logOffset = logSize();

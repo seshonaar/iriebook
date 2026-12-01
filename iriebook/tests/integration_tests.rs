@@ -1035,7 +1035,7 @@ fn test_error_on_unbalanced_quotes() -> Result<(), Box<dyn std::error::Error>> {
         .assert()
         .failure()
         .stderr(predicate::str::contains("Unbalanced quotes"))
-        .stderr(predicate::str::contains("must be even"));
+        .stderr(predicate::str::contains("unpaired double quote"));
 
     Ok(())
 }

@@ -1,8 +1,12 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createRef } from "react";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { commands, events, type AutoTranslationOutcomeView, type EditorWorkspace, type KnowledgeRevisionRecordView } from "../../bindings";
-import { EditionEditor } from "./EditionEditor";
+import { chooseEditorMenuAction } from "../../test/editorMenu";
+import { setManuscriptFontSize, setManuscriptTheme, setScrollSync } from "./manuscriptPreferences";
+import { EditionEditor, type EditionEditorActions } from "./EditionEditor";
 
 function fixture(): EditorWorkspace {
   return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "r1", saved_revision: "r1", dirty: false,
@@ -13,7 +17,7 @@ function fixture(): EditorWorkspace {
 
 describe("mounted bilingual chapter presentation", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: fixture() } }); });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => { vi.unstubAllGlobals(); act(() => setScrollSync(true)); });
 
   it("restores the last selected chapter for each edition and falls back if it was removed", async () => {
     const storage = new Map<string, string>();
@@ -244,7 +248,6 @@ describe("mounted bilingual chapter presentation", () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
     const source = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "editor.source" }))!.scrollDOM;
     const translation = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.scrollDOM;
-    const toggle = screen.getByRole("switch", { name: "editor.syncScroll" });
     Object.defineProperties(source, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
     Object.defineProperties(translation, {
       scrollHeight: { value: 450, configurable: true },
@@ -255,12 +258,12 @@ describe("mounted bilingual chapter presentation", () => {
       fireEvent.scroll(pane);
     };
 
-    expect(toggle).toBeChecked();
-    fireEvent.click(toggle);
+    expect(screen.queryByRole("switch", { name: "editor.syncScroll" })).not.toBeInTheDocument();
+    act(() => setScrollSync(false));
     scroll(source, 400);
     expect(translation.scrollTop).toBe(0);
 
-    fireEvent.click(toggle);
+    act(() => setScrollSync(true));
     scroll(source, 600);
     expect(translation.scrollTop).toBe(150);
     fireEvent.scroll(translation);
@@ -275,12 +278,12 @@ describe("mounted bilingual chapter presentation", () => {
     expect(source.scrollTop).toBe(1000);
 
     Object.defineProperty(translation, "scrollHeight", { value: 450 });
-    fireEvent.click(toggle);
+    act(() => setScrollSync(false));
     scroll(translation, 80);
     expect(source.scrollTop).toBe(1000);
   });
 
-  it("keeps both chapter tabs and the same editor in fullscreen, and remembers the font size on reopen", async () => {
+  it("keeps both chapter tabs and the same editor in fullscreen, and reopens with saved appearance preferences", async () => {
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", {
       getItem: (key: string) => storage.get(key) ?? null,
@@ -297,15 +300,12 @@ describe("mounted bilingual chapter presentation", () => {
     fireEvent.click(fullscreen);
     const expanded = screen.getByRole("dialog", { name: "editor.chapterView" });
     expect(expanded).toContainElement(translation);
-    expect(within(expanded).getByRole("switch", { name: "editor.syncScroll" })).toBeVisible();
-    const fontSize = within(expanded).getByRole("combobox", { name: "editor.fontSize" });
-    fireEvent.change(fontSize, { target: { value: "22" } });
+    expect(within(expanded).queryByRole("switch", { name: "editor.syncScroll" })).not.toBeInTheDocument();
+    act(() => setManuscriptFontSize("22"));
     expect(expanded.style.getPropertyValue("--manuscript-font-size")).toBe("22px");
     expect(storage.get("iriebook.manuscript-font-size")).toBe("22");
 
-    const theme = within(expanded).getByRole("combobox", { name: "editor.manuscriptTheme.label" });
-    expect(theme).toHaveValue("default");
-    fireEvent.change(theme, { target: { value: "old-book" } });
+    act(() => setManuscriptTheme("old-book"));
     expect(translation.closest("section")).toHaveClass("manuscript-old-book");
     expect(within(expanded).getByRole("textbox", { name: "editor.source" }).closest("section")).toHaveClass("manuscript-old-book");
 
@@ -319,11 +319,10 @@ describe("mounted bilingual chapter presentation", () => {
 
     mounted.unmount();
     render(<EditionEditor bookPath="/another/manuscript.md" active />);
-    expect(await screen.findByRole("combobox", { name: "editor.fontSize" })).toHaveValue("22");
-    const reopenedTheme = screen.getByRole("combobox", { name: "editor.manuscriptTheme.label" });
-    expect(reopenedTheme).toHaveValue("old-book");
-    const reopenedTranslation = screen.getByRole("textbox", { name: "editor.translation" });
-    fireEvent.change(reopenedTheme, { target: { value: "default" } });
+    const reopenedTranslation = await screen.findByRole("textbox", { name: "editor.translation" });
+    expect(reopenedTranslation.closest("dialog")!.style.getPropertyValue("--manuscript-font-size")).toBe("22px");
+    expect(reopenedTranslation.closest("section")).toHaveClass("manuscript-old-book");
+    act(() => setManuscriptTheme("default"));
     expect(reopenedTranslation.closest("section")).not.toHaveClass("manuscript-old-book");
   });
 
@@ -331,8 +330,8 @@ describe("mounted bilingual chapter presentation", () => {
     vi.mocked(commands.translationGenerationSetKnowledgeBefore).mockResolvedValue({ status: "ok", data: null });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
 
-    const button = await screen.findByRole("button", { name: "editor.setBefore" });
-    fireEvent.click(button);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await chooseEditorMenuAction(userEvent.setup(), "editor.setBefore");
 
     await waitFor(() => expect(commands.translationGenerationSetKnowledgeBefore).toHaveBeenCalledWith(
       "/edition/manuscript.md",
@@ -348,7 +347,8 @@ describe("mounted bilingual chapter presentation", () => {
     });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "editor.setBefore" }));
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await chooseEditorMenuAction(userEvent.setup(), "editor.setBefore");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This chapter has no completed generated draft to set as before",
@@ -517,11 +517,12 @@ describe("mounted bilingual chapter presentation", () => {
       },
     );
     vi.mocked(commands.editorialOpen).mockResolvedValue({ status: "ok", data: fixture() });
-    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    const actions = createRef<EditionEditorActions>();
+    render(<EditionEditor ref={actions} bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     const autoPanel = await screen.findByTestId("auto-translation");
-    const disclosure = autoPanel.closest("details")!;
-    expect(disclosure).not.toHaveAttribute("open");
-    expect(disclosure.querySelector(":scope > summary")).toHaveTextContent("translation.auto.title");
+    expect(autoPanel).not.toBeVisible();
+    await act(async () => actions.current?.openAutoTranslation());
+    expect(autoPanel).toBeVisible();
     expect(screen.getByRole("textbox", { name: "editor.translation" })).toBeVisible();
     await waitFor(() => expect(finished.length).toBeGreaterThan(0));
     act(() => finished.forEach(listener => listener({
@@ -549,7 +550,8 @@ describe("mounted bilingual chapter presentation", () => {
       observed_revision: "r1", observed_chapters: [], external_source: "New source", external_translation: "Competing external" };
     vi.mocked(commands.editorialSettle).mockResolvedValue({ status: "ok", data: { workspace: refreshed, operation_error: null } });
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
-    fireEvent.click(await screen.findByRole("button", { name: "editor.refresh" }));
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await chooseEditorMenuAction(userEvent.setup(), "editor.refresh");
     expect(await screen.findByTestId("editor-review-pending")).toBeInTheDocument();
     expect(screen.getByText("Competing external")).toBeInTheDocument();
     expect(EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.state.sliceDoc()).toBe("");

@@ -35,6 +35,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, Key, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const sha256 = text => createHash("sha256").update(text).digest("hex");
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -56,7 +57,7 @@ const book = path.join(library, "original");
 mkdirSync(book, { recursive: true });
 writeFileSync(path.join(book, "novel.md"), "## Chapter One\nFirst source text.\n\n## Chapter Two\nSecond source text.\n");
 writeFileSync(path.join(book, "metadata.yaml"), "title: Live recovery title\nauthor: Test Author\nlanguage: ro\n");
-const editionDir = path.join(library, "original", "translations", "live-en");
+const editionDir = path.join(library, "original", "translations", "en");
 const manuscript = path.join(editionDir, "manuscript.md");
 const stateDir = path.join(editionDir, ".iriebook", "translation");
 const chaptersJson = path.join(stateDir, "chapters.json");
@@ -116,7 +117,7 @@ try {
   liveDriver = driver;
 
   // ---- SETUP: edition, settled wording, acceptance history ----------------
-  await createTranslationEdition(driver, { name: "Live recovery", folder: "live-en", returnToBooks: false });
+  await createTranslationEdition(driver, { name: "Live recovery", folder: "en", returnToBooks: false });
   await locate(By.css("section[aria-label='Bilingual editorial workspace']"), 20000, "workspace did not open");
   await driver.wait(async () => existsSync(chaptersJson), 10000, "editorial state not initialized");
 
@@ -170,10 +171,16 @@ try {
   assert.ok((await editorText()).endsWith(TRANIENT + NEWER + "!"), "editor must stay editable during the pause");
   // The presentation enforces the pause: durable actions are disabled while
   // the recovery/continuation gate owns the editor.
-  for (const label of ["Save chapter", "Accept chapter", "Refresh external changes"]) {
+  for (const label of ["Save chapter", "Accept chapter"]) {
     const durable = await locate(button(label));
     assert.ok(!(await durable.isEnabled()), `${label} must be disabled during live recovery`);
   }
+  // Refresh moved into the chapter actions menu; the item carries the disabled state.
+  await (await locate(By.css("[data-testid='editor-actions-menu']"))).click();
+  const refreshItem = await locate(By.xpath("//*[@role='menuitem'][normalize-space()='Refresh external changes']"));
+  assert.ok((await refreshItem.getAttribute("data-disabled")) !== null || !(await refreshItem.isEnabled()),
+    "Refresh external changes must be disabled during live recovery");
+  await driver.actions().sendKeys("").perform();
   assert.ok(existsSync(path.join(stateDir, "pending-editorial.json")) && !readFileSync(manuscript, "utf8").includes(TRANIENT),
     "inspect must not touch the recorded intent or the canonical manuscript");
   console.log("INSPECT ok: recovery prompt + live editable wording + durable actions paused, intent untouched");
@@ -256,7 +263,7 @@ try {
   assert.equal(sha256(readFileSync(manuscript, "utf8")), afterResumeHash,
     "the refused save must not touch the canonical manuscript");
 
-  await (await locate(button("Refresh external changes"))).click();
+  await refreshExternalChanges(press);
   await driver.wait(async () => {
     const alerts = await driver.findElements(editorAlert);
     for (const a of alerts) { const t = await a.getText(); if (t.length > 0) return false; }
@@ -318,7 +325,7 @@ try {
   assert.equal((finalState.chapters ?? finalState)[0].acceptances.length, 1, "acceptance history must survive the whole journey");
 
   // A later explicit Refresh re-observes without regression.
-  await (await locate(button("Refresh external changes"))).click();
+  await refreshExternalChanges(press);
   await driver.wait(async () => {
     const alerts = await driver.findElements(editorAlert);
     for (const a of alerts) { const t = await a.getText(); if (t.length > 0) return false; }

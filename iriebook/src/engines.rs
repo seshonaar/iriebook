@@ -52,6 +52,7 @@ pub(crate) mod epub_styles;
 pub mod quote_scan;
 
 pub mod validation {
+    pub mod quote_diagnostics;
     pub mod validator;
 }
 
