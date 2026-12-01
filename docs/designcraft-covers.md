@@ -528,8 +528,8 @@ owed. No native run starts before that handoff.
   precedence test pins it.
   Verification: core lib 1090 passed / 4 ignored, ui-common 362, Tauri lib 5,
   real-CLI starter conformance, and the four starter rows. E2E accepted the
-  field bag at `dfe08b8` (tests `9029975`), but the snapshot/freshness fix
-  landed later at `32cdfcd`; a scoped reaffirmation is pending. Reserved-key
+  field bag at `dfe08b8` (tests `9029975`); the snapshot/freshness fix at
+  `32cdfcd` was reaffirmed there and re-pinned at `fdf5ca0`. Reserved-key
   collisions are refused at parse time; the payload ordering is the defensive
   guard for programmatic callers. Review Note 2: the next cover-specific
   loader gets its own resource_access module rather than growing `file.rs`.
@@ -545,9 +545,12 @@ owed. No native run starts before that handoff.
   reaffirmed at `32cdfcd`; the old blocker is closed. The reviewer's
   `current_merge` note was applied at `fdf5ca0`: preview and freshness share
   one metadata + blurb + cover.yaml builder, `merge_fields` adds validation,
-  and `export_state` projects the same merge. The refactor is behavior-neutral;
-  production-owner review confirmed it at `fdf5ca0`, and E2E scoped acceptance
-  was re-pinned there.
+  and `export_state` projects the same merge. The refactor is behavior-neutral
+  for readable metadata; the only edge is that a metadata load failure now
+  propagates through `export_state` instead of being swallowed into the default,
+  while absence still yields the empty snapshot. The reviewer confirmed the
+  `32cdfcd` approval carries through `fdf5ca0`; production-owner review
+  confirmed it, and E2E re-pinned there.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
