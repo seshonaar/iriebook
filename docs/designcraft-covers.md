@@ -390,9 +390,11 @@ owed. No native run starts before that handoff.
   bounds reaching the engine safe-area check. Finding recorded in the contract:
   a named spine group is enough; unnamed text-frame children are now retained
   with an ID-based diagnostic name so the per-frame safety check cannot hide
-  them. Root transform selection still uses named groups or named frames. Round 3 at `e038acd` covered
+  them. Root transform selection still uses named groups or named frames. Round 3 at `e038acd` passed for
   book-local storage/freshness, grouped children, one-level move targets, and
-  adapter failure mappings, re-run at `7ff79ed`. Evidence:
+  adapter failure mappings, re-run at `7ff79ed`. Its unnamed-spine-frame limit is
+  closed at `df4714d`: unnamed text children under a named spine group are
+  retained and checked; a current-HEAD rerun is still required before acceptance. Evidence:
   `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`,
   `../devlogs/2026-12-01-designcraft-covers-headless-round2.md`, and
   `../devlogs/2026-12-01-designcraft-covers-headless-round3.md`. Native
