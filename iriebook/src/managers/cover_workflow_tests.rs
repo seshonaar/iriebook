@@ -1,0 +1,249 @@
+use super::*;
+use crate::resource_access::cover_store::{config_path, store_template_copy};
+use crate::resource_access::designcraft::{
+    DesignCraftArchive, DesignCraftMergeSummary, DesignCraftPdfValidation, DesignCraftPngRender,
+    DesignCraftPreflight, DesignCraftVersion, DesignCraftWrapRender,
+};
+use crate::utilities::cover_storage::{
+    COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig, CoverMetadataSnapshot,
+    CoverPrintSetup,
+};
+use crate::utilities::cover_template::TemplatePanelFact;
+use crate::utilities::error::IrieBookError;
+use crate::utilities::print_cover::{Bleed, PanelRole, PaperTrim};
+use image::{Rgba, RgbaImage};
+use std::sync::Arc;
+use tempfile::TempDir;
+
+fn inspection() -> DesignCraftInspection {
+    DesignCraftInspection {
+        archive: DesignCraftArchive {
+            format_version: 2,
+            generator: None,
+        },
+        version: DesignCraftVersion {
+            major: 0,
+            minor: 22,
+            patch: 0,
+        },
+        page_count: 1,
+        facing_pages: false,
+        page_width_pt: 900.0,
+        page_height_pt: 648.0,
+        fold_guides_x_pt: vec![432.0, 468.0],
+        panels: vec![
+            TemplatePanelFact {
+                id: 8,
+                name: "background".into(),
+                kind: "<rectangle>".into(),
+                role: Some(PanelRole::Background),
+                bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+            },
+            TemplatePanelFact {
+                id: 9,
+                name: "Back Blurb".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Back),
+                bounds_pt: Some([45.0, 87.0, 387.0, 565.0]),
+            },
+            TemplatePanelFact {
+                id: 10,
+                name: "Front Title".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Front),
+                bounds_pt: Some([488.0, 472.0, 880.0, 570.0]),
+            },
+            TemplatePanelFact {
+                id: 20,
+                name: "Spine Title".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Spine),
+                bounds_pt: Some([435.0, 89.0, 465.0, 493.0]),
+            },
+        ],
+        fields: vec![
+            crate::utilities::cover_template::TemplateField {
+                name: "Title".into(),
+                uses: 2,
+            },
+            crate::utilities::cover_template::TemplateField {
+                name: "Author".into(),
+                uses: 2,
+            },
+        ],
+        fonts: vec![],
+        links: vec![],
+    }
+}
+
+struct FakeInspector(DesignCraftInspection);
+impl DesignCraftInspector for FakeInspector {
+    fn executable_version(&self) -> Result<DesignCraftVersion, IrieBookError> {
+        Ok(self.0.version)
+    }
+    fn inspect_template(&self, _template: &Path) -> Result<DesignCraftInspection, IrieBookError> {
+        Ok(self.0.clone())
+    }
+}
+
+struct FakePreflight;
+impl DesignCraftPreflightAccess for FakePreflight {
+    fn preflight_template(&self, _template: &Path) -> Result<DesignCraftPreflight, IrieBookError> {
+        Ok(DesignCraftPreflight::default())
+    }
+}
+
+struct FakeFront;
+impl DesignCraftFrontRenderer for FakeFront {
+    fn render_front_png(
+        &self,
+        _template: &Path,
+        output: &Path,
+        _merge: &CoverMergeFields,
+        _scale: u32,
+    ) -> Result<DesignCraftPngRender, IrieBookError> {
+        RgbaImage::from_pixel(1836, 1332, Rgba([10, 20, 30, 255]))
+            .save(output)
+            .unwrap();
+        Ok(DesignCraftPngRender {
+            path: output.to_path_buf(),
+            width_px: 1836,
+            height_px: 1332,
+            merge: DesignCraftMergeSummary {
+                records: 1,
+                pages: 1,
+                missing_images: vec![],
+                overset_stories: 0,
+                warnings: vec![],
+            },
+            staging_warnings: vec![],
+        })
+    }
+}
+
+struct FakeWrap {
+    warnings: Vec<String>,
+    valid: bool,
+}
+impl DesignCraftWrapRenderer for FakeWrap {
+    fn render_wrap_pdf(
+        &self,
+        _template: &Path,
+        output: &Path,
+        _merge: &CoverMergeFields,
+        _inspection: &DesignCraftInspection,
+        _plan: &crate::utilities::print_cover::WrapTransformPlan,
+    ) -> Result<DesignCraftWrapRender, IrieBookError> {
+        std::fs::write(output, b"%PDF-1.4\n").unwrap();
+        Ok(DesignCraftWrapRender {
+            path: output.to_path_buf(),
+            pages: 1,
+            warnings: self.warnings.clone(),
+            validation: DesignCraftPdfValidation {
+                standard: "PDF/X-4".into(),
+                valid: self.valid,
+                issues: if self.valid {
+                    vec![]
+                } else {
+                    vec!["invalid".into()]
+                },
+                warnings: vec![],
+            },
+            staging_warnings: vec![],
+        })
+    }
+}
+
+fn setup(directory: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let source = directory.path().join("template.designcraft");
+    std::fs::write(&source, b"fixture").unwrap();
+    let template = store_template_copy(&book, &source).unwrap();
+    let setup = CoverPrintSetup {
+        binding: PaperbackBinding::PerfectBound,
+        printer: "Printer".into(),
+        interior_paper: "Paper".into(),
+        cover_stock: "Stock".into(),
+        cover_finish: "Matte".into(),
+        trim_mm: PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        bleed_mm: Bleed::all(3.175),
+        fold_safety_mm: 5.0,
+        minimum_spine_lettering_mm: 6.35,
+        spine: SpineWidth::Direct { width_mm: 12.7 },
+    };
+    save_cover_config(&book, &CoverConfig::new(template, setup)).unwrap();
+    (book, directory.path().join("work"))
+}
+
+fn workflow(wrap: FakeWrap) -> CoverWorkflow {
+    CoverWorkflow::new(
+        Arc::new(FakeInspector(inspection())),
+        Arc::new(FakePreflight),
+        Arc::new(FakeFront),
+        Arc::new(wrap),
+    )
+}
+
+#[test]
+fn previews_and_adopts_a_cropped_front() {
+    let directory = TempDir::new().unwrap();
+    let (book, work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow(FakeWrap {
+        warnings: vec![],
+        valid: true,
+    });
+
+    let preview = workflow.preview_ebook_front(&book, &merge, &work).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+    assert_eq!(image::image_dimensions(&preview.path).unwrap(), (864, 1296));
+
+    let adopted = workflow.adopt_ebook_front(&book, &merge, &work).unwrap();
+    assert!(adopted.is_file());
+    assert_eq!(adopted.file_name().unwrap(), "cover.jpg");
+}
+
+#[test]
+fn exports_a_wrap_and_keeps_last_good_on_failure() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let successful = workflow(FakeWrap {
+        warnings: vec![],
+        valid: true,
+    });
+    let result = successful.export_wrap(&book, &merge, 320).unwrap();
+    assert!(result.path.is_file());
+    let first = std::fs::read(&result.path).unwrap();
+    let config = load_cover_config(&book).unwrap().expect("config");
+    let first_snapshot = config.last_export.unwrap().snapshot;
+
+    let failing = workflow(FakeWrap {
+        warnings: vec!["overset".into()],
+        valid: true,
+    });
+    let error = failing.export_wrap(&book, &merge, 320).unwrap_err();
+    assert!(matches!(error, CoverWorkflowError::Blocked(_)));
+    assert_eq!(std::fs::read(&result.path).unwrap(), first);
+    assert_eq!(
+        load_cover_config(&book)
+            .unwrap()
+            .unwrap()
+            .last_export
+            .unwrap()
+            .snapshot,
+        first_snapshot
+    );
+    assert_eq!(first_snapshot.page_count, 320);
+    assert_eq!(first_snapshot.geometry_version, COVER_GEOMETRY_VERSION);
+    assert_eq!(
+        first_snapshot.render_contract_version,
+        COVER_RENDER_CONTRACT_VERSION
+    );
+    assert_eq!(first_snapshot.metadata, CoverMetadataSnapshot::from(&merge));
+    assert!(config_path(&book).is_file());
+}
