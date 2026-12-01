@@ -323,6 +323,11 @@ fn a_failed_export_preserves_the_last_good_file() {
     let pdf = book_path.parent().unwrap().join(".iriebook/covers/exports/wrap.pdf");
     let good = fs::read(&pdf).unwrap();
     let cover = cover_bytes(&book_path);
+    let config_path = iriebook::resource_access::cover_store::config_path(&book_path);
+    let good_config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    let good_snapshot = good_config["last_export"].clone();
+    let sentinel = sentinel_bytes(&book_path);
 
     // Switching to an overset template makes the next export fail.
     save_setup(&book_path, &input(Some(&fixture_dir().join("OVERSET.designcraft")), "19.05", "5.0")).unwrap();
@@ -330,7 +335,14 @@ fn a_failed_export_preserves_the_last_good_file() {
         .expect_err("a print-only overset must refuse the export");
     assert_eq!(failure.code, "overset", "{}", failure.message);
     assert_eq!(fs::read(&pdf).unwrap(), good, "the last good export must survive");
+    let failed_config: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    assert_eq!(failed_config["last_export"], good_snapshot,
+        "a failed export must keep the previous export snapshot");
+    assert_eq!(failed_config["last_export"]["snapshot"]["page_count"], 320);
     assert_eq!(cover_bytes(&book_path), cover, "a failed export must not touch the cover");
+    assert_eq!(sentinel_bytes(&book_path), sentinel,
+        "a failed export must not touch profile artwork");
 }
 
 #[test]
