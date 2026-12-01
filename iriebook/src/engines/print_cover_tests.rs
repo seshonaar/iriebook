@@ -298,6 +298,14 @@ fn front_trim_crop_matches_the_native_bleed_png() {
 }
 
 #[test]
+fn rendered_bleed_is_derived_from_the_front_png_width() {
+    close(rendered_bleed_mm(1872, 918.0, 2), 3.175);
+    close(rendered_bleed_mm(1956, 918.0, 2), points_to_mm(30.0));
+    close(rendered_bleed_mm(918, 918.0, 1), 0.0);
+    close(rendered_bleed_mm(1872, 918.0, 0), 0.0);
+}
+
+#[test]
 fn asymmetric_bleed_expands_the_background_independently() {
     let mut spec = spec(SpineWidth::Direct { width_mm: 25.0 });
     spec.bleed = Bleed {
@@ -376,6 +384,7 @@ fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
     let plan = wrap_transform_plan(&baseline, &geometry, &panels).unwrap();
     close(plan.page_width_pt, 918.0);
     close(plan.page_height_pt, 648.0);
+    close(plan.bleed_pt, mm_to_points(3.175));
     let front = plan
         .shifts
         .iter()

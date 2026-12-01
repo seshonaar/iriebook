@@ -726,7 +726,11 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         }
         commands.push(format!(
             "layout.documentSetup={}",
-            json!({"width": plan.page_width_pt, "height": plan.page_height_pt})
+            json!({
+                "width": plan.page_width_pt,
+                "height": plan.page_height_pt,
+                "bleed": plan.bleed_pt
+            })
         ));
         for shift in &plan.shifts {
             commands.push(format!(

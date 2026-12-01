@@ -432,6 +432,51 @@ fn failed_and_malformed_cli_responses_are_reported() {
 
 #[cfg(unix)]
 #[test]
+#[ignore = "requires designcraft-cli"]
+fn bundled_cover_starter_is_a_conformant_template() {
+    use crate::engines::print_cover::check_template_conformance;
+    let template =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/cover-starter.designcraft");
+    let cli = DesignCraftCli::new(DEFAULT_EXECUTABLE);
+    let inspection = cli.inspect_template(&template).unwrap();
+
+    assert_eq!(inspection.page_count, 1);
+    assert!(!inspection.facing_pages);
+    for role in PanelRole::ALL {
+        assert!(
+            inspection
+                .panels
+                .iter()
+                .any(|panel| panel.role == Some(role)),
+            "missing starter role {role:?}"
+        );
+    }
+    let uses: Vec<_> = inspection
+        .fields
+        .iter()
+        .map(|field| (field.name.as_str(), field.uses))
+        .collect();
+    assert_eq!(uses, [("Title", 2), ("Author", 2)]);
+    assert!(
+        inspection
+            .links
+            .iter()
+            .all(|link| link.status.as_deref() == Some("embedded"))
+    );
+    assert!(
+        check_template_conformance(
+            &inspection.facts(),
+            PaperTrim {
+                width_mm: 152.4,
+                height_mm: 228.6
+            }
+        )
+        .is_empty()
+    );
+}
+
+#[cfg(unix)]
+#[test]
 fn stages_merges_and_exports_a_bleed_png() {
     let directory = TempDir::new().unwrap();
     let template = valid_template(&directory);
@@ -636,6 +681,7 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
     let calls = std::fs::read_to_string(&log).unwrap();
     assert!(calls.contains("layout.documentSetup"));
     assert!(calls.contains("\"width\":918"), "{calls}");
+    assert!(calls.contains("\"bleed\":9"), "{calls}");
     assert!(calls.contains("transform.move"));
     assert!(calls.contains("\"ids\":[10,14]"));
     assert!(calls.contains("\"dx\":17.999"), "{calls}");

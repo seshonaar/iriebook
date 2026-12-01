@@ -243,6 +243,26 @@ fn previews_and_adopts_a_cropped_front() {
 }
 
 #[test]
+fn the_ebook_crop_follows_the_template_bleed_not_the_printer_setup() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    // The printer wants more bleed than the template was authored with. The
+    // ebook front is cropped from the authored document, so it must not shift.
+    let mut config = load_cover_config(&book).unwrap().expect("config");
+    config.print_setup.bleed_mm = Bleed::all(20.0);
+    save_cover_config(&book, &config).unwrap();
+
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow(FakeWrap {
+        warnings: vec![],
+        valid: true,
+        ..Default::default()
+    });
+    let preview = workflow.preview_ebook_front(&book, &merge).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+}
+
+#[test]
 fn exports_a_wrap_and_keeps_last_good_on_failure() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);

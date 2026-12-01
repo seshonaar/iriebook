@@ -247,6 +247,8 @@ pub struct GuideShift {
 pub struct WrapTransformPlan {
     pub page_width_pt: f64,
     pub page_height_pt: f64,
+    /// Printer-target bleed. DesignCraft takes one value for all four sides.
+    pub bleed_pt: f64,
     pub shifts: Vec<PanelShift>,
     pub guide_shifts: Vec<GuideShift>,
     pub background_id: u64,

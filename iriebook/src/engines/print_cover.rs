@@ -32,6 +32,18 @@ pub fn front_trim_crop(geometry: &PaperbackWrapGeometry, scale: u32) -> Option<P
     })
 }
 
+/// The uniform bleed a front render actually contains, derived from its width.
+///
+/// The ebook crop must follow the template's authored bleed, not the printer
+/// setup: changing the setup must not shift or clip the cropped front.
+pub fn rendered_bleed_mm(png_width_px: u32, page_width_pt: f64, scale: u32) -> f64 {
+    if scale == 0 || !page_width_pt.is_finite() {
+        return 0.0;
+    }
+    let width_pt = png_width_px as f64 / scale as f64;
+    points_to_mm(((width_pt - page_width_pt) / 2.0).max(0.0))
+}
+
 /// Distances a template built for `baseline` must move when the requested spine differs.
 pub fn template_shift(
     geometry: &PaperbackWrapGeometry,
@@ -106,6 +118,7 @@ pub fn wrap_transform_plan(
     Ok(WrapTransformPlan {
         page_width_pt,
         page_height_pt,
+        bleed_pt: mm_to_points(target.bleed.left_mm),
         shifts: vec![
             PanelShift {
                 role: PanelRole::Front,

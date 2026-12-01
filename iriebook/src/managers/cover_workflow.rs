@@ -6,7 +6,7 @@
 
 use crate::engines::print_cover::{
     calculate_paperback_wrap, check_spine_frames, check_template_conformance, front_trim_crop,
-    read_template_baseline, spine_frames_from_facts, wrap_transform_plan,
+    read_template_baseline, rendered_bleed_mm, spine_frames_from_facts, wrap_transform_plan,
 };
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_store::{
@@ -23,7 +23,7 @@ use crate::utilities::cover_storage::{
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{
-    InteriorFacts, PaperTrim, PaperbackBinding, PaperbackWrapSpec, PrintCoverError,
+    Bleed, InteriorFacts, PaperTrim, PaperbackBinding, PaperbackWrapSpec, PrintCoverError,
     SpineFrameProblemKind, SpineWidth, TemplateBaseline,
 };
 use std::path::{Path, PathBuf};
@@ -163,7 +163,11 @@ impl CoverWorkflow {
 
         let crop_geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
             trim: loaded.config.print_setup.trim_mm,
-            bleed: loaded.config.print_setup.bleed_mm,
+            bleed: Bleed::all(rendered_bleed_mm(
+                render.width_px,
+                loaded.inspection.page_width_pt,
+                PREVIEW_SCALE,
+            )),
             fold_safety_mm: 0.0,
             minimum_spine_lettering_mm: 0.0,
             binding: PaperbackBinding::PerfectBound,
