@@ -203,9 +203,6 @@ impl CoverWorkflow {
         config.last_export = Some(CoverLastExport {
             path: COVER_EXPORT_PATH.to_string(),
             exported_at: chrono::Utc::now().to_rfc3339(),
-            pdf_standard: "pdf_x_4".to_string(),
-            geometry_version: COVER_GEOMETRY_VERSION,
-            render_contract_version: COVER_RENDER_CONTRACT_VERSION,
             snapshot: CoverExportSnapshot::from_inputs(
                 &config.print_setup,
                 &config.template.sha256,

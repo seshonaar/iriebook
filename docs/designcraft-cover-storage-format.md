@@ -39,7 +39,9 @@ translation-specific rules leak into cover state.
 Current front rendering stages in the operating-system temp directory, never in
 book data; any future book-local staging must use `stages/` and remain ignored.
 The last-export record remains meaningful if a generated file is later removed:
-the missing file makes the export stale rather than silently current.
+the missing file makes the export stale rather than silently current. Output
+standard and geometry/render-contract versions live only inside the snapshot;
+older version-1 files that repeated them on the last-export record still parse.
 
 ## `config.json` version 1
 
@@ -66,9 +68,6 @@ the missing file makes the export stale rather than silently current.
   "last_export": {
     "path": ".iriebook/covers/exports/wrap.pdf",
     "exported_at": "2026-12-01T12:00:00Z",
-    "pdf_standard": "pdf_x_4",
-    "geometry_version": 1,
-    "render_contract_version": 1,
     "snapshot": {
       "page_count": 320,
       "binding": "perfect_bound",

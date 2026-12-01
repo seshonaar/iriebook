@@ -138,9 +138,6 @@ impl CoverExportSnapshot {
 pub struct CoverLastExport {
     pub path: String,
     pub exported_at: String,
-    pub pdf_standard: String,
-    pub geometry_version: u32,
-    pub render_contract_version: u32,
     pub snapshot: CoverExportSnapshot,
 }
 

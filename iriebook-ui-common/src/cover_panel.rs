@@ -536,7 +536,7 @@ fn last_export_view(book_path: &Path, last: &CoverLastExport) -> CoverLastExport
     CoverLastExportView {
         path: path_string(&file::get_book_folder(book_path).join(&last.path)),
         exported_at: last.exported_at.clone(),
-        pdf_standard: last.pdf_standard.clone(),
+        pdf_standard: snapshot.pdf_standard.clone(),
         page_count: snapshot.page_count,
         binding: binding_label(setup.binding).to_string(),
         printer: setup.printer.clone(),

@@ -83,6 +83,29 @@ fn snapshot_setup_stays_flattened_in_the_version_one_json_shape() {
 }
 
 #[test]
+fn last_export_keeps_version_facts_only_in_its_snapshot() {
+    let mut config = config();
+    config.last_export = Some(CoverLastExport {
+        path: COVER_EXPORT_PATH.to_string(),
+        exported_at: "2026-12-01T12:00:00Z".to_string(),
+        snapshot: snapshot(),
+    });
+    let mut value = serde_json::to_value(&config).unwrap();
+    assert!(value["last_export"].get("pdf_standard").is_none());
+    assert_eq!(value["last_export"]["snapshot"]["pdf_standard"], "pdf_x_4");
+
+    // Version-1 files written before the duplicate removal still parse.
+    value["last_export"]["pdf_standard"] = serde_json::json!("pdf_x_4");
+    value["last_export"]["geometry_version"] = serde_json::json!(COVER_GEOMETRY_VERSION);
+    value["last_export"]["render_contract_version"] =
+        serde_json::json!(COVER_RENDER_CONTRACT_VERSION);
+    let decoded: CoverConfig = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded, config);
+    let reserialized = serde_json::to_value(decoded).unwrap();
+    assert!(reserialized["last_export"].get("pdf_standard").is_none());
+}
+
+#[test]
 fn no_export_is_never_exported() {
     assert_eq!(
         cover_export_state(&config(), &snapshot(), false),
@@ -96,9 +119,6 @@ fn deleted_export_is_missing_even_when_the_snapshot_matches() {
     config.last_export = Some(CoverLastExport {
         path: COVER_EXPORT_PATH.to_string(),
         exported_at: "2026-12-01T12:00:00Z".to_string(),
-        pdf_standard: "pdf_x_4".to_string(),
-        geometry_version: COVER_GEOMETRY_VERSION,
-        render_contract_version: COVER_RENDER_CONTRACT_VERSION,
         snapshot: snapshot(),
     });
     assert_eq!(
@@ -117,9 +137,6 @@ fn any_snapshot_change_is_out_of_date() {
     config.last_export = Some(CoverLastExport {
         path: COVER_EXPORT_PATH.to_string(),
         exported_at: "2026-12-01T12:00:00Z".to_string(),
-        pdf_standard: "pdf_x_4".to_string(),
-        geometry_version: COVER_GEOMETRY_VERSION,
-        render_contract_version: COVER_RENDER_CONTRACT_VERSION,
         snapshot: snapshot(),
     });
     let mut changed = snapshot();
