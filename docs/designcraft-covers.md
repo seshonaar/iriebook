@@ -39,7 +39,11 @@ merge as empty; title and author are taken from the selected edition. A missing
 or unreadable template, required metadata, or DesignCraft executable should produce
 an actionable error, leaving saved outputs alone. Use a staged copy and pass merge
 data directly; rendering must never modify the master. Templates should embed
-their artwork or carry their required linked assets. Do not store a temporary
+their artwork or carry their required linked assets. Artwork density is a
+template authoring fact: place images at their intended effective resolution
+(for example 300 ppi at final trim). The adapter does not infer or rewrite
+image density, and a 72 ppi placement can clip even when the same pixels look
+correct at 300 ppi. Check real templates with linked artwork for this. Do not store a temporary
 merge CSV or machine-specific renderer path as book data.
 
 A template that has only placeholders and no data source returns no fields from
@@ -230,6 +234,12 @@ Distinct `data-error-code` values: `missing_template`, `unreadable_template`,
 `missing_executable`, `missing_metadata`, `overset`, `resource_failure`,
 `spine_safety`, `render_failed`, `export_failed`.
 
+Rust seam entry point: `iriebook_ui_common::cover_panel::production_workflow()`
+builds the real DesignCraft adapter set, and the same module exposes
+`save_setup`, `preview_front`, `preview_wrap`, `export_wrap`, `adopt_front`, and
+`panel_state` for a book path. Acceptance can drive that seam against its own
+fixture without duplicating adapter wiring.
+
 Fixture seeding is supported through the documented
 `docs/designcraft-cover-storage-format.md` config and template paths; acceptance
 may create those files without driving the UI. The final interior page count is
@@ -336,6 +346,7 @@ owed. No native run starts before that handoff.
   the export state uses `never_exported`; and storage now records
   printer/interior/cover labels, binding, PDF standard, geometry version, and
   render-contract version in the snapshot.
+- E2E headless acceptance at `a67f7f3` passed with no native run and no integrated seal: real CLI-authored A36/A54/B fixtures, ordered guides, named groups, inline base64 source with zero CSV files, merge uses, preflight separation (including emptyText vs overset), unchanged master hash, front crops `864 × 1296` pixel-identical across A36/A54, and overset not blocking the ebook front. Evidence: `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`. Actionable finding: artwork density must be declared; the same PNG at 72 ppi clipped while 300 ppi was stable. The contract now records this authoring fact. That run predates the manager/UI slice; current-HEAD seam acceptance is requested.
 - Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → gated wrap preview → PDF/X-4 export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
 - Cover desktop slice landed: `iriebook-ui-common::cover_panel` resolves settings, observed precedence, last-export facts and freshness for the panel; thin Tauri commands (`coverPanelState`, `coverSaveSetup`, `coverPreviewFront`, `coverAdoptFront`, `coverPreviewWrap`, `coverExportWrap`) delegate to it; adoption refreshes the in-memory thumbnail only after the core write succeeds; and the React Cover panel renders the pinned locators, observed state facts, and typed `data-error-code` surface. Wrap orchestration now consumes typed `InteriorFacts` and refuses an interior trim that disagrees with the saved cover trim. Integrated decomposition re-review and independent E2E acceptance remain pending.
 - Cover manager hardening landed: typed workflow error codes (`missing_template`, `unreadable_template`, `missing_executable`, `overset`, `spine_safety`, `resource_failure`, `render_failed`, `export_failed`), an engine-owned spine-frame safe-area check on the wrap path, a gated wrap preview that never records an export, and adapter-classified wrap warnings so warning-only `emptyText` notices do not block a finished export.

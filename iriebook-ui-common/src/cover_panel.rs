@@ -10,6 +10,7 @@ use iriebook::managers::cover_workflow::{CoverWorkflow, CoverWorkflowError};
 use iriebook::resource_access::cover_store::{
     cover_root, load_cover_config, save_cover_config, store_template_copy, verified_template,
 };
+use iriebook::resource_access::designcraft::DesignCraftCli;
 use iriebook::resource_access::file;
 use iriebook::utilities::cover_effective::{
     CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, LegacyProfileArtwork,
@@ -145,6 +146,20 @@ pub struct CoverPreviewView {
 pub struct CoverWrapPreviewView {
     pub path: String,
     pub revision: String,
+}
+
+/// Production composition root for the cover workflow.
+///
+/// AppState uses this, and acceptance can use the same seam with the real
+/// `designcraft-cli` instead of hand-wiring four capability adapters.
+pub fn production_workflow() -> CoverWorkflow {
+    let cli = DesignCraftCli::from_path();
+    CoverWorkflow::new(
+        Arc::new(cli.clone()),
+        Arc::new(cli.clone()),
+        Arc::new(cli.clone()),
+        Arc::new(cli),
+    )
 }
 
 pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {

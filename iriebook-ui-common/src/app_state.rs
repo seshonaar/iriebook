@@ -32,7 +32,6 @@ use iriebook::resource_access::traits::{
 use iriebook::resource_access::{
     archive::ZipArchiver,
     calibre::CalibreConverter,
-    designcraft::DesignCraftCli,
     diff_source::DiffSource,
     git::GitClient,
     github_auth::GitHubAuthenticator,
@@ -556,15 +555,9 @@ impl AppStateBuilder {
                 ebook_publication_manager.clone(),
             ));
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
-        let cover_workflow = self.cover_workflow.unwrap_or_else(|| {
-            let cli = DesignCraftCli::from_path();
-            Arc::new(CoverWorkflow::new(
-                Arc::new(cli.clone()),
-                Arc::new(cli.clone()),
-                Arc::new(cli.clone()),
-                Arc::new(cli),
-            ))
-        });
+        let cover_workflow = self
+            .cover_workflow
+            .unwrap_or_else(|| Arc::new(crate::cover_panel::production_workflow()));
 
         let generation_locks =
             Arc::new(iriebook::managers::generation_locks::ChapterGenerationLocks::new());
