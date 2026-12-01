@@ -759,6 +759,7 @@ fn a_config_change_during_render_surfaces_export_conflict() {
     );
     let failure = export_wrap(&workflow, &book_path, 320)
         .expect_err("a setup save during render must refuse the export");
+    println!("PROBE_CODE={} MESSAGE={}", failure.code, failure.message);
     assert_eq!(failure.code, "export_conflict",
         "a config-changed export must be the typed conflict, got {}: {}", failure.code, failure.message);
     assert!(failure.message.contains("changed since the export began"), "{}", failure.message);
