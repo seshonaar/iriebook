@@ -481,16 +481,30 @@ owed. No native run starts before that handoff.
   bleed. The ebook front crop instead derives the bleed actually rendered by the
   template (`rendered_bleed_mm`), so a later printer-bleed change cannot shift
   or clip the ebook cover.
-- Verification for the starter slice: core lib 1083 passed / 4 ignored;
+- Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
   inspected the shipped template (four roles, all five merge fields with
   `Title`/`Series`/`Volume`/`Author` uses 2 and `Blurb` 1, embedded links,
-  six-by-nine conformance). A real-CLI smoke run with 5 mm
-  printer bleed produced a valid PDF/X-4 wrap at 964.346 × 676.346 pt and still
-  cropped the ebook front to 864 × 1296. The pre-existing
+  six-by-nine conformance). The independent acceptance run at `2eb7299` passed
+  4/4 headless, including a 5 mm printer bleed: the ebook front stayed
+  864 × 1296 and the wrap validated PDF/X-4 at 946.35 × 676.35 pt
+  ((2 × 152.4 + 19.05) + 2 × 5 mm). A separate 25.4 mm-spine smoke run produced
+  964.35 × 676.35 pt, confirming the width follows the spine. The wrap contract
+  is printer-bleed-only: the authored template bleed is replaced, never added.
+  The pre-existing
   `translation_drafts::pending_branch_and_refresh_evidence_survive_real_git_clone`
   failure reproduces at `07e5f7d` in a clean worktree and is unrelated.
+- Scoped decomposition approval for `2eb7299` (production `524c6e4`/`3744bd4`)
+  is recorded in
+  `../devlogs/2026-12-01-designcraft-covers-starter-bleed-review.md`. Its two
+  notes were applied in `6a465b5`: `can_create_starter` is now the single
+  store-owned rule (the adapter no longer repeats the config check), and the
+  starter bytes plus their matching setup live together in
+  `utilities/cover_starter.rs`, pinned by the conformance test reading the same
+  trim. The panel now applies refreshed state through one path. Production
+  changed after the independent acceptance at `2eb7299`; a scoped
+  reaffirmation of these note-only changes is pending.
 - Non-blocking review notes recorded: the inspection keeps flat fields beside
   `facts()` for now; conformance returns the problem list and the wrap path may
   re-read the baseline; label changes intentionally invalidate an export because
