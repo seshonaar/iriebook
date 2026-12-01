@@ -232,6 +232,8 @@ pub struct PanelShift {
     pub role: PanelRole,
     pub dx_pt: f64,
     pub dy_pt: f64,
+    /// Neutral object ids the adapter must move for this role.
+    pub target_ids: Vec<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -334,6 +336,10 @@ pub enum PrintCoverError {
     TemplateFacingPages,
     #[error("Template is missing the named region or group {}", role.name())]
     TemplateMissingPanel { role: PanelRole },
+    #[error("Template has no {} objects to move", role.name())]
+    TransformTargetMissing { role: PanelRole },
+    #[error("Selected {} object(s) have no stable object id", role.name())]
+    TransformTargetMissingId { role: PanelRole },
     #[error("Template is missing required data field '{field}'")]
     TemplateMissingField { field: &'static str },
     #[error(

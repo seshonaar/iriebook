@@ -1,5 +1,6 @@
 //! Durable book-local cover configuration and template copy.
 
+use super::cover_artifacts;
 use super::state_write;
 use crate::resource_access::file;
 use crate::utilities::cover_storage::{
@@ -80,11 +81,67 @@ pub fn load_cover_config(book_path: &Path) -> Result<Option<CoverConfig>, IrieBo
 pub fn save_cover_config(book_path: &Path, config: &CoverConfig) -> Result<PathBuf, IrieBookError> {
     config.validate().map_err(IrieBookError::CoverStorage)?;
     let _lock = lock_cover_store(book_path)?;
+    write_cover_config_unlocked(book_path, config)
+}
+
+fn write_cover_config_unlocked(
+    book_path: &Path,
+    config: &CoverConfig,
+) -> Result<PathBuf, IrieBookError> {
     let path = config_path(book_path);
     let bytes = serde_json::to_vec_pretty(config)
         .map_err(|error| IrieBookError::CoverStorage(error.to_string()))?;
     write_atomic(book_path, &path, &bytes)?;
     Ok(path)
+}
+
+/// Publish a validated wrap and its last-export config as one durable step.
+///
+/// The previous PDF is restored if either the publish or the config write fails,
+/// so a snapshot never points at a different export than the one on disk.
+pub fn commit_wrap_export(
+    book_path: &Path,
+    temporary: &Path,
+    destination: &Path,
+    config: &CoverConfig,
+) -> Result<PathBuf, IrieBookError> {
+    config.validate().map_err(IrieBookError::CoverStorage)?;
+    let _lock = lock_cover_store(book_path)?;
+    ensure_safe_under_book(book_path, temporary)?;
+    ensure_safe_under_book(book_path, destination)?;
+    let parent = destination.parent().ok_or_else(|| {
+        IrieBookError::CoverStorage(format!(
+            "wrap destination {} has no parent folder",
+            destination.display()
+        ))
+    })?;
+    let backup = parent.join(".wrap.previous.pdf");
+    let had_previous = destination.is_file();
+    if had_previous {
+        fs::rename(destination, &backup).map_err(|source| IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source,
+        })?;
+    }
+    if let Err(error) = cover_artifacts::publish_generated(book_path, temporary, destination) {
+        restore_previous(destination, &backup, had_previous);
+        return Err(error);
+    }
+    if let Err(error) = write_cover_config_unlocked(book_path, config) {
+        let _ = fs::remove_file(destination);
+        restore_previous(destination, &backup, had_previous);
+        return Err(error);
+    }
+    if had_previous {
+        let _ = fs::remove_file(&backup);
+    }
+    Ok(destination.to_path_buf())
+}
+
+fn restore_previous(destination: &Path, backup: &Path, had_previous: bool) {
+    if had_previous {
+        let _ = fs::rename(backup, destination);
+    }
 }
 
 /// Copy a template into book-local storage and return its content identity.

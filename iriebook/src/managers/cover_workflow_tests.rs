@@ -1,5 +1,7 @@
 use super::*;
-use crate::resource_access::cover_store::{config_path, cover_root, store_template_copy};
+use crate::resource_access::cover_store::{
+    config_path, cover_root, save_cover_config, store_template_copy,
+};
 use crate::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftMergeSummary, DesignCraftPdfValidation, DesignCraftPngRender,
     DesignCraftPreflight, DesignCraftVersion, DesignCraftWrapRender, DesignCraftWrapWarning,

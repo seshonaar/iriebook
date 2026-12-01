@@ -729,12 +729,9 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             json!({"width": plan.page_width_pt, "height": plan.page_height_pt})
         ));
         for shift in &plan.shifts {
-            let ids =
-                crate::engines::print_cover::transform_move_ids(&inspection.panels, shift.role)
-                    .map_err(IrieBookError::DesignCraftCommand)?;
             commands.push(format!(
                 "transform.move={}",
-                json!({"ids": ids, "dx": shift.dx_pt, "dy": shift.dy_pt})
+                json!({"ids": shift.target_ids, "dx": shift.dx_pt, "dy": shift.dy_pt})
             ));
         }
 

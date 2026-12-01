@@ -67,16 +67,13 @@ pub fn role_move_targets(panels: &[TemplatePanelFact], role: PanelRole) -> Vec<&
 pub fn transform_move_ids(
     panels: &[TemplatePanelFact],
     role: PanelRole,
-) -> Result<Vec<u64>, String> {
+) -> Result<Vec<u64>, PrintCoverError> {
     let targets = role_move_targets(panels, role);
     if targets.is_empty() {
-        return Err(format!("template has no {} objects to move", role.name()));
+        return Err(PrintCoverError::TransformTargetMissing { role });
     }
     if targets.iter().any(|panel| panel.id.is_none()) {
-        return Err(format!(
-            "selected {} object(s) have no stable object id; refusing the transform",
-            role.name()
-        ));
+        return Err(PrintCoverError::TransformTargetMissingId { role });
     }
     Ok(targets.into_iter().filter_map(|panel| panel.id).collect())
 }
@@ -84,11 +81,12 @@ pub fn transform_move_ids(
 pub fn wrap_transform_plan(
     baseline: &TemplateBaseline,
     target: &PaperbackWrapGeometry,
-) -> WrapTransformPlan {
+    panels: &[TemplatePanelFact],
+) -> Result<WrapTransformPlan, PrintCoverError> {
     let delta_pt = mm_to_points(target.spine_width_mm - baseline.spine_width_mm);
     let (page_width_pt, page_height_pt) = target.page_size_points();
     let fold_guides = target.fold_guides_points();
-    WrapTransformPlan {
+    Ok(WrapTransformPlan {
         page_width_pt,
         page_height_pt,
         shifts: vec![
@@ -96,11 +94,13 @@ pub fn wrap_transform_plan(
                 role: PanelRole::Front,
                 dx_pt: delta_pt,
                 dy_pt: 0.0,
+                target_ids: transform_move_ids(panels, PanelRole::Front)?,
             },
             PanelShift {
                 role: PanelRole::Spine,
                 dx_pt: delta_pt / 2.0,
                 dy_pt: 0.0,
+                target_ids: transform_move_ids(panels, PanelRole::Spine)?,
             },
         ],
         guide_shifts: vec![GuideShift {
@@ -108,7 +108,7 @@ pub fn wrap_transform_plan(
             position_pt: fold_guides[1],
         }],
         background_to_pt: target.bleed_bounds_points(),
-    }
+    })
 }
 
 pub fn resolve_spine_width(spine: &SpineWidth) -> Result<f64, PrintCoverError> {

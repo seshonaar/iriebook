@@ -249,3 +249,28 @@ fn portable_config_and_template_are_trackable_while_generated_artifacts_are_igno
         assert!(!output.status.success(), "{tracked} must remain trackable");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn failed_config_write_restores_the_previous_wrap_export() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let root = cover_root(&book);
+    let exports = root.join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    std::fs::write(&destination, b"old wrap").unwrap();
+    let temporary = exports.join(".wrap.tmp-test.pdf");
+    std::fs::write(&temporary, b"new wrap").unwrap();
+
+    let outside = directory.path().join("outside-config.json");
+    std::fs::write(&outside, b"{}").unwrap();
+    std::os::unix::fs::symlink(&outside, config_path(&book)).unwrap();
+
+    let error = commit_wrap_export(&book, &temporary, &destination, &config()).unwrap_err();
+    assert!(error.to_string().contains("symlink"), "{error}");
+    assert_eq!(std::fs::read(&destination).unwrap(), b"old wrap");
+    assert!(!exports.join(".wrap.previous.pdf").exists());
+    assert!(!temporary.exists());
+}

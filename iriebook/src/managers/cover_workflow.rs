@@ -10,7 +10,7 @@ use crate::engines::print_cover::{
 };
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_store::{
-    load_cover_config, save_cover_config, verified_template,
+    commit_wrap_export, load_cover_config, verified_template,
 };
 use crate::resource_access::designcraft::{
     DesignCraftFrontRenderer, DesignCraftInspection, DesignCraftInspector, DesignCraftPreflight,
@@ -205,7 +205,12 @@ impl CoverWorkflow {
         let destination = cover_artifacts::preview_dir(book_path)
             .map_err(resource_error)?
             .join("wrap-preview.pdf");
-        self.render_wrap_to(book_path, merge, page_count, &destination)?;
+        let (_, _, temporary) = self.render_wrap_to(book_path, merge, page_count, &destination)?;
+        if let Err(error) = cover_artifacts::publish_generated(book_path, &temporary, &destination)
+        {
+            cover_artifacts::discard(&temporary);
+            return Err(resource_error(error));
+        }
         Ok(CoverWrapPreview { path: destination })
     }
 
@@ -218,7 +223,7 @@ impl CoverWorkflow {
         let destination = cover_artifacts::export_dir(book_path)
             .map_err(resource_error)?
             .join("wrap.pdf");
-        let (mut config, interior) =
+        let (mut config, interior, temporary) =
             self.render_wrap_to(book_path, merge, page_count, &destination)?;
         config.interior_page_count = Some(interior.page_count);
         config.last_export = Some(CoverLastExport {
@@ -231,7 +236,10 @@ impl CoverWorkflow {
                 CoverMetadataSnapshot::from(merge),
             ),
         });
-        save_cover_config(book_path, &config).map_err(resource_error)?;
+        if let Err(error) = commit_wrap_export(book_path, &temporary, &destination, &config) {
+            cover_artifacts::discard(&temporary);
+            return Err(resource_error(error));
+        }
         Ok(CoverExportResult { path: destination })
     }
 
@@ -241,7 +249,7 @@ impl CoverWorkflow {
         merge: &CoverMergeFields,
         page_count: Option<u32>,
         destination: &Path,
-    ) -> Result<(CoverConfig, InteriorFacts), CoverWorkflowError> {
+    ) -> Result<(CoverConfig, InteriorFacts, PathBuf), CoverWorkflowError> {
         let loaded = self.load_template(book_path)?;
         let interior = self
             .interior_facts
@@ -301,7 +309,8 @@ impl CoverWorkflow {
             return Err(CoverWorkflowError::SpineSafety(messages));
         }
 
-        let plan = wrap_transform_plan(&loaded.baseline, &geometry);
+        let plan = wrap_transform_plan(&loaded.baseline, &geometry, &loaded.inspection.panels)
+            .map_err(geometry_error)?;
         let temporary =
             cover_artifacts::temporary_sibling(book_path, destination).map_err(resource_error)?;
         let render = match self.wrap.render_wrap_pdf(
@@ -364,11 +373,7 @@ impl CoverWorkflow {
                     .unwrap_or_else(|| "PDF validation failed".to_string()),
             ));
         }
-        if let Err(error) = cover_artifacts::publish_generated(book_path, &temporary, destination) {
-            cover_artifacts::discard(&temporary);
-            return Err(resource_error(error));
-        }
-        Ok((loaded.config, interior))
+        Ok((loaded.config, interior, temporary))
     }
 
     fn load_template(&self, book_path: &Path) -> Result<LoadedTemplate, CoverWorkflowError> {

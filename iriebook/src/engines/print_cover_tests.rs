@@ -342,7 +342,25 @@ fn template_shift_moves_front_by_the_delta_and_spine_by_half() {
 fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
     let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
     let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
-    let plan = wrap_transform_plan(&baseline, &geometry);
+    let panels = [
+        TemplatePanelFact {
+            id: Some(10),
+            name: "front-title".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            role: Some(PanelRole::Front),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
+            id: Some(20),
+            name: "spine-title".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+    ];
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels).unwrap();
     close(plan.page_width_pt, 918.0);
     close(plan.page_height_pt, 648.0);
     let front = plan
@@ -357,6 +375,8 @@ fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
         .unwrap();
     close(front.dx_pt, 18.0);
     close(spine.dx_pt, 9.0);
+    assert_eq!(front.target_ids, vec![10]);
+    assert_eq!(spine.target_ids, vec![20]);
     assert_eq!(plan.guide_shifts[0].index, 1);
     close(plan.guide_shifts[0].position_pt, 486.0);
     close(plan.background_to_pt[0], -9.0);
@@ -579,5 +599,59 @@ fn role_move_targets_prefer_groups_then_named_frames() {
 
     grouped[0].id = None;
     let error = transform_move_ids(&grouped, PanelRole::Spine).unwrap_err();
-    assert!(error.contains("no stable object id"), "{error}");
+    assert!(matches!(
+        error,
+        PrintCoverError::TransformTargetMissingId {
+            role: PanelRole::Spine
+        }
+    ));
+}
+
+#[test]
+fn wrap_plan_moves_groups_but_not_unnamed_safety_children() {
+    let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
+    let panels = [
+        TemplatePanelFact {
+            id: Some(29),
+            name: "front".into(),
+            kind: "group".into(),
+            is_group: true,
+            role: Some(PanelRole::Front),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
+            id: Some(30),
+            name: "spine".into(),
+            kind: "group".into(),
+            is_group: true,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
+            id: Some(31),
+            name: "unnamed text frame #31".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+    ];
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels).unwrap();
+    let front = plan
+        .shifts
+        .iter()
+        .find(|shift| shift.role == PanelRole::Front)
+        .unwrap();
+    let spine = plan
+        .shifts
+        .iter()
+        .find(|shift| shift.role == PanelRole::Spine)
+        .unwrap();
+    assert_eq!(front.target_ids, vec![29]);
+    assert_eq!(
+        spine.target_ids,
+        vec![30],
+        "unnamed safety child must not be moved"
+    );
 }

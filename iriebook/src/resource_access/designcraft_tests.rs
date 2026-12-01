@@ -614,7 +614,7 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
         spine: SpineWidth::Direct { width_mm: 19.05 },
     })
     .unwrap();
-    let plan = wrap_transform_plan(&baseline, &geometry);
+    let plan = wrap_transform_plan(&baseline, &geometry, &inspection.panels).unwrap();
     let output = directory.path().join("wrap.pdf");
     let render = cli
         .render_wrap_pdf(
