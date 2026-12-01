@@ -30,8 +30,8 @@ use iriebook::utilities::print_cover::{
 };
 use iriebook::utilities::print_cover::PanelRole;
 use iriebook_ui_common::cover_panel::{
-    adopt_front, export_wrap, preview_front, preview_wrap, production_workflow,
-    save_setup, CoverSetupInput,
+    adopt_approved_front, adopt_front, export_wrap, preview_front, preview_wrap,
+    production_workflow, save_setup, CoverSetupInput,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
 
@@ -382,6 +382,26 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
                 "a refused stale approval must leave the cover alone");
         }
     }
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn adoption_refuses_a_stale_content_sha256() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "adopt-stale");
+    let workflow = production_workflow();
+    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    let _preview = preview_front(&workflow, &book_path).unwrap();
+    let legacy = cover_bytes(&book_path);
+    let sentinel = sentinel_bytes(&book_path);
+
+    let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
+    let stale = "0".repeat(64);
+    let failure = adopt_approved_front(&workflow, &manager, &book_path, &stale)
+        .expect_err("a content identity that does not match the preview must be refused");
+    assert!(!failure.code.is_empty(), "a stale approval must carry an error code");
+    assert_eq!(cover_bytes(&book_path), legacy, "a stale approval must leave the cover alone");
+    assert_eq!(sentinel_bytes(&book_path), sentinel, "a stale approval must not touch printcover.jpg");
 }
 
 #[test]
