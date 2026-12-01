@@ -316,6 +316,11 @@ owed. No native run starts before that handoff.
   uses `never_exported`; and storage now records printer/interior/cover labels,
   binding, PDF standard, geometry version, and render-contract version in the
   snapshot.
+- Book-local cover storage landed: versioned `config.json`, atomic writes,
+  book-relative template copy with SHA-256 identity, verified template loading
+  with symlink-escape refusal, and the pure `never_exported | current |
+  out_of_date | missing` freshness policy. The storage keeps generated exports
+  separate from the ebook and print-profile artwork.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision
