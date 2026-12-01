@@ -219,6 +219,9 @@ def main():
         # fold-safety rule (desktop default in the readiness handoff).
         dict(name="E2E", spine=54.0, front_title="Synthetic Title", blurb="A synthetic blurb.",
              spine_inset=20.0),
+        # Print-only overset: same spine-safe geometry, long blurb in the back panel only.
+        dict(name="OVERSET", spine=54.0, front_title="Synthetic Title", blurb=LONG_BLURB,
+             spine_inset=20.0),
     ]
     manifest = {}
     for spec in specs:

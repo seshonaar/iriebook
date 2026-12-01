@@ -65,6 +65,14 @@ fn cover_bytes(book_path: &Path) -> Vec<u8> {
     fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap()
 }
 
+fn png_size(path: &Path) -> (u32, u32) {
+    let bytes = fs::read(path).unwrap();
+    assert_eq!(&bytes[..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+        "the front preview must be a PNG");
+    (u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
+     u32::from_be_bytes(bytes[20..24].try_into().unwrap()))
+}
+
 fn validate_pdf(path: &Path) {
     let output = std::process::Command::new("designcraft-cli")
         .args(["validate-pdf", &path.to_string_lossy(), "--standard", "x4"])
@@ -149,4 +157,30 @@ fn print_only_spine_safety_refusal_leaves_the_ebook_cover_alone() {
     assert_eq!(cover_bytes(&book_path), legacy, "a refused export must not adopt");
     assert!(!book_path.parent().unwrap()
         .join(".iriebook/covers/exports/wrap.pdf").exists());
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn print_only_overset_keeps_a_valid_front_and_refuses_the_wrap() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "overset");
+    let template = fixture_dir().join("OVERSET.designcraft");
+    assert!(template.is_file(), "fixture template missing: {}", template.display());
+
+    let workflow = production_workflow();
+    let legacy = cover_bytes(&book_path);
+    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+
+    // The back blurb oversets, but the ebook front is a valid, decodable 864x1296 crop.
+    let preview = preview_front(&workflow, &book_path).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+    assert_eq!(png_size(Path::new(&preview.path)), (864, 1296));
+    assert_eq!(cover_bytes(&book_path), legacy, "a print-only overset must not adopt");
+
+    let failure = export_wrap(&workflow, &book_path, 320)
+        .expect_err("overset must refuse the wrap export");
+    assert_eq!(failure.code, "overset", "{}", failure.message);
+    assert!(!book_path.parent().unwrap()
+        .join(".iriebook/covers/exports/wrap.pdf").exists());
+    assert_eq!(cover_bytes(&book_path), legacy);
 }
