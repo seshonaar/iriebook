@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native M3 kill/acknowledgement journey at c1ce1fd (production 03b5710). Bounded
+// Native M3 kill/acknowledgement journey at 5397335 (production bad29a8). Bounded
 // evidence, not a seal.
 //
 // The only question this journey asks is the one a crash raises: when the process dies
