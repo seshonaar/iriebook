@@ -158,6 +158,15 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
         .collect();
     assert!(stray.is_empty(), "contained publish left temporary files: {stray:?}");
     assert_eq!(pdf.parent().unwrap(), cover_root(&book_path).join("exports"));
+    // Last-good consistency: the published PDF and the recorded snapshot describe the same export.
+    let loaded = iriebook::resource_access::cover_store::load_cover_config(&book_path)
+        .unwrap().expect("config");
+    let last = loaded.last_export.expect("an export must record its snapshot");
+    assert_eq!(last.path, ".iriebook/covers/exports/wrap.pdf");
+    assert_eq!(last.snapshot.page_count, 320);
+    assert_eq!(last.snapshot.template_sha256, loaded.template.sha256);
+    assert!(book_path.parent().unwrap().join(&last.path).is_file(),
+        "the recorded snapshot must point at the published PDF");
 
     // A changed persisted geometry input makes the export stale.
     let refreshed = save_setup(&book_path, &input(None, "19.5", "5.0")).unwrap();
