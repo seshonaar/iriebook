@@ -62,6 +62,10 @@ function seedBook(library, name, templateName, { spineWidthMm, foldSafety, pageC
   writeFileSync(path.join(book, "metadata.yaml"),
     `title: ${name} title\nauthor: Cover Acceptance\nlanguage: ro\n`);
   writeFileSync(path.join(book, "cover.jpg"), legacyJpeg);
+  // Legacy profile artwork is an untouched sentinel: no live profile override on the EPUB path.
+  const profileDir = path.join(book, "profiles", "pdf", "draft_2_digital");
+  mkdirSync(profileDir, { recursive: true });
+  writeFileSync(path.join(profileDir, "printcover.jpg"), legacyJpeg);
   const coverDir = path.join(book, ".iriebook", "covers");
   mkdirSync(coverDir, { recursive: true });
   const template = path.join(fixtureDir, `${templateName}.designcraft`);
@@ -87,7 +91,8 @@ function seedBook(library, name, templateName, { spineWidthMm, foldSafety, pageC
   };
   writeFileSync(path.join(coverDir, "config.json"), JSON.stringify(config, null, 2));
   return { book, manuscript: path.join(book, "novel.md"), cover: path.join(book, "cover.jpg"),
-    coverDir, exportPdf: path.join(coverDir, "exports", "wrap.pdf") };
+    coverDir, exportPdf: path.join(coverDir, "exports", "wrap.pdf"),
+    sentinel: path.join(profileDir, "printcover.jpg") };
 }
 
 const byTestId = id => `[data-testid='${id}']`;
@@ -165,16 +170,18 @@ try {
     "the legacy book-root cover must be effective");
   assert.equal(await state(driver, "cover-adoption-state"), "preview");
   assert.equal(await state(driver, "cover-export-state"), "never_exported");
-  assert.equal(await state(driver, "cover-legacy-profile-artwork"), "absent");
+  assert.equal(await state(driver, "cover-legacy-profile-artwork"), "present");
   console.log("PANEL ok: legacy cover effective, preview state, never exported");
 
   const legacy = readFileSync(fixture.cover);
+  const sentinel = readFileSync(fixture.sentinel);
   await press(driver, "cover-ebook-preview");
   const previewImage = await driver.wait(until.elementLocated(By.css(byTestId("cover-ebook-preview-image"))),
     30000, "front preview image missing");
   const previewSrc = await previewImage.getAttribute("src");
   assert.match(previewSrc, /previews(%2F|\/)front\.png/, "the preview must point at the staged PNG");
   assert.deepEqual(readFileSync(fixture.cover), legacy, "preview must not touch cover.jpg");
+  assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "preview must not touch printcover.jpg");
   assert.equal(await state(driver, "cover-adoption-state"), "preview");
   const previewFile = path.join(fixture.coverDir, "previews", "front.png");
   const previewBytes = readFileSync(previewFile);
@@ -193,6 +200,7 @@ try {
   assert.equal(adopted[0], 0xFF, "the adopted cover must be JPEG");
   assert.equal(adopted[1], 0xD8);
   assert.equal(await state(driver, "cover-effective-cover"), "book_root");
+  assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "adoption must not touch printcover.jpg");
   console.log("ADOPT ok: cover.jpg replaced with the previewed JPEG");
 
   // Save + reopen: labels and geometry persist; page count is typed for preview/export.
@@ -207,12 +215,14 @@ try {
   const wrapPath = await wrap.getAttribute("data-path");
   assert.ok(wrapPath && existsSync(wrapPath), "the wrap preview PDF must exist");
   assert.deepEqual(readFileSync(fixture.cover), adopted, "wrap preview must not touch the ebook cover");
+  assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "wrap preview must not touch printcover.jpg");
   console.log("WRAP PREVIEW ok: separate PDF, ebook cover unchanged");
 
   await press(driver, "cover-wrap-export");
   await waitState(driver, "cover-export-state", "current", 60000);
   assert.ok(existsSync(fixture.exportPdf), "the exported wrap PDF must exist");
   assert.deepEqual(readFileSync(fixture.cover), adopted, "export must not touch the ebook cover");
+  assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "export must not touch printcover.jpg");
   const facts = await text(driver, "cover-export-facts");
   assert.match(facts, /320/, "export facts must show the page count used");
   console.log("EXPORT ok: PDF written, facts show 320 pages, ebook cover unchanged");
@@ -255,6 +265,7 @@ try {
   const refusalDriver = await boot(refusalLibrary, "refusal");
   await openCoverPanel(refusalDriver, refusal);
   const legacyRefusal = readFileSync(refusal.cover);
+  const sentinelRefusal = readFileSync(refusal.sentinel);
   await press(refusalDriver, "cover-ebook-preview");
   await refusalDriver.wait(until.elementLocated(By.css(byTestId("cover-ebook-preview-image"))), 30000,
     "the ebook front must still render when print safety is impossible");
@@ -268,6 +279,8 @@ try {
   assert.equal(code, "spine_safety", `expected spine_safety, saw ${code}: ${message}`);
   assert.deepEqual(readFileSync(refusal.cover), legacyRefusal,
     "a refused print export must not adopt or change the cover");
+  assert.deepEqual(readFileSync(refusal.sentinel), sentinelRefusal,
+    "a refused print export must not touch printcover.jpg");
   console.log("REFUSAL ok: spine_safety surfaced, ebook front stayed valid");
 
   console.log(`PASS: native cover panel acceptance; fixtures at ${scratch}`);

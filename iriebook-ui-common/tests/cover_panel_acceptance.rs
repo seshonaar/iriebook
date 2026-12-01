@@ -36,7 +36,12 @@ fn book(root: &Path, name: &str) -> PathBuf {
         "title: Synthetic cover title\nauthor: Cover Acceptance\nlanguage: ro\n").unwrap();
     let legacy = fs::read(Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/fixtures/legacy-cover.jpg")).unwrap();
-    fs::write(folder.join("cover.jpg"), legacy).unwrap();
+    fs::write(folder.join("cover.jpg"), legacy.clone()).unwrap();
+    // Legacy PDF-profile artwork: an untouched sentinel, not an override. The EPUB path has no
+    // live profile override, so the cover must stay the book-root file while this stays identical.
+    let sentinel = folder.join("profiles/pdf/draft_2_digital/printcover.jpg");
+    fs::create_dir_all(sentinel.parent().unwrap()).unwrap();
+    fs::write(&sentinel, legacy).unwrap();
     folder.join("manuscript.md")
 }
 
@@ -64,6 +69,10 @@ fn input(template: Option<&Path>, spine_width_mm: &str, fold_safety_mm: &str) ->
 
 fn cover_bytes(book_path: &Path) -> Vec<u8> {
     fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap()
+}
+
+fn sentinel_bytes(book_path: &Path) -> Vec<u8> {
+    fs::read(book_path.parent().unwrap().join("profiles/pdf/draft_2_digital/printcover.jpg")).unwrap()
 }
 
 fn png_size(path: &Path) -> (u32, u32) {
@@ -103,13 +112,15 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     let state = save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
     assert_eq!(state.export_state, "never_exported");
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
-    assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Absent);
+    assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
     assert_eq!(cover_bytes(&book_path), legacy, "setup must not touch the cover");
+    let sentinel = sentinel_bytes(&book_path);
 
     let preview = preview_front(&workflow, &book_path).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
     assert!(Path::new(&preview.path).is_file());
     assert_eq!(cover_bytes(&book_path), legacy, "preview must not adopt");
+    assert_eq!(sentinel_bytes(&book_path), sentinel, "preview must not touch profile artwork");
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
     let adopted = adopt_front(&workflow, &manager, &book_path).unwrap();
@@ -117,16 +128,19 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     let adopted_bytes = cover_bytes(&book_path);
     assert_ne!(adopted_bytes, legacy, "adoption must change cover.jpg");
     assert_eq!(&adopted_bytes[..2], &[0xFF, 0xD8], "the adopted cover must be a JPEG");
+    assert_eq!(sentinel_bytes(&book_path), sentinel, "adoption must not touch profile artwork");
 
     let wrap = preview_wrap(&workflow, &book_path, 320).unwrap();
     assert!(Path::new(&wrap.path).is_file(), "wrap preview PDF missing");
     assert_eq!(cover_bytes(&book_path), adopted_bytes, "wrap preview must not adopt");
+    assert_eq!(sentinel_bytes(&book_path), sentinel, "wrap preview must not touch profile artwork");
 
     let exported = export_wrap(&workflow, &book_path, 320).unwrap();
     assert_eq!(exported.export_state, "current");
     let pdf = book_path.parent().unwrap().join(".iriebook/covers/exports/wrap.pdf");
     assert!(pdf.is_file(), "exported wrap missing");
     assert_eq!(cover_bytes(&book_path), adopted_bytes, "export must not adopt");
+    assert_eq!(sentinel_bytes(&book_path), sentinel, "export must not touch profile artwork");
     validate_pdf(&pdf);
 
     // A changed persisted geometry input makes the export stale.
@@ -215,4 +229,130 @@ fn cover_store_creates_ignore_rules_and_a_writer_lock() {
         .filter(|name| name.contains(".tmp-"))
         .collect();
     assert!(leftovers.is_empty(), "atomic writes must not leave {leftovers:?}");
+}
+
+fn magick_identify(path: &Path) -> String {
+    let output = std::process::Command::new("magick")
+        .args(["identify", "-format", "%wx%h", &path.to_string_lossy()])
+        .output().expect("ImageMagick must run");
+    assert!(output.status.success(), "identify failed");
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+fn pixels_differing(left: &Path, right: &Path) -> f64 {
+    let output = std::process::Command::new("magick")
+        .args(["compare", "-metric", "AE", &left.to_string_lossy(), &right.to_string_lossy(), "null:"])
+        .output().expect("ImageMagick must run");
+    let text = String::from_utf8_lossy(&output.stderr);
+    text.split_whitespace().next().unwrap_or("NaN").parse().unwrap_or(f64::NAN)
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "adopt-identity");
+    let workflow = production_workflow();
+    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+
+    let approved = preview_front(&workflow, &book_path).unwrap();
+    let approved_copy = root.path().join("approved.png");
+    fs::copy(&approved.path, &approved_copy).unwrap();
+    let legacy = cover_bytes(&book_path);
+
+    // Inputs change after approval: the title the merge would use.
+    fs::write(book_path.parent().unwrap().join("metadata.yaml"),
+        "title: A different title\nauthor: Cover Acceptance\nlanguage: ro\n").unwrap();
+    let rerendered = preview_front(&workflow, &book_path).unwrap();
+    let rerendered_copy = root.path().join("rerendered.png");
+    fs::copy(&rerendered.path, &rerendered_copy).unwrap();
+    assert_ne!(fs::read(&approved_copy).unwrap(), fs::read(&rerendered_copy).unwrap(),
+        "changing the title must change what a fresh render produces");
+
+    let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
+    match adopt_front(&workflow, &manager, &book_path) {
+        Ok(_) => {
+            let adopted = book_path.parent().unwrap().join("cover.jpg");
+            let to_approved = pixels_differing(&approved_copy, &adopted);
+            let to_rerendered = pixels_differing(&rerendered_copy, &adopted);
+            println!("ADOPTION: Ok; distance to approved {to_approved}, to re-render {to_rerendered}");
+            assert!(to_approved < to_rerendered,
+                "adoption must use the approved preview, not a fresh render ({to_approved} vs {to_rerendered})");
+            assert_ne!(cover_bytes(&book_path), legacy);
+        }
+        Err(failure) => {
+            println!("ADOPTION: refused with {}: {}", failure.code, failure.message);
+            assert!(!failure.code.is_empty(), "a stale approval must be refused with a code");
+            assert_eq!(cover_bytes(&book_path), legacy,
+                "a refused stale approval must leave the cover alone");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn operator_page_count_change_alone_marks_the_export_stale_and_survives_reload() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "page-count");
+    let workflow = production_workflow();
+    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    export_wrap(&workflow, &book_path, 320).unwrap();
+
+    let mut changed = input(None, "19.05", "5.0");
+    changed.page_count = Some("321".into());
+    let state = save_setup(&book_path, &changed).unwrap();
+    assert_eq!(state.export_state, "out_of_date",
+        "a page-count-only change must stale the export");
+    let setup = state.setup.expect("setup view");
+    assert_eq!(setup.page_count, Some(321));
+
+    // A fresh read (what a restart shows) keeps both facts.
+    let reloaded = iriebook_ui_common::cover_panel::panel_state(&book_path).unwrap();
+    assert_eq!(reloaded.export_state, "out_of_date");
+    assert_eq!(reloaded.setup.expect("setup").page_count, Some(321));
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn a_failed_export_preserves_the_last_good_file() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "preserve");
+    let workflow = production_workflow();
+    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    export_wrap(&workflow, &book_path, 320).unwrap();
+    let pdf = book_path.parent().unwrap().join(".iriebook/covers/exports/wrap.pdf");
+    let good = fs::read(&pdf).unwrap();
+    let cover = cover_bytes(&book_path);
+
+    // Switching to an overset template makes the next export fail.
+    save_setup(&book_path, &input(Some(&fixture_dir().join("OVERSET.designcraft")), "19.05", "5.0")).unwrap();
+    let failure = export_wrap(&workflow, &book_path, 320)
+        .expect_err("a print-only overset must refuse the export");
+    assert_eq!(failure.code, "overset", "{}", failure.message);
+    assert_eq!(fs::read(&pdf).unwrap(), good, "the last good export must survive");
+    assert_eq!(cover_bytes(&book_path), cover, "a failed export must not touch the cover");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn invalid_config_is_reported_instead_of_looking_empty() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "invalid-config");
+    let cover = iriebook::resource_access::cover_store::cover_root(&book_path);
+    fs::create_dir_all(&cover).unwrap();
+    fs::write(cover.join("config.json"), r#"{
+      "format": "iriebook-designcraft-cover",
+      "version": 1,
+      "template": {"path": ".iriebook/covers/template.designcraft", "sha256": "0000000000000000000000000000000000000000000000000000000000000000"},
+      "print_setup": {"binding": "perfect_bound", "printer": "", "interior_paper": "", "cover_stock": "",
+        "cover_finish": "", "trim_mm": {"width": 152.4, "height": 228.6},
+        "bleed_mm": {"top": 3.175, "right": 3.175, "bottom": 3.175, "left": 3.175},
+        "fold_safety_mm": 5.0, "minimum_spine_lettering_mm": 6.35,
+        "spine": {"kind": "direct", "width_mm": 19.05}}
+    }"#).unwrap();
+
+    let failure = iriebook_ui_common::cover_panel::panel_state(&book_path)
+        .expect_err("an invalid config must surface an error");
+    assert!(!failure.code.is_empty());
+    assert!(failure.message.to_lowercase().contains("config"), "{}", failure.message);
 }
