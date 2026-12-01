@@ -449,13 +449,16 @@ fn export_state(
         return Ok(CoverExportState::NeverExported);
     };
     let path = file::get_book_folder(book_path).join(&last.path);
-    let metadata = file::load_metadata(book_path)
-        .ok()
-        .flatten()
-        .map(|metadata| {
-            CoverMetadataSnapshot::from(&CoverMergeFields::from_metadata(&metadata, None))
-        })
-        .unwrap_or_default();
+    let metadata = match file::load_metadata(book_path).ok().flatten() {
+        Some(metadata) => {
+            let blurb = file::load_blurb(book_path).map_err(resource_failure)?;
+            let extras = file::load_cover_extras(book_path).map_err(resource_failure)?;
+            CoverMetadataSnapshot::from(
+                &CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras),
+            )
+        }
+        None => CoverMetadataSnapshot::default(),
+    };
     let current = CoverExportSnapshot::from_inputs(
         &config.print_setup,
         &config.template.sha256,

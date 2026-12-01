@@ -527,3 +527,43 @@ fn invalid_cover_yaml_is_an_actionable_failure() {
     assert_eq!(failure.code, "resource_failure");
     assert!(failure.message.contains("reserved"), "{}", failure.message);
 }
+
+#[test]
+fn export_freshness_tracks_cover_yaml_and_blurb() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    std::fs::write(
+        directory.path().join("cover.yaml"),
+        "VolumeDisplay: CARTEA I\nTagline: Night\n",
+    )
+    .unwrap();
+    std::fs::write(directory.path().join("blurb.md"), "A blurb.").unwrap();
+    let workflow = workflow(FakeWrap { warnings: vec![] });
+
+    assert_eq!(
+        export_wrap(&workflow, &book, 320).unwrap().export_state,
+        "current"
+    );
+
+    std::fs::write(
+        directory.path().join("cover.yaml"),
+        "VolumeDisplay: CARTEA II\nTagline: Night\n",
+    )
+    .unwrap();
+    assert_eq!(panel_state(&book).unwrap().export_state, "out_of_date");
+
+    assert_eq!(
+        export_wrap(&workflow, &book, 320).unwrap().export_state,
+        "current"
+    );
+    std::fs::write(directory.path().join("blurb.md"), "A changed blurb.").unwrap();
+    assert_eq!(panel_state(&book).unwrap().export_state, "out_of_date");
+
+    assert_eq!(
+        export_wrap(&workflow, &book, 320).unwrap().export_state,
+        "current"
+    );
+    std::fs::remove_file(directory.path().join("cover.yaml")).unwrap();
+    assert_eq!(panel_state(&book).unwrap().export_state, "out_of_date");
+}

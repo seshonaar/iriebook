@@ -6,6 +6,7 @@
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 pub const COVER_FORMAT: &str = "iriebook-designcraft-cover";
 pub const COVER_VERSION: u64 = 1;
@@ -47,6 +48,9 @@ pub struct CoverMetadataSnapshot {
     pub volume: String,
     pub author: String,
     pub blurb: String,
+    /// Scalars from the book's `cover.yaml`, keyed by merge-field name.
+    #[serde(default)]
+    pub extras: BTreeMap<String, String>,
 }
 
 impl From<&CoverMergeFields> for CoverMetadataSnapshot {
@@ -57,6 +61,7 @@ impl From<&CoverMergeFields> for CoverMetadataSnapshot {
             volume: fields.volume.clone().unwrap_or_default(),
             author: fields.author.clone(),
             blurb: fields.blurb.clone().unwrap_or_default(),
+            extras: fields.extras.clone(),
         }
     }
 }

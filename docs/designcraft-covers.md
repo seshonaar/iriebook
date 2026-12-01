@@ -504,9 +504,11 @@ owed. No native run starts before that handoff.
   (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and nested values are refused
   with an actionable error. IrieBook never rewrites `cover.yaml`. At the merge
   payload, extras are inserted before the edition fields, so a colliding key
-  cannot replace edition metadata even if a caller bypasses the parser. Tests
-  cover the parser, the payload precedence, the panel merge, and starter
-  conformance.
+  cannot replace edition metadata even if a caller bypasses the parser. The
+  last-export metadata snapshot carries the same `extras` (serde-defaulted for
+  older configs) and the blurb, so editing either marks the wrap out of date.
+  Tests cover the parser, payload precedence, panel merge, freshness, and
+  starter conformance.
   Scoped decomposition was approved for `46b72ad` and confirmed to carry
   through `dfe08b8` after Note 1 (edition-wins precedence) was applied; a direct
   precedence test pins it.

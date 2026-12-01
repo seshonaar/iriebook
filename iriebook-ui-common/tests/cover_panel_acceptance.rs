@@ -19,10 +19,10 @@ use iriebook::resource_access::designcraft::{
     DesignCraftWrapRenderer,
 };
 use iriebook::utilities::cover_effective::{EffectiveEbookCover, LegacyProfileArtwork};
+use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
     COVER_EXPORT_PATH, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
 };
-use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::hash::sha256_hex_bytes;
 use iriebook::utilities::print_cover::PanelRole;
 use iriebook::utilities::print_cover::WrapTransformPlan;
@@ -31,7 +31,7 @@ use iriebook::utilities::print_cover::{
     points_to_mm,
 };
 use iriebook_ui_common::cover_panel::{
-    CoverSetupInput, adopt_approved_front, adopt_front, create_template, export_wrap,
+    CoverSetupInput, adopt_approved_front, adopt_front, create_template, export_wrap, panel_state,
     preview_front, preview_wrap, production_workflow, refresh_template, save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
@@ -377,6 +377,7 @@ fn merged_overset_keeps_the_previous_wrap_and_config() {
                 volume: String::new(),
                 author: "Cover Acceptance".to_string(),
                 blurb: String::new(),
+                ..Default::default()
             },
         ),
     });
@@ -1035,6 +1036,7 @@ fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
                 volume: String::new(),
                 author: "Cover Acceptance".to_string(),
                 blurb: String::new(),
+                ..Default::default()
             },
         ),
     });
@@ -1361,22 +1363,44 @@ fn cover_yaml_volume_display_and_scalars_reach_the_merge() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "cover-yaml-display");
     let folder = book_path.parent().unwrap();
-    fs::write(folder.join("metadata.yaml"),
-        "title: Synthetic cover title\nauthor: Cover Acceptance\nlanguage: ro\ngroup-position: 3\n")
-        .unwrap();
-    fs::write(folder.join("cover.yaml"), "VolumeDisplay: CARTEA I\nTagline: Night\n").unwrap();
+    fs::write(
+        folder.join("metadata.yaml"),
+        "title: Synthetic cover title\nauthor: Cover Acceptance\nlanguage: ro\ngroup-position: 3\n",
+    )
+    .unwrap();
+    fs::write(
+        folder.join("cover.yaml"),
+        "VolumeDisplay: CARTEA I\nTagline: Night\n",
+    )
+    .unwrap();
 
     let extras = iriebook::resource_access::file::load_cover_extras(&book_path).unwrap();
-    assert_eq!(extras.get("VolumeDisplay").map(String::as_str), Some("CARTEA I"));
+    assert_eq!(
+        extras.get("VolumeDisplay").map(String::as_str),
+        Some("CARTEA I")
+    );
     assert_eq!(extras.get("Tagline").map(String::as_str), Some("Night"));
 
-    let metadata = iriebook::resource_access::file::load_metadata(&book_path).unwrap().unwrap();
+    let metadata = iriebook::resource_access::file::load_metadata(&book_path)
+        .unwrap()
+        .unwrap();
     let blurb = iriebook::resource_access::file::load_blurb(&book_path).unwrap();
     let merge = CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras);
-    assert_eq!(merge.volume, Some("3".to_string()), "the raw volume stays available");
-    assert_eq!(merge.volume_display(), "CARTEA I", "VolumeDisplay wins the volume line");
-    assert_eq!(merge.extras.get("Tagline").map(String::as_str), Some("Night"),
-        "an extra scalar reaches the merge");
+    assert_eq!(
+        merge.volume,
+        Some("3".to_string()),
+        "the raw volume stays available"
+    );
+    assert_eq!(
+        merge.volume_display(),
+        "CARTEA I",
+        "VolumeDisplay wins the volume line"
+    );
+    assert_eq!(
+        merge.extras.get("Tagline").map(String::as_str),
+        Some("Night"),
+        "an extra scalar reaches the merge"
+    );
 
     // The starter template binds <<VolumeDisplay>>; the front still renders at 864x1296.
     create_template(&book_path).expect("create the starter setup");
@@ -1391,15 +1415,23 @@ fn cover_yaml_absent_falls_back_to_the_raw_volume() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "cover-yaml-fallback");
     let folder = book_path.parent().unwrap();
-    fs::write(folder.join("metadata.yaml"),
-        "title: Synthetic cover title\nauthor: Cover Acceptance\nlanguage: ro\ngroup-position: 3\n")
-        .unwrap();
+    fs::write(
+        folder.join("metadata.yaml"),
+        "title: Synthetic cover title\nauthor: Cover Acceptance\nlanguage: ro\ngroup-position: 3\n",
+    )
+    .unwrap();
 
     let extras = iriebook::resource_access::file::load_cover_extras(&book_path).unwrap();
     assert!(extras.is_empty(), "no cover.yaml means no extras");
-    let metadata = iriebook::resource_access::file::load_metadata(&book_path).unwrap().unwrap();
+    let metadata = iriebook::resource_access::file::load_metadata(&book_path)
+        .unwrap()
+        .unwrap();
     let merge = CoverMergeFields::from_metadata(&metadata, None).with_extras(extras);
-    assert_eq!(merge.volume_display(), "3", "without cover.yaml the raw volume is used");
+    assert_eq!(
+        merge.volume_display(),
+        "3",
+        "without cover.yaml the raw volume is used"
+    );
 }
 
 #[test]
@@ -1423,13 +1455,48 @@ fn cover_yaml_reserved_nested_and_invalid_keys_refuse_without_writes() {
         let error = iriebook::resource_access::file::load_cover_extras(&book_path)
             .expect_err("an invalid cover.yaml must be refused");
         assert!(error.to_string().contains(needle), "{needle}: {error}");
-        assert_eq!(fs::read(&fields).unwrap(), before, "a refusal must not rewrite cover.yaml");
+        assert_eq!(
+            fs::read(&fields).unwrap(),
+            before,
+            "a refusal must not rewrite cover.yaml"
+        );
 
         // The panel path surfaces the same refusal and writes no preview artifact.
         let failure = preview_front(&production_workflow(), &book_path)
             .expect_err("an invalid cover.yaml must block the preview");
-        assert!(failure.message.contains(needle), "{needle}: {}", failure.message);
-        assert!(!cover_root(&book_path).join("previews").join("front.png").exists(),
-            "a refused merge must not write a preview");
+        assert!(
+            failure.message.contains(needle),
+            "{needle}: {}",
+            failure.message
+        );
+        assert!(
+            !cover_root(&book_path)
+                .join("previews")
+                .join("front.png")
+                .exists(),
+            "a refused merge must not write a preview"
+        );
     }
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn editing_cover_yaml_marks_the_export_out_of_date() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "cover-yaml-freshness");
+    create_template(&book_path).expect("create the starter setup");
+    let workflow = production_workflow();
+    export_wrap(&workflow, &book_path, 320).expect("export the wrap");
+    assert_eq!(panel_state(&book_path).unwrap().export_state, "current",
+        "a fresh export must be current");
+
+    // Editing a cover.yaml field changes a wrap input, so the export is stale.
+    fs::write(book_path.parent().unwrap().join("cover.yaml"), "VolumeDisplay: CARTEA I\n").unwrap();
+    assert_eq!(panel_state(&book_path).unwrap().export_state, "out_of_date",
+        "editing VolumeDisplay must mark the export out of date");
+
+    // Removing the custom line restores the exported state.
+    fs::write(book_path.parent().unwrap().join("cover.yaml"), "").unwrap();
+    assert_eq!(panel_state(&book_path).unwrap().export_state, "current",
+        "restoring the exported cover.yaml makes the export current again");
 }

@@ -39,6 +39,7 @@ fn snapshot() -> CoverExportSnapshot {
             volume: String::new(),
             author: "Synthetic Author".to_string(),
             blurb: String::new(),
+            ..Default::default()
         },
     }
 }
@@ -198,4 +199,30 @@ fn any_snapshot_change_is_out_of_date() {
         CoverExportState::OutOfDate
     );
     assert_eq!(CoverExportState::NeverExported.as_str(), "never_exported");
+}
+
+#[test]
+fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
+    let merge = crate::utilities::cover_metadata::CoverMergeFields::new("Title", "Author")
+        .with_extra("VolumeDisplay", "CARTEA I")
+        .with_extra("Tagline", "Night");
+    let snapshot = CoverMetadataSnapshot::from(&merge);
+    assert_eq!(
+        snapshot.extras.get("VolumeDisplay").map(String::as_str),
+        Some("CARTEA I")
+    );
+    assert_eq!(
+        snapshot.extras.get("Tagline").map(String::as_str),
+        Some("Night")
+    );
+
+    let encoded = serde_json::to_string(&snapshot).unwrap();
+    let decoded: CoverMetadataSnapshot = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(decoded, snapshot);
+
+    let legacy: CoverMetadataSnapshot = serde_json::from_str(
+        r#"{"title":"Title","series":"","volume":"","author":"Author","blurb":""}"#,
+    )
+    .unwrap();
+    assert!(legacy.extras.is_empty());
 }

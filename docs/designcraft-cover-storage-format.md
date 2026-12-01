@@ -90,7 +90,8 @@ older version-1 files that repeated them on the last-export record still parse.
         "series": "",
         "volume": "",
         "author": "…",
-        "blurb": ""
+        "blurb": "",
+        "extras": { "VolumeDisplay": "CARTEA I" }
       }
     }
   }
@@ -98,7 +99,10 @@ older version-1 files that repeated them on the last-export record still parse.
 ```
 
 `last_export` is `null` before the first successful export. Optional metadata is
-stored as an explicit empty string, matching the render contract. Printer,
+stored as an explicit empty string, matching the render contract. `extras` is a
+serde-defaulted map of scalar `cover.yaml` fields; older version-1 snapshots
+without it parse as empty. It participates in snapshot equality, so changing
+`cover.yaml` or the blurb marks an existing export out of date. Printer,
 interior paper, cover stock, and finish are free-form operator labels. They may
 be omitted from a hand-written config (serde default empty) or present as empty
 strings until a preset catalog exists; they are recorded and snapshot-compared
