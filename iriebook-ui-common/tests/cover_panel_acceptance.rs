@@ -19,9 +19,12 @@ use iriebook::utilities::cover_storage::{
     CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, COVER_EXPORT_PATH,
 };
 use iriebook::engines::print_cover::{calculate_paperback_wrap, check_spine_frames};
+use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
 use iriebook::resource_access::designcraft::{
-    DesignCraftCli, DesignCraftInspector,
+    DesignCraftCli, DesignCraftInspection, DesignCraftInspector, DesignCraftWrapRender,
+    DesignCraftWrapRenderer,
 };
+use iriebook::utilities::print_cover::WrapTransformPlan;
 use iriebook::utilities::print_cover::{
     Bleed, PaperbackBinding, PaperbackWrapSpec, PaperTrim, Rect, SpineFrame, SpineWidth, points_to_mm,
 };
@@ -602,4 +605,53 @@ fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
     // No staged artifact from the commit beside the export.
     assert!(!exports.join(".wrap.previous.pdf").exists(),
         "a refused conflict must not leave a previous-PDF artifact");
+}
+
+/// A setup save that lands between render start and commit must surface the typed
+/// `export_conflict` UI code, not a generic storage failure. The save is injected through the
+/// existing wrap port, so the overlap is deterministic (no threads, no production fault hook).
+struct ConflictWrap {
+    cli: DesignCraftCli,
+    book: PathBuf,
+}
+
+impl DesignCraftWrapRenderer for ConflictWrap {
+    fn render_wrap_pdf(
+        &self,
+        template: &Path,
+        output: &Path,
+        merge: &iriebook::utilities::cover_metadata::CoverMergeFields,
+        inspection: &DesignCraftInspection,
+        plan: &WrapTransformPlan,
+    ) -> Result<DesignCraftWrapRender, iriebook::utilities::error::IrieBookError> {
+        let render = self.cli.render_wrap_pdf(template, output, merge, inspection, plan)?;
+        let mut changed = load_cover_config(&self.book).unwrap().expect("config");
+        changed.print_setup.printer = "Concurrent printer".to_string();
+        save_cover_config(&self.book, &changed).unwrap();
+        Ok(render)
+    }
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn a_config_change_during_render_surfaces_export_conflict() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "export-conflict");
+    ensure_cover_store(&book_path).unwrap();
+    let template = fixture_dir().join("E2E.designcraft");
+    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+
+    let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
+    let workflow = CoverWorkflow::new(
+        Arc::new(cli.clone()),
+        Arc::new(cli.clone()),
+        Arc::new(cli.clone()),
+        Arc::new(ConflictWrap { cli: cli.clone(), book: book_path.clone() }),
+        Arc::new(OperatorInteriorFacts),
+    );
+    let failure = export_wrap(&workflow, &book_path, 320)
+        .expect_err("a setup save during render must refuse the export");
+    assert_eq!(failure.code, "export_conflict",
+        "a config-changed export must be the typed conflict, got {}: {}", failure.code, failure.message);
+    assert!(failure.message.contains("changed since the export began"), "{}", failure.message);
 }
