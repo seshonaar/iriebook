@@ -197,6 +197,22 @@ async coverPanelState(bookPath: string) : Promise<Result<CoverPanelState, CoverP
     else return { status: "error", error: e  as any };
 }
 },
+async coverCreateTemplate(bookPath: string) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_create_template", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coverRefreshTemplate(bookPath: string) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_refresh_template", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async coverSaveSetup(bookPath: string, input: CoverSetupInput) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_save_setup", { bookPath, input }) };
@@ -1574,7 +1590,7 @@ reasoning_effort: string | null;
 credential: string }
 export type CoverLastExportView = { path: string; exported_at: string; pdf_standard: string; page_count: number; binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; spine_mode: string; spine_width_mm: number | null; template_sha256: string; metadata_title: string; metadata_author: string }
 export type CoverPanelFailure = { code: string; message: string }
-export type CoverPanelState = { template: CoverTemplateView | null; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null }
+export type CoverPanelState = { template: CoverTemplateView | null; can_create_starter: boolean; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null }
 export type CoverPreviewView = { path: string; width_px: number; height_px: number; template_sha256: string; content_sha256: string; revision: string }
 /**
  * Event emitted when a cover should be reloaded
@@ -1603,7 +1619,7 @@ export type CoverStatus =
  * Error during loading
  */
 { type: "error"; message: string }
-export type CoverTemplateView = { path: string; sha256: string; present: boolean; problem: string | null }
+export type CoverTemplateView = { path: string; editable_path: string | null; sha256: string; present: boolean; problem: string | null }
 export type CoverWrapPreviewView = { path: string; revision: string }
 /**
  * GitHub Device Flow information for UI display

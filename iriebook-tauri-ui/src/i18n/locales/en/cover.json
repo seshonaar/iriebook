@@ -2,7 +2,10 @@
   "open": "Cover",
   "retry": "Retry",
   "template": {
+    "create": "Create cover template",
     "choose": "Choose template",
+    "open": "Open template",
+    "refresh": "Use saved template edits",
     "selectTitle": "Choose a DesignCraft template",
     "none": "No template selected"
   },
@@ -70,6 +73,7 @@
     "none": "No wrap export has been recorded."
   },
   "toasts": {
+    "templateRefreshed": "Template updated. Preview the ebook front again.",
     "setupSaved": "Cover print setup saved.",
     "adopted": "Ebook cover adopted.",
     "exported": "Wrap export completed."

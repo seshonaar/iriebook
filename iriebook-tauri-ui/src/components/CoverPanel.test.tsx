@@ -9,10 +9,12 @@ const mockedCommands = vi.mocked(commands);
 const panelState: CoverPanelState = {
   template: {
     path: ".iriebook/covers/template.designcraft",
+    editable_path: "/tmp/book/.iriebook/covers/template.designcraft",
     sha256: "a".repeat(64),
     present: true,
     problem: null,
   },
+  can_create_starter: false,
   setup: {
     binding: "perfect_bound",
     printer: "Synthetic Printer",
@@ -52,6 +54,27 @@ describe("CoverPanel", () => {
 
   afterEach(() => {
     cleanup();
+  });
+
+  it("creates a starter only for a book without a template and opens the saved copy", async () => {
+    const user = userEvent.setup();
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "ok",
+      data: { ...panelState, template: null, setup: null, can_create_starter: true },
+    });
+    mockedCommands.coverCreateTemplate.mockResolvedValue({ status: "ok", data: panelState });
+    mockedCommands.openFile.mockResolvedValue({ status: "ok", data: null });
+    mockedCommands.coverRefreshTemplate.mockResolvedValue({ status: "ok", data: panelState });
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    await user.click(await screen.findByRole("button", { name: "cover.template.create" }));
+    expect(mockedCommands.coverCreateTemplate).toHaveBeenCalledWith("/tmp/book.md");
+    expect(screen.queryByRole("button", { name: "cover.template.create" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "cover.template.open" }));
+    expect(mockedCommands.openFile).toHaveBeenCalledWith(panelState.template?.editable_path);
+    await user.click(screen.getByRole("button", { name: "cover.template.refresh" }));
+    expect(mockedCommands.coverRefreshTemplate).toHaveBeenCalledWith("/tmp/book.md");
   });
 
   it("renders the pinned cover locators and observed cover facts", async () => {

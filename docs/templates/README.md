@@ -1,0 +1,44 @@
+# DesignCraft cover starter
+
+IrieBook ships with a DesignCraft starter. The template already contains the
+title and author fields, which IrieBook fills from the selected book's metadata.
+
+1. Select the book in IrieBook and open **Cover → Create cover template**.
+   The button appears only when the book has no DesignCraft template. IrieBook
+   creates `.iriebook/covers/template.designcraft` inside the book and saves
+   the matching geometry automatically. An existing `cover.jpg` is unaffected.
+2. Click **Open template**. In DesignCraft's **Layers** panel, expand the `front`
+   group and select **Replace this picture**. Choose **File → Place…** and pick
+   your image. Keep the existing frame so the artwork stays in the right place.
+   The lower title band covers part of the picture, so keep its focal point in
+   the upper portion of the front. If you need to reset the fit, use the frame's
+   fitting options to fill it proportionally.
+3. Embed the new picture using **Embed Link** in the **Links** panel, then
+   save the book-local template in DesignCraft.
+4. Back in IrieBook, click **Use saved template edits**, then **Preview ebook
+   front**. IrieBook needs `designcraft-cli` 0.22.0 or newer to render it.
+5. Once it looks right, click **Use as ebook cover** and regenerate the EPUB
+   to include the new `cover.jpg`.
+
+The starter produces a **864 × 1296 px** portrait cover (2:3). Its 6 × 9 in
+front panel is a DesignCraft layout dimension; the ebook uses the pixel
+dimensions. The preview crops out the back, spine, and bleed, and it follows
+the template's own bleed, so changing printer settings later cannot shift the
+ebook cover.
+
+Each book or edition has one active template. For paperback, customize the
+back in that same template and use **Print setup** to specify the printer's
+spine and other requirements. The same template adapts the spine width and the
+wrap's bleed; the trim must match what the template was drawn for. This starter
+is laid out for 6 × 9 in trim, so use a template designed for your trim if the
+paperback is a different size.
+
+The template is a source for both outputs, but each output is optional:
+
+- **EPUB:** **Use as ebook cover** adopts the front only. Use **Change cover**
+  to keep different artwork for the ebook.
+- **PDF profiles** (such as Bookbite): retain their own profile artwork,
+  separate from the ebook cover and from the printer wrap.
+- **Printer wrap:** **Export wrap** writes a separate PDF/X‑4 with the back,
+  spine, and front on one wide page. Give this file to the printer alongside
+  the interior PDF. Exporting it leaves ebook and profile artwork unchanged.

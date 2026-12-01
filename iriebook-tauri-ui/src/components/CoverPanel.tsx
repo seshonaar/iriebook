@@ -129,6 +129,43 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     }
   };
 
+  const createStarter = async () => {
+    setError(null);
+    setBusy("create-starter");
+    const result = await commands.coverCreateTemplate(bookPath);
+    setBusy(null);
+    if (result.status === "error") {
+      fail(result.error);
+      return;
+    }
+    setTemplateSource(null);
+    applyPanel(result.data);
+  };
+
+  const refreshTemplate = async () => {
+    setError(null);
+    setBusy("refresh-template");
+    const result = await commands.coverRefreshTemplate(bookPath);
+    setBusy(null);
+    if (result.status === "error") {
+      fail(result.error);
+      return;
+    }
+    setPanel(result.data);
+    setPreview(null);
+    setWrapPreview(null);
+    setAdoption("preview");
+    toast.success(t("cover.toasts.templateRefreshed"));
+  };
+
+  const openTemplate = async (path: string) => {
+    setError(null);
+    const result = await commands.openFile(path);
+    if (result.status === "error") {
+      fail({ code: "resource_failure", message: result.error });
+    }
+  };
+
   const saveSetup = async () => {
     setError(null);
     setBusy("save");
@@ -259,11 +296,23 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     ? `${convertFileSrc(preview.path)}?v=${preview.revision}`
     : null;
   const lastExport = panel?.last_export ?? null;
+  const editableTemplate = panel?.template?.editable_path;
 
   return (
     <div className="space-y-5" data-testid="cover-panel">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
+          {panel?.can_create_starter && !templateSource && (
+            <Button
+              type="button"
+              size="sm"
+              data-testid="cover-create-template"
+              onClick={createStarter}
+              disabled={busy !== null}
+            >
+              {t("cover.template.create")}
+            </Button>
+          )}
           <Button
             type="button"
             variant="outline"
@@ -278,6 +327,16 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             {templateSource ?? panel?.template?.path ?? t("cover.template.none")}
           </span>
         </div>
+        {editableTemplate && !templateSource && (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => void openTemplate(editableTemplate)}>
+              {t("cover.template.open")}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={refreshTemplate} disabled={busy !== null}>
+              {t("cover.template.refresh")}
+            </Button>
+          </div>
+        )}
         {panel?.template?.problem && (
           <p className="text-sm text-destructive">{panel.template.problem}</p>
         )}

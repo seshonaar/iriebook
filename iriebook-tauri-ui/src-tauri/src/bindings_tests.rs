@@ -44,6 +44,8 @@ fn export_typescript_bindings() {
     }
     for command in [
         "coverPanelState",
+        "coverCreateTemplate",
+        "coverRefreshTemplate",
         "coverSaveSetup",
         "coverPreviewFront",
         "coverAdoptFront",

@@ -127,6 +127,8 @@ vi.mock("../bindings", () => ({
       })
     ),
     coverPanelState: vi.fn(),
+    coverCreateTemplate: vi.fn(),
+    coverRefreshTemplate: vi.fn(),
     coverSaveSetup: vi.fn(),
     coverPreviewFront: vi.fn(),
     coverAdoptFront: vi.fn(),

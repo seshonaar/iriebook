@@ -4,10 +4,11 @@ use super::cover_artifacts;
 use super::state_write;
 use crate::resource_access::file;
 use crate::utilities::cover_storage::{
-    COVER_CONFIG_PATH, COVER_TEMPLATE_PATH, CoverConfig, CoverTemplateRef,
+    COVER_CONFIG_PATH, COVER_TEMPLATE_PATH, CoverConfig, CoverPrintSetup, CoverTemplateRef,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
+use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ pub fn template_path(book_path: &Path) -> PathBuf {
 }
 
 const COVER_TRANSIENT_RULES: &[&str] = &["exports/", "previews/", "stages/"];
+const COVER_STARTER: &[u8] = include_bytes!("../../resources/cover-starter.designcraft");
 
 /// Writer ownership for durable cover state.
 ///
@@ -286,6 +288,90 @@ fn sync_parent(parent: &Path) {
     }
 }
 
+pub fn starter_template_available(book_path: &Path) -> Result<bool, IrieBookError> {
+    for path in [config_path(book_path), template_path(book_path)] {
+        ensure_safe_under_book(book_path, &path)?;
+        if path
+            .try_exists()
+            .map_err(|source| IrieBookError::FileRead {
+                path: path.display().to_string(),
+                source,
+            })?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Clone the built-in starter only into a book with no existing cover template.
+pub fn create_starter_template(book_path: &Path) -> Result<bool, IrieBookError> {
+    let _lock = lock_cover_store(book_path)?;
+    if !starter_template_available(book_path)? {
+        return Ok(false);
+    }
+
+    let destination = template_path(book_path);
+    let write_error = |source| IrieBookError::FileWrite {
+        path: destination.display().to_string(),
+        source,
+    };
+    let mut temporary = tempfile::Builder::new()
+        .prefix(".template.designcraft.tmp-")
+        .tempfile_in(cover_root(book_path))
+        .map_err(write_error)?;
+    temporary.write_all(COVER_STARTER).map_err(write_error)?;
+    temporary.as_file().sync_all().map_err(write_error)?;
+    temporary
+        .persist_noclobber(&destination)
+        .map_err(|error| write_error(error.error))?;
+
+    // Matches the bundled 6 × 9 in front, 1/8 in bleed, and 3/4 in guide gap.
+    let config = CoverConfig::new(
+        CoverTemplateRef {
+            path: COVER_TEMPLATE_PATH.to_string(),
+            sha256: sha256_hex_bytes(COVER_STARTER),
+        },
+        CoverPrintSetup {
+            binding: PaperbackBinding::PerfectBound,
+            printer: String::new(),
+            interior_paper: String::new(),
+            cover_stock: String::new(),
+            cover_finish: String::new(),
+            trim_mm: PaperTrim {
+                width_mm: 152.4,
+                height_mm: 228.6,
+            },
+            bleed_mm: Bleed::all(3.175),
+            fold_safety_mm: 0.0,
+            minimum_spine_lettering_mm: 0.0,
+            spine: SpineWidth::Direct { width_mm: 19.05 },
+        },
+    );
+    if let Err(error) = write_cover_config_unlocked(book_path, &config) {
+        // A parent-sync failure can occur after the config was published.
+        // Only roll back an unregistered copy that still contains our bytes.
+        if matches!(config_path(book_path).try_exists(), Ok(false))
+            && fs::read(&destination).is_ok_and(|bytes| bytes == COVER_STARTER)
+        {
+            fs::remove_file(&destination).map_err(write_error)?;
+        }
+        return Err(error);
+    }
+    Ok(true)
+}
+
+/// Register edits made to the book-local template in DesignCraft.
+pub fn refresh_template(book_path: &Path) -> Result<(), IrieBookError> {
+    let _lock = lock_cover_store(book_path)?;
+    let mut config = load_cover_config(book_path)?
+        .ok_or_else(|| IrieBookError::CoverStorage("Choose or create a template first".into()))?;
+    let path = resolve_template_file(book_path, &config.template)?;
+    config.template.sha256 = template_digest(&path)?;
+    write_cover_config_unlocked(book_path, &config)?;
+    Ok(())
+}
+
 /// Copy a template into book-local storage and return its content identity.
 pub fn store_template_copy(
     book_path: &Path,
@@ -316,6 +402,21 @@ pub fn verified_template(
     book_path: &Path,
     template: &CoverTemplateRef,
 ) -> Result<PathBuf, IrieBookError> {
+    let canonical = resolve_template_file(book_path, template)?;
+    let actual = template_digest(&canonical)?;
+    if actual != template.sha256 {
+        return Err(IrieBookError::CoverStorage(format!(
+            "cover template {} has changed (expected {}, found {})",
+            template.path, template.sha256, actual
+        )));
+    }
+    Ok(canonical)
+}
+
+pub fn resolve_template_file(
+    book_path: &Path,
+    template: &CoverTemplateRef,
+) -> Result<PathBuf, IrieBookError> {
     let book_root = file::get_book_folder(book_path);
     let canonical_root = book_root.canonicalize().map_err(|error| {
         IrieBookError::CoverStorage(format!(
@@ -337,18 +438,21 @@ pub fn verified_template(
             template.path
         )));
     }
-    let bytes = fs::read(&canonical).map_err(|source| IrieBookError::FileRead {
-        path: canonical.display().to_string(),
-        source,
-    })?;
-    let actual = sha256_hex_bytes(&bytes);
-    if actual != template.sha256 {
-        return Err(IrieBookError::CoverStorage(format!(
-            "cover template {} has changed (expected {}, found {})",
-            template.path, template.sha256, actual
-        )));
+    if !canonical.is_file() {
+        return Err(IrieBookError::CoverStorage(
+            "Cover template is not a file".into(),
+        ));
     }
     Ok(canonical)
+}
+
+fn template_digest(path: &Path) -> Result<String, IrieBookError> {
+    fs::read(path)
+        .map(|bytes| sha256_hex_bytes(&bytes))
+        .map_err(|source| IrieBookError::FileRead {
+            path: path.display().to_string(),
+            source,
+        })
 }
 
 pub(crate) fn ensure_safe_under_book(book_path: &Path, path: &Path) -> Result<(), IrieBookError> {

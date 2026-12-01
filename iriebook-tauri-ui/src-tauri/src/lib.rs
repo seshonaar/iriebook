@@ -121,6 +121,8 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             books::get_book_pdf_profile,
             // Cover: DesignCraft ebook front and paperback wrap
             cover::cover_panel_state,
+            cover::cover_create_template,
+            cover::cover_refresh_template,
             cover::cover_save_setup,
             cover::cover_preview_front,
             cover::cover_adopt_front,

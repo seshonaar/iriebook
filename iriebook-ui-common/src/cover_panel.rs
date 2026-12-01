@@ -9,7 +9,7 @@ use iriebook::engines::print_cover::resolve_spine_width;
 use iriebook::managers::cover_workflow::{CoverWorkflow, CoverWorkflowError};
 use iriebook::resource_access::cover_artifacts;
 use iriebook::resource_access::cover_store::{
-    cover_root, load_cover_config, save_cover_config, store_template_copy, verified_template,
+    self, cover_root, load_cover_config, save_cover_config, store_template_copy, verified_template,
 };
 use iriebook::resource_access::file;
 use iriebook::utilities::cover_effective::{
@@ -52,6 +52,7 @@ impl From<CoverWorkflowError> for CoverPanelFailure {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CoverTemplateView {
     pub path: String,
+    pub editable_path: Option<String>,
     pub sha256: String,
     pub present: bool,
     pub problem: Option<String>,
@@ -101,6 +102,7 @@ pub struct CoverLastExportView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct CoverPanelState {
     pub template: Option<CoverTemplateView>,
+    pub can_create_starter: bool,
     pub setup: Option<CoverSetupView>,
     pub export_state: String,
     pub last_export: Option<CoverLastExportView>,
@@ -181,6 +183,8 @@ pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailur
 
     Ok(CoverPanelState {
         template,
+        can_create_starter: config.is_none()
+            && cover_store::starter_template_available(book_path).map_err(resource_failure)?,
         setup,
         export_state: export_state.as_str().to_string(),
         last_export,
@@ -191,6 +195,21 @@ pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailur
         preview_path,
         preview_revision,
     })
+}
+
+pub fn create_template(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
+    if !cover_store::create_starter_template(book_path).map_err(resource_failure)? {
+        return Err(CoverPanelFailure::new(
+            "template_exists",
+            "This book already has a cover template",
+        ));
+    }
+    panel_state(book_path)
+}
+
+pub fn refresh_template(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
+    cover_store::refresh_template(book_path).map_err(resource_failure)?;
+    panel_state(book_path)
 }
 
 pub fn save_setup(
@@ -476,6 +495,9 @@ fn template_view(book_path: &Path, config: &CoverConfig) -> CoverTemplateView {
     };
     CoverTemplateView {
         path: config.template.path.clone(),
+        editable_path: cover_store::resolve_template_file(book_path, &config.template)
+            .ok()
+            .map(|path| path_string(&path)),
         sha256: config.template.sha256.clone(),
         present,
         problem,

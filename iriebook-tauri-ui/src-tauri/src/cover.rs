@@ -27,6 +27,18 @@ pub fn cover_panel_state(book_path: String) -> Result<CoverPanelState, CoverPane
 
 #[tauri::command]
 #[specta::specta]
+pub fn cover_create_template(book_path: String) -> Result<CoverPanelState, CoverPanelFailure> {
+    cover_panel::create_template(Path::new(&book_path))
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_refresh_template(book_path: String) -> Result<CoverPanelState, CoverPanelFailure> {
+    cover_panel::refresh_template(Path::new(&book_path))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn cover_save_setup(
     book_path: String,
     input: CoverSetupInput,

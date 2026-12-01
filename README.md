@@ -55,6 +55,7 @@ Gather 'round, traveler, for the Irie holds many treasures! Here lies the compen
 - Pandoc forges the EPUB diamond with custom CSS
 - Calibre crafts the Kindle sapphire (AZW3) format
 - Metadata stamping blesses each ebook with series information, author name, and title
+- The [DesignCraft cover template](docs/templates/README.md) lets you drop in your own picture and fill the title and author from book metadata
 - ZIP archiving packages everything for distribution to the world
 
 **Git Vault Integration**
