@@ -4,7 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { describe, expect, it, vi } from "vitest";
 import { commands } from "../../bindings";
-import { chooseEditorDiagnostic } from "../../test/editorDiagnostics";
+import { chooseEditorMenuAction } from "../../test/editorMenu";
 import { sourceWorkspace } from "../../test/editorialSourceFixtures";
 import { EditionEditor } from "./EditionEditor";
 
@@ -19,7 +19,7 @@ describe("status reconciliation preserves the mounted document", () => {
     render(<EditionEditor bookPath="/library/book.md" libraryPath="/library" active />);
     const content = await screen.findByRole("textbox", { name: "editor.translation" });
     const widget = EditorView.findFromDOM(content)!;
-    await chooseEditorDiagnostic(userEvent.setup(), "editor.status.inspect");
+    await chooseEditorMenuAction(userEvent.setup(), "editor.status.inspect");
     await screen.findByRole("region", { name: "editor.status.title" });
     act(() => widget.dispatch({ changes: { from: widget.state.doc.length, insert: " Newer local wording" } }));
     expect(screen.getByRole("button", { name: "editor.save" })).toBeDisabled();
@@ -41,7 +41,7 @@ describe("status reconciliation preserves the mounted document", () => {
     await screen.findByRole("textbox", { name: "editor.translation" });
     expect(screen.queryByRole("button", { name: "editor.status.inspect" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "editor.live.inspect" })).not.toBeInTheDocument();
-    await userEvent.setup().click(screen.getByTestId("editor-diagnostics-menu"));
+    await userEvent.setup().click(screen.getByTestId("editor-actions-menu"));
     expect(await screen.findByRole("menuitem", { name: "editor.status.inspect" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "editor.live.inspect" })).toBeInTheDocument();
   });

@@ -687,18 +687,10 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                   <Button type="button" size="sm" variant="outline" disabled={actionDisabled || draftRunning} onClick={() => void editor.write({ type: "save" })}>
                     <Save />{t("editor.save")}
                   </Button>
-                  <Button type="button" size="sm" variant="outline" data-testid="editor-set-before"
-                    disabled={actionDisabled || beforeState?.status === "saving"}
-                    title={t("editor.setBeforeHint")} onClick={() => void setDraftAsBefore()}>
-                    <BookmarkPlus aria-hidden="true" />{t("editor.setBefore")}
-                  </Button>
                   {beforeSaved && <span role="status" data-testid="editor-before-saved" className="text-xs font-medium text-status-blue">
                     {t("editor.beforeSaved")}
                   </span>}
                   {beforeError && <p role="alert" className="w-full text-sm text-destructive">{beforeError}</p>}
-                  <Button type="button" size="sm" variant="ghost" disabled={actionDisabled} onClick={() => void editor.write({ type: "refresh" })}>
-                    <RefreshCw />{t("editor.refresh")}
-                  </Button>
                   {hasLibrary && hasText && !isAccepted && !chapter.retired && (
                     <Button type="button" size="sm" variant="outline" disabled={navigationDisabled} onClick={reviewWithAi}>
                       <ListChecks aria-hidden="true" />{t("editor.workflow.reviewWithAi")}
@@ -741,14 +733,23 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                   {auto.error && <p role="alert" data-testid="draft-error" className="w-full text-sm text-destructive">{auto.error}</p>}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
-                      <Button type="button" variant="ghost" size="icon" data-testid="editor-diagnostics-menu"
-                        aria-label={t("editor.diagnostics")} title={t("editor.diagnostics")}>
+                      <Button type="button" variant="ghost" size="icon" data-testid="editor-actions-menu"
+                        aria-label={t("editor.moreActions")} title={t("editor.moreActions")}>
                         <MoreHorizontal aria-hidden="true" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-64">
-                      <DropdownMenuLabel>{t("editor.diagnostics")}</DropdownMenuLabel>
+                      <DropdownMenuItem disabled={actionDisabled || beforeState?.status === "saving"}
+                        title={t("editor.setBeforeHint")} onSelect={() => void setDraftAsBefore()}>
+                        <BookmarkPlus aria-hidden="true" />
+                        {t("editor.setBefore")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem disabled={actionDisabled} onSelect={() => void editor.write({ type: "refresh" })}>
+                        <RefreshCw aria-hidden="true" />
+                        {t("editor.refresh")}
+                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
+                      <DropdownMenuLabel>{t("editor.diagnostics")}</DropdownMenuLabel>
                       <DropdownMenuItem disabled={editor.busy || !attached} onSelect={() => void editor.inspectStatus()}>
                         <FileSearch aria-hidden="true" />
                         {t("editor.status.inspect")}

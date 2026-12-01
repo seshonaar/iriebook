@@ -4,7 +4,7 @@ import { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type EditorWorkspace } from "../../bindings";
 import { useAppContext } from "../../contexts/AppContext";
-import { chooseEditorDiagnostic } from "../../test/editorDiagnostics";
+import { chooseEditorMenuAction } from "../../test/editorMenu";
 import { sourceWorkspace } from "../../test/editorialSourceFixtures";
 import { EditionEditor } from "./EditionEditor";
 import { TranslationsPanel } from "../TranslationsPanel";
@@ -59,14 +59,17 @@ describe("editorial surface suitability and accessibility", () => {
     vi.mocked(commands.editorialInspectStatus).mockResolvedValue({ status: "ok", data: observed });
     render(<EditionEditor bookPath="/library/editions/live-en/manuscript.md" libraryPath="/library" active />);
     await screen.findByRole("textbox", { name: "editor.translation" });
-    await chooseEditorDiagnostic(userEvent.setup(), "editor.status.inspect");
+    await chooseEditorMenuAction(userEvent.setup(), "editor.status.inspect");
     await screen.findByRole("region", { name: "editor.status.title" });
-    for (const name of ["editor.save", "editor.accept", "editor.refresh"]) {
+    for (const name of ["editor.save", "editor.accept"]) {
       expect(screen.getByRole("button", { name })).toBeDisabled();
     }
     expect(screen.getByRole("button", { name: "editor.status.confirm" })).toBeEnabled();
     const announcements = screen.getAllByRole("status").map(node => node.textContent).join(" ");
     expect(announcements).toContain("editor.status.paused");
+    await userEvent.setup().click(screen.getByTestId("editor-actions-menu"));
+    expect(await screen.findByRole("menuitem", { name: "editor.refresh" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("menuitem", { name: "editor.setBefore" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("removes detached retained widgets from the accessibility tree while keeping them mounted", async () => {

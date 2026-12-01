@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { commands, events, type AutoTranslationOutcomeView, type EditorWorkspace, type KnowledgeRevisionRecordView } from "../../bindings";
+import { chooseEditorMenuAction } from "../../test/editorMenu";
 import { EditionEditor, type EditionEditorActions } from "./EditionEditor";
 
 function fixture(): EditorWorkspace {
@@ -332,8 +334,8 @@ describe("mounted bilingual chapter presentation", () => {
     vi.mocked(commands.translationGenerationSetKnowledgeBefore).mockResolvedValue({ status: "ok", data: null });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
 
-    const button = await screen.findByRole("button", { name: "editor.setBefore" });
-    fireEvent.click(button);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await chooseEditorMenuAction(userEvent.setup(), "editor.setBefore");
 
     await waitFor(() => expect(commands.translationGenerationSetKnowledgeBefore).toHaveBeenCalledWith(
       "/edition/manuscript.md",
@@ -349,7 +351,8 @@ describe("mounted bilingual chapter presentation", () => {
     });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "editor.setBefore" }));
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await chooseEditorMenuAction(userEvent.setup(), "editor.setBefore");
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This chapter has no completed generated draft to set as before",
@@ -551,7 +554,8 @@ describe("mounted bilingual chapter presentation", () => {
       observed_revision: "r1", observed_chapters: [], external_source: "New source", external_translation: "Competing external" };
     vi.mocked(commands.editorialSettle).mockResolvedValue({ status: "ok", data: { workspace: refreshed, operation_error: null } });
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
-    fireEvent.click(await screen.findByRole("button", { name: "editor.refresh" }));
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await chooseEditorMenuAction(userEvent.setup(), "editor.refresh");
     expect(await screen.findByTestId("editor-review-pending")).toBeInTheDocument();
     expect(screen.getByText("Competing external")).toBeInTheDocument();
     expect(EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.state.sliceDoc()).toBe("");
