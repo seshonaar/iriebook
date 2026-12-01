@@ -513,12 +513,21 @@ owed. No native run starts before that handoff.
   through `dfe08b8` after Note 1 (edition-wins precedence) was applied; a direct
   precedence test pins it.
   Verification: core lib 1089 passed / 4 ignored, ui-common, Tauri lib 5,
-  real-CLI starter conformance, and the four starter rows. E2E's scoped
-  acceptance is recorded at `dfe08b8` with tests at `9029975`: the three
-  cover.yaml rows, the four starter rows, and conformance pass. Reserved-key
+  real-CLI starter conformance, and the four starter rows. E2E accepted the
+  field bag at `dfe08b8` (tests `9029975`), but the snapshot/freshness fix
+  landed later at `32cdfcd`; a scoped reaffirmation is pending. Reserved-key
   collisions are refused at parse time; the payload ordering is the defensive
   guard for programmatic callers. Review Note 2: the next cover-specific
   loader gets its own resource_access module rather than growing `file.rs`.
+- **Export freshness covers the full merge (`32cdfcd`).**
+  `CoverMetadataSnapshot` now carries serde-defaulted `extras`; the panel's
+  current snapshot loads metadata + blurb + `cover.yaml`, the same inputs as the
+  render. Regression `export_freshness_tracks_cover_yaml_and_blurb` exports,
+  edits `VolumeDisplay`, re-exports, edits the blurb, re-exports, then deletes
+  `cover.yaml`; each change flips `out_of_date`. Verification: core lib 1090
+  passed / 4 ignored, ui-common 362, Tauri 5, conformance, and all seven
+  acceptance rows. Production-owner confirmation and E2E reaffirmation are
+  pending.
 - **Open production-owner blocker for the cover field bag.** `CoverMergeFields.extras`
   reaches the wrap merge, but `CoverMetadataSnapshot` stores only the edition
   fields; `cover_panel::export_state` rebuilds the current snapshot with
