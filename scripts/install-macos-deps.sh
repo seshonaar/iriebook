@@ -289,6 +289,23 @@ verify_tex_files() {
     log 'Required TeX files are available.'
 }
 
+install_irie_fonts() {
+    local script_dir
+    local source_dir
+    local font_dir="$HOME/Library/Fonts/iriebook"
+
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    source_dir="$script_dir/../iriebook/resources/fonts"
+    if [[ ! -d "$source_dir" ]]; then
+        log "Cover font folder is missing: $source_dir"
+        return
+    fi
+
+    log "Installing IrieBook cover fonts: Cinzel and Playfair Display SC"
+    run_cmd mkdir -p "$font_dir"
+    run_cmd install -m644 "$source_dir"/*.ttf "$source_dir"/OFL-*.txt "$font_dir"/
+}
+
 while [[ "$#" -gt 0 ]]; do
     case "$1" in
         --skip-tex)
@@ -343,5 +360,6 @@ ensure_rust_default_toolchain
 install_npm_dependencies
 verify_commands
 verify_tex_files
+install_irie_fonts
 
 log 'Dependency install finished. Cool runnings.'

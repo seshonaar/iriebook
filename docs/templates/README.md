@@ -31,11 +31,18 @@ them. Values must be scalars (strings, numbers, or booleans); nested values are
 refused. `Title`, `Series`, `Volume`, `Author`, and `Blurb` are reserved for
 edition metadata and cannot be set in `cover.yaml`.
 
-The starter uses **Noto Serif Display** and **Noto Serif**. If DesignCraft
-reports them missing, install those families; otherwise it substitutes another
-serif and the display look changes. The volume line uses **VolumeDisplay**:
-set it in `cover.yaml` (for example `VolumeDisplay: CARTEA I`) or let it fall
-back to the raw **Volume**.
+The starter uses **Cinzel** for the series, volume, and title and **Playfair
+Display SC** for the author; the back blurb uses **Noto Serif**. The Arch and
+macOS dependency installers copy the bundled OFL fonts to your user font
+folder. On other systems:
+
+```bash
+install -Dm644 iriebook/resources/fonts/*.ttf ~/.local/share/fonts/iriebook/
+fc-cache -f
+```
+
+The volume line uses **VolumeDisplay**: set it in `cover.yaml` (for example
+`VolumeDisplay: CARTEA I`) or let it fall back to the raw **Volume**.
 
 1. Select the book in IrieBook and open **Cover → Create cover template**.
    The button appears only when the book has no DesignCraft template. IrieBook

@@ -119,6 +119,13 @@ Before the Irie can work its magic, certain spirits must be present in your real
 - PDF defaults use EB Garamond; in the Ubuntu/Debian lands, invoke: `sudo apt install fonts-ebgaramond`
 - If you prefer a font that is already commonly installed on Ubuntu, set `pdf.font_family` to `Liberation Serif` in your library `config.json`
 
+**Cover fonts** - Cinzel and Playfair Display SC
+
+- The DesignCraft cover starter uses **Cinzel** for the series, volume, and title and **Playfair Display SC** for the author; both are OFL and bundled under `iriebook/resources/fonts/`
+- `scripts/install-arch-deps.sh` and `scripts/install-macos-deps.sh` install the bundled fonts into your user font folder
+- On other systems: `install -Dm644 iriebook/resources/fonts/*.ttf ~/.local/share/fonts/iriebook/ && fc-cache -f`
+- The back blurb uses Noto Serif, which is normally present on Linux desktops
+
 **Calibre** - The ebook craftsman
 
 - This skilled artisan creates Kindle format ebooks

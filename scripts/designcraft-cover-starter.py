@@ -30,7 +30,8 @@ BACK_W = 432.0
 SPINE_W = 54.0
 PAGE_W = 2 * TRIM_W + SPINE_W
 FRONT_X = TRIM_W + SPINE_W
-GOLD = {"c": 0, "m": 17, "y": 78, "k": 0}
+GOLD = {"c": 0, "m": 20, "y": 70, "k": 2}
+SIGNATURE_GOLD = {"c": 0, "m": 19, "y": 85, "k": 3}
 IVORY = {"c": 10.268, "m": 11.216, "y": 21.001, "k": 2.587}
 INK = {"c": 0, "m": 32, "y": 36, "k": 86}
 
@@ -152,6 +153,7 @@ def build(out: Path, art: Path):
             command("guide.add", orientation="vertical", position=BACK_W),
             command("guide.add", orientation="vertical", position=FRONT_X),
             command("swatch.create", name="Gold", color=GOLD),
+            command("swatch.create", name="Signature Gold", color=SIGNATURE_GOLD),
             command("swatch.create", name="Ivory", color=IVORY),
             command("swatch.create", name="Ink", color=INK),
             command("data.source.select", name="IrieBook sample fields.csv",
@@ -202,28 +204,30 @@ def build(out: Path, art: Path):
         ])
 
         series = add_text(doc, name="Series",
-                          rect=[FRONT_X + 20, 14, FRONT_X + 412, 60],
-                          field="Series", font="Noto Serif Display", style="Regular",
-                          size=15, tracking=150, leading=20, stroke=0.3)
+                          rect=[FRONT_X + 20, 29, FRONT_X + 412, 78],
+                          field="Series", font="Cinzel", style="Regular",
+                          size=18, tracking=20, leading=23, stroke=0.2)
         volume = add_text(doc, name="Volume",
-                          rect=[FRONT_X + 20, 455, FRONT_X + 412, 483],
-                          field="VolumeDisplay", font="Noto Serif Display", style="Regular",
-                          size=15, tracking=170, leading=19, stroke=0.3)
+                          rect=[FRONT_X + 20, 475, FRONT_X + 412, 504],
+                          field="VolumeDisplay", font="Cinzel", style="Bold",
+                          size=23, tracking=20, leading=27, stroke=0.2,
+                          fill="Signature Gold")
         title = add_text(doc, name="Title",
-                         rect=[FRONT_X + 20, 472, FRONT_X + 412, 570],
-                         field="Title", font="Noto Serif Display", style="SemiBold",
-                         size=40, tracking=28, leading=42, vertical="bottom", stroke=0.6)
+                         rect=[FRONT_X + 20, 470, FRONT_X + 412, 570],
+                         field="Title", font="Cinzel", style="Regular",
+                         size=45, tracking=120, leading=50, vertical="bottom", stroke=0.5)
         author = add_text(doc, name="Author",
-                          rect=[FRONT_X + 20, 595, FRONT_X + 412, 637],
-                          field="Author", font="Noto Serif Display", style="Regular",
-                          size=23, tracking=100, leading=29, stroke=0.3)
+                          rect=[FRONT_X + 20, 591, FRONT_X + 412, 632],
+                          field="Author", font="Playfair Display SC", style="Regular",
+                          size=25, tracking=0, leading=29, stroke=0.2,
+                          fill="Signature Gold", caps=False)
 
         spine_title = add_text(doc, name="Spine Title", rect=[257, 253, 661, 287],
-                               field="Title", font="Noto Serif Display", style="SemiBold",
-                               size=24, tracking=80, leading=29)
+                               field="Title", font="Cinzel", style="Regular",
+                               size=24, tracking=50, leading=29)
         spine_author = add_text(doc, name="Spine Author", rect=[359, 530, 559, 556],
-                                field="Author", font="Noto Serif Display", style="Regular",
-                                size=13, tracking=80, leading=16)
+                                field="Author", font="Playfair Display SC", style="Regular",
+                                size=14, tracking=20, leading=16, caps=False)
         doc.apply([
             command("transform.set", ids=[spine_title], rotation=90, ref=4),
             command("transform.set", ids=[spine_author], rotation=90, ref=4),

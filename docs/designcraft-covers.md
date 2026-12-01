@@ -485,18 +485,29 @@ owed. No native run starts before that handoff.
   template (`rendered_bleed_mm`), so a later printer-bleed change cannot shift
   or clip the ebook cover.
 - **Starter restyled to the reference composition (`9478e8a`).** Full-bleed
-  front, Noto Serif Display gold caps using the reference template's sizes,
-  tracking, and `Cover Gold`/`Blurb Ivory` swatches, a tracked title, a
+  front, Cinzel gold caps, a Playfair Display SC author, a tracked title, a
   `VolumeDisplay` line with raw-volume fallback, and an ivory Noto Serif back
-  blurb. The reference's
-  literal `CARTEA` label is not inferred; the guide explains how to add it.
-  The reference wrap template supplied the fonts, colors, and type scale. The
+  blurb. The reference's literal `CARTEA` label is not inferred; the guide
+  explains how to add it. The reference wrap template supplied the colors; the
+  Canva PDF supplied the exact fonts and type scale. The
   fixture generator already binds Series/Volume once each, so the updated
   field-use assertion matches the contract. Independent acceptance was
   reaffirmed at production `9478e8a` (HEAD `ebe222a`, test-only comment fix):
   the four starter rows and conformance pass, and the visual comparison was
   checked. Production-owner review also confirmed the restyled asset and
   generator at the same revision; no production code changed. No native replay.
+- **Starter fonts matched to the Canva proof.** The Canva PDF (1200 × 1920)
+  names Cinzel Regular/Bold and Playfair Display SC; both are OFL. The starter
+  uses Cinzel for the series, volume, and title and Playfair Display SC for the
+  author, with Noto Serif for the blurb. Sizes and positions were scaled from
+  the PDF page to the 432 × 648 front; the Canva title's inner-line/gradient
+  effect is approximated with a thin ink stroke. The fonts are bundled under
+  `iriebook/resources/fonts/` with their OFL licenses. The Arch and macOS
+  dependency installers copy them to the user font folder; the README has the
+  generic command. Verification: core 1090/4 ignored, ui-common 362, Tauri 5,
+  conformance, and all eight acceptance rows; the Arch installer dry run
+  installs the bundled fonts. Scoped E2E acceptance at this revision is
+  pending.
 - **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
   `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw

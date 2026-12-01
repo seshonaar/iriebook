@@ -256,12 +256,34 @@ verify_tex_files() {
     log 'Required TeX files are available.'
 }
 
+install_irie_fonts() {
+    local script_dir
+    local source_dir
+    local font_dir="${XDG_DATA_HOME:-$HOME/.local/share}/fonts/iriebook"
+
+    script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+    source_dir="$script_dir/../iriebook/resources/fonts"
+    if [[ ! -d "$source_dir" ]]; then
+        log "Cover font folder is missing: $source_dir"
+        return
+    fi
+
+    log "Installing IrieBook cover fonts: Cinzel and Playfair Display SC"
+    run_cmd mkdir -p "$font_dir"
+    run_cmd install -m644 "$source_dir"/*.ttf "$source_dir"/OFL-*.txt "$font_dir"/
+    if command -v fc-cache >/dev/null 2>&1; then
+        run_cmd fc-cache -f "$font_dir" >/dev/null
+    else
+        log 'fc-cache is unavailable; install fontconfig and rerun if DesignCraft cannot see the fonts.'
+    fi
+}
+
 verify_e2e_commands() {
     local optional=(tauri-driver WebKitWebDriver)
     local command
     local missing=()
 
-    [[ "$INSTALL_E2E" == true ]] || return
+    [[ "$INSTALL_E2E" == true ]] || return 0
 
     if [[ "$DRY_RUN" == true ]]; then
         log 'Dry run: skipping optional E2E command verification.'
@@ -326,5 +348,6 @@ install_tauri_driver
 verify_commands
 verify_tex_files
 verify_e2e_commands
+install_irie_fonts
 
 log 'Dependency install finished. Cool runnings.'
