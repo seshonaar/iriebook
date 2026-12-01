@@ -28,6 +28,7 @@ pub mod companion_proposal_store;
 pub mod companion_target;
 pub mod config;
 pub mod credential_storage;
+pub mod designcraft;
 pub mod diff_source;
 mod edition_deletion;
 pub mod edition_files;
@@ -60,6 +61,9 @@ pub mod workspace_walk;
 
 // Re-export commonly used types for convenience
 pub use credential_storage::CredentialStore;
+pub use designcraft::{
+    DesignCraftAccess, DesignCraftCli, DesignCraftInspection, DesignCraftVersion,
+};
 pub use diff_source::{DiffSource, DiffSourceAccess};
 pub use git::GitClient;
 pub use github_auth::{DeviceFlowData, GitHubAuthenticator, PollResult};

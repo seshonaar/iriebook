@@ -56,6 +56,8 @@ pub mod validation {
     pub mod validator;
 }
 
+pub mod print_cover;
+
 pub mod comparison {
     pub mod differ;
 }

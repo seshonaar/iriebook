@@ -1,0 +1,341 @@
+use super::*;
+use proptest::prelude::*;
+
+fn close(actual: f64, expected: f64) {
+    assert!(
+        (actual - expected).abs() < 1e-9,
+        "expected {expected}, got {actual}"
+    );
+}
+
+fn six_by_nine() -> PaperTrim {
+    PaperTrim {
+        width_mm: 152.4,
+        height_mm: 228.6,
+    }
+}
+
+fn spec(spine: SpineWidth) -> PaperbackWrapSpec {
+    PaperbackWrapSpec {
+        trim: six_by_nine(),
+        bleed: Bleed::all(3.175),
+        fold_safety_mm: 5.0,
+        minimum_spine_lettering_mm: 6.35,
+        binding: PaperbackBinding::PerfectBound,
+        spine,
+    }
+}
+
+#[test]
+fn perfect_bound_geometry_places_folds_panels_and_bleed() {
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 25.0 })).unwrap();
+
+    close(geometry.spine_width_mm, 25.0);
+    close(geometry.page_width_mm, 329.8);
+    close(geometry.page_height_mm, 228.6);
+    close(geometry.media_width_mm, 336.15);
+    close(geometry.media_height_mm, 234.95);
+    assert_eq!(geometry.fold_guides_x_mm, [152.4, 177.4]);
+
+    assert_eq!(
+        geometry.back_panel,
+        Rect {
+            left: 0.0,
+            top: 0.0,
+            right: 152.4,
+            bottom: 228.6,
+        }
+    );
+    assert_eq!(
+        geometry.spine_panel,
+        Rect {
+            left: 152.4,
+            top: 0.0,
+            right: 177.4,
+            bottom: 228.6,
+        }
+    );
+    assert_eq!(
+        geometry.front_panel,
+        Rect {
+            left: 177.4,
+            top: 0.0,
+            right: 329.8,
+            bottom: 228.6,
+        }
+    );
+    assert_eq!(
+        geometry.bleed_bounds,
+        Rect {
+            left: -3.175,
+            top: -3.175,
+            right: 332.975,
+            bottom: 231.775,
+        }
+    );
+    assert_eq!(
+        geometry.spine_safe_area,
+        Rect {
+            left: 157.4,
+            top: 0.0,
+            right: 172.4,
+            bottom: 228.6,
+        }
+    );
+    assert!(geometry.spine_lettering_allowed);
+}
+
+#[test]
+fn spine_can_come_from_per_page_thickness_plus_allowance() {
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::PerPage {
+        page_count: 320,
+        thickness_per_page_mm: 0.1,
+        allowance_mm: 2.0,
+    }))
+    .unwrap();
+    close(geometry.spine_width_mm, 34.0);
+    close(geometry.page_width_mm, 338.8);
+}
+
+#[test]
+fn leaf_caliper_is_halved_before_multiplying_by_page_count() {
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::LeafCaliper {
+        page_count: 320,
+        leaf_caliper_mm: 0.2,
+        allowance_mm: 2.0,
+    }))
+    .unwrap();
+    close(geometry.spine_width_mm, 34.0);
+}
+
+#[test]
+fn direct_spine_override_uses_the_printer_guide_without_inference() {
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 12.0 })).unwrap();
+    close(geometry.spine_width_mm, 12.0);
+}
+
+#[test]
+fn fold_safety_that_consumes_the_spine_is_refused() {
+    let mut spec = spec(SpineWidth::Direct { width_mm: 10.0 });
+    spec.fold_safety_mm = 5.0;
+    assert_eq!(
+        calculate_paperback_wrap(&spec).unwrap_err(),
+        PrintCoverError::FoldSafetyExceedsSpine
+    );
+}
+
+#[test]
+fn unsupported_bindings_are_refused_instead_of_approximated() {
+    let mut spec = spec(SpineWidth::Direct { width_mm: 25.0 });
+    spec.binding = PaperbackBinding::Hinged;
+    assert_eq!(
+        calculate_paperback_wrap(&spec).unwrap_err(),
+        PrintCoverError::UnsupportedBinding
+    );
+}
+
+#[test]
+fn zero_page_count_and_non_positive_spine_widths_are_refused() {
+    assert_eq!(
+        calculate_paperback_wrap(&spec(SpineWidth::PerPage {
+            page_count: 0,
+            thickness_per_page_mm: 0.1,
+            allowance_mm: 0.0,
+        }))
+        .unwrap_err(),
+        PrintCoverError::InvalidPageCount
+    );
+    assert_eq!(
+        calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 0.0 })).unwrap_err(),
+        PrintCoverError::InvalidSpineWidth
+    );
+}
+
+#[test]
+fn spine_lettering_below_the_printer_minimum_is_reported_for_each_frame() {
+    let mut spec = spec(SpineWidth::Direct { width_mm: 5.0 });
+    spec.fold_safety_mm = 1.0;
+    spec.minimum_spine_lettering_mm = 6.35;
+    let geometry = calculate_paperback_wrap(&spec).unwrap();
+    assert!(!geometry.spine_lettering_allowed);
+
+    let frames = [
+        SpineFrame {
+            name: "Spine Title".into(),
+            rect: Rect {
+                left: 2.0,
+                top: 10.0,
+                right: 4.0,
+                bottom: 100.0,
+            },
+        },
+        SpineFrame {
+            name: "Spine Author".into(),
+            rect: Rect {
+                left: 2.0,
+                top: 120.0,
+                right: 4.0,
+                bottom: 200.0,
+            },
+        },
+    ];
+    let problems = check_spine_frames(&geometry, &frames);
+    assert_eq!(problems.len(), 2);
+    for problem in problems {
+        assert_eq!(
+            problem.kind,
+            SpineFrameProblemKind::LetteringBelowMinimum {
+                spine_width_mm: 5.0,
+                minimum_mm: 6.35,
+            }
+        );
+    }
+}
+
+#[test]
+fn spine_frames_must_stay_inside_the_fold_safe_area() {
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 25.0 })).unwrap();
+    let frames = [
+        SpineFrame {
+            name: "inside".into(),
+            rect: Rect {
+                left: 158.0,
+                top: 10.0,
+                right: 171.0,
+                bottom: 200.0,
+            },
+        },
+        SpineFrame {
+            name: "crosses fold".into(),
+            rect: Rect {
+                left: 150.0,
+                top: 10.0,
+                right: 171.0,
+                bottom: 200.0,
+            },
+        },
+    ];
+    let problems = check_spine_frames(&geometry, &frames);
+    assert_eq!(problems.len(), 1);
+    assert_eq!(problems[0].frame, "crosses fold");
+    match &problems[0].kind {
+        SpineFrameProblemKind::OutsideSafeArea { overflow } => {
+            close(overflow.left_mm, 7.4);
+            close(overflow.top_mm, 0.0);
+            close(overflow.right_mm, 0.0);
+            close(overflow.bottom_mm, 0.0);
+        }
+        other => panic!("unexpected problem: {other:?}"),
+    }
+}
+
+#[test]
+fn asymmetric_bleed_expands_the_background_independently() {
+    let mut spec = spec(SpineWidth::Direct { width_mm: 25.0 });
+    spec.bleed = Bleed {
+        top_mm: 2.0,
+        right_mm: 3.0,
+        bottom_mm: 4.0,
+        left_mm: 5.0,
+    };
+    let geometry = calculate_paperback_wrap(&spec).unwrap();
+    assert_eq!(
+        geometry.bleed_bounds,
+        Rect {
+            left: -5.0,
+            top: -2.0,
+            right: 332.8,
+            bottom: 232.6,
+        }
+    );
+    close(geometry.media_width_mm, 337.8);
+    close(geometry.media_height_mm, 234.6);
+}
+
+#[test]
+fn template_baseline_reads_the_proof_page_and_fold_guides() {
+    let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
+    close(baseline.page_width_mm, 317.5);
+    close(baseline.page_height_mm, 228.6);
+    close(baseline.fold_guides_x_mm[0], 152.4);
+    close(baseline.fold_guides_x_mm[1], 165.1);
+    close(baseline.spine_width_mm, 12.7);
+}
+
+#[test]
+fn template_shift_moves_front_by_the_delta_and_spine_by_half() {
+    let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
+    let shift = geometry.template_shift(&baseline);
+    close(shift.page_width_delta_mm, 6.35);
+    close(shift.front_by_mm, 6.35);
+    close(shift.spine_by_mm, 3.175);
+}
+
+#[test]
+fn template_page_height_and_both_panel_widths_must_match_the_requested_trim() {
+    assert!(matches!(
+        read_template_baseline(six_by_nine(), 900.0, 700.0, &[432.0, 468.0]),
+        Err(PrintCoverError::TemplateHeight { .. })
+    ));
+    assert_eq!(
+        read_template_baseline(six_by_nine(), 900.0, 648.0, &[400.0, 468.0]),
+        Err(PrintCoverError::TemplatePanelWidth {
+            panel: "back",
+            expected_mm: 152.4,
+            found_mm: points_to_mm(400.0),
+        })
+    );
+    match read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 500.0]) {
+        Err(PrintCoverError::TemplatePanelWidth {
+            panel,
+            expected_mm,
+            found_mm,
+        }) => {
+            assert_eq!(panel, "front");
+            close(expected_mm, 152.4);
+            close(found_mm, points_to_mm(400.0));
+        }
+        other => panic!("unexpected result: {other:?}"),
+    }
+}
+
+#[test]
+fn template_fold_guides_must_be_exactly_two_and_ordered() {
+    assert_eq!(
+        read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0]),
+        Err(PrintCoverError::TemplateFoldGuides { found: 1 })
+    );
+    assert_eq!(
+        read_template_baseline(six_by_nine(), 900.0, 648.0, &[468.0, 432.0]),
+        Err(PrintCoverError::TemplateFoldGuideOrder)
+    );
+    assert_eq!(
+        read_template_baseline(six_by_nine(), 900.0, 648.0, &[0.0, 468.0]),
+        Err(PrintCoverError::TemplateFoldGuideOutsidePage)
+    );
+}
+
+proptest! {
+    #[test]
+    fn panels_tile_the_page_and_media_wraps_the_bleed(
+        trim_width in 50.0f64..300.0,
+        trim_height in 50.0f64..400.0,
+        spine_width in 3.0f64..60.0,
+        bleed in 0.0f64..20.0,
+    ) {
+        let spec = PaperbackWrapSpec {
+            trim: PaperTrim { width_mm: trim_width, height_mm: trim_height },
+            bleed: Bleed::all(bleed),
+            fold_safety_mm: 0.5,
+            minimum_spine_lettering_mm: 0.0,
+            binding: PaperbackBinding::PerfectBound,
+            spine: SpineWidth::Direct { width_mm: spine_width },
+        };
+        let geometry = calculate_paperback_wrap(&spec).unwrap();
+        prop_assert!((geometry.back_panel.width() + geometry.spine_panel.width() + geometry.front_panel.width() - geometry.page_width_mm).abs() < 1e-9);
+        prop_assert!((geometry.media_width_mm - geometry.page_width_mm - 2.0 * bleed).abs() < 1e-9);
+        prop_assert!((geometry.media_height_mm - geometry.page_height_mm - 2.0 * bleed).abs() < 1e-9);
+        prop_assert!(geometry.spine_safe_area.width() > 0.0);
+    }
+}

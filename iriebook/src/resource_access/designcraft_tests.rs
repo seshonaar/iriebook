@@ -1,0 +1,434 @@
+use super::*;
+use crate::engines::print_cover::{PaperTrim, read_template_baseline};
+use serde_json::json;
+use std::fs::File;
+use std::io::Write;
+use std::path::PathBuf;
+use tempfile::TempDir;
+use zip::write::FileOptions;
+
+fn write_template(path: &Path, mimetype: &str, meta: Value, document: Value) {
+    let file = File::create(path).unwrap();
+    let mut zip = zip::ZipWriter::new(file);
+    let stored = FileOptions::<()>::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("mimetype", stored).unwrap();
+    zip.write_all(mimetype.as_bytes()).unwrap();
+    let deflated =
+        FileOptions::<()>::default().compression_method(zip::CompressionMethod::Deflated);
+    zip.start_file("meta.json", deflated).unwrap();
+    zip.write_all(serde_json::to_string(&meta).unwrap().as_bytes())
+        .unwrap();
+    zip.start_file("document.json", deflated).unwrap();
+    zip.write_all(serde_json::to_string(&document).unwrap().as_bytes())
+        .unwrap();
+    zip.finish().unwrap();
+}
+
+fn valid_template(directory: &TempDir) -> PathBuf {
+    let path = directory.path().join("wrap.designcraft");
+    write_template(
+        &path,
+        DESIGNCRAFT_MIMETYPE,
+        json!({"format":"designcraft","generator":"DesignCraft test","version":2}),
+        json!({"settings":{"facingPages":false},"spreads":[]}),
+    );
+    path
+}
+
+#[allow(clippy::too_many_arguments)]
+fn inspection_results(
+    page_count: u32,
+    facing_pages: bool,
+    fold_guides: Value,
+    items: Value,
+    fields: Value,
+    fonts: Value,
+    links: Value,
+    preflight: Value,
+) -> Value {
+    json!([
+        {
+            "pageCount": page_count,
+            "settings": {"facingPages": facing_pages, "pageWidth": 900.0, "pageHeight": 648.0},
+            "spreads": [{"items": items}]
+        },
+        fold_guides,
+        fields,
+        fonts,
+        links,
+        preflight
+    ])
+}
+
+fn default_items() -> Value {
+    json!([
+        {"name":"back","kind":"<group>","bounds":[0.0,0.0,432.0,648.0],"items":[
+            {"name":"Back Blurb","kind":"<text frame>","bounds":[45.0,87.0,387.0,565.0]}
+        ]},
+        {"name":"front","kind":"<group>","bounds":[468.0,0.0,900.0,648.0],"items":[
+            {"name":"Front Title","kind":"<text frame>","bounds":[488.0,472.0,880.0,570.0]}
+        ]},
+        {"name":"spine","kind":"<group>","bounds":[432.0,0.0,468.0,648.0],"items":[
+            {"name":"Spine Title","kind":"<text frame>","bounds":[435.0,89.0,465.0,493.0]}
+        ]},
+        {"name":"background","kind":"<rectangle>","bounds":[-9.0,-9.0,909.0,657.0]}
+    ])
+}
+
+fn default_fields() -> Value {
+    json!([
+        {"kind":"text","name":"Title","uses":2},
+        {"kind":"text","name":"Series","uses":1},
+        {"kind":"text","name":"Volume","uses":1},
+        {"kind":"text","name":"Author","uses":2},
+        {"kind":"text","name":"Blurb","uses":1}
+    ])
+}
+
+#[cfg(unix)]
+fn fake_cli(directory: &TempDir, body: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = directory.path().join("fake-designcraft");
+    std::fs::write(&path, body).unwrap();
+    let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+    permissions.set_mode(0o755);
+    std::fs::set_permissions(&path, permissions).unwrap();
+    path
+}
+
+#[cfg(unix)]
+fn cli_script(results: &Value) -> String {
+    format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\ncat <<'JSON'\n{}\nJSON\n",
+        serde_json::to_string(results).unwrap()
+    )
+}
+
+#[cfg(unix)]
+#[test]
+fn reads_document_guides_fields_and_clean_resources() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = inspection_results(
+        1,
+        false,
+        json!([
+            {"orientation":"vertical","position":432.0},
+            {"orientation":"vertical","position":468.0}
+        ]),
+        default_items(),
+        default_fields(),
+        json!([]),
+        json!([]),
+        json!({"errors":0,"warnings":0,"issues":[]}),
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let inspection = cli.inspect_template(&template).unwrap();
+    assert_eq!(
+        inspection.version,
+        DesignCraftVersion {
+            major: 0,
+            minor: 22,
+            patch: 0
+        }
+    );
+    assert_eq!(inspection.page_count, 1);
+    assert!(!inspection.facing_pages);
+    assert_eq!(inspection.fold_guides_x_pt, vec![432.0, 468.0]);
+    assert!(inspection.missing_regions().is_empty());
+    assert!(inspection.missing_required_fields().is_empty());
+    assert!(inspection.blocking_issues().is_empty());
+    assert_eq!(inspection.data_fields.len(), 5);
+    let spine_items = inspection.region_items(DesignCraftRegion::Spine);
+    assert!(spine_items.iter().any(|item| item.name == "Spine Title"));
+
+    let baseline = read_template_baseline(
+        PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        inspection.page_width_pt,
+        inspection.page_height_pt,
+        &inspection.fold_guides_x_pt,
+    )
+    .unwrap();
+    assert!((baseline.spine_width_mm - 12.7).abs() < 1e-9);
+}
+
+#[cfg(unix)]
+#[test]
+fn reports_missing_regions_and_required_fields() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = inspection_results(
+        1,
+        false,
+        json!([
+            {"orientation":"vertical","position":432.0},
+            {"orientation":"vertical","position":468.0}
+        ]),
+        json!([{"name":"front","kind":"<group>","bounds":[468.0,0.0,900.0,648.0]}]),
+        json!([{"kind":"text","name":"Title","uses":1}]),
+        json!([]),
+        json!([]),
+        json!({"errors":0,"warnings":0,"issues":[]}),
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let inspection = cli.inspect_template(&template).unwrap();
+    assert_eq!(
+        inspection.missing_regions(),
+        vec!["back", "spine", "background"]
+    );
+    assert_eq!(inspection.missing_required_fields(), vec!["Author"]);
+    let issues = inspection.blocking_issues();
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::MissingRegion)
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::MissingDataField)
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::FieldPlacement)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn reports_fonts_links_and_preflight_problems() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = inspection_results(
+        1,
+        false,
+        json!([
+            {"orientation":"vertical","position":432.0},
+            {"orientation":"vertical","position":468.0}
+        ]),
+        default_items(),
+        default_fields(),
+        json!([
+            {"family":"Missing Serif","style":"Regular","missing":true,"styleMissing":false,
+             "restrictedLicence":true,"bitmapOnly":false,"source":null,"matchStatus":"missing"}
+        ]),
+        json!([
+            {"asset":32,"name":"front.png","path":"/private/front.png","storage":"linked",
+             "status":"missing","refused":"file not found"}
+        ]),
+        json!({"errors":1,"warnings":0,"issues":[
+            {"severity":"error","kind":"overset","message":"Overset text: 20 characters","item":14,"page":0}
+        ]}),
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let inspection = cli.inspect_template(&template).unwrap();
+    let issues = inspection.blocking_issues();
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::MissingFont)
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::RestrictedFont)
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::BrokenLink)
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::Preflight)
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn reports_page_count_facing_and_fold_guide_problems() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = inspection_results(
+        2,
+        true,
+        json!([{"orientation":"vertical","position":432.0}]),
+        default_items(),
+        default_fields(),
+        json!([]),
+        json!([]),
+        json!({"errors":0,"warnings":0,"issues":[]}),
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let inspection = cli.inspect_template(&template).unwrap();
+    let issues = inspection.blocking_issues();
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::PageCount)
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::FacingPages)
+    );
+    assert!(
+        issues
+            .iter()
+            .any(|issue| issue.kind == DesignCraftResourceIssueKind::FoldGuides)
+    );
+}
+
+#[test]
+fn archive_envelope_rejects_wrong_mimetype_and_format_version() {
+    let directory = TempDir::new().unwrap();
+    let wrong_mimetype = directory.path().join("wrong-mimetype.designcraft");
+    write_template(
+        &wrong_mimetype,
+        "application/zip",
+        json!({"format":"designcraft","version":2}),
+        json!({}),
+    );
+    assert!(matches!(
+        validate_template_archive(&wrong_mimetype),
+        Err(IrieBookError::DesignCraftTemplate(_))
+    ));
+
+    let wrong_version = directory.path().join("wrong-version.designcraft");
+    write_template(
+        &wrong_version,
+        DESIGNCRAFT_MIMETYPE,
+        json!({"format":"designcraft","version":99}),
+        json!({}),
+    );
+    assert!(matches!(
+        validate_template_archive(&wrong_version),
+        Err(IrieBookError::DesignCraftTemplate(_))
+    ));
+}
+
+#[test]
+fn archive_envelope_rejects_missing_and_malformed_entries() {
+    let directory = TempDir::new().unwrap();
+    let path = directory.path().join("broken.designcraft");
+    let file = File::create(&path).unwrap();
+    let mut zip = zip::ZipWriter::new(file);
+    let stored = FileOptions::<()>::default().compression_method(zip::CompressionMethod::Stored);
+    zip.start_file("mimetype", stored).unwrap();
+    zip.write_all(DESIGNCRAFT_MIMETYPE.as_bytes()).unwrap();
+    zip.finish().unwrap();
+
+    let error = validate_template_archive(&path).unwrap_err();
+    assert!(error.to_string().contains("meta.json"));
+}
+
+#[cfg(unix)]
+#[test]
+fn unsupported_cli_version_is_actionable() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let script = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.21.9'\n  exit 0\nfi\nexit 0\n";
+    let cli = DesignCraftCli::new(fake_cli(&directory, script));
+
+    let error = cli.inspect_template(&template).unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftUnavailable(_)));
+    assert!(error.to_string().contains("0.21.9"));
+}
+
+#[cfg(unix)]
+#[test]
+fn missing_cli_is_actionable() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let cli = DesignCraftCli::new(directory.path().join("does-not-exist"));
+
+    let error = cli.inspect_template(&template).unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftUnavailable(_)));
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_and_malformed_cli_responses_are_reported() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+
+    let failing = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\necho 'preflight exploded' >&2\nexit 7\n";
+    let error = DesignCraftCli::new(fake_cli(&directory, failing))
+        .inspect_template(&template)
+        .unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftCommand(_)));
+    assert!(error.to_string().contains("preflight exploded"));
+
+    let malformed = "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\necho 'not json'\n";
+    let error = DesignCraftCli::new(fake_cli(&directory, malformed))
+        .inspect_template(&template)
+        .unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftCommand(_)));
+}
+
+#[test]
+fn region_names_cover_the_template_contract_and_case_variants() {
+    assert_eq!(region_from_name("back"), Some(DesignCraftRegion::Back));
+    assert_eq!(
+        region_from_name("Back Blurb"),
+        Some(DesignCraftRegion::Back)
+    );
+    assert_eq!(
+        region_from_name("Front Title"),
+        Some(DesignCraftRegion::Front)
+    );
+    assert_eq!(
+        region_from_name("Spine Title"),
+        Some(DesignCraftRegion::Spine)
+    );
+    assert_eq!(
+        region_from_name("Full-Bleed Background"),
+        Some(DesignCraftRegion::Background)
+    );
+    assert_eq!(region_from_name("Unrelated"), None);
+}
+
+#[test]
+fn version_parser_accepts_cli_prefix_and_suffixes() {
+    assert_eq!(
+        DesignCraftVersion::parse("designcraft-cli 0.22.0"),
+        Some(DesignCraftVersion {
+            major: 0,
+            minor: 22,
+            patch: 0
+        })
+    );
+    assert_eq!(
+        DesignCraftVersion::parse("DesignCraft 0.23.1-beta"),
+        Some(DesignCraftVersion {
+            major: 0,
+            minor: 23,
+            patch: 1
+        })
+    );
+    assert!(
+        !DesignCraftVersion {
+            major: 0,
+            minor: 21,
+            patch: 9
+        }
+        .is_supported()
+    );
+    assert!(
+        DesignCraftVersion {
+            major: 0,
+            minor: 22,
+            patch: 0
+        }
+        .is_supported()
+    );
+}

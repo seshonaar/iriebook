@@ -112,6 +112,18 @@ pub enum IrieBookError {
     #[error("Validation error: {0}")]
     Validation(String),
 
+    /// DesignCraft executable is absent or unusable.
+    #[error("DesignCraft is unavailable: {0}")]
+    DesignCraftUnavailable(String),
+
+    /// DesignCraft template cannot be read or does not follow the contract.
+    #[error("DesignCraft template problem: {0}")]
+    DesignCraftTemplate(String),
+
+    /// DesignCraft ran but failed or returned an unusable response.
+    #[error("DesignCraft command failed: {0}")]
+    DesignCraftCommand(String),
+
     /// Git revision not found
     #[error("Git revision not found: {0}")]
     GitRevisionNotFound(String),
