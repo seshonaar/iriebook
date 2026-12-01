@@ -489,9 +489,12 @@ owed. No native run starts before that handoff.
   tracking, and `Cover Gold`/`Blurb Ivory` swatches, a tracked title, a generic
   `— N —` volume marker, and an ivory Noto Serif back blurb. The reference's
   literal `CARTEA` label is not inferred; the guide explains how to add it.
-  The reference wrap template supplied the fonts, colors, and type scale.
-  Independent acceptance predates the restyle; a scoped reaffirmation is
-  pending.
+  The reference wrap template supplied the fonts, colors, and type scale. The
+  fixture generator already binds Series/Volume once each, so the updated
+  field-use assertion matches the contract. Independent acceptance was
+  reaffirmed at production `9478e8a` (HEAD `ebe222a`, test-only comment fix):
+  the four starter rows and conformance pass, and the visual comparison was
+  checked. No native replay.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
