@@ -506,8 +506,11 @@ owed. No native run starts before that handoff.
   dependency installers copy them to the user font folder; the README has the
   generic command. Verification: core 1090/4 ignored, ui-common 362, Tauri 5,
   conformance, and all eight acceptance rows; the Arch installer dry run
-  installs the bundled fonts. Scoped E2E acceptance at this revision is
-  pending.
+  installs the bundled fonts. Scoped E2E acceptance was issued at production
+  `8f55093` / test `71be4fa`: the starter asserts Cinzel Regular/Bold, Playfair
+  Display SC Regular, and Noto Serif Regular all resolve; preview remains
+  864 × 1296. Production-owner review confirmed at `8f55093`. The front title's
+  approach to the trim's right edge is recorded as a non-blocking design note.
 - **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
   `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw
