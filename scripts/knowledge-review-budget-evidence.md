@@ -1,6 +1,6 @@
 # Knowledge-review budget acceptance
 
-Scoped acceptance for `eb65f4e` (`fix(translation): budget knowledge review by its compact answer`).
+Scoped acceptance for `ef9da03` (`fix(translation): budget knowledge review by its compact answer`).
 
 ## Decision
 
