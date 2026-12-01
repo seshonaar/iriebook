@@ -533,7 +533,8 @@ owed. No native run starts before that handoff.
   composition (the front group carries both), role detection ignores the
   `* Shadow` names, and the field-use updates are data. The reviewer noted the
   exact-use assertions now encode cosmetic detail, a non-blocking test-owner
-  observation. Scoped E2E re-acceptance for the final asset is pending.
+  observation. Production-owner review confirmed at `cd227b8`; scoped E2E
+  re-acceptance for the final asset is pending.
 - **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
   `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw
@@ -578,8 +579,8 @@ owed. No native run starts before that handoff.
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
   inspected the shipped template (four roles, all five merge fields with
-  `Title`/`Author` uses 2, `Series`/`VolumeDisplay` uses 1, and `Blurb` 1, embedded links,
-  six-by-nine conformance). The independent acceptance run at `2eb7299` passed
+  `Title` 2, `Series` 1, `VolumeDisplay` 2, `Author` 3, and `Blurb` 1, embedded
+  links, six-by-nine conformance). The independent acceptance run at `2eb7299` passed
   4/4 headless, including a 5 mm printer bleed: the ebook front stayed
   864 × 1296 and the wrap validated PDF/X-4 at 946.35 × 676.35 pt
   ((2 × 152.4 + 19.05) + 2 × 5 mm). A separate 25.4 mm-spine smoke run produced
