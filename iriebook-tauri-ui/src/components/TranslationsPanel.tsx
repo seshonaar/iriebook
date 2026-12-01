@@ -4,7 +4,7 @@ import { BookOpen, Settings, ShieldCheck, Sparkles } from "lucide-react";
 import { useAppContext } from "../contexts/AppContext";
 import { setActiveTab, setBooks, setViewedBook } from "../contexts/actions";
 import { EditionEditor, type EditionEditorActions } from "./editor/EditionEditor";
-import { TranslationSettingsDialog } from "./editor/TranslationSettingsDialog";
+import { TranslationSettingsDialog, type TranslationSettingsTab } from "./editor/TranslationSettingsDialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
 import { toast } from "sonner";
@@ -22,6 +22,7 @@ export function TranslationsPanel() {
   const [visited, setVisited] = useState<{ path: string; library: string }[]>([]);
   const activeEditorRef = useRef<EditionEditorActions>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState<TranslationSettingsTab>("appearance");
   const [settingsRevision, setSettingsRevision] = useState(0);
   const editionPath = activeEdition?.path ?? null;
   useEffect(() => {
@@ -41,7 +42,7 @@ export function TranslationsPanel() {
             }} />
           <Button type="button" variant="outline" size="icon"
             aria-label={t("translation.settings.open")} title={t("translation.settings.open")}
-            onClick={() => setSettingsOpen(true)}>
+            onClick={() => { setSettingsTab("appearance"); setSettingsOpen(true); }}>
             <Settings aria-hidden="true" />
           </Button>
         </section>
@@ -106,13 +107,13 @@ export function TranslationsPanel() {
             <EditionEditor bookPath={path} libraryPath={library} attached={library === state.selectedFolder} active={isActive}
               ref={isActive ? activeEditorRef : undefined}
               targetLanguage={targetLanguage}
-              onOpenTranslationSettings={() => setSettingsOpen(true)}
+              onOpenTranslationSettings={() => { setSettingsTab("connections"); setSettingsOpen(true); }}
               settingsRevision={settingsRevision} />
           </div>
         );
       })}
 
-      <TranslationSettingsDialog open={settingsOpen} onOpenChange={next => {
+      <TranslationSettingsDialog open={settingsOpen} initialTab={settingsTab} onOpenChange={next => {
         setSettingsOpen(next);
         if (!next) setSettingsRevision(value => value + 1);
       }} />

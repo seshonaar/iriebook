@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type CSSProperties, type Ref, type UIEvent } from "react";
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type Ref, type UIEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -44,7 +44,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "../ui/dropdown-menu";
-import { Switch } from "../ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { ConfirmDialog } from "../ConfirmDialog";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
@@ -52,7 +51,7 @@ import { useTranslationAuto } from "../../hooks/useTranslationAuto";
 import { useTranslationConnections } from "../../hooks/useTranslationConnections";
 import { isKnowledgeRevisionFinished, knowledgeReviewForAcceptance, useKnowledgeRevision } from "../../hooks/useKnowledgeRevision";
 import { overlayLabel } from "./overlayText";
-import { manuscriptFontSizes, manuscriptThemes, setManuscriptFontSize, setManuscriptTheme, useManuscriptFontSize, useManuscriptTheme } from "./manuscriptPreferences";
+import { useManuscriptFontSize, useManuscriptTheme, useScrollSync } from "./manuscriptPreferences";
 
 const REVIEW_VISIBLE_KEY = "iriebook.review-highlights";
 
@@ -124,9 +123,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const [fullscreen, setFullscreen] = useState(false);
   const fontSize = useManuscriptFontSize();
   const manuscriptTheme = useManuscriptTheme();
-  const [scrollSynced, setScrollSynced] = useState(true);
-  const scrollSyncId = useId();
-  const fontSizeId = useId();
+  const scrollSynced = useScrollSync();
   const workspaceDialog = useRef<HTMLDialogElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const [toolTab, setToolTab] = useState<ToolTab>("translate");
@@ -196,6 +193,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const sourceScroller = useRef<HTMLElement | null>(null);
   const translationScroller = useRef<HTMLElement | null>(null);
   const mirroredScroll = useRef(new WeakMap<HTMLElement, number>());
+  useEffect(() => { mirroredScroll.current = new WeakMap(); }, [scrollSynced]);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
   const chapterIndex = editor.view?.chapters.findIndex(item => item.id === chapter?.id) ?? -1;
   const chapterNumber = chapterIndex >= 0 ? chapterIndex + 1 : 1;
@@ -807,31 +805,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                 </ol>
                 <p data-testid="chapter-workflow-hint" title={workflowHint} className="min-w-0 flex-[1_1_8rem] truncate text-xs text-muted-foreground">{workflowHint}</p>
                 <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                  {chapterTab === "manuscript" && (
-                    <>
-                      <div className="flex items-center gap-1.5">
-                        <label htmlFor={scrollSyncId} className="cursor-pointer">{t("editor.syncScroll")}</label>
-                        <Switch id={scrollSyncId} role="switch" checked={scrollSynced} onCheckedChange={checked => {
-                          mirroredScroll.current = new WeakMap();
-                          setScrollSynced(checked);
-                        }} />
-                      </div>
-                      <label className="flex items-center gap-1.5">
-                        {t("editor.manuscriptTheme.label")}
-                        <select value={manuscriptTheme} onChange={event => setManuscriptTheme(event.target.value)}
-                          className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground">
-                          {manuscriptThemes.map(theme => <option key={theme} value={theme}>{t(`editor.manuscriptTheme.${theme}`)}</option>)}
-                        </select>
-                      </label>
-                    </>
-                  )}
-                  <label htmlFor={fontSizeId} className="flex items-center gap-1.5">
-                    {t("editor.fontSize")}
-                    <select id={fontSizeId} value={fontSize} onChange={event => setManuscriptFontSize(event.target.value)}
-                      className="h-7 rounded-md border border-input bg-background px-1.5 text-xs text-foreground">
-                      {manuscriptFontSizes.map(size => <option key={size} value={size}>{t("editor.fontSizeOption", { size })}</option>)}
-                    </select>
-                  </label>
                   <Button ref={fullscreenButton} type="button" variant="outline" size="sm" onClick={toggleFullscreen}>
                     {fullscreen ? <Minimize2 /> : <Maximize2 />}
                     {t(fullscreen ? "editor.exitFullscreen" : "editor.enterFullscreen")}

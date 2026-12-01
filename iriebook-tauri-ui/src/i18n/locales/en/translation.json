@@ -64,9 +64,20 @@
   },
   "settings": {
     "title": "Translation settings",
-    "description": "Connections, models, and the role each one serves.",
+    "description": "Appearance and AI connections for this machine.",
     "open": "Translation settings",
     "configure": "Configure connections",
+    "tab": {
+      "appearance": "Appearance",
+      "connections": "AI Connection"
+    },
+    "appearance": {
+      "title": "Appearance",
+      "description": "Reading and editing preferences stored on this machine.",
+      "syncScrollHint": "Keep the source and translation panes aligned while scrolling.",
+      "fontSizeHint": "Applies to both Markdown editors.",
+      "themeHint": "Changes the manuscript paper style."
+    },
     "missing": {
       "translate": "No translator connection is assigned yet.",
       "assess": "No assessor connection is assigned yet.",
