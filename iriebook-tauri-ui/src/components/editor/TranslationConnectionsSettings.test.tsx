@@ -63,7 +63,8 @@ describe("TranslationConnectionsSettings", () => {
     render(<TranslationConnectionsSettings />);
     await screen.findByText("Primary", { selector: "strong" });
 
-    await user.click(screen.getByRole("button", { name: "translation.connections.edit" }));
+    await user.click(screen.getByRole("button", { name: "translation.connections.menuFor" }));
+    await user.click(await screen.findByRole("menuitem", { name: "translation.connections.edit" }));
     const model = screen.getByLabelText("translation.connections.model");
     await user.clear(model);
     await user.type(model, "anthropic/claude-2");
@@ -88,7 +89,8 @@ describe("TranslationConnectionsSettings", () => {
     render(<TranslationConnectionsSettings />);
     await screen.findByText("Primary", { selector: "strong" });
 
-    await user.click(screen.getByRole("button", { name: "translation.connections.edit" }));
+    await user.click(screen.getByRole("button", { name: "translation.connections.menuFor" }));
+    await user.click(await screen.findByRole("menuitem", { name: "translation.connections.edit" }));
     await user.type(screen.getByLabelText("translation.connections.model"), "-stale");
     await user.click(screen.getByRole("button", { name: "translation.connections.save" }));
 
@@ -109,13 +111,32 @@ describe("TranslationConnectionsSettings", () => {
     render(<TranslationConnectionsSettings />);
     await screen.findByText("Primary", { selector: "strong" });
 
-    const secret = screen.getByLabelText("translation.connections.secretFor");
+    await user.click(screen.getByRole("button", { name: "translation.connections.menuFor" }));
+    await user.click(await screen.findByRole("menuitem", { name: "translation.connections.storeSecret" }));
+    const secret = await screen.findByLabelText("translation.connections.secretFor");
     await user.type(secret, "sk-live-secret");
     await user.click(screen.getByRole("button", { name: "translation.connections.storeSecret" }));
 
     await waitFor(() => expect(mocked.translationConnectionsStoreSecret).toHaveBeenCalledWith("connection-1", "sk-live-secret"));
-    await waitFor(() => expect((screen.getByLabelText("translation.connections.secretFor") as HTMLInputElement).value).toBe(""));
+    await waitFor(() => expect(screen.queryByLabelText("translation.connections.secretFor")).not.toBeInTheDocument());
     expect(screen.queryByDisplayValue("sk-live-secret")).toBeNull();
+  });
+
+  it("keeps every connection action in one row menu", async () => {
+    mocked.translationConnectionsRemove.mockResolvedValue({
+      status: "ok",
+      data: settings({ connections: [], roles: { translator: null, assessor: null, knowledge: null } }),
+    });
+    const user = userEvent.setup();
+    render(<TranslationConnectionsSettings />);
+    await screen.findByText("Primary", { selector: "strong" });
+
+    await user.click(screen.getByRole("button", { name: "translation.connections.menuFor" }));
+    for (const action of ["edit", "storeSecret", "clearSecret", "remove"]) {
+      expect(await screen.findByRole("menuitem", { name: `translation.connections.${action}` })).toBeInTheDocument();
+    }
+    await user.click(screen.getByRole("menuitem", { name: "translation.connections.remove" }));
+    await waitFor(() => expect(mocked.translationConnectionsRemove).toHaveBeenCalledWith("connection-1", "revision-1"));
   });
 });
 
