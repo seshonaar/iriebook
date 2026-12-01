@@ -12,7 +12,12 @@
 use iriebook::utilities::cover_effective::{
     EffectiveEbookCover, LegacyProfileArtwork,
 };
-use iriebook::resource_access::cover_store::{cover_root, ensure_cover_store, save_cover_config};
+use iriebook::resource_access::cover_store::{
+    commit_wrap_export, cover_root, ensure_cover_store, load_cover_config, save_cover_config,
+};
+use iriebook::utilities::cover_storage::{
+    CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, COVER_EXPORT_PATH,
+};
 use iriebook::engines::print_cover::{calculate_paperback_wrap, check_spine_frames};
 use iriebook::resource_access::designcraft::{
     DesignCraftCli, DesignCraftInspector,
@@ -537,4 +542,61 @@ fn an_unnamed_spine_child_is_surfaced_and_checked() {
     let problems = check_spine_frames(&geometry, &frames);
     assert!(problems.iter().any(|problem| problem.frame == child.name),
         "the engine must report the unnamed wide child: {problems:?}");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "conflict");
+    ensure_cover_store(&book_path).unwrap();
+    let template = fixture_dir().join("E2E.designcraft");
+    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+
+    // An approved export exists: publish its PDF and snapshot the config the manager would keep.
+    let begun = load_cover_config(&book_path).unwrap().expect("seeded config");
+    let mut approved = begun.clone();
+    approved.interior_page_count = Some(320);
+    approved.last_export = Some(CoverLastExport {
+        path: COVER_EXPORT_PATH.to_string(),
+        exported_at: "2026-12-01T00:00:00Z".to_string(),
+        snapshot: CoverExportSnapshot::from_inputs(
+            &begun.print_setup,
+            &begun.template.sha256,
+            320,
+            CoverMetadataSnapshot {
+                title: "Synthetic cover title".to_string(),
+                series: String::new(),
+                volume: String::new(),
+                author: "Cover Acceptance".to_string(),
+                blurb: String::new(),
+            },
+        ),
+    });
+    save_cover_config(&book_path, &approved).unwrap();
+    let exports = cover_root(&book_path).join("exports");
+    fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    fs::write(&destination, b"first wrap").unwrap();
+
+    // A newer setup is saved while an export is in flight: the export's captured config is stale.
+    let mut newer = approved.clone();
+    newer.print_setup.printer = "Newer printer".to_string();
+    save_cover_config(&book_path, &newer).unwrap();
+
+    let staged = exports.join(".wrap.tmp-conflict.pdf");
+    fs::write(&staged, b"second wrap").unwrap();
+    let error = commit_wrap_export(&book_path, &staged, &destination, &approved, &approved)
+        .expect_err("a config that changed under the lock must refuse the export");
+    assert!(error.to_string().contains("changed since the export began"), "{error}");
+
+    // Nothing published: the last good PDF survives untouched.
+    assert_eq!(fs::read(&destination).unwrap(), b"first wrap",
+        "a refused conflict must not publish or replace the last good PDF");
+    // The newer setup survives; the export did not roll it back.
+    assert_eq!(load_cover_config(&book_path).unwrap().expect("config"), newer,
+        "the newer setup and its last-export snapshot must survive a refused export");
+    // No staged artifact from the commit beside the export.
+    assert!(!exports.join(".wrap.previous.pdf").exists(),
+        "a refused conflict must not leave a previous-PDF artifact");
 }
