@@ -28,7 +28,10 @@
   the real renderer test. Review:
   `../devlogs/2026-12-01-designcraft-covers-output-first-review.md`.
   The decomposition reviewer confirmed both conditions and scoped approval
-  at `054e706`. Scoped real-CLI re-acceptance of that revision is pending.
+  at `054e706`. The acceptance reviewer re-ran five affected real-CLI checks
+  and three profile-dimension tests successfully, and reissued scoped
+  acceptance at `054e706` / tests `056dcda`. Both scoped approvals are
+  recorded; this closes the output-first cover flow slice.
 
 ## First milestone: one book, two outputs
 
