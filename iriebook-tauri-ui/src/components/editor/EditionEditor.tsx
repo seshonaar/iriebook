@@ -5,7 +5,6 @@ import {
   ArrowRight,
   BookmarkPlus,
   CheckCircle2,
-  ChevronDown,
   ListChecks,
   LoaderCircle,
   Maximize2,
@@ -13,6 +12,7 @@ import {
   Minimize2,
   RefreshCw,
   Save,
+  X,
 } from "lucide-react";
 import { commands, events, type EditorChapter, type OverlaySpan } from "../../bindings";
 import { cn } from "../../lib/utils";
@@ -63,6 +63,8 @@ function saveReviewVisible(visible: boolean) {
 
 export interface EditionEditorActions {
   validateStructure: () => void;
+  openAutoTranslation: () => void;
+  openBookSetup: () => void;
 }
 
 type ToolTab = "translate" | "assess" | "knowledge" | "source";
@@ -166,11 +168,15 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const assessmentActions = useRef<TranslationAssessmentActions>(null);
   const structureValidationActions = useRef<StructureValidationActions>(null);
   const [structureValidationOpen, setStructureValidationOpen] = useState(false);
+  const [autoTranslationOpen, setAutoTranslationOpen] = useState(false);
+  const [bookSetupOpen, setBookSetupOpen] = useState(false);
   useImperativeHandle(ref, () => ({
     validateStructure: () => {
       setStructureValidationOpen(true);
       structureValidationActions.current?.validate();
     },
+    openAutoTranslation: () => setAutoTranslationOpen(true),
+    openBookSetup: () => setBookSetupOpen(true),
   }), []);
   const acceptRef = useRef<HTMLButtonElement | null>(null);
   const knowledgeActionRef = useRef<HTMLButtonElement>(null);
@@ -387,9 +393,8 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     }
   };
   const manuscriptEditorClassName = cn(
-    "manuscript-editor rounded-none border-0 [--markdown-editor-min-height:0px]",
+    "manuscript-editor min-h-0 flex-1 rounded-none border-0 [--markdown-editor-min-height:0px]",
     manuscriptTheme === "old-book" && "manuscript-old-book",
-    fullscreen ? "min-h-0 flex-1" : "h-[clamp(18rem,52dvh,46rem)]",
   );
   const workflowHint = chapter?.retired
     ? t("editor.workflow.retired")
@@ -509,7 +514,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   };
 
   return (
-    <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-col gap-3">
+    <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-1 flex-col gap-3">
       {editor.error && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive">{editor.error}</p>}
 
       {editor.opening && <div className="native-actions">
@@ -529,24 +534,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
         </div>
       )}
 
-      {active && attached && editor.view && libraryPath && (
-        <details className="group rounded-lg border bg-card">
-          <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 rounded-lg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-            <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
-            <span className="font-medium">{t("translation.auto.title")}</span>
-            {autoRunning && <Badge variant="secondary" role="status">{t("translation.auto.running")}</Badge>}
-          </summary>
-          <div className="px-3 pb-3">
-            <AutoTranslationPanel
-              auto={auto}
-              dirty={editor.view.dirty}
-              pending={editor.pending}
-              busy={editor.busy}
-            />
-          </div>
-        </details>
-      )}
-
       {editor.statusPaused && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">{t("editor.status.paused")}</p>}
       {editor.recoveryPaused && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">{t("editor.live.paused")}</p>}
 
@@ -557,7 +544,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
       )}
 
       {editor.view && chapter && (
-        <div className="grid min-h-0 gap-3 lg:grid-cols-[12rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[12rem_minmax(0,1fr)]">
           <aside className="flex min-h-0 min-w-0 flex-col gap-2 rounded-lg border bg-card p-2 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-10rem)] lg:self-start">
             <div className="flex items-center justify-between gap-2 px-2 py-1">
               <h3 className="text-sm font-semibold">{t("editor.chapters")}</h3>
@@ -612,10 +599,10 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
             }}
             style={{ "--manuscript-font-size": `${fontSize}px` } as CSSProperties}
             className={cn(
-              "m-0 flex w-full min-w-0 max-w-none flex-col gap-3 text-foreground",
+              "m-0 flex min-h-0 w-full min-w-0 max-w-none flex-col gap-3 text-foreground",
               fullscreen
                 ? "fixed inset-0 h-dvh max-h-none overflow-auto bg-background p-3 sm:p-5"
-                : "relative overflow-visible bg-transparent",
+                : "relative h-full overflow-visible bg-transparent",
             )}>
             <header className="min-w-0 shrink-0 rounded-lg border bg-card p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -812,7 +799,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
 
             {/* Keep both panels mounted so tab changes preserve editor history and tool state. */}
             <TabsContent value="manuscript" forceMount hidden={chapterTab !== "manuscript"}
-              className={cn("mt-0 min-w-0", fullscreen && chapterTab === "manuscript" ? "flex min-h-72 flex-1 flex-col gap-3" : "space-y-3")}>
+              className={cn("mt-0 flex min-h-0 min-w-0 flex-1 flex-col gap-3", fullscreen && "min-h-72")}>
               {overlays.error && <p role="alert" className="text-destructive">{overlays.error}</p>}
               {!selectedFinding && overlayExplanation}
 
@@ -829,13 +816,12 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                 </div>
               )}
 
-              <div className={fullscreen ? "min-h-0 flex-1" : undefined}>
+              <div className="min-h-0 flex-1">
                 {editor.view.chapters.map(item => (
                   <div key={item.id} hidden={item.id !== chapter.id}
-                    className={item.id !== chapter.id ? "hidden" : cn("grid min-w-0 gap-3", fullscreen ? "h-full grid-cols-2" : "md:grid-cols-2")}
+                    className={item.id !== chapter.id ? "hidden" : cn("grid h-full min-h-0 min-w-0 gap-3", fullscreen ? "grid-cols-2" : "md:grid-cols-2")}
                     onScrollCapture={scrollSynced && active && chapterTab === "manuscript" && item.id === chapter.id ? syncScroll : undefined}>
                     <div className="native-actions flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-muted/25">
-                      <p className="border-b px-3 py-2 text-sm font-semibold text-muted-foreground">{t("editor.source")}</p>
                       <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly paragraphNumbers
                         className={manuscriptEditorClassName}
                         scrollContainerRef={item.id === chapter.id ? sourceScroller : undefined}
@@ -845,7 +831,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                     </div>
                     <div ref={item.id === chapter.id ? translationPaneRef : undefined} tabIndex={-1}
                       className="native-actions flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-primary/40 bg-card focus-visible:outline-2 focus-visible:outline-ring">
-                      <p className="border-b border-primary/25 bg-primary/10 px-3 py-2 text-sm font-semibold">{t("editor.translation")}</p>
                       <MarkdownEditor documentKey={`${editor.view!.checkpoint_id}:${item.id}:${editor.loadedDocuments[item.id] ?? ""}`} initialText={editor.input?.id === item.id ? editor.input.text : item.text}
                         label={t("editor.translation")} placeholder={item.text.trim() ? undefined : t("editor.workflow.translationPlaceholder")}
                         paragraphNumbers
@@ -955,20 +940,41 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
               </div>
             )}
 
-            {hasLibrary && (
-              <details hidden={fullscreen} className="group rounded-lg border bg-card p-3" data-testid="book-setup">
-                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-2 [&::-webkit-details-marker]:hidden">
-                  <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-180" />
-                  <span className="text-sm font-semibold">{t("editor.bookSetup")}</span>
-                  <span className="text-xs text-muted-foreground">{t("editor.bookSetupHint")}</span>
-                </summary>
-                <div className="native-actions mt-4">
-                  <CompanionTextPanel bookPath={bookPath} libraryPath={libraryPath!}
-                    active={active && attached}
+
+            {active && attached && editor.view && libraryPath && (
+              <div role="dialog" aria-modal="false"
+                style={{ display: bookSetupOpen ? "block" : "none" }}
+                className="fixed right-3 top-20 z-30 w-[min(42rem,calc(100vw-1.5rem))] max-h-[80dvh] overflow-auto rounded-lg border bg-card p-3 shadow-xl">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <h2 className="text-sm font-semibold">{t("editor.bookSetup")}</h2>
+                    <p className="text-xs text-muted-foreground">{t("editor.bookSetupHint")}</p>
+                  </div>
+                  <Button type="button" variant="ghost" size="icon" className="h-8 w-8"
+                    aria-label={t("editor.close")} title={t("editor.close")} onClick={() => setBookSetupOpen(false)}>
+                    <X aria-hidden="true" />
+                  </Button>
+                </div>
+                <div className="native-actions mt-3">
+                  <CompanionTextPanel bookPath={bookPath} libraryPath={libraryPath}
+                    active={active && attached && bookSetupOpen}
                     disabled={editor.busy || editor.needsReconnect || durablePaused || !attached} />
                   <p className="mt-4 text-xs text-muted-foreground">{t("editor.publicationMoved")}</p>
                 </div>
-              </details>
+              </div>
+            )}
+            {active && attached && editor.view && libraryPath && (
+              <div role="dialog" aria-modal="false"
+                style={{ display: autoTranslationOpen ? "block" : "none" }}
+                className="fixed right-3 top-20 z-40 w-[min(42rem,calc(100vw-1.5rem))] max-h-[80dvh] overflow-auto">
+                <AutoTranslationPanel
+                  auto={auto}
+                  dirty={editor.view.dirty}
+                  pending={editor.pending}
+                  busy={editor.busy}
+                  onClose={() => setAutoTranslationOpen(false)}
+                />
+              </div>
             )}
             <StructureValidationPanel
               ref={structureValidationActions}

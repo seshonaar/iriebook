@@ -332,6 +332,8 @@
   },
   "auto": {
     "title": "Auto-translate the rest",
+    "open": "Auto-translate",
+    "close": "Close auto-translate",
     "running": "Run in progress",
     "description": "Translate and accept the remaining chapters one after another. Completed attempts are reused; existing or edited text is preserved unless you opt in below.",
     "loading": "Reading the edition…",
