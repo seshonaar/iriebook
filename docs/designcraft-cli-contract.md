@@ -59,6 +59,8 @@ live in `utilities/print_cover.rs`.
 
 - Native merge placeholders are the field name wrapped in double angle
   brackets: `<<Title>>`, `<<Series>>`, `<<Volume>>`, `<<Author>>`, `<<Blurb>>`.
+  `<<VolumeDisplay>>` is also supplied, and each scalar `cover.yaml` key is
+  passed through verbatim as its own merge field.
 - `frame.create` creates a text frame and story with
   `{rect, content: "text", text: "<<Title>>"}`; omit `text` for an empty frame.
 - Create a background rectangle with `frame.create {rect, content: "unassigned"}`
@@ -114,7 +116,7 @@ designcraft-cli run --in <master-template> \
 
 ```text
 designcraft-cli run --in <staging>/staged.designcraft \
-  --cmd 'data.merge={"rows":[{"Title":"…","Series":"","Volume":"","Author":"…","Blurb":"…"}]}' \
+  --cmd 'data.merge={"rows":[{"Title":"…","Series":"","Volume":"","VolumeDisplay":"","Author":"…","Blurb":"…","Tagline":"…"}]}' \
   --page 0 --scale <pixels-per-point> --export <output.png>
 ```
 

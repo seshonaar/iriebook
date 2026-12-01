@@ -32,7 +32,7 @@ anchoring or fitting rule; changing page dimensions must not stretch arbitrary
 front or back artwork. The first contract supports a fixed front/back trim size;
 a different trim size calls for a template designed for it.
 
-Use native data-merge fields `Title`, `Series`, `Volume`, `Author`, and `Blurb`.
+Use native data-merge fields `Title`, `Series`, `Volume`, `Author`, and `Blurb`. `VolumeDisplay` carries the optional volume line and falls back to the raw `Volume`; any other scalar key in the book's `cover.yaml` is passed through verbatim as an additional merge field.
 Bind the same title/author fields on the front and spine. Template-owned paragraph
 styles, type, composition, and artwork remain editable. Missing optional fields
 merge as empty; title and author are taken from the selected edition. A missing
@@ -475,7 +475,7 @@ owed. No native run starts before that handoff.
   preview/adoption/export actions bound the new controls. Refresh only updates
   the registered content hash and keeps the saved setup. The front follows the
   reference composition: full-bleed art, gold Noto Serif Display caps, a
-  tracked title, and a generic volume line above it; the back carries the ivory
+  tracked title, and a `VolumeDisplay` line above it; the back carries the ivory
   Noto Serif blurb.
 - **Geometry ownership tightened for the starter.** Spine width already moved
   the front/spine groups and the fold guide. The wrap's staged document now
@@ -486,8 +486,9 @@ owed. No native run starts before that handoff.
   or clip the ebook cover.
 - **Starter restyled to the reference composition (`9478e8a`).** Full-bleed
   front, Noto Serif Display gold caps using the reference template's sizes,
-  tracking, and `Cover Gold`/`Blurb Ivory` swatches, a tracked title, a generic
-  `— N —` volume marker, and an ivory Noto Serif back blurb. The reference's
+  tracking, and `Cover Gold`/`Blurb Ivory` swatches, a tracked title, a
+  `VolumeDisplay` line with raw-volume fallback, and an ivory Noto Serif back
+  blurb. The reference's
   literal `CARTEA` label is not inferred; the guide explains how to add it.
   The reference wrap template supplied the fonts, colors, and type scale. The
   fixture generator already binds Series/Volume once each, so the updated
@@ -496,11 +497,18 @@ owed. No native run starts before that handoff.
   the four starter rows and conformance pass, and the visual comparison was
   checked. Production-owner review also confirmed the restyled asset and
   generator at the same revision; no production code changed. No native replay.
+- **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
+  `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
+  `VolumeDisplay` is the one well-known optional field and falls back to the raw
+  `Volume`; the starter's volume frame uses it. Reserved metadata fields
+  (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and nested values are refused
+  with an actionable error. IrieBook never rewrites `cover.yaml`. Tests cover
+  the parser, the merge payload, the panel merge, and starter conformance.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
   inspected the shipped template (four roles, all five merge fields with
-  `Title`/`Author` uses 2, `Series`/`Volume` uses 1, and `Blurb` 1, embedded links,
+  `Title`/`Author` uses 2, `Series`/`VolumeDisplay` uses 1, and `Blurb` 1, embedded links,
   six-by-nine conformance). The independent acceptance run at `2eb7299` passed
   4/4 headless, including a 5 mm printer bleed: the ebook front stayed
   864 × 1296 and the wrap validated PDF/X-4 at 946.35 × 676.35 pt

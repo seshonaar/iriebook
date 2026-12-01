@@ -9,37 +9,38 @@
 //!   cargo test -p iriebook-ui-common --test cover_panel_acceptance -- --ignored
 //! ```
 
-use iriebook::utilities::cover_effective::{
-    EffectiveEbookCover, LegacyProfileArtwork,
-};
+use iriebook::engines::print_cover::{calculate_paperback_wrap, check_spine_frames};
+use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
 use iriebook::resource_access::cover_store::{
     commit_wrap_export, cover_root, ensure_cover_store, load_cover_config, save_cover_config,
 };
-use iriebook::utilities::cover_storage::{
-    CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, COVER_EXPORT_PATH,
-};
-use iriebook::engines::print_cover::{calculate_paperback_wrap, check_spine_frames};
-use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
 use iriebook::resource_access::designcraft::{
     DesignCraftCli, DesignCraftInspection, DesignCraftInspector, DesignCraftWrapRender,
     DesignCraftWrapRenderer,
 };
+use iriebook::utilities::cover_effective::{EffectiveEbookCover, LegacyProfileArtwork};
+use iriebook::utilities::cover_storage::{
+    COVER_EXPORT_PATH, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
+};
+use iriebook::utilities::hash::sha256_hex_bytes;
+use iriebook::utilities::print_cover::PanelRole;
 use iriebook::utilities::print_cover::WrapTransformPlan;
 use iriebook::utilities::print_cover::{
-    Bleed, PaperbackBinding, PaperbackWrapSpec, PaperTrim, Rect, SpineFrame, SpineWidth, points_to_mm,
+    Bleed, PaperTrim, PaperbackBinding, PaperbackWrapSpec, Rect, SpineFrame, SpineWidth,
+    points_to_mm,
 };
-use iriebook::utilities::print_cover::PanelRole;
-use iriebook::utilities::hash::sha256_hex_bytes;
 use iriebook_ui_common::cover_panel::{
-    adopt_approved_front, adopt_front, create_template, export_wrap, preview_front, preview_wrap,
-    production_workflow, refresh_template, save_setup, CoverSetupInput,
+    CoverSetupInput, adopt_approved_front, adopt_front, create_template, export_wrap,
+    preview_front, preview_wrap, production_workflow, refresh_template, save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
 
 /// Same long back-panel text the OVERSET fixture expects; production reads it from `blurb.md`.
 fn long_blurb() -> String {
-    format!("A synthetic blurb long enough to overflow the back panel once merged, repeating itself so the back frame cannot contain it: {}",
-        "the harbour closes at dusk. ".repeat(200))
+    format!(
+        "A synthetic blurb long enough to overflow the back panel once merged, repeating itself so the back frame cannot contain it: {}",
+        "the harbour closes at dusk. ".repeat(200)
+    )
 }
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -54,11 +55,19 @@ fn fixture_dir() -> PathBuf {
 fn book(root: &Path, name: &str) -> PathBuf {
     let folder = root.join(name);
     fs::create_dir_all(&folder).unwrap();
-    fs::write(folder.join("manuscript.md"), "# One\n\nFirst.\n\n# Two\n\nSecond.\n").unwrap();
-    fs::write(folder.join("metadata.yaml"),
-        "title: Synthetic cover title\nauthor: Cover Acceptance\nlanguage: ro\n").unwrap();
-    let legacy = fs::read(Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("tests/fixtures/legacy-cover.jpg")).unwrap();
+    fs::write(
+        folder.join("manuscript.md"),
+        "# One\n\nFirst.\n\n# Two\n\nSecond.\n",
+    )
+    .unwrap();
+    fs::write(
+        folder.join("metadata.yaml"),
+        "title: Synthetic cover title\nauthor: Cover Acceptance\nlanguage: ro\n",
+    )
+    .unwrap();
+    let legacy =
+        fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/legacy-cover.jpg"))
+            .unwrap();
     fs::write(folder.join("cover.jpg"), legacy.clone()).unwrap();
     // Legacy PDF-profile artwork: an untouched sentinel, not an override. The EPUB path has no
     // live profile override, so the cover must stay the book-root file while this stays identical.
@@ -95,15 +104,26 @@ fn cover_bytes(book_path: &Path) -> Vec<u8> {
 }
 
 fn sentinel_bytes(book_path: &Path) -> Vec<u8> {
-    fs::read(book_path.parent().unwrap().join("profiles/pdf/draft_2_digital/printcover.jpg")).unwrap()
+    fs::read(
+        book_path
+            .parent()
+            .unwrap()
+            .join("profiles/pdf/draft_2_digital/printcover.jpg"),
+    )
+    .unwrap()
 }
 
 fn png_size(path: &Path) -> (u32, u32) {
     let bytes = fs::read(path).unwrap();
-    assert_eq!(&bytes[..8], &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
-        "the front preview must be a PNG");
-    (u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
-     u32::from_be_bytes(bytes[20..24].try_into().unwrap()))
+    assert_eq!(
+        &bytes[..8],
+        &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
+        "the front preview must be a PNG"
+    );
+    (
+        u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
+        u32::from_be_bytes(bytes[20..24].try_into().unwrap()),
+    )
 }
 
 fn validate_pdf(path: &Path) {
@@ -111,8 +131,11 @@ fn validate_pdf(path: &Path) {
         .args(["validate-pdf", &path.to_string_lossy(), "--standard", "x4"])
         .output()
         .expect("designcraft-cli must run");
-    assert!(output.status.success(), "validate-pdf failed: {}",
-        String::from_utf8_lossy(&output.stderr));
+    assert!(
+        output.status.success(),
+        "validate-pdf failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let stdout = String::from_utf8_lossy(&output.stdout);
     let start = stdout.find('{').expect("validate-pdf must print JSON");
     let end = stdout.rfind('}').expect("validate-pdf must print JSON");
@@ -127,7 +150,11 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     let book_path = book(root.path(), "pass");
     let fixture = fixture_dir();
     let template = fixture.join("E2E.designcraft");
-    assert!(template.is_file(), "fixture template missing: {}", template.display());
+    assert!(
+        template.is_file(),
+        "fixture template missing: {}",
+        template.display()
+    );
 
     let workflow = production_workflow();
     let legacy = cover_bytes(&book_path);
@@ -136,54 +163,105 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     assert_eq!(state.export_state, "never_exported");
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
     assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
-    assert_eq!(cover_bytes(&book_path), legacy, "setup must not touch the cover");
+    assert_eq!(
+        cover_bytes(&book_path),
+        legacy,
+        "setup must not touch the cover"
+    );
     let sentinel = sentinel_bytes(&book_path);
 
     let preview = preview_front(&workflow, &book_path).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
     assert!(Path::new(&preview.path).is_file());
     assert_eq!(cover_bytes(&book_path), legacy, "preview must not adopt");
-    assert_eq!(sentinel_bytes(&book_path), sentinel, "preview must not touch profile artwork");
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "preview must not touch profile artwork"
+    );
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
     let adopted = adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
     assert_eq!(adopted.effective_cover, EffectiveEbookCover::BookRoot);
     let adopted_bytes = cover_bytes(&book_path);
     assert_ne!(adopted_bytes, legacy, "adoption must change cover.jpg");
-    assert_eq!(&adopted_bytes[..2], &[0xFF, 0xD8], "the adopted cover must be a JPEG");
-    assert_eq!(sentinel_bytes(&book_path), sentinel, "adoption must not touch profile artwork");
+    assert_eq!(
+        &adopted_bytes[..2],
+        &[0xFF, 0xD8],
+        "the adopted cover must be a JPEG"
+    );
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "adoption must not touch profile artwork"
+    );
 
     let wrap = preview_wrap(&workflow, &book_path, 320).unwrap();
     assert!(Path::new(&wrap.path).is_file(), "wrap preview PDF missing");
-    assert_eq!(cover_bytes(&book_path), adopted_bytes, "wrap preview must not adopt");
-    assert_eq!(sentinel_bytes(&book_path), sentinel, "wrap preview must not touch profile artwork");
+    assert_eq!(
+        cover_bytes(&book_path),
+        adopted_bytes,
+        "wrap preview must not adopt"
+    );
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "wrap preview must not touch profile artwork"
+    );
 
     let exported = export_wrap(&workflow, &book_path, 320).unwrap();
     assert_eq!(exported.export_state, "current");
-    let pdf = book_path.parent().unwrap().join(".iriebook/covers/exports/wrap.pdf");
+    let pdf = book_path
+        .parent()
+        .unwrap()
+        .join(".iriebook/covers/exports/wrap.pdf");
     assert!(pdf.is_file(), "exported wrap missing");
-    assert_eq!(cover_bytes(&book_path), adopted_bytes, "export must not adopt");
-    assert_eq!(sentinel_bytes(&book_path), sentinel, "export must not touch profile artwork");
+    assert_eq!(
+        cover_bytes(&book_path),
+        adopted_bytes,
+        "export must not adopt"
+    );
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "export must not touch profile artwork"
+    );
     validate_pdf(&pdf);
     // Contained publish: the finished wrap lives only under the cover store, with no staging
     // leftovers, and nothing lands beside the manuscript.
     let book_root = book_path.parent().unwrap();
-    assert!(!book_root.join("wrap.pdf").exists(), "export must not publish beside the book");
-    let stray: Vec<_> = fs::read_dir(&cover_root(&book_path)).unwrap().filter_map(Result::ok)
+    assert!(
+        !book_root.join("wrap.pdf").exists(),
+        "export must not publish beside the book"
+    );
+    let stray: Vec<_> = fs::read_dir(&cover_root(&book_path))
+        .unwrap()
+        .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| name.contains(".tmp-"))
         .collect();
-    assert!(stray.is_empty(), "contained publish left temporary files: {stray:?}");
-    assert_eq!(pdf.parent().unwrap(), cover_root(&book_path).join("exports"));
+    assert!(
+        stray.is_empty(),
+        "contained publish left temporary files: {stray:?}"
+    );
+    assert_eq!(
+        pdf.parent().unwrap(),
+        cover_root(&book_path).join("exports")
+    );
     // Last-good consistency: the published PDF and the recorded snapshot describe the same export.
     let loaded = iriebook::resource_access::cover_store::load_cover_config(&book_path)
-        .unwrap().expect("config");
-    let last = loaded.last_export.expect("an export must record its snapshot");
+        .unwrap()
+        .expect("config");
+    let last = loaded
+        .last_export
+        .expect("an export must record its snapshot");
     assert_eq!(last.path, ".iriebook/covers/exports/wrap.pdf");
     assert_eq!(last.snapshot.page_count, 320);
     assert_eq!(last.snapshot.template_sha256, loaded.template.sha256);
-    assert!(book_path.parent().unwrap().join(&last.path).is_file(),
-        "the recorded snapshot must point at the published PDF");
+    assert!(
+        book_path.parent().unwrap().join(&last.path).is_file(),
+        "the recorded snapshot must point at the published PDF"
+    );
 
     // A changed persisted geometry input makes the export stale.
     let refreshed = save_setup(&book_path, &input(None, "19.5", "5.0")).unwrap();
@@ -196,7 +274,11 @@ fn print_only_spine_safety_refusal_leaves_the_ebook_cover_alone() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "refusal");
     let template = fixture_dir().join("SAFE.designcraft");
-    assert!(template.is_file(), "fixture template missing: {}", template.display());
+    assert!(
+        template.is_file(),
+        "fixture template missing: {}",
+        template.display()
+    );
 
     let workflow = production_workflow();
     let legacy = cover_bytes(&book_path);
@@ -211,9 +293,18 @@ fn print_only_spine_safety_refusal_leaves_the_ebook_cover_alone() {
     let failure = export_wrap(&workflow, &book_path, 320)
         .expect_err("a spine-safety violation must refuse the wrap export");
     assert_eq!(failure.code, "spine_safety", "{}", failure.message);
-    assert_eq!(cover_bytes(&book_path), legacy, "a refused export must not adopt");
-    assert!(!book_path.parent().unwrap()
-        .join(".iriebook/covers/exports/wrap.pdf").exists());
+    assert_eq!(
+        cover_bytes(&book_path),
+        legacy,
+        "a refused export must not adopt"
+    );
+    assert!(
+        !book_path
+            .parent()
+            .unwrap()
+            .join(".iriebook/covers/exports/wrap.pdf")
+            .exists()
+    );
 }
 
 #[test]
@@ -223,7 +314,11 @@ fn print_only_overset_keeps_a_valid_front_and_refuses_the_wrap() {
     let book_path = book(root.path(), "overset");
     fs::write(book_path.parent().unwrap().join("blurb.md"), long_blurb()).unwrap();
     let template = fixture_dir().join("OVERSET.designcraft");
-    assert!(template.is_file(), "fixture template missing: {}", template.display());
+    assert!(
+        template.is_file(),
+        "fixture template missing: {}",
+        template.display()
+    );
 
     let workflow = production_workflow();
     let legacy = cover_bytes(&book_path);
@@ -233,13 +328,22 @@ fn print_only_overset_keeps_a_valid_front_and_refuses_the_wrap() {
     let preview = preview_front(&workflow, &book_path).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
     assert_eq!(png_size(Path::new(&preview.path)), (864, 1296));
-    assert_eq!(cover_bytes(&book_path), legacy, "a print-only overset must not adopt");
+    assert_eq!(
+        cover_bytes(&book_path),
+        legacy,
+        "a print-only overset must not adopt"
+    );
 
-    let failure = export_wrap(&workflow, &book_path, 320)
-        .expect_err("overset must refuse the wrap export");
+    let failure =
+        export_wrap(&workflow, &book_path, 320).expect_err("overset must refuse the wrap export");
     assert_eq!(failure.code, "overset", "{}", failure.message);
-    assert!(!book_path.parent().unwrap()
-        .join(".iriebook/covers/exports/wrap.pdf").exists());
+    assert!(
+        !book_path
+            .parent()
+            .unwrap()
+            .join(".iriebook/covers/exports/wrap.pdf")
+            .exists()
+    );
     assert_eq!(cover_bytes(&book_path), legacy);
 }
 
@@ -254,7 +358,9 @@ fn merged_overset_keeps_the_previous_wrap_and_config() {
     ensure_cover_store(&book_path).unwrap();
 
     // A previous good export and its snapshot already exist on disk.
-    let begun = load_cover_config(&book_path).unwrap().expect("seeded config");
+    let begun = load_cover_config(&book_path)
+        .unwrap()
+        .expect("seeded config");
     let mut approved = begun.clone();
     approved.interior_page_count = Some(320);
     approved.last_export = Some(CoverLastExport {
@@ -285,14 +391,26 @@ fn merged_overset_keeps_the_previous_wrap_and_config() {
         .expect_err("a merged overset must refuse the wrap export");
     assert_eq!(failure.code, "overset", "{}", failure.message);
 
-    assert_eq!(fs::read(&destination).unwrap(), b"previous wrap",
-        "a refused overset must keep the previous wrap");
-    assert_eq!(load_cover_config(&book_path).unwrap().expect("config"), approved,
-        "a refused overset must keep the previous config and its snapshot");
-    let leftovers: Vec<_> = fs::read_dir(&exports).unwrap().filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
-    assert_eq!(leftovers, vec!["wrap.pdf".to_string()],
-        "a refused overset must not leave a staged artifact: {leftovers:?}");
+    assert_eq!(
+        fs::read(&destination).unwrap(),
+        b"previous wrap",
+        "a refused overset must keep the previous wrap"
+    );
+    assert_eq!(
+        load_cover_config(&book_path).unwrap().expect("config"),
+        approved,
+        "a refused overset must keep the previous config and its snapshot"
+    );
+    let leftovers: Vec<_> = fs::read_dir(&exports)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        leftovers,
+        vec!["wrap.pdf".to_string()],
+        "a refused overset must not leave a staged artifact: {leftovers:?}"
+    );
 }
 
 #[test]
@@ -304,9 +422,15 @@ fn cover_store_creates_ignore_rules_and_a_writer_lock() {
     let cover = cover_root(&book_path);
     let ignore = fs::read_to_string(cover.join(".gitignore")).expect("cover .gitignore");
     for rule in ["exports/", "previews/", "stages/", ".write.lock"] {
-        assert!(ignore.contains(rule), ".gitignore must ignore {rule}: {ignore}");
+        assert!(
+            ignore.contains(rule),
+            ".gitignore must ignore {rule}: {ignore}"
+        );
     }
-    assert!(cover.join(".write.lock").exists(), "the writer lock must exist after first use");
+    assert!(
+        cover.join(".write.lock").exists(),
+        "the writer lock must exist after first use"
+    );
 
     // A seeded config from the documented schema stays valid and loadable.
     let template = fixture_dir().join("E2E.designcraft");
@@ -319,27 +443,45 @@ fn cover_store_creates_ignore_rules_and_a_writer_lock() {
         .expect("config");
     save_cover_config(&book_path, &config).unwrap();
 
-    let leftovers: Vec<_> = fs::read_dir(&cover).unwrap().filter_map(Result::ok)
+    let leftovers: Vec<_> = fs::read_dir(&cover)
+        .unwrap()
+        .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .filter(|name| name.contains(".tmp-"))
         .collect();
-    assert!(leftovers.is_empty(), "atomic writes must not leave {leftovers:?}");
+    assert!(
+        leftovers.is_empty(),
+        "atomic writes must not leave {leftovers:?}"
+    );
 }
 
 fn magick_identify(path: &Path) -> String {
     let output = std::process::Command::new("magick")
         .args(["identify", "-format", "%wx%h", &path.to_string_lossy()])
-        .output().expect("ImageMagick must run");
+        .output()
+        .expect("ImageMagick must run");
     assert!(output.status.success(), "identify failed");
     String::from_utf8_lossy(&output.stdout).trim().to_string()
 }
 
 fn pixels_differing(left: &Path, right: &Path) -> f64 {
     let output = std::process::Command::new("magick")
-        .args(["compare", "-metric", "AE", &left.to_string_lossy(), &right.to_string_lossy(), "null:"])
-        .output().expect("ImageMagick must run");
+        .args([
+            "compare",
+            "-metric",
+            "AE",
+            &left.to_string_lossy(),
+            &right.to_string_lossy(),
+            "null:",
+        ])
+        .output()
+        .expect("ImageMagick must run");
     let text = String::from_utf8_lossy(&output.stderr);
-    text.split_whitespace().next().unwrap_or("NaN").parse().unwrap_or(f64::NAN)
+    text.split_whitespace()
+        .next()
+        .unwrap_or("NaN")
+        .parse()
+        .unwrap_or(f64::NAN)
 }
 
 #[test]
@@ -348,7 +490,11 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-identity");
     let workflow = production_workflow();
-    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &book_path,
+        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+    )
+    .unwrap();
 
     let approved = preview_front(&workflow, &book_path).unwrap();
     // Approval happens against the staged preview; keep a stamped copy inside the previews folder.
@@ -357,13 +503,19 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
     let legacy = cover_bytes(&book_path);
 
     // Inputs change after approval: the title the merge would use.
-    fs::write(book_path.parent().unwrap().join("metadata.yaml"),
-        "title: A different title\nauthor: Cover Acceptance\nlanguage: ro\n").unwrap();
+    fs::write(
+        book_path.parent().unwrap().join("metadata.yaml"),
+        "title: A different title\nauthor: Cover Acceptance\nlanguage: ro\n",
+    )
+    .unwrap();
     let rerendered = preview_front(&workflow, &book_path).unwrap();
     let rerendered_copy = root.path().join("rerendered.png");
     fs::copy(&rerendered.path, &rerendered_copy).unwrap();
-    assert_ne!(fs::read(&approved_copy).unwrap(), fs::read(&rerendered_copy).unwrap(),
-        "changing the title must change what a fresh render produces");
+    assert_ne!(
+        fs::read(&approved_copy).unwrap(),
+        fs::read(&rerendered_copy).unwrap(),
+        "changing the title must change what a fresh render produces"
+    );
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
     match adopt_front(&workflow, &manager, &book_path, &approved_copy) {
@@ -371,16 +523,29 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
             let adopted = book_path.parent().unwrap().join("cover.jpg");
             let to_approved = pixels_differing(&approved_copy, &adopted);
             let to_rerendered = pixels_differing(&rerendered_copy, &adopted);
-            println!("ADOPTION: Ok; distance to approved {to_approved}, to re-render {to_rerendered}");
-            assert!(to_approved < to_rerendered,
-                "adoption must use the approved preview, not a fresh render ({to_approved} vs {to_rerendered})");
+            println!(
+                "ADOPTION: Ok; distance to approved {to_approved}, to re-render {to_rerendered}"
+            );
+            assert!(
+                to_approved < to_rerendered,
+                "adoption must use the approved preview, not a fresh render ({to_approved} vs {to_rerendered})"
+            );
             assert_ne!(cover_bytes(&book_path), legacy);
         }
         Err(failure) => {
-            println!("ADOPTION: refused with {}: {}", failure.code, failure.message);
-            assert!(!failure.code.is_empty(), "a stale approval must be refused with a code");
-            assert_eq!(cover_bytes(&book_path), legacy,
-                "a refused stale approval must leave the cover alone");
+            println!(
+                "ADOPTION: refused with {}: {}",
+                failure.code, failure.message
+            );
+            assert!(
+                !failure.code.is_empty(),
+                "a stale approval must be refused with a code"
+            );
+            assert_eq!(
+                cover_bytes(&book_path),
+                legacy,
+                "a refused stale approval must leave the cover alone"
+            );
         }
     }
 }
@@ -391,7 +556,11 @@ fn adoption_refuses_a_stale_content_sha256() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-stale");
     let workflow = production_workflow();
-    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &book_path,
+        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+    )
+    .unwrap();
     let _preview = preview_front(&workflow, &book_path).unwrap();
     let legacy = cover_bytes(&book_path);
     let sentinel = sentinel_bytes(&book_path);
@@ -401,9 +570,21 @@ fn adoption_refuses_a_stale_content_sha256() {
     let failure = adopt_approved_front(&workflow, &manager, &book_path, &stale)
         .expect_err("a content identity that does not match the preview must be refused");
     assert_eq!(failure.code, "resource_failure", "{}", failure.message);
-    assert!(failure.message.contains("the approved preview changed"), "{}", failure.message);
-    assert_eq!(cover_bytes(&book_path), legacy, "a stale approval must leave the cover alone");
-    assert_eq!(sentinel_bytes(&book_path), sentinel, "a stale approval must not touch printcover.jpg");
+    assert!(
+        failure.message.contains("the approved preview changed"),
+        "{}",
+        failure.message
+    );
+    assert_eq!(
+        cover_bytes(&book_path),
+        legacy,
+        "a stale approval must leave the cover alone"
+    );
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "a stale approval must not touch printcover.jpg"
+    );
 }
 
 #[test]
@@ -412,7 +593,11 @@ fn adoption_writes_verified_bytes_after_the_preview_file_is_replaced() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-bytes");
     let workflow = production_workflow();
-    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &book_path,
+        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+    )
+    .unwrap();
 
     let preview = preview_front(&workflow, &book_path).unwrap();
     // The operator approved these bytes (verified once, held in memory).
@@ -420,25 +605,35 @@ fn adoption_writes_verified_bytes_after_the_preview_file_is_replaced() {
         &book_path,
         Path::new(&preview.path),
         &preview.content_sha256,
-    ).unwrap();
+    )
+    .unwrap();
     let approved_copy = root.path().join("approved.png");
     fs::write(&approved_copy, &approved).unwrap();
 
     // The preview path is replaced after verification (a concurrent re-render).
     let replacement = root.path().join("replacement.png");
     image::RgbaImage::from_pixel(864, 1296, image::Rgba([240, 10, 10, 255]))
-        .save(&replacement).unwrap();
+        .save(&replacement)
+        .unwrap();
     fs::copy(&replacement, &preview.path).unwrap();
 
     let sentinel = sentinel_bytes(&book_path);
-    let cover_path = workflow.adopt_ebook_front_bytes(&book_path, &approved).unwrap();
+    let cover_path = workflow
+        .adopt_ebook_front_bytes(&book_path, &approved)
+        .unwrap();
     assert_eq!(cover_path, book_path.parent().unwrap().join("cover.jpg"));
 
     let to_approved = pixels_differing(&approved_copy, &cover_path);
     let to_replacement = pixels_differing(&replacement, &cover_path);
-    assert!(to_approved < to_replacement,
-        "adoption must write the verified approved bytes, not the replaced preview ({to_approved} vs {to_replacement})");
-    assert_eq!(sentinel_bytes(&book_path), sentinel, "adoption must not touch printcover.jpg");
+    assert!(
+        to_approved < to_replacement,
+        "adoption must write the verified approved bytes, not the replaced preview ({to_approved} vs {to_replacement})"
+    );
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "adoption must not touch printcover.jpg"
+    );
 }
 
 #[test]
@@ -447,14 +642,20 @@ fn operator_page_count_change_alone_marks_the_export_stale_and_survives_reload()
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "page-count");
     let workflow = production_workflow();
-    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &book_path,
+        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+    )
+    .unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
 
     let mut changed = input(None, "19.05", "5.0");
     changed.page_count = Some("321".into());
     let state = save_setup(&book_path, &changed).unwrap();
-    assert_eq!(state.export_state, "out_of_date",
-        "a page-count-only change must stale the export");
+    assert_eq!(
+        state.export_state, "out_of_date",
+        "a page-count-only change must stale the export"
+    );
     let setup = state.setup.expect("setup view");
     assert_eq!(setup.page_count, Some(321));
 
@@ -470,9 +671,16 @@ fn a_failed_export_preserves_the_last_good_file() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "preserve");
     let workflow = production_workflow();
-    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &book_path,
+        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+    )
+    .unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
-    let pdf = book_path.parent().unwrap().join(".iriebook/covers/exports/wrap.pdf");
+    let pdf = book_path
+        .parent()
+        .unwrap()
+        .join(".iriebook/covers/exports/wrap.pdf");
     let good = fs::read(&pdf).unwrap();
     let cover = cover_bytes(&book_path);
     let config_path = iriebook::resource_access::cover_store::config_path(&book_path);
@@ -483,25 +691,51 @@ fn a_failed_export_preserves_the_last_good_file() {
 
     // Switching to an overset template (with the book-local blurb it merges) fails the next export.
     fs::write(book_path.parent().unwrap().join("blurb.md"), long_blurb()).unwrap();
-    save_setup(&book_path, &input(Some(&fixture_dir().join("OVERSET.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &book_path,
+        &input(
+            Some(&fixture_dir().join("OVERSET.designcraft")),
+            "19.05",
+            "5.0",
+        ),
+    )
+    .unwrap();
     let failure = export_wrap(&workflow, &book_path, 320)
         .expect_err("a print-only overset must refuse the export");
     assert_eq!(failure.code, "overset", "{}", failure.message);
-    assert_eq!(fs::read(&pdf).unwrap(), good, "the last good export must survive");
+    assert_eq!(
+        fs::read(&pdf).unwrap(),
+        good,
+        "the last good export must survive"
+    );
     let failed_config: serde_json::Value =
         serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
-    assert_eq!(failed_config["last_export"], good_snapshot,
-        "a failed export must keep the previous export snapshot");
+    assert_eq!(
+        failed_config["last_export"], good_snapshot,
+        "a failed export must keep the previous export snapshot"
+    );
     assert_eq!(failed_config["last_export"]["snapshot"]["page_count"], 320);
-    assert_eq!(cover_bytes(&book_path), cover, "a failed export must not touch the cover");
+    assert_eq!(
+        cover_bytes(&book_path),
+        cover,
+        "a failed export must not touch the cover"
+    );
     // Atomic commit: a failed export leaves no temporary artifact beside the last good PDF.
-    let exports: Vec<_> = fs::read_dir(pdf.parent().unwrap()).unwrap().filter_map(Result::ok)
+    let exports: Vec<_> = fs::read_dir(pdf.parent().unwrap())
+        .unwrap()
+        .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(exports, vec!["wrap.pdf".to_string()],
-        "a failed export must not leave staged artifacts: {exports:?}");
-    assert_eq!(sentinel_bytes(&book_path), sentinel,
-        "a failed export must not touch profile artwork");
+    assert_eq!(
+        exports,
+        vec!["wrap.pdf".to_string()],
+        "a failed export must not leave staged artifacts: {exports:?}"
+    );
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "a failed export must not touch profile artwork"
+    );
 }
 
 #[test]
@@ -525,11 +759,19 @@ fn invalid_config_is_reported_instead_of_looking_empty() {
     let failure = iriebook_ui_common::cover_panel::panel_state(&book_path)
         .expect_err("an invalid config must surface an error");
     assert_eq!(failure.code, "invalid_config", "{}", failure.message);
-    assert!(failure.message.to_lowercase().contains("config"), "{}", failure.message);
+    assert!(
+        failure.message.to_lowercase().contains("config"),
+        "{}",
+        failure.message
+    );
 }
 
 fn git(book: &Path, args: &[&str]) -> std::process::Output {
-    std::process::Command::new("git").args(args).current_dir(book).output().expect("git must run")
+    std::process::Command::new("git")
+        .args(args)
+        .current_dir(book)
+        .output()
+        .expect("git must run")
 }
 
 #[test]
@@ -538,18 +780,36 @@ fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "snapshot-shape");
     let workflow = production_workflow();
-    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &book_path,
+        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+    )
+    .unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
 
     let config_path = iriebook::resource_access::cover_store::config_path(&book_path);
     let text = fs::read_to_string(&config_path).unwrap();
     let value: serde_json::Value = serde_json::from_str(&text).unwrap();
     let last = &value["last_export"];
-    for absent in ["pdf_standard", "geometry_version", "render_contract_version"] {
-        assert!(last.get(absent).is_none(), "last_export must not repeat {absent}: {last}");
+    for absent in [
+        "pdf_standard",
+        "geometry_version",
+        "render_contract_version",
+    ] {
+        assert!(
+            last.get(absent).is_none(),
+            "last_export must not repeat {absent}: {last}"
+        );
     }
-    for present in ["pdf_standard", "geometry_version", "render_contract_version"] {
-        assert!(last["snapshot"].get(present).is_some(), "the snapshot must carry {present}");
+    for present in [
+        "pdf_standard",
+        "geometry_version",
+        "render_contract_version",
+    ] {
+        assert!(
+            last["snapshot"].get(present).is_some(),
+            "the snapshot must carry {present}"
+        );
     }
 
     // An older seeded config that repeats those fields at last_export still parses.
@@ -559,7 +819,8 @@ fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
     legacy["last_export"]["render_contract_version"] = serde_json::json!(1);
     fs::write(&config_path, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
     let loaded = iriebook::resource_access::cover_store::load_cover_config(&book_path)
-        .unwrap().expect("legacy config must parse");
+        .unwrap()
+        .expect("legacy config must parse");
     assert_eq!(loaded.last_export.unwrap().snapshot.page_count, 320);
 }
 
@@ -569,7 +830,11 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "gitignore");
     let workflow = production_workflow();
-    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &book_path,
+        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+    )
+    .unwrap();
     preview_front(&workflow, &book_path).unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
 
@@ -577,19 +842,43 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
     assert!(git(book, &["init", "-q"]).status.success());
     let status = git(book, &["status", "--porcelain", "-uall"]);
     let listing = String::from_utf8_lossy(&status.stdout);
-    assert!(listing.contains(".iriebook/covers/config.json"), "{listing}");
-    assert!(listing.contains(".iriebook/covers/template.designcraft"), "{listing}");
+    assert!(
+        listing.contains(".iriebook/covers/config.json"),
+        "{listing}"
+    );
+    assert!(
+        listing.contains(".iriebook/covers/template.designcraft"),
+        "{listing}"
+    );
     for generated in ["exports/", "previews/", ".write.lock"] {
-        assert!(!listing.contains(&format!(".iriebook/covers/{generated}")),
-            "generated {generated} must be ignored: {listing}");
+        assert!(
+            !listing.contains(&format!(".iriebook/covers/{generated}")),
+            "generated {generated} must be ignored: {listing}"
+        );
     }
 
-    let ignored = git(book, &["check-ignore", ".iriebook/covers/exports/wrap.pdf",
-        ".iriebook/covers/previews/front.png", ".iriebook/covers/.write.lock"]);
+    let ignored = git(
+        book,
+        &[
+            "check-ignore",
+            ".iriebook/covers/exports/wrap.pdf",
+            ".iriebook/covers/previews/front.png",
+            ".iriebook/covers/.write.lock",
+        ],
+    );
     assert!(ignored.status.success(), "generated files must be ignored");
-    let tracked = git(book, &["check-ignore", ".iriebook/covers/config.json",
-        ".iriebook/covers/template.designcraft"]);
-    assert!(!tracked.status.success(), "durable cover files must stay trackable");
+    let tracked = git(
+        book,
+        &[
+            "check-ignore",
+            ".iriebook/covers/config.json",
+            ".iriebook/covers/template.designcraft",
+        ],
+    );
+    assert!(
+        !tracked.status.success(),
+        "durable cover files must stay trackable"
+    );
 }
 
 #[test]
@@ -597,63 +886,124 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
 fn fixtures_inspect_as_contract_templates() {
     let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
     for (name, spine) in [("A", 36.0), ("B", 36.0), ("SAFE", 18.0)] {
-        let inspection = cli.inspect_template(&fixture_dir().join(format!("{name}.designcraft")))
+        let inspection = cli
+            .inspect_template(&fixture_dir().join(format!("{name}.designcraft")))
             .expect("inspect fixture");
         assert!(!inspection.facing_pages, "{name}: one non-facing wrap page");
-        assert!((inspection.page_width_pt - (2.0 * 432.0 + spine)).abs() < 0.01,
-            "{name}: page width");
-        assert!((inspection.page_height_pt - 648.0).abs() < 0.01, "{name}: page height");
-        assert_eq!(inspection.fold_guides_x_pt, vec![432.0, 432.0 + spine], "{name}: folds");
-        for role in [PanelRole::Background, PanelRole::Back, PanelRole::Front, PanelRole::Spine] {
-            assert!(!inspection.panels_in_role(role).is_empty(), "{name}: missing {role:?}");
+        assert!(
+            (inspection.page_width_pt - (2.0 * 432.0 + spine)).abs() < 0.01,
+            "{name}: page width"
+        );
+        assert!(
+            (inspection.page_height_pt - 648.0).abs() < 0.01,
+            "{name}: page height"
+        );
+        assert_eq!(
+            inspection.fold_guides_x_pt,
+            vec![432.0, 432.0 + spine],
+            "{name}: folds"
+        );
+        for role in [
+            PanelRole::Background,
+            PanelRole::Back,
+            PanelRole::Front,
+            PanelRole::Spine,
+        ] {
+            assert!(
+                !inspection.panels_in_role(role).is_empty(),
+                "{name}: missing {role:?}"
+            );
         }
-        let uses: Vec<(&str, u32)> = inspection.fields.iter()
-            .map(|field| (field.name.as_str(), field.uses)).collect();
-        assert_eq!(uses, vec![("Title", 2), ("Series", 1), ("Volume", 1), ("Author", 2), ("Blurb", 1)],
-            "{name}: merge-field provenance");
-        assert!(inspection.links.iter().all(|link| link.status.as_deref() == Some("embedded")),
-            "{name}: artwork must be embedded");
+        let uses: Vec<(&str, u32)> = inspection
+            .fields
+            .iter()
+            .map(|field| (field.name.as_str(), field.uses))
+            .collect();
+        assert_eq!(
+            uses,
+            vec![
+                ("Title", 2),
+                ("Series", 1),
+                ("Volume", 1),
+                ("Author", 2),
+                ("Blurb", 1)
+            ],
+            "{name}: merge-field provenance"
+        );
+        assert!(
+            inspection
+                .links
+                .iter()
+                .all(|link| link.status.as_deref() == Some("embedded")),
+            "{name}: artwork must be embedded"
+        );
     }
     // SAFE exposes its named nested spine frames for the per-frame safety check.
-    let safe = cli.inspect_template(&fixture_dir().join("SAFE.designcraft")).unwrap();
-    let names: Vec<&str> = safe.panels_in_role(PanelRole::Spine).iter()
-        .map(|panel| panel.name.as_str()).collect();
-    assert!(names.contains(&"spine-title") && names.contains(&"spine-author"), "{names:?}");
+    let safe = cli
+        .inspect_template(&fixture_dir().join("SAFE.designcraft"))
+        .unwrap();
+    let names: Vec<&str> = safe
+        .panels_in_role(PanelRole::Spine)
+        .iter()
+        .map(|panel| panel.name.as_str())
+        .collect();
+    assert!(
+        names.contains(&"spine-title") && names.contains(&"spine-author"),
+        "{names:?}"
+    );
 }
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
 fn an_unnamed_spine_child_is_surfaced_and_checked() {
     let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
-    let inspection = cli.inspect_template(&fixture_dir().join("HIDDEN.designcraft"))
+    let inspection = cli
+        .inspect_template(&fixture_dir().join("HIDDEN.designcraft"))
         .expect("inspect hidden-descendant fixture");
 
     let spine_panels: Vec<_> = inspection.panels_in_role(PanelRole::Spine);
-    let child = spine_panels.iter()
+    let child = spine_panels
+        .iter()
         .find(|panel| panel.name.starts_with("unnamed text frame #"))
         .expect("the wide unnamed child must be surfaced with a diagnostic name");
-    assert!(child.bounds_pt.is_some(), "the diagnostic child must keep its bounds");
+    assert!(
+        child.bounds_pt.is_some(),
+        "the diagnostic child must keep its bounds"
+    );
 
     let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
-        trim: PaperTrim { width_mm: 152.4, height_mm: 228.6 },
+        trim: PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
         bleed: Bleed::all(points_to_mm(9.0)),
         fold_safety_mm: 5.0,
         minimum_spine_lettering_mm: 6.35,
         binding: PaperbackBinding::PerfectBound,
-        spine: SpineWidth::Direct { width_mm: points_to_mm(54.0) },
-    }).expect("wrap geometry");
-    let frames: Vec<SpineFrame> = spine_panels.iter().filter_map(|panel| {
-        panel.bounds_pt.map(|b| SpineFrame {
-            name: panel.name.clone(),
-            rect: Rect {
-                left: points_to_mm(b[0]), top: points_to_mm(b[1]),
-                right: points_to_mm(b[2]), bottom: points_to_mm(b[3]),
-            },
+        spine: SpineWidth::Direct {
+            width_mm: points_to_mm(54.0),
+        },
+    })
+    .expect("wrap geometry");
+    let frames: Vec<SpineFrame> = spine_panels
+        .iter()
+        .filter_map(|panel| {
+            panel.bounds_pt.map(|b| SpineFrame {
+                name: panel.name.clone(),
+                rect: Rect {
+                    left: points_to_mm(b[0]),
+                    top: points_to_mm(b[1]),
+                    right: points_to_mm(b[2]),
+                    bottom: points_to_mm(b[3]),
+                },
+            })
         })
-    }).collect();
+        .collect();
     let problems = check_spine_frames(&geometry, &frames);
-    assert!(problems.iter().any(|problem| problem.frame == child.name),
-        "the engine must report the unnamed wide child: {problems:?}");
+    assert!(
+        problems.iter().any(|problem| problem.frame == child.name),
+        "the engine must report the unnamed wide child: {problems:?}"
+    );
 }
 
 #[test]
@@ -666,7 +1016,9 @@ fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
     save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
 
     // An approved export exists: publish its PDF and snapshot the config the manager would keep.
-    let begun = load_cover_config(&book_path).unwrap().expect("seeded config");
+    let begun = load_cover_config(&book_path)
+        .unwrap()
+        .expect("seeded config");
     let mut approved = begun.clone();
     approved.interior_page_count = Some(320);
     approved.last_export = Some(CoverLastExport {
@@ -701,19 +1053,35 @@ fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
     let error = commit_wrap_export(&book_path, &staged, &destination, &approved, &approved)
         .expect_err("a config that changed under the lock must refuse the export");
     // The store now types the refusal distinctly from a generic storage failure.
-    assert!(matches!(error, iriebook::utilities::error::IrieBookError::CoverExportConflict(_)),
-        "the store must return the typed conflict, got {error:?}");
-    assert!(error.to_string().contains("changed since the export began"), "{error}");
+    assert!(
+        matches!(
+            error,
+            iriebook::utilities::error::IrieBookError::CoverExportConflict(_)
+        ),
+        "the store must return the typed conflict, got {error:?}"
+    );
+    assert!(
+        error.to_string().contains("changed since the export began"),
+        "{error}"
+    );
 
     // Nothing published: the last good PDF survives untouched.
-    assert_eq!(fs::read(&destination).unwrap(), b"first wrap",
-        "a refused conflict must not publish or replace the last good PDF");
+    assert_eq!(
+        fs::read(&destination).unwrap(),
+        b"first wrap",
+        "a refused conflict must not publish or replace the last good PDF"
+    );
     // The newer setup survives; the export did not roll it back.
-    assert_eq!(load_cover_config(&book_path).unwrap().expect("config"), newer,
-        "the newer setup and its last-export snapshot must survive a refused export");
+    assert_eq!(
+        load_cover_config(&book_path).unwrap().expect("config"),
+        newer,
+        "the newer setup and its last-export snapshot must survive a refused export"
+    );
     // No staged artifact from the commit beside the export.
-    assert!(!exports.join(".wrap.previous.pdf").exists(),
-        "a refused conflict must not leave a previous-PDF artifact");
+    assert!(
+        !exports.join(".wrap.previous.pdf").exists(),
+        "a refused conflict must not leave a previous-PDF artifact"
+    );
 }
 
 /// A setup save that lands between render start and commit must surface the typed
@@ -733,7 +1101,9 @@ impl DesignCraftWrapRenderer for ConflictWrap {
         inspection: &DesignCraftInspection,
         plan: &WrapTransformPlan,
     ) -> Result<DesignCraftWrapRender, iriebook::utilities::error::IrieBookError> {
-        let render = self.cli.render_wrap_pdf(template, output, merge, inspection, plan)?;
+        let render = self
+            .cli
+            .render_wrap_pdf(template, output, merge, inspection, plan)?;
         let mut changed = load_cover_config(&self.book).unwrap().expect("config");
         changed.print_setup.printer = "Concurrent printer".to_string();
         save_cover_config(&self.book, &changed).unwrap();
@@ -755,15 +1125,25 @@ fn a_config_change_during_render_surfaces_export_conflict() {
         Arc::new(cli.clone()),
         Arc::new(cli.clone()),
         Arc::new(cli.clone()),
-        Arc::new(ConflictWrap { cli: cli.clone(), book: book_path.clone() }),
+        Arc::new(ConflictWrap {
+            cli: cli.clone(),
+            book: book_path.clone(),
+        }),
         Arc::new(OperatorInteriorFacts),
     );
     let failure = export_wrap(&workflow, &book_path, 320)
         .expect_err("a setup save during render must refuse the export");
     println!("PROBE_CODE={} MESSAGE={}", failure.code, failure.message);
-    assert_eq!(failure.code, "export_conflict",
-        "a config-changed export must be the typed conflict, got {}: {}", failure.code, failure.message);
-    assert!(failure.message.contains("changed since the export began"), "{}", failure.message);
+    assert_eq!(
+        failure.code, "export_conflict",
+        "a config-changed export must be the typed conflict, got {}: {}",
+        failure.code, failure.message
+    );
+    assert!(
+        failure.message.contains("changed since the export began"),
+        "{}",
+        failure.message
+    );
 }
 
 // ---- Bundled starter template slice -------------------------------------
@@ -777,32 +1157,68 @@ fn starter_template_creates_a_conformant_config_and_leaves_artwork() {
     let sentinel = sentinel_bytes(&book_path);
 
     let state = create_template(&book_path).expect("create the starter template");
-    assert!(!state.can_create_starter, "the starter must no longer be available");
+    assert!(
+        !state.can_create_starter,
+        "the starter must no longer be available"
+    );
 
     let cover_dir = cover_root(&book_path);
-    assert!(cover_dir.join("template.designcraft").is_file(), "starter template must exist");
-    assert!(cover_dir.join("config.json").is_file(), "starter config must exist");
+    assert!(
+        cover_dir.join("template.designcraft").is_file(),
+        "starter template must exist"
+    );
+    assert!(
+        cover_dir.join("config.json").is_file(),
+        "starter config must exist"
+    );
 
     let config = load_cover_config(&book_path).unwrap().expect("config");
-    assert_eq!(config.print_setup.trim_mm, PaperTrim { width_mm: 152.4, height_mm: 228.6 });
+    assert_eq!(
+        config.print_setup.trim_mm,
+        PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6
+        }
+    );
     assert_eq!(config.print_setup.bleed_mm, Bleed::all(3.175));
-    assert_eq!(config.print_setup.spine, SpineWidth::Direct { width_mm: 19.05 });
+    assert_eq!(
+        config.print_setup.spine,
+        SpineWidth::Direct { width_mm: 19.05 }
+    );
 
     // The bundled starter binds all five merge fields: Title x2, Series x1, Volume x1,
     // Author x2, Blurb x1.
     let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
-    let inspection = cli.inspect_template(&cover_dir.join("template.designcraft"))
+    let inspection = cli
+        .inspect_template(&cover_dir.join("template.designcraft"))
         .expect("inspect the created starter template");
-    let uses: Vec<_> = inspection.fields.iter()
-        .map(|field| (field.name.as_str(), field.uses)).collect();
-    assert_eq!(uses, [
-        ("Title", 2), ("Series", 1), ("Volume", 1), ("Author", 2), ("Blurb", 1),
-    ], "the bundled starter must bind all five merge fields");
+    let uses: Vec<_> = inspection
+        .fields
+        .iter()
+        .map(|field| (field.name.as_str(), field.uses))
+        .collect();
+    assert_eq!(
+        uses,
+        [
+            ("Title", 2),
+            ("Series", 1),
+            ("VolumeDisplay", 1),
+            ("Author", 2),
+            ("Blurb", 1),
+        ],
+        "the bundled starter must bind all five merge fields"
+    );
 
-    assert_eq!(fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap(), cover,
-        "the starter must not touch cover.jpg");
-    assert_eq!(sentinel_bytes(&book_path), sentinel,
-        "the starter must not touch printcover.jpg");
+    assert_eq!(
+        fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap(),
+        cover,
+        "the starter must not touch cover.jpg"
+    );
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "the starter must not touch printcover.jpg"
+    );
 }
 
 #[test]
@@ -812,23 +1228,42 @@ fn starter_template_is_refused_and_writes_nothing_when_one_exists() {
 
     // A book with an existing config.
     let configured = book(root.path(), "starter-configured");
-    save_setup(&configured, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    save_setup(
+        &configured,
+        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+    )
+    .unwrap();
     let cover_dir = cover_root(&configured);
     let config_before = fs::read(cover_dir.join("config.json")).unwrap();
     let template_before = fs::read(cover_dir.join("template.designcraft")).unwrap();
-    let failure = create_template(&configured).expect_err("an existing config must refuse the starter");
+    let failure =
+        create_template(&configured).expect_err("an existing config must refuse the starter");
     assert_eq!(failure.code, "template_exists", "{}", failure.message);
-    assert_eq!(fs::read(cover_dir.join("config.json")).unwrap(), config_before);
-    assert_eq!(fs::read(cover_dir.join("template.designcraft")).unwrap(), template_before);
+    assert_eq!(
+        fs::read(cover_dir.join("config.json")).unwrap(),
+        config_before
+    );
+    assert_eq!(
+        fs::read(cover_dir.join("template.designcraft")).unwrap(),
+        template_before
+    );
 
     // A book with only a template.
     let templated = book(root.path(), "starter-templated");
     let tdir = cover_root(&templated);
     fs::create_dir_all(&tdir).unwrap();
-    fs::copy(fixture_dir().join("E2E.designcraft"), tdir.join("template.designcraft")).unwrap();
-    let failure = create_template(&templated).expect_err("an existing template must refuse the starter");
+    fs::copy(
+        fixture_dir().join("E2E.designcraft"),
+        tdir.join("template.designcraft"),
+    )
+    .unwrap();
+    let failure =
+        create_template(&templated).expect_err("an existing template must refuse the starter");
     assert_eq!(failure.code, "template_exists", "{}", failure.message);
-    assert!(!tdir.join("config.json").exists(), "a refused starter must not write a config");
+    assert!(
+        !tdir.join("config.json").exists(),
+        "a refused starter must not write a config"
+    );
 }
 
 #[test]
@@ -846,9 +1281,18 @@ fn refresh_template_registers_a_new_sha_without_changing_setup() {
 
     refresh_template(&book_path).expect("register the edited template");
     let after = load_cover_config(&book_path).unwrap().expect("config");
-    assert_eq!(after.template.sha256, edited_sha, "the edited sha must be registered");
-    assert_ne!(after.template.sha256, before.template.sha256, "the edit must change the sha");
-    assert_eq!(after.print_setup, before.print_setup, "refresh must not change the saved setup");
+    assert_eq!(
+        after.template.sha256, edited_sha,
+        "the edited sha must be registered"
+    );
+    assert_ne!(
+        after.template.sha256, before.template.sha256,
+        "the edit must change the sha"
+    );
+    assert_eq!(
+        after.print_setup, before.print_setup,
+        "refresh must not change the saved setup"
+    );
 
     let workflow = production_workflow();
     let preview = preview_front(&workflow, &book_path).unwrap();
@@ -857,7 +1301,11 @@ fn refresh_template_registers_a_new_sha_without_changing_setup() {
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
     adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
     let adopted = image::open(book_path.parent().unwrap().join("cover.jpg")).unwrap();
-    assert_eq!((adopted.width(), adopted.height()), (864, 1296), "adoption must keep 864x1296");
+    assert_eq!(
+        (adopted.width(), adopted.height()),
+        (864, 1296),
+        "adoption must keep 864x1296"
+    );
 }
 
 #[test]
@@ -872,18 +1320,29 @@ fn printer_bleed_controls_the_wrap_page_box() {
 
     let workflow = production_workflow();
     let preview = preview_front(&workflow, &book_path).unwrap();
-    assert_eq!((preview.width_px, preview.height_px), (864, 1296),
-        "a printer bleed change must not move the ebook front");
+    assert_eq!(
+        (preview.width_px, preview.height_px),
+        (864, 1296),
+        "a printer bleed change must not move the ebook front"
+    );
 
     export_wrap(&workflow, &book_path, 320).expect("export the wrap");
     let pdf = cover_root(&book_path).join("exports").join("wrap.pdf");
     validate_pdf(&pdf);
 
-    let output = std::process::Command::new("pdfinfo").arg("-box").arg(&pdf)
-        .output().expect("pdfinfo must run");
+    let output = std::process::Command::new("pdfinfo")
+        .arg("-box")
+        .arg(&pdf)
+        .output()
+        .expect("pdfinfo must run");
     let text = String::from_utf8_lossy(&output.stdout);
-    let media: Vec<f64> = text.lines().find(|line| line.starts_with("MediaBox:"))
-        .expect("MediaBox line").split_whitespace().filter_map(|token| token.parse().ok()).collect();
+    let media: Vec<f64> = text
+        .lines()
+        .find(|line| line.starts_with("MediaBox:"))
+        .expect("MediaBox line")
+        .split_whitespace()
+        .filter_map(|token| token.parse().ok())
+        .collect();
     let width = media[2] - media[0];
     let height = media[3] - media[1];
     println!("WRAP_MEDIA {width} x {height}");

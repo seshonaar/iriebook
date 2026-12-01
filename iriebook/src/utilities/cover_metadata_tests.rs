@@ -35,3 +35,55 @@ fn mapping_leaves_optional_values_empty_and_refuses_required_ones() {
     assert!(CoverMergeFields::new("", "Author").validate().is_err());
     assert!(CoverMergeFields::new("Title", "").validate().is_err());
 }
+
+#[test]
+fn parses_cover_fields_verbatim_and_coerces_scalars() {
+    let fields = super::parse_cover_extras(
+        "VolumeDisplay: CARTEA I\nTagline: Night\nCount: 3\nDraft: true\nEmpty:\n",
+    )
+    .unwrap();
+    assert_eq!(
+        fields.get("VolumeDisplay").map(String::as_str),
+        Some("CARTEA I")
+    );
+    assert_eq!(fields.get("Tagline").map(String::as_str), Some("Night"));
+    assert_eq!(fields.get("Count").map(String::as_str), Some("3"));
+    assert_eq!(fields.get("Draft").map(String::as_str), Some("true"));
+    assert_eq!(fields.get("Empty").map(String::as_str), Some(""));
+}
+
+#[test]
+fn rejects_reserved_invalid_and_nested_cover_fields() {
+    assert!(
+        super::parse_cover_extras("Title: Override")
+            .unwrap_err()
+            .contains("reserved")
+    );
+    assert!(
+        super::parse_cover_extras("Bad Key: value")
+            .unwrap_err()
+            .contains("letters")
+    );
+    assert!(
+        super::parse_cover_extras("Tagline:\n  nested: value")
+            .unwrap_err()
+            .contains("scalar")
+    );
+    assert!(
+        super::parse_cover_extras("- one\n- two")
+            .unwrap_err()
+            .contains("mapping")
+    );
+}
+
+#[test]
+fn volume_display_prefers_cover_yaml_then_falls_back_to_the_number() {
+    let fields = CoverMergeFields::new("Title", "Author").with_volume("3");
+    assert_eq!(fields.volume_display(), "3");
+    let explicit = fields.with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA I");
+    assert_eq!(explicit.volume_display(), "CARTEA I");
+    assert_eq!(
+        CoverMergeFields::new("Title", "Author").volume_display(),
+        ""
+    );
+}

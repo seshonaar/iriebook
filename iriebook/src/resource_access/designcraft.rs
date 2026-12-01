@@ -9,7 +9,7 @@
 //! instead of a renderer error.
 
 use crate::resource_access::command;
-use crate::utilities::cover_metadata::CoverMergeFields;
+use crate::utilities::cover_metadata::{CoverMergeFields, VOLUME_DISPLAY_FIELD};
 use crate::utilities::cover_template::{
     TemplateFacts, TemplateField, TemplatePanelFact, panel_role_from_name,
 };
@@ -250,15 +250,31 @@ fn status_is(status: Option<&str>, expected: &str) -> bool {
 }
 
 fn merge_payload(merge: &CoverMergeFields) -> Value {
-    json!({
-        "rows": [{
-            "Title": merge.title,
-            "Series": merge.series.clone().unwrap_or_default(),
-            "Volume": merge.volume.clone().unwrap_or_default(),
-            "Author": merge.author,
-            "Blurb": merge.blurb.clone().unwrap_or_default(),
-        }]
-    })
+    let mut row = serde_json::Map::new();
+    row.insert("Title".to_string(), json!(merge.title));
+    row.insert(
+        "Series".to_string(),
+        json!(merge.series.clone().unwrap_or_default()),
+    );
+    row.insert(
+        "Volume".to_string(),
+        json!(merge.volume.clone().unwrap_or_default()),
+    );
+    row.insert("Author".to_string(), json!(merge.author));
+    row.insert(
+        "Blurb".to_string(),
+        json!(merge.blurb.clone().unwrap_or_default()),
+    );
+    for (key, value) in &merge.extras {
+        row.insert(key.clone(), json!(value));
+    }
+    // Always present so a template can reference the display line; the raw
+    // Volume remains available for templates that want the number.
+    row.insert(
+        VOLUME_DISPLAY_FIELD.to_string(),
+        json!(merge.volume_display()),
+    );
+    json!({ "rows": [Value::Object(row)] })
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

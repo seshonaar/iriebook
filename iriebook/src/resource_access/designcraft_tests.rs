@@ -461,7 +461,7 @@ fn bundled_cover_starter_is_a_conformant_template() {
         [
             ("Title", 2),
             ("Series", 1),
-            ("Volume", 1),
+            ("VolumeDisplay", 1),
             ("Author", 2),
             ("Blurb", 1)
         ]
@@ -498,7 +498,8 @@ fn stages_merges_and_exports_a_bleed_png() {
     image.save(&output).unwrap();
     let cli = DesignCraftCli::new(fake_cli(&directory, &script));
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author")
-        .with_blurb("Line one.\nLine two.");
+        .with_blurb("Line one.\nLine two.")
+        .with_extra("Tagline", "A cover line.");
 
     let render = cli.render_front_png(&template, &output, &merge, 2).unwrap();
     assert_eq!(render.width_px, 1);
@@ -517,6 +518,8 @@ fn stages_merges_and_exports_a_bleed_png() {
     assert!(calls.contains("\"Author\":\"Synthetic Author\""));
     assert!(calls.contains("\"Series\":\"\""));
     assert!(calls.contains("\"Volume\":\"\""));
+    assert!(calls.contains("\"VolumeDisplay\":\"\""));
+    assert!(calls.contains("\"Tagline\":\"A cover line.\""));
     assert!(calls.contains("\"Blurb\":\"Line one.\\nLine two.\""));
 }
 
@@ -763,5 +766,22 @@ fn version_parser_accepts_cli_prefix_and_suffixes() {
             patch: 0
         }
         .is_supported()
+    );
+}
+
+#[test]
+fn merge_payload_passes_cover_fields_verbatim_and_falls_back_for_volume_display() {
+    let merge = CoverMergeFields::new("Title", "Author")
+        .with_volume("3")
+        .with_extra("Tagline", "Night");
+    let payload = merge_payload(&merge);
+    assert_eq!(payload["rows"][0]["VolumeDisplay"], "3");
+    assert_eq!(payload["rows"][0]["Volume"], "3");
+    assert_eq!(payload["rows"][0]["Tagline"], "Night");
+
+    let explicit = merge.with_extra("VolumeDisplay", "CARTEA I");
+    assert_eq!(
+        merge_payload(&explicit)["rows"][0]["VolumeDisplay"],
+        "CARTEA I"
     );
 }

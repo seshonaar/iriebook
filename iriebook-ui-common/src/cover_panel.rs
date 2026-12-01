@@ -427,7 +427,8 @@ fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure>
         .map_err(resource_failure)?
         .ok_or_else(|| CoverPanelFailure::new("missing_metadata", "Book metadata is missing"))?;
     let blurb = file::load_blurb(book_path).map_err(resource_failure)?;
-    let merge = CoverMergeFields::from_metadata(&metadata, blurb);
+    let extras = file::load_cover_extras(book_path).map_err(resource_failure)?;
+    let merge = CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras);
     merge.validate().map_err(|message| {
         CoverPanelFailure::new(
             "missing_metadata",

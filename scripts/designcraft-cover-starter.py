@@ -156,7 +156,7 @@ def build(out: Path, art: Path):
             command("swatch.create", name="Ink", color=INK),
             command("data.source.select", name="IrieBook sample fields.csv",
                     base64=base64.b64encode(
-                        b"Title,Series,Volume,Author,Blurb\nExample,Example,1,Example,Example\n"
+                        b"Title,Series,VolumeDisplay,Author,Blurb\nExample,Example,CARTEA I,Example,Example\n"
                     ).decode()),
         ])
 
@@ -207,19 +207,8 @@ def build(out: Path, art: Path):
                           size=15, tracking=150, leading=20, stroke=0.3)
         volume = add_text(doc, name="Volume",
                           rect=[FRONT_X + 20, 455, FRONT_X + 412, 483],
-                          field="Volume", font="Noto Serif Display", style="Regular",
+                          field="VolumeDisplay", font="Noto Serif Display", style="Regular",
                           size=15, tracking=170, leading=19, stroke=0.3)
-        rules = []
-        for side, rect in [
-            ("Volume rule left", [FRONT_X + 150, 489, FRONT_X + 198, 491]),
-            ("Volume rule right", [FRONT_X + 234, 489, FRONT_X + 282, 491]),
-        ]:
-            rule = doc.apply([command("frame.create", rect=rect, content="unassigned")])[0]["id"]
-            doc.apply([
-                command("object.fill", ids=[rule], swatch="Gold"),
-                command("object.rename", id=rule, name=side),
-            ])
-            rules.append(rule)
         title = add_text(doc, name="Title",
                          rect=[FRONT_X + 20, 472, FRONT_X + 412, 570],
                          field="Title", font="Noto Serif Display", style="SemiBold",
@@ -242,7 +231,7 @@ def build(out: Path, art: Path):
 
         for role, ids in [
             ("back", [back_panel, blurb]),
-            ("front", [picture, series, volume, *rules, title, author]),
+            ("front", [picture, series, volume, title, author]),
             ("spine", [spine_title, spine_author]),
         ]:
             group = doc.apply([command("object.group", ids=ids)])[0]["id"]

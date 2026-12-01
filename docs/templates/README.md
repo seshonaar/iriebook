@@ -1,22 +1,41 @@
 # DesignCraft cover starter
 
-IrieBook ships with a DesignCraft starter. The template already contains all
-five merge fields, which IrieBook fills from the selected edition:
+IrieBook ships with a DesignCraft starter. The template contains Title, Series,
+VolumeDisplay, Author, and Blurb; IrieBook fills them from the selected edition
+and the book's `cover.yaml`:
 
 - **Title**, **Series**, and **Volume** come from the edition metadata.
 - **Author** comes from the edition metadata.
 - **Blurb** comes from `blurb.md` beside the manuscript.
+- **VolumeDisplay** is the volume line the starter shows. It falls back to the
+  raw **Volume** when no override is present.
 
-**Series** sits at the top of the front; **Volume** sits above the title.
+**Series** sits at the top of the front; **VolumeDisplay** sits above the title.
 **Blurb** fills the back panel. Missing optional values merge as empty; the
 template leaves their space blank rather than inventing text.
 
+### Extra cover fields
+
+Add a `cover.yaml` beside `metadata.yaml` for any additional cover values. Keys
+are the exact DesignCraft merge-field names, and IrieBook passes every pair
+through unchanged:
+
+```yaml
+VolumeDisplay: CARTEA I
+Tagline: A novel of the night
+Imprint: Editura Exemplu
+```
+
+Then add `<<Tagline>>` or `<<Imprint>>` to your template wherever you want
+them. Values must be scalars (strings, numbers, or booleans); nested values are
+refused. `Title`, `Series`, `Volume`, `Author`, and `Blurb` are reserved for
+edition metadata and cannot be set in `cover.yaml`.
+
 The starter uses **Noto Serif Display** and **Noto Serif**. If DesignCraft
 reports them missing, install those families; otherwise it substitutes another
-serif and the display look changes. The volume line is a generic `— N —` marker
-because the merge contract supplies only the number. Add a local label such as
-`CARTEA` before the Volume field in your own copy if you want the reference's
-wording.
+serif and the display look changes. The volume line uses **VolumeDisplay**:
+set it in `cover.yaml` (for example `VolumeDisplay: CARTEA I`) or let it fall
+back to the raw **Volume**.
 
 1. Select the book in IrieBook and open **Cover → Create cover template**.
    The button appears only when the book has no DesignCraft template. IrieBook

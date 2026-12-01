@@ -1,6 +1,11 @@
 //! Pure edition-metadata to cover-merge-field mapping.
 
 use crate::utilities::types::BookMetadata;
+use std::collections::BTreeMap;
+
+pub const COVER_FIELDS_FILE: &str = "cover.yaml";
+pub const VOLUME_DISPLAY_FIELD: &str = "VolumeDisplay";
+const RESERVED_FIELDS: [&str; 5] = ["Title", "Series", "Volume", "Author", "Blurb"];
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CoverMergeFields {
@@ -9,6 +14,9 @@ pub struct CoverMergeFields {
     pub volume: Option<String>,
     pub author: String,
     pub blurb: Option<String>,
+    /// Book-local cover fields from `cover.yaml`, keyed by their exact
+    /// DesignCraft merge-field names.
+    pub extras: BTreeMap<String, String>,
 }
 
 impl CoverMergeFields {
@@ -19,6 +27,7 @@ impl CoverMergeFields {
             volume: None,
             author: author.into(),
             blurb: None,
+            extras: BTreeMap::new(),
         }
     }
 
@@ -29,6 +38,7 @@ impl CoverMergeFields {
             volume: metadata.group_position.map(|position| position.to_string()),
             author: metadata.author.clone(),
             blurb,
+            extras: BTreeMap::new(),
         }
     }
 
@@ -47,6 +57,25 @@ impl CoverMergeFields {
         self
     }
 
+    pub fn with_extra(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
+        self.extras.insert(key.into(), value.into());
+        self
+    }
+
+    pub fn with_extras(mut self, extras: BTreeMap<String, String>) -> Self {
+        self.extras = extras;
+        self
+    }
+
+    /// The volume line the template sees. A `VolumeDisplay` key in
+    /// `cover.yaml` wins; otherwise the raw volume is the fallback.
+    pub fn volume_display(&self) -> String {
+        self.extras
+            .get(VOLUME_DISPLAY_FIELD)
+            .cloned()
+            .unwrap_or_else(|| self.volume.clone().unwrap_or_default())
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.title.trim().is_empty() {
             return Err("the merge record needs a non-empty Title".to_string());
@@ -56,6 +85,66 @@ impl CoverMergeFields {
         }
         Ok(())
     }
+}
+
+/// Parse the optional book-local `cover.yaml` bag. Keys are used verbatim as
+/// DesignCraft merge-field names; values must be scalars.
+pub fn parse_cover_extras(yaml: &str) -> Result<BTreeMap<String, String>, String> {
+    let value: serde_yaml::Value = serde_yaml::from_str(yaml)
+        .map_err(|error| format!("{COVER_FIELDS_FILE} is not valid YAML: {error}"))?;
+    if value.is_null() {
+        return Ok(BTreeMap::new());
+    }
+    let mapping = value.as_mapping().ok_or_else(|| {
+        format!("{COVER_FIELDS_FILE} must be a mapping of cover fields to values")
+    })?;
+
+    let mut fields = BTreeMap::new();
+    for (key, value) in mapping {
+        let key = key
+            .as_str()
+            .ok_or_else(|| format!("{COVER_FIELDS_FILE} keys must be strings (found {key:?})"))?;
+        if key.is_empty() || key.len() > 64 {
+            return Err(format!(
+                "{COVER_FIELDS_FILE} field names must be 1 to 64 characters"
+            ));
+        }
+        if !key
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+        {
+            return Err(format!(
+                "{COVER_FIELDS_FILE} field {key:?} may only use letters, digits, '_' and '-'"
+            ));
+        }
+        if !key
+            .chars()
+            .next()
+            .is_some_and(|first| first.is_ascii_alphabetic())
+        {
+            return Err(format!(
+                "{COVER_FIELDS_FILE} field {key:?} must start with a letter"
+            ));
+        }
+        if RESERVED_FIELDS.contains(&key) {
+            return Err(format!(
+                "{COVER_FIELDS_FILE} field {key:?} is reserved for edition metadata"
+            ));
+        }
+        let text = match value {
+            serde_yaml::Value::String(text) => text.clone(),
+            serde_yaml::Value::Number(number) => number.to_string(),
+            serde_yaml::Value::Bool(flag) => flag.to_string(),
+            serde_yaml::Value::Null => String::new(),
+            _ => {
+                return Err(format!(
+                    "{COVER_FIELDS_FILE} field {key:?} must be a scalar value"
+                ));
+            }
+        };
+        fields.insert(key.to_string(), text);
+    }
+    Ok(fields)
 }
 
 #[cfg(test)]

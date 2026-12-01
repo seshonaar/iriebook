@@ -492,3 +492,38 @@ fn adoption_writes_verified_bytes_even_if_the_preview_path_changes() {
         "adopted bytes must be the approved image, got {pixel:?}"
     );
 }
+
+#[test]
+fn cover_yaml_fields_and_volume_display_reach_the_merge() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    std::fs::write(
+        directory.path().join("metadata.yaml"),
+        "title: Synthetic Title\nauthor: Synthetic Author\ngroup-position: 1\n",
+    )
+    .unwrap();
+    std::fs::write(
+        directory.path().join("cover.yaml"),
+        "VolumeDisplay: CARTEA I\nTagline: Night\nCount: 3\n",
+    )
+    .unwrap();
+
+    let merge = merge_fields(&book).unwrap();
+    assert_eq!(merge.volume_display(), "CARTEA I");
+    assert_eq!(
+        merge.extras.get("Tagline").map(String::as_str),
+        Some("Night")
+    );
+    assert_eq!(merge.extras.get("Count").map(String::as_str), Some("3"));
+}
+
+#[test]
+fn invalid_cover_yaml_is_an_actionable_failure() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    std::fs::write(directory.path().join("cover.yaml"), "Title: Override\n").unwrap();
+
+    let failure = merge_fields(&book).unwrap_err();
+    assert_eq!(failure.code, "resource_failure");
+    assert!(failure.message.contains("reserved"), "{}", failure.message);
+}

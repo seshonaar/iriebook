@@ -9,6 +9,7 @@ use crate::utilities::types::{
 use anyhow::{Context, Result};
 use image::ImageFormat;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -388,6 +389,27 @@ pub fn load_blurb(book_path: &Path) -> Result<Option<String>> {
         }
         Ok(_) => Ok(None),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(source.into()),
+    }
+}
+
+/// Read the optional book-local cover field bag without following symlinks.
+pub fn load_cover_extras(book_path: &Path) -> Result<BTreeMap<String, String>> {
+    let path = get_book_folder_file(
+        book_path,
+        crate::utilities::cover_metadata::COVER_FIELDS_FILE,
+    )?;
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => {
+            let text = read_file(&path)?;
+            crate::utilities::cover_metadata::parse_cover_extras(&text)
+                .map_err(|error| anyhow::anyhow!("{error}"))
+        }
+        Ok(_) => Err(anyhow::anyhow!(
+            "cover fields must be a regular file: {}",
+            path.display()
+        )),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
         Err(source) => Err(source.into()),
     }
 }
