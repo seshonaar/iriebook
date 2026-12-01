@@ -356,3 +356,67 @@ fn invalid_config_is_reported_instead_of_looking_empty() {
     assert!(!failure.code.is_empty());
     assert!(failure.message.to_lowercase().contains("config"), "{}", failure.message);
 }
+
+fn git(book: &Path, args: &[&str]) -> std::process::Output {
+    std::process::Command::new("git").args(args).current_dir(book).output().expect("git must run")
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "snapshot-shape");
+    let workflow = production_workflow();
+    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    export_wrap(&workflow, &book_path, 320).unwrap();
+
+    let config_path = iriebook::resource_access::cover_store::config_path(&book_path);
+    let text = fs::read_to_string(&config_path).unwrap();
+    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let last = &value["last_export"];
+    for absent in ["pdf_standard", "geometry_version", "render_contract_version"] {
+        assert!(last.get(absent).is_none(), "last_export must not repeat {absent}: {last}");
+    }
+    for present in ["pdf_standard", "geometry_version", "render_contract_version"] {
+        assert!(last["snapshot"].get(present).is_some(), "the snapshot must carry {present}");
+    }
+
+    // An older seeded config that repeats those fields at last_export still parses.
+    let mut legacy = value.clone();
+    legacy["last_export"]["pdf_standard"] = serde_json::json!("pdf_x_4");
+    legacy["last_export"]["geometry_version"] = serde_json::json!(1);
+    legacy["last_export"]["render_contract_version"] = serde_json::json!(1);
+    fs::write(&config_path, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
+    let loaded = iriebook::resource_access::cover_store::load_cover_config(&book_path)
+        .unwrap().expect("legacy config must parse");
+    assert_eq!(loaded.last_export.unwrap().snapshot.page_count, 320);
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "gitignore");
+    let workflow = production_workflow();
+    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    preview_front(&workflow, &book_path).unwrap();
+    export_wrap(&workflow, &book_path, 320).unwrap();
+
+    let book = book_path.parent().unwrap();
+    assert!(git(book, &["init", "-q"]).status.success());
+    let status = git(book, &["status", "--porcelain", "-uall"]);
+    let listing = String::from_utf8_lossy(&status.stdout);
+    assert!(listing.contains(".iriebook/covers/config.json"), "{listing}");
+    assert!(listing.contains(".iriebook/covers/template.designcraft"), "{listing}");
+    for generated in ["exports/", "previews/", ".write.lock"] {
+        assert!(!listing.contains(&format!(".iriebook/covers/{generated}")),
+            "generated {generated} must be ignored: {listing}");
+    }
+
+    let ignored = git(book, &["check-ignore", ".iriebook/covers/exports/wrap.pdf",
+        ".iriebook/covers/previews/front.png", ".iriebook/covers/.write.lock"]);
+    assert!(ignored.status.success(), "generated files must be ignored");
+    let tracked = git(book, &["check-ignore", ".iriebook/covers/config.json",
+        ".iriebook/covers/template.designcraft"]);
+    assert!(!tracked.status.success(), "durable cover files must stay trackable");
+}
