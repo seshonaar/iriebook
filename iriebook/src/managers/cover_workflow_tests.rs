@@ -439,3 +439,82 @@ fn export_conflict_has_a_distinct_stable_code() {
     assert!(matches!(mapped, CoverWorkflowError::ExportConflict(_)));
     assert_eq!(mapped.code(), "export_conflict");
 }
+
+struct ConflictWrap {
+    book: std::path::PathBuf,
+}
+
+impl DesignCraftWrapRenderer for ConflictWrap {
+    fn render_wrap_pdf(
+        &self,
+        _template: &Path,
+        output: &Path,
+        _merge: &CoverMergeFields,
+        _inspection: &DesignCraftInspection,
+        _plan: &crate::utilities::print_cover::WrapTransformPlan,
+    ) -> Result<DesignCraftWrapRender, IrieBookError> {
+        std::fs::write(output, b"%PDF-1.4\nconflict\n").unwrap();
+        let mut changed = load_cover_config(&self.book).unwrap().unwrap();
+        changed.print_setup.printer = "Concurrent printer".to_string();
+        save_cover_config(&self.book, &changed).unwrap();
+        Ok(DesignCraftWrapRender {
+            path: output.to_path_buf(),
+            pages: 1,
+            overset_stories: 0,
+            overset_details: vec![],
+            warnings: vec![],
+            validation: DesignCraftPdfValidation {
+                standard: "PDF/X-4".into(),
+                valid: true,
+                issues: vec![],
+                warnings: vec![],
+            },
+            staging_warnings: vec![],
+        })
+    }
+}
+
+#[test]
+fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+
+    let good = workflow(FakeWrap {
+        warnings: vec![],
+        valid: true,
+        ..Default::default()
+    })
+    .export_wrap(&book, &merge, Some(320))
+    .unwrap();
+    let good_pdf = std::fs::read(&good.path).unwrap();
+    let good_snapshot = load_cover_config(&book)
+        .unwrap()
+        .unwrap()
+        .last_export
+        .unwrap()
+        .snapshot;
+
+    let conflicting = CoverWorkflow::new(
+        Arc::new(FakeInspector(inspection())),
+        Arc::new(FakePreflight),
+        Arc::new(FakeFront::default()),
+        Arc::new(ConflictWrap { book: book.clone() }),
+        Arc::new(OperatorInteriorFacts),
+    );
+    let error = conflicting
+        .export_wrap(&book, &merge, Some(320))
+        .unwrap_err();
+    assert_eq!(error.code(), "export_conflict");
+
+    assert_eq!(std::fs::read(&good.path).unwrap(), good_pdf);
+    let current = load_cover_config(&book).unwrap().unwrap();
+    assert_eq!(current.print_setup.printer, "Concurrent printer");
+    assert_eq!(current.last_export.unwrap().snapshot, good_snapshot);
+    assert!(!cover_root(&book).join("exports/.wrap.pending").exists());
+    assert!(
+        !cover_root(&book)
+            .join("exports/.wrap.previous.pdf")
+            .exists()
+    );
+}
