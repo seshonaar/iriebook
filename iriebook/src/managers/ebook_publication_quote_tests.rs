@@ -132,3 +132,34 @@ fn unmatched_single_dialogue_is_a_structural_validation_failure() {
     );
     assert!(!output.exists());
 }
+
+#[test]
+fn orphan_curly_closing_quote_is_a_structural_validation_failure() {
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("en");
+    let output = temp.path().join("fixed.md");
+    write_book(&folder, "en", "*Words are like smoke*,” he replied.\n");
+
+    let result = publish(&folder, &output);
+    assert!(!result.validation_passed);
+    assert!(
+        result
+            .validation_error
+            .as_deref()
+            .unwrap()
+            .contains("Unbalanced quotes")
+    );
+    assert!(!output.exists());
+}
+
+#[test]
+fn balanced_curly_quotes_are_valid() {
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("en");
+    let output = temp.path().join("fixed.md");
+    write_book(&folder, "en", "She said “hello” and left.\n");
+
+    let result = publish(&folder, &output);
+    assert!(result.validation_passed, "{:?}", result.validation_error);
+    assert!(fs::read_to_string(output).unwrap().contains("“hello”"));
+}
