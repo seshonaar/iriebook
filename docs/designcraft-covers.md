@@ -94,7 +94,9 @@ A read-only effective-cover projection tells the UI and publication what is
 actually effective: the book-root cover for EPUB, with per-profile artwork
 labelled separately as legacy PDF-profile artwork. React and publication consume
 that projection; neither invents precedence. The DesignCraft wrap PDF is separate
-from both and never writes `printcover.jpg`.
+from both and never writes `printcover.jpg`. `PrintCoverProfile` is deprecated
+with no milestone role; remove it in a separate cleanup rather than giving it a
+second future.
 
 ### Ports and workflow preconditions
 
@@ -197,7 +199,8 @@ updating the acceptance plan. The panel is opened from the selected book/edition
 | Printer | `cover-printer` |
 | Binding | `cover-binding` |
 | Interior paper | `cover-interior-paper` |
-| Cover stock / finish | `cover-cover-stock` |
+| Cover stock | `cover-cover-stock` |
+| Cover finish | `cover-cover-finish` |
 | Trim width / height | `cover-trim-width`, `cover-trim-height` |
 | Bleed | `cover-bleed` |
 | Fold safety | `cover-fold-safety` |
@@ -211,9 +214,10 @@ updating the acceptance plan. The panel is opened from the selected book/edition
 | Wrap preview | `cover-wrap-preview` |
 | Export wrap | `cover-wrap-export` |
 | Last export inputs | `cover-export-facts` |
-| Out-of-date fact | `cover-export-state` (`never`, `current`, `out_of_date`, `missing`) |
 | Adoption state | `cover-adoption-state` (`preview`, `adopted`) |
-| Effective cover fact | `cover-effective-cover` (`metadata`, `profile`, `none`) |
+| Effective ebook cover | `cover-effective-cover` (`book_root`, `none`) |
+| Legacy profile artwork label | `cover-legacy-profile-artwork` (`present`, `absent`) |
+| Export out-of-date fact | `cover-export-state` (`never_exported`, `current`, `out_of_date`, `missing`) |
 | Error surface | `cover-error` with `data-error-code` |
 
 Distinct `data-error-code` values: `missing_template`, `unreadable_template`,
@@ -303,6 +307,15 @@ owed. No native run starts before that handoff.
   manuscript path), preventing the stray/stale engine hazard the reviewer
   flagged. Declining adoption is simply not calling the write; the existing
   `irie/cover.jpg.bak` is the rollback net, not a second staging layer.
+- Bounded re-review corrections landed: template conformance moved out of the
+  adapter into `engines::print_cover::check_template_conformance`;
+  `CoverPanelRole`, `TemplateFacts`, `TemplateField`, and
+  `CoverMergeFields` now live in utilities; the engine owns crop/shift
+  arithmetic and no longer glob-re-exports utilities; the readiness enum is
+  split into effective ebook cover plus legacy-profile label; the export state
+  uses `never_exported`; and storage now records printer/interior/cover labels,
+  binding, PDF standard, geometry version, and render-contract version in the
+  snapshot.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision

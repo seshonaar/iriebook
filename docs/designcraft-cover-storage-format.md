@@ -41,6 +41,10 @@ the missing file makes the export stale rather than silently current.
   },
   "print_setup": {
     "binding": "perfect_bound",
+    "printer": "the printer named by the operator; a label, not a preset",
+    "interior_paper": "paper stock label",
+    "cover_stock": "cover stock label",
+    "cover_finish": "finish label",
     "trim_mm": { "width": 152.4, "height": 228.6 },
     "bleed_mm": { "top": 3.175, "right": 3.175, "bottom": 3.175, "left": 3.175 },
     "fold_safety_mm": 3.0,
@@ -51,8 +55,18 @@ the missing file makes the export stale rather than silently current.
     "path": ".iriebook/cover/exports/wrap.pdf",
     "exported_at": "2026-12-01T12:00:00Z",
     "pdf_standard": "pdf_x_4",
+    "geometry_version": 1,
+    "render_contract_version": 1,
     "snapshot": {
       "page_count": 320,
+      "binding": "perfect_bound",
+      "pdf_standard": "pdf_x_4",
+      "geometry_version": 1,
+      "render_contract_version": 1,
+      "printer": "the printer named by the operator; a label, not a preset",
+      "interior_paper": "paper stock label",
+      "cover_stock": "cover stock label",
+      "cover_finish": "finish label",
       "trim_mm": { "width": 152.4, "height": 228.6 },
       "bleed_mm": { "top": 3.175, "right": 3.175, "bottom": 3.175, "left": 3.175 },
       "fold_safety_mm": 3.0,
@@ -72,7 +86,9 @@ the missing file makes the export stale rather than silently current.
 ```
 
 `last_export` is `null` before the first successful export. Optional metadata is
-stored as an explicit empty string, matching the render contract.
+stored as an explicit empty string, matching the render contract. Printer,
+interior paper, cover stock, and finish are recorded setup labels, not geometry
+inputs or invented presets.
 
 ### Typed spine source
 
@@ -93,16 +109,23 @@ never stores GSM or infers thickness from paper weight.
   refusal; this draft never guesses.
 - Template identity is the SHA-256 of the book-local template copy, not its path.
 - `template.path` must remain inside the book root. Loading a template from an
-  absolute path is refused.
+  absolute path is refused. Canonicalise the book root and template path before
+  reading; a symlink that resolves outside the canonical book root is refused.
 - Writes are atomic: write a temporary sibling, then rename. A failed write never
   replaces a valid config or export.
 - A successful wrap export replaces the last good export only after PDF
   validation. A failed render or validation leaves the previous export and its
   snapshot intact.
+- The snapshot compares binding, PDF standard, geometry version, render-contract
+  version, printer/interior/cover labels, trim, bleed, fold safety, spine source,
+  template hash, and merged metadata. A change in any compared field makes the
+  export out of date.
 - The config never stores the DesignCraft executable path. That is app
   configuration, not book data.
 - The config never stores merge CSVs or preview PNG paths. Previews are
   regenerable.
+- `PrintCoverProfile` is deprecated with no milestone role and is removed in a
+  separate cleanup; it never becomes a second print-cover source here.
 - Generating a wrap never changes the effective ebook cover or
   `printcover.jpg`.
 - The effective ebook cover remains the observed book-root `cover.jpg`.
@@ -115,8 +138,9 @@ Freshness is computed, not stored as a boolean. A pure policy compares the curre
 typed inputs with `last_export.snapshot`:
 
 - missing export file → `missing`;
-- different template hash, page count, trim, bleed, fold safety, spine source, or
-  merged metadata → `out_of_date`;
+- different template hash, page count, binding, PDF standard, geometry version,
+  render-contract version, printer/interior/cover labels, trim, bleed, fold
+  safety, spine source, or merged metadata → `out_of_date`;
 - no export or no valid snapshot → `never_exported`;
 - all fields equal and the file present → `current`.
 
