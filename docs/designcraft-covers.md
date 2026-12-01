@@ -330,23 +330,18 @@ owed. No native run starts before that handoff.
   Durable storage now owns writer serialization and local ignore rules, and the
   pinned Cover panel controls exist. A scoped native journey passed on an
   overlapping revision (handoff `19f1aac`, test-only `51c3b8b`), but it has no
-  pinned SHA and is not a seal. Page-count freshness and exact-preview adoption
-  were fixed later; a settled-HEAD rerun is requested. No seal is claimed.
+  pinned SHA and was not a seal. Later pinned native evidence supersedes it.
 - Coordinator clarification integrated: observed EPUB precedence remains the
   book-root `cover.jpg`; there is no live profile override, and per-profile
   artwork stays labelled legacy PDF-profile artwork without migration. The
   contract now distinguishes the authored template baseline declaration from the
   engine-owned target printer geometry, and InteriorFacts carries typed facts
   through its adapter rather than React policy.
-- E2E/acceptance seal: pending. The independent acceptance plan is recorded as
-  planning-only at `../devlogs/2026-12-01-designcraft-covers-acceptance-plan.md`.
-  No native run has happened and no acceptance seal is claimed. The plan uses
+- The independent acceptance plan is recorded at
+  `../devlogs/2026-12-01-designcraft-covers-acceptance-plan.md`. It uses
   deterministic real JPEG bytes at book-root `cover.jpg`, a JPEG-aware decoded
   pixel comparison for adoption, and an untouched `printcover.jpg` sentinel. It
   confirms `/usr/bin/designcraft-cli` 0.22.0 and never invokes the GUI binary.
-  Scoped readiness handoffs are gated by the readiness handoff section above;
-  the controls, workflow manager, and compiled seam now exist, so only
-  current-HEAD native evidence remains outstanding.
 - Adoption seam confirmed and hardened: `file::replace_cover_image` already
   writes the backup and removes the on-disk thumbnail; UI-common only refreshes
   memory. `BookUIManager` now keys cover engines by the cover path (not the
@@ -367,13 +362,17 @@ owed. No native run starts before that handoff.
 - Compiled seam cleared: `cover_panel::production_workflow()` exposes the real adapter composition used by AppState, so acceptance can run the Rust manager against a real fixture instead of staying command-level.
 - Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → gated wrap preview → PDF/X-4 export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
 - Independent production seam baseline PASS 2/2 at `ca666dd` (E2E test-only `438d28e`): setup/preview/adoption/wrap export/PDF-X-4/freshness pass case plus SAFE spine-safety refusal. Evidence: `../devlogs/2026-12-01-designcraft-covers-seam-acceptance.md`. This is a baseline only; it does not close the integrated findings. Production is now at `3f4c48e`.
-- Scoped native journey PASS recorded with caveat: run overlapped production edits (`19f1aac` handoff, test-only `51c3b8b`), so no pinned SHA/seal. Evidence: `../devlogs/2026-12-01-designcraft-covers-native-acceptance.md`. Its page-count and re-render-on-adopt observations are fixed at `91188b4`/`05a6f86`; invalid config now renders an error-only panel with `invalid_config` instead of default-looking fields. Final native rerun is requested at settled `3f4c48e`.
+- The initial native pass overlapped production edits (`19f1aac` handoff,
+  test-only `51c3b8b`) and served as baseline only. Its page-count and adoption
+  findings were fixed, and `invalid_config` now renders an error-only panel.
+  Baseline evidence: `../devlogs/2026-12-01-designcraft-covers-native-acceptance.md`.
+  The settled native run is recorded under the independent acceptance seal below.
 - Final integration hardening: the wrap transform plan now carries front/spine target IDs plus the background ID and its authored-to-target bounds, so the adapter applies the plan without selecting any target itself. Transform selection is authored-only, so unnamed spine safety facts are checked but never moved. Export commit verifies the on-disk config still equals the config the render began with, then publishes the PDF and last-export snapshot under one writer lock, restoring the previous PDF if the config write fails. A conflict surfaces the distinct `export_conflict` code; a pending marker recovers an interrupted first export on the next commit. Desktop adoption uses the approved preview SHA-256 content identity and refuses changed bytes. E2E's real-CLI acceptance passes 13/13 at this revision.
 - Unnamed grouped spine text retained: the adapter keeps unnamed text-frame children under a named spine group with an `unnamed text frame #<id>` diagnostic name, while transform selection still moves only the named group. Regression builds a named spine group with an unnamed wide child and asserts the engine safe-area check reports it.
 - Group-seam hardening landed: `TemplatePanelFact` carries `is_group` and an optional object id; the adapter translates the exact wire kind, and `engines::print_cover::role_move_targets`/`transform_move_ids` own the one-level group/frame policy and the id requirement beside transform planning. A selected object without an id fails the transform clearly instead of targeting id zero or being skipped. This closes the last transform-path reference back to the DesignCraft inspection type.
 - Integrated review corrections landed in `91188b4`: the manager no longer performs artifact I/O (`cover_artifacts` owns preview/export directories, front crop, atomic publish and temp discard); the adapter reports warning classes plus merged `story.get` overset and the manager owns the finished-export gate; `InteriorFactsSource` is injected (`OperatorInteriorFacts` first, PDF reader later); composition moved to `cover_composition` with an explicit executable path; adoption uses the approved preview path (latest preview only as a compatibility fallback); the operator page count is persisted in config so a changed count makes an export stale; setup validation is centralized and reports `invalid_setup`; and `CoverExportResult` no longer carries a hardcoded freshness string. A real CLI `OVERSET` probe with a seeded `blurb.md` now returns `overset` and leaves the last good export untouched; E2E's OVERSET journey must seed that blurb file.
 - Storage follow-up landed in `c92ec4b` (shared lock primitive extracted for translation and cover state; cover supplies only exports/previews/stages rules): `cover_store` owns a `.write.lock` with immediate busy refusal, writes local `.gitignore` rules on first folder use, syncs the parent after atomic rename, and composes the export snapshot's print setup via serde flatten so every setup field participates in freshness while the version-1 JSON stays flat, and keeps output-standard/geometry/render-contract versions only in the snapshot. A real-git check proves config/template remain trackable while exports/previews/stages/lock are ignored. The optional snapshot composition follow-up is therefore taken without a schema change.
-- Cover desktop slice landed: `iriebook-ui-common::cover_panel` resolves settings, observed precedence, last-export facts and freshness for the panel; thin Tauri commands (`coverPanelState`, `coverSaveSetup`, `coverPreviewFront`, `coverAdoptFront`, `coverPreviewWrap`, `coverExportWrap`) delegate to it; adoption refreshes the in-memory thumbnail only after the core write succeeds; and the React Cover panel renders the pinned locators, observed state facts, and typed `data-error-code` surface. Wrap orchestration now consumes typed `InteriorFacts` and refuses an interior trim that disagrees with the saved cover trim. Integrated decomposition re-review and independent E2E acceptance remain pending.
+- Cover desktop slice landed: `iriebook-ui-common::cover_panel` resolves settings, observed precedence, last-export facts and freshness for the panel; thin Tauri commands (`coverPanelState`, `coverSaveSetup`, `coverPreviewFront`, `coverAdoptFront`, `coverPreviewWrap`, `coverExportWrap`) delegate to it; adoption refreshes the in-memory thumbnail only after the core write succeeds; and the React Cover panel renders the pinned locators, observed state facts, and typed `data-error-code` surface. Wrap orchestration now consumes typed `InteriorFacts` and refuses an interior trim that disagrees with the saved cover trim.
 - Cover manager hardening landed: typed workflow error codes (`missing_template`, `unreadable_template`, `missing_executable`, `overset`, `spine_safety`, `resource_failure`, `render_failed`, `export_failed`), an engine-owned spine-frame safe-area check on the wrap path, a gated wrap preview that never records an export, and adapter-classified wrap warnings so warning-only `emptyText` notices do not block a finished export.
 - Cover workflow manager landed: ebook front preview crops the native bleed PNG, explicit adoption calls `file::replace_cover_image`, and wrap export gates preflight/overset/PDF validation, keeps the last good export, and saves the typed freshness snapshot.
 - Real wrap render landed in `1e52d6b`: neutral page/role/guide transform plan, page setup, role shifts, background resize, guide move, PDF/X-4 export, and CLI validation. The contract fixture produced a valid PDF; the export reported one overset warning for the manager gate, so no finished-export claim is made yet.
@@ -405,11 +404,10 @@ owed. No native run starts before that handoff.
   scope excluded an actual exported PDF, adoption/manager/UI, writer locking and
   ignore rules, and the unnamed-spine-child fix. Those were added later (`9dac62e`
   / `c92ec4b` lock and ignore, `91188b4` manager/UI, `df4714d` unnamed children),
-  and a current-HEAD rerun is still required before acceptance. Evidence:
+  with final coverage recorded in the acceptance seal below. Evidence:
   `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`,
   `../devlogs/2026-12-01-designcraft-covers-headless-round2.md`, and
-  `../devlogs/2026-12-01-designcraft-covers-headless-round3.md`. Native
-  acceptance remains gated on the scoped handoff and E2E's own journey.
+  `../devlogs/2026-12-01-designcraft-covers-headless-round3.md`.
 - Grouped CLI items under `children` are parsed alongside `items`, with a
   regression test for inherited spine roles. Move-target selection returns one
   level only: the role group when present, otherwise the named frames, so
@@ -417,8 +415,7 @@ owed. No native run starts before that handoff.
 - E2E fixture recipe pinned in the acceptance plan: inline schema source, named
   roles, placeholder insertion, group checks, story overset evidence, and final
   inline merge. No open CLI questions remain. Headless rounds 1-3 are recorded
-  above; native journey evidence exists but awaits a settled-HEAD rerun before
-  any acceptance seal.
+  above; pinned native evidence is recorded in the final acceptance below.
 - Fixture gate cleared by the E2E-owned generator at `ba913ee` (test-only): A/B/SAFE
   cover named roles, exactly two ordered vertical fold guides, the five merge
   fields with uses 2/2/1/1/1, embedded art with no refused link, and a short
@@ -436,8 +433,25 @@ owed. No native run starts before that handoff.
   snapshot/symlink hardening, `eb98790` PrintCoverError conformance) are within
   the approved architecture. The workflow manager and UI landed at
   `91188b4`/`6c46885`; the coordinator records their scoped decomposition
-  approval there, reconfirmed in the `df4714d` review. The E2E acceptance seal
-  remains owed and independent.
+  approval there, reconfirmed in the `df4714d` review.
+- **Decomposition seal: complete for production `0aca2a5`.** The transform and
+  export storage boundary passed at `26393aa`
+  (`../devlogs/2026-12-01-designcraft-covers-transform-storage-closeout.md`).
+  The reviewer reconfirmed all assigned scopes at `7b080e3` and accepted the
+  verified-byte adoption and checked rollback boundaries at `0aca2a5`
+  (`../devlogs/2026-12-01-designcraft-covers-final-seams.md`). The unused mtime
+  helper is a non-blocking cleanup.
+- **Independent acceptance seal: approved for production `0aca2a5`, with the
+  acceptance test at `fae668f`.** The final real-CLI workflow suite passed
+  16/16, and the independent cover-store recovery run passed 17/17. The new
+  adoption row replaces the preview after verification and confirms that the
+  approved image is adopted and legacy profile artwork is untouched. Recovery
+  checks exercised orphan cleanup, marker retention on failed rollback, and
+  both committed and uncommitted interrupted exports. The pinned native
+  journeys at `3f4c48e` cover the unchanged Cover panel controls and state
+  (`../devlogs/2026-12-01-designcraft-covers-corrections-acceptance.md`).
+- **Milestone complete on `feat/designcraft-covers`** with both independent
+  sign-offs recorded for production `0aca2a5`. No push or merge was performed.
 - Non-blocking review notes recorded: the inspection keeps flat fields beside
   `facts()` for now; conformance returns the problem list and the wrap path may
   re-read the baseline; label changes intentionally invalidate an export because
