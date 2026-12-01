@@ -141,7 +141,7 @@ def add_text(doc, *, name, rect, field, font, style, size, tracking, leading=Non
 
 
 def build(out: Path, art: Path):
-    with tempfile.TemporaryDirectory(dir="/tmp/opencode", prefix="cover-starter-") as directory:
+    with tempfile.TemporaryDirectory(prefix="cover-starter-") as directory:
         work = Path(directory)
         doc = Document(work / "starter.designcraft")
 
@@ -262,7 +262,7 @@ def main():
     if args.art:
         build(out, Path(args.art))
     else:
-        with tempfile.TemporaryDirectory(dir="/tmp/opencode", prefix="cover-art-") as directory:
+        with tempfile.TemporaryDirectory(prefix="cover-art-") as directory:
             art = Path(directory) / "placeholder.png"
             placeholder_art(art)
             build(out, art)
