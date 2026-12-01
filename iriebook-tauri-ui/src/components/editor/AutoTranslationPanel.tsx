@@ -1,3 +1,4 @@
+import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import type { useTranslationAuto } from "../../hooks/useTranslationAuto";
 import { Badge } from "../ui/badge";
@@ -13,11 +14,13 @@ export function AutoTranslationPanel({
   dirty,
   pending,
   busy,
+  onClose,
 }: {
   auto: ReturnType<typeof useTranslationAuto>;
   dirty: boolean;
   pending: boolean;
   busy: boolean;
+  onClose?: () => void;
 }) {
   const { t } = useTranslation();
   const preview = auto.preview;
@@ -35,11 +38,19 @@ export function AutoTranslationPanel({
           <h2 className="text-sm font-semibold">{t("translation.auto.title")}</h2>
           <p className="mt-1 max-w-3xl text-xs text-muted-foreground">{t("translation.auto.description")}</p>
         </div>
-        {preview && (
-          <Badge variant="secondary">
-            {t("translation.auto.remaining", { chapters: preview.candidates })}
-          </Badge>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {preview && (
+            <Badge variant="secondary">
+              {t("translation.auto.remaining", { chapters: preview.candidates })}
+            </Badge>
+          )}
+          {onClose && (
+            <Button type="button" variant="ghost" size="icon" className="h-8 w-8"
+              aria-label={t("translation.auto.close")} title={t("translation.auto.close")} onClick={onClose}>
+              <X aria-hidden="true" />
+            </Button>
+          )}
+        </div>
       </div>
 
       {auto.error && <p role="alert" className="mt-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{auto.error}</p>}

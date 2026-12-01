@@ -1,8 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createRef } from "react";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 import { commands, events, type AutoTranslationOutcomeView, type EditorWorkspace, type KnowledgeRevisionRecordView } from "../../bindings";
-import { EditionEditor } from "./EditionEditor";
+import { EditionEditor, type EditionEditorActions } from "./EditionEditor";
 
 function fixture(): EditorWorkspace {
   return { requires_reconnect: false, edition_id: "edition", checkpoint_id: "checkpoint", revision: "r1", saved_revision: "r1", dirty: false,
@@ -517,11 +518,12 @@ describe("mounted bilingual chapter presentation", () => {
       },
     );
     vi.mocked(commands.editorialOpen).mockResolvedValue({ status: "ok", data: fixture() });
-    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    const actions = createRef<EditionEditorActions>();
+    render(<EditionEditor ref={actions} bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     const autoPanel = await screen.findByTestId("auto-translation");
-    const disclosure = autoPanel.closest("details")!;
-    expect(disclosure).not.toHaveAttribute("open");
-    expect(disclosure.querySelector(":scope > summary")).toHaveTextContent("translation.auto.title");
+    expect(autoPanel).not.toBeVisible();
+    await act(async () => actions.current?.openAutoTranslation());
+    expect(autoPanel).toBeVisible();
     expect(screen.getByRole("textbox", { name: "editor.translation" })).toBeVisible();
     await waitFor(() => expect(finished.length).toBeGreaterThan(0));
     act(() => finished.forEach(listener => listener({

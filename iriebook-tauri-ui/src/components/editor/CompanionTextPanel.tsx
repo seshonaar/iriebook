@@ -130,8 +130,6 @@ export function CompanionTextPanel({
             </p>
           )}
 
-          <p>{t("translation.companion.translator.label")}: {translatorText(t, view)}</p>
-
           <div className="grid gap-3 md:grid-cols-2">
             <CompanionReading label={t("translation.companion.currentTitle")} testId="companion-current-title" target="title" view={view} text={currentText("title")} />
             <CompanionReading label={t("translation.companion.currentBlurb")} testId="companion-current-blurb" target="blurb" view={view} text={currentText("blurb")} />
@@ -225,22 +223,6 @@ export function CompanionTextPanel({
       )}
     </section>
   );
-}
-
-function translatorText(t: TFunction, view: CompanionTextView): string {
-  switch (view.translator.state.state) {
-    case "ready":
-      return t("translation.companion.translator.ready", {
-        name: view.translator.state.name,
-        model: view.translator.state.model,
-      });
-    case "missing":
-      return t("translation.companion.translator.missing");
-    case "unavailable":
-      return t("translation.companion.translator.unavailable");
-    default:
-      return t("translation.companion.translator.unavailable");
-  }
 }
 
 function targetReadable(reading: CompanionTargetReadingView): boolean {
