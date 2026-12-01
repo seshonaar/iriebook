@@ -242,6 +242,26 @@ pub fn latest_front_preview_path(
     cover_artifacts::latest_front_preview(book_path).map_err(resource_failure)
 }
 
+/// Adopt the book-scoped preview with the revision the operator approved.
+/// The desktop commands use this; no frontend path is trusted.
+pub fn adopt_approved_front(
+    workflow: &CoverWorkflow,
+    book_ui_manager: &Arc<Mutex<BookUIManager>>,
+    book_path: &Path,
+    revision: &str,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let preview = cover_artifacts::latest_front_preview(book_path).map_err(resource_failure)?;
+    let actual = cover_artifacts::preview_revision(&preview).map_err(resource_failure)?;
+    if actual != revision {
+        return Err(CoverPanelFailure::new(
+            "resource_failure",
+            "the approved preview changed; preview the front again",
+        ));
+    }
+    adopt_front(workflow, book_ui_manager, book_path, &preview)
+}
+
+/// Internal/acceptance helper for an approved preview artifact inside the book.
 pub fn adopt_front(
     workflow: &CoverWorkflow,
     book_ui_manager: &Arc<Mutex<BookUIManager>>,

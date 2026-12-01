@@ -106,6 +106,21 @@ pub fn discard(path: &Path) {
     let _ = fs::remove_file(path);
 }
 
+/// Millisecond revision of a preview artifact.
+pub fn preview_revision(path: &Path) -> Result<String, IrieBookError> {
+    let modified = fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .map_err(|source| IrieBookError::FileRead {
+            path: path.display().to_string(),
+            source,
+        })?;
+    let millis = modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| IrieBookError::CoverStorage(error.to_string()))?
+        .as_millis();
+    Ok(millis.to_string())
+}
+
 /// The most recent rendered front preview, verified like an explicit path.
 pub fn latest_front_preview(book_path: &Path) -> Result<PathBuf, IrieBookError> {
     verified_front_preview(book_path, &cover_root(book_path).join("previews/front.png"))

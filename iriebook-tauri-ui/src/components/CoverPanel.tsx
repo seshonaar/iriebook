@@ -180,7 +180,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     }
     setError(null);
     setBusy("adopt");
-    const result = await commands.coverAdoptFront(bookPath, preview.path);
+    const result = await commands.coverAdoptFront(bookPath, preview.revision);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);

@@ -140,7 +140,7 @@ describe("CoverPanel", () => {
     await waitFor(() =>
       expect(mockedCommands.coverAdoptFront).toHaveBeenCalledWith(
         "/tmp/book.md",
-        "/tmp/book/.iriebook/covers/previews/front.png"
+        "42"
       )
     );
     expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute(
