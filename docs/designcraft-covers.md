@@ -244,6 +244,12 @@ A scoped native readiness handoff is issued only when all of these are true:
 - the path/schema contract and CLI protocol are current;
 - deterministic fixture seeding works without driving the UI.
 
+Native acceptance additionally needs an E2E-owned synthetic generator for:
+Template A (contract-compliant back–spine–front, named groups, embedded
+artwork, native fields), Template B (narrow spine, overlong text), and a
+spine-frames-outside-safe-area variant. The scratch development fixture is not a
+substitute for those acceptance fixtures.
+
 The handoff will name the revision, the runnable capabilities, the controls,
 the fixture-seeding path, the known limits, and the acceptance evidence still
 owed. No native run starts before that handoff.
@@ -330,6 +336,14 @@ owed. No native run starts before that handoff.
   comparison is explicit over every typed snapshot field, including binding,
   output standard, and geometry/render revisions. The storage keeps generated
   exports separate from the ebook and print-profile artwork.
+- E2E readiness matrix updated at `b4aded3`: controls pinned but not implemented;
+  storage schema and CLI contract documented; adapter injectable in core with
+  app-config wiring pending; UI error codes named with manager projection
+  pending; InteriorFacts specified with UI input not built; state facts specified
+  but not rendered. Headless geometry/adapter acceptance can begin on request
+  against the current core with a fake DesignCraft port. Native acceptance still
+  needs the E2E-owned Template A/B/spine-safety generator described in the
+  handoff gate; the scratch fixture remains development-only.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision
