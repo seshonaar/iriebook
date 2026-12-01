@@ -154,6 +154,51 @@ PDF interior profile configuration and the ebook publication manager do not need
 to know how DesignCraft renders a wrap. Use the existing cover path for adoption
 and keep print wrap export separate.
 
+## First UI readiness contract (planned)
+
+Not implemented yet. These names are the handoff contract; a change requires
+updating the acceptance plan. The panel is opened from the selected book/edition.
+
+| Purpose | Stable locator |
+|---|---|
+| Open the Cover panel | `cover-panel-open` (button, accessible name “Cover”) |
+| Choose the book-local template | `cover-template-picker` |
+| Ebook front preview | `cover-ebook-preview` |
+| Explicit ebook adoption | `cover-use-as-ebook` (button, accessible name “Use as ebook cover”) |
+| Print setup region | `cover-print-setup` |
+| Printer | `cover-printer` |
+| Binding | `cover-binding` |
+| Interior paper | `cover-interior-paper` |
+| Cover stock / finish | `cover-cover-stock` |
+| Trim width / height | `cover-trim-width`, `cover-trim-height` |
+| Bleed | `cover-bleed` |
+| Fold safety | `cover-fold-safety` |
+| Minimum spine lettering | `cover-min-spine-lettering` |
+| Spine source mode | `cover-spine-mode` |
+| Direct spine width | `cover-spine-width` |
+| Thickness per page | `cover-thickness-per-page` |
+| Leaf caliper | `cover-leaf-caliper` |
+| Allowance | `cover-spine-allowance` |
+| Interior page count | `cover-page-count` |
+| Wrap preview | `cover-wrap-preview` |
+| Export wrap | `cover-wrap-export` |
+| Last export inputs | `cover-export-facts` |
+| Out-of-date fact | `cover-export-state` (`never`, `current`, `out_of_date`, `missing`) |
+| Adoption state | `cover-adoption-state` (`preview`, `adopted`) |
+| Effective cover fact | `cover-effective-cover` (`metadata`, `profile`, `none`) |
+| Error surface | `cover-error` with `data-error-code` |
+
+Distinct `data-error-code` values: `missing_template`, `unreadable_template`,
+`missing_executable`, `missing_metadata`, `overset`, `resource_failure`,
+`spine_safety`, `render_failed`, `export_failed`.
+
+Fixture seeding is supported through the documented
+`docs/designcraft-cover-storage-format.md` config and template paths; acceptance
+may create those files without driving the UI. The final interior page count is
+an explicit operator input behind the InteriorFacts port.
+
+
+
 ## Progress and sign-off
 
 - Standalone feasibility proved: native merge with Romanian metadata and full

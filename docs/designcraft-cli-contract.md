@@ -1,0 +1,133 @@
+# DesignCraft CLI invocation contract
+
+Status: implementation contract for the adapter. The desktop `/usr/bin/designcraft`
+application is never invoked by IrieBook or acceptance; it opens the GUI and does
+not accept `--help`. The scriptable surface is `/usr/bin/designcraft-cli`.
+
+## Version
+
+Require `designcraft-cli 0.22.0` or newer. The adapter reads `--version` and
+refuses an older or unparseable executable with `DesignCraftUnavailable`.
+
+The executable path is application configuration. It is never written into book
+data.
+
+## General process rules
+
+- Every operation is a separate `designcraft-cli run` process.
+- `--in <template>` opens the template by path. The adapter validates the archive
+  envelope before launch.
+- With multiple `--cmd` arguments, stdout contains one compact JSON result per line,
+  in command order. A single command produces one JSON value.
+- Exit 0 means the command sequence succeeded. A non-zero exit, empty stdout, or
+  malformed JSON is an error; stderr is surfaced in the diagnostic.
+- The adapter never passes a merge CSV path. Merge rows are inline JSON.
+- The master template is never saved. Rendering uses a staged copy.
+
+## Capability: template inspection
+
+```text
+designcraft-cli run --in <template> \
+  --cmd document.inspect \
+  --cmd guide.list \
+  --cmd data.fields \
+  --cmd font.list \
+  --cmd links.list
+```
+
+Expected result lines, in order:
+
+1. `document.inspect` — `pageCount`, `settings.facingPages`,
+   `settings.pageWidth`, `settings.pageHeight`, `spreads[].items[]` with
+   `name`, `kind`, `bounds` (`[left, top, right, bottom]` in points), and nested
+   group items where present.
+2. `guide.list` — array of `{page, index, orientation, position, spread,
+   selected}`. The adapter keeps vertical guides in returned order.
+3. `data.fields` — array of `{name, kind, uses}`.
+4. `font.list` — array of font facts including `family`, `style`, `missing`,
+   `styleMissing`, `restrictedLicence`, `bitmapOnly`, `source`, `matchStatus`.
+5. `links.list` — array of `{asset, name, path, storage, status, refused}`.
+
+All measurements are points at this boundary. Neutral millimetre geometry types
+live in `utilities/print_cover.rs`.
+
+## Capability: print preflight
+
+```text
+designcraft-cli run --in <template> --cmd preflight.run
+```
+
+Expected JSON:
+
+```json
+{
+  "errors": 1,
+  "warnings": 0,
+  "issues": [
+    {"severity": "error", "kind": "overset", "message": "Overset text: 20 characters", "item": 14, "page": 0}
+  ]
+}
+```
+
+Preflight is a separate port. The ebook-front path does not receive it.
+
+## Capability: ebook front render
+
+Two processes:
+
+### 1. Stage a self-contained copy
+
+```text
+designcraft-cli run --in <master-template> \
+  --cmd data.source.remove \
+  --cmd 'file.saveACopy={"path":"<staging>/staged.designcraft","embedLinks":true}'
+```
+
+- The first result is ignored; it removes the authoring CSV link while preserving
+  data-merge placeholders.
+- The second result is `{bytes, path, warnings}`.
+- The staged file must exist after the command. A failure is reported; the master
+  is never saved.
+
+### 2. Merge and export
+
+```text
+designcraft-cli run --in <staging>/staged.designcraft \
+  --cmd 'data.merge={"rows":[{"Title":"…","Series":"","Volume":"","Author":"…","Blurb":"…"}]}' \
+  --page 0 --scale <pixels-per-point> --export <output.png>
+```
+
+- Optional metadata is passed as explicit empty strings.
+- `--page 0` is the first page. `--scale` is pixels per point.
+- `--export` writes a bleed-inclusive PNG for the single wrap page.
+- Expected merge JSON: `{records, pages, missingImages, oversetStories, warnings}`.
+  Non-empty `missingImages` fails the render. Overset is reported to the manager;
+  it does not fail the ebook front by itself.
+- The PNG is validated by signature/IHDR and its dimensions are returned.
+
+## Capability: paperback wrap export (planned)
+
+Not implemented yet. It will use the same staging and inline-merge contract,
+apply the engine's rectangle targets through the template's named roles, and
+export a PDF. PDF/X-4 validation will call:
+
+```text
+designcraft-cli validate-pdf <file.pdf> --standard x4
+```
+
+Do not treat this planned capability as available until the readiness handoff.
+
+## Error mapping
+
+| Condition | Current error surface |
+|---|---|
+| missing/unlaunchable executable | `DesignCraftUnavailable` |
+| missing/unreadable/wrong-format template | `DesignCraftTemplate` |
+| non-zero CLI exit or malformed JSON | `DesignCraftCommand` |
+| empty Title/Author or missing merged artwork | `DesignCraftMerge` |
+| overset / font / link / other print problem | `DesignCraftPreflight` issues |
+| spine frames outside the engine safe area | `SpineFrameProblem` from the pure engine |
+
+The cover workflow manager will project these into the distinct UI error codes
+listed in the readiness contract; acceptance must assert the projected code, not
+parse prose.
