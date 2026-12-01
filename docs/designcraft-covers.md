@@ -354,6 +354,10 @@ owed. No native run starts before that handoff.
   regression test for inherited spine roles. Move-target selection returns one
   level only: the role group when present, otherwise the named frames, so
   descendants are never moved twice.
+- E2E fixture recipe pinned in the acceptance plan: inline schema source, named
+  roles, placeholder insertion, group checks, story overset evidence, and final
+  inline merge. No open CLI questions remain. The headless seam signal is issued
+  at current HEAD; native acceptance still waits for the scoped handoff.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision
