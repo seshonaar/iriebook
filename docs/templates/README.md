@@ -7,9 +7,16 @@ five merge fields, which IrieBook fills from the selected edition:
 - **Author** comes from the edition metadata.
 - **Blurb** comes from `blurb.md` beside the manuscript.
 
-**Series** and **Volume** sit above the title on the front and also on the back.
+**Series** sits at the top of the front; **Volume** sits above the title.
 **Blurb** fills the back panel. Missing optional values merge as empty; the
 template leaves their space blank rather than inventing text.
+
+The starter uses **Noto Serif Display** and **Noto Serif**. If DesignCraft
+reports them missing, install those families; otherwise it substitutes another
+serif and the display look changes. The volume line is a generic `— N —` marker
+because the merge contract supplies only the number. Add a local label such as
+`CARTEA` before the Volume field in your own copy if you want the reference's
+wording.
 
 1. Select the book in IrieBook and open **Cover → Create cover template**.
    The button appears only when the book has no DesignCraft template. IrieBook

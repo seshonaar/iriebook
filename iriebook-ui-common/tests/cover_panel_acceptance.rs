@@ -795,7 +795,7 @@ fn starter_template_creates_a_conformant_config_and_leaves_artwork() {
     let uses: Vec<_> = inspection.fields.iter()
         .map(|field| (field.name.as_str(), field.uses)).collect();
     assert_eq!(uses, [
-        ("Title", 2), ("Series", 2), ("Volume", 2), ("Author", 2), ("Blurb", 1),
+        ("Title", 2), ("Series", 1), ("Volume", 1), ("Author", 2), ("Blurb", 1),
     ], "the bundled starter must bind all five merge fields");
 
     assert_eq!(fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap(), cover,

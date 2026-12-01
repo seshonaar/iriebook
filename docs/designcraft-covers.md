@@ -473,7 +473,10 @@ owed. No native run starts before that handoff.
   matches the bundled bytes. Existing `cover.jpg` and profile artwork are never
   touched. **Open template**, **Use saved template edits**, and the existing
   preview/adoption/export actions bound the new controls. Refresh only updates
-  the registered content hash and keeps the saved setup.
+  the registered content hash and keeps the saved setup. The front follows the
+  reference composition: full-bleed art, gold Noto Serif Display caps, a
+  tracked title, and a generic volume line above it; the back carries the ivory
+  Noto Serif blurb.
 - **Geometry ownership tightened for the starter.** Spine width already moved
   the front/spine groups and the fold guide. The wrap's staged document now
   takes the printer bleed in `layout.documentSetup {width, height, bleed}`, so
@@ -485,7 +488,7 @@ owed. No native run starts before that handoff.
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
   inspected the shipped template (four roles, all five merge fields with
-  `Title`/`Series`/`Volume`/`Author` uses 2 and `Blurb` 1, embedded links,
+  `Title`/`Author` uses 2, `Series`/`Volume` uses 1, and `Blurb` 1, embedded links,
   six-by-nine conformance). The independent acceptance run at `2eb7299` passed
   4/4 headless, including a 5 mm printer bleed: the ebook front stayed
   864 × 1296 and the wrap validated PDF/X-4 at 946.35 × 676.35 pt

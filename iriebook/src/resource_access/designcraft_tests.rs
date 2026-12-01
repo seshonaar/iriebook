@@ -460,8 +460,8 @@ fn bundled_cover_starter_is_a_conformant_template() {
         uses,
         [
             ("Title", 2),
-            ("Series", 2),
-            ("Volume", 2),
+            ("Series", 1),
+            ("Volume", 1),
             ("Author", 2),
             ("Blurb", 1)
         ]
