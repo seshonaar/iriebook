@@ -138,7 +138,10 @@ describe("CoverPanel", () => {
 
     await user.click(screen.getByTestId("cover-use-as-ebook"));
     await waitFor(() =>
-      expect(mockedCommands.coverAdoptFront).toHaveBeenCalledWith("/tmp/book.md")
+      expect(mockedCommands.coverAdoptFront).toHaveBeenCalledWith(
+        "/tmp/book.md",
+        "/tmp/book/.iriebook/covers/previews/front.png"
+      )
     );
     expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute(
       "data-state",

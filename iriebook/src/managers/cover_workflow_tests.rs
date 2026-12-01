@@ -1,5 +1,5 @@
 use super::*;
-use crate::resource_access::cover_store::{config_path, store_template_copy};
+use crate::resource_access::cover_store::{config_path, cover_root, store_template_copy};
 use crate::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftMergeSummary, DesignCraftPdfValidation, DesignCraftPngRender,
     DesignCraftPreflight, DesignCraftVersion, DesignCraftWrapRender, DesignCraftWrapWarning,
@@ -62,6 +62,7 @@ fn inspection() -> DesignCraftInspection {
                 bounds_pt: Some([450.0, 89.0, 462.0, 493.0]),
             },
         ],
+        story_ids: vec![],
         fields: vec![
             crate::utilities::cover_template::TemplateField {
                 name: "Title".into(),
@@ -126,9 +127,12 @@ impl DesignCraftFrontRenderer for FakeFront {
     }
 }
 
+#[derive(Default)]
 struct FakeWrap {
     warnings: Vec<DesignCraftWrapWarning>,
     valid: bool,
+    overset_stories: u32,
+    overset_details: Vec<String>,
 }
 impl DesignCraftWrapRenderer for FakeWrap {
     fn render_wrap_pdf(
@@ -143,6 +147,8 @@ impl DesignCraftWrapRenderer for FakeWrap {
         Ok(DesignCraftWrapRender {
             path: output.to_path_buf(),
             pages: 1,
+            overset_stories: self.overset_stories,
+            overset_details: self.overset_details.clone(),
             warnings: self.warnings.clone(),
             validation: DesignCraftPdfValidation {
                 standard: "PDF/X-4".into(),
@@ -184,16 +190,6 @@ fn setup(directory: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
     (book, directory.path().join("work"))
 }
 
-fn interior() -> InteriorFacts {
-    InteriorFacts {
-        trim: PaperTrim {
-            width_mm: 152.4,
-            height_mm: 228.6,
-        },
-        page_count: 320,
-    }
-}
-
 fn workflow(wrap: FakeWrap) -> CoverWorkflow {
     workflow_with(inspection(), wrap)
 }
@@ -212,24 +208,26 @@ fn workflow_with_front(
         Arc::new(FakePreflight),
         Arc::new(front),
         Arc::new(wrap),
+        Arc::new(OperatorInteriorFacts),
     )
 }
 
 #[test]
 fn previews_and_adopts_a_cropped_front() {
     let directory = TempDir::new().unwrap();
-    let (book, work) = setup(&directory);
+    let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
     let workflow = workflow(FakeWrap {
         warnings: vec![],
         valid: true,
+        ..Default::default()
     });
 
-    let preview = workflow.preview_ebook_front(&book, &merge, &work).unwrap();
+    let preview = workflow.preview_ebook_front(&book, &merge).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
     assert_eq!(image::image_dimensions(&preview.path).unwrap(), (864, 1296));
 
-    let adopted = workflow.adopt_ebook_front(&book, &merge, &work).unwrap();
+    let adopted = workflow.adopt_ebook_front(&book, &preview.path).unwrap();
     assert!(adopted.is_file());
     assert_eq!(adopted.file_name().unwrap(), "cover.jpg");
 }
@@ -242,8 +240,9 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
     let successful = workflow(FakeWrap {
         warnings: vec![],
         valid: true,
+        ..Default::default()
     });
-    let result = successful.export_wrap(&book, &merge, interior()).unwrap();
+    let result = successful.export_wrap(&book, &merge, Some(320)).unwrap();
     assert!(result.path.is_file());
     let first = std::fs::read(&result.path).unwrap();
     let config = load_cover_config(&book).unwrap().expect("config");
@@ -255,8 +254,9 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
             message: "page 1: the spine title does not fit".into(),
         }],
         valid: true,
+        ..Default::default()
     });
-    let error = failing.export_wrap(&book, &merge, interior()).unwrap_err();
+    let error = failing.export_wrap(&book, &merge, Some(320)).unwrap_err();
     assert_eq!(error.code(), "overset");
     assert_eq!(std::fs::read(&result.path).unwrap(), first);
     assert_eq!(
@@ -290,10 +290,11 @@ fn spine_frames_outside_the_safe_area_block_a_finished_export() {
         FakeWrap {
             warnings: vec![],
             valid: true,
+            ..Default::default()
         },
     );
 
-    let error = workflow.export_wrap(&book, &merge, interior()).unwrap_err();
+    let error = workflow.export_wrap(&book, &merge, Some(320)).unwrap_err();
     assert_eq!(error.code(), "spine_safety");
     assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
 }
@@ -306,9 +307,10 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
     let workflow = workflow(FakeWrap {
         warnings: vec![],
         valid: true,
+        ..Default::default()
     });
 
-    let preview = workflow.preview_wrap(&book, &merge, interior()).unwrap();
+    let preview = workflow.preview_wrap(&book, &merge, Some(320)).unwrap();
     assert!(preview.path.is_file());
     assert_eq!(preview.path.file_name().unwrap(), "wrap-preview.pdf");
     let config = load_cover_config(&book).unwrap().unwrap();
@@ -322,9 +324,10 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
                 message: "spine author does not fit".into(),
             }],
             valid: true,
+            ..Default::default()
         },
     );
-    let error = blocked.preview_wrap(&book, &merge, interior()).unwrap_err();
+    let error = blocked.preview_wrap(&book, &merge, Some(320)).unwrap_err();
     assert_eq!(error.code(), "overset");
     assert!(
         load_cover_config(&book)
@@ -340,19 +343,35 @@ fn interior_trim_must_agree_with_the_saved_cover_trim() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
-    let workflow = workflow(FakeWrap {
-        warnings: vec![],
-        valid: true,
-    });
-    let mismatched = InteriorFacts {
-        trim: PaperTrim {
-            width_mm: 140.0,
-            height_mm: 216.0,
-        },
-        page_count: 320,
-    };
+    struct MismatchedFacts;
+    impl InteriorFactsSource for MismatchedFacts {
+        fn facts(
+            &self,
+            _trim: PaperTrim,
+            page_count: Option<u32>,
+        ) -> Result<InteriorFacts, String> {
+            Ok(InteriorFacts {
+                trim: PaperTrim {
+                    width_mm: 140.0,
+                    height_mm: 216.0,
+                },
+                page_count: page_count.unwrap_or(320),
+            })
+        }
+    }
+    let workflow = CoverWorkflow::new(
+        Arc::new(FakeInspector(inspection())),
+        Arc::new(FakePreflight),
+        Arc::new(FakeFront::default()),
+        Arc::new(FakeWrap {
+            warnings: vec![],
+            valid: true,
+            ..Default::default()
+        }),
+        Arc::new(MismatchedFacts),
+    );
 
-    let error = workflow.export_wrap(&book, &merge, mismatched).unwrap_err();
+    let error = workflow.export_wrap(&book, &merge, Some(320)).unwrap_err();
     assert_eq!(error.code(), "render_failed");
     assert!(error.to_string().contains("does not agree"));
     assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
@@ -361,7 +380,7 @@ fn interior_trim_must_agree_with_the_saved_cover_trim() {
 #[test]
 fn print_only_overset_does_not_block_the_ebook_front() {
     let directory = TempDir::new().unwrap();
-    let (book, work) = setup(&directory);
+    let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
     let workflow = workflow_with_front(
         inspection(),
@@ -372,15 +391,34 @@ fn print_only_overset_does_not_block_the_ebook_front() {
                 message: "the print spine title does not fit".into(),
             }],
             valid: true,
+            ..Default::default()
         },
     );
 
-    let preview = workflow.preview_ebook_front(&book, &merge, &work).unwrap();
+    let preview = workflow.preview_ebook_front(&book, &merge).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
     let decoded = image::open(&preview.path).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (864, 1296));
 
-    let error = workflow.export_wrap(&book, &merge, interior()).unwrap_err();
+    let error = workflow.export_wrap(&book, &merge, Some(320)).unwrap_err();
     assert_eq!(error.code(), "overset");
+    assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
+}
+
+#[test]
+fn merged_story_overset_blocks_the_export() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow(FakeWrap {
+        overset_stories: 1,
+        overset_details: vec!["story 21: 20 character(s) do not fit".into()],
+        valid: true,
+        ..Default::default()
+    });
+
+    let error = workflow.export_wrap(&book, &merge, Some(320)).unwrap_err();
+    assert_eq!(error.code(), "overset");
+    assert!(error.to_string().contains("story 21"));
     assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
 }

@@ -7,10 +7,10 @@
 use crate::managers::BookUIManager;
 use iriebook::engines::print_cover::resolve_spine_width;
 use iriebook::managers::cover_workflow::{CoverWorkflow, CoverWorkflowError};
+use iriebook::resource_access::cover_artifacts;
 use iriebook::resource_access::cover_store::{
     cover_root, load_cover_config, save_cover_config, store_template_copy, verified_template,
 };
-use iriebook::resource_access::designcraft::DesignCraftCli;
 use iriebook::resource_access::file;
 use iriebook::utilities::cover_effective::{
     CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, LegacyProfileArtwork,
@@ -21,9 +21,7 @@ use iriebook::utilities::cover_storage::{
     CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
     CoverPrintSetup, cover_export_state,
 };
-use iriebook::utilities::print_cover::{
-    Bleed, InteriorFacts, PaperTrim, PaperbackBinding, SpineWidth,
-};
+use iriebook::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::Path;
@@ -148,19 +146,7 @@ pub struct CoverWrapPreviewView {
     pub revision: String,
 }
 
-/// Production composition root for the cover workflow.
-///
-/// AppState uses this, and acceptance can use the same seam with the real
-/// `designcraft-cli` instead of hand-wiring four capability adapters.
-pub fn production_workflow() -> CoverWorkflow {
-    let cli = DesignCraftCli::from_path();
-    CoverWorkflow::new(
-        Arc::new(cli.clone()),
-        Arc::new(cli.clone()),
-        Arc::new(cli.clone()),
-        Arc::new(cli),
-    )
-}
+pub use crate::cover_composition::production_workflow;
 
 pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
     let config = load_cover_config(book_path).map_err(resource_failure)?;
@@ -169,9 +155,13 @@ pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailur
         .map(|config| template_view(book_path, config));
     let setup = config.as_ref().map(|config| {
         let page_count = config
-            .last_export
-            .as_ref()
-            .map(|last| last.snapshot.page_count)
+            .interior_page_count
+            .or_else(|| {
+                config
+                    .last_export
+                    .as_ref()
+                    .map(|last| last.snapshot.page_count)
+            })
             .or_else(|| stored_page_count(&config.print_setup.spine));
         setup_view(&config.print_setup, page_count)
     });
@@ -204,6 +194,7 @@ pub fn save_setup(
     input: &CoverSetupInput,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let existing = load_cover_config(book_path).map_err(resource_failure)?;
+    let page_count = optional_page_count(input.page_count.as_deref())?;
     let setup = parse_setup(input)?;
     let template = match input
         .template_source
@@ -225,6 +216,7 @@ pub fn save_setup(
     };
     config.template = template;
     config.print_setup = setup;
+    config.interior_page_count = page_count;
     save_cover_config(book_path, &config).map_err(resource_failure)?;
     panel_state(book_path)
 }
@@ -234,8 +226,7 @@ pub fn preview_front(
     book_path: &Path,
 ) -> Result<CoverPreviewView, CoverPanelFailure> {
     let merge = merge_fields(book_path)?;
-    let work_dir = cover_root(book_path).join("previews");
-    let preview = workflow.preview_ebook_front(book_path, &merge, &work_dir)?;
+    let preview = workflow.preview_ebook_front(book_path, &merge)?;
     Ok(CoverPreviewView {
         revision: revision_of(&preview.path),
         path: path_string(&preview.path),
@@ -245,14 +236,19 @@ pub fn preview_front(
     })
 }
 
+pub fn latest_front_preview_path(
+    book_path: &Path,
+) -> Result<std::path::PathBuf, CoverPanelFailure> {
+    cover_artifacts::latest_front_preview(book_path).map_err(resource_failure)
+}
+
 pub fn adopt_front(
     workflow: &CoverWorkflow,
     book_ui_manager: &Arc<Mutex<BookUIManager>>,
     book_path: &Path,
+    preview_path: &Path,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
-    let merge = merge_fields(book_path)?;
-    let work_dir = cover_root(book_path).join("previews");
-    let cover_path = workflow.adopt_ebook_front(book_path, &merge, &work_dir)?;
+    let cover_path = workflow.adopt_ebook_front(book_path, preview_path)?;
     book_ui_manager
         .lock()
         .map_err(|_| CoverPanelFailure::new("resource_failure", "cover cache is unavailable"))?
@@ -266,8 +262,7 @@ pub fn preview_wrap(
     page_count: u32,
 ) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
     let merge = merge_fields(book_path)?;
-    let interior = interior_facts(book_path, page_count)?;
-    let preview = workflow.preview_wrap(book_path, &merge, interior)?;
+    let preview = workflow.preview_wrap(book_path, &merge, Some(page_count))?;
     Ok(CoverWrapPreviewView {
         revision: revision_of(&preview.path),
         path: path_string(&preview.path),
@@ -280,19 +275,8 @@ pub fn export_wrap(
     page_count: u32,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let merge = merge_fields(book_path)?;
-    let interior = interior_facts(book_path, page_count)?;
-    workflow.export_wrap(book_path, &merge, interior)?;
+    workflow.export_wrap(book_path, &merge, Some(page_count))?;
     panel_state(book_path)
-}
-
-fn interior_facts(book_path: &Path, page_count: u32) -> Result<InteriorFacts, CoverPanelFailure> {
-    let config = load_cover_config(book_path)
-        .map_err(resource_failure)?
-        .ok_or_else(|| CoverPanelFailure::new("missing_template", "No cover setup is saved"))?;
-    Ok(InteriorFacts {
-        trim: config.print_setup.trim_mm,
-        page_count,
-    })
 }
 
 fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFailure> {
@@ -302,26 +286,29 @@ fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFai
         ));
     }
     let trim = PaperTrim {
-        width_mm: positive(&input.trim_width_mm, "trim width")?,
-        height_mm: positive(&input.trim_height_mm, "trim height")?,
+        width_mm: parse_number(&input.trim_width_mm, "trim width")?,
+        height_mm: parse_number(&input.trim_height_mm, "trim height")?,
     };
-    let bleed = Bleed::all(non_negative(&input.bleed_mm, "bleed")?);
-    let fold_safety_mm = non_negative(&input.fold_safety_mm, "fold safety")?;
+    let bleed = Bleed::all(parse_number(&input.bleed_mm, "bleed")?);
+    let fold_safety_mm = parse_number(&input.fold_safety_mm, "fold safety")?;
     let minimum_spine_lettering_mm =
-        non_negative(&input.minimum_spine_lettering_mm, "minimum spine lettering")?;
+        parse_number(&input.minimum_spine_lettering_mm, "minimum spine lettering")?;
     let spine = match input.spine_mode.as_str() {
         "given" => SpineWidth::Direct {
-            width_mm: positive(&input.spine_width_mm, "spine width")?,
+            width_mm: parse_number(&input.spine_width_mm, "spine width")?,
         },
         "per_page" => SpineWidth::PerPage {
             page_count: require_page_count(input.page_count.as_deref())?,
-            thickness_per_page_mm: positive(&input.thickness_per_page_mm, "thickness per page")?,
-            allowance_mm: non_negative(&input.allowance_mm, "spine allowance")?,
+            thickness_per_page_mm: parse_number(
+                &input.thickness_per_page_mm,
+                "thickness per page",
+            )?,
+            allowance_mm: parse_number(&input.allowance_mm, "spine allowance")?,
         },
         "leaf_caliper" => SpineWidth::LeafCaliper {
             page_count: require_page_count(input.page_count.as_deref())?,
-            leaf_caliper_mm: positive(&input.leaf_caliper_mm, "leaf caliper")?,
-            allowance_mm: non_negative(&input.allowance_mm, "spine allowance")?,
+            leaf_caliper_mm: parse_number(&input.leaf_caliper_mm, "leaf caliper")?,
+            allowance_mm: parse_number(&input.allowance_mm, "spine allowance")?,
         },
         other => {
             return Err(invalid_setup(format!(
@@ -330,7 +317,7 @@ fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFai
         }
     };
 
-    Ok(CoverPrintSetup {
+    let setup = CoverPrintSetup {
         binding: PaperbackBinding::PerfectBound,
         printer: input.printer.trim().to_string(),
         interior_paper: input.interior_paper.trim().to_string(),
@@ -341,7 +328,24 @@ fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFai
         fold_safety_mm,
         minimum_spine_lettering_mm,
         spine,
-    })
+    };
+    setup.validate().map_err(invalid_setup)?;
+    Ok(setup)
+}
+
+fn optional_page_count(page_count: Option<&str>) -> Result<Option<u32>, CoverPanelFailure> {
+    let Some(value) = page_count.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(None);
+    };
+    let parsed = value
+        .parse::<u32>()
+        .map_err(|_| invalid_setup("the final interior page count must be a whole number"))?;
+    if parsed == 0 {
+        return Err(invalid_setup(
+            "the final interior page count must be greater than zero",
+        ));
+    }
+    Ok(Some(parsed))
 }
 
 fn require_page_count(page_count: Option<&str>) -> Result<u32, CoverPanelFailure> {
@@ -359,22 +363,6 @@ fn require_page_count(page_count: Option<&str>) -> Result<u32, CoverPanelFailure
     Ok(parsed)
 }
 
-fn positive(value: &str, field: &str) -> Result<f64, CoverPanelFailure> {
-    let parsed = parse_number(value, field)?;
-    if parsed <= 0.0 {
-        return Err(invalid_setup(format!("{field} must be greater than zero")));
-    }
-    Ok(parsed)
-}
-
-fn non_negative(value: &str, field: &str) -> Result<f64, CoverPanelFailure> {
-    let parsed = parse_number(value, field)?;
-    if parsed < 0.0 {
-        return Err(invalid_setup(format!("{field} must not be negative")));
-    }
-    Ok(parsed)
-}
-
 fn parse_number(value: &str, field: &str) -> Result<f64, CoverPanelFailure> {
     let parsed: f64 = value
         .trim()
@@ -387,14 +375,15 @@ fn parse_number(value: &str, field: &str) -> Result<f64, CoverPanelFailure> {
 }
 
 fn invalid_setup(message: impl Into<String>) -> CoverPanelFailure {
-    CoverPanelFailure::new("render_failed", message)
+    CoverPanelFailure::new("invalid_setup", message)
 }
 
 fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure> {
     let metadata = file::load_metadata(book_path)
         .map_err(resource_failure)?
         .ok_or_else(|| CoverPanelFailure::new("missing_metadata", "Book metadata is missing"))?;
-    let merge = CoverMergeFields::from_metadata(&metadata, None);
+    let blurb = file::load_blurb(book_path).map_err(resource_failure)?;
+    let merge = CoverMergeFields::from_metadata(&metadata, blurb);
     merge.validate().map_err(|message| {
         CoverPanelFailure::new(
             "missing_metadata",
@@ -425,7 +414,9 @@ fn export_state(
     let current = CoverExportSnapshot::from_inputs(
         &config.print_setup,
         &config.template.sha256,
-        last.snapshot.page_count,
+        config
+            .interior_page_count
+            .unwrap_or(last.snapshot.page_count),
         metadata,
     );
     Ok(cover_export_state(config, &current, path.is_file()))

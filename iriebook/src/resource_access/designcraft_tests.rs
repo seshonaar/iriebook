@@ -524,6 +524,7 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
                 bounds_pt: Some([437.0, 484.0, 463.0, 622.0]),
             },
         ],
+        story_ids: vec![],
         fields: vec![],
         fonts: vec![],
         links: vec![],
@@ -586,15 +587,12 @@ fn wrap_warning_classes_block_only_finished_export_faults() {
         "page 1: 6 character(s) of the story in frame 22 do not fit it".into(),
     );
     assert_eq!(overset.kind, DesignCraftWrapWarningKind::Overset);
-    assert!(overset.blocks_finished_export());
 
     let resource = DesignCraftWrapWarning::classify("missing image: artwork.png".into());
     assert_eq!(resource.kind, DesignCraftWrapWarningKind::Resource);
-    assert!(resource.blocks_finished_export());
 
     let empty = DesignCraftWrapWarning::classify("frame 30 is emptyText".into());
     assert_eq!(empty.kind, DesignCraftWrapWarningKind::Other);
-    assert!(!empty.blocks_finished_export());
 }
 
 #[test]

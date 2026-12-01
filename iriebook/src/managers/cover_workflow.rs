@@ -8,23 +8,23 @@ use crate::engines::print_cover::{
     calculate_paperback_wrap, check_spine_frames, check_template_conformance, front_trim_crop,
     read_template_baseline, spine_frames_from_facts, wrap_transform_plan,
 };
+use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_store::{
-    cover_root, ensure_cover_store, load_cover_config, save_cover_config, verified_template,
+    load_cover_config, save_cover_config, verified_template,
 };
 use crate::resource_access::designcraft::{
-    DesignCraftFrontRenderer, DesignCraftInspection, DesignCraftInspector,
+    DesignCraftFrontRenderer, DesignCraftInspection, DesignCraftInspector, DesignCraftPreflight,
     DesignCraftPreflightAccess, DesignCraftWrapRenderer, DesignCraftWrapWarningKind,
 };
 use crate::resource_access::file;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
-    COVER_EXPORT_PATH, COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig,
-    CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
+    COVER_EXPORT_PATH, CoverConfig, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{
-    InteriorFacts, PaperbackBinding, PaperbackWrapSpec, PrintCoverError, SpineFrameProblemKind,
-    SpineWidth, TemplateBaseline,
+    InteriorFacts, PaperTrim, PaperbackBinding, PaperbackWrapSpec, PrintCoverError,
+    SpineFrameProblemKind, SpineWidth, TemplateBaseline,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -48,7 +48,27 @@ pub struct CoverWrapPreview {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoverExportResult {
     pub path: PathBuf,
-    pub freshness: &'static str,
+}
+
+/// First implementation of the interior-facts port: the operator supplies the
+/// final page count; a PDF reader can replace this source without touching
+/// orchestration.
+pub trait InteriorFactsSource: Send + Sync {
+    fn facts(&self, trim: PaperTrim, page_count: Option<u32>) -> Result<InteriorFacts, String>;
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct OperatorInteriorFacts;
+
+impl InteriorFactsSource for OperatorInteriorFacts {
+    fn facts(&self, trim: PaperTrim, page_count: Option<u32>) -> Result<InteriorFacts, String> {
+        let page_count =
+            page_count.ok_or_else(|| "the final interior page count is required".to_string())?;
+        if page_count == 0 {
+            return Err("the interior page count must be greater than zero".to_string());
+        }
+        Ok(InteriorFacts { trim, page_count })
+    }
 }
 
 #[derive(Debug, Error)]
@@ -92,6 +112,7 @@ pub struct CoverWorkflow {
     preflight: Arc<dyn DesignCraftPreflightAccess>,
     front: Arc<dyn DesignCraftFrontRenderer>,
     wrap: Arc<dyn DesignCraftWrapRenderer>,
+    interior_facts: Arc<dyn InteriorFactsSource>,
 }
 
 struct LoadedTemplate {
@@ -107,12 +128,14 @@ impl CoverWorkflow {
         preflight: Arc<dyn DesignCraftPreflightAccess>,
         front: Arc<dyn DesignCraftFrontRenderer>,
         wrap: Arc<dyn DesignCraftWrapRenderer>,
+        interior_facts: Arc<dyn InteriorFactsSource>,
     ) -> Self {
         Self {
             inspector,
             preflight,
             front,
             wrap,
+            interior_facts,
         }
     }
 
@@ -120,12 +143,9 @@ impl CoverWorkflow {
         &self,
         book_path: &Path,
         merge: &CoverMergeFields,
-        work_dir: &Path,
     ) -> Result<CoverPreview, CoverWorkflowError> {
         let loaded = self.load_template(book_path)?;
-        ensure_cover_store(book_path).map_err(resource_error)?;
-        std::fs::create_dir_all(work_dir)
-            .map_err(|error| CoverWorkflowError::RenderFailed(error.to_string()))?;
+        let work_dir = cover_artifacts::preview_dir(book_path).map_err(resource_error)?;
         let raw = work_dir.join("front-bleed.png");
         let render = self
             .front
@@ -151,12 +171,8 @@ impl CoverWorkflow {
         .map_err(geometry_error)?;
         let crop = front_trim_crop(&crop_geometry, PREVIEW_SCALE)
             .ok_or_else(|| CoverWorkflowError::RenderFailed("preview scale is zero".to_string()))?;
-        let image = image::open(&raw)
-            .map_err(|error| CoverWorkflowError::RenderFailed(error.to_string()))?;
-        let cropped = image.crop_imm(crop.x, crop.y, crop.width, crop.height);
         let output = work_dir.join("front.png");
-        cropped
-            .save(&output)
+        cover_artifacts::crop_front(&raw, &output, crop)
             .map_err(|error| CoverWorkflowError::RenderFailed(error.to_string()))?;
 
         Ok(CoverPreview {
@@ -167,15 +183,16 @@ impl CoverWorkflow {
         })
     }
 
-    /// Adopt a preview through the existing cover replacement boundary.
+    /// Adopt exactly the preview the operator saw, through the existing cover
+    /// replacement boundary. This never re-renders.
     pub fn adopt_ebook_front(
         &self,
         book_path: &Path,
-        merge: &CoverMergeFields,
-        work_dir: &Path,
+        preview_path: &Path,
     ) -> Result<PathBuf, CoverWorkflowError> {
-        let preview = self.preview_ebook_front(book_path, merge, work_dir)?;
-        file::replace_cover_image(book_path, &preview.path).map_err(resource_error)
+        let preview = cover_artifacts::verified_front_preview(book_path, preview_path)
+            .map_err(resource_error)?;
+        file::replace_cover_image(book_path, &preview).map_err(resource_error)
     }
 
     /// Render a gated wrap proof without recording or replacing the last export.
@@ -183,12 +200,12 @@ impl CoverWorkflow {
         &self,
         book_path: &Path,
         merge: &CoverMergeFields,
-        interior: InteriorFacts,
+        page_count: Option<u32>,
     ) -> Result<CoverWrapPreview, CoverWorkflowError> {
-        let destination = cover_root(book_path)
-            .join("previews")
+        let destination = cover_artifacts::preview_dir(book_path)
+            .map_err(resource_error)?
             .join("wrap-preview.pdf");
-        self.render_wrap_to(book_path, merge, interior, &destination)?;
+        self.render_wrap_to(book_path, merge, page_count, &destination)?;
         Ok(CoverWrapPreview { path: destination })
     }
 
@@ -196,10 +213,14 @@ impl CoverWorkflow {
         &self,
         book_path: &Path,
         merge: &CoverMergeFields,
-        interior: InteriorFacts,
+        page_count: Option<u32>,
     ) -> Result<CoverExportResult, CoverWorkflowError> {
-        let destination = cover_root(book_path).join("exports").join("wrap.pdf");
-        let mut config = self.render_wrap_to(book_path, merge, interior, &destination)?;
+        let destination = cover_artifacts::export_dir(book_path)
+            .map_err(resource_error)?
+            .join("wrap.pdf");
+        let (mut config, interior) =
+            self.render_wrap_to(book_path, merge, page_count, &destination)?;
+        config.interior_page_count = Some(interior.page_count);
         config.last_export = Some(CoverLastExport {
             path: COVER_EXPORT_PATH.to_string(),
             exported_at: chrono::Utc::now().to_rfc3339(),
@@ -211,25 +232,21 @@ impl CoverWorkflow {
             ),
         });
         save_cover_config(book_path, &config).map_err(resource_error)?;
-        Ok(CoverExportResult {
-            path: destination,
-            freshness: "current",
-        })
+        Ok(CoverExportResult { path: destination })
     }
 
     fn render_wrap_to(
         &self,
         book_path: &Path,
         merge: &CoverMergeFields,
-        interior: InteriorFacts,
+        page_count: Option<u32>,
         destination: &Path,
-    ) -> Result<CoverConfig, CoverWorkflowError> {
-        if interior.page_count == 0 {
-            return Err(CoverWorkflowError::RenderFailed(
-                "the interior page count must be greater than zero".to_string(),
-            ));
-        }
+    ) -> Result<(CoverConfig, InteriorFacts), CoverWorkflowError> {
         let loaded = self.load_template(book_path)?;
+        let interior = self
+            .interior_facts
+            .facts(loaded.config.print_setup.trim_mm, page_count)
+            .map_err(CoverWorkflowError::RenderFailed)?;
         if !trim_agrees(interior.trim, loaded.config.print_setup.trim_mm) {
             return Err(CoverWorkflowError::RenderFailed(format!(
                 "interior trim {:.2} × {:.2} mm does not agree with the saved cover trim {:.2} × {:.2} mm",
@@ -285,19 +302,8 @@ impl CoverWorkflow {
         }
 
         let plan = wrap_transform_plan(&loaded.baseline, &geometry);
-        let destination_parent = destination.parent().ok_or_else(|| {
-            CoverWorkflowError::RenderFailed("wrap destination has no parent folder".to_string())
-        })?;
-        std::fs::create_dir_all(destination_parent)
-            .map_err(|error| CoverWorkflowError::RenderFailed(error.to_string()))?;
-        let temporary = destination_parent.join(format!(
-            ".{}.tmp-{}.pdf",
-            destination
-                .file_stem()
-                .and_then(|stem| stem.to_str())
-                .unwrap_or("wrap"),
-            std::process::id()
-        ));
+        let temporary =
+            cover_artifacts::temporary_sibling(book_path, destination).map_err(resource_error)?;
         let render = match self.wrap.render_wrap_pdf(
             &loaded.template,
             &temporary,
@@ -307,31 +313,48 @@ impl CoverWorkflow {
         ) {
             Ok(render) => render,
             Err(error) => {
-                let _ = std::fs::remove_file(&temporary);
+                cover_artifacts::discard(&temporary);
                 return Err(designcraft_error(error));
             }
         };
 
+        if render.overset_stories > 0 {
+            cover_artifacts::discard(&temporary);
+            let detail = if render.overset_details.is_empty() {
+                format!(
+                    "{} merged story(ies) do not fit the cover",
+                    render.overset_stories
+                )
+            } else {
+                render.overset_details.join("; ")
+            };
+            return Err(CoverWorkflowError::Overset(detail));
+        }
         let blocking: Vec<_> = render
             .warnings
             .iter()
-            .filter(|warning| warning.blocks_finished_export())
+            .filter(|warning| {
+                matches!(
+                    warning.kind,
+                    DesignCraftWrapWarningKind::Overset | DesignCraftWrapWarningKind::Resource
+                )
+            })
             .collect();
         if let Some(overset) = blocking
             .iter()
             .find(|warning| warning.kind == DesignCraftWrapWarningKind::Overset)
         {
-            let _ = std::fs::remove_file(&temporary);
+            cover_artifacts::discard(&temporary);
             return Err(CoverWorkflowError::Overset(overset.message.clone()));
         }
         if let Some(resource) = blocking.first() {
-            let _ = std::fs::remove_file(&temporary);
+            cover_artifacts::discard(&temporary);
             return Err(CoverWorkflowError::ResourceFailure(
                 resource.message.clone(),
             ));
         }
         if !render.validation.valid {
-            let _ = std::fs::remove_file(&temporary);
+            cover_artifacts::discard(&temporary);
             return Err(CoverWorkflowError::ExportFailed(
                 render
                     .validation
@@ -341,9 +364,11 @@ impl CoverWorkflow {
                     .unwrap_or_else(|| "PDF validation failed".to_string()),
             ));
         }
-        std::fs::rename(&temporary, destination)
-            .map_err(|error| CoverWorkflowError::RenderFailed(error.to_string()))?;
-        Ok(loaded.config)
+        if let Err(error) = cover_artifacts::publish_generated(book_path, &temporary, destination) {
+            cover_artifacts::discard(&temporary);
+            return Err(resource_error(error));
+        }
+        Ok((loaded.config, interior))
     }
 
     fn load_template(&self, book_path: &Path) -> Result<LoadedTemplate, CoverWorkflowError> {
@@ -380,10 +405,7 @@ impl CoverWorkflow {
     }
 }
 
-fn trim_agrees(
-    left: crate::utilities::print_cover::PaperTrim,
-    right: crate::utilities::print_cover::PaperTrim,
-) -> bool {
+fn trim_agrees(left: PaperTrim, right: PaperTrim) -> bool {
     (left.width_mm - right.width_mm).abs() < 1e-6 && (left.height_mm - right.height_mm).abs() < 1e-6
 }
 
@@ -425,9 +447,7 @@ fn geometry_error(error: PrintCoverError) -> CoverWorkflowError {
     }
 }
 
-fn preflight_failure(
-    preflight: &crate::resource_access::designcraft::DesignCraftPreflight,
-) -> CoverWorkflowError {
+fn preflight_failure(preflight: &DesignCraftPreflight) -> CoverWorkflowError {
     let issue = preflight
         .issues
         .iter()

@@ -65,6 +65,7 @@ older version-1 files that repeated them on the last-export record still parse.
     "minimum_spine_lettering_mm": 6.35,
     "spine": { "kind": "given", "width_mm": 12.7 }
   },
+  "interior_page_count": 320,
   "last_export": {
     "path": ".iriebook/covers/exports/wrap.pdf",
     "exported_at": "2026-12-01T12:00:00Z",
@@ -138,6 +139,10 @@ never stores GSM or infers thickness from paper weight.
 - Generated exports, previews, stages, the writer lock, and temporary siblings
   are ignored through the local `.gitignore`. The portable data is the versioned
   config plus the book-local template copy.
+- `interior_page_count` persists the operator's final count for direct spine
+  sources too, so changing it alone makes the previous export out of date. It is
+  optional in version 1: older configs parse as `null` and fall back to the last
+  export's snapshot count.
 - The snapshot compares the entire typed print setup, PDF standard,
   geometry/render-contract versions, template hash, and merged metadata. The setup
   is flattened into the version-1 JSON shape, so adding a setup field participates

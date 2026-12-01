@@ -58,6 +58,48 @@ impl From<&CoverMergeFields> for CoverMetadataSnapshot {
 }
 
 impl CoverPrintSetup {
+    /// Validate the typed setup at the storage/UI boundary. The engine keeps its
+    /// own geometry validation; this catches bad operator input before a write.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.binding != PaperbackBinding::PerfectBound {
+            return Err("Only perfect-bound paperback wraps are supported".to_string());
+        }
+        require_positive(self.trim_mm.width_mm, "trim width")?;
+        require_positive(self.trim_mm.height_mm, "trim height")?;
+        for (label, value) in [
+            ("bleed top", self.bleed_mm.top_mm),
+            ("bleed right", self.bleed_mm.right_mm),
+            ("bleed bottom", self.bleed_mm.bottom_mm),
+            ("bleed left", self.bleed_mm.left_mm),
+            ("fold safety", self.fold_safety_mm),
+            ("minimum spine lettering", self.minimum_spine_lettering_mm),
+        ] {
+            require_non_negative(value, label)?;
+        }
+        match self.spine {
+            SpineWidth::Direct { width_mm } => require_positive(width_mm, "spine width")?,
+            SpineWidth::PerPage {
+                page_count,
+                thickness_per_page_mm,
+                allowance_mm,
+            } => {
+                require_page_count(page_count)?;
+                require_positive(thickness_per_page_mm, "thickness per page")?;
+                require_non_negative(allowance_mm, "spine allowance")?;
+            }
+            SpineWidth::LeafCaliper {
+                page_count,
+                leaf_caliper_mm,
+                allowance_mm,
+            } => {
+                require_page_count(page_count)?;
+                require_positive(leaf_caliper_mm, "leaf caliper")?;
+                require_non_negative(allowance_mm, "spine allowance")?;
+            }
+        }
+        Ok(())
+    }
+
     /// Resolve a calculated spine source against the final interior page count.
     /// Direct printer-given widths ignore the count by design.
     pub fn spine_for_page_count(&self, page_count: u32) -> SpineWidth {
@@ -135,6 +177,10 @@ pub struct CoverConfig {
     pub version: u64,
     pub template: CoverTemplateRef,
     pub print_setup: CoverPrintSetup,
+    /// The operator's final interior page count, persisted so freshness can
+    /// notice a changed count before the next export.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interior_page_count: Option<u32>,
     #[serde(default)]
     pub last_export: Option<CoverLastExport>,
 }
@@ -184,6 +230,7 @@ impl CoverConfig {
             version: COVER_VERSION,
             template,
             print_setup,
+            interior_page_count: None,
             last_export: None,
         }
     }
@@ -214,8 +261,33 @@ impl CoverConfig {
         if !crate::utilities::hash::is_lowercase_sha256(&self.template.sha256) {
             return Err("cover template identity must be a lowercase SHA-256".to_string());
         }
+        if self.interior_page_count == Some(0) {
+            return Err("interior page count must be greater than zero".to_string());
+        }
+        self.print_setup.validate()?;
         Ok(())
     }
+}
+
+fn require_positive(value: f64, label: &str) -> Result<(), String> {
+    if !value.is_finite() || value <= 0.0 {
+        return Err(format!("{label} must be finite and greater than zero"));
+    }
+    Ok(())
+}
+
+fn require_non_negative(value: f64, label: &str) -> Result<(), String> {
+    if !value.is_finite() || value < 0.0 {
+        return Err(format!("{label} must be finite and non-negative"));
+    }
+    Ok(())
+}
+
+fn require_page_count(value: u32) -> Result<(), String> {
+    if value == 0 {
+        return Err("interior page count must be greater than zero".to_string());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

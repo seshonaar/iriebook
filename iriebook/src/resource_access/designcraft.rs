@@ -78,6 +78,7 @@ pub struct DesignCraftInspection {
     pub page_height_pt: f64,
     pub fold_guides_x_pt: Vec<f64>,
     pub panels: Vec<TemplatePanelFact>,
+    pub story_ids: Vec<u64>,
     pub fields: Vec<TemplateField>,
     pub fonts: Vec<DesignCraftFontStatus>,
     pub links: Vec<DesignCraftLinkStatus>,
@@ -140,21 +141,14 @@ impl DesignCraftWrapWarning {
         };
         Self { kind, message }
     }
-
-    /// Overset and resource faults block a finished export; warning-only
-    /// `emptyText` and other authoring notices do not.
-    pub fn blocks_finished_export(&self) -> bool {
-        matches!(
-            self.kind,
-            DesignCraftWrapWarningKind::Overset | DesignCraftWrapWarningKind::Resource
-        )
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct DesignCraftWrapRender {
     pub path: PathBuf,
     pub pages: u32,
+    pub overset_stories: u32,
+    pub overset_details: Vec<String>,
     pub warnings: Vec<DesignCraftWrapWarning>,
     pub validation: DesignCraftPdfValidation,
     pub staging_warnings: Vec<String>,
@@ -585,8 +579,10 @@ impl DesignCraftInspector for DesignCraftCli {
             .collect();
 
         let mut panels = Vec::new();
+        let mut story_ids = Vec::new();
         for spread in &document.spreads {
             collect_panels(&spread.items, None, &mut panels);
+            collect_story_ids(&spread.items, &mut story_ids);
         }
 
         Ok(DesignCraftInspection {
@@ -598,6 +594,7 @@ impl DesignCraftInspector for DesignCraftCli {
             page_height_pt: document.settings.page_height,
             fold_guides_x_pt,
             panels,
+            story_ids,
             fields: fields
                 .into_iter()
                 .map(|field| TemplateField {
@@ -739,6 +736,9 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
                 IrieBookError::DesignCraftMerge(format!("could not serialize merge data: {error}"))
             })?
         )];
+        for story in &inspection.story_ids {
+            commands.push(format!("story.get={}", json!({"story": story})));
+        }
         commands.push(format!(
             "layout.documentSetup={}",
             json!({"width": plan.page_width_pt, "height": plan.page_height_pt})
@@ -799,6 +799,28 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             })?,
             "data.merge",
         )?;
+        let mut overset_details = Vec::new();
+        for (index, story) in inspection.story_ids.iter().enumerate() {
+            let raw: RawStory = from_value(
+                results.get(index + 1).ok_or_else(|| {
+                    IrieBookError::DesignCraftCommand(format!(
+                        "story.get for story {story} returned no result"
+                    ))
+                })?,
+                "story.get",
+            )?;
+            if raw.overset.is_some() {
+                overset_details.push(format!(
+                    "story {story}: {} character(s) do not fit",
+                    raw.overset_chars.unwrap_or_default()
+                ));
+            }
+        }
+        let overset_stories = if inspection.story_ids.is_empty() {
+            merged.overset_stories
+        } else {
+            overset_details.len() as u32
+        };
         if !merged.missing_images.is_empty() {
             return Err(IrieBookError::DesignCraftMerge(format!(
                 "merged artwork is missing: {}",
@@ -815,6 +837,8 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         Ok(DesignCraftWrapRender {
             path: output.to_path_buf(),
             pages: exported.pages,
+            overset_stories,
+            overset_details,
             warnings: exported
                 .warnings
                 .into_iter()
@@ -906,6 +930,18 @@ fn collect_panels(
     }
 }
 
+fn collect_story_ids(items: &[RawItem], output: &mut Vec<u64>) {
+    for item in items {
+        if let Some(story) = item.story
+            && !output.contains(&story)
+        {
+            output.push(story);
+        }
+        collect_story_ids(&item.items, output);
+        collect_story_ids(&item.children, output);
+    }
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct RawInspect {
@@ -935,6 +971,7 @@ struct RawItem {
     name: Option<String>,
     kind: String,
     bounds: Option<[f64; 4]>,
+    story: Option<u64>,
     items: Vec<RawItem>,
     children: Vec<RawItem>,
 }
@@ -998,6 +1035,13 @@ struct RawPdfExportValidation {
     valid: bool,
     issues: Vec<String>,
     warnings: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct RawStory {
+    overset: Option<u64>,
+    overset_chars: Option<u64>,
 }
 
 #[derive(Debug, Default, Deserialize)]

@@ -58,6 +58,7 @@ fn inspection() -> DesignCraftInspection {
                 bounds_pt: Some([450.0, 89.0, 462.0, 493.0]),
             },
         ],
+        story_ids: vec![],
         fields: vec![
             iriebook::utilities::cover_template::TemplateField {
                 name: "Title".into(),
@@ -135,6 +136,8 @@ impl DesignCraftWrapRenderer for FakeWrap {
         Ok(DesignCraftWrapRender {
             path: output.to_path_buf(),
             pages: 1,
+            overset_stories: 0,
+            overset_details: vec![],
             warnings: self.warnings.clone(),
             validation: DesignCraftPdfValidation {
                 standard: "PDF/X-4".into(),
@@ -153,6 +156,7 @@ fn workflow(wrap: FakeWrap) -> CoverWorkflow {
         Arc::new(FakePreflight),
         Arc::new(FakeFront),
         Arc::new(wrap),
+        Arc::new(iriebook::managers::cover_workflow::OperatorInteriorFacts),
     )
 }
 
@@ -218,7 +222,7 @@ fn panel_state_reports_observed_precedence_and_never_exported() {
     assert!(state.template.as_ref().unwrap().present);
     assert!(state.template.as_ref().unwrap().problem.is_none());
     assert_eq!(state.setup.as_ref().unwrap().spine_width_mm, Some(19.05));
-    assert_eq!(state.setup.as_ref().unwrap().page_count, None);
+    assert_eq!(state.setup.as_ref().unwrap().page_count, Some(320));
 }
 
 #[test]
@@ -231,7 +235,7 @@ fn saving_setup_without_a_template_is_a_missing_template() {
 }
 
 #[test]
-fn invalid_setup_input_is_a_render_failure() {
+fn invalid_setup_input_is_a_setup_failure() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     let source = directory.path().join("source.designcraft");
@@ -241,7 +245,7 @@ fn invalid_setup_input_is_a_render_failure() {
     input.trim_width_mm = "wide".into();
 
     let failure = save_setup(&book, &input).unwrap_err();
-    assert_eq!(failure.code, "render_failed");
+    assert_eq!(failure.code, "invalid_setup");
     assert!(failure.message.contains("trim width"));
 }
 
@@ -269,7 +273,7 @@ fn preview_and_adoption_use_the_existing_cover_boundary() {
     assert!(Path::new(&preview.path).is_file());
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
-    let state = adopt_front(&workflow, &manager, &book).unwrap();
+    let state = adopt_front(&workflow, &manager, &book, Path::new(&preview.path)).unwrap();
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
     assert!(directory.path().join("cover.jpg").is_file());
     assert!(directory.path().join("irie/cover.jpg.bak").is_file());
@@ -391,5 +395,37 @@ fn edition_trim_mismatch_is_reported_without_writing_anything() {
     assert_eq!(saved.setup.unwrap().trim_width_mm, 140.0);
     let failure = preview_front(&workflow, &book).unwrap_err();
     assert_eq!(failure.code, "unreadable_template");
+    assert!(!directory.path().join("cover.jpg").exists());
+}
+
+#[test]
+fn changing_the_final_page_count_invalidates_an_export() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let exported = export_wrap(&workflow, &book, 320).unwrap();
+    assert_eq!(exported.export_state, "current");
+    assert_eq!(exported.setup.as_ref().unwrap().page_count, Some(320));
+
+    let mut change = setup_input();
+    change.page_count = Some("340".into());
+    let saved = save_setup(&book, &change).unwrap();
+    assert_eq!(saved.setup.as_ref().unwrap().page_count, Some(340));
+    assert_eq!(saved.export_state, "out_of_date");
+}
+
+#[test]
+fn adoption_refuses_a_preview_outside_the_book_previews_folder() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let outside = directory.path().join("outside.png");
+    std::fs::write(&outside, b"not a preview").unwrap();
+    let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
+
+    let failure = adopt_front(&workflow, &manager, &book, &outside).unwrap_err();
+    assert_eq!(failure.code, "resource_failure");
     assert!(!directory.path().join("cover.jpg").exists());
 }

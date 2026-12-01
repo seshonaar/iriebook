@@ -377,6 +377,21 @@ pub fn load_metadata(book_path: &Path) -> Result<Option<BookMetadata>> {
     }
 }
 
+/// Read the optional book-local blurb satellite without following symlinks.
+pub fn load_blurb(book_path: &Path) -> Result<Option<String>> {
+    let path = get_book_folder_file(book_path, "blurb.md")?;
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => {
+            let text = read_file(&path)?;
+            let text = text.trim_end().to_string();
+            Ok((!text.trim().is_empty()).then_some(text))
+        }
+        Ok(_) => Ok(None),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(source) => Err(source.into()),
+    }
+}
+
 pub fn load_book_config(book_path: &Path) -> Result<Option<BookConfig>> {
     let config_path = get_book_folder_file(book_path, "config.json")?;
 

@@ -49,12 +49,18 @@ pub fn cover_preview_front(
 pub fn cover_adopt_front(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
+    preview_path: Option<String>,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
+    let preview = match preview_path {
+        Some(path) => std::path::PathBuf::from(path),
+        None => cover_panel::latest_front_preview_path(Path::new(&book_path))?,
+    };
     cover_panel::adopt_front(
         &state.cover_workflow(),
         &state.book_ui_manager(),
         Path::new(&book_path),
+        &preview,
     )
 }
 

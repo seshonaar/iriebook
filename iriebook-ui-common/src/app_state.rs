@@ -557,7 +557,7 @@ impl AppStateBuilder {
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
         let cover_workflow = self
             .cover_workflow
-            .unwrap_or_else(|| Arc::new(crate::cover_panel::production_workflow()));
+            .unwrap_or_else(|| Arc::new(crate::cover_composition::production_workflow()));
 
         let generation_locks =
             Arc::new(iriebook::managers::generation_locks::ChapterGenerationLocks::new());

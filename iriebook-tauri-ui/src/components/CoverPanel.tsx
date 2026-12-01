@@ -174,9 +174,13 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   };
 
   const adoptFront = async () => {
+    if (!preview) {
+      fail({ code: "render_failed", message: t("cover.errors.previewFirst") });
+      return;
+    }
     setError(null);
     setBusy("adopt");
-    const result = await commands.coverAdoptFront(bookPath);
+    const result = await commands.coverAdoptFront(bookPath, preview.path);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
@@ -456,7 +460,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             data-testid="cover-use-as-ebook"
             aria-label="Use as ebook cover"
             onClick={adoptFront}
-            disabled={busy !== null}
+            disabled={busy !== null || !preview}
           >
             Use as ebook cover
           </Button>

@@ -213,9 +213,9 @@ async coverPreviewFront(bookPath: string) : Promise<Result<CoverPreviewView, Cov
     else return { status: "error", error: e  as any };
 }
 },
-async coverAdoptFront(bookPath: string) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+async coverAdoptFront(bookPath: string, previewPath: string | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_adopt_front", { bookPath }) };
+    return { status: "ok", data: await TAURI_INVOKE("cover_adopt_front", { bookPath, previewPath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

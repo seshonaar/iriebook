@@ -15,6 +15,7 @@ pub mod book_scanner;
 pub mod book_viewing;
 pub mod collection_management;
 pub mod companion_text;
+pub mod cover_composition;
 pub mod cover_panel;
 pub mod default_paths;
 pub mod diff_commands;

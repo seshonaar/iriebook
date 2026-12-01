@@ -27,6 +27,7 @@ pub mod companion_book_context;
 pub mod companion_proposal_store;
 pub mod companion_target;
 pub mod config;
+pub mod cover_artifacts;
 pub mod cover_store;
 pub mod credential_storage;
 pub mod designcraft;

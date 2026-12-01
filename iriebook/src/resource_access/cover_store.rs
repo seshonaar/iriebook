@@ -152,7 +152,7 @@ pub fn verified_template(
     Ok(canonical)
 }
 
-fn ensure_safe_under_book(book_path: &Path, path: &Path) -> Result<(), IrieBookError> {
+pub(crate) fn ensure_safe_under_book(book_path: &Path, path: &Path) -> Result<(), IrieBookError> {
     let book_root = file::get_book_folder(book_path);
     let canonical_root = book_root.canonicalize().map_err(|error| {
         IrieBookError::CoverStorage(format!(
