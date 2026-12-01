@@ -116,7 +116,7 @@ mod repository_manager_tests {
         std::fs::write(&file1_ws2, "LOCAL UNCOMMITTED CHANGE").unwrap();
 
         // Test: Rebase should FAIL with uncommitted changes
-        let result = git_client.pull_rebase_ours(workspace2_dir.path());
+        let result = git_client.pull_rebase_ours(workspace2_dir.path(), "");
         assert!(
             result.is_err(),
             "Rebase should fail with uncommitted changes"
@@ -156,7 +156,7 @@ mod repository_manager_tests {
             .unwrap();
 
         // Test: Can we pull-rebase with untracked files present?
-        let result = git_client.pull_rebase_ours(workspace_dir.path());
+        let result = git_client.pull_rebase_ours(workspace_dir.path(), "");
 
         // This should succeed - untracked files don't interfere
         assert!(
@@ -221,7 +221,7 @@ mod repository_manager_tests {
         std::fs::write(&newfile_ws2, "LOCAL UNTRACKED CONTENT").unwrap();
 
         // Test: Rebase should FAIL - untracked file conflicts with incoming
-        let result = git_client.pull_rebase_ours(workspace2_dir.path());
+        let result = git_client.pull_rebase_ours(workspace2_dir.path(), "");
         assert!(
             result.is_err(),
             "Rebase should fail when untracked file conflicts with incoming commit"
@@ -302,7 +302,7 @@ mod repository_manager_tests {
         );
 
         // Recovery state may contain unfinished conflict resolution; never delete it.
-        let result = git_client.pull_rebase_ours(workspace_dir.path());
+        let result = git_client.pull_rebase_ours(workspace_dir.path(), "");
         assert!(
             result.is_err(),
             "Should refuse existing rebase state: {:?}",
@@ -954,7 +954,8 @@ fn test_basic_conversion() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
-fn test_single_quotes_are_preserved_for_generic_language() -> Result<(), Box<dyn std::error::Error>> {
+fn test_single_quotes_are_preserved_for_generic_language() -> Result<(), Box<dyn std::error::Error>>
+{
     let temp_dir = TempDir::new()?;
     let input_path = temp_dir.path().join("test.md");
     let output_path = temp_dir.path().join("irie/fixed.md");
@@ -977,7 +978,8 @@ fn test_single_quotes_are_preserved_for_generic_language() -> Result<(), Box<dyn
 }
 
 #[test]
-fn test_single_quoted_dialogue_is_converted_for_english() -> Result<(), Box<dyn std::error::Error>> {
+fn test_single_quoted_dialogue_is_converted_for_english() -> Result<(), Box<dyn std::error::Error>>
+{
     let temp_dir = TempDir::new()?;
     let input_path = temp_dir.path().join("test.md");
     let output_path = temp_dir.path().join("irie/fixed.md");

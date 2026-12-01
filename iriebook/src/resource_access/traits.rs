@@ -227,11 +227,12 @@ pub trait GitAccess: Send + Sync {
     ///
     /// # Arguments
     /// * `repo_path` - Path to the git repository
+    /// * `token` - GitHub OAuth token, used for this fetch only and never persisted
     ///
     /// # Returns
     /// * `Ok(())` if pull succeeds
     /// * `Err(IrieBookError)` if pull fails
-    fn pull_rebase_ours(&self, repo_path: &Path) -> Result<(), IrieBookError>;
+    fn pull_rebase_ours(&self, repo_path: &Path, token: &str) -> Result<(), IrieBookError>;
 
     /// Push to remote
     ///

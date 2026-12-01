@@ -224,7 +224,7 @@ impl GitAccess for MockGitAccess {
         Ok("abc123def456".to_string())
     }
 
-    fn pull_rebase_ours(&self, repo_path: &Path) -> Result<(), IrieBookError> {
+    fn pull_rebase_ours(&self, repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
         self.record(GitCall::PullRebaseOurs {
             path: repo_path.to_path_buf(),
         });
