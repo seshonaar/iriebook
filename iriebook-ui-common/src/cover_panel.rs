@@ -137,6 +137,7 @@ pub struct CoverPreviewView {
     pub width_px: u32,
     pub height_px: u32,
     pub template_sha256: String,
+    pub content_sha256: String,
     pub revision: String,
 }
 
@@ -229,6 +230,8 @@ pub fn preview_front(
     let preview = workflow.preview_ebook_front(book_path, &merge)?;
     Ok(CoverPreviewView {
         revision: revision_of(&preview.path),
+        content_sha256: cover_artifacts::preview_content_sha256(&preview.path)
+            .map_err(resource_failure)?,
         path: path_string(&preview.path),
         width_px: preview.width_px,
         height_px: preview.height_px,
@@ -248,11 +251,11 @@ pub fn adopt_approved_front(
     workflow: &CoverWorkflow,
     book_ui_manager: &Arc<Mutex<BookUIManager>>,
     book_path: &Path,
-    revision: &str,
+    content_sha256: &str,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let preview = cover_artifacts::latest_front_preview(book_path).map_err(resource_failure)?;
-    let actual = cover_artifacts::preview_revision(&preview).map_err(resource_failure)?;
-    if actual != revision {
+    let actual = cover_artifacts::preview_content_sha256(&preview).map_err(resource_failure)?;
+    if actual != content_sha256 {
         return Err(CoverPanelFailure::new(
             "resource_failure",
             "the approved preview changed; preview the front again",

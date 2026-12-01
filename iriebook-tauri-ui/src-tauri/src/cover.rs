@@ -49,14 +49,14 @@ pub fn cover_preview_front(
 pub fn cover_adopt_front(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
-    preview_revision: String,
+    preview_sha256: String,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
     cover_panel::adopt_approved_front(
         &state.cover_workflow(),
         &state.book_ui_manager(),
         Path::new(&book_path),
-        &preview_revision,
+        &preview_sha256,
     )
 }
 

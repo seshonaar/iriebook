@@ -3,6 +3,7 @@
 
 use crate::resource_access::cover_store::{cover_root, ensure_cover_store, ensure_safe_under_book};
 use crate::utilities::error::IrieBookError;
+use crate::utilities::hash::sha256_hex_bytes;
 use crate::utilities::print_cover::PixelRect;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
@@ -104,6 +105,15 @@ pub fn publish_generated(
 /// Discard a transient generated file; absence is not an error.
 pub fn discard(path: &Path) {
     let _ = fs::remove_file(path);
+}
+
+/// SHA-256 of the preview bytes, used as the adoption identity.
+pub fn preview_content_sha256(path: &Path) -> Result<String, IrieBookError> {
+    let bytes = fs::read(path).map_err(|source| IrieBookError::FileRead {
+        path: path.display().to_string(),
+        source,
+    })?;
+    Ok(sha256_hex_bytes(&bytes))
 }
 
 /// Millisecond revision of a preview artifact.

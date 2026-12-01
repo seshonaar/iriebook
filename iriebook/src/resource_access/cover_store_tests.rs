@@ -332,3 +332,51 @@ fn interrupted_first_export_is_cleaned_before_the_next_commit() {
     assert!(!exports.join(".wrap.previous.pdf").exists());
     assert!(!temporary.exists());
 }
+
+#[test]
+fn interrupted_recovery_keeps_the_new_pdf_when_the_snapshot_committed() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let committed = config();
+    save_cover_config(&book, &committed).unwrap();
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let backup = exports.join(".wrap.previous.pdf");
+    let pending = exports.join(".wrap.pending");
+    std::fs::write(&destination, b"new wrap").unwrap();
+    std::fs::write(&backup, b"old wrap").unwrap();
+    write_pending(&pending, &pending_contents(&committed, true).unwrap()).unwrap();
+
+    recover_interrupted_export(&book, &destination, &backup, &pending).unwrap();
+
+    assert_eq!(std::fs::read(&destination).unwrap(), b"new wrap");
+    assert!(!backup.exists());
+    assert!(!pending.exists());
+}
+
+#[test]
+fn interrupted_recovery_restores_the_old_pdf_when_the_snapshot_did_not_commit() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let old = config();
+    save_cover_config(&book, &old).unwrap();
+    let mut newer = old.clone();
+    newer.print_setup.printer = "newer".to_string();
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let backup = exports.join(".wrap.previous.pdf");
+    let pending = exports.join(".wrap.pending");
+    std::fs::write(&destination, b"new wrap").unwrap();
+    std::fs::write(&backup, b"old wrap").unwrap();
+    write_pending(&pending, &pending_contents(&newer, true).unwrap()).unwrap();
+
+    recover_interrupted_export(&book, &destination, &backup, &pending).unwrap();
+
+    assert_eq!(std::fs::read(&destination).unwrap(), b"old wrap");
+    assert!(!backup.exists());
+    assert!(!pending.exists());
+}

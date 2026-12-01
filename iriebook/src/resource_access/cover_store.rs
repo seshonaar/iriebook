@@ -126,15 +126,15 @@ pub fn commit_wrap_export(
     })?;
     let backup = parent.join(".wrap.previous.pdf");
     let pending = parent.join(".wrap.pending");
-    recover_interrupted_export(destination, &backup, &pending)?;
+    recover_interrupted_export(book_path, destination, &backup, &pending)?;
     let had_previous = destination.is_file();
+    write_pending(&pending, &pending_contents(config, had_previous)?)?;
     if had_previous {
         fs::rename(destination, &backup).map_err(|source| IrieBookError::FileWrite {
             path: destination.display().to_string(),
             source,
         })?;
     }
-    write_pending(&pending)?;
     if let Err(error) = cover_artifacts::publish_generated(book_path, temporary, destination) {
         restore_previous(destination, &backup, had_previous);
         remove_pending(&pending);
@@ -160,15 +160,27 @@ fn restore_previous(destination: &Path, backup: &Path, had_previous: bool) {
     }
 }
 
-fn write_pending(path: &Path) -> Result<(), IrieBookError> {
-    let file = File::create(path).map_err(|source| IrieBookError::FileWrite {
+fn pending_contents(config: &CoverConfig, had_previous: bool) -> Result<String, IrieBookError> {
+    let bytes = serde_json::to_vec(config)
+        .map_err(|error| IrieBookError::CoverStorage(error.to_string()))?;
+    Ok(format!(
+        "{}\n{}",
+        sha256_hex_bytes(&bytes),
+        if had_previous { "1" } else { "0" }
+    ))
+}
+
+fn write_pending(path: &Path, contents: &str) -> Result<(), IrieBookError> {
+    let mut file = File::create(path).map_err(|source| IrieBookError::FileWrite {
         path: path.display().to_string(),
         source,
     })?;
-    file.sync_all().map_err(|source| IrieBookError::FileWrite {
-        path: path.display().to_string(),
-        source,
-    })
+    file.write_all(contents.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|source| IrieBookError::FileWrite {
+            path: path.display().to_string(),
+            source,
+        })
 }
 
 fn remove_pending(path: &Path) {
@@ -176,6 +188,7 @@ fn remove_pending(path: &Path) {
 }
 
 fn recover_interrupted_export(
+    book_path: &Path,
     destination: &Path,
     backup: &Path,
     pending: &Path,
@@ -183,12 +196,30 @@ fn recover_interrupted_export(
     if !pending.is_file() {
         return Ok(());
     }
-    if backup.is_file() {
+    let contents = fs::read_to_string(pending).map_err(|source| IrieBookError::FileRead {
+        path: pending.display().to_string(),
+        source,
+    })?;
+    let (committed_hash, had_previous) = contents
+        .split_once('\n')
+        .map(|(hash, flag)| (hash.trim(), flag.trim() == "1"))
+        .unwrap_or(("", true));
+    let current_hash = load_cover_config(book_path)?
+        .map(|config| {
+            let bytes = serde_json::to_vec(&config)
+                .map_err(|error| IrieBookError::CoverStorage(error.to_string()))?;
+            Ok::<String, IrieBookError>(sha256_hex_bytes(&bytes))
+        })
+        .transpose()?;
+    if current_hash.as_deref() == Some(committed_hash) {
+        // The new snapshot committed; the new PDF is authoritative.
+        let _ = fs::remove_file(backup);
+    } else if backup.is_file() {
         fs::rename(backup, destination).map_err(|source| IrieBookError::FileWrite {
             path: destination.display().to_string(),
             source,
         })?;
-    } else if destination.is_file() {
+    } else if !had_previous && destination.is_file() {
         fs::remove_file(destination).map_err(|source| IrieBookError::FileWrite {
             path: destination.display().to_string(),
             source,

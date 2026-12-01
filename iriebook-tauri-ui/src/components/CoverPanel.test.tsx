@@ -119,6 +119,7 @@ describe("CoverPanel", () => {
         width_px: 864,
         height_px: 1296,
         template_sha256: "a".repeat(64),
+        content_sha256: "b".repeat(64),
         revision: "42",
       },
     });
@@ -140,7 +141,7 @@ describe("CoverPanel", () => {
     await waitFor(() =>
       expect(mockedCommands.coverAdoptFront).toHaveBeenCalledWith(
         "/tmp/book.md",
-        "42"
+        "b".repeat(64)
       )
     );
     expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute(

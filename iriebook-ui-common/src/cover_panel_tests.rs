@@ -439,23 +439,28 @@ fn adoption_refuses_a_preview_outside_the_book_previews_folder() {
 }
 
 #[test]
-fn adoption_uses_the_book_scoped_preview_revision() {
+fn adoption_uses_the_book_scoped_preview_content_identity() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
     let workflow = workflow(FakeWrap { warnings: vec![] });
-    let first = preview_front(&workflow, &book).unwrap();
-    std::thread::sleep(std::time::Duration::from_millis(10));
-    let second = preview_front(&workflow, &book).unwrap();
-    assert_ne!(first.revision, second.revision);
+    let preview = preview_front(&workflow, &book).unwrap();
+    let path = Path::new(&preview.path);
+    let mut image = image::open(path).unwrap().to_rgba8();
+    image.put_pixel(0, 0, Rgba([7, 8, 9, 255]));
+    image.save(path).unwrap();
+    let approved =
+        iriebook::resource_access::cover_artifacts::preview_content_sha256(path).unwrap();
+    assert_ne!(preview.content_sha256, approved);
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
-    let failure = adopt_approved_front(&workflow, &manager, &book, &first.revision).unwrap_err();
+    let failure =
+        adopt_approved_front(&workflow, &manager, &book, &preview.content_sha256).unwrap_err();
     assert_eq!(failure.code, "resource_failure");
     assert!(failure.message.contains("preview changed"));
     assert!(!directory.path().join("cover.jpg").exists());
 
-    let adopted = adopt_approved_front(&workflow, &manager, &book, &second.revision).unwrap();
+    let adopted = adopt_approved_front(&workflow, &manager, &book, &approved).unwrap();
     assert_eq!(adopted.effective_cover, EffectiveEbookCover::BookRoot);
     assert!(directory.path().join("cover.jpg").is_file());
 }

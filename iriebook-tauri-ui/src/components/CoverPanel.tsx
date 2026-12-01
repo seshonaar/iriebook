@@ -76,7 +76,11 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   const [form, setForm] = useState<CoverFormState>(emptyForm);
   const [templateSource, setTemplateSource] = useState<string | null>(null);
   const [adoption, setAdoption] = useState<"preview" | "adopted">("preview");
-  const [preview, setPreview] = useState<{ path: string; revision: string } | null>(null);
+  const [preview, setPreview] = useState<{
+    path: string;
+    revision: string;
+    contentSha256: string;
+  } | null>(null);
   const [wrapPreview, setWrapPreview] = useState<{ path: string; revision: string } | null>(
     null
   );
@@ -86,9 +90,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   const applyPanel = useCallback((state: CoverPanelState) => {
     setPanel(state);
     setForm((previous) => formFromSetup(state.setup, previous));
-    if (state.preview_path) {
-      setPreview({ path: state.preview_path, revision: state.preview_revision ?? "0" });
-    }
   }, []);
 
   const fail = useCallback((failure: CoverPanelFailure) => {
@@ -169,7 +170,11 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       fail(result.error);
       return;
     }
-    setPreview({ path: result.data.path, revision: result.data.revision });
+    setPreview({
+      path: result.data.path,
+      revision: result.data.revision,
+      contentSha256: result.data.content_sha256,
+    });
     setAdoption("preview");
   };
 
@@ -180,7 +185,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     }
     setError(null);
     setBusy("adopt");
-    const result = await commands.coverAdoptFront(bookPath, preview.revision);
+    const result = await commands.coverAdoptFront(bookPath, preview.contentSha256);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
