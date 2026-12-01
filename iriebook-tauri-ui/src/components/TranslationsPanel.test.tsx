@@ -119,6 +119,14 @@ describe("Translations active-book presentation", () => {
     fireEvent.click(screen.getByRole("button", { name: "translation.settings.open" }));
 
     expect(await screen.findByRole("heading", { name: "translation.settings.title" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "translation.settings.tab.appearance" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("switch", { name: "editor.syncScroll" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "editor.fontSize" })).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "editor.manuscriptTheme.label" })).toBeInTheDocument();
+    expect(screen.queryByTestId("connections-section")).not.toBeInTheDocument();
+    expect(commands.translationConnectionsView).not.toHaveBeenCalled();
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "translation.settings.tab.connections" }), { button: 0 });
     expect(await screen.findByTestId("connections-section")).toBeInTheDocument();
     expect(screen.queryByText("translation.connections.machineLocal")).not.toBeInTheDocument();
     expect(commands.translationConnectionsView).toHaveBeenCalled();
