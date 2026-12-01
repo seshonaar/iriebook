@@ -507,8 +507,9 @@ owed. No native run starts before that handoff.
   cannot replace edition metadata even if a caller bypasses the parser. Tests
   cover the parser, the payload precedence, the panel merge, and starter
   conformance.
-  Scoped decomposition was approved for `46b72ad`; Note 1 (edition-wins
-  precedence) was applied at `dfe08b8`, and a direct precedence test pins it.
+  Scoped decomposition was approved for `46b72ad` and confirmed to carry
+  through `dfe08b8` after Note 1 (edition-wins precedence) was applied; a direct
+  precedence test pins it.
   Verification: core lib 1089 passed / 4 ignored, ui-common, Tauri lib 5,
   real-CLI starter conformance, and the four starter rows. E2E's cover.yaml
   tests are committed at `9029975`; its scoped acceptance is pending. Review
