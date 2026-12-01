@@ -511,10 +511,12 @@ owed. No native run starts before that handoff.
   through `dfe08b8` after Note 1 (edition-wins precedence) was applied; a direct
   precedence test pins it.
   Verification: core lib 1089 passed / 4 ignored, ui-common, Tauri lib 5,
-  real-CLI starter conformance, and the four starter rows. E2E's cover.yaml
-  tests are committed at `9029975`; its scoped acceptance is pending. Review
-  Note 2: the next cover-specific loader gets its own resource_access module
-  rather than growing `file.rs`.
+  real-CLI starter conformance, and the four starter rows. E2E's scoped
+  acceptance is recorded at `dfe08b8` with tests at `9029975`: the three
+  cover.yaml rows, the four starter rows, and conformance pass. Reserved-key
+  collisions are refused at parse time; the payload ordering is the defensive
+  guard for programmatic callers. Review Note 2: the next cover-specific
+  loader gets its own resource_access module rather than growing `file.rs`.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
