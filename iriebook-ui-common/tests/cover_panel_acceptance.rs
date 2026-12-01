@@ -467,7 +467,7 @@ fn invalid_config_is_reported_instead_of_looking_empty() {
 
     let failure = iriebook_ui_common::cover_panel::panel_state(&book_path)
         .expect_err("an invalid config must surface an error");
-    assert!(!failure.code.is_empty());
+    assert_eq!(failure.code, "invalid_config", "{}", failure.message);
     assert!(failure.message.to_lowercase().contains("config"), "{}", failure.message);
 }
 
