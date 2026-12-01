@@ -65,18 +65,20 @@ export function TranslationsPanel() {
                 {activeEdition.identity.source_language} → {activeEdition.identity.target_language}
               </Badge>
               <Badge variant="outline">{activeEdition.identity.name}</Badge>
-              <Button type="button" variant="outline" size="sm" data-testid="book-setup-open"
-                onClick={() => activeEditorRef.current?.openBookSetup()}>
-                <BookOpen aria-hidden="true" />{t("editor.bookSetup")}
-              </Button>
-              <Button type="button" variant="outline" size="sm" data-testid="auto-translate"
-                onClick={() => activeEditorRef.current?.openAutoTranslation()}>
-                <Sparkles aria-hidden="true" />{t("translation.auto.open")}
-              </Button>
-              <Button type="button" variant="outline" size="sm" data-testid="validate-structure"
-                onClick={() => activeEditorRef.current?.validateStructure()}>
-                <ShieldCheck aria-hidden="true" />{t("translation.structureValidation.run")}
-              </Button>
+              <div className="ml-auto flex flex-wrap items-center gap-2" data-testid="active-book-actions">
+                <Button type="button" variant="outline" size="sm" data-testid="book-setup-open"
+                  onClick={() => activeEditorRef.current?.openBookSetup()}>
+                  <BookOpen aria-hidden="true" />{t("editor.bookSetup")}
+                </Button>
+                <Button type="button" variant="outline" size="sm" data-testid="auto-translate"
+                  onClick={() => activeEditorRef.current?.openAutoTranslation()}>
+                  <Sparkles aria-hidden="true" />{t("translation.auto.open")}
+                </Button>
+                <Button type="button" variant="outline" size="sm" data-testid="validate-structure"
+                  onClick={() => activeEditorRef.current?.validateStructure()}>
+                  <ShieldCheck aria-hidden="true" />{t("translation.structureValidation.run")}
+                </Button>
+              </div>
             </>
           )}
         </section>

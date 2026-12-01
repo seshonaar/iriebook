@@ -74,9 +74,11 @@ describe("Translations active-book presentation", () => {
     expect(within(workspace).getByRole("button", { name: "books.edition.create" })).toBeInTheDocument();
     expect(within(workspace).getByRole("button", { name: "translation.settings.open" })).toBeInTheDocument();
     expect(within(active).getByRole("combobox", { name: "editor.activeBook" })).toBeInTheDocument();
-    expect(within(active).getByTestId("book-setup-open")).toBeInTheDocument();
-    expect(within(active).getByTestId("auto-translate")).toBeInTheDocument();
-    expect(within(active).getByTestId("validate-structure")).toBeInTheDocument();
+    const actions = within(active).getByTestId("active-book-actions");
+    expect(actions).toHaveClass("ml-auto");
+    expect(within(actions).getByTestId("book-setup-open")).toBeInTheDocument();
+    expect(within(actions).getByTestId("auto-translate")).toBeInTheDocument();
+    expect(within(actions).getByTestId("validate-structure")).toBeInTheDocument();
   });
 
   it("opens book setup from the active-book controls", async () => {
