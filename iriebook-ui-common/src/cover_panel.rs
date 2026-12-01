@@ -527,25 +527,24 @@ fn stored_page_count(spine: &SpineWidth) -> Option<u32> {
 
 fn last_export_view(book_path: &Path, last: &CoverLastExport) -> CoverLastExportView {
     let snapshot = &last.snapshot;
-    let (spine_mode, spine_width_mm) = match snapshot.spine {
-        SpineWidth::Direct { .. } => ("given", resolve_spine_width(&snapshot.spine).ok()),
-        SpineWidth::PerPage { .. } => ("per_page", resolve_spine_width(&snapshot.spine).ok()),
-        SpineWidth::LeafCaliper { .. } => {
-            ("leaf_caliper", resolve_spine_width(&snapshot.spine).ok())
-        }
+    let setup = &snapshot.setup;
+    let (spine_mode, spine_width_mm) = match setup.spine {
+        SpineWidth::Direct { .. } => ("given", resolve_spine_width(&setup.spine).ok()),
+        SpineWidth::PerPage { .. } => ("per_page", resolve_spine_width(&setup.spine).ok()),
+        SpineWidth::LeafCaliper { .. } => ("leaf_caliper", resolve_spine_width(&setup.spine).ok()),
     };
     CoverLastExportView {
         path: path_string(&file::get_book_folder(book_path).join(&last.path)),
         exported_at: last.exported_at.clone(),
         pdf_standard: last.pdf_standard.clone(),
         page_count: snapshot.page_count,
-        binding: binding_label(snapshot.binding).to_string(),
-        printer: snapshot.printer.clone(),
-        interior_paper: snapshot.interior_paper.clone(),
-        cover_stock: snapshot.cover_stock.clone(),
-        cover_finish: snapshot.cover_finish.clone(),
-        trim_width_mm: snapshot.trim_mm.width_mm,
-        trim_height_mm: snapshot.trim_mm.height_mm,
+        binding: binding_label(setup.binding).to_string(),
+        printer: setup.printer.clone(),
+        interior_paper: setup.interior_paper.clone(),
+        cover_stock: setup.cover_stock.clone(),
+        cover_finish: setup.cover_finish.clone(),
+        trim_width_mm: setup.trim_mm.width_mm,
+        trim_height_mm: setup.trim_mm.height_mm,
         spine_mode: spine_mode.to_string(),
         spine_width_mm,
         template_sha256: snapshot.template_sha256.clone(),

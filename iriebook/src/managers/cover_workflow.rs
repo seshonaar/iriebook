@@ -9,7 +9,7 @@ use crate::engines::print_cover::{
     read_template_baseline, spine_frames_from_facts, wrap_transform_plan,
 };
 use crate::resource_access::cover_store::{
-    cover_root, load_cover_config, save_cover_config, verified_template,
+    cover_root, ensure_cover_store, load_cover_config, save_cover_config, verified_template,
 };
 use crate::resource_access::designcraft::{
     DesignCraftFrontRenderer, DesignCraftInspection, DesignCraftInspector,
@@ -123,6 +123,7 @@ impl CoverWorkflow {
         work_dir: &Path,
     ) -> Result<CoverPreview, CoverWorkflowError> {
         let loaded = self.load_template(book_path)?;
+        ensure_cover_store(book_path).map_err(resource_error)?;
         std::fs::create_dir_all(work_dir)
             .map_err(|error| CoverWorkflowError::RenderFailed(error.to_string()))?;
         let raw = work_dir.join("front-bleed.png");

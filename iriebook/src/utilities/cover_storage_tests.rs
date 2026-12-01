@@ -28,22 +28,10 @@ fn config() -> CoverConfig {
 fn snapshot() -> CoverExportSnapshot {
     CoverExportSnapshot {
         page_count: 320,
-        binding: PaperbackBinding::PerfectBound,
+        setup: config().print_setup,
         pdf_standard: "pdf_x_4".to_string(),
         geometry_version: COVER_GEOMETRY_VERSION,
         render_contract_version: COVER_RENDER_CONTRACT_VERSION,
-        printer: "Synthetic printer".to_string(),
-        interior_paper: "Synthetic interior".to_string(),
-        cover_stock: "Synthetic cover".to_string(),
-        cover_finish: "Matte".to_string(),
-        trim_mm: PaperTrim {
-            width_mm: 152.4,
-            height_mm: 228.6,
-        },
-        bleed_mm: Bleed::all(3.175),
-        fold_safety_mm: 3.0,
-        minimum_spine_lettering_mm: 6.35,
-        spine: SpineWidth::Direct { width_mm: 12.7 },
         template_sha256: "0".repeat(64),
         metadata: CoverMetadataSnapshot {
             title: "Synthetic Title".to_string(),
@@ -71,7 +59,7 @@ fn snapshot_inputs_resolve_calculated_spine_widths() {
     );
     assert_eq!(snapshot.page_count, 320);
     assert_eq!(
-        snapshot.spine,
+        snapshot.setup.spine,
         SpineWidth::LeafCaliper {
             page_count: 320,
             leaf_caliper_mm: 0.12,
@@ -79,6 +67,19 @@ fn snapshot_inputs_resolve_calculated_spine_widths() {
         }
     );
     assert_eq!(snapshot.template_sha256, "a".repeat(64));
+}
+
+#[test]
+fn snapshot_setup_stays_flattened_in_the_version_one_json_shape() {
+    let snapshot = snapshot();
+    let value = serde_json::to_value(&snapshot).unwrap();
+    assert!(value.get("setup").is_none());
+    assert_eq!(value["printer"], "Synthetic printer");
+    assert_eq!(value["trim_mm"]["width"], 152.4);
+    assert_eq!(value["spine"]["kind"], "given");
+
+    let decoded: CoverExportSnapshot = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded, snapshot);
 }
 
 #[test]
@@ -122,12 +123,18 @@ fn any_snapshot_change_is_out_of_date() {
         snapshot: snapshot(),
     });
     let mut changed = snapshot();
-    changed.binding = PaperbackBinding::Hinged;
+    changed.setup.binding = PaperbackBinding::Hinged;
     assert_eq!(
         cover_export_state(&config, &changed, true),
         CoverExportState::OutOfDate
     );
 
+    let mut changed = snapshot();
+    changed.setup.printer = "Another printer".to_string();
+    assert_eq!(
+        cover_export_state(&config, &changed, true),
+        CoverExportState::OutOfDate
+    );
     let mut changed = snapshot();
     changed.pdf_standard = "pdf_x_1a".to_string();
     assert_eq!(

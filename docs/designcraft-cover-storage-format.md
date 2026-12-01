@@ -23,11 +23,16 @@ path, the DesignCraft executable path, or a temporary merge CSV.
 | `.iriebook/covers/exports/wrap.pdf` | generated | Last good paperback wrap export |
 | `.iriebook/covers/previews/` | generated | Ephemeral PNG previews; may be deleted at any time |
 | `.iriebook/covers/stages/` | generated | Book-local transient stages, if an implementation uses them; ignored |
-| `.iriebook/covers/.write.lock` | no | Writer lock for durable cover writes |
+| `.iriebook/covers/.write.lock` | no | Writer lock owned by `cover_store` for config/template writes |
+| `.iriebook/covers/.gitignore` | yes | Local ignore rules for generated artifacts and lock/temporary files |
 
 Generated exports, previews, and stages are book-local transient artifacts. They
 are not the ebook cover and are not written to `cover.jpg` or the PDF profile's
 `printcover.jpg`. The config and template copy are the portable, versioned pair.
+`cover_store` acquires `.write.lock` for config/template writes and writes the
+local `.gitignore` on the first cover-folder use, covering `exports/`,
+`previews/`, `stages/`, the lock, and temporary files. A second cooperating
+writer is refused with a retry-later error rather than waiting.
 Current front rendering stages in the operating-system temp directory, never in
 book data; any future book-local staging must use `stages/` and remain ignored.
 The last-export record remains meaningful if a generated file is later removed:
@@ -118,20 +123,25 @@ never stores GSM or infers thickness from paper weight.
   absolute path is refused. The template copy must be a regular file, not a
   symlink; canonicalise the book root and template path before reading, and
   refuse any symlink or resolved path outside the canonical book root.
-- Writes are atomic: write a temporary sibling, then rename. A failed write never
-  replaces a valid config or export.
+- Config/template writes hold the book-local writer lock. A second cooperating
+  writer is refused immediately. Generated artifacts remain transient and are
+  not serialized by this lock.
+- Writes are atomic: write a temporary sibling, sync it, rename, and sync the
+  parent folder on Unix. A failed write never replaces a valid config or export.
 - A successful wrap export replaces the last good export only after PDF
   validation. A failed render or validation leaves the previous export and its
   snapshot intact. `exports/wrap.pdf` is generated and not portable; after a
   clone or deletion, the config snapshot remains and freshness reports
   `missing`.
-- Generated previews and book-local stages are ignored transient artifacts.
-  The portable data is the versioned config plus the book-local template copy.
-- The snapshot compares binding, PDF standard, geometry/render-contract versions,
-  printer/interior/cover labels, trim, bleed, fold safety, spine source, template
-  hash, and merged metadata. A label change is intentionally out of date even
-  when the numeric geometry is unchanged: it identifies a different physical
-  product.
+- Generated exports, previews, stages, the writer lock, and temporary siblings
+  are ignored through the local `.gitignore`. The portable data is the versioned
+  config plus the book-local template copy.
+- The snapshot compares the entire typed print setup, PDF standard,
+  geometry/render-contract versions, template hash, and merged metadata. The setup
+  is flattened into the version-1 JSON shape, so adding a setup field participates
+  structurally in freshness without a schema change. A label change is
+  intentionally out of date even when the numeric geometry is unchanged: it
+  identifies a different physical product.
 - The config never stores the DesignCraft executable path. That is app
   configuration, not book data.
 - The config never stores merge CSVs or preview PNG paths. Previews are

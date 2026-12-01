@@ -88,19 +88,13 @@ impl CoverPrintSetup {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoverExportSnapshot {
     pub page_count: u32,
-    pub binding: PaperbackBinding,
+    /// Flattened into the version-1 JSON shape. Keeping the whole setup here
+    /// makes every setup field participate in freshness structurally.
+    #[serde(flatten)]
+    pub setup: CoverPrintSetup,
     pub pdf_standard: String,
     pub geometry_version: u32,
     pub render_contract_version: u32,
-    pub printer: String,
-    pub interior_paper: String,
-    pub cover_stock: String,
-    pub cover_finish: String,
-    pub trim_mm: PaperTrim,
-    pub bleed_mm: Bleed,
-    pub fold_safety_mm: f64,
-    pub minimum_spine_lettering_mm: f64,
-    pub spine: SpineWidth,
     pub template_sha256: String,
     pub metadata: CoverMetadataSnapshot,
 }
@@ -115,19 +109,13 @@ impl CoverExportSnapshot {
     ) -> Self {
         Self {
             page_count,
-            binding: setup.binding,
+            setup: CoverPrintSetup {
+                spine: setup.spine_for_page_count(page_count),
+                ..setup.clone()
+            },
             pdf_standard: "pdf_x_4".to_string(),
             geometry_version: COVER_GEOMETRY_VERSION,
             render_contract_version: COVER_RENDER_CONTRACT_VERSION,
-            printer: setup.printer.clone(),
-            interior_paper: setup.interior_paper.clone(),
-            cover_stock: setup.cover_stock.clone(),
-            cover_finish: setup.cover_finish.clone(),
-            trim_mm: setup.trim_mm,
-            bleed_mm: setup.bleed_mm,
-            fold_safety_mm: setup.fold_safety_mm,
-            minimum_spine_lettering_mm: setup.minimum_spine_lettering_mm,
-            spine: setup.spine_for_page_count(page_count),
             template_sha256: template_sha256.to_string(),
             metadata,
         }
@@ -137,19 +125,10 @@ impl CoverExportSnapshot {
     /// added here; relying on struct equality alone makes omissions easy to miss.
     pub fn same_inputs(&self, other: &Self) -> bool {
         self.page_count == other.page_count
-            && self.binding == other.binding
+            && self.setup == other.setup
             && self.pdf_standard == other.pdf_standard
             && self.geometry_version == other.geometry_version
             && self.render_contract_version == other.render_contract_version
-            && self.printer == other.printer
-            && self.interior_paper == other.interior_paper
-            && self.cover_stock == other.cover_stock
-            && self.cover_finish == other.cover_finish
-            && self.trim_mm == other.trim_mm
-            && self.bleed_mm == other.bleed_mm
-            && self.fold_safety_mm == other.fold_safety_mm
-            && self.minimum_spine_lettering_mm == other.minimum_spine_lettering_mm
-            && self.spine == other.spine
             && self.template_sha256 == other.template_sha256
             && self.metadata == other.metadata
     }
