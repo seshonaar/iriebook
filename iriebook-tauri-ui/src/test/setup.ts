@@ -335,6 +335,10 @@ vi.mock("../bindings", () => ({
     translationAssessmentAcknowledge: vi.fn(),
     translationAssessmentPreview: vi.fn(),
     translationAssessmentApply: vi.fn(),
+    translationStructureValidation: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: { provider: "quote", issues: [] } })
+    ),
+    translationStructureCorrectionApply: vi.fn(),
     translationSourceCoverage: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: { chapters: [], current_count: 0, stale_count: 0, unknown_count: 0, affected_count: 0, retained_count: 0, retired_count: 0 } })
     ),

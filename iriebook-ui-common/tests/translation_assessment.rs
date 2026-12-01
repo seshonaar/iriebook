@@ -31,9 +31,11 @@ use iriebook::{
 };
 use iriebook_test_support::ScriptedProvider;
 use iriebook_ui_common::{
+    editorial_commands,
     editorial_sessions::{EditorialOpeningState, EditorialSessions},
     translation_assessment::{AssessmentStartRequest, TranslationAssessmentService},
     translation_overlays::overlays,
+    translation_structure_validation::{StructureValidationCorrectionRequest, apply_correction},
 };
 use std::{fs, path::PathBuf, sync::Arc};
 use tempfile::TempDir;
@@ -388,6 +390,88 @@ async fn a_refused_save_is_a_typed_terminal_outcome_without_a_workspace() {
     assert_eq!(refused.state, "refused");
     assert!(refused.workspace.is_none());
     assert_eq!(f.session_text(), TRANSLATION);
+}
+
+#[tokio::test]
+async fn structure_correction_applies_through_the_shared_editor_session() {
+    let f = Fixture::new_with("So clear off!\"\n");
+    let book = f.manuscript.to_string_lossy().to_string();
+    let workspace = editorial_commands::open(&f.sessions, &book).unwrap();
+    let chapter = workspace.chapters[0].id;
+    let text = workspace.chapters[0].saved_text.clone();
+    let result = apply_correction(
+        &f.sessions,
+        &book,
+        StructureValidationCorrectionRequest {
+            edition_id: workspace.edition_id.to_string(),
+            expected_revision: workspace.revision.to_string(),
+            chapter: chapter.to_string(),
+            expected_text: text,
+            start: 0,
+            end: 0,
+            text: "“".into(),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(result.state, "applied");
+    let saved = result.workspace.expect("saved workspace");
+    assert!(saved.chapters[0].saved_text.starts_with("“So clear off!\""));
+}
+
+#[tokio::test]
+async fn structure_correction_refuses_against_changed_text() {
+    let f = Fixture::new_with("So clear off!\"\n");
+    let book = f.manuscript.to_string_lossy().to_string();
+    let workspace = editorial_commands::open(&f.sessions, &book).unwrap();
+    let result = apply_correction(
+        &f.sessions,
+        &book,
+        StructureValidationCorrectionRequest {
+            edition_id: workspace.edition_id.to_string(),
+            expected_revision: workspace.revision.to_string(),
+            chapter: workspace.chapters[0].id.to_string(),
+            expected_text: "Different text.\n".into(),
+            start: 0,
+            end: 0,
+            text: "“".into(),
+        },
+    )
+    .unwrap();
+
+    assert_eq!(result.state, "stale");
+    assert!(result.workspace.is_none());
+}
+
+#[tokio::test]
+async fn overlays_include_an_unpaired_double_quote_as_a_structured_issue() {
+    let f = Fixture::new();
+    let text = "One quiet sentence.\n\nSo clear off!\"\n";
+    let overlay = overlays(
+        &f.service(),
+        f.book(),
+        f.library(),
+        &f.chapter.to_string(),
+        SOURCE,
+        text,
+    )
+    .unwrap();
+
+    let quote = overlay
+        .spans
+        .iter()
+        .find(|span| span.kind == "quote")
+        .expect("quote overlay");
+    assert_eq!(quote.side, "translation");
+    assert_eq!(quote.target.as_deref(), Some("double_closing"));
+    assert!(
+        quote
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("So clear off!")
+    );
+    assert_eq!(quote.snapshot_id, SnapshotId::for_text(text).as_str());
 }
 
 #[tokio::test]

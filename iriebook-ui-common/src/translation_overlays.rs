@@ -9,6 +9,7 @@ use crate::translation_assessment::{TranslationAssessmentService, navigation_ran
 use crate::translation_source_update::TranslationSourceUpdateService;
 use anyhow::Result;
 use iriebook::{
+    engines::validation::quote_diagnostics::{QuoteIssueFamily, QuoteIssueRole, diagnose},
     managers::translation_knowledge::TranslationKnowledgeManager,
     utilities::{
         editorial::SnapshotId,
@@ -19,13 +20,13 @@ use serde::Serialize;
 use specta::Type;
 
 /// Declared overlay priority. A new kind is inserted here once; the widget never ranks.
-const OVERLAY_PRIORITY: [&str; 3] = ["finding", "source_update", "terminology"];
+const OVERLAY_PRIORITY: [&str; 4] = ["finding", "quote", "source_update", "terminology"];
 
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct OverlaySpan {
     /// Stable within the snapshot: finding id or knowledge entry id plus occurrence.
     pub id: String,
-    /// `finding | terminology`
+    /// `finding | quote | source_update | terminology`
     pub kind: String,
     /// `source | translation`
     pub side: String,
@@ -126,6 +127,41 @@ pub fn overlays_with_source(
                 preferred: None,
             });
         }
+    }
+
+    // Quote diagnostics use the same saved/current chapter text as the rest of this projection.
+    // Single-quote policy is language-dependent, so the book-level structure check owns those;
+    // double-quote marks are never language-dependent and can always be highlighted here.
+    for issue in diagnose(translation_text)
+        .into_iter()
+        .filter(|issue| issue.family == QuoteIssueFamily::Double)
+    {
+        let (start, end) = navigation_range(translation_text, &(issue.start..issue.end));
+        let (Some(start), Some(end)) = (start, end) else {
+            continue;
+        };
+        let kind = quote_kind(issue.role);
+        spans.push(OverlaySpan {
+            id: format!("quote:{kind}:{start}:{end}"),
+            kind: "quote".into(),
+            side: "translation".into(),
+            start,
+            end,
+            snapshot_id: SnapshotId::for_text(translation_text).as_str().to_owned(),
+            detail: Some(issue.context),
+            suggested_text: None,
+            finding_id: None,
+            knowledge_id: None,
+            change_id: None,
+            action: None,
+            target_state: None,
+            category: None,
+            severity: None,
+            target: Some(kind.into()),
+            applicability: None,
+            source_term: None,
+            preferred: None,
+        });
     }
 
     // Terminology is resolved in the same projection. Findings outrank terminology on overlap;
@@ -241,6 +277,13 @@ fn occurrences(text: &str, needle: &str) -> Vec<(usize, usize)> {
         from = end;
     }
     found
+}
+
+fn quote_kind(role: QuoteIssueRole) -> &'static str {
+    match role {
+        QuoteIssueRole::Opening => "double_opening",
+        QuoteIssueRole::Closing => "double_closing",
+    }
 }
 
 fn priority(kind: &str) -> usize {

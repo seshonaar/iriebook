@@ -83,13 +83,18 @@ export function TranslationsPanel() {
       )}
 
       {/* Keep visited widget input/history alive across book and tab switches. */}
-      {visited.map(({ path, library }) => (
-        <div key={`${library}:${path}`} hidden={editionPath !== path || library !== state.selectedFolder}>
-          <EditionEditor bookPath={path} libraryPath={library} attached={library === state.selectedFolder} active={library === state.selectedFolder && editionPath === path && state.activeTab === "translations"}
-            onOpenTranslationSettings={() => setSettingsOpen(true)}
-            settingsRevision={settingsRevision} />
-        </div>
-      ))}
+      {visited.map(({ path, library }) => {
+        const book = state.books.find(item => item.path === path);
+        const targetLanguage = book?.identity?.type === "translation" ? book.identity.target_language : null;
+        return (
+          <div key={`${library}:${path}`} hidden={editionPath !== path || library !== state.selectedFolder}>
+            <EditionEditor bookPath={path} libraryPath={library} attached={library === state.selectedFolder} active={library === state.selectedFolder && editionPath === path && state.activeTab === "translations"}
+              targetLanguage={targetLanguage}
+              onOpenTranslationSettings={() => setSettingsOpen(true)}
+              settingsRevision={settingsRevision} />
+          </div>
+        );
+      })}
 
       <TranslationSettingsDialog open={settingsOpen} onOpenChange={next => {
         setSettingsOpen(next);
