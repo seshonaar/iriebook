@@ -672,6 +672,16 @@ pub fn get_file_modified_timestamp(path: &Path) -> Result<u64> {
 /// - Source file is not a valid image format
 /// - Insufficient permissions to write to book folder
 pub fn replace_cover_image(book_path: &Path, source_image: &Path) -> Result<PathBuf> {
+    let bytes = fs::read(source_image)
+        .with_context(|| format!("Failed to read source image: {}", source_image.display()))?;
+    replace_cover_image_from_bytes(book_path, &bytes)
+}
+
+/// Replace the ebook cover from verified bytes already held by the caller.
+///
+/// This is the adoption path: the same bytes that were approved and hashed are
+/// decoded here, with no second filesystem read of a mutable preview path.
+pub fn replace_cover_image_from_bytes(book_path: &Path, bytes: &[u8]) -> Result<PathBuf> {
     // 1. Get root folder cover.jpg path
     let cover_path = get_book_folder_file(book_path, "cover.jpg")?;
 
@@ -686,7 +696,7 @@ pub fn replace_cover_image(book_path: &Path, source_image: &Path) -> Result<Path
         })?;
     }
 
-    write_jpeg_image(source_image, &cover_path)?;
+    write_jpeg_bytes(bytes, &cover_path)?;
 
     // 3. Invalidate thumbnail cache if it exists (thumbnail is in irie/)
     let thumbnail_path = get_irie_folder_file(book_path, "thumbnail.jpg")?;
@@ -701,21 +711,19 @@ fn write_jpeg_image(source_image: &Path, target_path: &Path) -> Result<PathBuf> 
     if !source_image.exists() {
         anyhow::bail!("Source image does not exist: {}", source_image.display());
     }
+    let bytes = fs::read(source_image)
+        .with_context(|| format!("Failed to read source image: {}", source_image.display()))?;
+    write_jpeg_bytes(&bytes, target_path)
+}
 
+fn write_jpeg_bytes(bytes: &[u8], target_path: &Path) -> Result<PathBuf> {
     if let Some(parent) = target_path.parent() {
         fs::create_dir_all(parent)
             .with_context(|| format!("Failed to create image directory: {}", parent.display()))?;
     }
 
-    let img = image::ImageReader::open(source_image)
-        .with_context(|| format!("Failed to open source image: {}", source_image.display()))?
-        .decode()
-        .with_context(|| {
-            format!(
-                "Source file is not a valid image: {}",
-                source_image.display()
-            )
-        })?;
+    let img =
+        image::load_from_memory(bytes).with_context(|| "Source bytes are not a valid image")?;
 
     let temp_path = target_path.with_extension("jpg.tmp");
     img.save_with_format(&temp_path, ImageFormat::Jpeg)

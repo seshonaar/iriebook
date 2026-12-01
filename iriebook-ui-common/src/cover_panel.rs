@@ -255,14 +255,14 @@ pub fn adopt_approved_front(
     content_sha256: &str,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let preview = cover_artifacts::latest_front_preview(book_path).map_err(resource_failure)?;
-    let actual = cover_artifacts::preview_content_sha256(&preview).map_err(resource_failure)?;
-    if actual != content_sha256 {
-        return Err(CoverPanelFailure::new(
-            "resource_failure",
-            "the approved preview changed; preview the front again",
-        ));
-    }
-    adopt_front(workflow, book_ui_manager, book_path, &preview)
+    let bytes = cover_artifacts::verified_front_preview_bytes(book_path, &preview, content_sha256)
+        .map_err(resource_failure)?;
+    let cover_path = workflow.adopt_ebook_front_bytes(book_path, &bytes)?;
+    book_ui_manager
+        .lock()
+        .map_err(|_| CoverPanelFailure::new("resource_failure", "cover cache is unavailable"))?
+        .refresh_cover(&cover_path);
+    panel_state(book_path)
 }
 
 /// Internal/acceptance helper for an approved preview artifact inside the book.

@@ -136,28 +136,71 @@ pub fn commit_wrap_export(
         })?;
     }
     if let Err(error) = cover_artifacts::publish_generated(book_path, temporary, destination) {
-        restore_previous(destination, &backup, had_previous);
-        remove_pending(&pending);
-        return Err(error);
+        return rollback_or_report(error, destination, &backup, &pending, had_previous);
     }
     if let Err(error) = write_cover_config_unlocked(book_path, config) {
-        let _ = fs::remove_file(destination);
-        restore_previous(destination, &backup, had_previous);
-        remove_pending(&pending);
-        return Err(error);
+        return rollback_or_report(error, destination, &backup, &pending, had_previous);
     }
-    remove_pending(&pending);
-    if had_previous {
-        let _ = fs::remove_file(&backup);
+    if backup.is_file() {
+        fs::remove_file(&backup).map_err(|source| IrieBookError::FileWrite {
+            path: backup.display().to_string(),
+            source,
+        })?;
     }
+    fs::remove_file(&pending).map_err(|source| IrieBookError::FileWrite {
+        path: pending.display().to_string(),
+        source,
+    })?;
     sync_parent(parent);
     Ok(destination.to_path_buf())
 }
 
-fn restore_previous(destination: &Path, backup: &Path, had_previous: bool) {
-    if had_previous {
-        let _ = fs::rename(backup, destination);
+fn rollback_or_report(
+    failure: IrieBookError,
+    destination: &Path,
+    backup: &Path,
+    pending: &Path,
+    had_previous: bool,
+) -> Result<PathBuf, IrieBookError> {
+    match rollback_export(destination, backup, pending, had_previous) {
+        Ok(()) => Err(failure),
+        Err(rollback) => Err(IrieBookError::CoverStorage(format!(
+            "export failed ({failure}); rollback failed ({rollback}); recovery marker retained"
+        ))),
     }
+}
+
+fn rollback_export(
+    destination: &Path,
+    backup: &Path,
+    pending: &Path,
+    had_previous: bool,
+) -> Result<(), IrieBookError> {
+    if had_previous {
+        fs::rename(backup, destination).map_err(|source| IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source,
+        })?;
+    } else if destination.is_file() {
+        fs::remove_file(destination).map_err(|source| IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source,
+        })?;
+    }
+    if backup.is_file() {
+        fs::remove_file(backup).map_err(|source| IrieBookError::FileWrite {
+            path: backup.display().to_string(),
+            source,
+        })?;
+    }
+    fs::remove_file(pending).map_err(|source| IrieBookError::FileWrite {
+        path: pending.display().to_string(),
+        source,
+    })?;
+    if let Some(parent) = destination.parent() {
+        sync_parent(parent);
+    }
+    Ok(())
 }
 
 fn pending_contents(config: &CoverConfig, had_previous: bool) -> Result<String, IrieBookError> {
@@ -181,10 +224,6 @@ fn write_pending(path: &Path, contents: &str) -> Result<(), IrieBookError> {
             path: path.display().to_string(),
             source,
         })
-}
-
-fn remove_pending(path: &Path) {
-    let _ = fs::remove_file(path);
 }
 
 fn recover_interrupted_export(
@@ -213,7 +252,12 @@ fn recover_interrupted_export(
         .transpose()?;
     if current_hash.as_deref() == Some(committed_hash) {
         // The new snapshot committed; the new PDF is authoritative.
-        let _ = fs::remove_file(backup);
+        if backup.is_file() {
+            fs::remove_file(backup).map_err(|source| IrieBookError::FileWrite {
+                path: backup.display().to_string(),
+                source,
+            })?;
+        }
     } else if backup.is_file() {
         fs::rename(backup, destination).map_err(|source| IrieBookError::FileWrite {
             path: destination.display().to_string(),

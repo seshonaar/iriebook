@@ -464,3 +464,31 @@ fn adoption_uses_the_book_scoped_preview_content_identity() {
     assert_eq!(adopted.effective_cover, EffectiveEbookCover::BookRoot);
     assert!(directory.path().join("cover.jpg").is_file());
 }
+
+#[test]
+fn adoption_writes_verified_bytes_even_if_the_preview_path_changes() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let preview = preview_front(&workflow, &book).unwrap();
+    let approved = iriebook::resource_access::cover_artifacts::verified_front_preview_bytes(
+        &book,
+        Path::new(&preview.path),
+        &preview.content_sha256,
+    )
+    .unwrap();
+
+    let replacement = RgbaImage::from_pixel(864, 1296, Rgba([240, 10, 10, 255]));
+    replacement.save(&preview.path).unwrap();
+
+    workflow.adopt_ebook_front_bytes(&book, &approved).unwrap();
+    let adopted = image::open(directory.path().join("cover.jpg"))
+        .unwrap()
+        .to_rgb8();
+    let pixel = adopted.get_pixel(0, 0);
+    assert!(
+        pixel[0] < 100,
+        "adopted bytes must be the approved image, got {pixel:?}"
+    );
+}

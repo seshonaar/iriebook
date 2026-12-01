@@ -116,6 +116,26 @@ pub fn preview_content_sha256(path: &Path) -> Result<String, IrieBookError> {
     Ok(sha256_hex_bytes(&bytes))
 }
 
+/// Read the canonical preview once, verify its bytes against the approved SHA-256,
+/// and return those bytes for the adoption write.
+pub fn verified_front_preview_bytes(
+    book_path: &Path,
+    path: &Path,
+    expected_sha256: &str,
+) -> Result<Vec<u8>, IrieBookError> {
+    let preview = verified_front_preview(book_path, path)?;
+    let bytes = fs::read(&preview).map_err(|source| IrieBookError::FileRead {
+        path: preview.display().to_string(),
+        source,
+    })?;
+    if sha256_hex_bytes(&bytes) != expected_sha256 {
+        return Err(IrieBookError::CoverStorage(
+            "the approved preview changed; preview the front again".to_string(),
+        ));
+    }
+    Ok(bytes)
+}
+
 /// Millisecond revision of a preview artifact.
 pub fn preview_revision(path: &Path) -> Result<String, IrieBookError> {
     let modified = fs::metadata(path)

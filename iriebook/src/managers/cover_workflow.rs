@@ -198,6 +198,15 @@ impl CoverWorkflow {
         file::replace_cover_image(book_path, &preview).map_err(resource_error)
     }
 
+    /// Adopt approved in-memory bytes, avoiding a second read of a mutable preview.
+    pub fn adopt_ebook_front_bytes(
+        &self,
+        book_path: &Path,
+        bytes: &[u8],
+    ) -> Result<PathBuf, CoverWorkflowError> {
+        file::replace_cover_image_from_bytes(book_path, bytes).map_err(resource_error)
+    }
+
     /// Render a gated wrap proof without recording or replacing the last export.
     pub fn preview_wrap(
         &self,

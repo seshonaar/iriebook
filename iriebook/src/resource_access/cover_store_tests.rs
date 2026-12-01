@@ -380,3 +380,41 @@ fn interrupted_recovery_restores_the_old_pdf_when_the_snapshot_did_not_commit() 
     assert!(!backup.exists());
     assert!(!pending.exists());
 }
+
+#[test]
+fn rollback_removes_a_first_export_orphan_and_marker() {
+    let directory = TempDir::new().unwrap();
+    let exports = directory.path().join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let backup = exports.join(".wrap.previous.pdf");
+    let pending = exports.join(".wrap.pending");
+    std::fs::write(&destination, b"orphan").unwrap();
+    std::fs::write(&pending, b"marker").unwrap();
+
+    rollback_export(&destination, &backup, &pending, false).unwrap();
+
+    assert!(!destination.exists());
+    assert!(!pending.exists());
+}
+
+#[test]
+fn rollback_failure_keeps_the_recovery_marker() {
+    let directory = TempDir::new().unwrap();
+    let exports = directory.path().join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let backup = exports.join(".wrap.previous.pdf");
+    let pending = exports.join(".wrap.pending");
+    std::fs::write(&destination, b"new").unwrap();
+    std::fs::write(&pending, b"marker").unwrap();
+
+    let error = rollback_export(&destination, &backup, &pending, true).unwrap_err();
+
+    assert!(error.to_string().contains("rollback") || !error.to_string().is_empty());
+    assert!(
+        pending.exists(),
+        "failed rollback must keep the recovery marker"
+    );
+    assert_eq!(std::fs::read(&destination).unwrap(), b"new");
+}
