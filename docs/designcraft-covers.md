@@ -504,9 +504,9 @@ owed. No native run starts before that handoff.
   `utilities/cover_starter.rs`, pinned by the conformance test reading the same
   trim. The panel now applies refreshed state through one path. Production
   changed after the independent acceptance at `2eb7299`: the asset field update
-  in `2cce5f3` and the behavior-affecting refactor in `6a465b5` (store-owned
-  `can_create_starter`, single-sourced starter config/bytes, one panel
-  application path). E2E's scoped acceptance was reaffirmed at `b79c5cd`: all
+  in `2cce5f3` and the production refactor in `6a465b5` (behavior-preserving:
+  store-owned `can_create_starter`, single-sourced starter config/bytes, one
+  panel application path). E2E's scoped acceptance was reaffirmed at `b79c5cd`: all
   four starter rows passed (create with five-field uses, refuse-if-exists,
   refresh, printer-bleed 946.35 × 676.35 pt with the ebook front 864 × 1296)
   and the bundled conformance test passed. No native replay.
