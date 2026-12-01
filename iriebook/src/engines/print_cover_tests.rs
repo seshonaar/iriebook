@@ -340,6 +340,7 @@ fn template_facts() -> TemplateFacts {
         panels: PanelRole::ALL
             .into_iter()
             .map(|role| TemplatePanelFact {
+                id: 0,
                 name: role.name().to_string(),
                 kind: "<group>".to_string(),
                 role: Some(role),

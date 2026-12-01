@@ -122,6 +122,26 @@ impl DesignCraftInspection {
             .collect()
     }
 
+    /// Transform targets for one role, choosing one level only.
+    ///
+    /// If a role group exists, moving that group already moves its descendants;
+    /// returning the children as well would move them twice. If no group exists,
+    /// the named frames are the targets.
+    pub fn role_move_targets(&self, role: PanelRole) -> Vec<&TemplatePanelFact> {
+        let matching: Vec<_> = self.panels_in_role(role);
+        let has_group = matching
+            .iter()
+            .any(|panel| panel.kind.to_ascii_lowercase().contains("group"));
+        if has_group {
+            matching
+                .into_iter()
+                .filter(|panel| panel.kind.to_ascii_lowercase().contains("group"))
+                .collect()
+        } else {
+            matching
+        }
+    }
+
     pub fn resource_issues(&self) -> Vec<DesignCraftResourceIssue> {
         let mut issues = Vec::new();
         for font in &self.fonts {
@@ -649,6 +669,7 @@ fn collect_panels(
             .filter(|name| !name.is_empty())
         {
             output.push(TemplatePanelFact {
+                id: item.id,
                 name: name.to_string(),
                 kind: item.kind.clone(),
                 bounds_pt: item.bounds,
@@ -685,6 +706,7 @@ struct RawSpread {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct RawItem {
+    id: u64,
     name: Option<String>,
     kind: String,
     bounds: Option<[f64; 4]>,

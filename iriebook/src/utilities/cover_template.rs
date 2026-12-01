@@ -26,6 +26,7 @@ pub fn panel_role_from_name(name: &str) -> Option<PanelRole> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TemplatePanelFact {
+    pub id: u64,
     pub name: String,
     pub kind: String,
     pub role: Option<PanelRole>,

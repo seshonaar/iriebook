@@ -184,6 +184,37 @@ fn inspection_reads_grouped_children_for_spine_roles() {
     let inspection = cli.inspect_template(&template).unwrap();
     let spine = inspection.panels_in_role(PanelRole::Spine);
     assert!(spine.iter().any(|item| item.name == "Spine Title"));
+    let targets = inspection.role_move_targets(PanelRole::Spine);
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].name, "spine");
+}
+
+#[cfg(unix)]
+#[test]
+fn role_move_targets_use_named_frames_when_no_group_exists() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = inspection_results(
+        1,
+        false,
+        json!([
+            {"orientation":"vertical","position":432.0},
+            {"orientation":"vertical","position":468.0}
+        ]),
+        json!([
+            {"name":"Spine Title","kind":"<text frame>","bounds":[435.0,89.0,465.0,493.0]},
+            {"name":"Spine Author","kind":"<text frame>","bounds":[437.0,484.0,463.0,622.0]}
+        ]),
+        default_fields(),
+        json!([]),
+        json!([]),
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let inspection = cli.inspect_template(&template).unwrap();
+    let targets = inspection.role_move_targets(PanelRole::Spine);
+    assert_eq!(targets.len(), 2);
+    assert!(targets.iter().all(|panel| !panel.kind.contains("group")));
 }
 
 #[cfg(unix)]
