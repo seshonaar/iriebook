@@ -386,6 +386,41 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn adoption_writes_verified_bytes_after_the_preview_file_is_replaced() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "adopt-bytes");
+    let workflow = production_workflow();
+    save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+
+    let preview = preview_front(&workflow, &book_path).unwrap();
+    // The operator approved these bytes (verified once, held in memory).
+    let approved = iriebook::resource_access::cover_artifacts::verified_front_preview_bytes(
+        &book_path,
+        Path::new(&preview.path),
+        &preview.content_sha256,
+    ).unwrap();
+    let approved_copy = root.path().join("approved.png");
+    fs::write(&approved_copy, &approved).unwrap();
+
+    // The preview path is replaced after verification (a concurrent re-render).
+    let replacement = root.path().join("replacement.png");
+    image::RgbaImage::from_pixel(864, 1296, image::Rgba([240, 10, 10, 255]))
+        .save(&replacement).unwrap();
+    fs::copy(&replacement, &preview.path).unwrap();
+
+    let sentinel = sentinel_bytes(&book_path);
+    let cover_path = workflow.adopt_ebook_front_bytes(&book_path, &approved).unwrap();
+    assert_eq!(cover_path, book_path.parent().unwrap().join("cover.jpg"));
+
+    let to_approved = pixels_differing(&approved_copy, &cover_path);
+    let to_replacement = pixels_differing(&replacement, &cover_path);
+    assert!(to_approved < to_replacement,
+        "adoption must write the verified approved bytes, not the replaced preview ({to_approved} vs {to_replacement})");
+    assert_eq!(sentinel_bytes(&book_path), sentinel, "adoption must not touch printcover.jpg");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
 fn operator_page_count_change_alone_marks_the_export_stale_and_survives_reload() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "page-count");
