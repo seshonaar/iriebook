@@ -99,7 +99,7 @@ def text_frame(doc, rect):
 
 
 def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_fields=True,
-          name_spine_frames=False):
+          name_spine_frames=False, spine_inset=10.0):
     width = 2 * TRIM_W + spine
     back_edge = TRIM_W
     spine_right = back_edge + spine
@@ -136,8 +136,8 @@ def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_
 
     front_title_frame = text_frame(doc, [spine_right + 20, 40, spine_right + TRIM_W - 20, 130])
     front_author_frame = text_frame(doc, [spine_right + 20, 140, spine_right + TRIM_W - 20, 185])
-    spine_title_frame = text_frame(doc, spine_frame or [back_edge + 10, 60, spine_right - 10, 300])
-    spine_author_frame = text_frame(doc, spine_frame or [back_edge + 10, 320, spine_right - 10, 600])
+    spine_title_frame = text_frame(doc, spine_frame or [back_edge + spine_inset, 60, spine_right - spine_inset, 300])
+    spine_author_frame = text_frame(doc, spine_frame or [back_edge + spine_inset, 320, spine_right - spine_inset, 600])
     if name_spine_frames:
         doc.apply([
             'object.rename=' + json.dumps({"id": spine_title_frame[0], "name": "spine-title"}),
@@ -215,6 +215,10 @@ def main():
         dict(name="B", spine=36.0, front_title="Synthetic Title", blurb=LONG_BLURB),
         dict(name="SAFE", spine=18.0, front_title="Synthetic Title", blurb="A synthetic blurb.",
              spine_frame=[432 - 20, 60, 432 + 18 + 20, 300], name_spine_frames=True),
+        # Native acceptance pass case: 54 pt spine with frames comfortably inside a 5 mm
+        # fold-safety rule (desktop default in the readiness handoff).
+        dict(name="E2E", spine=54.0, front_title="Synthetic Title", blurb="A synthetic blurb.",
+             spine_inset=20.0),
     ]
     manifest = {}
     for spec in specs:
