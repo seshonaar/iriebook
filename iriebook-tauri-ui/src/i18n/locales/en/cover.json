@@ -1,4 +1,10 @@
 {
+  "output": {
+    "label": "Cover output",
+    "ebook": "EPUB cover",
+    "legacyWrap": "Previously exported print wrap",
+    "openExport": "Open exported wrap"
+  },
   "open": "Cover",
   "retry": "Retry",
   "template": {

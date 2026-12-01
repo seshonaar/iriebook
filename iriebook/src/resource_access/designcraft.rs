@@ -175,6 +175,15 @@ impl DesignCraftInspection {
             .collect()
     }
 
+    pub fn front_artwork(&self) -> Option<(u64, [f64; 4])> {
+        self.panels.iter().find_map(|panel| {
+            if panel.role != Some(PanelRole::Front) || panel.name != "Replace this picture" {
+                return None;
+            }
+            Some((panel.id?, panel.bounds_pt?))
+        })
+    }
+
     /// Transform targets for one role, choosing one level only.
     ///
     /// If a role group exists, moving that group already moves its descendants;
@@ -740,9 +749,6 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
                 IrieBookError::DesignCraftMerge(format!("could not serialize merge data: {error}"))
             })?
         )];
-        for story in &inspection.story_ids {
-            commands.push(format!("story.get={}", json!({"story": story})));
-        }
         commands.push(format!(
             "layout.documentSetup={}",
             json!({
@@ -757,6 +763,18 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
                 json!({"ids": shift.target_ids, "dx": shift.dx_pt, "dy": shift.dy_pt})
             ));
         }
+        if let Some(artwork) = &plan.front_artwork {
+            commands.push(format!(
+                "transform.resize={}",
+                json!({"from": artwork.from_pt, "to": artwork.to_pt, "ids": [artwork.id]})
+            ));
+        }
+        for fit in &plan.fits {
+            commands.push(format!(
+                "transform.resize={}",
+                json!({"from": fit.from_pt, "to": fit.to_pt, "ids": fit.target_ids, "content": true})
+            ));
+        }
 
         commands.push(format!(
             "transform.resize={}",
@@ -768,6 +786,15 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
                 "guide.move={}",
                 json!({"page": 0, "index": guide.index, "position": guide.position_pt})
             ));
+        }
+        if let Some(artwork) = &plan.front_artwork {
+            commands.push(format!(
+                "object.fit={}",
+                json!({"ids": [artwork.id], "mode": "fillProportionally", "ref": 4})
+            ));
+        }
+        for story in &inspection.story_ids {
+            commands.push(format!("story.get={}", json!({"story": story})));
         }
         commands.push(format!(
             "file.exportPdf={}",
@@ -789,15 +816,27 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             "data.merge",
         )?;
         let mut overset_details = Vec::new();
+        // Some transform commands emit no JSON. The story results are the
+        // contiguous block immediately before the final PDF export result.
+        let story_results_start = results
+            .len()
+            .checked_sub(inspection.story_ids.len() + 1)
+            .ok_or_else(|| IrieBookError::DesignCraftCommand("missing wrap results".into()))?;
         for (index, story) in inspection.story_ids.iter().enumerate() {
             let raw: RawStory = from_value(
-                results.get(index + 1).ok_or_else(|| {
+                results.get(story_results_start + index).ok_or_else(|| {
                     IrieBookError::DesignCraftCommand(format!(
                         "story.get for story {story} returned no result"
                     ))
                 })?,
                 "story.get",
             )?;
+            if raw.id != *story {
+                return Err(IrieBookError::DesignCraftCommand(format!(
+                    "story.get returned story {} instead of {story}",
+                    raw.id
+                )));
+            }
             if raw.overset.is_some() {
                 overset_details.push(format!(
                     "story {story}: {} character(s) do not fit",
@@ -1058,6 +1097,7 @@ struct RawPdfExportValidation {
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct RawStory {
+    id: u64,
     overset: Option<u64>,
     overset_chars: Option<u64>,
 }

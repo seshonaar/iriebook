@@ -485,6 +485,51 @@ fn bundled_cover_starter_is_a_conformant_template() {
 
 #[cfg(unix)]
 #[test]
+#[ignore = "requires designcraft-cli and the starter fonts"]
+fn bundled_starter_renders_both_pdf_profile_trims() {
+    use crate::utilities::print_cover::{PaperbackWrapSpec, SpineWidth};
+    use crate::utilities::types::PdfPageProfile;
+
+    let template =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/cover-starter.designcraft");
+    let directory = TempDir::new().unwrap();
+    let cli = DesignCraftCli::new(DEFAULT_EXECUTABLE);
+    let inspection = cli.inspect_template(&template).unwrap();
+    let baseline = read_template_baseline(
+        crate::utilities::cover_starter::config()
+            .print_setup
+            .trim_mm,
+        inspection.page_width_pt,
+        inspection.page_height_pt,
+        &inspection.fold_guides_x_pt,
+    )
+    .unwrap();
+    let merge = CoverMergeFields::new("A Book", "An Author");
+    for profile in PdfPageProfile::ALL {
+        let geometry = calculate_paperback_wrap(&PaperbackWrapSpec::perfect_bound(
+            profile.trim_mm(),
+            SpineWidth::Direct { width_mm: 19.05 },
+        ))
+        .unwrap();
+        let plan = wrap_transform_plan(
+            &baseline,
+            &geometry,
+            &inspection.panels,
+            inspection.front_artwork(),
+        )
+        .unwrap();
+        assert!(plan.front_artwork.is_some());
+        let output = directory.path().join(format!("{}.pdf", profile.path_key()));
+        let rendered = cli
+            .render_wrap_pdf(&template, &output, &merge, &inspection, &plan)
+            .unwrap();
+        assert_eq!(rendered.overset_stories, 0);
+        assert!(rendered.validation.valid, "{:?}", rendered.validation);
+    }
+}
+
+#[cfg(unix)]
+#[test]
 fn stages_merges_and_exports_a_bleed_png() {
     let directory = TempDir::new().unwrap();
     let template = valid_template(&directory);
@@ -675,7 +720,7 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
         spine: SpineWidth::Direct { width_mm: 19.05 },
     })
     .unwrap();
-    let plan = wrap_transform_plan(&baseline, &geometry, &inspection.panels).unwrap();
+    let plan = wrap_transform_plan(&baseline, &geometry, &inspection.panels, None).unwrap();
     let output = directory.path().join("wrap.pdf");
     let render = cli
         .render_wrap_pdf(

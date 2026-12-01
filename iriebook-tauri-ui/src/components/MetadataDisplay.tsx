@@ -412,7 +412,7 @@ export function MetadataDisplay({
         </TabsContent>
 
         <TabsContent value="cover">
-          <CoverPanel bookPath={bookPath} onAdopted={handleCoverAdopted} />
+          <CoverPanel key={bookPath} bookPath={bookPath} onAdopted={handleCoverAdopted} />
         </TabsContent>
 
         <TabsContent value="pdf-profile">

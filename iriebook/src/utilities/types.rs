@@ -214,7 +214,17 @@ pub struct PublicationOptions {
 
 /// Read-only PDF output profiles exposed in the UI.
 #[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Deserialize, serde::Serialize, Type,
+    Debug,
+    Clone,
+    Copy,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Deserialize,
+    serde::Serialize,
+    Type,
 )]
 #[serde(rename_all = "snake_case")]
 pub enum PdfPageProfile {
@@ -228,6 +238,28 @@ pub enum PdfPageProfile {
 
 impl PdfPageProfile {
     pub const ALL: [Self; 2] = [Self::Draft2Digital, Self::Bookbite];
+
+    pub fn path_key(self) -> &'static str {
+        match self {
+            Self::Draft2Digital => "draft_2_digital",
+            Self::Bookbite => "bookbite",
+        }
+    }
+
+    pub fn trim_mm(self) -> crate::utilities::print_cover::PaperTrim {
+        let (width, height) = self.dimensions();
+        let millimetres = |dimension: &str| {
+            let (value, factor) = match dimension.strip_suffix("in") {
+                Some(value) => (value, 254.0),
+                None => (dimension.strip_suffix("mm").expect("PDF profile unit"), 10.0),
+            };
+            value.parse::<f64>().expect("PDF profile dimension") * factor / 10.0
+        };
+        crate::utilities::print_cover::PaperTrim {
+            width_mm: millimetres(width),
+            height_mm: millimetres(height),
+        }
+    }
 
     pub fn output_profile(self) -> PdfOutputProfile {
         match self {

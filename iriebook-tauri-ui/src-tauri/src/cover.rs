@@ -1,6 +1,7 @@
 //! Thin Cover panel commands. All policy lives in `iriebook-ui-common::cover_panel`.
 
 use crate::state::AppStateHolder;
+use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::AppState;
 use iriebook_ui_common::cover_panel::{
     self, CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput,
@@ -21,8 +22,15 @@ fn require_state(
 
 #[tauri::command]
 #[specta::specta]
-pub fn cover_panel_state(book_path: String) -> Result<CoverPanelState, CoverPanelFailure> {
-    cover_panel::panel_state(Path::new(&book_path))
+pub fn cover_panel_state(
+    book_path: String,
+    profile: Option<PdfPageProfile>,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let book = Path::new(&book_path);
+    match profile {
+        Some(profile) => cover_panel::profile_panel_state(book, profile),
+        None => cover_panel::panel_state(book),
+    }
 }
 
 #[tauri::command]
@@ -33,8 +41,15 @@ pub fn cover_create_template(book_path: String) -> Result<CoverPanelState, Cover
 
 #[tauri::command]
 #[specta::specta]
-pub fn cover_refresh_template(book_path: String) -> Result<CoverPanelState, CoverPanelFailure> {
-    cover_panel::refresh_template(Path::new(&book_path))
+pub fn cover_refresh_template(
+    book_path: String,
+    source: Option<String>,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let book = Path::new(&book_path);
+    match source {
+        Some(source) => cover_panel::import_template(book, Path::new(&source)),
+        None => cover_panel::refresh_template(book),
+    }
 }
 
 #[tauri::command]
@@ -42,8 +57,13 @@ pub fn cover_refresh_template(book_path: String) -> Result<CoverPanelState, Cove
 pub fn cover_save_setup(
     book_path: String,
     input: CoverSetupInput,
+    profile: Option<PdfPageProfile>,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
-    cover_panel::save_setup(Path::new(&book_path), &input)
+    let book = Path::new(&book_path);
+    match profile {
+        Some(profile) => cover_panel::save_profile_setup(book, profile, &input),
+        None => cover_panel::save_setup(book, &input),
+    }
 }
 
 #[tauri::command]
@@ -78,9 +98,15 @@ pub fn cover_preview_wrap(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
     page_count: u32,
+    profile: Option<PdfPageProfile>,
 ) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
-    cover_panel::preview_wrap(&state.cover_workflow(), Path::new(&book_path), page_count)
+    cover_panel::preview_wrap_for(
+        &state.cover_workflow(),
+        Path::new(&book_path),
+        page_count,
+        profile,
+    )
 }
 
 #[tauri::command]
@@ -89,7 +115,13 @@ pub fn cover_export_wrap(
     app_state_holder: State<AppStateHolder>,
     book_path: String,
     page_count: u32,
+    profile: Option<PdfPageProfile>,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
-    cover_panel::export_wrap(&state.cover_workflow(), Path::new(&book_path), page_count)
+    let workflow = state.cover_workflow();
+    let book = Path::new(&book_path);
+    match profile {
+        Some(profile) => cover_panel::export_profile_wrap(&workflow, book, profile, page_count),
+        None => cover_panel::export_wrap(&workflow, book, page_count),
+    }
 }

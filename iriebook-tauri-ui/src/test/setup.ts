@@ -127,6 +127,7 @@ vi.mock("../bindings", () => ({
       })
     ),
     coverPanelState: vi.fn(),
+    getPdfPageProfiles: vi.fn(),
     coverCreateTemplate: vi.fn(),
     coverRefreshTemplate: vi.fn(),
     coverSaveSetup: vi.fn(),

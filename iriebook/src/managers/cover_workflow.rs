@@ -5,8 +5,9 @@
 //! each operation needs. Adoption and export stay explicit.
 
 use crate::engines::print_cover::{
-    calculate_paperback_wrap, check_spine_frames, check_template_conformance, front_trim_crop,
-    read_template_baseline, rendered_bleed_mm, spine_frames_from_facts, wrap_transform_plan,
+    calculate_paperback_wrap, check_spine_frames, check_template_conformance, fit_spine_frames,
+    front_trim_crop, read_template_baseline, rendered_bleed_mm, spine_frames_from_facts,
+    wrap_transform_plan,
 };
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_store::{
@@ -19,13 +20,14 @@ use crate::resource_access::designcraft::{
 use crate::resource_access::file;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
-    COVER_EXPORT_PATH, CoverConfig, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
+    CoverConfig, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, cover_wrap_path,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{
     Bleed, InteriorFacts, PaperTrim, PaperbackBinding, PaperbackWrapSpec, PrintCoverError,
-    SpineFrameProblemKind, SpineWidth, TemplateBaseline,
+    SpineFrameProblemKind, SpineWidth, TemplateBaseline, points_to_mm,
 };
+use crate::utilities::types::PdfPageProfile;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -162,7 +164,7 @@ impl CoverWorkflow {
         }
 
         let crop_geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
-            trim: loaded.config.print_setup.trim_mm,
+            trim: loaded.baseline.trim,
             bleed: Bleed::all(rendered_bleed_mm(
                 render.width_px,
                 loaded.inspection.page_width_pt,
@@ -218,10 +220,24 @@ impl CoverWorkflow {
         merge: &CoverMergeFields,
         page_count: Option<u32>,
     ) -> Result<CoverWrapPreview, CoverWorkflowError> {
-        let destination = cover_artifacts::preview_dir(book_path)
-            .map_err(resource_error)?
-            .join("wrap-preview.pdf");
-        let (_, _, temporary) = self.render_wrap_to(book_path, merge, page_count, &destination)?;
+        self.preview_wrap_for(book_path, merge, page_count, None)
+    }
+
+    pub fn preview_wrap_for(
+        &self,
+        book_path: &Path,
+        merge: &CoverMergeFields,
+        page_count: Option<u32>,
+        profile: Option<PdfPageProfile>,
+    ) -> Result<CoverWrapPreview, CoverWorkflowError> {
+        let destination = match profile {
+            Some(profile) => cover_artifacts::profile_wrap_dir(book_path, profile, true),
+            None => cover_artifacts::preview_dir(book_path),
+        }
+        .map_err(resource_error)?
+        .join("wrap-preview.pdf");
+        let (_, _, temporary) =
+            self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         if let Err(error) = cover_artifacts::publish_generated(book_path, &temporary, &destination)
         {
             cover_artifacts::discard(&temporary);
@@ -236,18 +252,49 @@ impl CoverWorkflow {
         merge: &CoverMergeFields,
         page_count: Option<u32>,
     ) -> Result<CoverExportResult, CoverWorkflowError> {
-        let destination = cover_artifacts::export_dir(book_path)
-            .map_err(resource_error)?
-            .join("wrap.pdf");
+        self.export_wrap_for(book_path, merge, page_count, None)
+    }
+
+    pub fn export_wrap_for(
+        &self,
+        book_path: &Path,
+        merge: &CoverMergeFields,
+        page_count: Option<u32>,
+        profile: Option<PdfPageProfile>,
+    ) -> Result<CoverExportResult, CoverWorkflowError> {
+        let destination = match profile {
+            Some(profile) => cover_artifacts::profile_wrap_dir(book_path, profile, false),
+            None => cover_artifacts::export_dir(book_path),
+        }
+        .map_err(resource_error)?
+        .join("wrap.pdf");
         let (mut config, interior, temporary) =
-            self.render_wrap_to(book_path, merge, page_count, &destination)?;
+            self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         let expected = config.clone();
-        config.interior_page_count = Some(interior.page_count);
-        config.last_export = Some(CoverLastExport {
-            path: COVER_EXPORT_PATH.to_string(),
+        let (setup, count, last_export) = match profile {
+            Some(profile) => {
+                let wrap = config
+                    .pdf_profiles
+                    .get_mut(&profile)
+                    .expect("rendered profile setup");
+                (
+                    &wrap.print_setup,
+                    &mut wrap.interior_page_count,
+                    &mut wrap.last_export,
+                )
+            }
+            None => (
+                &config.print_setup,
+                &mut config.interior_page_count,
+                &mut config.last_export,
+            ),
+        };
+        *count = Some(interior.page_count);
+        *last_export = Some(CoverLastExport {
+            path: cover_wrap_path(profile),
             exported_at: chrono::Utc::now().to_rfc3339(),
             snapshot: CoverExportSnapshot::from_inputs(
-                &config.print_setup,
+                setup,
                 &config.template.sha256,
                 interior.page_count,
                 CoverMetadataSnapshot::from(merge),
@@ -268,19 +315,36 @@ impl CoverWorkflow {
         merge: &CoverMergeFields,
         page_count: Option<u32>,
         destination: &Path,
+        profile: Option<PdfPageProfile>,
     ) -> Result<(CoverConfig, InteriorFacts, PathBuf), CoverWorkflowError> {
         let loaded = self.load_template(book_path)?;
+        let print_setup = match profile {
+            Some(profile) => {
+                &loaded
+                    .config
+                    .pdf_profiles
+                    .get(&profile)
+                    .ok_or_else(|| {
+                        CoverWorkflowError::RenderFailed(format!(
+                            "Save the {} print setup first",
+                            profile.label()
+                        ))
+                    })?
+                    .print_setup
+            }
+            None => &loaded.config.print_setup,
+        };
         let interior = self
             .interior_facts
-            .facts(loaded.config.print_setup.trim_mm, page_count)
+            .facts(print_setup.trim_mm, page_count)
             .map_err(CoverWorkflowError::RenderFailed)?;
-        if !trim_agrees(interior.trim, loaded.config.print_setup.trim_mm) {
+        if !trim_agrees(interior.trim, print_setup.trim_mm) {
             return Err(CoverWorkflowError::RenderFailed(format!(
                 "interior trim {:.2} × {:.2} mm does not agree with the saved cover trim {:.2} × {:.2} mm",
                 interior.trim.width_mm,
                 interior.trim.height_mm,
-                loaded.config.print_setup.trim_mm.width_mm,
-                loaded.config.print_setup.trim_mm.height_mm,
+                print_setup.trim_mm.width_mm,
+                print_setup.trim_mm.height_mm,
             )));
         }
         let preflight = self
@@ -293,21 +357,24 @@ impl CoverWorkflow {
 
         let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
             trim: interior.trim,
-            bleed: loaded.config.print_setup.bleed_mm,
-            fold_safety_mm: loaded.config.print_setup.fold_safety_mm,
-            minimum_spine_lettering_mm: loaded.config.print_setup.minimum_spine_lettering_mm,
-            binding: loaded.config.print_setup.binding,
-            spine: loaded
-                .config
-                .print_setup
-                .spine_for_page_count(interior.page_count),
+            bleed: print_setup.bleed_mm,
+            fold_safety_mm: print_setup.fold_safety_mm,
+            minimum_spine_lettering_mm: print_setup.minimum_spine_lettering_mm,
+            binding: print_setup.binding,
+            spine: print_setup.spine_for_page_count(interior.page_count),
         })
         .map_err(geometry_error)?;
 
-        let spine_problems = check_spine_frames(
+        let plan = wrap_transform_plan(
+            &loaded.baseline,
             &geometry,
-            &spine_frames_from_facts(&loaded.inspection.facts()),
-        );
+            &loaded.inspection.panels,
+            loaded.inspection.front_artwork(),
+        )
+        .map_err(geometry_error)?;
+        let mut spine_frames = spine_frames_from_facts(&loaded.inspection.facts());
+        fit_spine_frames(&mut spine_frames, &plan);
+        let spine_problems = check_spine_frames(&geometry, &spine_frames);
         if !spine_problems.is_empty() {
             let messages = spine_problems
                 .iter()
@@ -328,8 +395,6 @@ impl CoverWorkflow {
             return Err(CoverWorkflowError::SpineSafety(messages));
         }
 
-        let plan = wrap_transform_plan(&loaded.baseline, &geometry, &loaded.inspection.panels)
-            .map_err(geometry_error)?;
         let temporary =
             cover_artifacts::temporary_sibling(book_path, destination).map_err(resource_error)?;
         let render = match self.wrap.render_wrap_pdf(
@@ -408,18 +473,27 @@ impl CoverWorkflow {
             .inspector
             .inspect_template(&template)
             .map_err(template_error)?;
+        let authored_trim = PaperTrim {
+            width_mm: points_to_mm(
+                inspection
+                    .fold_guides_x_pt
+                    .first()
+                    .copied()
+                    .unwrap_or_default(),
+            ),
+            height_mm: points_to_mm(inspection.page_height_pt),
+        };
+        let checks = check_template_conformance(&inspection.facts(), authored_trim);
+        if let Some(problem) = checks.first() {
+            return Err(CoverWorkflowError::UnreadableTemplate(problem.to_string()));
+        }
         let baseline = read_template_baseline(
-            config.print_setup.trim_mm,
+            authored_trim,
             inspection.page_width_pt,
             inspection.page_height_pt,
             &inspection.fold_guides_x_pt,
         )
         .map_err(template_error)?;
-        if let Some(problem) =
-            check_template_conformance(&inspection.facts(), config.print_setup.trim_mm).first()
-        {
-            return Err(CoverWorkflowError::UnreadableTemplate(problem.to_string()));
-        }
         Ok(LoadedTemplate {
             config,
             template,

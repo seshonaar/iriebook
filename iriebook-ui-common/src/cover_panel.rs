@@ -153,10 +153,35 @@ pub struct CoverWrapPreviewView {
 pub use crate::cover_composition::production_workflow;
 
 pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
-    let config = load_cover_config(book_path).map_err(config_failure)?;
+    panel_state_for(book_path, None)
+}
+
+use iriebook::utilities::types::PdfPageProfile;
+
+pub fn profile_panel_state(
+    book_path: &Path,
+    profile: PdfPageProfile,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    panel_state_for(book_path, Some(profile))
+}
+
+fn panel_state_for(
+    book_path: &Path,
+    profile: Option<PdfPageProfile>,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let mut config = load_cover_config(book_path).map_err(config_failure)?;
     let template = config
         .as_ref()
         .map(|config| template_view(book_path, config));
+    if let Some(profile) = profile {
+        config = config.and_then(|mut config| {
+            let wrap = config.pdf_profiles.remove(&profile)?;
+            config.print_setup = wrap.print_setup;
+            config.interior_page_count = wrap.interior_page_count;
+            config.last_export = wrap.last_export;
+            Some(config)
+        });
+    }
     let setup = config.as_ref().map(|config| {
         let page_count = config
             .interior_page_count
@@ -211,6 +236,15 @@ pub fn refresh_template(book_path: &Path) -> Result<CoverPanelState, CoverPanelF
     panel_state(book_path)
 }
 
+pub fn import_template(
+    book_path: &Path,
+    source: &Path,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    cover_store::import_template(book_path, source)
+        .map_err(|error| CoverPanelFailure::new("unreadable_template", error.to_string()))?;
+    panel_state(book_path)
+}
+
 pub fn save_setup(
     book_path: &Path,
     input: &CoverSetupInput,
@@ -241,6 +275,21 @@ pub fn save_setup(
     config.interior_page_count = page_count;
     save_cover_config(book_path, &config).map_err(resource_failure)?;
     panel_state(book_path)
+}
+
+pub fn save_profile_setup(
+    book_path: &Path,
+    profile: PdfPageProfile,
+    input: &CoverSetupInput,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let mut input = input.clone();
+    let trim = profile.trim_mm();
+    input.trim_width_mm = trim.width_mm.to_string();
+    input.trim_height_mm = trim.height_mm.to_string();
+    let setup = parse_setup(&input)?;
+    let count = optional_page_count(input.page_count.as_deref())?;
+    cover_store::save_profile_wrap(book_path, profile, setup, count).map_err(resource_failure)?;
+    profile_panel_state(book_path, profile)
 }
 
 pub fn preview_front(
@@ -305,8 +354,17 @@ pub fn preview_wrap(
     book_path: &Path,
     page_count: u32,
 ) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
+    preview_wrap_for(workflow, book_path, page_count, None)
+}
+
+pub fn preview_wrap_for(
+    workflow: &CoverWorkflow,
+    book_path: &Path,
+    page_count: u32,
+    profile: Option<PdfPageProfile>,
+) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
     let merge = merge_fields(book_path)?;
-    let preview = workflow.preview_wrap(book_path, &merge, Some(page_count))?;
+    let preview = workflow.preview_wrap_for(book_path, &merge, Some(page_count), profile)?;
     Ok(CoverWrapPreviewView {
         revision: cover_artifacts::preview_revision(&preview.path).map_err(resource_failure)?,
         path: path_string(&preview.path),
@@ -321,6 +379,17 @@ pub fn export_wrap(
     let merge = merge_fields(book_path)?;
     workflow.export_wrap(book_path, &merge, Some(page_count))?;
     panel_state(book_path)
+}
+
+pub fn export_profile_wrap(
+    workflow: &CoverWorkflow,
+    book_path: &Path,
+    profile: PdfPageProfile,
+    page_count: u32,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let merge = merge_fields(book_path)?;
+    workflow.export_wrap_for(book_path, &merge, Some(page_count), Some(profile))?;
+    profile_panel_state(book_path, profile)
 }
 
 fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFailure> {

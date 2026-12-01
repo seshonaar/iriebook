@@ -391,7 +391,7 @@ fn stored_page_count_for_calculated_spines_is_visible_in_the_view() {
 }
 
 #[test]
-fn edition_trim_mismatch_is_reported_without_writing_anything() {
+fn print_trim_changes_leave_the_ebook_front_at_its_authored_size() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
@@ -401,9 +401,66 @@ fn edition_trim_mismatch_is_reported_without_writing_anything() {
     mismatch.trim_width_mm = "140.0".into();
     let saved = save_setup(&book, &mismatch).unwrap();
     assert_eq!(saved.setup.unwrap().trim_width_mm, 140.0);
-    let failure = preview_front(&workflow, &book).unwrap_err();
-    assert_eq!(failure.code, "unreadable_template");
+    let preview = preview_front(&workflow, &book).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
     assert!(!directory.path().join("cover.jpg").exists());
+}
+
+#[test]
+fn pdf_profiles_save_and_export_independently() {
+    use iriebook::utilities::types::PdfPageProfile::{Bookbite, Draft2Digital};
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let mut input = setup_input();
+    input.printer = "First printer".into();
+    let draft = save_profile_setup(&book, Draft2Digital, &input).unwrap();
+    assert_eq!(draft.setup.unwrap().trim_width_mm, 139.7);
+    assert!(
+        profile_panel_state(&book, Bookbite)
+            .unwrap()
+            .setup
+            .is_none()
+    );
+    let draft = export_profile_wrap(&workflow, &book, Draft2Digital, 320).unwrap();
+    input.printer = "Second printer".into();
+    let bookbite = save_profile_setup(&book, Bookbite, &input).unwrap();
+    assert_eq!(bookbite.setup.unwrap().trim_width_mm, 148.0);
+    let bookbite = export_profile_wrap(&workflow, &book, Bookbite, 240).unwrap();
+    assert_eq!(draft.export_state, "current");
+    assert_eq!(bookbite.export_state, "current");
+    assert_ne!(
+        draft.last_export.unwrap().path,
+        bookbite.last_export.unwrap().path
+    );
+    assert_eq!(
+        profile_panel_state(&book, Draft2Digital)
+            .unwrap()
+            .export_state,
+        "current"
+    );
+    input.page_count = Some("250".into());
+    assert_eq!(
+        save_profile_setup(&book, Bookbite, &input)
+            .unwrap()
+            .export_state,
+        "out_of_date"
+    );
+    assert_eq!(
+        profile_panel_state(&book, Draft2Digital)
+            .unwrap()
+            .export_state,
+        "current"
+    );
+    std::fs::write(directory.path().join("blurb.md"), "A new blurb").unwrap();
+    assert_eq!(
+        profile_panel_state(&book, Draft2Digital)
+            .unwrap()
+            .export_state,
+        "out_of_date"
+    );
 }
 
 #[test]

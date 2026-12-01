@@ -192,6 +192,24 @@ pub struct CoverConfig {
     pub interior_page_count: Option<u32>,
     #[serde(default)]
     pub last_export: Option<CoverLastExport>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub pdf_profiles: std::collections::BTreeMap<PdfPageProfile, ProfileWrap>,
+}
+
+use crate::utilities::types::PdfPageProfile;
+
+pub fn cover_wrap_path(profile: Option<PdfPageProfile>) -> String {
+    match profile {
+        Some(profile) => format!(".iriebook/covers/exports/{}/wrap.pdf", profile.path_key()),
+        None => COVER_EXPORT_PATH.to_string(),
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProfileWrap {
+    pub print_setup: CoverPrintSetup,
+    pub interior_page_count: Option<u32>,
+    pub last_export: Option<CoverLastExport>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -241,6 +259,7 @@ impl CoverConfig {
             print_setup,
             interior_page_count: None,
             last_export: None,
+            pdf_profiles: Default::default(),
         }
     }
 
@@ -274,6 +293,33 @@ impl CoverConfig {
             return Err("interior page count must be greater than zero".to_string());
         }
         self.print_setup.validate()?;
+        if self
+            .last_export
+            .as_ref()
+            .is_some_and(|last| last.path != COVER_EXPORT_PATH)
+        {
+            return Err("invalid legacy wrap export path".into());
+        }
+        for (profile, wrap) in &self.pdf_profiles {
+            wrap.print_setup.validate()?;
+            let trim = profile.trim_mm();
+            if (wrap.print_setup.trim_mm.width_mm - trim.width_mm).abs() > 1e-6
+                || (wrap.print_setup.trim_mm.height_mm - trim.height_mm).abs() > 1e-6
+                || wrap.interior_page_count == Some(0)
+            {
+                return Err(format!(
+                    "invalid {} wrap trim or page count",
+                    profile.label()
+                ));
+            }
+            if wrap
+                .last_export
+                .as_ref()
+                .is_some_and(|last| last.path != cover_wrap_path(Some(*profile)))
+            {
+                return Err(format!("invalid {} wrap export path", profile.label()));
+            }
+        }
         Ok(())
     }
 }

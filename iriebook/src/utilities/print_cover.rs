@@ -242,6 +242,21 @@ pub struct GuideShift {
     pub position_pt: f64,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct PanelFit {
+    pub role: PanelRole,
+    pub target_ids: Vec<u64>,
+    pub from_pt: [f64; 4],
+    pub to_pt: [f64; 4],
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrontArtworkFit {
+    pub id: u64,
+    pub from_pt: [f64; 4],
+    pub to_pt: [f64; 4],
+}
+
 /// Neutral target plan for the adapter to apply through named roles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WrapTransformPlan {
@@ -250,6 +265,8 @@ pub struct WrapTransformPlan {
     /// Printer-target bleed. DesignCraft takes one value for all four sides.
     pub bleed_pt: f64,
     pub shifts: Vec<PanelShift>,
+    pub fits: Vec<PanelFit>,
+    pub front_artwork: Option<FrontArtworkFit>,
     pub guide_shifts: Vec<GuideShift>,
     pub background_id: u64,
     pub background_from_pt: [f64; 4],

@@ -1,5 +1,21 @@
 # DesignCraft cover starter
 
+The Cover panel starts on **EPUB cover**. Create a book-local copy of the
+bundled starter (or choose a DesignCraft file), then preview and adopt the
+front. EPUB uses the design’s authored trim and does not ask for print setup.
+
+To make a paperback wrap, select **Draft2Digital** or **Bookbite** under
+**Cover output**. The selected profile supplies the trim. Save its printer
+settings and enter the final page count from that profile’s interior PDF,
+then preview and export its separate PDF/X-4 wrap. Switching profiles keeps
+each profile’s settings and export. Any wrap saved before profiles were
+introduced remains available under **Previously exported print wrap**.
+
+Print adapts the book’s same design to the selected trim. It centers the
+composition with proportional scaling. The starter’s **Replace this picture**
+frame crops to fill the front and bleed; review the crop and spine in the
+wrap preview before exporting.
+
 IrieBook ships with a DesignCraft starter. The template contains Title, Series,
 VolumeDisplay, Author, and Blurb; IrieBook fills them from the selected edition
 and the book's `cover.yaml`:

@@ -16,6 +16,15 @@ pub fn export_dir(book_path: &Path) -> Result<PathBuf, IrieBookError> {
     prepare_dir(book_path, "exports")
 }
 
+pub fn profile_wrap_dir(
+    book_path: &Path,
+    profile: crate::utilities::types::PdfPageProfile,
+    preview: bool,
+) -> Result<PathBuf, IrieBookError> {
+    let category = if preview { "previews" } else { "exports" };
+    prepare_dir(book_path, &format!("{category}/{}", profile.path_key()))
+}
+
 fn prepare_dir(book_path: &Path, name: &str) -> Result<PathBuf, IrieBookError> {
     ensure_cover_store(book_path)?;
     let directory = cover_root(book_path).join(name);

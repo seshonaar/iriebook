@@ -94,6 +94,7 @@ pub fn wrap_transform_plan(
     baseline: &TemplateBaseline,
     target: &PaperbackWrapGeometry,
     panels: &[TemplatePanelFact],
+    front_artwork: Option<(u64, [f64; 4])>,
 ) -> Result<WrapTransformPlan, PrintCoverError> {
     let delta_pt = mm_to_points(target.spine_width_mm - baseline.spine_width_mm);
     let (page_width_pt, page_height_pt) = target.page_size_points();
@@ -115,7 +116,7 @@ pub fn wrap_transform_plan(
             .ok_or(PrintCoverError::TransformTargetMissingBounds {
                 role: PanelRole::Background,
             })?;
-    Ok(WrapTransformPlan {
+    let mut plan = WrapTransformPlan {
         page_width_pt,
         page_height_pt,
         bleed_pt: mm_to_points(target.bleed.left_mm),
@@ -133,6 +134,8 @@ pub fn wrap_transform_plan(
                 target_ids: transform_move_ids(panels, PanelRole::Spine)?,
             },
         ],
+        fits: Vec::new(),
+        front_artwork: None,
         guide_shifts: vec![GuideShift {
             index: 1,
             position_pt: fold_guides[1],
@@ -140,7 +143,74 @@ pub fn wrap_transform_plan(
         background_id,
         background_from_pt,
         background_to_pt: target.bleed_bounds_points(),
-    })
+    };
+    if !approximately_equal(
+        baseline.trim.width_mm,
+        target.trim.width_mm,
+        LENGTH_TOLERANCE_MM,
+    ) || !approximately_equal(
+        baseline.trim.height_mm,
+        target.trim.height_mm,
+        LENGTH_TOLERANCE_MM,
+    ) {
+        let authored_width = mm_to_points(baseline.trim.width_mm);
+        let authored_height = mm_to_points(baseline.trim.height_mm);
+        let authored_folds = baseline.fold_guides_x_mm.map(mm_to_points);
+        let scale = (target.trim.width_mm / baseline.trim.width_mm)
+            .min(target.trim.height_mm / baseline.trim.height_mm);
+        let vertical_inset = (page_height_pt - authored_height * scale) / 2.0;
+        plan.shifts.clear();
+        for (role, from, to) in [
+            (
+                PanelRole::Front,
+                [authored_folds[1], authored_folds[1] + authored_width],
+                [fold_guides[1], page_width_pt],
+            ),
+            (
+                PanelRole::Back,
+                [0.0, authored_folds[0]],
+                [0.0, fold_guides[0]],
+            ),
+            (PanelRole::Spine, authored_folds, fold_guides),
+        ] {
+            let target_ids = transform_move_ids(panels, role)?;
+            let half_width = (from[1] - from[0]) * scale / 2.0;
+            let center = (to[0] + to[1]) / 2.0;
+            plan.fits.push(crate::utilities::print_cover::PanelFit {
+                role,
+                target_ids,
+                from_pt: [from[0], 0.0, from[1], authored_height],
+                to_pt: [
+                    center - half_width,
+                    vertical_inset,
+                    center + half_width,
+                    page_height_pt - vertical_inset,
+                ],
+            });
+        }
+        plan.guide_shifts.insert(
+            0,
+            GuideShift {
+                index: 0,
+                position_pt: fold_guides[0],
+            },
+        );
+        // Resize crop-to-fill artwork in authored coordinates before the
+        // parent panel is transformed.
+        if let Some((id, from_pt)) = front_artwork {
+            let front = &plan.fits[0];
+            let bleed = target.bleed_bounds_points();
+            let to_pt = [
+                front.from_pt[0] + (fold_guides[1] - front.to_pt[0]) / scale,
+                (bleed[1] - vertical_inset) / scale,
+                front.from_pt[0] + (bleed[2] - front.to_pt[0]) / scale,
+                (bleed[3] - vertical_inset) / scale,
+            ];
+            plan.front_artwork =
+                Some(crate::utilities::print_cover::FrontArtworkFit { id, from_pt, to_pt });
+        }
+    }
+    Ok(plan)
 }
 
 pub fn resolve_spine_width(spine: &SpineWidth) -> Result<f64, PrintCoverError> {
@@ -272,6 +342,22 @@ pub fn spine_frames_from_facts(facts: &TemplateFacts) -> Vec<SpineFrame> {
             })
         })
         .collect()
+}
+
+pub fn fit_spine_frames(frames: &mut [SpineFrame], plan: &WrapTransformPlan) {
+    let Some(fit) = plan.fits.iter().find(|fit| fit.role == PanelRole::Spine) else {
+        return;
+    };
+    let [left, top, right, bottom] = fit.from_pt.map(points_to_mm);
+    let [target_left, target_top, target_right, target_bottom] = fit.to_pt.map(points_to_mm);
+    let scale_x = (target_right - target_left) / (right - left);
+    let scale_y = (target_bottom - target_top) / (bottom - top);
+    for frame in frames {
+        frame.rect.left = target_left + (frame.rect.left - left) * scale_x;
+        frame.rect.right = target_left + (frame.rect.right - left) * scale_x;
+        frame.rect.top = target_top + (frame.rect.top - top) * scale_y;
+        frame.rect.bottom = target_top + (frame.rect.bottom - top) * scale_y;
+    }
 }
 
 pub fn check_spine_frames(

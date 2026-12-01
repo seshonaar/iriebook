@@ -50,6 +50,13 @@ describe("CoverPanel", () => {
       status: "ok",
       data: panelState,
     });
+    mockedCommands.getPdfPageProfiles.mockResolvedValue({
+      status: "ok",
+      data: [
+        { profile: "draft_2_digital", label: "Draft2Digital", width: "5.5in", height: "8.5in", identifier_display: "simple" },
+        { profile: "bookbite", label: "Bookbite", width: "148mm", height: "210mm", identifier_display: "biblioteca_nationala_romaniei" },
+      ],
+    });
   });
 
   afterEach(() => {
@@ -74,24 +81,28 @@ describe("CoverPanel", () => {
     await user.click(screen.getByRole("button", { name: "cover.template.open" }));
     expect(mockedCommands.openFile).toHaveBeenCalledWith(panelState.template?.editable_path);
     await user.click(screen.getByRole("button", { name: "cover.template.refresh" }));
-    expect(mockedCommands.coverRefreshTemplate).toHaveBeenCalledWith("/tmp/book.md");
+    expect(mockedCommands.coverRefreshTemplate).toHaveBeenCalledWith("/tmp/book.md", null);
   });
 
-  it("renders the pinned cover locators and observed cover facts", async () => {
+  it("defaults to EPUB and shows printer controls only for a PDF profile", async () => {
     render(<CoverPanel bookPath="/tmp/book.md" />);
-
+    const user = userEvent.setup();
+    expect(await screen.findByTestId("cover-ebook-preview")).toBeInTheDocument();
+    expect(screen.queryByTestId("cover-print-setup")).not.toBeInTheDocument();
+    expect(screen.getByTestId("cover-use-as-ebook")).toHaveAccessibleName("Use as ebook cover");
+    expect(screen.getByTestId("cover-effective-cover")).toHaveAttribute("data-state", "book_root");
+    expect(screen.getByTestId("cover-legacy-profile-artwork")).toHaveAttribute("data-state", "absent");
+    expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute("data-state", "preview");
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
     expect(await screen.findByTestId("cover-print-setup")).toBeInTheDocument();
     for (const testId of [
       "cover-template-picker",
-      "cover-ebook-preview",
-      "cover-use-as-ebook",
       "cover-printer",
       "cover-binding",
       "cover-interior-paper",
       "cover-cover-stock",
       "cover-cover-finish",
-      "cover-trim-width",
-      "cover-trim-height",
       "cover-bleed",
       "cover-fold-safety",
       "cover-min-spine-lettering",
@@ -104,32 +115,14 @@ describe("CoverPanel", () => {
       "cover-wrap-preview",
       "cover-wrap-export",
       "cover-export-facts",
-      "cover-adoption-state",
-      "cover-effective-cover",
-      "cover-legacy-profile-artwork",
       "cover-export-state",
     ]) {
       expect(screen.getByTestId(testId)).toBeInTheDocument();
     }
 
-    expect(screen.getByTestId("cover-effective-cover")).toHaveAttribute(
-      "data-state",
-      "book_root"
-    );
-    expect(screen.getByTestId("cover-legacy-profile-artwork")).toHaveAttribute(
-      "data-state",
-      "absent"
-    );
     expect(screen.getByTestId("cover-export-state")).toHaveAttribute(
       "data-state",
       "never_exported"
-    );
-    expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute(
-      "data-state",
-      "preview"
-    );
-    expect(screen.getByTestId("cover-use-as-ebook")).toHaveAccessibleName(
-      "Use as ebook cover"
     );
   });
 
@@ -199,16 +192,22 @@ describe("CoverPanel", () => {
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
     const user = userEvent.setup();
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
+    await waitFor(() => expect(screen.getByTestId("cover-wrap-preview")).toBeEnabled());
     await user.click(await screen.findByTestId("cover-wrap-preview"));
 
     await waitFor(() =>
-      expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith("/tmp/book.md", 320)
+      expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith("/tmp/book.md", 320, "draft_2_digital")
     );
     expect(await screen.findByTestId("cover-wrap-preview-result")).toHaveAttribute(
       "data-path",
       "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf"
     );
     expect(mockedCommands.openFile).not.toHaveBeenCalled();
+    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "bookbite");
+    expect(screen.queryByTestId("cover-wrap-preview-result")).not.toBeInTheDocument();
+    expect(mockedCommands.coverPanelState).toHaveBeenLastCalledWith("/tmp/book.md", "bookbite");
   });
 
   it("surfaces typed error codes from the workflow", async () => {
@@ -226,7 +225,7 @@ describe("CoverPanel", () => {
     expect(error).toHaveTextContent("spine author does not fit");
   });
 
-  it("saves the setup with string measurements and the chosen template", async () => {
+  it("imports a template before any profile and saves setup only to the selected profile", async () => {
     mockedCommands.selectFile.mockResolvedValue({
       status: "ok",
       data: "/tmp/book/template.designcraft",
@@ -235,22 +234,30 @@ describe("CoverPanel", () => {
       status: "ok",
       data: panelState,
     });
+    mockedCommands.coverRefreshTemplate.mockResolvedValue({ status: "ok", data: panelState });
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
     const user = userEvent.setup();
 
     await user.click(await screen.findByTestId("cover-template-picker"));
+    expect(mockedCommands.coverRefreshTemplate).toHaveBeenCalledWith(
+      "/tmp/book.md", "/tmp/book/template.designcraft"
+    );
+    expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
+    await screen.findByRole("option", { name: /Bookbite/ });
+    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "bookbite");
+    await waitFor(() => expect(screen.getByTestId("cover-save-setup")).toBeEnabled());
     await user.click(screen.getByTestId("cover-save-setup"));
 
     await waitFor(() =>
       expect(mockedCommands.coverSaveSetup).toHaveBeenCalledWith(
         "/tmp/book.md",
         expect.objectContaining({
-          trim_width_mm: "152.4",
           spine_mode: "given",
           page_count: "320",
-          template_source: "/tmp/book/template.designcraft",
-        })
+          template_source: null,
+        }),
+        "bookbite"
       )
     );
   });

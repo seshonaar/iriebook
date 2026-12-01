@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import { commands, type CoverPanelFailure, type CoverPanelState, type CoverSetupView } from "../bindings";
+import { commands, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
 import { Button } from "./ui/button";
 
 interface CoverPanelProps {
@@ -16,8 +16,6 @@ interface CoverFormState {
   interiorPaper: string;
   coverStock: string;
   coverFinish: string;
-  trimWidth: string;
-  trimHeight: string;
   bleed: string;
   foldSafety: string;
   minSpineLettering: string;
@@ -35,11 +33,9 @@ const emptyForm: CoverFormState = {
   interiorPaper: "",
   coverStock: "",
   coverFinish: "",
-  trimWidth: "",
-  trimHeight: "",
   bleed: "",
-  foldSafety: "",
-  minSpineLettering: "",
+  foldSafety: "0",
+  minSpineLettering: "0",
   spineMode: "given",
   spineWidth: "",
   thicknessPerPage: "",
@@ -48,16 +44,14 @@ const emptyForm: CoverFormState = {
   pageCount: "",
 };
 
-function formFromSetup(setup: CoverSetupView | null, previous: CoverFormState): CoverFormState {
-  if (!setup) return previous;
+function formFromSetup(setup: CoverSetupView | null): CoverFormState {
+  if (!setup) return emptyForm;
   return {
     binding: setup.binding,
     printer: setup.printer,
     interiorPaper: setup.interior_paper,
     coverStock: setup.cover_stock,
     coverFinish: setup.cover_finish,
-    trimWidth: String(setup.trim_width_mm),
-    trimHeight: String(setup.trim_height_mm),
     bleed: String(setup.bleed_mm),
     foldSafety: String(setup.fold_safety_mm),
     minSpineLettering: String(setup.minimum_spine_lettering_mm),
@@ -66,7 +60,7 @@ function formFromSetup(setup: CoverSetupView | null, previous: CoverFormState): 
     thicknessPerPage: setup.thickness_per_page_mm?.toString() ?? "",
     leafCaliper: setup.leaf_caliper_mm?.toString() ?? "",
     allowance: setup.allowance_mm?.toString() ?? "",
-    pageCount: setup.page_count?.toString() ?? previous.pageCount,
+    pageCount: setup.page_count?.toString() ?? "",
   };
 }
 
@@ -74,7 +68,9 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   const { t } = useTranslation();
   const [panel, setPanel] = useState<CoverPanelState | null>(null);
   const [form, setForm] = useState<CoverFormState>(emptyForm);
-  const [templateSource, setTemplateSource] = useState<string | null>(null);
+  const [setupDirty, setSetupDirty] = useState(false);
+  const [profile, setProfile] = useState<PdfPageProfile | null>(null);
+  const [profiles, setProfiles] = useState<PdfPageProfileInfo[]>([]);
   const [adoption, setAdoption] = useState<"preview" | "adopted">("preview");
   const [preview, setPreview] = useState<{
     path: string;
@@ -89,7 +85,8 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
 
   const applyPanel = useCallback((state: CoverPanelState) => {
     setPanel(state);
-    setForm((previous) => formFromSetup(state.setup, previous));
+    setForm(formFromSetup(state.setup));
+    setSetupDirty(false);
   }, []);
 
   const fail = useCallback((failure: CoverPanelFailure) => {
@@ -98,21 +95,30 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
 
   const load = useCallback(async () => {
     setBusy("load");
-    const result = await commands.coverPanelState(bookPath);
+    const result = await commands.coverPanelState(bookPath, profile);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
       return;
     }
     applyPanel(result.data);
-  }, [applyPanel, bookPath, fail]);
+  }, [applyPanel, bookPath, fail, profile]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    void commands.getPdfPageProfiles().then((result) => {
+      if (result.status === "ok") setProfiles(result.data);
+      else fail({ code: "resource_failure", message: result.error });
+    });
+  }, [fail]);
+
   const update = (field: keyof CoverFormState, value: string) => {
     setForm((previous) => ({ ...previous, [field]: value }));
+    setSetupDirty(true);
+    setWrapPreview(null);
   };
 
   const pickTemplate = async () => {
@@ -125,7 +131,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       return;
     }
     if (result.data) {
-      setTemplateSource(result.data);
+      await refreshTemplate(result.data);
     }
   };
 
@@ -138,20 +144,21 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       fail(result.error);
       return;
     }
-    setTemplateSource(null);
-    applyPanel(result.data);
+    if (profile) await load();
+    else applyPanel(result.data);
   };
 
-  const refreshTemplate = async () => {
+  const refreshTemplate = async (source: string | null = null) => {
     setError(null);
     setBusy("refresh-template");
-    const result = await commands.coverRefreshTemplate(bookPath);
+    const result = await commands.coverRefreshTemplate(bookPath, source);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
       return;
     }
-    applyPanel(result.data);
+    if (profile) await load();
+    else applyPanel(result.data);
     setPreview(null);
     setWrapPreview(null);
     setAdoption("preview");
@@ -175,8 +182,8 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       interior_paper: form.interiorPaper,
       cover_stock: form.coverStock,
       cover_finish: form.coverFinish,
-      trim_width_mm: form.trimWidth,
-      trim_height_mm: form.trimHeight,
+      trim_width_mm: "",
+      trim_height_mm: "",
       bleed_mm: form.bleed,
       fold_safety_mm: form.foldSafety,
       minimum_spine_lettering_mm: form.minSpineLettering,
@@ -186,14 +193,13 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       leaf_caliper_mm: form.leafCaliper,
       allowance_mm: form.allowance,
       page_count: form.pageCount.trim() === "" ? null : form.pageCount.trim(),
-      template_source: templateSource,
-    });
+      template_source: null,
+    }, profile);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
       return;
     }
-    setTemplateSource(null);
     applyPanel(result.data);
     toast.success(t("cover.toasts.setupSaved"));
   };
@@ -238,7 +244,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     const pageCount = pageCountValue();
     setError(null);
     setBusy("preview-wrap");
-    const result = await commands.coverPreviewWrap(bookPath, pageCount);
+    const result = await commands.coverPreviewWrap(bookPath, pageCount, profile);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
@@ -251,7 +257,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     const pageCount = pageCountValue();
     setError(null);
     setBusy("export");
-    const result = await commands.coverExportWrap(bookPath, pageCount);
+    const result = await commands.coverExportWrap(bookPath, pageCount, profile);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
@@ -302,7 +308,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     <div className="space-y-5" data-testid="cover-panel">
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">
-          {panel?.can_create_starter && !templateSource && (
+          {panel?.can_create_starter && (
             <Button
               type="button"
               size="sm"
@@ -324,15 +330,15 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             {t("cover.template.choose")}
           </Button>
           <span className="text-sm text-muted-foreground" data-testid="cover-template-path">
-            {templateSource ?? panel?.template?.path ?? t("cover.template.none")}
+            {panel?.template?.path ?? t("cover.template.none")}
           </span>
         </div>
-        {editableTemplate && !templateSource && (
+        {editableTemplate && (
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => void openTemplate(editableTemplate)}>
               {t("cover.template.open")}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={refreshTemplate} disabled={busy !== null}>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refreshTemplate()} disabled={busy !== null}>
               {t("cover.template.refresh")}
             </Button>
           </div>
@@ -342,7 +348,30 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
         )}
       </div>
 
-      <section className="space-y-3" data-testid="cover-print-setup">
+      <label className="block space-y-1 text-sm">
+        <span>{t("cover.output.label")}</span>
+        <select
+          className="w-full rounded-md border bg-background px-2 py-1"
+          value={profile ?? ""}
+          disabled={busy !== null}
+          onChange={(event) => {
+            const selected = profiles.find((item) => item.profile === event.target.value);
+            setWrapPreview(null);
+            setError(null);
+            setForm(emptyForm);
+            setSetupDirty(false);
+            setPanel(null);
+            setProfile(selected?.profile ?? null);
+          }}
+        >
+          <option value="">{t("cover.output.ebook")}</option>
+          {profiles.map(({ profile, label, width, height }) => (
+            <option key={profile} value={profile}>{label} — {width} × {height}</option>
+          ))}
+        </select>
+      </label>
+
+      {profile && <section className="space-y-3" data-testid="cover-print-setup">
         <h3 className="text-sm font-semibold">{t("cover.setup.title")}</h3>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
@@ -390,28 +419,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
               data-testid="cover-cover-finish"
               value={form.coverFinish}
               onChange={(event) => update("coverFinish", event.target.value)}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span>{t("cover.setup.trimWidth")}</span>
-            <input
-              type="number"
-              step="0.001"
-              className="w-full rounded-md border bg-background px-2 py-1"
-              data-testid="cover-trim-width"
-              value={form.trimWidth}
-              onChange={(event) => update("trimWidth", event.target.value)}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span>{t("cover.setup.trimHeight")}</span>
-            <input
-              type="number"
-              step="0.001"
-              className="w-full rounded-md border bg-background px-2 py-1"
-              data-testid="cover-trim-height"
-              value={form.trimHeight}
-              onChange={(event) => update("trimHeight", event.target.value)}
             />
           </label>
           <label className="space-y-1 text-sm">
@@ -526,13 +533,13 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           size="sm"
           data-testid="cover-save-setup"
           onClick={saveSetup}
-          disabled={busy !== null}
+          disabled={busy !== null || !panel?.template}
         >
           {t("cover.setup.save")}
         </Button>
-      </section>
+      </section>}
 
-      <section className="space-y-3">
+      {!profile && <section className="space-y-3">
         <h3 className="text-sm font-semibold">{t("cover.ebook.title")}</h3>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -582,18 +589,18 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
               : t("cover.state.legacyAbsent")}
           </span>
         </div>
-      </section>
+      </section>}
 
-      <section className="space-y-3">
-        <h3 className="text-sm font-semibold">{t("cover.wrap.title")}</h3>
-        <div className="flex flex-wrap gap-2">
+      {(profile || lastExport) && <section className="space-y-3">
+        <h3 className="text-sm font-semibold">{t(profile ? "cover.wrap.title" : "cover.output.legacyWrap")}</h3>
+        {profile && <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant="outline"
             size="sm"
             data-testid="cover-wrap-preview"
             onClick={previewWrap}
-            disabled={busy !== null}
+            disabled={busy !== null || !panel?.setup || setupDirty}
           >
             {t("cover.wrap.preview")}
           </Button>
@@ -602,11 +609,11 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             size="sm"
             data-testid="cover-wrap-export"
             onClick={exportWrap}
-            disabled={busy !== null}
+            disabled={busy !== null || !panel?.setup || setupDirty}
           >
             {t("cover.wrap.export")}
           </Button>
-        </div>
+        </div>}
         {wrapPreview && (
           <div
             className="flex flex-wrap items-center gap-2 text-sm"
@@ -658,7 +665,12 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             <span>{t("cover.facts.none")}</span>
           )}
         </div>
-      </section>
+        {lastExport && panel?.export_state !== "missing" && (
+          <Button type="button" variant="link" size="sm" onClick={() => void commands.openFile(lastExport.path)}>
+            {t("cover.output.openExport")}
+          </Button>
+        )}
+      </section>}
 
       {error && (
         <div

@@ -40,7 +40,30 @@ pub(crate) fn lock_cover_store(book_path: &Path) -> Result<CoverWriteLock, IrieB
     let lock = state_write::lock_state_folder(&root, COVER_TRANSIENT_RULES)
         .map_err(cover_state_write_error)?;
     ensure_safe_under_book(book_path, &root)?;
+    recover_book_wraps(book_path)?;
     Ok(lock)
+}
+
+/// Recover pending exports before another operation can change the config
+/// hash used to determine whether the exported PDF was committed.
+fn recover_book_wraps(book_path: &Path) -> Result<(), IrieBookError> {
+    let exports = cover_root(book_path).join("exports");
+    let directories = std::iter::once(exports.clone()).chain(
+        crate::utilities::types::PdfPageProfile::ALL
+            .map(|profile| exports.join(profile.path_key())),
+    );
+    for directory in directories {
+        let pending = directory.join(".wrap.pending");
+        ensure_safe_under_book(book_path, &pending)?;
+        if pending.is_file() {
+            let destination = directory.join("wrap.pdf");
+            let backup = directory.join(".wrap.previous.pdf");
+            ensure_safe_under_book(book_path, &destination)?;
+            ensure_safe_under_book(book_path, &backup)?;
+            recover_interrupted_export(book_path, &destination, &backup, &pending)?;
+        }
+    }
+    Ok(())
 }
 
 fn cover_state_write_error(error: state_write::StateWriteError) -> IrieBookError {
@@ -83,6 +106,32 @@ pub fn save_cover_config(book_path: &Path, config: &CoverConfig) -> Result<PathB
     config.validate().map_err(IrieBookError::CoverStorage)?;
     let _lock = lock_cover_store(book_path)?;
     write_cover_config_unlocked(book_path, config)
+}
+
+pub fn save_profile_wrap(
+    book_path: &Path,
+    profile: crate::utilities::types::PdfPageProfile,
+    print_setup: crate::utilities::cover_storage::CoverPrintSetup,
+    interior_page_count: Option<u32>,
+) -> Result<(), IrieBookError> {
+    let _lock = lock_cover_store(book_path)?;
+    let mut config = load_cover_config(book_path)?
+        .ok_or_else(|| IrieBookError::CoverStorage("Choose a cover template first".into()))?;
+    let last_export = config
+        .pdf_profiles
+        .remove(&profile)
+        .and_then(|wrap| wrap.last_export);
+    config.pdf_profiles.insert(
+        profile,
+        crate::utilities::cover_storage::ProfileWrap {
+            print_setup,
+            interior_page_count,
+            last_export,
+        },
+    );
+    config.validate().map_err(IrieBookError::CoverStorage)?;
+    write_cover_config_unlocked(book_path, &config)?;
+    Ok(())
 }
 
 fn write_cover_config_unlocked(
@@ -346,6 +395,39 @@ pub fn refresh_template(book_path: &Path) -> Result<(), IrieBookError> {
         .ok_or_else(|| IrieBookError::CoverStorage("Choose or create a template first".into()))?;
     let path = resolve_template_file(book_path, &config.template)?;
     config.template.sha256 = template_digest(&path)?;
+    write_cover_config_unlocked(book_path, &config)?;
+    Ok(())
+}
+
+/// Register a new book-local design without changing any print settings.
+pub fn import_template(book_path: &Path, source: &Path) -> Result<(), IrieBookError> {
+    let bytes = fs::read(source).map_err(|error| IrieBookError::FileRead {
+        path: source.display().to_string(),
+        source: error,
+    })?;
+    let _lock = lock_cover_store(book_path)?;
+    let mut config = load_cover_config(book_path)?.unwrap_or_else(cover_starter::config);
+    // Validate a separate copy before switching the config. Never overwrite
+    // the previously registered template, which may contain local edits.
+    let root = cover_root(book_path);
+    let write_error = |source| IrieBookError::FileWrite {
+        path: root.display().to_string(),
+        source,
+    };
+    let mut copy = tempfile::Builder::new()
+        .prefix("template-")
+        .suffix(".designcraft")
+        .tempfile_in(&root)
+        .map_err(write_error)?;
+    copy.write_all(&bytes).map_err(write_error)?;
+    copy.as_file().sync_all().map_err(write_error)?;
+    super::designcraft::validate_template_archive(copy.path())?;
+    let name = copy.path().file_name().expect("imported template filename");
+    config.template = CoverTemplateRef {
+        path: format!(".iriebook/covers/{}", name.to_string_lossy()),
+        sha256: sha256_hex_bytes(&bytes),
+    };
+    copy.keep().map_err(|error| write_error(error.error))?;
     write_cover_config_unlocked(book_path, &config)?;
     Ok(())
 }

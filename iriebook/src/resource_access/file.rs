@@ -224,10 +224,7 @@ pub fn get_pdf_profile_image_file(
 }
 
 pub fn pdf_profile_folder_name(profile: PdfPageProfile) -> &'static str {
-    match profile {
-        PdfPageProfile::Draft2Digital => "draft_2_digital",
-        PdfPageProfile::Bookbite => "bookbite",
-    }
+    profile.path_key()
 }
 
 /// Get a file path in the book's irie/ workspace subfolder

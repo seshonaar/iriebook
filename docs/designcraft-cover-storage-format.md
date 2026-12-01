@@ -19,8 +19,9 @@ path, the DesignCraft executable path, or a temporary merge CSV.
 | Path | Tracked | Purpose |
 |---|---|---|
 | `.iriebook/covers/config.json` | yes | Versioned settings, template identity, last-export snapshot |
-| `.iriebook/covers/template.designcraft` | yes | Book-local template copy |
-| `.iriebook/covers/exports/wrap.pdf` | generated | Last good paperback wrap export |
+| `.iriebook/covers/template.designcraft` | yes | Book-local copy of the bundled starter; imported templates use a separate registered filename |
+| `.iriebook/covers/exports/<profile>/wrap.pdf` | generated | Last good paperback wrap for the selected PDF profile |
+| `.iriebook/covers/exports/wrap.pdf` | generated | Legacy unscoped wrap; remains accessible |
 | `.iriebook/covers/previews/` | generated | Ephemeral PNG previews; may be deleted at any time |
 | `.iriebook/covers/stages/` | generated | Book-local transient stages, if an implementation uses them; ignored |
 | `.iriebook/covers/.write.lock` | no | Writer lock owned by `cover_store` for config/template writes |
@@ -42,6 +43,14 @@ The last-export record remains meaningful if a generated file is later removed:
 the missing file makes the export stale rather than silently current. Output
 standard and geometry/render-contract versions live only inside the snapshot;
 older version-1 files that repeated them on the last-export record still parse.
+
+The optional `pdf_profiles` map uses the existing profile IDs `draft_2_digital`
+and `bookbite`. Each entry has its own `print_setup`, `interior_page_count`,
+and `last_export`, using the corresponding shapes below. The profile supplies
+the trim. An absent entry means its print setup has not been saved. The
+top-level print fields remain for compatibility with unscoped exports; they
+are not used by the EPUB crop or by either profile. All outputs share the
+single top-level template reference.
 
 ## `config.json` version 1
 

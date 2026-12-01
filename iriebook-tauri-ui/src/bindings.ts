@@ -189,9 +189,9 @@ async getBookPdfProfile(bookPath: string) : Promise<Result<PdfProfileState, stri
     else return { status: "error", error: e  as any };
 }
 },
-async coverPanelState(bookPath: string) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+async coverPanelState(bookPath: string, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_panel_state", { bookPath }) };
+    return { status: "ok", data: await TAURI_INVOKE("cover_panel_state", { bookPath, profile }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -205,17 +205,17 @@ async coverCreateTemplate(bookPath: string) : Promise<Result<CoverPanelState, Co
     else return { status: "error", error: e  as any };
 }
 },
-async coverRefreshTemplate(bookPath: string) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+async coverRefreshTemplate(bookPath: string, source: string | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_refresh_template", { bookPath }) };
+    return { status: "ok", data: await TAURI_INVOKE("cover_refresh_template", { bookPath, source }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async coverSaveSetup(bookPath: string, input: CoverSetupInput) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+async coverSaveSetup(bookPath: string, input: CoverSetupInput, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_save_setup", { bookPath, input }) };
+    return { status: "ok", data: await TAURI_INVOKE("cover_save_setup", { bookPath, input, profile }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -237,17 +237,17 @@ async coverAdoptFront(bookPath: string, previewSha256: string) : Promise<Result<
     else return { status: "error", error: e  as any };
 }
 },
-async coverPreviewWrap(bookPath: string, pageCount: number) : Promise<Result<CoverWrapPreviewView, CoverPanelFailure>> {
+async coverPreviewWrap(bookPath: string, pageCount: number, profile: PdfPageProfile | null) : Promise<Result<CoverWrapPreviewView, CoverPanelFailure>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_preview_wrap", { bookPath, pageCount }) };
+    return { status: "ok", data: await TAURI_INVOKE("cover_preview_wrap", { bookPath, pageCount, profile }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async coverExportWrap(bookPath: string, pageCount: number) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+async coverExportWrap(bookPath: string, pageCount: number, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_export_wrap", { bookPath, pageCount }) };
+    return { status: "ok", data: await TAURI_INVOKE("cover_export_wrap", { bookPath, pageCount, profile }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };

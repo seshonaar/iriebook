@@ -363,6 +363,15 @@ fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
             bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
         },
         TemplatePanelFact {
+            id: Some(9),
+            name: "back-blurb".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Back),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
             id: Some(10),
             name: "front-title".into(),
             kind: "text frame".into(),
@@ -381,7 +390,7 @@ fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
             bounds_pt: None,
         },
     ];
-    let plan = wrap_transform_plan(&baseline, &geometry, &panels).unwrap();
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels, None).unwrap();
     close(plan.page_width_pt, 918.0);
     close(plan.page_height_pt, 648.0);
     close(plan.bleed_pt, mm_to_points(3.175));
@@ -405,6 +414,26 @@ fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
     close(plan.guide_shifts[0].position_pt, 486.0);
     close(plan.background_to_pt[0], -9.0);
     close(plan.background_to_pt[2], 927.0);
+
+    for (width_mm, height_mm) in [(139.7, 215.9), (148.0, 210.0)] {
+        let mut settings = spec(SpineWidth::Direct { width_mm: 19.05 });
+        settings.trim = PaperTrim {
+            width_mm,
+            height_mm,
+        };
+        let target = calculate_paperback_wrap(&settings).unwrap();
+        let adapted = wrap_transform_plan(&baseline, &target, &panels, None).unwrap();
+        let front = &adapted.fits[0];
+        assert_eq!(front.target_ids, vec![10]);
+        let [left, top, right, bottom] = front.to_pt;
+        close((right - left) / (bottom - top), 2.0 / 3.0);
+        close(
+            (left + right) / 2.0,
+            mm_to_points(target.front_panel.left + width_mm / 2.0),
+        );
+        close((top + bottom) / 2.0, mm_to_points(height_mm / 2.0));
+        assert_eq!(adapted.guide_shifts.len(), 2);
+    }
 }
 
 #[test]
@@ -678,7 +707,7 @@ fn wrap_plan_moves_groups_but_not_unnamed_safety_children() {
             bounds_pt: None,
         },
     ];
-    let plan = wrap_transform_plan(&baseline, &geometry, &panels).unwrap();
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels, None).unwrap();
     let front = plan
         .shifts
         .iter()
@@ -739,7 +768,7 @@ fn wrap_plan_without_group_uses_authored_frames_not_unnamed_safety_facts() {
             bounds_pt: None,
         },
     ];
-    let plan = wrap_transform_plan(&baseline, &geometry, &panels).unwrap();
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels, None).unwrap();
     let spine = plan
         .shifts
         .iter()

@@ -1,5 +1,22 @@
 # DesignCraft covers
 
+## Output-first cover flow (post-milestone slice)
+
+- The Cover panel opens on EPUB: create or import a book-local template,
+  preview the authored front, and adopt it without entering printer settings.
+- The same template feeds the existing Draft2Digital and Bookbite PDF
+  profiles. Selecting a profile reveals its print setup. The profile fixes
+  the target trim; the operator supplies the page count of that profile’s
+  interior. Each profile saves its own proof, last good PDF/X-4 and freshness.
+- For a different print trim, the engine fits each panel proportionally and
+  centers it; the starter's marked front artwork fills the panel and bleed.
+  The adapter applies the plan and checks merged stories after transformation.
+  EPUB retains the authored crop. The legacy unscoped wrap stays readable.
+- Verification scope: Rust profile isolation and freshness, React output
+  selection, and DesignCraft CLI PDF/X-4 renders for both trims. Independent
+  decomposition and desktop acceptance are pending for this slice. E2E has
+  the readiness handoff; report implementation issues back to this slice.
+
 ## First milestone: one book, two outputs
 
 An optional DesignCraft template belongs to the selected book or translation edition.
