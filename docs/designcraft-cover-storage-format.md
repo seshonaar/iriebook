@@ -32,7 +32,10 @@ are not the ebook cover and are not written to `cover.jpg` or the PDF profile's
 `cover_store` acquires `.write.lock` for config/template writes and writes the
 local `.gitignore` on the first cover-folder use, covering `exports/`,
 `previews/`, `stages/`, the lock, and temporary files. A second cooperating
-writer is refused with a retry-later error rather than waiting.
+writer is refused with a retry-later error rather than waiting. The lock and
+ignore mechanics are a shared resource-access primitive also used by
+translation storage; covers supply only their own transient rules, so no
+translation-specific rules leak into cover state.
 Current front rendering stages in the operating-system temp directory, never in
 book data; any future book-local staging must use `stages/` and remain ignored.
 The last-export record remains meaningful if a generated file is later removed:

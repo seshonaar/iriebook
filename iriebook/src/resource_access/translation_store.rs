@@ -5,13 +5,14 @@
 //! External editors do not participate in locks: Refresh/reconciliation must still
 //! precede writes, and simultaneous noncooperating filesystem edits cannot be prevented.
 
+use super::state_write::{self, StateWriteLock};
 use crate::utilities::translation::{EditionManifest, SourceProject, TRANSLATION_FORMAT_VERSION};
 use anyhow::{Context, Result, ensure};
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
     error::Error,
     fmt,
-    fs::{self, File, OpenOptions},
+    fs::{self, File},
     io::Write,
     path::{Path, PathBuf},
 };
@@ -187,93 +188,25 @@ impl fmt::Display for TranslationLockBusy {
 
 impl Error for TranslationLockBusy {}
 
-pub(super) struct TranslationWriteLock(File);
-
-impl Drop for TranslationWriteLock {
-    fn drop(&mut self) {
-        // fork/dup may retain the same open-file description. Closing only our
-        // descriptor need not release the lock; explicitly end writer ownership.
-        let _ = self.0.unlock();
-    }
-}
+pub(super) type TranslationWriteLock = StateWriteLock;
 
 pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
     lock_tagged(folder, "unattributed")
 }
 
 pub(super) fn lock_tagged(folder: &Path, tag: &str) -> Result<TranslationWriteLock> {
-    let path = folder.join(".write.lock");
-    tracing::info!(tag, path = %path.display(), "translation write lock metadata checking for {}", tag);
-    match fs::symlink_metadata(&path) {
-        Ok(m) => ensure!(
-            m.file_type().is_file(),
-            "Translation lock must be a regular file"
-        ),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
-    tracing::info!(tag, path = %path.display(), "translation write lock opening for {}", tag);
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&path)?;
-    tracing::info!(tag, path = %path.display(), "translation write lock opened for {}", tag);
-    tracing::info!(tag, path = %path.display(), "translation write lock try_lock calling for {}", tag);
-    match file.try_lock() {
-        Ok(()) => {
-            tracing::info!(tag, path = %path.display(), "translation write lock try_lock returned ok for {}", tag);
+    tracing::info!(tag, path = %folder.display(), "translation write lock acquiring for {}", tag);
+    let lock = state_write::lock_state_folder(folder, &["drafts/"]).map_err(|error| match error {
+        state_write::StateWriteError::Busy { path } => {
+            tracing::info!(tag, path = %path.display(), "translation write lock busy for {}", tag);
+            anyhow::Error::new(TranslationLockBusy { path })
         }
-        Err(std::fs::TryLockError::WouldBlock) => {
-            tracing::info!(tag, path = %path.display(), "translation write lock try_lock returned would_block for {}", tag);
-            return Err(TranslationLockBusy { path }.into());
-        }
-        Err(std::fs::TryLockError::Error(error)) => {
-            tracing::info!(tag, path = %path.display(), "translation write lock try_lock returned error for {}", tag);
-            return Err(error.into());
-        }
-    }
-    tracing::info!(tag, path = %path.display(), "translation write lock acquired for {}", tag);
-    let guard = TranslationWriteLock(file);
-    // Local-only artifacts are ignored even when the surrounding library is cloned.
-    let ignore = folder.join(".gitignore");
-    let existing = match fs::symlink_metadata(&ignore) {
-        Ok(m) => {
-            ensure!(
-                m.file_type().is_file(),
-                "Translation ignore rules must be a regular file"
-            );
-            Some(fs::read_to_string(&ignore)?)
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => return Err(e.into()),
-    };
-    let mut content = existing.clone().unwrap_or_default();
-    for rule in [".write.lock", ".tmp-*", "**/.tmp-*", "drafts/"] {
-        if !content.lines().any(|line| line == rule) {
-            if !content.is_empty() && !content.ends_with('\n') {
-                content.push('\n');
-            }
-            content.push_str(rule);
-            content.push('\n');
-        }
-    }
-    if existing.as_ref() != Some(&content) {
-        let mut temp = Builder::new().prefix(".tmp-").tempfile_in(folder)?;
-        temp.write_all(content.as_bytes())?;
-        temp.as_file().sync_all()?;
-        if existing.is_some() {
-            temp.persist(&ignore)?;
-        } else {
-            temp.persist_noclobber(&ignore)?;
-        }
-        #[cfg(unix)]
-        File::open(folder)?.sync_all()?;
-    }
+        other => anyhow::Error::new(other),
+    })?;
+    tracing::info!(tag, path = %folder.display(), "translation write lock acquired for {}", tag);
     // Scope exit explicitly unlocks; the OS also releases locks after a crash.
     // Never unlink a live lock inode.
-    Ok(guard)
+    Ok(lock)
 }
 
 /// The format version a record type owns. The TYPE chooses its version, so a caller cannot pair

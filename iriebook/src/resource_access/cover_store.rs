@@ -1,12 +1,13 @@
 //! Durable book-local cover configuration and template copy.
 
+use super::state_write;
 use crate::resource_access::file;
 use crate::utilities::cover_storage::{
     COVER_CONFIG_PATH, COVER_TEMPLATE_PATH, CoverConfig, CoverTemplateRef,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -22,128 +23,37 @@ pub fn template_path(book_path: &Path) -> PathBuf {
     file::get_book_folder(book_path).join(COVER_TEMPLATE_PATH)
 }
 
-const COVER_IGNORE_RULES: &[&str] = &[
-    ".write.lock",
-    ".tmp-*",
-    "**/.tmp-*",
-    ".*.tmp-*",
-    "exports/",
-    "previews/",
-    "stages/",
-];
+const COVER_TRANSIENT_RULES: &[&str] = &["exports/", "previews/", "stages/"];
 
 /// Writer ownership for durable cover state.
 ///
 /// Config and template writes take this lock. Generated previews and exports
 /// remain transient artifacts; only the durable pair is serialized here.
-#[derive(Debug)]
-pub struct CoverWriteLock(File);
-
-impl Drop for CoverWriteLock {
-    fn drop(&mut self) {
-        // Explicitly end writer ownership before closing the descriptor.
-        let _ = self.0.unlock();
-    }
-}
+pub(crate) type CoverWriteLock = state_write::StateWriteLock;
 
 /// Acquire the book-local cover writer lock and ensure local ignore rules.
-pub fn lock_cover_store(book_path: &Path) -> Result<CoverWriteLock, IrieBookError> {
+pub(crate) fn lock_cover_store(book_path: &Path) -> Result<CoverWriteLock, IrieBookError> {
     let root = cover_root(book_path);
     ensure_safe_under_book(book_path, &root)?;
-    fs::create_dir_all(&root).map_err(|source| IrieBookError::FileWrite {
-        path: root.display().to_string(),
-        source,
-    })?;
+    let lock = state_write::lock_state_folder(&root, COVER_TRANSIENT_RULES)
+        .map_err(cover_state_write_error)?;
     ensure_safe_under_book(book_path, &root)?;
-    let path = root.join(".write.lock");
-    match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.file_type().is_file() => {}
-        Ok(_) => {
-            return Err(IrieBookError::CoverStorage(format!(
-                "cover lock {} must be a regular file",
-                path.display()
-            )));
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(source) => {
-            return Err(IrieBookError::FileRead {
-                path: path.display().to_string(),
-                source,
-            });
-        }
+    Ok(lock)
+}
+
+fn cover_state_write_error(error: state_write::StateWriteError) -> IrieBookError {
+    match error {
+        state_write::StateWriteError::Busy { path } => IrieBookError::CoverStorage(format!(
+            "cover state is being written by another operation; retry after it finishes: {}",
+            path.display()
+        )),
+        other => IrieBookError::CoverStorage(other.to_string()),
     }
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(&path)
-        .map_err(|source| IrieBookError::FileWrite {
-            path: path.display().to_string(),
-            source,
-        })?;
-    match file.try_lock() {
-        Ok(()) => {}
-        Err(std::fs::TryLockError::WouldBlock) => {
-            return Err(IrieBookError::CoverStorage(format!(
-                "cover state is being written by another operation; retry after it finishes: {}",
-                path.display()
-            )));
-        }
-        Err(std::fs::TryLockError::Error(source)) => {
-            return Err(IrieBookError::CoverStorage(format!(
-                "cover lock {} could not be acquired: {source}",
-                path.display()
-            )));
-        }
-    }
-    let guard = CoverWriteLock(file);
-    ensure_cover_ignore_rules(book_path, &root)?;
-    Ok(guard)
 }
 
 /// Create the cover folder and its local ignore rules without a durable write.
 pub fn ensure_cover_store(book_path: &Path) -> Result<(), IrieBookError> {
     let _lock = lock_cover_store(book_path)?;
-    Ok(())
-}
-
-fn ensure_cover_ignore_rules(book_path: &Path, root: &Path) -> Result<(), IrieBookError> {
-    let path = root.join(".gitignore");
-    let existing = match fs::symlink_metadata(&path) {
-        Ok(metadata) if metadata.file_type().is_file() => Some(fs::read_to_string(&path).map_err(
-            |source| IrieBookError::FileRead {
-                path: path.display().to_string(),
-                source,
-            },
-        )?),
-        Ok(_) => {
-            return Err(IrieBookError::CoverStorage(format!(
-                "cover ignore rules {} must be a regular file",
-                path.display()
-            )));
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(source) => {
-            return Err(IrieBookError::FileRead {
-                path: path.display().to_string(),
-                source,
-            });
-        }
-    };
-    let mut content = existing.clone().unwrap_or_default();
-    for rule in COVER_IGNORE_RULES {
-        if !content.lines().any(|line| line == *rule) {
-            if !content.is_empty() && !content.ends_with('\n') {
-                content.push('\n');
-            }
-            content.push_str(rule);
-            content.push('\n');
-        }
-    }
-    if existing.as_ref() != Some(&content) {
-        write_atomic(book_path, &path, content.as_bytes())?;
-    }
     Ok(())
 }
 

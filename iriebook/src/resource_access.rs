@@ -51,6 +51,7 @@ pub mod publication_context;
 pub mod series_catalog;
 pub mod source_locator;
 pub mod source_update_proposal_store;
+pub mod state_write;
 pub mod traits;
 pub mod translation_connections;
 pub mod translation_instructions;

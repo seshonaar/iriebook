@@ -159,3 +159,78 @@ fn config_format_is_pinned() {
     assert_eq!(config.version, COVER_VERSION);
     config.validate().unwrap();
 }
+
+#[test]
+fn portable_config_and_template_are_trackable_while_generated_artifacts_are_ignored() {
+    use std::process::Command;
+
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let source = directory.path().join("source.designcraft");
+    std::fs::write(&source, b"template bytes").unwrap();
+    let template = store_template_copy(&book, &source).unwrap();
+    let mut config = config();
+    config.template = template;
+    save_cover_config(&book, &config).unwrap();
+
+    let root = cover_root(&book);
+    for generated in [
+        "exports/wrap.pdf",
+        "previews/front.png",
+        "stages/staged.designcraft",
+    ] {
+        let path = root.join(generated);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, b"generated").unwrap();
+    }
+
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .args(args)
+            .current_dir(directory.path())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?} failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        output
+    };
+    git(&["init", "--quiet"]);
+    git(&["add", "."]);
+    let status = String::from_utf8(git(&["status", "--porcelain"]).stdout).unwrap();
+
+    assert!(status.contains(".iriebook/covers/config.json"));
+    assert!(status.contains(".iriebook/covers/template.designcraft"));
+    assert!(!status.contains("exports/wrap.pdf"));
+    assert!(!status.contains("previews/front.png"));
+    assert!(!status.contains("stages/staged.designcraft"));
+    assert!(!status.contains(".write.lock"));
+
+    for ignored in [
+        ".iriebook/covers/exports/wrap.pdf",
+        ".iriebook/covers/previews/front.png",
+        ".iriebook/covers/stages/staged.designcraft",
+        ".iriebook/covers/.write.lock",
+    ] {
+        let output = Command::new("git")
+            .args(["check-ignore", "--quiet", ignored])
+            .current_dir(directory.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{ignored} must be ignored");
+    }
+    for tracked in [
+        ".iriebook/covers/config.json",
+        ".iriebook/covers/template.designcraft",
+    ] {
+        let output = Command::new("git")
+            .args(["check-ignore", "--quiet", tracked])
+            .current_dir(directory.path())
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{tracked} must remain trackable");
+    }
+}

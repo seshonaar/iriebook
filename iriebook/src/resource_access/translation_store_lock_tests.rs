@@ -19,7 +19,7 @@ fn leaving_writer_scope_releases_lock_even_with_a_duplicated_descriptor() {
     let guard = lock(folder.path()).unwrap();
     // dup and fork share the same open-file description on Linux. A concurrent
     // process spawn can temporarily retain it even with close-on-exec enabled.
-    let inherited = guard.0.try_clone().unwrap();
+    let inherited = guard.try_clone().unwrap();
     drop(guard);
     let next = lock(folder.path());
     assert!(

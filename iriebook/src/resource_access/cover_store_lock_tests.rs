@@ -27,7 +27,7 @@ fn leaving_writer_scope_releases_the_lock_even_with_a_duplicated_descriptor() {
     let directory = tempfile::TempDir::new().unwrap();
     let book = book(&directory);
     let guard = lock_cover_store(&book).unwrap();
-    let inherited = guard.0.try_clone().unwrap();
+    let inherited = guard.try_clone().unwrap();
     drop(guard);
 
     let next = lock_cover_store(&book);
