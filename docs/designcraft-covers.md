@@ -504,6 +504,10 @@ owed. No native run starts before that handoff.
   (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and nested values are refused
   with an actionable error. IrieBook never rewrites `cover.yaml`. Tests cover
   the parser, the merge payload, the panel merge, and starter conformance.
+  Verification at `46b72ad`: core lib 1088 passed / 4 ignored, ui-common 361,
+  Tauri lib 5, real-CLI starter conformance, and the four starter acceptance
+  rows. This slice changes production parsing and merge behaviour, so scoped
+  decomposition and E2E seals are pending.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
