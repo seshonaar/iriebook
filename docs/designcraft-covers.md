@@ -494,7 +494,8 @@ owed. No native run starts before that handoff.
   field-use assertion matches the contract. Independent acceptance was
   reaffirmed at production `9478e8a` (HEAD `ebe222a`, test-only comment fix):
   the four starter rows and conformance pass, and the visual comparison was
-  checked. No native replay.
+  checked. Production-owner review also confirmed the restyled asset and
+  generator at the same revision; no production code changed. No native replay.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
