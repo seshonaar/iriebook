@@ -3,7 +3,7 @@
 Scope: test-only native scripts for moving **Create translation edition** to Translations and
 removing the Edition folder input.
 
-- Test-only commit: this commit (parent `edf0c5f`)
+- Test-only commit: this commit (parent `e06ea06`)
 - Production at run time: shared working tree, uncommitted
 - Native driver: `tauri-driver` + WebKitWebDriver
 
