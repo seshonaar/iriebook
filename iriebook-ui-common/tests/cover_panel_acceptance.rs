@@ -12,6 +12,7 @@
 use iriebook::utilities::cover_effective::{
     EffectiveEbookCover, LegacyProfileArtwork,
 };
+use iriebook::resource_access::cover_store::{cover_root, ensure_cover_store, save_cover_config};
 use iriebook_ui_common::cover_panel::{
     adopt_front, export_wrap, preview_front, preview_wrap, production_workflow,
     save_setup, CoverSetupInput,
@@ -183,4 +184,35 @@ fn print_only_overset_keeps_a_valid_front_and_refuses_the_wrap() {
     assert!(!book_path.parent().unwrap()
         .join(".iriebook/covers/exports/wrap.pdf").exists());
     assert_eq!(cover_bytes(&book_path), legacy);
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn cover_store_creates_ignore_rules_and_a_writer_lock() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "storage");
+    ensure_cover_store(&book_path).unwrap();
+    let cover = cover_root(&book_path);
+    let ignore = fs::read_to_string(cover.join(".gitignore")).expect("cover .gitignore");
+    for rule in ["exports/", "previews/", "stages/", ".write.lock"] {
+        assert!(ignore.contains(rule), ".gitignore must ignore {rule}: {ignore}");
+    }
+    assert!(cover.join(".write.lock").exists(), "the writer lock must exist after first use");
+
+    // A seeded config from the documented schema stays valid and loadable.
+    let template = fixture_dir().join("E2E.designcraft");
+    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+    assert!(cover.join(".write.lock").exists());
+    let template_copy = cover.join("template.designcraft");
+    assert!(template_copy.is_file());
+    let config = iriebook::resource_access::cover_store::load_cover_config(&book_path)
+        .unwrap()
+        .expect("config");
+    save_cover_config(&book_path, &config).unwrap();
+
+    let leftovers: Vec<_> = fs::read_dir(&cover).unwrap().filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".tmp-"))
+        .collect();
+    assert!(leftovers.is_empty(), "atomic writes must not leave {leftovers:?}");
 }
