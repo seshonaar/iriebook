@@ -564,7 +564,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
 
       {editor.view && chapter && (
         <div className="grid min-h-0 flex-1 gap-3 lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[12rem_minmax(0,1fr)]">
-          <aside className="flex min-h-0 min-w-0 flex-col gap-2 rounded-lg border bg-card p-2 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-10rem)] lg:self-start">
+          <aside className="flex min-h-0 min-w-0 flex-col gap-2 rounded-lg border bg-card p-2 lg:sticky lg:top-0 lg:max-h-full lg:self-start">
             <div className="flex items-center justify-between gap-2 px-2 py-1">
               <h3 className="text-sm font-semibold">{t("editor.chapters")}</h3>
               <span className="text-xs text-muted-foreground">{chapterNumber}/{chapterTotal}</span>
@@ -1036,7 +1036,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                 if (adoptText && saved) setExternalTextState({ chapterId, text: saved.text });
               }}
             />
-            <div role="status" className="flex h-5 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground">
+            <div role="status" className="pointer-events-none absolute bottom-1 right-2 z-10 flex h-5 items-center justify-end gap-1.5 rounded bg-background/80 px-1 text-xs text-muted-foreground empty:hidden">
               {editor.busy && (
                 <>
                   <LoaderCircle aria-hidden="true" className="size-3 shrink-0 motion-safe:animate-spin" />
