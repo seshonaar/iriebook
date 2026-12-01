@@ -284,7 +284,8 @@ owed. No native run starts before that handoff.
   `data.source.remove` to drop the authoring CSV link, `file.saveACopy` with
   `embedLinks`, inline merge rows with explicit empty optional keys, native
   bleed-inclusive PNG export, and the pure front-trim crop rectangle. A real CLI
-  run produced 1836 × 1332 px and the expected 954,18 864 × 1296 front crop.
+  run produced 1836 × 1332 px and the expected crop at x 954, y 18,
+  864 × 1296 px.
   See `../devlogs/2026-12-01-designcraft-covers-front-render.md`.
 - Contract-compliant scratch fixture received at
   `/tmp/opencode/oracol-designcraft.KHJncx/oracol-contract-fixture.designcraft`
