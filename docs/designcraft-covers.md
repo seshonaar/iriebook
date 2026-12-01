@@ -446,8 +446,9 @@ owed. No native run starts before that handoff.
   The preview cache-buster cleanup was applied in `533478f`: the panel now
   reuses `cover_artifacts::preview_revision`; SHA-256 remains the approval
   identity.
-- **Independent acceptance seal: approved for production `0aca2a5`, with the
-  acceptance test at `fae668f`.** The final real-CLI workflow suite passed
+- **Independent acceptance seal: approved for production `0aca2a5`, cleanup
+  revision `533478f` (= `0aca2a5` + the pre-approved mtime-helper cleanup), with
+  the acceptance test at `fae668f`.** The final real-CLI workflow suite passed
   16/16, and the independent cover-store recovery run passed 17/17. The new
   adoption row replaces the preview after verification and confirms that the
   approved image is adopted and legacy profile artwork is untouched. Recovery
