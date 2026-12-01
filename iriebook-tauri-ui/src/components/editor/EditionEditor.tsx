@@ -563,7 +563,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
       )}
 
       {editor.view && chapter && (
-        <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[12rem_minmax(0,1fr)]">
+        <div className="grid min-h-0 flex-1 gap-3 lg:grid-rows-[minmax(0,1fr)] lg:grid-cols-[12rem_minmax(0,1fr)]">
           <aside className="flex min-h-0 min-w-0 flex-col gap-2 rounded-lg border bg-card p-2 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-10rem)] lg:self-start">
             <div className="flex items-center justify-between gap-2 px-2 py-1">
               <h3 className="text-sm font-semibold">{t("editor.chapters")}</h3>
@@ -609,6 +609,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
             </nav>
           </aside>
 
+          <div className="flex min-h-0 min-w-0 flex-col">
           <Tabs value={chapterTab} onValueChange={value => setChapterTab(value as ChapterTab)} asChild>
           <dialog ref={workspaceDialog} open role={fullscreen ? undefined : "presentation"}
             aria-label={fullscreen ? t("editor.chapterView") : undefined}
@@ -621,7 +622,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
               "m-0 flex min-h-0 max-h-none w-full min-w-0 max-w-none flex-col gap-3 text-foreground",
               fullscreen
                 ? "fixed inset-0 h-dvh max-h-none overflow-auto bg-background p-3 sm:p-5"
-                : "relative h-full overflow-visible bg-transparent",
+                : "relative overflow-visible bg-transparent lg:flex-1",
             )}>
             <header className="min-w-0 shrink-0 rounded-lg border bg-card p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1058,6 +1059,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
               onCancel={() => setDraftConfirmOpen(false)} />
           </dialog>
           </Tabs>
+          </div>
         </div>
       )}
       {editor.observedStatus && (
