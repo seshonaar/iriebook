@@ -20,6 +20,7 @@ pub mod companion_proposal;
 pub mod companion_text;
 pub mod cover_effective;
 pub mod cover_metadata;
+pub mod cover_starter;
 pub mod cover_storage;
 pub mod cover_template;
 pub mod diff_trimmer;

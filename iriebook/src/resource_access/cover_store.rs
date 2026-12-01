@@ -3,12 +3,12 @@
 use super::cover_artifacts;
 use super::state_write;
 use crate::resource_access::file;
+use crate::utilities::cover_starter;
 use crate::utilities::cover_storage::{
-    COVER_CONFIG_PATH, COVER_TEMPLATE_PATH, CoverConfig, CoverPrintSetup, CoverTemplateRef,
+    COVER_CONFIG_PATH, COVER_TEMPLATE_PATH, CoverConfig, CoverTemplateRef,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
-use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -26,7 +26,6 @@ pub fn template_path(book_path: &Path) -> PathBuf {
 }
 
 const COVER_TRANSIENT_RULES: &[&str] = &["exports/", "previews/", "stages/"];
-const COVER_STARTER: &[u8] = include_bytes!("../../resources/cover-starter.designcraft");
 
 /// Writer ownership for durable cover state.
 ///
@@ -288,7 +287,7 @@ fn sync_parent(parent: &Path) {
     }
 }
 
-pub fn starter_template_available(book_path: &Path) -> Result<bool, IrieBookError> {
+pub fn can_create_starter(book_path: &Path) -> Result<bool, IrieBookError> {
     for path in [config_path(book_path), template_path(book_path)] {
         ensure_safe_under_book(book_path, &path)?;
         if path
@@ -307,10 +306,11 @@ pub fn starter_template_available(book_path: &Path) -> Result<bool, IrieBookErro
 /// Clone the built-in starter only into a book with no existing cover template.
 pub fn create_starter_template(book_path: &Path) -> Result<bool, IrieBookError> {
     let _lock = lock_cover_store(book_path)?;
-    if !starter_template_available(book_path)? {
+    if !can_create_starter(book_path)? {
         return Ok(false);
     }
 
+    let bytes = cover_starter::template_bytes();
     let destination = template_path(book_path);
     let write_error = |source| IrieBookError::FileWrite {
         path: destination.display().to_string(),
@@ -320,39 +320,17 @@ pub fn create_starter_template(book_path: &Path) -> Result<bool, IrieBookError> 
         .prefix(".template.designcraft.tmp-")
         .tempfile_in(cover_root(book_path))
         .map_err(write_error)?;
-    temporary.write_all(COVER_STARTER).map_err(write_error)?;
+    temporary.write_all(bytes).map_err(write_error)?;
     temporary.as_file().sync_all().map_err(write_error)?;
     temporary
         .persist_noclobber(&destination)
         .map_err(|error| write_error(error.error))?;
 
-    // Matches the bundled 6 × 9 in front, 1/8 in bleed, and 3/4 in guide gap.
-    let config = CoverConfig::new(
-        CoverTemplateRef {
-            path: COVER_TEMPLATE_PATH.to_string(),
-            sha256: sha256_hex_bytes(COVER_STARTER),
-        },
-        CoverPrintSetup {
-            binding: PaperbackBinding::PerfectBound,
-            printer: String::new(),
-            interior_paper: String::new(),
-            cover_stock: String::new(),
-            cover_finish: String::new(),
-            trim_mm: PaperTrim {
-                width_mm: 152.4,
-                height_mm: 228.6,
-            },
-            bleed_mm: Bleed::all(3.175),
-            fold_safety_mm: 0.0,
-            minimum_spine_lettering_mm: 0.0,
-            spine: SpineWidth::Direct { width_mm: 19.05 },
-        },
-    );
-    if let Err(error) = write_cover_config_unlocked(book_path, &config) {
+    if let Err(error) = write_cover_config_unlocked(book_path, &cover_starter::config()) {
         // A parent-sync failure can occur after the config was published.
         // Only roll back an unregistered copy that still contains our bytes.
         if matches!(config_path(book_path).try_exists(), Ok(false))
-            && fs::read(&destination).is_ok_and(|bytes| bytes == COVER_STARTER)
+            && fs::read(&destination).is_ok_and(|found| found == bytes)
         {
             fs::remove_file(&destination).map_err(write_error)?;
         }

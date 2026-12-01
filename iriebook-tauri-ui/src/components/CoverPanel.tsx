@@ -151,7 +151,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       fail(result.error);
       return;
     }
-    setPanel(result.data);
+    applyPanel(result.data);
     setPreview(null);
     setWrapPreview(null);
     setAdoption("preview");

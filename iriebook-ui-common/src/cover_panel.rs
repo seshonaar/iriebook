@@ -183,8 +183,7 @@ pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailur
 
     Ok(CoverPanelState {
         template,
-        can_create_starter: config.is_none()
-            && cover_store::starter_template_available(book_path).map_err(resource_failure)?,
+        can_create_starter: cover_store::can_create_starter(book_path).map_err(resource_failure)?,
         setup,
         export_state: export_state.as_str().to_string(),
         last_export,

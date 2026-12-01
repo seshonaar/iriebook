@@ -475,10 +475,9 @@ fn bundled_cover_starter_is_a_conformant_template() {
     assert!(
         check_template_conformance(
             &inspection.facts(),
-            PaperTrim {
-                width_mm: 152.4,
-                height_mm: 228.6
-            }
+            crate::utilities::cover_starter::config()
+                .print_setup
+                .trim_mm
         )
         .is_empty()
     );

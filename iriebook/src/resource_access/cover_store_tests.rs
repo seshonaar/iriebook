@@ -40,7 +40,7 @@ fn starter_creates_a_book_local_template_once_and_accepts_saved_edits() {
     let book = directory.path().join("book.md");
     fs::write(&book, "# Book").unwrap();
 
-    assert!(starter_template_available(&book).unwrap());
+    assert!(can_create_starter(&book).unwrap());
     assert!(create_starter_template(&book).unwrap());
     let original = load_cover_config(&book).unwrap().unwrap();
     assert_eq!(
@@ -49,7 +49,7 @@ fn starter_creates_a_book_local_template_once_and_accepts_saved_edits() {
     );
     assert_eq!(original.print_setup.trim_mm, print_setup().trim_mm);
     assert_eq!(original.interior_page_count, None);
-    assert!(!starter_template_available(&book).unwrap());
+    assert!(!can_create_starter(&book).unwrap());
 
     let edits = b"edited template";
     fs::write(template_path(&book), edits).unwrap();
@@ -72,7 +72,7 @@ fn starter_never_overwrites_an_unregistered_template() {
     fs::create_dir_all(template.parent().unwrap()).unwrap();
     fs::write(&template, b"existing template").unwrap();
 
-    assert!(!starter_template_available(&book).unwrap());
+    assert!(!can_create_starter(&book).unwrap());
     assert!(!create_starter_template(&book).unwrap());
     assert_eq!(fs::read(template).unwrap(), b"existing template");
     assert!(load_cover_config(&book).unwrap().is_none());
