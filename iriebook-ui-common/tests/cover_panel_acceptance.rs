@@ -1211,6 +1211,24 @@ fn starter_template_creates_a_conformant_config_and_leaves_artwork() {
         ],
         "the bundled starter must bind all five merge fields"
     );
+    let fonts: Vec<_> = inspection
+        .fonts
+        .iter()
+        .map(|font| (font.family.as_str(), font.style.as_str(), font.missing, font.style_missing))
+        .collect();
+    assert_eq!(
+        fonts,
+        [
+            ("Cinzel", "Bold", false, false),
+            ("Cinzel", "Regular", false, false),
+            ("Noto Serif", "Regular", false, false),
+            ("Playfair Display SC", "Regular", false, false),
+        ],
+        "the starter must use the Canva display fonts and resolve them exactly"
+    );
+
+    let preview = preview_front(&production_workflow(), &book_path).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
 
     assert_eq!(
         fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap(),
