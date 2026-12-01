@@ -54,6 +54,20 @@ back here or substitute this session's green checks for the E2E session's eviden
 - Tailor each milestone's acceptance matrix to its scope; M2's specific controls and
   five journeys are not a fixed checklist for every later milestone.
 
+## Where logs live
+
+Acceptance logs, decomposition review notes and seals, test/build transcripts, and trial-run
+evidence go to `devlogs/` beside this repository — `../devlogs/` from the repo root — named
+`YYYY-MM-DD-<slice>-<kind>.md`. That directory is outside version control, so no local
+filesystem path belongs in a tracked file: always refer to it as `../devlogs/`, never as an
+absolute path or a path containing a home directory. Do not open new evidence files inside
+the repo; if one must stay local, add its pattern to `.gitignore` rather than committing it.
+
+Contracts and specifications stay in `docs/`. Milestone progress records stay in `docs/`
+too, because the rules below require a reader to find outstanding blockers and sign-off
+status after compaction. The split is: contracts and required progress records are
+versioned; observation logs are not.
+
 ## Completion gates and compaction recovery
 
 Never declare a milestone complete without BOTH dedicated sessions' scoped seals:
