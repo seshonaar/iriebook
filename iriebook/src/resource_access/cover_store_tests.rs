@@ -134,7 +134,22 @@ fn a_symlink_template_is_refused_even_when_it_points_inside_the_book() {
         sha256: sha256_hex_bytes(b"inside"),
     };
     let error = verified_template(&book, &reference).unwrap_err();
-    assert!(error.to_string().contains("not a symlink"));
+    assert!(error.to_string().contains("symlink"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlinked_cover_directory_is_refused() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let outside = TempDir::new().unwrap();
+    let covers = directory.path().join(".iriebook/covers");
+    std::fs::create_dir_all(covers.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(outside.path(), &covers).unwrap();
+
+    let error = save_cover_config(&book, &config()).unwrap_err();
+    assert!(error.to_string().contains("symlink"));
 }
 
 #[test]

@@ -101,5 +101,24 @@ fn any_snapshot_change_is_out_of_date() {
         cover_export_state(&config, &changed, true),
         CoverExportState::OutOfDate
     );
+
+    let mut changed = snapshot();
+    changed.pdf_standard = "pdf_x_1a".to_string();
+    assert_eq!(
+        cover_export_state(&config, &changed, true),
+        CoverExportState::OutOfDate
+    );
+    let mut changed = snapshot();
+    changed.geometry_version += 1;
+    assert_eq!(
+        cover_export_state(&config, &changed, true),
+        CoverExportState::OutOfDate
+    );
+    let mut changed = snapshot();
+    changed.render_contract_version += 1;
+    assert_eq!(
+        cover_export_state(&config, &changed, true),
+        CoverExportState::OutOfDate
+    );
     assert_eq!(CoverExportState::NeverExported.as_str(), "never_exported");
 }

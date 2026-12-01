@@ -27,6 +27,7 @@ pub fn load_cover_config(book_path: &Path) -> Result<Option<CoverConfig>, IrieBo
     if !path.is_file() {
         return Ok(None);
     }
+    ensure_safe_under_book(book_path, &path)?;
     let bytes = fs::read(&path).map_err(|source| IrieBookError::FileRead {
         path: path.display().to_string(),
         source,
@@ -46,7 +47,7 @@ pub fn save_cover_config(book_path: &Path, config: &CoverConfig) -> Result<PathB
     let path = config_path(book_path);
     let bytes = serde_json::to_vec_pretty(config)
         .map_err(|error| IrieBookError::CoverStorage(error.to_string()))?;
-    write_atomic(&path, &bytes)?;
+    write_atomic(book_path, &path, &bytes)?;
     Ok(path)
 }
 
@@ -67,7 +68,7 @@ pub fn store_template_copy(
     })?;
     let sha256 = sha256_hex_bytes(&bytes);
     let destination = template_path(book_path);
-    write_atomic(&destination, &bytes)?;
+    write_atomic(book_path, &destination, &bytes)?;
     Ok(CoverTemplateRef {
         path: COVER_TEMPLATE_PATH.to_string(),
         sha256,
@@ -87,16 +88,7 @@ pub fn verified_template(
         ))
     })?;
     let candidate = book_root.join(&template.path);
-    let metadata = fs::symlink_metadata(&candidate).map_err(|error| IrieBookError::FileRead {
-        path: candidate.display().to_string(),
-        source: error,
-    })?;
-    if metadata.file_type().is_symlink() {
-        return Err(IrieBookError::CoverStorage(format!(
-            "cover template {} must be a regular file, not a symlink",
-            template.path
-        )));
-    }
+    ensure_safe_under_book(book_path, &candidate)?;
     let canonical = candidate
         .canonicalize()
         .map_err(|error| IrieBookError::FileRead {
@@ -123,7 +115,61 @@ pub fn verified_template(
     Ok(canonical)
 }
 
-fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IrieBookError> {
+fn ensure_safe_under_book(book_path: &Path, path: &Path) -> Result<(), IrieBookError> {
+    let book_root = file::get_book_folder(book_path);
+    let canonical_root = book_root.canonicalize().map_err(|error| {
+        IrieBookError::CoverStorage(format!(
+            "book root {} cannot be resolved: {error}",
+            book_root.display()
+        ))
+    })?;
+    let relative = path.strip_prefix(&book_root).map_err(|_| {
+        IrieBookError::CoverStorage(format!(
+            "cover path {} is outside the book root",
+            path.display()
+        ))
+    })?;
+    let mut current = book_root.clone();
+    for component in relative.components() {
+        current.push(component);
+        match fs::symlink_metadata(&current) {
+            Ok(metadata) if metadata.file_type().is_symlink() => {
+                return Err(IrieBookError::CoverStorage(format!(
+                    "cover path {} must not traverse a symlink",
+                    path.display()
+                )));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
+            Err(error) => {
+                return Err(IrieBookError::FileRead {
+                    path: current.display().to_string(),
+                    source: error,
+                });
+            }
+        }
+    }
+    let existing = current
+        .ancestors()
+        .find(|candidate| candidate.exists())
+        .unwrap_or(&book_root);
+    let canonical_existing = existing.canonicalize().map_err(|error| {
+        IrieBookError::CoverStorage(format!(
+            "cover path {} cannot be resolved: {error}",
+            existing.display()
+        ))
+    })?;
+    if !canonical_existing.starts_with(&canonical_root) {
+        return Err(IrieBookError::CoverStorage(format!(
+            "cover path {} resolves outside the book root",
+            path.display()
+        )));
+    }
+    Ok(())
+}
+
+fn write_atomic(book_path: &Path, path: &Path, bytes: &[u8]) -> Result<(), IrieBookError> {
+    ensure_safe_under_book(book_path, path)?;
     let parent = path.parent().ok_or_else(|| {
         IrieBookError::CoverStorage(format!("{} has no parent folder", path.display()))
     })?;
@@ -131,6 +177,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), IrieBookError> {
         path: parent.display().to_string(),
         source,
     })?;
+    ensure_safe_under_book(book_path, path)?;
     let temporary = parent.join(format!(
         ".{}.tmp-{}",
         path.file_name()
