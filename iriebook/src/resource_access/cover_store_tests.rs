@@ -114,7 +114,27 @@ fn a_symlink_escape_is_refused() {
         sha256: sha256_hex_bytes(b"outside"),
     };
     let error = verified_template(&book, &reference).unwrap_err();
-    assert!(error.to_string().contains("outside the book root"));
+    assert!(error.to_string().contains("symlink"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_template_is_refused_even_when_it_points_inside_the_book() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let real = directory.path().join("real.designcraft");
+    std::fs::write(&real, b"inside").unwrap();
+    let link = template_path(&book);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+
+    let reference = CoverTemplateRef {
+        path: COVER_TEMPLATE_PATH.to_string(),
+        sha256: sha256_hex_bytes(b"inside"),
+    };
+    let error = verified_template(&book, &reference).unwrap_err();
+    assert!(error.to_string().contains("not a symlink"));
 }
 
 #[test]

@@ -3,101 +3,92 @@
 //! Neutral value types live in `utilities::print_cover`; this engine owns the
 //! printer-independent arithmetic and safe-area checks.
 
-use crate::utilities::cover_template::{
-    CoverPanelRole, TemplateFacts, TemplateProblem, TemplateProblemKind,
-};
+use crate::utilities::cover_template::{TemplateFacts, TemplateProblem, TemplateProblemKind};
 use crate::utilities::print_cover::{
-    Bleed, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PaperTrim, PaperbackBinding, PaperbackWrapGeometry,
-    PaperbackWrapSpec, PixelRect, PrintCoverError, Rect, SpineFrame, SpineFrameProblem,
-    SpineFrameProblemKind, SpineWidth, TemplateBaseline, TemplateShift, mm_to_points, points_to_mm,
+    Bleed, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PaperTrim, PaperbackBinding,
+    PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect, PrintCoverError, Rect, RectOverflow,
+    SpineFrame, SpineFrameProblem, SpineFrameProblemKind, SpineWidth, TemplateBaseline,
+    TemplateShift, points_to_mm,
 };
 
-impl PaperbackWrapGeometry {
-    /// Crop the front trim from a bleed-inclusive native render.
-    ///
-    /// DesignCraft's `--export` includes the page's bleed. The front panel's trim
-    /// starts at the front-side fold and the top trim, both offset by the bleed.
-    pub fn front_trim_crop(&self, scale: u32) -> Option<PixelRect> {
-        if scale == 0 {
-            return None;
+/// Crop the front trim from a bleed-inclusive native render.
+///
+/// DesignCraft's `--export` includes the page's bleed. The front panel's trim
+/// starts at the front-side fold and the top trim, both offset by the bleed.
+pub fn front_trim_crop(geometry: &PaperbackWrapGeometry, scale: u32) -> Option<PixelRect> {
+    if scale == 0 {
+        return None;
+    }
+    let scale = scale as f64;
+    let x = ((geometry.bleed.left_mm + geometry.front_panel.left) * POINTS_PER_MM * scale).round();
+    let y = (geometry.bleed.top_mm * POINTS_PER_MM * scale).round();
+    let width = (geometry.trim.width_mm * POINTS_PER_MM * scale).round();
+    let height = (geometry.trim.height_mm * POINTS_PER_MM * scale).round();
+    Some(PixelRect {
+        x: x.max(0.0) as u32,
+        y: y.max(0.0) as u32,
+        width: width.max(0.0) as u32,
+        height: height.max(0.0) as u32,
+    })
+}
+
+/// Distances a template built for `baseline` must move when the requested spine differs.
+pub fn template_shift(
+    geometry: &PaperbackWrapGeometry,
+    baseline: &TemplateBaseline,
+) -> TemplateShift {
+    let delta = geometry.spine_width_mm - baseline.spine_width_mm;
+    TemplateShift {
+        page_width_delta_mm: delta,
+        front_by_mm: delta,
+        spine_by_mm: delta / 2.0,
+    }
+}
+
+pub fn resolve_spine_width(spine: &SpineWidth) -> Result<f64, PrintCoverError> {
+    match *spine {
+        SpineWidth::Direct { width_mm } => {
+            require_positive(width_mm, PrintCoverError::InvalidSpineWidth)?;
+            Ok(width_mm)
         }
-        let scale = scale as f64;
-        let x = ((self.bleed.left_mm + self.front_panel.left) * POINTS_PER_MM * scale).round();
-        let y = (self.bleed.top_mm * POINTS_PER_MM * scale).round();
-        let width = (self.trim.width_mm * POINTS_PER_MM * scale).round();
-        let height = (self.trim.height_mm * POINTS_PER_MM * scale).round();
-        Some(PixelRect {
-            x: x.max(0.0) as u32,
-            y: y.max(0.0) as u32,
-            width: width.max(0.0) as u32,
-            height: height.max(0.0) as u32,
-        })
-    }
-
-    pub fn page_size_points(&self) -> (f64, f64) {
-        (
-            mm_to_points(self.page_width_mm),
-            mm_to_points(self.page_height_mm),
-        )
-    }
-
-    pub fn fold_guides_points(&self) -> [f64; 2] {
-        [
-            mm_to_points(self.fold_guides_x_mm[0]),
-            mm_to_points(self.fold_guides_x_mm[1]),
-        ]
-    }
-
-    /// `[left, top, right, bottom]` in points, ready for a PDF box or DesignCraft bounds.
-    pub fn bleed_bounds_points(&self) -> [f64; 4] {
-        [
-            mm_to_points(self.bleed_bounds.left),
-            mm_to_points(self.bleed_bounds.top),
-            mm_to_points(self.bleed_bounds.right),
-            mm_to_points(self.bleed_bounds.bottom),
-        ]
-    }
-
-    /// Distances a template built for `baseline` must move when the requested spine differs.
-    pub fn template_shift(&self, baseline: &TemplateBaseline) -> TemplateShift {
-        let delta = self.spine_width_mm - baseline.spine_width_mm;
-        TemplateShift {
-            page_width_delta_mm: delta,
-            front_by_mm: delta,
-            spine_by_mm: delta / 2.0,
+        SpineWidth::PerPage {
+            page_count,
+            thickness_per_page_mm,
+            allowance_mm,
+        } => {
+            require_page_count(page_count)?;
+            require_positive(thickness_per_page_mm, PrintCoverError::InvalidThickness)?;
+            require_non_negative(allowance_mm, PrintCoverError::InvalidAllowance)?;
+            Ok(page_count as f64 * thickness_per_page_mm + allowance_mm)
+        }
+        SpineWidth::LeafCaliper {
+            page_count,
+            leaf_caliper_mm,
+            allowance_mm,
+        } => {
+            require_page_count(page_count)?;
+            require_positive(leaf_caliper_mm, PrintCoverError::InvalidCaliper)?;
+            require_non_negative(allowance_mm, PrintCoverError::InvalidAllowance)?;
+            Ok((leaf_caliper_mm / 2.0) * page_count as f64 + allowance_mm)
         }
     }
 }
 
-impl SpineWidth {
-    pub fn resolve(&self) -> Result<f64, PrintCoverError> {
-        match *self {
-            Self::Direct { width_mm } => {
-                require_positive(width_mm, PrintCoverError::InvalidSpineWidth)?;
-                Ok(width_mm)
-            }
-            Self::PerPage {
-                page_count,
-                thickness_per_page_mm,
-                allowance_mm,
-            } => {
-                require_page_count(page_count)?;
-                require_positive(thickness_per_page_mm, PrintCoverError::InvalidThickness)?;
-                require_non_negative(allowance_mm, PrintCoverError::InvalidAllowance)?;
-                Ok(page_count as f64 * thickness_per_page_mm + allowance_mm)
-            }
-            Self::LeafCaliper {
-                page_count,
-                leaf_caliper_mm,
-                allowance_mm,
-            } => {
-                require_page_count(page_count)?;
-                require_positive(leaf_caliper_mm, PrintCoverError::InvalidCaliper)?;
-                require_non_negative(allowance_mm, PrintCoverError::InvalidAllowance)?;
-                Ok((leaf_caliper_mm / 2.0) * page_count as f64 + allowance_mm)
-            }
-        }
+pub fn rect_overflow_from(outer: &Rect, inner: &Rect) -> RectOverflow {
+    RectOverflow {
+        left_mm: (outer.left - inner.left).max(0.0),
+        top_mm: (outer.top - inner.top).max(0.0),
+        right_mm: (inner.right - outer.right).max(0.0),
+        bottom_mm: (inner.bottom - outer.bottom).max(0.0),
     }
+}
+
+pub fn rect_contains_with_tolerance(outer: &Rect, inner: &Rect, tolerance_mm: f64) -> bool {
+    let overflow = rect_overflow_from(outer, inner);
+    overflow.left_mm <= tolerance_mm
+        && overflow.top_mm <= tolerance_mm
+        && overflow.right_mm <= tolerance_mm
+        && overflow.bottom_mm <= tolerance_mm
 }
 
 /// Validate a template's authored baseline declaration against the fixed trim
@@ -182,11 +173,12 @@ pub fn check_spine_frames(
             });
             continue;
         }
-        let overflow = geometry.spine_safe_area.overflow_from(&frame.rect);
-        if !geometry
-            .spine_safe_area
-            .contains_with_tolerance(&frame.rect, LENGTH_TOLERANCE_MM)
-        {
+        let overflow = rect_overflow_from(&geometry.spine_safe_area, &frame.rect);
+        if !rect_contains_with_tolerance(
+            &geometry.spine_safe_area,
+            &frame.rect,
+            LENGTH_TOLERANCE_MM,
+        ) {
             problems.push(SpineFrameProblem {
                 frame: frame.name.clone(),
                 kind: SpineFrameProblemKind::OutsideSafeArea { overflow },
@@ -210,7 +202,7 @@ pub fn calculate_paperback_wrap(
         PrintCoverError::InvalidMinimumSpineLettering,
     )?;
 
-    let spine_width_mm = spec.spine.resolve()?;
+    let spine_width_mm = resolve_spine_width(&spec.spine)?;
     if spec.fold_safety_mm * 2.0 >= spine_width_mm {
         return Err(PrintCoverError::FoldSafetyExceedsSpine);
     }
@@ -346,7 +338,7 @@ pub fn check_template_conformance(facts: &TemplateFacts, trim: PaperTrim) -> Vec
         problems.push(TemplateProblem::new(kind, error.to_string()));
     }
 
-    for role in CoverPanelRole::ALL {
+    for role in PanelRole::ALL {
         if !facts.panels.iter().any(|panel| panel.role == Some(role)) {
             problems.push(TemplateProblem::new(
                 TemplateProblemKind::MissingPanel,

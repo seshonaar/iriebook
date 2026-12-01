@@ -87,6 +87,16 @@ pub fn verified_template(
         ))
     })?;
     let candidate = book_root.join(&template.path);
+    let metadata = fs::symlink_metadata(&candidate).map_err(|error| IrieBookError::FileRead {
+        path: candidate.display().to_string(),
+        source: error,
+    })?;
+    if metadata.file_type().is_symlink() {
+        return Err(IrieBookError::CoverStorage(format!(
+            "cover template {} must be a regular file, not a symlink",
+            template.path
+        )));
+    }
     let canonical = candidate
         .canonicalize()
         .map_err(|error| IrieBookError::FileRead {

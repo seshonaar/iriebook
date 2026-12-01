@@ -1,6 +1,6 @@
 use super::*;
 use crate::utilities::cover_template::{
-    CoverPanelRole, TemplateFacts, TemplateField, TemplatePanelFact, TemplateProblemKind,
+    TemplateFacts, TemplateField, TemplatePanelFact, TemplateProblemKind,
 };
 use crate::utilities::print_cover::*;
 use proptest::prelude::*;
@@ -237,7 +237,7 @@ fn spine_frames_must_stay_inside_the_fold_safe_area() {
 fn front_trim_crop_matches_the_native_bleed_png() {
     let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 12.7 })).unwrap();
     assert_eq!(
-        geometry.front_trim_crop(2),
+        front_trim_crop(&geometry, 2),
         Some(PixelRect {
             x: 954,
             y: 18,
@@ -245,11 +245,11 @@ fn front_trim_crop_matches_the_native_bleed_png() {
             height: 1296,
         })
     );
-    assert_eq!(geometry.front_trim_crop(0), None);
+    assert_eq!(front_trim_crop(&geometry, 0), None);
 
     let wider = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
     assert_eq!(
-        wider.front_trim_crop(2),
+        front_trim_crop(&wider, 2),
         Some(PixelRect {
             x: 990,
             y: 18,
@@ -296,7 +296,7 @@ fn template_baseline_reads_the_proof_page_and_fold_guides() {
 fn template_shift_moves_front_by_the_delta_and_spine_by_half() {
     let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
     let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
-    let shift = geometry.template_shift(&baseline);
+    let shift = template_shift(&geometry, &baseline);
     close(shift.page_width_delta_mm, 6.35);
     close(shift.front_by_mm, 6.35);
     close(shift.spine_by_mm, 3.175);
@@ -337,7 +337,7 @@ fn template_facts() -> TemplateFacts {
         page_width_pt: 900.0,
         page_height_pt: 648.0,
         fold_guides_x_pt: vec![432.0, 468.0],
-        panels: CoverPanelRole::ALL
+        panels: PanelRole::ALL
             .into_iter()
             .map(|role| TemplatePanelFact {
                 name: role.name().to_string(),
@@ -370,7 +370,7 @@ fn template_conformance_reports_missing_roles_and_field_placement() {
     let mut facts = template_facts();
     facts
         .panels
-        .retain(|panel| panel.role != Some(CoverPanelRole::Spine));
+        .retain(|panel| panel.role != Some(PanelRole::Spine));
     facts.fields.retain(|field| field.name != "Author");
     let title = facts
         .fields

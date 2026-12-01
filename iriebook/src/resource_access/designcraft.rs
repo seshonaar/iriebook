@@ -11,9 +11,10 @@
 use crate::resource_access::command;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_template::{
-    CoverPanelRole, TemplateFacts, TemplateField, TemplatePanelFact, panel_role_from_name,
+    TemplateFacts, TemplateField, TemplatePanelFact, panel_role_from_name,
 };
 use crate::utilities::error::IrieBookError;
+use crate::utilities::print_cover::PanelRole;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -114,7 +115,7 @@ impl DesignCraftInspection {
         }
     }
 
-    pub fn panels_in_role(&self, role: CoverPanelRole) -> Vec<&TemplatePanelFact> {
+    pub fn panels_in_role(&self, role: PanelRole) -> Vec<&TemplatePanelFact> {
         self.panels
             .iter()
             .filter(|panel| panel.role == Some(role))
@@ -632,7 +633,7 @@ fn parse_command_results(stdout: &str, expected: usize) -> Result<Vec<Value>, St
 
 fn collect_panels(
     items: &[RawItem],
-    inherited: Option<CoverPanelRole>,
+    inherited: Option<PanelRole>,
     output: &mut Vec<TemplatePanelFact>,
 ) {
     for item in items {

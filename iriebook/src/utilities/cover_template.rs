@@ -3,41 +3,22 @@
 //! The DesignCraft adapter reports these facts. The print-cover engine owns the
 //! conformance decision and the target geometry.
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum CoverPanelRole {
-    Back,
-    Front,
-    Spine,
-    Background,
-}
-
-impl CoverPanelRole {
-    pub const ALL: [Self; 4] = [Self::Back, Self::Front, Self::Spine, Self::Background];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Back => "back",
-            Self::Front => "front",
-            Self::Spine => "spine",
-            Self::Background => "background",
-        }
-    }
-}
+use crate::utilities::print_cover::PanelRole;
 
 /// Map a template item or group name to the role it declares.
-pub fn panel_role_from_name(name: &str) -> Option<CoverPanelRole> {
+pub fn panel_role_from_name(name: &str) -> Option<PanelRole> {
     let normalized = name.trim().to_ascii_lowercase();
     if normalized == "spine" || normalized.starts_with("spine ") {
-        Some(CoverPanelRole::Spine)
+        Some(PanelRole::Spine)
     } else if normalized == "front" || normalized.starts_with("front ") {
-        Some(CoverPanelRole::Front)
+        Some(PanelRole::Front)
     } else if normalized == "back" || normalized.starts_with("back ") {
-        Some(CoverPanelRole::Back)
+        Some(PanelRole::Back)
     } else if normalized == "background"
         || normalized == "full-bleed background"
         || normalized == "full bleed background"
     {
-        Some(CoverPanelRole::Background)
+        Some(PanelRole::Background)
     } else {
         None
     }
@@ -47,7 +28,7 @@ pub fn panel_role_from_name(name: &str) -> Option<CoverPanelRole> {
 pub struct TemplatePanelFact {
     pub name: String,
     pub kind: String,
-    pub role: Option<CoverPanelRole>,
+    pub role: Option<PanelRole>,
     pub bounds_pt: Option<[f64; 4]>,
 }
 

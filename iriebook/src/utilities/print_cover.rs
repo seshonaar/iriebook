@@ -11,6 +11,27 @@ pub const MM_PER_POINT: f64 = 25.4 / 72.0;
 /// Allowed rounding difference when comparing template measurements.
 pub const LENGTH_TOLERANCE_MM: f64 = 0.25;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PanelRole {
+    Back,
+    Front,
+    Spine,
+    Background,
+}
+
+impl PanelRole {
+    pub const ALL: [Self; 4] = [Self::Back, Self::Front, Self::Spine, Self::Background];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Back => "back",
+            Self::Front => "front",
+            Self::Spine => "spine",
+            Self::Background => "background",
+        }
+    }
+}
+
 pub fn points_to_mm(points: f64) -> f64 {
     points * MM_PER_POINT
 }
@@ -59,6 +80,32 @@ pub struct Rect {
     pub bottom: f64,
 }
 
+impl PaperbackWrapGeometry {
+    pub fn page_size_points(&self) -> (f64, f64) {
+        (
+            mm_to_points(self.page_width_mm),
+            mm_to_points(self.page_height_mm),
+        )
+    }
+
+    pub fn fold_guides_points(&self) -> [f64; 2] {
+        [
+            mm_to_points(self.fold_guides_x_mm[0]),
+            mm_to_points(self.fold_guides_x_mm[1]),
+        ]
+    }
+
+    /// `[left, top, right, bottom]` in points, ready for a PDF box or DesignCraft bounds.
+    pub fn bleed_bounds_points(&self) -> [f64; 4] {
+        [
+            mm_to_points(self.bleed_bounds.left),
+            mm_to_points(self.bleed_bounds.top),
+            mm_to_points(self.bleed_bounds.right),
+            mm_to_points(self.bleed_bounds.bottom),
+        ]
+    }
+}
+
 impl Rect {
     pub fn width(&self) -> f64 {
         self.right - self.left
@@ -66,24 +113,6 @@ impl Rect {
 
     pub fn height(&self) -> f64 {
         self.bottom - self.top
-    }
-
-    /// How far `inner` extends outside `self` on each side. Zero means inside.
-    pub fn overflow_from(&self, inner: &Rect) -> RectOverflow {
-        RectOverflow {
-            left_mm: (self.left - inner.left).max(0.0),
-            top_mm: (self.top - inner.top).max(0.0),
-            right_mm: (inner.right - self.right).max(0.0),
-            bottom_mm: (inner.bottom - self.bottom).max(0.0),
-        }
-    }
-
-    pub fn contains_with_tolerance(&self, inner: &Rect, tolerance_mm: f64) -> bool {
-        let overflow = self.overflow_from(inner);
-        overflow.left_mm <= tolerance_mm
-            && overflow.top_mm <= tolerance_mm
-            && overflow.right_mm <= tolerance_mm
-            && overflow.bottom_mm <= tolerance_mm
     }
 }
 

@@ -1,7 +1,8 @@
 use super::*;
 use crate::engines::print_cover::read_template_baseline;
 use crate::utilities::cover_metadata::CoverMergeFields;
-use crate::utilities::cover_template::{CoverPanelRole, panel_role_from_name};
+use crate::utilities::cover_template::panel_role_from_name;
+use crate::utilities::print_cover::PanelRole;
 use crate::utilities::print_cover::PaperTrim;
 use serde_json::json;
 use std::fs::File;
@@ -138,7 +139,7 @@ fn reads_document_guides_fields_and_clean_resources() {
     assert_eq!(inspection.fold_guides_x_pt, vec![432.0, 468.0]);
     assert!(inspection.blocking_issues().is_empty());
     assert_eq!(inspection.fields.len(), 5);
-    let spine_items = inspection.panels_in_role(CoverPanelRole::Spine);
+    let spine_items = inspection.panels_in_role(PanelRole::Spine);
     assert!(spine_items.iter().any(|item| item.name == "Spine Title"));
 
     let baseline = read_template_baseline(
@@ -181,7 +182,7 @@ fn inspection_reads_grouped_children_for_spine_roles() {
     let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
 
     let inspection = cli.inspect_template(&template).unwrap();
-    let spine = inspection.panels_in_role(CoverPanelRole::Spine);
+    let spine = inspection.panels_in_role(PanelRole::Spine);
     assert!(spine.iter().any(|item| item.name == "Spine Title"));
 }
 
@@ -428,22 +429,13 @@ fn front_render_rejects_a_missing_or_invalid_png_export() {
 
 #[test]
 fn panel_roles_cover_the_template_contract_and_case_variants() {
-    assert_eq!(panel_role_from_name("back"), Some(CoverPanelRole::Back));
-    assert_eq!(
-        panel_role_from_name("Back Blurb"),
-        Some(CoverPanelRole::Back)
-    );
-    assert_eq!(
-        panel_role_from_name("Front Title"),
-        Some(CoverPanelRole::Front)
-    );
-    assert_eq!(
-        panel_role_from_name("Spine Title"),
-        Some(CoverPanelRole::Spine)
-    );
+    assert_eq!(panel_role_from_name("back"), Some(PanelRole::Back));
+    assert_eq!(panel_role_from_name("Back Blurb"), Some(PanelRole::Back));
+    assert_eq!(panel_role_from_name("Front Title"), Some(PanelRole::Front));
+    assert_eq!(panel_role_from_name("Spine Title"), Some(PanelRole::Spine));
     assert_eq!(
         panel_role_from_name("Full-Bleed Background"),
-        Some(CoverPanelRole::Background)
+        Some(PanelRole::Background)
     );
     assert_eq!(panel_role_from_name("Unrelated"), None);
 }
