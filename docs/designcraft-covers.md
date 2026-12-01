@@ -234,11 +234,14 @@ Distinct `data-error-code` values: `missing_template`, `unreadable_template`,
 `missing_executable`, `missing_metadata`, `overset`, `resource_failure`,
 `spine_safety`, `render_failed`, `export_failed`.
 
-Rust seam entry point: `iriebook_ui_common::cover_panel::production_workflow()`
+Rust seam entry points: `iriebook_ui_common::cover_panel::production_workflow()`
 builds the real DesignCraft adapter set, and the same module exposes
 `save_setup`, `preview_front`, `preview_wrap`, `export_wrap`, `adopt_front`, and
 `panel_state` for a book path. Acceptance can drive that seam against its own
-fixture without duplicating adapter wiring.
+fixture without duplicating adapter wiring; a standalone caller against the
+public `DesignCraftInspector` / `DesignCraftPreflightAccess` /
+`DesignCraftFrontRenderer` traits is also valid and does not require a
+production entry point.
 
 Fixture seeding is supported through the documented
 `docs/designcraft-cover-storage-format.md` config and template paths; acceptance
@@ -347,7 +350,7 @@ owed. No native run starts before that handoff.
   the export state uses `never_exported`; and storage now records
   printer/interior/cover labels, binding, PDF standard, geometry version, and
   render-contract version in the snapshot.
-- E2E headless acceptance at `a67f7f3` passed with no native run and no integrated seal; the coordinator independently confirmed the same evidence. The run covered: real CLI-authored A36/A54/B fixtures, ordered guides, named groups, inline base64 source with zero CSV files, merge uses, preflight separation (including emptyText vs overset), unchanged master hash, front crops `864 × 1296` pixel-identical across A36/A54, and overset not blocking the ebook front. Evidence: `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`. Actionable finding: artwork density must be declared; the same PNG at 72 ppi clipped while 300 ppi was stable. The contract now records this authoring fact and print acceptance preserves effective PPI reporting. That run predates the manager/UI slice; current-HEAD seam acceptance is requested.
+- E2E headless acceptance at `a67f7f3` passed with no native run and no integrated seal; the coordinator independently confirmed the same evidence. The run covered real CLI-authored A36/A54/B fixtures, ordered guides, named groups, inline base64 source with zero CSV files, merge uses, preflight separation (including emptyText vs overset), unchanged master hash, and front crops `864 × 1296` pixel-identical across A36/A54. The overset case proved only that the CLI renders/exports a PNG with overset: B's long title also overflowed the front, so it does not demonstrate print-only overset and A4 remains unproven. The corrected plan requires B to keep a short front title with forced overset confined to the back blurb or a separately constrained spine, and A4 asserts the front rendered from a print-only-overset wrap is pixel-identical to the clean A front. Evidence: `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`. Actionable finding: artwork density must be declared; the same PNG at 72 ppi clipped while 300 ppi was stable. The contract now records this authoring fact and print acceptance preserves effective PPI reporting. That run predates the manager/UI slice; current-HEAD seam acceptance is requested.
 - Manager tests now pin the separation the headless run flagged: an ebook front with `oversetStories = 2` still crops to a decodable `864 × 1296` image, while the same print-only overset blocks wrap export with `overset`. A PNG emitted for an overset document is not treated as proof that the printed front is valid.
 - Compiled seam cleared: `cover_panel::production_workflow()` exposes the real adapter composition used by AppState, so acceptance can run the Rust manager against a real fixture instead of staying command-level.
 - Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → gated wrap preview → PDF/X-4 export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
