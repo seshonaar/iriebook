@@ -1,10 +1,12 @@
 //! DesignCraft resource adapter.
 //!
-//! The workflow talks to this port, never to the executable directly. Inspection is
-//! read-only: it opens the template in the CLI process, asks for document geometry,
-//! guides, merge fields, fonts, links, and preflight, and returns one report. The
-//! template archive is validated before the CLI runs so a corrupt or non-DesignCraft
-//! file fails with an actionable message instead of a renderer error.
+//! The workflow talks to capability-specific ports, never to the executable
+//! directly. Template inspection is read-only: it opens the template in the CLI
+//! process and asks for document geometry, guides, merge fields, fonts, and links.
+//! Preflight and front rendering are separate capabilities so the ebook path never
+//! receives print-only operations. The template archive is validated before the
+//! CLI runs so a corrupt or non-DesignCraft file fails with an actionable message
+//! instead of a renderer error.
 
 use crate::resource_access::command;
 use crate::utilities::error::IrieBookError;
@@ -108,7 +110,6 @@ pub struct DesignCraftInspection {
     pub data_fields: Vec<DesignCraftDataField>,
     pub fonts: Vec<DesignCraftFontStatus>,
     pub links: Vec<DesignCraftLinkStatus>,
-    pub preflight: DesignCraftPreflight,
 }
 
 /// Edition metadata passed to the template's native merge fields.
@@ -348,21 +349,6 @@ impl DesignCraftInspection {
                 ));
             }
         }
-        for issue in &self.preflight.issues {
-            let is_error = issue.severity.eq_ignore_ascii_case("error");
-            let resource_issue = if is_error {
-                DesignCraftResourceIssue::error(
-                    DesignCraftResourceIssueKind::Preflight,
-                    format!("DesignCraft preflight: {}", issue.message),
-                )
-            } else {
-                DesignCraftResourceIssue::warning(
-                    DesignCraftResourceIssueKind::Preflight,
-                    format!("DesignCraft preflight: {}", issue.message),
-                )
-            };
-            issues.push(resource_issue);
-        }
         issues
     }
 
@@ -397,7 +383,6 @@ pub enum DesignCraftResourceIssueKind {
     BitmapFont,
     BrokenLink,
     ModifiedLink,
-    Preflight,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -425,10 +410,19 @@ impl DesignCraftResourceIssue {
     }
 }
 
-/// The injected port. Consumers depend only on this trait.
-pub trait DesignCraftAccess: Send + Sync {
+/// Template inspection capability. It never renders or mutates a document.
+pub trait DesignCraftInspector: Send + Sync {
     fn executable_version(&self) -> Result<DesignCraftVersion, IrieBookError>;
     fn inspect_template(&self, template: &Path) -> Result<DesignCraftInspection, IrieBookError>;
+}
+
+/// Print preflight capability. The ebook-front path does not receive this port.
+pub trait DesignCraftPreflightAccess: Send + Sync {
+    fn preflight_template(&self, template: &Path) -> Result<DesignCraftPreflight, IrieBookError>;
+}
+
+/// Ebook-front render/merge capability.
+pub trait DesignCraftFrontRenderer: Send + Sync {
     fn render_front_png(
         &self,
         template: &Path,
@@ -532,7 +526,7 @@ impl DesignCraftCli {
     }
 }
 
-impl DesignCraftAccess for DesignCraftCli {
+impl DesignCraftInspector for DesignCraftCli {
     fn executable_version(&self) -> Result<DesignCraftVersion, IrieBookError> {
         let mut invocation = Command::new(&self.executable);
         command::remove_appimage_environment(&mut invocation);
@@ -574,12 +568,11 @@ impl DesignCraftAccess for DesignCraftCli {
                 "data.fields",
                 "font.list",
                 "links.list",
-                "preflight.run",
             ],
         )?;
-        if results.len() < 6 {
+        if results.len() < 5 {
             return Err(IrieBookError::DesignCraftCommand(format!(
-                "expected 6 inspection results, received {}",
+                "expected 5 inspection results, received {}",
                 results.len()
             )));
         }
@@ -589,7 +582,6 @@ impl DesignCraftAccess for DesignCraftCli {
         let fields: Vec<RawField> = from_value(&results[2], "data.fields")?;
         let fonts: Vec<RawFont> = from_value(&results[3], "font.list")?;
         let links: Vec<RawLink> = from_value(&results[4], "links.list")?;
-        let preflight: RawPreflight = from_value(&results[5], "preflight.run")?;
 
         let fold_guides_x_pt = guides
             .into_iter()
@@ -644,24 +636,40 @@ impl DesignCraftAccess for DesignCraftCli {
                     refused: link.refused,
                 })
                 .collect(),
-            preflight: DesignCraftPreflight {
-                errors: preflight.errors,
-                warnings: preflight.warnings,
-                issues: preflight
-                    .issues
-                    .into_iter()
-                    .map(|issue| DesignCraftPreflightIssue {
-                        severity: issue.severity,
-                        kind: issue.kind,
-                        message: issue.message,
-                        item: issue.item,
-                        page: issue.page,
-                    })
-                    .collect(),
-            },
         })
     }
+}
 
+impl DesignCraftPreflightAccess for DesignCraftCli {
+    fn preflight_template(&self, template: &Path) -> Result<DesignCraftPreflight, IrieBookError> {
+        validate_template_archive(template)?;
+        self.ensure_supported()?;
+        let results = self.run_commands(template, &["preflight.run"])?;
+        let raw: RawPreflight = from_value(
+            results.last().ok_or_else(|| {
+                IrieBookError::DesignCraftCommand("preflight.run returned no result".to_string())
+            })?,
+            "preflight.run",
+        )?;
+        Ok(DesignCraftPreflight {
+            errors: raw.errors,
+            warnings: raw.warnings,
+            issues: raw
+                .issues
+                .into_iter()
+                .map(|issue| DesignCraftPreflightIssue {
+                    severity: issue.severity,
+                    kind: issue.kind,
+                    message: issue.message,
+                    item: issue.item,
+                    page: issue.page,
+                })
+                .collect(),
+        })
+    }
+}
+
+impl DesignCraftFrontRenderer for DesignCraftCli {
     fn render_front_png(
         &self,
         template: &Path,

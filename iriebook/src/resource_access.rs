@@ -62,7 +62,8 @@ pub mod workspace_walk;
 // Re-export commonly used types for convenience
 pub use credential_storage::CredentialStore;
 pub use designcraft::{
-    DesignCraftAccess, DesignCraftCli, DesignCraftInspection, DesignCraftVersion,
+    DesignCraftCli, DesignCraftFrontRenderer, DesignCraftInspection, DesignCraftInspector,
+    DesignCraftPreflightAccess, DesignCraftVersion,
 };
 pub use diff_source::{DiffSource, DiffSourceAccess};
 pub use git::GitClient;

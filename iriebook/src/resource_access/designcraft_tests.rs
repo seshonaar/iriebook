@@ -1,5 +1,6 @@
 use super::*;
-use crate::engines::print_cover::{PaperTrim, read_template_baseline};
+use crate::engines::print_cover::read_template_baseline;
+use crate::utilities::print_cover::PaperTrim;
 use serde_json::json;
 use std::fs::File;
 use std::io::Write;
@@ -44,7 +45,6 @@ fn inspection_results(
     fields: Value,
     fonts: Value,
     links: Value,
-    preflight: Value,
 ) -> Value {
     json!([
         {
@@ -55,8 +55,7 @@ fn inspection_results(
         fold_guides,
         fields,
         fonts,
-        links,
-        preflight
+        links
     ])
 }
 
@@ -120,7 +119,6 @@ fn reads_document_guides_fields_and_clean_resources() {
         default_fields(),
         json!([]),
         json!([]),
-        json!({"errors":0,"warnings":0,"issues":[]}),
     );
     let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
 
@@ -172,7 +170,6 @@ fn reports_missing_regions_and_required_fields() {
         json!([{"kind":"text","name":"Title","uses":1}]),
         json!([]),
         json!([]),
-        json!({"errors":0,"warnings":0,"issues":[]}),
     );
     let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
 
@@ -202,7 +199,7 @@ fn reports_missing_regions_and_required_fields() {
 
 #[cfg(unix)]
 #[test]
-fn reports_fonts_links_and_preflight_problems() {
+fn reports_font_and_link_problems() {
     let directory = TempDir::new().unwrap();
     let template = valid_template(&directory);
     let results = inspection_results(
@@ -222,9 +219,6 @@ fn reports_fonts_links_and_preflight_problems() {
             {"asset":32,"name":"front.png","path":"/private/front.png","storage":"linked",
              "status":"missing","refused":"file not found"}
         ]),
-        json!({"errors":1,"warnings":0,"issues":[
-            {"severity":"error","kind":"overset","message":"Overset text: 20 characters","item":14,"page":0}
-        ]}),
     );
     let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
 
@@ -245,11 +239,27 @@ fn reports_fonts_links_and_preflight_problems() {
             .iter()
             .any(|issue| issue.kind == DesignCraftResourceIssueKind::BrokenLink)
     );
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue.kind == DesignCraftResourceIssueKind::Preflight)
-    );
+}
+
+#[cfg(unix)]
+#[test]
+fn preflight_reports_overset_and_missing_resources() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = json!({
+        "errors": 1,
+        "warnings": 0,
+        "issues": [
+            {"severity": "error", "kind": "overset", "message": "Overset text: 20 characters", "item": 14, "page": 0}
+        ]
+    });
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let preflight = cli.preflight_template(&template).unwrap();
+    assert_eq!(preflight.errors, 1);
+    assert_eq!(preflight.issues.len(), 1);
+    assert_eq!(preflight.issues[0].kind, "overset");
+    assert_eq!(preflight.issues[0].item, Some(14));
 }
 
 #[cfg(unix)]
@@ -265,7 +275,6 @@ fn reports_page_count_facing_and_fold_guide_problems() {
         default_fields(),
         json!([]),
         json!([]),
-        json!({"errors":0,"warnings":0,"issues":[]}),
     );
     let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
 
