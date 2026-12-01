@@ -1,4 +1,8 @@
 use super::*;
+use crate::utilities::cover_template::{
+    CoverPanelRole, TemplateFacts, TemplateField, TemplatePanelFact, TemplateProblemKind,
+};
+use crate::utilities::print_cover::*;
 use proptest::prelude::*;
 
 fn close(actual: f64, expected: f64) {
@@ -324,6 +328,92 @@ fn template_page_height_and_both_panel_widths_must_match_the_requested_trim() {
         }
         other => panic!("unexpected result: {other:?}"),
     }
+}
+
+fn template_facts() -> TemplateFacts {
+    TemplateFacts {
+        page_count: 1,
+        facing_pages: false,
+        page_width_pt: 900.0,
+        page_height_pt: 648.0,
+        fold_guides_x_pt: vec![432.0, 468.0],
+        panels: CoverPanelRole::ALL
+            .into_iter()
+            .map(|role| TemplatePanelFact {
+                name: role.name().to_string(),
+                kind: "<group>".to_string(),
+                role: Some(role),
+                bounds_pt: None,
+            })
+            .collect(),
+        fields: ["Title", "Author", "Series", "Volume", "Blurb"]
+            .into_iter()
+            .map(|name| TemplateField {
+                name: name.to_string(),
+                uses: if name == "Title" || name == "Author" {
+                    2
+                } else {
+                    1
+                },
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn template_conformance_accepts_the_contract_fixture_shape() {
+    assert!(check_template_conformance(&template_facts(), six_by_nine()).is_empty());
+}
+
+#[test]
+fn template_conformance_reports_missing_roles_and_field_placement() {
+    let mut facts = template_facts();
+    facts
+        .panels
+        .retain(|panel| panel.role != Some(CoverPanelRole::Spine));
+    facts.fields.retain(|field| field.name != "Author");
+    let title = facts
+        .fields
+        .iter_mut()
+        .find(|field| field.name == "Title")
+        .unwrap();
+    title.uses = 1;
+
+    let problems = check_template_conformance(&facts, six_by_nine());
+    assert!(problems.iter().any(|problem| {
+        problem.kind == TemplateProblemKind::MissingPanel && problem.message.contains("spine")
+    }));
+    assert!(problems.iter().any(|problem| {
+        problem.kind == TemplateProblemKind::MissingField && problem.message.contains("Author")
+    }));
+    assert!(problems.iter().any(|problem| {
+        problem.kind == TemplateProblemKind::FieldPlacement && problem.message.contains("Title")
+    }));
+}
+
+#[test]
+fn template_conformance_reports_page_facing_and_guide_problems() {
+    let mut facts = template_facts();
+    facts.page_count = 2;
+    facts.facing_pages = true;
+    facts.fold_guides_x_pt = vec![432.0];
+
+    let problems = check_template_conformance(&facts, six_by_nine());
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.kind == TemplateProblemKind::PageCount)
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.kind == TemplateProblemKind::FacingPages)
+    );
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.kind == TemplateProblemKind::FoldGuides)
+    );
 }
 
 #[test]

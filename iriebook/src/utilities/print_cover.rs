@@ -175,63 +175,6 @@ pub struct PixelRect {
     pub height: u32,
 }
 
-impl PaperbackWrapGeometry {
-    /// Crop the front trim from a bleed-inclusive native render.
-    ///
-    /// DesignCraft's `--export` includes the page's bleed. The front panel's trim
-    /// starts at the front-side fold and the top trim, both offset by the bleed.
-    pub fn front_trim_crop(&self, scale: u32) -> Option<PixelRect> {
-        if scale == 0 {
-            return None;
-        }
-        let scale = scale as f64;
-        let x = ((self.bleed.left_mm + self.front_panel.left) * POINTS_PER_MM * scale).round();
-        let y = (self.bleed.top_mm * POINTS_PER_MM * scale).round();
-        let width = (self.trim.width_mm * POINTS_PER_MM * scale).round();
-        let height = (self.trim.height_mm * POINTS_PER_MM * scale).round();
-        Some(PixelRect {
-            x: x.max(0.0) as u32,
-            y: y.max(0.0) as u32,
-            width: width.max(0.0) as u32,
-            height: height.max(0.0) as u32,
-        })
-    }
-
-    pub fn page_size_points(&self) -> (f64, f64) {
-        (
-            mm_to_points(self.page_width_mm),
-            mm_to_points(self.page_height_mm),
-        )
-    }
-
-    pub fn fold_guides_points(&self) -> [f64; 2] {
-        [
-            mm_to_points(self.fold_guides_x_mm[0]),
-            mm_to_points(self.fold_guides_x_mm[1]),
-        ]
-    }
-
-    /// `[left, top, right, bottom]` in points, ready for a PDF box or DesignCraft bounds.
-    pub fn bleed_bounds_points(&self) -> [f64; 4] {
-        [
-            mm_to_points(self.bleed_bounds.left),
-            mm_to_points(self.bleed_bounds.top),
-            mm_to_points(self.bleed_bounds.right),
-            mm_to_points(self.bleed_bounds.bottom),
-        ]
-    }
-
-    /// Distances a template built for `baseline` must move when the requested spine differs.
-    pub fn template_shift(&self, baseline: &TemplateBaseline) -> TemplateShift {
-        let delta = self.spine_width_mm - baseline.spine_width_mm;
-        TemplateShift {
-            page_width_delta_mm: delta,
-            front_by_mm: delta,
-            spine_by_mm: delta / 2.0,
-        }
-    }
-}
-
 /// The template's authored baseline declaration: page size and the ordered
 /// design/fold guides. This is validated against the fixed trim contract; it is
 /// not the printer target geometry.

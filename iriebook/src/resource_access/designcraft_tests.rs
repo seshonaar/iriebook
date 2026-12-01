@@ -1,5 +1,7 @@
 use super::*;
 use crate::engines::print_cover::read_template_baseline;
+use crate::utilities::cover_metadata::CoverMergeFields;
+use crate::utilities::cover_template::{CoverPanelRole, panel_role_from_name};
 use crate::utilities::print_cover::PaperTrim;
 use serde_json::json;
 use std::fs::File;
@@ -134,11 +136,9 @@ fn reads_document_guides_fields_and_clean_resources() {
     assert_eq!(inspection.page_count, 1);
     assert!(!inspection.facing_pages);
     assert_eq!(inspection.fold_guides_x_pt, vec![432.0, 468.0]);
-    assert!(inspection.missing_regions().is_empty());
-    assert!(inspection.missing_required_fields().is_empty());
     assert!(inspection.blocking_issues().is_empty());
-    assert_eq!(inspection.data_fields.len(), 5);
-    let spine_items = inspection.region_items(DesignCraftRegion::Spine);
+    assert_eq!(inspection.fields.len(), 5);
+    let spine_items = inspection.panels_in_role(CoverPanelRole::Spine);
     assert!(spine_items.iter().any(|item| item.name == "Spine Title"));
 
     let baseline = read_template_baseline(
@@ -181,52 +181,8 @@ fn inspection_reads_grouped_children_for_spine_roles() {
     let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
 
     let inspection = cli.inspect_template(&template).unwrap();
-    let spine = inspection.region_items(DesignCraftRegion::Spine);
+    let spine = inspection.panels_in_role(CoverPanelRole::Spine);
     assert!(spine.iter().any(|item| item.name == "Spine Title"));
-    assert!(!inspection.missing_regions().contains(&"spine"));
-}
-
-#[cfg(unix)]
-#[test]
-fn reports_missing_regions_and_required_fields() {
-    let directory = TempDir::new().unwrap();
-    let template = valid_template(&directory);
-    let results = inspection_results(
-        1,
-        false,
-        json!([
-            {"orientation":"vertical","position":432.0},
-            {"orientation":"vertical","position":468.0}
-        ]),
-        json!([{"name":"front","kind":"<group>","bounds":[468.0,0.0,900.0,648.0]}]),
-        json!([{"kind":"text","name":"Title","uses":1}]),
-        json!([]),
-        json!([]),
-    );
-    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
-
-    let inspection = cli.inspect_template(&template).unwrap();
-    assert_eq!(
-        inspection.missing_regions(),
-        vec!["back", "spine", "background"]
-    );
-    assert_eq!(inspection.missing_required_fields(), vec!["Author"]);
-    let issues = inspection.blocking_issues();
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue.kind == DesignCraftResourceIssueKind::MissingRegion)
-    );
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue.kind == DesignCraftResourceIssueKind::MissingDataField)
-    );
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue.kind == DesignCraftResourceIssueKind::FieldPlacement)
-    );
 }
 
 #[cfg(unix)]
@@ -292,41 +248,6 @@ fn preflight_reports_overset_and_missing_resources() {
     assert_eq!(preflight.issues.len(), 1);
     assert_eq!(preflight.issues[0].kind, "overset");
     assert_eq!(preflight.issues[0].item, Some(14));
-}
-
-#[cfg(unix)]
-#[test]
-fn reports_page_count_facing_and_fold_guide_problems() {
-    let directory = TempDir::new().unwrap();
-    let template = valid_template(&directory);
-    let results = inspection_results(
-        2,
-        true,
-        json!([{"orientation":"vertical","position":432.0}]),
-        default_items(),
-        default_fields(),
-        json!([]),
-        json!([]),
-    );
-    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
-
-    let inspection = cli.inspect_template(&template).unwrap();
-    let issues = inspection.blocking_issues();
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue.kind == DesignCraftResourceIssueKind::PageCount)
-    );
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue.kind == DesignCraftResourceIssueKind::FacingPages)
-    );
-    assert!(
-        issues
-            .iter()
-            .any(|issue| issue.kind == DesignCraftResourceIssueKind::FoldGuides)
-    );
 }
 
 #[test]
@@ -430,7 +351,7 @@ fn stages_merges_and_exports_a_bleed_png() {
     let image = image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255]));
     image.save(&output).unwrap();
     let cli = DesignCraftCli::new(fake_cli(&directory, &script));
-    let merge = DesignCraftMergeData::new("Synthetic Title", "Synthetic Author")
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author")
         .with_blurb("Line one.\nLine two.");
 
     let render = cli.render_front_png(&template, &output, &merge, 2).unwrap();
@@ -461,21 +382,11 @@ fn front_render_requires_title_and_author() {
     let output = directory.path().join("front.png");
     let cli = DesignCraftCli::new(fake_cli(&directory, "#!/bin/sh\nexit 0\n"));
     let error = cli
-        .render_front_png(
-            &template,
-            &output,
-            &DesignCraftMergeData::new("", "Author"),
-            2,
-        )
+        .render_front_png(&template, &output, &CoverMergeFields::new("", "Author"), 2)
         .unwrap_err();
     assert!(matches!(error, IrieBookError::DesignCraftMerge(_)));
     let error = cli
-        .render_front_png(
-            &template,
-            &output,
-            &DesignCraftMergeData::new("Title", " "),
-            2,
-        )
+        .render_front_png(&template, &output, &CoverMergeFields::new("Title", " "), 2)
         .unwrap_err();
     assert!(matches!(error, IrieBookError::DesignCraftMerge(_)));
 }
@@ -496,7 +407,7 @@ fn front_render_rejects_a_missing_or_invalid_png_export() {
         .render_front_png(
             &template,
             &output,
-            &DesignCraftMergeData::new("Title", "Author"),
+            &CoverMergeFields::new("Title", "Author"),
             2,
         )
         .unwrap_err();
@@ -508,7 +419,7 @@ fn front_render_rejects_a_missing_or_invalid_png_export() {
         .render_front_png(
             &template,
             &invalid,
-            &DesignCraftMergeData::new("Title", "Author"),
+            &CoverMergeFields::new("Title", "Author"),
             2,
         )
         .unwrap_err();
@@ -516,25 +427,25 @@ fn front_render_rejects_a_missing_or_invalid_png_export() {
 }
 
 #[test]
-fn region_names_cover_the_template_contract_and_case_variants() {
-    assert_eq!(region_from_name("back"), Some(DesignCraftRegion::Back));
+fn panel_roles_cover_the_template_contract_and_case_variants() {
+    assert_eq!(panel_role_from_name("back"), Some(CoverPanelRole::Back));
     assert_eq!(
-        region_from_name("Back Blurb"),
-        Some(DesignCraftRegion::Back)
+        panel_role_from_name("Back Blurb"),
+        Some(CoverPanelRole::Back)
     );
     assert_eq!(
-        region_from_name("Front Title"),
-        Some(DesignCraftRegion::Front)
+        panel_role_from_name("Front Title"),
+        Some(CoverPanelRole::Front)
     );
     assert_eq!(
-        region_from_name("Spine Title"),
-        Some(DesignCraftRegion::Spine)
+        panel_role_from_name("Spine Title"),
+        Some(CoverPanelRole::Spine)
     );
     assert_eq!(
-        region_from_name("Full-Bleed Background"),
-        Some(DesignCraftRegion::Background)
+        panel_role_from_name("Full-Bleed Background"),
+        Some(CoverPanelRole::Background)
     );
-    assert_eq!(region_from_name("Unrelated"), None);
+    assert_eq!(panel_role_from_name("Unrelated"), None);
 }
 
 #[test]

@@ -9,6 +9,10 @@
 //! instead of a renderer error.
 
 use crate::resource_access::command;
+use crate::utilities::cover_metadata::CoverMergeFields;
+use crate::utilities::cover_template::{
+    CoverPanelRole, TemplateFacts, TemplateField, TemplatePanelFact, panel_role_from_name,
+};
 use crate::utilities::error::IrieBookError;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -24,40 +28,6 @@ pub use archive::{
 };
 
 pub const DEFAULT_EXECUTABLE: &str = "designcraft-cli";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DesignCraftRegion {
-    Back,
-    Front,
-    Spine,
-    Background,
-}
-
-impl DesignCraftRegion {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Back => "back",
-            Self::Front => "front",
-            Self::Spine => "spine",
-            Self::Background => "background",
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct DesignCraftNamedItem {
-    pub name: String,
-    pub kind: String,
-    pub bounds_pt: Option<[f64; 4]>,
-    pub region: Option<DesignCraftRegion>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DesignCraftDataField {
-    pub name: String,
-    pub kind: String,
-    pub uses: u32,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesignCraftFontStatus {
@@ -106,76 +76,10 @@ pub struct DesignCraftInspection {
     pub page_width_pt: f64,
     pub page_height_pt: f64,
     pub fold_guides_x_pt: Vec<f64>,
-    pub named_items: Vec<DesignCraftNamedItem>,
-    pub data_fields: Vec<DesignCraftDataField>,
+    pub panels: Vec<TemplatePanelFact>,
+    pub fields: Vec<TemplateField>,
     pub fonts: Vec<DesignCraftFontStatus>,
     pub links: Vec<DesignCraftLinkStatus>,
-}
-
-/// Edition metadata passed to the template's native merge fields.
-///
-/// Optional fields are serialized as explicit empty strings so a template's
-/// placeholders are removed rather than left showing their authored sample text.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct DesignCraftMergeData {
-    pub title: String,
-    pub series: Option<String>,
-    pub volume: Option<String>,
-    pub author: String,
-    pub blurb: Option<String>,
-}
-
-impl DesignCraftMergeData {
-    pub fn new(title: impl Into<String>, author: impl Into<String>) -> Self {
-        Self {
-            title: title.into(),
-            series: None,
-            volume: None,
-            author: author.into(),
-            blurb: None,
-        }
-    }
-
-    pub fn with_series(mut self, series: impl Into<String>) -> Self {
-        self.series = Some(series.into());
-        self
-    }
-
-    pub fn with_volume(mut self, volume: impl Into<String>) -> Self {
-        self.volume = Some(volume.into());
-        self
-    }
-
-    pub fn with_blurb(mut self, blurb: impl Into<String>) -> Self {
-        self.blurb = Some(blurb.into());
-        self
-    }
-
-    fn validate(&self) -> Result<(), IrieBookError> {
-        if self.title.trim().is_empty() {
-            return Err(IrieBookError::DesignCraftMerge(
-                "the merge record needs a non-empty Title".to_string(),
-            ));
-        }
-        if self.author.trim().is_empty() {
-            return Err(IrieBookError::DesignCraftMerge(
-                "the merge record needs a non-empty Author".to_string(),
-            ));
-        }
-        Ok(())
-    }
-
-    fn payload(&self) -> Value {
-        json!({
-            "rows": [{
-                "Title": self.title,
-                "Series": self.series.clone().unwrap_or_default(),
-                "Volume": self.volume.clone().unwrap_or_default(),
-                "Author": self.author,
-                "Blurb": self.blurb.clone().unwrap_or_default(),
-            }]
-        })
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -197,106 +101,28 @@ pub struct DesignCraftPngRender {
 }
 
 impl DesignCraftInspection {
-    pub fn missing_regions(&self) -> Vec<&'static str> {
-        [
-            DesignCraftRegion::Back,
-            DesignCraftRegion::Front,
-            DesignCraftRegion::Spine,
-            DesignCraftRegion::Background,
-        ]
-        .into_iter()
-        .filter(|region| {
-            !self
-                .named_items
-                .iter()
-                .any(|item| item.region == Some(*region))
-        })
-        .map(DesignCraftRegion::name)
-        .collect()
+    /// Neutral facts for the print-cover engine. No conformance decision is made here.
+    pub fn facts(&self) -> TemplateFacts {
+        TemplateFacts {
+            page_count: self.page_count,
+            facing_pages: self.facing_pages,
+            page_width_pt: self.page_width_pt,
+            page_height_pt: self.page_height_pt,
+            fold_guides_x_pt: self.fold_guides_x_pt.clone(),
+            panels: self.panels.clone(),
+            fields: self.fields.clone(),
+        }
     }
 
-    pub fn missing_required_fields(&self) -> Vec<&'static str> {
-        ["Title", "Author"]
-            .into_iter()
-            .filter(|required| {
-                !self
-                    .data_fields
-                    .iter()
-                    .any(|field| field.name.eq_ignore_ascii_case(required))
-            })
-            .collect()
-    }
-
-    /// Named items in one template region, with their raw page bounds in points.
-    /// Geometry conversion belongs to the print engine, not this resource adapter.
-    pub fn region_items(&self, region: DesignCraftRegion) -> Vec<&DesignCraftNamedItem> {
-        self.named_items
+    pub fn panels_in_role(&self, role: CoverPanelRole) -> Vec<&TemplatePanelFact> {
+        self.panels
             .iter()
-            .filter(|item| item.region == Some(region))
+            .filter(|panel| panel.role == Some(role))
             .collect()
     }
 
     pub fn resource_issues(&self) -> Vec<DesignCraftResourceIssue> {
         let mut issues = Vec::new();
-        if self.page_count != 1 {
-            issues.push(DesignCraftResourceIssue::error(
-                DesignCraftResourceIssueKind::PageCount,
-                format!(
-                    "Template must contain exactly one wrap page; found {}",
-                    self.page_count
-                ),
-            ));
-        }
-        if self.facing_pages {
-            issues.push(DesignCraftResourceIssue::error(
-                DesignCraftResourceIssueKind::FacingPages,
-                "Template is a facing-page document; a paperback wrap needs one non-facing page"
-                    .to_string(),
-            ));
-        }
-        if self.fold_guides_x_pt.len() != 2 {
-            issues.push(DesignCraftResourceIssue::error(
-                DesignCraftResourceIssueKind::FoldGuides,
-                format!(
-                    "Template needs exactly two vertical fold guides; found {}",
-                    self.fold_guides_x_pt.len()
-                ),
-            ));
-        } else if self.fold_guides_x_pt[0] >= self.fold_guides_x_pt[1] {
-            issues.push(DesignCraftResourceIssue::error(
-                DesignCraftResourceIssueKind::FoldGuides,
-                "Template fold guides must be ordered left to right".to_string(),
-            ));
-        }
-
-        for region in self.missing_regions() {
-            issues.push(DesignCraftResourceIssue::error(
-                DesignCraftResourceIssueKind::MissingRegion,
-                format!("Template is missing the named region or group \"{region}\""),
-            ));
-        }
-        for field in self.missing_required_fields() {
-            issues.push(DesignCraftResourceIssue::error(
-                DesignCraftResourceIssueKind::MissingDataField,
-                format!("Template is missing the data-merge field \"{field}\""),
-            ));
-        }
-        for required in ["Title", "Author"] {
-            if let Some(field) = self
-                .data_fields
-                .iter()
-                .find(|field| field.name.eq_ignore_ascii_case(required))
-                .filter(|field| field.uses < 2)
-            {
-                issues.push(DesignCraftResourceIssue::error(
-                    DesignCraftResourceIssueKind::FieldPlacement,
-                    format!(
-                        "Template field \"{required}\" is used {} time(s); bind it on both the front and the spine",
-                        field.uses
-                    ),
-                ));
-            }
-        }
         for font in &self.fonts {
             let label = if font.style.is_empty() {
                 font.family.clone()
@@ -364,6 +190,18 @@ fn status_is(status: Option<&str>, expected: &str) -> bool {
     status.is_some_and(|value| value.eq_ignore_ascii_case(expected))
 }
 
+fn merge_payload(merge: &CoverMergeFields) -> Value {
+    json!({
+        "rows": [{
+            "Title": merge.title,
+            "Series": merge.series.clone().unwrap_or_default(),
+            "Volume": merge.volume.clone().unwrap_or_default(),
+            "Author": merge.author,
+            "Blurb": merge.blurb.clone().unwrap_or_default(),
+        }]
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesignCraftResourceSeverity {
     Error,
@@ -372,12 +210,6 @@ pub enum DesignCraftResourceSeverity {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesignCraftResourceIssueKind {
-    PageCount,
-    FacingPages,
-    FoldGuides,
-    MissingRegion,
-    MissingDataField,
-    FieldPlacement,
     MissingFont,
     RestrictedFont,
     BitmapFont,
@@ -427,7 +259,7 @@ pub trait DesignCraftFrontRenderer: Send + Sync {
         &self,
         template: &Path,
         output: &Path,
-        merge: &DesignCraftMergeData,
+        merge: &CoverMergeFields,
         scale: u32,
     ) -> Result<DesignCraftPngRender, IrieBookError>;
 }
@@ -590,9 +422,9 @@ impl DesignCraftInspector for DesignCraftCli {
             .filter(|position| position.is_finite())
             .collect();
 
-        let mut named_items = Vec::new();
+        let mut panels = Vec::new();
         for spread in &document.spreads {
-            collect_named_items(&spread.items, None, &mut named_items);
+            collect_panels(&spread.items, None, &mut panels);
         }
 
         Ok(DesignCraftInspection {
@@ -603,12 +435,11 @@ impl DesignCraftInspector for DesignCraftCli {
             page_width_pt: document.settings.page_width,
             page_height_pt: document.settings.page_height,
             fold_guides_x_pt,
-            named_items,
-            data_fields: fields
+            panels,
+            fields: fields
                 .into_iter()
-                .map(|field| DesignCraftDataField {
+                .map(|field| TemplateField {
                     name: field.name,
-                    kind: field.kind,
                     uses: field.uses,
                 })
                 .collect(),
@@ -674,10 +505,10 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
         &self,
         template: &Path,
         output: &Path,
-        merge: &DesignCraftMergeData,
+        merge: &CoverMergeFields,
         scale: u32,
     ) -> Result<DesignCraftPngRender, IrieBookError> {
-        merge.validate()?;
+        merge.validate().map_err(IrieBookError::DesignCraftMerge)?;
         if scale == 0 {
             return Err(IrieBookError::DesignCraftMerge(
                 "render scale must be greater than zero".to_string(),
@@ -713,7 +544,7 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
 
         let merge_command = format!(
             "data.merge={}",
-            serde_json::to_string(&merge.payload()).map_err(|error| {
+            serde_json::to_string(&merge_payload(merge)).map_err(|error| {
                 IrieBookError::DesignCraftMerge(format!("could not serialize merge data: {error}"))
             })?
         );
@@ -799,16 +630,16 @@ fn parse_command_results(stdout: &str, expected: usize) -> Result<Vec<Value>, St
         .collect()
 }
 
-fn collect_named_items(
+fn collect_panels(
     items: &[RawItem],
-    inherited: Option<DesignCraftRegion>,
-    output: &mut Vec<DesignCraftNamedItem>,
+    inherited: Option<CoverPanelRole>,
+    output: &mut Vec<TemplatePanelFact>,
 ) {
     for item in items {
-        let own_region = item
+        let own_role = item
             .name
             .as_deref()
-            .and_then(region_from_name)
+            .and_then(panel_role_from_name)
             .or(inherited);
         if let Some(name) = item
             .name
@@ -816,33 +647,15 @@ fn collect_named_items(
             .map(str::trim)
             .filter(|name| !name.is_empty())
         {
-            output.push(DesignCraftNamedItem {
+            output.push(TemplatePanelFact {
                 name: name.to_string(),
                 kind: item.kind.clone(),
                 bounds_pt: item.bounds,
-                region: own_region,
+                role: own_role,
             });
         }
-        collect_named_items(&item.items, own_region, output);
-        collect_named_items(&item.children, own_region, output);
-    }
-}
-
-fn region_from_name(name: &str) -> Option<DesignCraftRegion> {
-    let normalized = name.trim().to_ascii_lowercase();
-    if normalized == "spine" || normalized.starts_with("spine ") {
-        Some(DesignCraftRegion::Spine)
-    } else if normalized == "front" || normalized.starts_with("front ") {
-        Some(DesignCraftRegion::Front)
-    } else if normalized == "back" || normalized.starts_with("back ") {
-        Some(DesignCraftRegion::Back)
-    } else if normalized == "background"
-        || normalized == "full-bleed background"
-        || normalized == "full bleed background"
-    {
-        Some(DesignCraftRegion::Background)
-    } else {
-        None
+        collect_panels(&item.items, own_role, output);
+        collect_panels(&item.children, own_role, output);
     }
 }
 

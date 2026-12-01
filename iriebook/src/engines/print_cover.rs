@@ -3,7 +3,71 @@
 //! Neutral value types live in `utilities::print_cover`; this engine owns the
 //! printer-independent arithmetic and safe-area checks.
 
-pub use crate::utilities::print_cover::*;
+use crate::utilities::cover_template::{
+    CoverPanelRole, TemplateFacts, TemplateProblem, TemplateProblemKind,
+};
+use crate::utilities::print_cover::{
+    Bleed, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PaperTrim, PaperbackBinding, PaperbackWrapGeometry,
+    PaperbackWrapSpec, PixelRect, PrintCoverError, Rect, SpineFrame, SpineFrameProblem,
+    SpineFrameProblemKind, SpineWidth, TemplateBaseline, TemplateShift, mm_to_points, points_to_mm,
+};
+
+impl PaperbackWrapGeometry {
+    /// Crop the front trim from a bleed-inclusive native render.
+    ///
+    /// DesignCraft's `--export` includes the page's bleed. The front panel's trim
+    /// starts at the front-side fold and the top trim, both offset by the bleed.
+    pub fn front_trim_crop(&self, scale: u32) -> Option<PixelRect> {
+        if scale == 0 {
+            return None;
+        }
+        let scale = scale as f64;
+        let x = ((self.bleed.left_mm + self.front_panel.left) * POINTS_PER_MM * scale).round();
+        let y = (self.bleed.top_mm * POINTS_PER_MM * scale).round();
+        let width = (self.trim.width_mm * POINTS_PER_MM * scale).round();
+        let height = (self.trim.height_mm * POINTS_PER_MM * scale).round();
+        Some(PixelRect {
+            x: x.max(0.0) as u32,
+            y: y.max(0.0) as u32,
+            width: width.max(0.0) as u32,
+            height: height.max(0.0) as u32,
+        })
+    }
+
+    pub fn page_size_points(&self) -> (f64, f64) {
+        (
+            mm_to_points(self.page_width_mm),
+            mm_to_points(self.page_height_mm),
+        )
+    }
+
+    pub fn fold_guides_points(&self) -> [f64; 2] {
+        [
+            mm_to_points(self.fold_guides_x_mm[0]),
+            mm_to_points(self.fold_guides_x_mm[1]),
+        ]
+    }
+
+    /// `[left, top, right, bottom]` in points, ready for a PDF box or DesignCraft bounds.
+    pub fn bleed_bounds_points(&self) -> [f64; 4] {
+        [
+            mm_to_points(self.bleed_bounds.left),
+            mm_to_points(self.bleed_bounds.top),
+            mm_to_points(self.bleed_bounds.right),
+            mm_to_points(self.bleed_bounds.bottom),
+        ]
+    }
+
+    /// Distances a template built for `baseline` must move when the requested spine differs.
+    pub fn template_shift(&self, baseline: &TemplateBaseline) -> TemplateShift {
+        let delta = self.spine_width_mm - baseline.spine_width_mm;
+        TemplateShift {
+            page_width_delta_mm: delta,
+            front_by_mm: delta,
+            spine_by_mm: delta / 2.0,
+        }
+    }
+}
 
 impl SpineWidth {
     pub fn resolve(&self) -> Result<f64, PrintCoverError> {
@@ -243,6 +307,79 @@ fn require_page_count(page_count: u32) -> Result<(), PrintCoverError> {
 
 fn approximately_equal(left: f64, right: f64, tolerance: f64) -> bool {
     (left - right).abs() <= tolerance
+}
+
+/// Check the authored template facts against the fixed trim contract.
+///
+/// This is the conformance owner. The DesignCraft adapter only reports the
+/// page, guides, panel roles, and merge fields; it does not decide validity.
+pub fn check_template_conformance(facts: &TemplateFacts, trim: PaperTrim) -> Vec<TemplateProblem> {
+    let mut problems = Vec::new();
+    if facts.page_count != 1 {
+        problems.push(TemplateProblem::new(
+            TemplateProblemKind::PageCount,
+            format!(
+                "Template must contain exactly one wrap page; found {}",
+                facts.page_count
+            ),
+        ));
+    }
+    if facts.facing_pages {
+        problems.push(TemplateProblem::new(
+            TemplateProblemKind::FacingPages,
+            "Template is a facing-page document; a paperback wrap needs one non-facing page",
+        ));
+    }
+
+    if let Err(error) = read_template_baseline(
+        trim,
+        facts.page_width_pt,
+        facts.page_height_pt,
+        &facts.fold_guides_x_pt,
+    ) {
+        let kind = match error {
+            PrintCoverError::TemplateFoldGuides { .. }
+            | PrintCoverError::TemplateFoldGuideOrder
+            | PrintCoverError::TemplateFoldGuideOutsidePage => TemplateProblemKind::FoldGuides,
+            _ => TemplateProblemKind::Baseline,
+        };
+        problems.push(TemplateProblem::new(kind, error.to_string()));
+    }
+
+    for role in CoverPanelRole::ALL {
+        if !facts.panels.iter().any(|panel| panel.role == Some(role)) {
+            problems.push(TemplateProblem::new(
+                TemplateProblemKind::MissingPanel,
+                format!(
+                    "Template is missing the named region or group \"{}\"",
+                    role.name()
+                ),
+            ));
+        }
+    }
+
+    for required in ["Title", "Author"] {
+        match facts
+            .fields
+            .iter()
+            .find(|field| field.name.eq_ignore_ascii_case(required))
+        {
+            None => problems.push(TemplateProblem::new(
+                TemplateProblemKind::MissingField,
+                format!("Template is missing the data-merge field \"{required}\""),
+            )),
+            Some(field) if field.uses < 2 => problems.push(TemplateProblem::new(
+                TemplateProblemKind::FieldPlacement,
+                format!(
+                    "Template field \"{required}\" is used {} time(s); bind it on both the front and the spine",
+                    field.uses
+                ),
+            )),
+            Some(_) => {}
+        }
+    }
+
+    problems
 }
 
 #[cfg(test)]
