@@ -393,6 +393,15 @@ owed. No native run starts before that handoff.
   roles, placeholder insertion, group checks, story overset evidence, and final
   inline merge. No open CLI questions remain. Headless rounds 1-3 are recorded
   above; native acceptance still waits for the scoped handoff.
+- Fixture gate cleared by the E2E-owned generator at `ba913ee` (test-only): A/B/SAFE
+  cover named roles, exactly two ordered vertical fold guides, the five merge
+  fields with uses 2/2/1/1/1, embedded art with no refused link, and a short
+  front title with overset confined to the back blurb; SAFE exercises a spine
+  frame wider than its spine. Template bytes are not reproducible across runs,
+  so acceptance regenerates them into a temp directory and the per-run manifest
+  carries hashes. The coordinator requested one bounded real-adapter headless
+  follow-up for post-merge print-only overset/front equality and grouped SAFE
+  geometry instead of re-running the duplicate fake suite. No native run or seal.
 - Scoped decomposition approval granted for the contract revision and current
   seam at `59b11a0`/`a67f7f3`: R1–R4 and N1–N3 cleared. This is **not** the
   milestone seal; the workflow manager and UI do not exist. Later refinements
