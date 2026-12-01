@@ -81,6 +81,11 @@ geometry. The flow is:
 
 `adapter -> neutral facts -> engine -> target rects per role -> adapter applies transforms`
 
+A role represented by a group is moved once through that group; its descendants
+are never moved a second time. If no group exists, the named frames are the move
+targets. `DesignCraftInspection::role_move_targets` enforces that one-level
+selection.
+
 ### Existing cover concepts
 
 Preserve the observed ebook precedence: Pandoc's explicit EPUB cover is the
@@ -344,6 +349,10 @@ owed. No native run starts before that handoff.
   against the current core with a fake DesignCraft port. Native acceptance still
   needs the E2E-owned Template A/B/spine-safety generator described in the
   handoff gate; the scratch fixture remains development-only.
+- Grouped CLI items under `children` are parsed alongside `items`, with a
+  regression test for inherited spine roles. Move-target selection returns one
+  level only: the role group when present, otherwise the named frames, so
+  descendants are never moved twice.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision
