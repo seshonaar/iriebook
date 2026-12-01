@@ -436,14 +436,16 @@ owed. No native run starts before that handoff.
   the approved architecture. The workflow manager and UI landed at
   `91188b4`/`6c46885`; the coordinator records their scoped decomposition
   approval there, reconfirmed in the `df4714d` review.
-- **Decomposition seal: complete for production `0aca2a5`.** The transform and
-  export storage boundary passed at `26393aa`
-  (`../devlogs/2026-12-01-designcraft-covers-transform-storage-closeout.md`).
-  The reviewer reconfirmed all assigned scopes at `7b080e3` and accepted the
-  verified-byte adoption and checked rollback boundaries at `0aca2a5`
-  (`../devlogs/2026-12-01-designcraft-covers-final-seams.md`). The non-blocking
-  preview cache-buster cleanup was applied in `533478f`: the panel now reuses
-  the artifact mtime helper. SHA-256 remains the approval identity.
+- **Decomposition seal: complete for production `0aca2a5`.** Approval chain:
+  seam clearance at `a67f7f3`; seven-item decision at `2c12b8c`/`eb98790`;
+  manager/UI at `91188b4`/`6c46885` (reconfirmed `df4714d`); transform plan and
+  export commit at `26393aa`; adoption identity and export path at `c028f21`,
+  hardened at `0aca2a5`. The transform/export storage close-out is
+  `../devlogs/2026-12-01-designcraft-covers-transform-storage-closeout.md`; the
+  final seam record is `../devlogs/2026-12-01-designcraft-covers-final-seams.md`.
+  The preview cache-buster cleanup was applied in `533478f`: the panel now
+  reuses `cover_artifacts::preview_revision`; SHA-256 remains the approval
+  identity.
 - **Independent acceptance seal: approved for production `0aca2a5`, with the
   acceptance test at `fae668f`.** The final real-CLI workflow suite passed
   16/16, and the independent cover-store recovery run passed 17/17. The new
