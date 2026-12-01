@@ -123,7 +123,7 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     assert_eq!(sentinel_bytes(&book_path), sentinel, "preview must not touch profile artwork");
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
-    let adopted = adopt_front(&workflow, &manager, &book_path).unwrap();
+    let adopted = adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
     assert_eq!(adopted.effective_cover, EffectiveEbookCover::BookRoot);
     let adopted_bytes = cover_bytes(&book_path);
     assert_ne!(adopted_bytes, legacy, "adoption must change cover.jpg");
@@ -142,6 +142,16 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     assert_eq!(cover_bytes(&book_path), adopted_bytes, "export must not adopt");
     assert_eq!(sentinel_bytes(&book_path), sentinel, "export must not touch profile artwork");
     validate_pdf(&pdf);
+    // Contained publish: the finished wrap lives only under the cover store, with no staging
+    // leftovers, and nothing lands beside the manuscript.
+    let book_root = book_path.parent().unwrap();
+    assert!(!book_root.join("wrap.pdf").exists(), "export must not publish beside the book");
+    let stray: Vec<_> = fs::read_dir(&cover_root(&book_path)).unwrap().filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains(".tmp-"))
+        .collect();
+    assert!(stray.is_empty(), "contained publish left temporary files: {stray:?}");
+    assert_eq!(pdf.parent().unwrap(), cover_root(&book_path).join("exports"));
 
     // A changed persisted geometry input makes the export stale.
     let refreshed = save_setup(&book_path, &input(None, "19.5", "5.0")).unwrap();
@@ -256,7 +266,8 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
     save_setup(&book_path, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
 
     let approved = preview_front(&workflow, &book_path).unwrap();
-    let approved_copy = root.path().join("approved.png");
+    // Approval happens against the staged preview; keep a stamped copy inside the previews folder.
+    let approved_copy = Path::new(&approved.path).with_file_name("approved.png");
     fs::copy(&approved.path, &approved_copy).unwrap();
     let legacy = cover_bytes(&book_path);
 
@@ -270,7 +281,7 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
         "changing the title must change what a fresh render produces");
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
-    match adopt_front(&workflow, &manager, &book_path) {
+    match adopt_front(&workflow, &manager, &book_path, &approved_copy) {
         Ok(_) => {
             let adopted = book_path.parent().unwrap().join("cover.jpg");
             let to_approved = pixels_differing(&approved_copy, &adopted);
