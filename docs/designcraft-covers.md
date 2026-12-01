@@ -368,22 +368,29 @@ owed. No native run starts before that handoff.
   new field participates structurally; there is no hand-written comparator. The
   storage keeps generated exports separate from the ebook and print-profile
   artwork.
-- E2E readiness matrix updated at `b4aded3`: controls pinned but not implemented;
-  storage schema and CLI contract documented; adapter injectable in core with
-  app-config wiring pending; UI error codes named with manager projection
-  pending; InteriorFacts specified with UI input not built; state facts specified
-  but not rendered. Headless geometry/adapter acceptance can begin on request
-  against the current core with a fake DesignCraft port. Native acceptance still
-  needs the E2E-owned Template A/B/spine-safety generator described in the
-  handoff gate; the scratch fixture remains development-only.
+- E2E readiness matrix updated at `b4aded3`; later work closed its gaps: controls
+  and commands implemented, storage/manager wired, `InteriorFacts` typed, and
+  state facts/error codes rendered. Real-CLI headless acceptance is no longer
+  "on request". Round 1 at `a67f7f3` covered fixture inspection, preflight,
+  grouped items, merge uses and front crops, but left print-only overset
+  isolation unproven and storage outside its scope. Round 2 at `2c12b8c`
+  (fixture fixes in test-only `e038acd`) confined overset to the back, proved
+  byte-identical front crops under print-only overset, and showed nested spine
+  bounds reaching the engine safe-area check. Round 3 at `e038acd` covered
+  book-local storage/freshness, grouped children, one-level move targets, and
+  adapter failure mappings, re-run at `7ff79ed`. Evidence:
+  `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`,
+  `../devlogs/2026-12-01-designcraft-covers-headless-round2.md`, and
+  `../devlogs/2026-12-01-designcraft-covers-headless-round3.md`. Native
+  acceptance remains gated on the scoped handoff and E2E's own journey.
 - Grouped CLI items under `children` are parsed alongside `items`, with a
   regression test for inherited spine roles. Move-target selection returns one
   level only: the role group when present, otherwise the named frames, so
   descendants are never moved twice.
 - E2E fixture recipe pinned in the acceptance plan: inline schema source, named
   roles, placeholder insertion, group checks, story overset evidence, and final
-  inline merge. No open CLI questions remain. The headless seam signal is issued
-  at current HEAD; native acceptance still waits for the scoped handoff.
+  inline merge. No open CLI questions remain. Headless rounds 1-3 are recorded
+  above; native acceptance still waits for the scoped handoff.
 - Scoped decomposition approval granted for the contract revision and current
   seam at `59b11a0`/`a67f7f3`: R1–R4 and N1–N3 cleared. This is **not** the
   milestone seal; the workflow manager and UI do not exist. Later refinements
