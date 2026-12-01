@@ -147,6 +147,29 @@ describe("CoverPanel", () => {
     expect(onAdopted).toHaveBeenCalledWith("/tmp/book/cover.jpg");
   });
 
+  it("renders a wrap preview without opening an external viewer", async () => {
+    mockedCommands.coverPreviewWrap.mockResolvedValue({
+      status: "ok",
+      data: {
+        path: "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf",
+        revision: "7",
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("cover-wrap-preview"));
+
+    await waitFor(() =>
+      expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith("/tmp/book.md", 320)
+    );
+    expect(await screen.findByTestId("cover-wrap-preview-result")).toHaveAttribute(
+      "data-path",
+      "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf"
+    );
+    expect(mockedCommands.openFile).not.toHaveBeenCalled();
+  });
+
   it("surfaces typed error codes from the workflow", async () => {
     mockedCommands.coverPreviewFront.mockResolvedValue({
       status: "error",

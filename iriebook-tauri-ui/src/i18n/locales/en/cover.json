@@ -49,6 +49,8 @@
   "wrap": {
     "title": "Paperback wrap",
     "preview": "Preview wrap",
+    "previewReady": "Wrap preview is ready.",
+    "openPreview": "Open wrap preview",
     "export": "Export wrap"
   },
   "exportState": {

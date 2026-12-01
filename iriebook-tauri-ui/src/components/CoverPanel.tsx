@@ -77,6 +77,9 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   const [templateSource, setTemplateSource] = useState<string | null>(null);
   const [adoption, setAdoption] = useState<"preview" | "adopted">("preview");
   const [preview, setPreview] = useState<{ path: string; revision: string } | null>(null);
+  const [wrapPreview, setWrapPreview] = useState<{ path: string; revision: string } | null>(
+    null
+  );
   const [error, setError] = useState<CoverPanelFailure | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
@@ -195,10 +198,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       fail(result.error);
       return;
     }
-    const opened = await commands.openFile(result.data.path);
-    if (opened.status === "error") {
-      fail({ code: "resource_failure", message: opened.error });
-    }
+    setWrapPreview({ path: result.data.path, revision: result.data.revision });
   };
 
   const exportWrap = async () => {
@@ -512,6 +512,24 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             {t("cover.wrap.export")}
           </Button>
         </div>
+        {wrapPreview && (
+          <div
+            className="flex flex-wrap items-center gap-2 text-sm"
+            data-testid="cover-wrap-preview-result"
+            data-path={wrapPreview.path}
+          >
+            <span>{t("cover.wrap.previewReady")}</span>
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              data-testid="cover-open-wrap-preview"
+              onClick={() => void commands.openFile(wrapPreview.path)}
+            >
+              {t("cover.wrap.openPreview")}
+            </Button>
+          </div>
+        )}
         <div
           className="rounded border bg-background/40 p-3 text-sm"
           data-testid="cover-export-state"
