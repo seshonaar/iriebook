@@ -44,16 +44,16 @@ mkdirSync(tmpDir, { recursive: true });
 mkdirSync(originalDir, { recursive: true });
 writeFileSync(novel, "## Chapter One\nFirst source text.\n\n## Chapter Two\nSecond source text.\n");
 writeFileSync(path.join(originalDir, "metadata.yaml"), "title: Original title\nauthor: Test Author\nlanguage: ro\n");
-const editionDir = path.join(originalDir, "translations", "git-en");
+const editionDir = path.join(originalDir, "translations", "en");
 const editionBookPath = path.join(editionDir, "manuscript.md");
 const manuscript = path.join(editionDir, "manuscript.md");
 const translationState = path.join(editionDir, ".iriebook", "translation");
 const chaptersJson = path.join(translationState, "chapters.json");
 const bare = path.join(scratch, "remote", "library.git");
 const cloneLibrary = path.join(scratch, "clone-library");
-const cloneBookPath = path.join(cloneLibrary, "original", "translations", "git-en", "manuscript.md");
-const cloneChaptersJson = path.join(cloneLibrary, "original", "translations", "git-en", ".iriebook", "translation", "chapters.json");
-const cloneManuscript = path.join(cloneLibrary, "original", "translations", "git-en", "manuscript.md");
+const cloneBookPath = path.join(cloneLibrary, "original", "translations", "en", "manuscript.md");
+const cloneChaptersJson = path.join(cloneLibrary, "original", "translations", "en", ".iriebook", "translation", "chapters.json");
+const cloneManuscript = path.join(cloneLibrary, "original", "translations", "en", "manuscript.md");
 const remoteManuscriptPath = "original/translations/git-en/manuscript.md";
 const remoteChaptersPath = "original/translations/git-en/.iriebook/translation/chapters.json";
 
@@ -108,7 +108,7 @@ async function bootSession(driverPort, workspacePath) {
 
 // ---- Locators -------------------------------------------------------------
 const workspace = By.css("section[aria-label='Bilingual editorial workspace']");
-const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[normalize-space()='${text}']`);
+const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[@aria-label='${text}']`);
 const button = text => By.xpath(`//button[normalize-space()='${text}']`);
 const tab = text => By.xpath(`//button[@role='tab' and normalize-space()='${text}']`);
 const savedFact = By.css("[data-testid='editor-saved']");
@@ -233,7 +233,7 @@ try {
   driver1 = await bootSession(port, library);
 
   // ---- Session 1: edition with deterministic pending input ----------------
-  await createTranslationEdition(driver1, { name: "Git Settlement", folder: "git-en", returnToBooks: false });
+  await createTranslationEdition(driver1, { name: "Git Settlement", folder: "en", returnToBooks: false });
   await locate(driver1, workspace, 20000, "Bilingual editorial workspace did not open");
   await driver1.wait(async () => existsSync(chaptersJson), 10000, "Editorial state was not initialized");
   const before = await readState(chaptersJson);

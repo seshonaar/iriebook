@@ -23,6 +23,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -34,7 +35,7 @@ const original = path.join(originalDir, "novel.md");
 mkdirSync(originalDir, { recursive: true });
 writeFileSync(original, "## Chapter One\nFirst source text.\n\n## Chapter Two\nSecond source text.\n");
 writeFileSync(path.join(originalDir, "metadata.yaml"), "title: Original title\nauthor: Test Author\nlanguage: ro\n");
-const editionDir = path.join(originalDir, "translations", "adoption-en");
+const editionDir = path.join(originalDir, "translations", "en");
 const editionBookPath = path.join(editionDir, "manuscript.md");
 const manuscript = path.join(editionDir, "manuscript.md");
 const translationState = path.join(editionDir, ".iriebook", "translation");
@@ -61,7 +62,7 @@ async function ready(url, child) {
 
 // ---- Locators -------------------------------------------------------------
 const workspace = By.css("section[aria-label='Bilingual editorial workspace']");
-const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[normalize-space()='${text}']`);
+const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[@aria-label='${text}']`);
 const chapterButtons = By.css("nav[aria-label='Chapters in publication order'] button");
 const button = text => By.xpath(`//button[normalize-space()='${text}']`);
 const savedFact = By.css("[data-testid='editor-saved']");
@@ -175,7 +176,7 @@ try {
     .withCapabilities({ browserName: "wry", "tauri:options": { application: path.resolve(ui, "../target/debug/iriebook-tauri-ui") } }).build();
 
   // ---- Fixture: original with two chapters, edition with edited wording ---
-  await createTranslationEdition(driver, { name: "Adoption Test", folder: "adoption-en", returnToBooks: false });
+  await createTranslationEdition(driver, { name: "Adoption Test", folder: "en", returnToBooks: false });
   await locate(workspace, 20000, "Bilingual editorial workspace did not open");
 
   await typeChapterWording("Chapter One", "Local wording for chapter one.");
@@ -192,7 +193,7 @@ try {
 
   // ---- Round 1: rename + reorder + insertion + deletion in the source -----
   writeFileSync(original, "## Chapter Three\nThird source text.\n\n## Chapter One Renamed\nFirst source text changed.\n");
-  await (await locate(button("Refresh external changes"))).click();
+  await refreshExternalChanges(press);
   await locate(adoption, 15000, "Source adoption region did not appear after source change + Refresh");
   await locate(sourceStaleFact, 10000, "Source-stale fact missing after source change");
   await adoptRound([
@@ -253,7 +254,7 @@ try {
 
   // ---- Round 2: restore the retained identity from a re-insertion ---------
   writeFileSync(original, "## Chapter Three\nThird source text.\n\n## Chapter Two\nSecond source text.\n\n## Chapter One Renamed\nFirst source text changed.\n");
-  await (await locate(button("Refresh external changes"))).click();
+  await refreshExternalChanges(press);
   await locate(adoption, 15000, "Adoption region did not reappear for the restoration round");
   await adoptRound([
     { index: 0, value: ch3newId },
