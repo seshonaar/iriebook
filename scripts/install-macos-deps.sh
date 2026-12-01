@@ -292,7 +292,7 @@ verify_tex_files() {
 install_irie_fonts() {
     local script_dir
     local source_dir
-    local font_dir="$HOME/Library/Fonts/iriebook"
+    local font_dir="$HOME/Library/Fonts"
 
     script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     source_dir="$script_dir/../iriebook/resources/fonts"
@@ -301,7 +301,7 @@ install_irie_fonts() {
         return
     fi
 
-    log "Installing IrieBook cover fonts: Cinzel and Playfair Display SC"
+    log "Installing IrieBook cover fonts into $font_dir: Cinzel and Playfair Display SC"
     run_cmd mkdir -p "$font_dir"
     run_cmd install -m644 "$source_dir"/*.ttf "$source_dir"/OFL-*.txt "$font_dir"/
 }
