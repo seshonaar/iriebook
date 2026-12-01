@@ -1,8 +1,10 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type EditorWorkspace } from "../../bindings";
 import { useAppContext } from "../../contexts/AppContext";
+import { chooseEditorDiagnostic } from "../../test/editorDiagnostics";
 import { sourceWorkspace } from "../../test/editorialSourceFixtures";
 import { EditionEditor } from "./EditionEditor";
 import { TranslationsPanel } from "../TranslationsPanel";
@@ -57,7 +59,7 @@ describe("editorial surface suitability and accessibility", () => {
     vi.mocked(commands.editorialInspectStatus).mockResolvedValue({ status: "ok", data: observed });
     render(<EditionEditor bookPath="/library/editions/live-en/manuscript.md" libraryPath="/library" active />);
     await screen.findByRole("textbox", { name: "editor.translation" });
-    fireEvent.click(screen.getByRole("button", { name: "editor.status.inspect" }));
+    await chooseEditorDiagnostic(userEvent.setup(), "editor.status.inspect");
     await screen.findByRole("region", { name: "editor.status.title" });
     for (const name of ["editor.save", "editor.accept", "editor.refresh"]) {
       expect(screen.getByRole("button", { name })).toBeDisabled();

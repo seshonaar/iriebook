@@ -1,8 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { EditorView } from "@codemirror/view";
 import { undo } from "@codemirror/commands";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../../bindings";
+import { chooseEditorDiagnostic } from "../../test/editorDiagnostics";
 import { sourceWorkspace } from "../../test/editorialSourceFixtures";
 import { EditionEditor } from "./EditionEditor";
 
@@ -23,7 +25,7 @@ describe("live interrupted-publication recovery", () => {
     render(<EditionEditor bookPath="/library/book.md" libraryPath="/library" active />);
     const content = await screen.findByRole("textbox", { name: "editor.translation" });
     const widget = EditorView.findFromDOM(content)!;
-    fireEvent.click(screen.getByRole("button", { name: "editor.live.inspect" }));
+    await chooseEditorDiagnostic(userEvent.setup(), "editor.live.inspect");
     await screen.findByTestId("editor-recovery-prompt");
     act(() => widget.dispatch({ changes: { from: widget.state.doc.length, insert: " transient" } }));
     expect(screen.getByRole("button", { name: "editor.save" })).toBeDisabled();
@@ -52,7 +54,7 @@ describe("live interrupted-publication recovery", () => {
       .mockRejectedValueOnce(new Error("Lost response"));
     render(<EditionEditor bookPath="/library/book.md" libraryPath="/library" active />);
     const widget = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "editor.translation" }))!;
-    fireEvent.click(screen.getByRole("button", { name: "editor.live.inspect" }));
+    await chooseEditorDiagnostic(userEvent.setup(), "editor.live.inspect");
     await screen.findByTestId("editor-recovery-prompt");
     fireEvent.click(screen.getByRole("button", { name: "editor.recoverPublication" }));
     await screen.findByRole("alert");
