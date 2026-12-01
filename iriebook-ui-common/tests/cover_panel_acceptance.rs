@@ -377,6 +377,12 @@ fn a_failed_export_preserves_the_last_good_file() {
         "a failed export must keep the previous export snapshot");
     assert_eq!(failed_config["last_export"]["snapshot"]["page_count"], 320);
     assert_eq!(cover_bytes(&book_path), cover, "a failed export must not touch the cover");
+    // Atomic commit: a failed export leaves no temporary artifact beside the last good PDF.
+    let exports: Vec<_> = fs::read_dir(pdf.parent().unwrap()).unwrap().filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(exports, vec!["wrap.pdf".to_string()],
+        "a failed export must not leave staged artifacts: {exports:?}");
     assert_eq!(sentinel_bytes(&book_path), sentinel,
         "a failed export must not touch profile artwork");
 }
