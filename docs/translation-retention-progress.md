@@ -1,6 +1,6 @@
 # Editorial history retention — progress record
 
-State document for the retention slice at production `ae4cd78`, above `71ae9c4`. This is a
+State document for the retention slice at production `a599cd9`, above `826c316`. This is a
 maintenance slice, not a milestone seal. The translation storage model stays portable and
 content-addressed; this slice only releases versions no durable record names.
 
@@ -11,7 +11,7 @@ Implementation and headless tests are green. A pass was run against a copied rea
 2,232,109, and the report reclaimed 5,954,042 bytes. The copied edition's state and both
 remaining checkpoints still read.
 
-Independent acceptance: **PASS at production `ae4cd78`**, test-only evidence commit `6971e20`,
+Independent acceptance: **PASS at production `a599cd9`**, test-only evidence commit `f64f2c8`,
 report `scripts/editorial-retention-evidence.md`. Core/manager **3/3**, shared open path **2/2**.
 Decomposition review is pending. Nothing is pushed.
 
@@ -72,7 +72,7 @@ It removes only unreferenced clean checkpoints and snapshots no retained record 
   dirty resume, recovery precedence and clone tests remain green.
 - `cargo test -p iriebook` and `cargo test -p iriebook-ui-common` are green.
 
-Independent acceptance at `ae4cd78` (`6971e20`) repeats the manager cases through its own
+Independent acceptance at `a599cd9` (`f64f2c8`) repeats the manager cases through its own
 fixture and the shared open surface: clean heads bounded with state/retained heads readable;
 dirty survives and pending skips; a symlink refuses without deletion; six clean opens stay
 bounded; dirty work still requires `ResumeRequired`.
@@ -105,6 +105,6 @@ after the pass. The live edition is unchanged until its app process is rebuilt a
 
 ## Next
 
-- Receive bounded decomposition clearance at `ae4cd78` or a later production revision whose
+- Receive bounded decomposition clearance at `a599cd9` or a later production revision whose
   delta is empty.
 - Rebuild and reopen the live app so the automatic pass runs on the real edition.

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native M3 regenerate/supersede journey at 970af31. Bounded evidence, not a seal.
+// Native M3 regenerate/supersede journey at d28f33a. Bounded evidence, not a seal.
 //
 // "Retained by identity" is the property the durable store was cleared on, so this
 // journey is mostly about what must NOT change:
