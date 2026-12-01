@@ -391,10 +391,12 @@ owed. No native run starts before that handoff.
   a named spine group is enough; unnamed text-frame children are now retained
   with an ID-based diagnostic name so the per-frame safety check cannot hide
   them. Root transform selection still uses named groups or named frames. Round 3 at `e038acd` passed for
-  book-local storage/freshness, grouped children, one-level move targets, and
-  adapter failure mappings, re-run at `7ff79ed`. Its unnamed-spine-frame limit is
-  closed at `df4714d`: unnamed text children under a named spine group are
-  retained and checked; a current-HEAD rerun is still required before acceptance. Evidence:
+  config/template persistence and containment, all four freshness states, the
+  real grouped front render, and engine spine safety, re-run at `7ff79ed`. Its
+  scope excluded an actual exported PDF, adoption/manager/UI, writer locking and
+  ignore rules, and the unnamed-spine-child fix. Those were added later (`9dac62e`
+  / `c92ec4b` lock and ignore, `91188b4` manager/UI, `df4714d` unnamed children),
+  and a current-HEAD rerun is still required before acceptance. Evidence:
   `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`,
   `../devlogs/2026-12-01-designcraft-covers-headless-round2.md`, and
   `../devlogs/2026-12-01-designcraft-covers-headless-round3.md`. Native
