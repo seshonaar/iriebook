@@ -43,12 +43,22 @@ merge CSV or machine-specific renderer path as book data.
 
 ### Geometry authority and layering
 
-The template owns composition. IrieBook owns geometry. The engine derives the
-expected panel rectangles from trim, page count, spine width, bleed, and fold
-safety. The adapter reports the template's declared item roles and its fold
-guides; a guide or role that does not match the engine's expectation is a typed
-refusal, never a silent new baseline. Fold guides are evidence to compare, not
-the source of truth.
+There are two distinct geometry facts:
+
+- **Authored baseline declaration:** the template's page dimensions, panel
+  dimensions, and ordered design/fold guides. The adapter reports these. The
+  engine validates them for internal consistency against the fixed trim contract:
+  page height equals trim height, back and front panels equal the trim width, and
+  the two guides are ordered and inside the page. This is the template's declared
+  starting composition, not the printer target.
+- **Engine-owned target geometry:** the printable wrap derived from the selected
+  printer's trim, final page count, spine width, bleed, and fold safety. The
+  template never supplies or overrides these numbers. The engine emits target
+  rectangles per role; a template whose authored baseline does not match the
+  target contract is a typed refusal, not a silent re-baseline.
+
+Template owns composition. IrieBook owns print geometry. Fold guides are evidence
+to compare, never the source of truth for the wrap.
 
 Neutral value types live in `utilities`, not in the DesignCraft adapter:
 rectangles, panel roles, fold guides, bleed bounds, and the typed spine source
@@ -60,18 +70,18 @@ object names or transform commands. The flow is:
 
 ### Existing cover concepts
 
-PDF-profile `printcover.jpg` remains the existing print artwork for the PDF
-profile. The DesignCraft wrap PDF is a separate book-local export: it never writes
-`printcover.jpg` and never replaces the ebook cover. `PrintCoverProfile` has no
-reader today and is deprecated by this milestone; it must not become a second
-parallel print-cover model. It is either removed in a separate cleanup or
-repurposed with an explicit designcraft source, never left as an unexercised
-neighbour.
+Preserve the observed ebook precedence: Pandoc's explicit EPUB cover is the
+book-root `cover.jpg`. There is no live PDF-profile EPUB override today;
+`CoverProfile.override_epub_cover` and `PrintCoverProfile` are unread legacy
+fields and must not be activated. Do not implement a new override policy, and do
+not delete or migrate the live per-profile `cover.jpg` / `printcover.jpg`
+artwork.
 
-One pure effective-cover resolver owns the existing precedence for both the
-UI and publication: metadata cover, profile cover with root fallback, and the
-explicit profile override. React and publication consume its result; neither
-re-derives precedence. The wrap PDF is not part of that resolver.
+A read-only effective-cover projection tells the UI and publication what is
+actually effective: the book-root cover for EPUB, with per-profile artwork
+labelled separately as legacy PDF-profile artwork. React and publication consume
+that projection; neither invents precedence. The DesignCraft wrap PDF is separate
+from both and never writes `printcover.jpg`.
 
 ### Ports and workflow preconditions
 
@@ -88,8 +98,9 @@ There are two workflows with separate preconditions:
 
 `InteriorFacts { trim, page_count }` is a port. Its first implementation asks
 the operator for the final PDF page count; a PDF reader can replace it later
-without touching orchestration. `PdfPageProfile` remains a page-size preset, not
-the truth about a generated interior.
+without touching orchestration. The UI passes typed facts through that adapter;
+React must not convert units, infer trim, or apply printer policy. `PdfPageProfile`
+remains a page-size preset, not the truth about a generated interior.
 
 Metadata-to-merge-field mapping (`Title`, `Series`, `Volume`, `Author`, `Blurb`,
 edition source, empty optional) is a pure `utilities` function. The adapter
@@ -98,9 +109,11 @@ received already-resolved values.
 ### Adoption and storage
 
 The core cover manager renders and stages; explicit ebook adoption calls
-`file::replace_cover_image`. The on-disk thumbnail removal and backup stay in
-that resource-access write. The UI-common layer only refreshes its in-memory
-thumbnail after the core operation succeeds; it is not the adoption owner.
+`file::replace_cover_image`. That resource-access write already backs up the old
+cover, removes the on-disk thumbnail, and writes the new `cover.jpg` atomically.
+The UI-common layer only refreshes its in-memory thumbnail after the core
+operation succeeds; it is not the adoption owner and must not duplicate the
+replacement.
 
 Book config stores versioned, book-relative cover settings and a book-relative
 template reference. The DesignCraft executable path is app configuration and
@@ -144,7 +157,7 @@ printer accepts PDF/X-4.
 | Neutral cover value types (rect, roles, folds, spine source) | Utilities |
 | DesignCraft CLI protocol, document inspection, merge, transforms, render, PDF validation | DesignCraft resource adapter behind capability-specific ports |
 | Book-local configuration and durable writes; existing cover replacement | File resource access |
-| Effective ebook/PDF cover precedence | Pure utilities resolver |
+| Effective-cover projection (observed precedence) | Pure utilities projection |
 | Interior facts (trim, page count) | Injected interior-facts port |
 | Metadata-to-merge-field mapping and export freshness | Pure utilities policy |
 | Loading edition data, coordinating validation and staging, preview, adoption and export | Cover workflow manager |
@@ -227,6 +240,12 @@ an explicit operator input behind the InteriorFacts port.
 - Outstanding before integrated acceptance: define and exercise durable
   template/settings storage, front preview and explicit adoption alongside
   legacy covers, export failure preservation, and export freshness.
+- Coordinator clarification integrated: observed EPUB precedence remains the
+  book-root `cover.jpg`; there is no live profile override, and per-profile
+  artwork stays labelled legacy PDF-profile artwork without migration. The
+  contract now distinguishes the authored template baseline declaration from the
+  engine-owned target printer geometry, and InteriorFacts carries typed facts
+  through its adapter rather than React policy.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision

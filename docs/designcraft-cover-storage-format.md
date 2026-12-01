@@ -105,8 +105,9 @@ never stores GSM or infers thickness from paper weight.
   regenerable.
 - Generating a wrap never changes the effective ebook cover or
   `printcover.jpg`.
-- The effective ebook cover remains the existing `cover.jpg` / profile cover
-  precedence. This storage format does not redefine it.
+- The effective ebook cover remains the observed book-root `cover.jpg`.
+  Per-profile `cover.jpg` / `printcover.jpg` artwork is labelled separately as
+  legacy PDF-profile artwork. No new override policy is introduced.
 
 ## Freshness
 

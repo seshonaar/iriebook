@@ -232,6 +232,9 @@ impl PaperbackWrapGeometry {
     }
 }
 
+/// The template's authored baseline declaration: page size and the ordered
+/// design/fold guides. This is validated against the fixed trim contract; it is
+/// not the printer target geometry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TemplateBaseline {
     pub trim: PaperTrim,

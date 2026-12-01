@@ -36,6 +36,13 @@ impl SpineWidth {
     }
 }
 
+/// Validate a template's authored baseline declaration against the fixed trim
+/// contract.
+///
+/// The template page is trim-sized; bleed lives outside it. The two guides are
+/// the back/spine and spine/front folds. The engine uses this only to verify that
+/// the template was authored for the same trim; printer target geometry is
+/// calculated separately by [`calculate_paperback_wrap`].
 pub fn read_template_baseline(
     trim: PaperTrim,
     page_width_pt: f64,
