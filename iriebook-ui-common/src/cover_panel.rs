@@ -175,7 +175,9 @@ pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailur
     let projection = effective_cover(book_path)?;
     let preview = cover_root(book_path).join("previews").join("front.png");
     let preview_path = preview.is_file().then(|| path_string(&preview));
-    let preview_revision = preview_path.as_ref().map(|_| revision_of(&preview));
+    let preview_revision = preview_path
+        .as_ref()
+        .map(|_| cover_artifacts::preview_revision(&preview).unwrap_or_else(|_| "0".to_string()));
 
     Ok(CoverPanelState {
         template,
@@ -230,7 +232,7 @@ pub fn preview_front(
     let merge = merge_fields(book_path)?;
     let preview = workflow.preview_ebook_front(book_path, &merge)?;
     Ok(CoverPreviewView {
-        revision: revision_of(&preview.path),
+        revision: cover_artifacts::preview_revision(&preview.path).map_err(resource_failure)?,
         content_sha256: cover_artifacts::preview_content_sha256(&preview.path)
             .map_err(resource_failure)?,
         path: path_string(&preview.path),
@@ -288,7 +290,7 @@ pub fn preview_wrap(
     let merge = merge_fields(book_path)?;
     let preview = workflow.preview_wrap(book_path, &merge, Some(page_count))?;
     Ok(CoverWrapPreviewView {
-        revision: revision_of(&preview.path),
+        revision: cover_artifacts::preview_revision(&preview.path).map_err(resource_failure)?,
         path: path_string(&preview.path),
     })
 }
@@ -579,15 +581,6 @@ fn binding_label(binding: PaperbackBinding) -> &'static str {
 
 fn path_string(path: &Path) -> String {
     path.to_string_lossy().into_owned()
-}
-
-fn revision_of(path: &Path) -> String {
-    std::fs::metadata(path)
-        .and_then(|metadata| metadata.modified())
-        .ok()
-        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|duration| duration.as_millis().to_string())
-        .unwrap_or_else(|| "0".to_string())
 }
 
 fn resource_failure(error: impl std::fmt::Display) -> CoverPanelFailure {
