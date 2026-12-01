@@ -17,9 +17,17 @@
   renders validated PDF/X-4 at both trims. Workspace-wide tests hit existing
   translation checkpoint clone failures outside the cover flow. Implementation
   evidence: `../devlogs/2026-12-01-cover-output-flow-verification.md`.
-- Independent decomposition and desktop acceptance are pending for `c0b941c`.
-  Both sessions have scoped handoffs; the next action is to address any
-  reported blockers and record both decisions.
+- Scoped acceptance at `c0b941c` / tests `056dcda`: 29 real-CLI seam checks
+  passed, including independent PDF/X-4 artifacts and freshness. React
+  covered the output selector. Native scripts were updated but not replayed.
+  Evidence: `../devlogs/2026-12-01-cover-output-flow-acceptance.md`.
+- Decomposition review of `c0b941c` requested two corrections. Production
+  `054e706` makes the profile dimensions numeric and moves the crop-to-fill
+  frame name and fact into the neutral template vocabulary. It also moves
+  authored trim derivation into the geometry engine, used by production and
+  the real renderer test. Review:
+  `../devlogs/2026-12-01-designcraft-covers-output-first-review.md`.
+  Confirmation and scoped real-CLI re-acceptance at `054e706` are requested.
 
 ## First milestone: one book, two outputs
 
