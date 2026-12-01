@@ -210,6 +210,25 @@ Fixture seeding is supported through the documented
 may create those files without driving the UI. The final interior page count is
 an explicit operator input behind the InteriorFacts port.
 
+Deterministic legacy cover acceptance uses real JPEG bytes at book-root
+`cover.jpg`; adoption is compared on decoded pixels with a stated JPEG tolerance,
+not byte equality. A separate `printcover.jpg` sentinel proves legacy
+PDF-profile artwork is untouched.
+
+### Readiness handoff gate
+
+A scoped native readiness handoff is issued only when all of these are true:
+
+- the revised contract has passed decomposition re-review, or the coordinating
+  session explicitly accepts the interim review;
+- the cover workflow manager and the locatable controls above exist;
+- the path/schema contract and CLI protocol are current;
+- deterministic fixture seeding works without driving the UI.
+
+The handoff will name the revision, the runnable capabilities, the controls,
+the fixture-seeding path, the known limits, and the acceptance evidence still
+owed. No native run starts before that handoff.
+
 
 
 ## Progress and sign-off
@@ -246,6 +265,14 @@ an explicit operator input behind the InteriorFacts port.
   contract now distinguishes the authored template baseline declaration from the
   engine-owned target printer geometry, and InteriorFacts carries typed facts
   through its adapter rather than React policy.
+- E2E/acceptance seal: pending. The independent acceptance plan is recorded as
+  planning-only at `../devlogs/2026-12-01-designcraft-covers-acceptance-plan.md`.
+  No native run has happened and no acceptance seal is claimed. The plan uses
+  deterministic real JPEG bytes at book-root `cover.jpg`, a JPEG-aware decoded
+  pixel comparison for adoption, and an untouched `printcover.jpg` sentinel. It
+  confirms `/usr/bin/designcraft-cli` 0.22.0 and never invokes the GUI binary.
+  Scoped readiness handoffs are gated by the readiness handoff section above;
+  the controls and workflow manager do not exist yet.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision
@@ -256,6 +283,3 @@ an explicit operator input behind the InteriorFacts port.
 - Storage contract: `docs/designcraft-cover-storage-format.md` is the versioned
   book-local format for template identity, print settings, export freshness, and
   the generated wrap/preview artifacts.
-- E2E/acceptance seal: pending, no integrated revision assigned. Independent
-  acceptance should inspect disk state (unchanged legacy cover until adoption,
-  reopen of saved setup, and PDF output independent of cover replacement).
