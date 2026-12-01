@@ -26,3 +26,7 @@
 
 # Claude files
 settings.local.json
+
+# Acceptance / review observation logs live in ../devlogs, outside this repository
+/scripts/*-evidence.md
+
