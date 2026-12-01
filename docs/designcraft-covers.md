@@ -533,8 +533,9 @@ owed. No native run starts before that handoff.
   composition (the front group carries both), role detection ignores the
   `* Shadow` names, and the field-use updates are data. The reviewer noted the
   exact-use assertions now encode cosmetic detail, a non-blocking test-owner
-  observation. Production-owner review confirmed at `cd227b8`; scoped E2E
-  re-acceptance for the final asset is pending.
+  observation. Production-owner review confirmed and E2E scoped acceptance
+  issued at `cd227b8`; the visual proof, exact fonts, and field-use assertions
+  are recorded. This is asset-only scope, not a broader seal.
 - **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
   `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw
