@@ -83,7 +83,7 @@ function makeLibrary(name, paragraphCount) {
 const generationSection = By.css("[data-testid='generation-section']");
 const planButton = By.xpath("//button[@aria-label='Prepare translation']");
 const startButton = By.xpath("//button[@aria-label='Translate this chapter']");
-const resumeButton = By.xpath("//button[@aria-label='Resume']");
+const resumeButton = By.xpath("//button[@aria-label='Continue translation']");
 const acknowledgeButton = By.xpath("//button[normalize-space()='I understand these may have been billed']");
 const nameInput = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
@@ -171,6 +171,16 @@ function locatorHelpers(driver, workspace, connectionsFile) {
   };
   const summaryValues = async () => {
     const dl = await locate(planSummary);
+    // The plan's numbers live under a collapsed "technical details" disclosure; hidden text
+    // reads as empty in WebKit, so open it before reading the pairs.
+    const details = await dl.findElement(By.css("details"));
+    if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
+      const toggle = await details.findElement(By.css("summary"));
+      await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", toggle);
+      await toggle.click();
+    }
+    await driver.wait(async () => (await driver.executeScript("return arguments[0].open", details)) === true,
+      5000, "technical details must be open before reading the plan");
     const pairs = await dl.findElements(By.css("dt"));
     const values = await dl.findElements(By.css("dd"));
     const out = {};

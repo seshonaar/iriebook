@@ -172,7 +172,6 @@ function helpers(driver, workspace, connectionsFile) {
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
-    await openTool(driver, "Knowledge");
     await driver.wait(async () => existsSync(workspace.chaptersJson), 15000, "editorial state not initialized");
   };
   const openEdition = async () => {
@@ -371,6 +370,8 @@ try {
     try {
       await h.createEdition(folder);
       await typeTranslation(driver, h, w, ["## Chapter One", "", `${FIRST} ${SECOND}`]);
+      // Typing needs the manuscript surface; the knowledge tool opens after the wording exists.
+      await openTool(driver, "Knowledge");
       await h.locate(assessmentSection, 15000, "the workspace never finished opening");
       await instrument(driver);
       const logOffset = logSize();

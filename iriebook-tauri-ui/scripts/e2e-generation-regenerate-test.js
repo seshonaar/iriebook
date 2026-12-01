@@ -154,6 +154,16 @@ function locatorHelpers(driver, workspace, connectionsFile) {
   };
   const summaryValues = async () => {
     const dl = await locate(planSummary);
+    // The plan's numbers live under a collapsed "technical details" disclosure; hidden text
+    // reads as empty in WebKit, so open it before reading the pairs.
+    const details = await dl.findElement(By.css("details"));
+    if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
+      const toggle = await details.findElement(By.css("summary"));
+      await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", toggle);
+      await toggle.click();
+    }
+    await driver.wait(async () => (await driver.executeScript("return arguments[0].open", details)) === true,
+      5000, "technical details must be open before reading the plan");
     const pairs = await dl.findElements(By.css("dt"));
     const values = await dl.findElements(By.css("dd"));
     const out = {};
