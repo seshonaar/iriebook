@@ -91,8 +91,10 @@ the missing file makes the export stale rather than silently current.
 
 `last_export` is `null` before the first successful export. Optional metadata is
 stored as an explicit empty string, matching the render contract. Printer,
-interior paper, cover stock, and finish are recorded setup labels, not geometry
-inputs or invented presets.
+interior paper, cover stock, and finish are free-form operator labels and may be
+empty until a preset catalog exists; they are recorded and snapshot-compared but
+never passed into geometry. Geometry consumes only the typed numeric rules
+(binding, trim, bleed, fold safety, spine source, page count).
 
 ### Typed spine source
 
