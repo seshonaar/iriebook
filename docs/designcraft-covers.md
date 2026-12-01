@@ -484,6 +484,14 @@ owed. No native run starts before that handoff.
   bleed. The ebook front crop instead derives the bleed actually rendered by the
   template (`rendered_bleed_mm`), so a later printer-bleed change cannot shift
   or clip the ebook cover.
+- **Starter restyled to the reference composition (`9478e8a`).** Full-bleed
+  front, Noto Serif Display gold caps using the reference template's sizes,
+  tracking, and `Cover Gold`/`Blurb Ivory` swatches, a tracked title, a generic
+  `— N —` volume marker, and an ivory Noto Serif back blurb. The reference's
+  literal `CARTEA` label is not inferred; the guide explains how to add it.
+  The reference wrap template supplied the fonts, colors, and type scale.
+  Independent acceptance predates the restyle; a scoped reaffirmation is
+  pending.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
