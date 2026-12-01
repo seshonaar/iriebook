@@ -251,6 +251,12 @@ fn status_is(status: Option<&str>, expected: &str) -> bool {
 
 fn merge_payload(merge: &CoverMergeFields) -> Value {
     let mut row = serde_json::Map::new();
+    // Extras go in first so a caller-supplied colliding key can never replace
+    // edition metadata. The parser refuses reserved keys; this ordering is the
+    // payload's own precedence guard.
+    for (key, value) in &merge.extras {
+        row.insert(key.clone(), json!(value));
+    }
     row.insert("Title".to_string(), json!(merge.title));
     row.insert(
         "Series".to_string(),
@@ -265,9 +271,6 @@ fn merge_payload(merge: &CoverMergeFields) -> Value {
         "Blurb".to_string(),
         json!(merge.blurb.clone().unwrap_or_default()),
     );
-    for (key, value) in &merge.extras {
-        row.insert(key.clone(), json!(value));
-    }
     // Always present so a template can reference the display line; the raw
     // Volume remains available for templates that want the number.
     row.insert(

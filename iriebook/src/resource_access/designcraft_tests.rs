@@ -785,3 +785,27 @@ fn merge_payload_passes_cover_fields_verbatim_and_falls_back_for_volume_display(
         "CARTEA I"
     );
 }
+
+#[test]
+fn merge_payload_keeps_edition_fields_above_colliding_extras() {
+    let merge = CoverMergeFields::new("Edition Title", "Edition Author")
+        .with_series("Edition Series")
+        .with_volume("3")
+        .with_blurb("Edition Blurb")
+        .with_extra("Title", "Extra Title")
+        .with_extra("Series", "Extra Series")
+        .with_extra("Volume", "Extra Volume")
+        .with_extra("Author", "Extra Author")
+        .with_extra("Blurb", "Extra Blurb")
+        .with_extra("Tagline", "Night")
+        .with_extra("VolumeDisplay", "CARTEA I");
+    let payload = merge_payload(&merge);
+    let row = &payload["rows"][0];
+    assert_eq!(row["Title"], "Edition Title");
+    assert_eq!(row["Series"], "Edition Series");
+    assert_eq!(row["Volume"], "3");
+    assert_eq!(row["Author"], "Edition Author");
+    assert_eq!(row["Blurb"], "Edition Blurb");
+    assert_eq!(row["VolumeDisplay"], "CARTEA I");
+    assert_eq!(row["Tagline"], "Night");
+}

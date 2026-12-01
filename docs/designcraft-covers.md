@@ -502,8 +502,11 @@ owed. No native run starts before that handoff.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw
   `Volume`; the starter's volume frame uses it. Reserved metadata fields
   (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and nested values are refused
-  with an actionable error. IrieBook never rewrites `cover.yaml`. Tests cover
-  the parser, the merge payload, the panel merge, and starter conformance.
+  with an actionable error. IrieBook never rewrites `cover.yaml`. At the merge
+  payload, extras are inserted before the edition fields, so a colliding key
+  cannot replace edition metadata even if a caller bypasses the parser. Tests
+  cover the parser, the payload precedence, the panel merge, and starter
+  conformance.
   Verification at `46b72ad`: core lib 1088 passed / 4 ignored, ui-common 361,
   Tauri lib 5, real-CLI starter conformance, and the four starter acceptance
   rows. This slice changes production parsing and merge behaviour, so scoped
