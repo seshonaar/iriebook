@@ -43,6 +43,9 @@ impl GitAccess for GitClient {
             .main_worktree(gix::progress::Discard, &gix::interrupt::IS_INTERRUPTED)
             .map_err(|e| IrieBookError::Git(format!("Failed to checkout: {}", e)))?;
 
+        // The clone URL carried the token; the repository must not remember it.
+        sync::strip_remote_credentials(path)?;
+
         Ok(())
     }
 
@@ -280,8 +283,8 @@ impl GitAccess for GitClient {
         Ok(commit_id.to_string())
     }
 
-    fn pull_rebase_ours(&self, repo_path: &Path) -> Result<(), IrieBookError> {
-        sync::pull_rebase(repo_path)
+    fn pull_rebase_ours(&self, repo_path: &Path, token: &str) -> Result<(), IrieBookError> {
+        sync::pull_rebase(repo_path, token)
     }
 
     fn push(&self, repo_path: &Path, token: &str) -> Result<(), IrieBookError> {
@@ -766,6 +769,95 @@ mod tests {
         assert!(result.is_err());
         // We expect a network or git error now, not "Phase 2"
         assert!(!result.unwrap_err().to_string().contains("Phase 2"));
+    }
+
+    #[test]
+    fn credentials_are_stripped_from_http_remotes_only() {
+        assert_eq!(
+            sync::without_credentials("https://oauth2:ghp_secret@github.com/a/b.git"),
+            Some("https://github.com/a/b.git".to_string())
+        );
+        assert_eq!(
+            sync::without_credentials("http://user:pw@localhost:3000/a.git"),
+            Some("http://localhost:3000/a.git".to_string())
+        );
+        assert_eq!(
+            sync::without_credentials("https://github.com/a/b.git"),
+            None
+        );
+        assert_eq!(sync::without_credentials("file:///tmp/repo"), None);
+        assert_eq!(
+            sync::without_credentials("ssh://git@github.com/a/b.git"),
+            None
+        );
+        // An '@' after the first path segment is part of the path, not user info.
+        assert_eq!(
+            sync::without_credentials("https://github.com/a/b@c.git"),
+            None
+        );
+    }
+
+    #[test]
+    fn strip_remote_credentials_rewrites_a_tokenised_origin() {
+        use std::process::Command;
+
+        let dir = TempDir::new().unwrap();
+        init_git_repo_with_cli(dir.path());
+        Command::new("git")
+            .args([
+                "remote",
+                "add",
+                "origin",
+                "https://oauth2:ghp_secret@github.com/owner/repo.git",
+            ])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+
+        sync::strip_remote_credentials(dir.path()).unwrap();
+
+        let url = Command::new("git")
+            .args(["remote", "get-url", "origin"])
+            .current_dir(dir.path())
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&url.stdout).trim(),
+            "https://github.com/owner/repo.git"
+        );
+    }
+
+    #[test]
+    fn pull_rebase_ours_accepts_a_token_without_persisting_it() {
+        use std::process::Command;
+
+        let bare_dir = TempDir::new().unwrap();
+        let work_dir = TempDir::new().unwrap();
+        let git_client = GitClient;
+
+        init_bare_repo(bare_dir.path());
+        init_git_repo_with_cli(work_dir.path());
+        add_remote(work_dir.path(), "origin", bare_dir.path());
+
+        std::fs::write(work_dir.path().join("file.txt"), "content").unwrap();
+        git_client.add_all(work_dir.path()).unwrap();
+        git_client.commit(work_dir.path(), "initial").unwrap();
+        git_client.push(work_dir.path(), "").unwrap();
+
+        git_client
+            .pull_rebase_ours(work_dir.path(), "ghp_secret")
+            .expect("a token-bearing sync must still work against a file remote");
+
+        let url = Command::new("git")
+            .args(["remote", "get-url", "origin"])
+            .current_dir(work_dir.path())
+            .output()
+            .unwrap();
+        let url = String::from_utf8_lossy(&url.stdout);
+        assert!(
+            !url.contains("ghp_secret"),
+            "the token must never reach the stored remote URL: {url}"
+        );
     }
 
     // Helper function to initialize a git repo using git CLI (creates proper index)
@@ -1316,7 +1408,7 @@ mod tests {
             .unwrap();
 
         // Pull rebase should succeed (no actual conflict since different files)
-        let result = git_client.pull_rebase_ours(work_dir2.path());
+        let result = git_client.pull_rebase_ours(work_dir2.path(), "");
         assert!(result.is_ok(), "Pull rebase should succeed: {:?}", result);
 
         // Verify we have both changes
@@ -1378,7 +1470,7 @@ mod tests {
             .unwrap();
 
         // Neither editor's wording should silently win a genuine conflict.
-        let result = git_client.pull_rebase_ours(work_dir2.path());
+        let result = git_client.pull_rebase_ours(work_dir2.path(), "");
         assert!(
             result.is_err(),
             "Pull rebase should report conflicts: {:?}",
@@ -1410,7 +1502,7 @@ mod tests {
         git_client.push(work_dir.path(), "").unwrap();
 
         // Pull rebase when already up to date should succeed
-        let result = git_client.pull_rebase_ours(work_dir.path());
+        let result = git_client.pull_rebase_ours(work_dir.path(), "");
         assert!(result.is_ok(), "Pull rebase when up to date should succeed");
     }
 
@@ -1432,7 +1524,7 @@ mod tests {
         git_client.commit(work_dir.path(), "initial").unwrap();
 
         // Pull rebase from empty remote should succeed (nothing to rebase)
-        let result = git_client.pull_rebase_ours(work_dir.path());
+        let result = git_client.pull_rebase_ours(work_dir.path(), "");
         assert!(
             result.is_ok(),
             "Pull rebase from empty remote should succeed: {:?}",

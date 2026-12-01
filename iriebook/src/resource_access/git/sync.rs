@@ -1,6 +1,7 @@
 //! Non-destructive Git synchronization. Never guess that locks or recovery state are stale.
 
 use crate::utilities::error::IrieBookError;
+use base64::Engine;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -82,13 +83,61 @@ pub(super) fn prepare(repo_path: &Path) -> Result<(), IrieBookError> {
     Ok(())
 }
 
-pub(super) fn pull_rebase(repo_path: &Path) -> Result<(), IrieBookError> {
+/// Removes the `user:password@` part of an http(s) remote URL.
+///
+/// Returns `None` when the URL carries no credentials or is not http(s); ssh and file
+/// remotes authenticate differently and are left untouched.
+pub(super) fn without_credentials(url: &str) -> Option<String> {
+    let (scheme, rest) = url.split_once("://")?;
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    let at = rest.find('@')?;
+    // Only text before the first path segment can be user information; an '@' inside
+    // the repository path belongs to the path.
+    let first_slash = rest.find('/').unwrap_or(rest.len());
+    if at > first_slash {
+        return None;
+    }
+    Some(format!("{scheme}://{}", &rest[at + 1..]))
+}
+
+/// A clone must never persist the credential it authenticated with. Gitoxide stores the
+/// URL it was handed, so every clone ends here.
+pub(super) fn strip_remote_credentials(repo_path: &Path) -> Result<(), IrieBookError> {
+    let output = run(repo_path, &["remote", "get-url", "origin"])?;
+    if !output.status.success() {
+        // No origin means no stored credential.
+        return Ok(());
+    }
+    let current = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if let Some(clean) = without_credentials(&current) {
+        checked(repo_path, &["remote", "set-url", "origin", &clean])?;
+    }
+    Ok(())
+}
+
+/// GitHub accepts a token as the password of any username over HTTP basic auth.
+fn authorization_header(token: &str) -> String {
+    let encoded =
+        base64::engine::general_purpose::STANDARD.encode(format!("x-access-token:{token}"));
+    format!("Authorization: Basic {encoded}")
+}
+
+pub(super) fn pull_rebase(repo_path: &Path, token: &str) -> Result<(), IrieBookError> {
     // Guard direct callers as well as RepositoryManager's sync path.
     prepare(repo_path)?;
     let branch = checked(repo_path, &["symbolic-ref", "--quiet", "--short", "HEAD"])?;
     let branch = String::from_utf8(branch.stdout)
         .map_err(|_| IrieBookError::Git("Branch name is not UTF-8".into()))?;
-    checked(repo_path, &["fetch", "origin"])?;
+    if token.is_empty() {
+        checked(repo_path, &["fetch", "origin"])?;
+    } else {
+        // Pass the credential for this one command only: never in the URL (FETCH_HEAD
+        // records it) and never in the configuration.
+        let header = format!("http.extraheader={}", authorization_header(token));
+        checked(repo_path, &["-c", &header, "fetch", "origin"])?;
+    }
     let remote_branch = format!("refs/remotes/origin/{}", branch.trim());
     let exists = run(
         repo_path,

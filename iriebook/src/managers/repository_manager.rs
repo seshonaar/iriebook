@@ -126,7 +126,7 @@ impl RepositoryManager {
         debug!("Prepared for rebase");
 
         // Pull with rebase: keeps local commits, merges with remote
-        self.git_access.pull_rebase_ours(workspace_path)?;
+        self.git_access.pull_rebase_ours(workspace_path, token)?;
         debug!("Pulled with rebase");
 
         // Retry pending push if any
@@ -201,7 +201,7 @@ impl RepositoryManager {
         // If we didn't create a commit, update from remote before push attempt.
         // This avoids non-fast-forward push failures when there are no local edits.
         if !committed {
-            self.git_access.pull_rebase_ours(workspace_path)?;
+            self.git_access.pull_rebase_ours(workspace_path, token)?;
         }
 
         // Try to push (whether new commit or pending)
@@ -378,7 +378,7 @@ mod tests {
             Ok("abc123".to_string())
         }
 
-        fn pull_rebase_ours(&self, _repo_path: &Path) -> Result<(), IrieBookError> {
+        fn pull_rebase_ours(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
             Ok(())
         }
 
@@ -567,7 +567,7 @@ mod tests {
             Ok("abc123".to_string())
         }
 
-        fn pull_rebase_ours(&self, _repo_path: &Path) -> Result<(), IrieBookError> {
+        fn pull_rebase_ours(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
             self.pull_rebase_calls.fetch_add(1, Ordering::SeqCst);
             Ok(())
         }
@@ -724,7 +724,7 @@ mod tests {
             Ok("abc123".to_string())
         }
 
-        fn pull_rebase_ours(&self, _repo_path: &Path) -> Result<(), IrieBookError> {
+        fn pull_rebase_ours(&self, _repo_path: &Path, _token: &str) -> Result<(), IrieBookError> {
             Ok(())
         }
 
