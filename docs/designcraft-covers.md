@@ -527,8 +527,8 @@ owed. No native run starts before that handoff.
   `cover.yaml`; each change flips `out_of_date`. Verification: core lib 1090
   passed / 4 ignored, ui-common 362, Tauri 5, conformance, and all eight
   field-bag/starter acceptance rows (four cover.yaml including freshness, four
-  starter). Production-owner review confirmed at `32cdfcd`; E2E's scoped
-  reaffirmation is pending.
+  starter). Production-owner review confirmed and E2E scoped acceptance
+  reaffirmed at `32cdfcd`; the old blocker is closed.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
