@@ -287,10 +287,13 @@ owed. No native run starts before that handoff.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision
-  resolves those decisions; re-review is requested before the workflow/UI API is
-  frozen. The framework and adapter commits before this revision
-  (`499ee67`, `e274e7a`) predate that review. The neutral-type and split-port
-  alignment landed in `d7544bb`.
+  resolves those decisions. A bounded document re-review handoff is being sent
+  to the reviewer: seams 1–6, the rollback/no-second-staging note, inspection
+  roles/guides before render, and clarifications 7–12. No production API is
+  declared frozen until that review returns. The framework and adapter commits
+  before this revision (`499ee67`, `e274e7a`) predate the review; the
+  neutral-type and split-port alignment landed in `d7544bb`, with adoption-seam
+  hardening in `6be6d27`.
 - Storage contract: `docs/designcraft-cover-storage-format.md` is the versioned
   book-local format for template identity, print settings, export freshness, and
   the generated wrap/preview artifacts.
