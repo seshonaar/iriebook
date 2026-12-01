@@ -1,7 +1,7 @@
 # Editorial-history retention — independent acceptance
 
-Revision: **`ae4cd78`** (`feat(editorial): retire dead editor history automatically`) on top of
-`71ae9c4`.
+Revision: **`a599cd9`** (`feat(editorial): retire dead editor history automatically`) on top of
+`826c316`.
 
 ## Verdict
 
