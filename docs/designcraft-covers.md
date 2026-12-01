@@ -419,12 +419,14 @@ owed. No native run starts before that handoff.
   carries hashes. The coordinator requested one bounded real-adapter headless
   follow-up for post-merge print-only overset/front equality and grouped SAFE
   geometry instead of re-running the duplicate fake suite. No native run or seal.
-- Scoped decomposition approval granted for the contract revision and current
-  seam at `59b11a0`/`a67f7f3`: R1–R4 and N1–N3 cleared. This is **not** the
-  milestone seal; the workflow manager and UI do not exist. Later refinements
-  (`e764097`/`bfcc30c` grouped children, `c17ccdd` snapshot/symlink hardening,
-  `eb98790` PrintCoverError conformance) are within the approved architecture,
-  but re-review is required when the manager/UI land.
+- Scoped decomposition approval has two recorded steps: seam clearance at
+  `59b11a0`/`a67f7f3` for R1–R4 and N1–N3, then the seven-item decision at
+  `2c12b8c` (reconfirmed at `eb98790`) covering R1–R4 and N1–N4, including the
+  snapshot comparison and grouped-children parsing. This is **not** the milestone
+  seal. Later refinements (`e764097`/`bfcc30c` grouped children, `c17ccdd`
+  snapshot/symlink hardening, `eb98790` PrintCoverError conformance) are within
+  the approved architecture. The workflow manager and UI have since landed; their
+  decomposition re-review is pending.
 - Non-blocking review notes recorded: the inspection keeps flat fields beside
   `facts()` for now; conformance returns the problem list and the wrap path may
   re-read the baseline; label changes intentionally invalidate an export because
