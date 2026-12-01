@@ -249,6 +249,8 @@ pub struct WrapTransformPlan {
     pub page_height_pt: f64,
     pub shifts: Vec<PanelShift>,
     pub guide_shifts: Vec<GuideShift>,
+    pub background_id: u64,
+    pub background_from_pt: [f64; 4],
     pub background_to_pt: [f64; 4],
 }
 
@@ -340,6 +342,8 @@ pub enum PrintCoverError {
     TransformTargetMissing { role: PanelRole },
     #[error("Selected {} object(s) have no stable object id", role.name())]
     TransformTargetMissingId { role: PanelRole },
+    #[error("Selected {} object has no page-space bounds", role.name())]
+    TransformTargetMissingBounds { role: PanelRole },
     #[error("Template is missing required data field '{field}'")]
     TemplateMissingField { field: &'static str },
     #[error(

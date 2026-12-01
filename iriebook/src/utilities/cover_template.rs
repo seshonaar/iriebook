@@ -31,6 +31,8 @@ pub struct TemplatePanelFact {
     pub kind: String,
     /// Neutral grouping fact. The adapter translates the tool's kind spelling here.
     pub is_group: bool,
+    /// True for authored/named items. Retained unnamed safety facts are not move targets.
+    pub is_authored: bool,
     pub role: Option<PanelRole>,
     pub bounds_pt: Option<[f64; 4]>,
 }

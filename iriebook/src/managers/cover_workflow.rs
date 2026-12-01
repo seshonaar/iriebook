@@ -225,6 +225,7 @@ impl CoverWorkflow {
             .join("wrap.pdf");
         let (mut config, interior, temporary) =
             self.render_wrap_to(book_path, merge, page_count, &destination)?;
+        let expected = config.clone();
         config.interior_page_count = Some(interior.page_count);
         config.last_export = Some(CoverLastExport {
             path: COVER_EXPORT_PATH.to_string(),
@@ -236,7 +237,9 @@ impl CoverWorkflow {
                 CoverMetadataSnapshot::from(merge),
             ),
         });
-        if let Err(error) = commit_wrap_export(book_path, &temporary, &destination, &config) {
+        if let Err(error) =
+            commit_wrap_export(book_path, &temporary, &destination, &expected, &config)
+        {
             cover_artifacts::discard(&temporary);
             return Err(resource_error(error));
         }

@@ -50,7 +50,7 @@ pub fn template_shift(
 pub fn role_move_targets(panels: &[TemplatePanelFact], role: PanelRole) -> Vec<&TemplatePanelFact> {
     let matching: Vec<_> = panels
         .iter()
-        .filter(|panel| panel.role == Some(role))
+        .filter(|panel| panel.role == Some(role) && panel.is_authored)
         .collect();
     if matching.iter().any(|panel| panel.is_group) {
         matching
@@ -86,6 +86,23 @@ pub fn wrap_transform_plan(
     let delta_pt = mm_to_points(target.spine_width_mm - baseline.spine_width_mm);
     let (page_width_pt, page_height_pt) = target.page_size_points();
     let fold_guides = target.fold_guides_points();
+    let background = role_move_targets(panels, PanelRole::Background)
+        .into_iter()
+        .next()
+        .ok_or(PrintCoverError::TransformTargetMissing {
+            role: PanelRole::Background,
+        })?;
+    let background_id = background
+        .id
+        .ok_or(PrintCoverError::TransformTargetMissingId {
+            role: PanelRole::Background,
+        })?;
+    let background_from_pt =
+        background
+            .bounds_pt
+            .ok_or(PrintCoverError::TransformTargetMissingBounds {
+                role: PanelRole::Background,
+            })?;
     Ok(WrapTransformPlan {
         page_width_pt,
         page_height_pt,
@@ -107,6 +124,8 @@ pub fn wrap_transform_plan(
             index: 1,
             position_pt: fold_guides[1],
         }],
+        background_id,
+        background_from_pt,
         background_to_pt: target.bleed_bounds_points(),
     })
 }

@@ -245,6 +245,7 @@ fn spine_frames_are_read_from_template_facts_in_millimetres() {
                 name: "Spine Title".into(),
                 kind: "<text frame>".into(),
                 is_group: false,
+                is_authored: true,
                 role: Some(PanelRole::Spine),
                 bounds_pt: Some([435.0, 89.0, 465.0, 493.0]),
             },
@@ -253,6 +254,7 @@ fn spine_frames_are_read_from_template_facts_in_millimetres() {
                 name: "Front Title".into(),
                 kind: "<text frame>".into(),
                 is_group: false,
+                is_authored: true,
                 role: Some(PanelRole::Front),
                 bounds_pt: Some([488.0, 472.0, 880.0, 570.0]),
             },
@@ -344,10 +346,20 @@ fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
     let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
     let panels = [
         TemplatePanelFact {
+            id: Some(8),
+            name: "background".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Background),
+            bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+        },
+        TemplatePanelFact {
             id: Some(10),
             name: "front-title".into(),
             kind: "text frame".into(),
             is_group: false,
+            is_authored: true,
             role: Some(PanelRole::Front),
             bounds_pt: None,
         },
@@ -356,6 +368,7 @@ fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
             name: "spine-title".into(),
             kind: "text frame".into(),
             is_group: false,
+            is_authored: true,
             role: Some(PanelRole::Spine),
             bounds_pt: None,
         },
@@ -377,6 +390,8 @@ fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
     close(spine.dx_pt, 9.0);
     assert_eq!(front.target_ids, vec![10]);
     assert_eq!(spine.target_ids, vec![20]);
+    assert_eq!(plan.background_id, 8);
+    assert_eq!(plan.background_from_pt, [-9.0, -9.0, 909.0, 657.0]);
     assert_eq!(plan.guide_shifts[0].index, 1);
     close(plan.guide_shifts[0].position_pt, 486.0);
     close(plan.background_to_pt[0], -9.0);
@@ -425,6 +440,7 @@ fn template_facts() -> TemplateFacts {
                 name: role.name().to_string(),
                 kind: "group".to_string(),
                 is_group: true,
+                is_authored: true,
                 role: Some(role),
                 bounds_pt: None,
             })
@@ -555,6 +571,7 @@ fn role_move_targets_prefer_groups_then_named_frames() {
             name: "Spine Title".into(),
             kind: "text frame".into(),
             is_group: false,
+            is_authored: true,
             role: Some(PanelRole::Spine),
             bounds_pt: None,
         },
@@ -563,6 +580,7 @@ fn role_move_targets_prefer_groups_then_named_frames() {
             name: "Spine Author".into(),
             kind: "text frame".into(),
             is_group: false,
+            is_authored: true,
             role: Some(PanelRole::Spine),
             bounds_pt: None,
         },
@@ -577,6 +595,7 @@ fn role_move_targets_prefer_groups_then_named_frames() {
             name: "spine".into(),
             kind: "group".into(),
             is_group: true,
+            is_authored: true,
             role: Some(PanelRole::Spine),
             bounds_pt: None,
         },
@@ -585,6 +604,7 @@ fn role_move_targets_prefer_groups_then_named_frames() {
             name: "Spine Title".into(),
             kind: "text frame".into(),
             is_group: false,
+            is_authored: true,
             role: Some(PanelRole::Spine),
             bounds_pt: None,
         },
@@ -613,10 +633,20 @@ fn wrap_plan_moves_groups_but_not_unnamed_safety_children() {
     let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
     let panels = [
         TemplatePanelFact {
+            id: Some(8),
+            name: "background".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Background),
+            bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+        },
+        TemplatePanelFact {
             id: Some(29),
             name: "front".into(),
             kind: "group".into(),
             is_group: true,
+            is_authored: true,
             role: Some(PanelRole::Front),
             bounds_pt: None,
         },
@@ -625,6 +655,7 @@ fn wrap_plan_moves_groups_but_not_unnamed_safety_children() {
             name: "spine".into(),
             kind: "group".into(),
             is_group: true,
+            is_authored: true,
             role: Some(PanelRole::Spine),
             bounds_pt: None,
         },
@@ -633,6 +664,7 @@ fn wrap_plan_moves_groups_but_not_unnamed_safety_children() {
             name: "unnamed text frame #31".into(),
             kind: "text frame".into(),
             is_group: false,
+            is_authored: false,
             role: Some(PanelRole::Spine),
             bounds_pt: None,
         },
@@ -654,4 +686,55 @@ fn wrap_plan_moves_groups_but_not_unnamed_safety_children() {
         vec![30],
         "unnamed safety child must not be moved"
     );
+}
+
+#[test]
+fn wrap_plan_without_group_uses_authored_frames_not_unnamed_safety_facts() {
+    let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
+    let panels = [
+        TemplatePanelFact {
+            id: Some(8),
+            name: "background".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Background),
+            bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+        },
+        TemplatePanelFact {
+            id: Some(10),
+            name: "Front Title".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Front),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
+            id: Some(20),
+            name: "Spine Title".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
+            id: Some(31),
+            name: "unnamed text frame #31".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            is_authored: false,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+    ];
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels).unwrap();
+    let spine = plan
+        .shifts
+        .iter()
+        .find(|shift| shift.role == PanelRole::Spine)
+        .unwrap();
+    assert_eq!(spine.target_ids, vec![20]);
 }

@@ -133,7 +133,9 @@ never stores GSM or infers thickness from paper weight.
 - Writes are atomic: write a temporary sibling, sync it, rename, and sync the
   parent folder on Unix. A failed write never replaces a valid config or export.
 - A successful wrap export replaces the last good export only after PDF
-  validation. A failed render or validation leaves the previous export and its
+  validation and an expected-config check under the writer lock. If the config
+  changed while the render was running, the export is refused before publication.
+  A failed render, validation, or config write leaves the previous export and its
   snapshot intact. `exports/wrap.pdf` is generated and not portable; after a
   clone or deletion, the config snapshot remains and freshness reports
   `missing`.

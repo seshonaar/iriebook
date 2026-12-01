@@ -735,19 +735,11 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             ));
         }
 
-        let background = inspection
-            .panels_in_role(PanelRole::Background)
-            .into_iter()
-            .find_map(|panel| panel.id.zip(panel.bounds_pt))
-            .ok_or_else(|| {
-                IrieBookError::DesignCraftCommand(
-                    "template background has no page-space bounds".to_string(),
-                )
-            })?;
         commands.push(format!(
             "transform.resize={}",
-            json!({"from": background.1, "to": plan.background_to_pt, "ids": [background.0]})
+            json!({"from": plan.background_from_pt, "to": plan.background_to_pt, "ids": [plan.background_id]})
         ));
+
         for guide in &plan.guide_shifts {
             commands.push(format!(
                 "guide.move={}",
@@ -900,6 +892,7 @@ fn collect_panels(
                 name: name.to_string(),
                 kind: item.kind.clone(),
                 is_group: is_group_kind(&item.kind),
+                is_authored: true,
                 bounds_pt: item.bounds,
                 role: own_role,
             });
@@ -912,6 +905,7 @@ fn collect_panels(
                 },
                 kind: item.kind.clone(),
                 is_group: false,
+                is_authored: false,
                 bounds_pt: item.bounds,
                 role: own_role,
             });

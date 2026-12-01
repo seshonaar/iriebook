@@ -103,10 +103,19 @@ pub fn commit_wrap_export(
     book_path: &Path,
     temporary: &Path,
     destination: &Path,
+    expected: &CoverConfig,
     config: &CoverConfig,
 ) -> Result<PathBuf, IrieBookError> {
     config.validate().map_err(IrieBookError::CoverStorage)?;
     let _lock = lock_cover_store(book_path)?;
+    let current = load_cover_config(book_path)?.ok_or_else(|| {
+        IrieBookError::CoverStorage("cover config disappeared during export".to_string())
+    })?;
+    if &current != expected {
+        return Err(IrieBookError::CoverStorage(
+            "cover config changed since the export began; retry the export".to_string(),
+        ));
+    }
     ensure_safe_under_book(book_path, temporary)?;
     ensure_safe_under_book(book_path, destination)?;
     let parent = destination.parent().ok_or_else(|| {
