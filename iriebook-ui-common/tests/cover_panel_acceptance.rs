@@ -788,7 +788,8 @@ fn starter_template_creates_a_conformant_config_and_leaves_artwork() {
     assert_eq!(config.print_setup.bleed_mm, Bleed::all(3.175));
     assert_eq!(config.print_setup.spine, SpineWidth::Direct { width_mm: 19.05 });
 
-    // The bundled starter binds all five merge fields: Title/Series/Volume/Author x2, Blurb x1.
+    // The bundled starter binds all five merge fields: Title x2, Series x1, Volume x1,
+    // Author x2, Blurb x1.
     let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
     let inspection = cli.inspect_template(&cover_dir.join("template.designcraft"))
         .expect("inspect the created starter template");
