@@ -517,7 +517,7 @@ owed. No native run starts before that handoff.
   The AppImage build does not yet install these fonts; until it does, an
   AppImage user must copy the bundled `*.ttf` files to their user font folder.
   This is a distribution follow-up, not a rendering-contract change.
-- **Starter look matched to the Canva proof.** The title and series are
+- **Starter look matched to the Canva proof (`cd227b8`).** The title and series are
   stroke-only gold, as in the PDF (`fill: [None]`). The title uses 2.6 pt of
   `#ffcc53`, tracking 0, raised above the earlier position; the series uses
   17.5 pt Cinzel, 0.9 pt of `#ffcc53`, and mixed-case small caps so
