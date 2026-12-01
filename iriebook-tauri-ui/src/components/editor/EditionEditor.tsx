@@ -30,6 +30,7 @@ import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget, type TranslationAssessmentActions } from "./TranslationAssessmentPanel";
 import { CompanionTextPanel } from "./CompanionTextPanel";
+import { StructureValidationPanel } from "./StructureValidationPanel";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -85,11 +86,12 @@ function presentationLabelKey(state: ChapterPresentation): string {
 }
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
-export function EditionEditor({ bookPath, active, libraryPath, attached = true, onOpenTranslationSettings, settingsRevision = 0 }: {
+export function EditionEditor({ bookPath, active, libraryPath, attached = true, targetLanguage = null, onOpenTranslationSettings, settingsRevision = 0 }: {
   bookPath: string;
   active: boolean;
   libraryPath?: string;
   attached?: boolean;
+  targetLanguage?: string | null;
   onOpenTranslationSettings?: () => void;
   settingsRevision?: number;
 }) {
@@ -168,6 +170,15 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true, 
   const chapterIndex = editor.view?.chapters.findIndex(item => item.id === chapter?.id) ?? -1;
   const chapterNumber = chapterIndex >= 0 ? chapterIndex + 1 : 1;
   const chapterTotal = editor.view?.chapters.length ?? 0;
+  const structureChapters = (editor.view?.chapters ?? [])
+    .map((item, index) => ({
+      id: item.id,
+      label: item.heading ?? t(`editor.kind.${item.kind}`, { number: index + 1 }),
+      savedText: item.saved_text,
+      retired: item.retired,
+    }))
+    .filter(item => !item.retired)
+    .map(item => ({ id: item.id, label: item.label, savedText: item.savedText }));
   const pendingHere = chapter !== undefined && editor.input?.id === chapter.id;
   const currentText = pendingHere && editor.input ? editor.input.text : chapter?.text ?? "";
   const chapterLabel = chapter?.heading ?? t(`editor.kind.${chapter?.kind ?? "chapter"}`, { number: chapterNumber });
@@ -244,9 +255,10 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true, 
   const sourceOverlays = overlays.view?.spans.filter(span => span.side === "source") ?? [];
   const translationOverlays = overlays.view?.spans.filter(span => span.side === "translation") ?? [];
   const reviewFindings = translationOverlays.filter(span => span.kind === "finding");
+  const reviewIssues = translationOverlays.filter(span => span.kind === "finding" || span.kind === "quote");
   const visibleTranslationOverlays = reviewVisible
     ? translationOverlays
-    : translationOverlays.filter(span => span.kind !== "finding");
+    : translationOverlays.filter(span => span.kind !== "finding" && span.kind !== "quote");
   const selectedFinding = reviewVisible
     ? translationOverlays.find(span => span.id === activeOverlay?.id && span.kind === "finding")
     : undefined;
@@ -302,7 +314,7 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true, 
   }, [overlays.view, chapter, t]);
   useEffect(() => { pendingAdvance.current = null; }, [chapter?.id]);
 
-  const reviewToggle = reviewFindings.length > 0 && (
+  const reviewToggle = reviewIssues.length > 0 && (
     <Button type="button" variant="ghost" size="icon" className={cn("h-7 w-7 shrink-0", !reviewVisible && "text-muted-foreground")}
       aria-label={t("editor.toggleReview")} title={t("editor.toggleReview")}
       aria-pressed={reviewVisible} onClick={toggleReview}>
@@ -520,6 +532,24 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true, 
             />
           </div>
         </details>
+      )}
+
+      {active && attached && editor.view && libraryPath && (
+        <StructureValidationPanel
+          bookPath={bookPath}
+          editionId={editor.view.edition_id}
+          chapters={structureChapters}
+          targetLanguage={targetLanguage}
+          revision={editor.view.revision}
+          pending={editor.pending}
+          disabled={editor.busy || editor.needsReconnect || durablePaused || !attached}
+          onNavigate={(chapterId, target) => showManuscriptTarget(target, chapterId)}
+          onWorkspace={(workspace, chapterId, refused) => {
+            const adoptText = editor.acceptAssessmentWrite(workspace, refused);
+            const saved = workspace.chapters.find(item => item.id === chapterId);
+            if (adoptText && saved) setExternalTextState({ chapterId, text: saved.text });
+          }}
+        />
       )}
 
       {editor.statusPaused && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">{t("editor.status.paused")}</p>}

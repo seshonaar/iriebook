@@ -18,6 +18,7 @@ mod translation_auto;
 mod translation_generation;
 mod translation_knowledge;
 mod translation_source_update;
+mod translation_structure_validation;
 mod translations;
 mod updater;
 
@@ -192,6 +193,9 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_assessment::translation_assessment_preview,
             translation_assessment::translation_assessment_apply,
             translation_assessment::translation_overlays,
+            // Translation: book-level structure validation over saved chapters
+            translation_structure_validation::translation_structure_validation,
+            translation_structure_validation::translation_structure_correction_apply,
             // Translation: source freshness, narrow updates and publication retirement
             translation_source_update::translation_source_coverage,
             translation_source_update::translation_source_update_preview,
