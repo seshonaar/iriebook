@@ -95,8 +95,7 @@ actually effective: the book-root cover for EPUB, with per-profile artwork
 labelled separately as legacy PDF-profile artwork. React and publication consume
 that projection; neither invents precedence. The DesignCraft wrap PDF is separate
 from both and never writes `printcover.jpg`. `PrintCoverProfile` is deprecated
-with no milestone role; remove it in a separate cleanup rather than giving it a
-second future.
+and scheduled for removal in a dedicated cleanup; it has no milestone role.
 
 ### Ports and workflow preconditions
 
@@ -316,17 +315,17 @@ owed. No native run starts before that handoff.
   `irie/cover.jpg.bak` is the rollback net, not a second staging layer.
 - Bounded re-review corrections landed: template conformance moved out of the
   adapter into `engines::print_cover::check_template_conformance`;
-  `CoverPanelRole`, `TemplateFacts`, `TemplateField`, and
+  `PanelRole`, `TemplateFacts`, `TemplateField`, and
   `CoverMergeFields` now live in utilities; the engine owns crop/shift
-  arithmetic and no longer glob-re-exports utilities; the readiness enum is
-  split into effective ebook cover plus legacy-profile label; the export state
-  uses `never_exported`; and storage now records printer/interior/cover labels,
-  binding, PDF standard, geometry version, and render-contract version in the
-  snapshot.
+  arithmetic as free functions and no longer glob-re-exports utilities; the
+  readiness enum is split into effective ebook cover plus legacy-profile label;
+  the export state uses `never_exported`; and storage now records
+  printer/interior/cover labels, binding, PDF standard, geometry version, and
+  render-contract version in the snapshot.
 - Book-local cover storage landed: versioned `config.json`, atomic writes,
   book-relative template copy with SHA-256 identity, verified template loading
-  with symlink-escape refusal, and the pure `never_exported | current |
-  out_of_date | missing` freshness policy. The storage keeps generated exports
+  that requires a regular file and refuses symlinks or escapes, and the pure
+  `never_exported | current | out_of_date | missing` freshness policy. The storage keeps generated exports
   separate from the ebook and print-profile artwork.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover

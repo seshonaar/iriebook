@@ -113,8 +113,9 @@ never stores GSM or infers thickness from paper weight.
   refusal; this draft never guesses.
 - Template identity is the SHA-256 of the book-local template copy, not its path.
 - `template.path` must remain inside the book root. Loading a template from an
-  absolute path is refused. Canonicalise the book root and template path before
-  reading; a symlink that resolves outside the canonical book root is refused.
+  absolute path is refused. The template copy must be a regular file, not a
+  symlink; canonicalise the book root and template path before reading, and
+  refuse any symlink or resolved path outside the canonical book root.
 - Writes are atomic: write a temporary sibling, then rename. A failed write never
   replaces a valid config or export.
 - A successful wrap export replaces the last good export only after PDF
