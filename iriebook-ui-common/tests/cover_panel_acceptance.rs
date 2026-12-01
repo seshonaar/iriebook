@@ -29,9 +29,10 @@ use iriebook::utilities::print_cover::{
     Bleed, PaperbackBinding, PaperbackWrapSpec, PaperTrim, Rect, SpineFrame, SpineWidth, points_to_mm,
 };
 use iriebook::utilities::print_cover::PanelRole;
+use iriebook::utilities::hash::sha256_hex_bytes;
 use iriebook_ui_common::cover_panel::{
-    adopt_approved_front, adopt_front, export_wrap, preview_front, preview_wrap,
-    production_workflow, save_setup, CoverSetupInput,
+    adopt_approved_front, adopt_front, create_template, export_wrap, preview_front, preview_wrap,
+    production_workflow, refresh_template, save_setup, CoverSetupInput,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
 
@@ -763,4 +764,120 @@ fn a_config_change_during_render_surfaces_export_conflict() {
     assert_eq!(failure.code, "export_conflict",
         "a config-changed export must be the typed conflict, got {}: {}", failure.code, failure.message);
     assert!(failure.message.contains("changed since the export began"), "{}", failure.message);
+}
+
+// ---- Bundled starter template slice -------------------------------------
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn starter_template_creates_a_conformant_config_and_leaves_artwork() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "starter-create");
+    let cover = fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap();
+    let sentinel = sentinel_bytes(&book_path);
+
+    let state = create_template(&book_path).expect("create the starter template");
+    assert!(!state.can_create_starter, "the starter must no longer be available");
+
+    let cover_dir = cover_root(&book_path);
+    assert!(cover_dir.join("template.designcraft").is_file(), "starter template must exist");
+    assert!(cover_dir.join("config.json").is_file(), "starter config must exist");
+
+    let config = load_cover_config(&book_path).unwrap().expect("config");
+    assert_eq!(config.print_setup.trim_mm, PaperTrim { width_mm: 152.4, height_mm: 228.6 });
+    assert_eq!(config.print_setup.bleed_mm, Bleed::all(3.175));
+    assert_eq!(config.print_setup.spine, SpineWidth::Direct { width_mm: 19.05 });
+
+    assert_eq!(fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap(), cover,
+        "the starter must not touch cover.jpg");
+    assert_eq!(sentinel_bytes(&book_path), sentinel,
+        "the starter must not touch printcover.jpg");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn starter_template_is_refused_and_writes_nothing_when_one_exists() {
+    let root = tempfile::tempdir().unwrap();
+
+    // A book with an existing config.
+    let configured = book(root.path(), "starter-configured");
+    save_setup(&configured, &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0")).unwrap();
+    let cover_dir = cover_root(&configured);
+    let config_before = fs::read(cover_dir.join("config.json")).unwrap();
+    let template_before = fs::read(cover_dir.join("template.designcraft")).unwrap();
+    let failure = create_template(&configured).expect_err("an existing config must refuse the starter");
+    assert_eq!(failure.code, "template_exists", "{}", failure.message);
+    assert_eq!(fs::read(cover_dir.join("config.json")).unwrap(), config_before);
+    assert_eq!(fs::read(cover_dir.join("template.designcraft")).unwrap(), template_before);
+
+    // A book with only a template.
+    let templated = book(root.path(), "starter-templated");
+    let tdir = cover_root(&templated);
+    fs::create_dir_all(&tdir).unwrap();
+    fs::copy(fixture_dir().join("E2E.designcraft"), tdir.join("template.designcraft")).unwrap();
+    let failure = create_template(&templated).expect_err("an existing template must refuse the starter");
+    assert_eq!(failure.code, "template_exists", "{}", failure.message);
+    assert!(!tdir.join("config.json").exists(), "a refused starter must not write a config");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn refresh_template_registers_a_new_sha_without_changing_setup() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "starter-refresh");
+    create_template(&book_path).expect("create the starter template");
+    let before = load_cover_config(&book_path).unwrap().expect("config");
+
+    // "Edit" the template: a different valid design at the same trim/spine/bleed.
+    let edited = fs::read(fixture_dir().join("E2E.designcraft")).unwrap();
+    fs::write(cover_root(&book_path).join("template.designcraft"), &edited).unwrap();
+    let edited_sha = sha256_hex_bytes(&edited);
+
+    refresh_template(&book_path).expect("register the edited template");
+    let after = load_cover_config(&book_path).unwrap().expect("config");
+    assert_eq!(after.template.sha256, edited_sha, "the edited sha must be registered");
+    assert_ne!(after.template.sha256, before.template.sha256, "the edit must change the sha");
+    assert_eq!(after.print_setup, before.print_setup, "refresh must not change the saved setup");
+
+    let workflow = production_workflow();
+    let preview = preview_front(&workflow, &book_path).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+
+    let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
+    adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
+    let adopted = image::open(book_path.parent().unwrap().join("cover.jpg")).unwrap();
+    assert_eq!((adopted.width(), adopted.height()), (864, 1296), "adoption must keep 864x1296");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn printer_bleed_controls_the_wrap_page_box() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "starter-bleed");
+    create_template(&book_path).expect("create the starter template");
+    let mut setup = input(None, "19.05", "0.0");
+    setup.bleed_mm = "5.0".into();
+    save_setup(&book_path, &setup).unwrap();
+
+    let workflow = production_workflow();
+    let preview = preview_front(&workflow, &book_path).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296),
+        "a printer bleed change must not move the ebook front");
+
+    export_wrap(&workflow, &book_path, 320).expect("export the wrap");
+    let pdf = cover_root(&book_path).join("exports").join("wrap.pdf");
+    validate_pdf(&pdf);
+
+    let output = std::process::Command::new("pdfinfo").arg("-box").arg(&pdf)
+        .output().expect("pdfinfo must run");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let media: Vec<f64> = text.lines().find(|line| line.starts_with("MediaBox:"))
+        .expect("MediaBox line").split_whitespace().filter_map(|token| token.parse().ok()).collect();
+    let width = media[2] - media[0];
+    let height = media[3] - media[1];
+    println!("WRAP_MEDIA {width} x {height}");
+    // The wrap uses the printer bleed only: (2*trim + spine) + 2*5 mm = 333.85 mm wide.
+    // 340.2 mm / 964.346 pt would add the authored 3.175 mm bleed on top (double-counting).
+    assert!((height - 676.346).abs() < 0.05, "wrap height {height} pt");
+    assert!((width - 946.346).abs() < 0.05, "wrap width {width} pt");
 }
