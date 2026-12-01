@@ -788,6 +788,16 @@ fn starter_template_creates_a_conformant_config_and_leaves_artwork() {
     assert_eq!(config.print_setup.bleed_mm, Bleed::all(3.175));
     assert_eq!(config.print_setup.spine, SpineWidth::Direct { width_mm: 19.05 });
 
+    // The bundled starter binds all five merge fields: Title/Series/Volume/Author x2, Blurb x1.
+    let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
+    let inspection = cli.inspect_template(&cover_dir.join("template.designcraft"))
+        .expect("inspect the created starter template");
+    let uses: Vec<_> = inspection.fields.iter()
+        .map(|field| (field.name.as_str(), field.uses)).collect();
+    assert_eq!(uses, [
+        ("Title", 2), ("Series", 2), ("Volume", 2), ("Author", 2), ("Blurb", 1),
+    ], "the bundled starter must bind all five merge fields");
+
     assert_eq!(fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap(), cover,
         "the starter must not touch cover.jpg");
     assert_eq!(sentinel_bytes(&book_path), sentinel,
