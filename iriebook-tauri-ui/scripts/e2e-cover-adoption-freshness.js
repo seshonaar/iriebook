@@ -163,7 +163,7 @@ try {
   const pdf = path.join(fixture.coverDir, "exports", "wrap.pdf");
   assert.ok(existsSync(pdf), "exported wrap missing");
 
-  await setInput(driver, "cover-page-count", "321");
+  await setInput(driver, "cover-page-count", "340");
   await press(driver, "cover-save-setup");
   await waitState(driver, "cover-export-state", "out_of_date");
   console.log("PAGE COUNT ok: a count-only change marks the export out of date");
@@ -172,12 +172,12 @@ try {
   driver = await boot();
   await openPanel(driver, fixture);
   const reopenedCount = await driver.findElement(By.css(byTestId("cover-page-count")));
-  assert.equal(await reopenedCount.getAttribute("value"), "321",
+  assert.equal(await reopenedCount.getAttribute("value"), "340",
     "the operator page count must survive the reopen");
   assert.equal(await state(driver, "cover-export-state"), "out_of_date");
   assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "reopen must not touch printcover.jpg");
   assert.ok(existsSync(pdf), "the last good export must still exist");
-  console.log("REOPEN ok: page count 321 and out_of_date survived the restart");
+  console.log("REOPEN ok: page count 340 and out_of_date survived the restart");
 
   console.log(`PASS: targeted adoption + page-count rerun; fixtures at ${scratch}`);
 } finally {
