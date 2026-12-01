@@ -441,8 +441,9 @@ owed. No native run starts before that handoff.
   (`../devlogs/2026-12-01-designcraft-covers-transform-storage-closeout.md`).
   The reviewer reconfirmed all assigned scopes at `7b080e3` and accepted the
   verified-byte adoption and checked rollback boundaries at `0aca2a5`
-  (`../devlogs/2026-12-01-designcraft-covers-final-seams.md`). The unused mtime
-  helper is a non-blocking cleanup.
+  (`../devlogs/2026-12-01-designcraft-covers-final-seams.md`). The non-blocking
+  preview cache-buster cleanup was applied in `533478f`: the panel now reuses
+  the artifact mtime helper. SHA-256 remains the approval identity.
 - **Independent acceptance seal: approved for production `0aca2a5`, with the
   acceptance test at `fae668f`.** The final real-CLI workflow suite passed
   16/16, and the independent cover-store recovery run passed 17/17. The new
@@ -452,8 +453,12 @@ owed. No native run starts before that handoff.
   both committed and uncommitted interrupted exports. The pinned native
   journeys at `3f4c48e` cover the unchanged Cover panel controls and state
   (`../devlogs/2026-12-01-designcraft-covers-corrections-acceptance.md`).
-- **Milestone complete on `feat/designcraft-covers`** with both independent
-  sign-offs recorded for production `0aca2a5`. No push or merge was performed.
+- Independent acceptance was **reaffirmed at cleanup revision `533478f`** after
+  all 17 real-CLI workflow checks passed. The native evidence was carried
+  forward without replay.
+- **Milestone complete on `feat/designcraft-covers`.** The integrated
+  decomposition seal covers `0aca2a5`; independent acceptance also covers the
+  non-blocking cleanup at `533478f`. No push or merge was performed.
 - Non-blocking review notes recorded: the inspection keeps flat fields beside
   `facts()` for now; conformance returns the problem list and the wrap path may
   re-read the baseline; label changes intentionally invalidate an export because
