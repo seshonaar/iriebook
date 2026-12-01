@@ -74,6 +74,7 @@ describe("Translations active-book presentation", () => {
 
     expect(await screen.findByRole("heading", { name: "translation.settings.title" })).toBeInTheDocument();
     expect(await screen.findByTestId("connections-section")).toBeInTheDocument();
+    expect(screen.queryByText("translation.connections.machineLocal")).not.toBeInTheDocument();
     expect(commands.translationConnectionsView).toHaveBeenCalled();
   });
 

@@ -1,7 +1,6 @@
 {
   "connections": {
     "title": "Translation connections",
-    "machineLocal": "Connections, endpoints and credentials stay on this machine. They are never saved inside a book and never travel with a repository.",
     "reload": "Reload settings",
     "list": "Saved connections",
     "empty": "No connections yet. Add one below.",
@@ -66,6 +65,7 @@
   },
   "settings": {
     "title": "Translation settings",
+    "description": "Connections, models, and the role each one serves.",
     "open": "Translation settings",
     "configure": "Configure connections",
     "missing": {
