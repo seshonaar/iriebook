@@ -94,7 +94,11 @@ impl DesignCraftPreflightAccess for FakePreflight {
     }
 }
 
-struct FakeFront;
+#[derive(Default)]
+struct FakeFront {
+    overset_stories: u32,
+}
+
 impl DesignCraftFrontRenderer for FakeFront {
     fn render_front_png(
         &self,
@@ -114,7 +118,7 @@ impl DesignCraftFrontRenderer for FakeFront {
                 records: 1,
                 pages: 1,
                 missing_images: vec![],
-                overset_stories: 0,
+                overset_stories: self.overset_stories,
                 warnings: vec![],
             },
             staging_warnings: vec![],
@@ -195,10 +199,18 @@ fn workflow(wrap: FakeWrap) -> CoverWorkflow {
 }
 
 fn workflow_with(inspection: DesignCraftInspection, wrap: FakeWrap) -> CoverWorkflow {
+    workflow_with_front(inspection, FakeFront::default(), wrap)
+}
+
+fn workflow_with_front(
+    inspection: DesignCraftInspection,
+    front: FakeFront,
+    wrap: FakeWrap,
+) -> CoverWorkflow {
     CoverWorkflow::new(
         Arc::new(FakeInspector(inspection)),
         Arc::new(FakePreflight),
-        Arc::new(FakeFront),
+        Arc::new(front),
         Arc::new(wrap),
     )
 }
@@ -343,5 +355,32 @@ fn interior_trim_must_agree_with_the_saved_cover_trim() {
     let error = workflow.export_wrap(&book, &merge, mismatched).unwrap_err();
     assert_eq!(error.code(), "render_failed");
     assert!(error.to_string().contains("does not agree"));
+    assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
+}
+
+#[test]
+fn print_only_overset_does_not_block_the_ebook_front() {
+    let directory = TempDir::new().unwrap();
+    let (book, work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow_with_front(
+        inspection(),
+        FakeFront { overset_stories: 2 },
+        FakeWrap {
+            warnings: vec![DesignCraftWrapWarning {
+                kind: DesignCraftWrapWarningKind::Overset,
+                message: "the print spine title does not fit".into(),
+            }],
+            valid: true,
+        },
+    );
+
+    let preview = workflow.preview_ebook_front(&book, &merge, &work).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+    let decoded = image::open(&preview.path).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (864, 1296));
+
+    let error = workflow.export_wrap(&book, &merge, interior()).unwrap_err();
+    assert_eq!(error.code(), "overset");
     assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
 }

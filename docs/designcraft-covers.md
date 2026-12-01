@@ -314,9 +314,9 @@ owed. No native run starts before that handoff.
   the R1 correction. The named-region development blocker is cleared.
 - Cleared: the workflow manager, runnable front preview/adoption beside legacy
   covers, export failure/last-good state, and freshness rendering are implemented.
-  Durable storage and the pinned Cover panel controls now exist. Native acceptance
-  still waits for the E2E-owned fixture and the scoped readiness handoff; no seal
-  is claimed.
+  Durable storage and the pinned Cover panel controls now exist. The scoped
+  readiness handoff has been sent; native acceptance still waits for current-HEAD
+  E2E fixture evidence. No seal is claimed.
 - Coordinator clarification integrated: observed EPUB precedence remains the
   book-root `cover.jpg`; there is no live profile override, and per-profile
   artwork stays labelled legacy PDF-profile artwork without migration. The
@@ -330,7 +330,8 @@ owed. No native run starts before that handoff.
   pixel comparison for adoption, and an untouched `printcover.jpg` sentinel. It
   confirms `/usr/bin/designcraft-cli` 0.22.0 and never invokes the GUI binary.
   Scoped readiness handoffs are gated by the readiness handoff section above;
-  the controls and workflow manager do not exist yet.
+  the controls, workflow manager, and compiled seam now exist, so only
+  current-HEAD native evidence remains outstanding.
 - Adoption seam confirmed and hardened: `file::replace_cover_image` already
   writes the backup and removes the on-disk thumbnail; UI-common only refreshes
   memory. `BookUIManager` now keys cover engines by the cover path (not the
@@ -346,7 +347,9 @@ owed. No native run starts before that handoff.
   the export state uses `never_exported`; and storage now records
   printer/interior/cover labels, binding, PDF standard, geometry version, and
   render-contract version in the snapshot.
-- E2E headless acceptance at `a67f7f3` passed with no native run and no integrated seal: real CLI-authored A36/A54/B fixtures, ordered guides, named groups, inline base64 source with zero CSV files, merge uses, preflight separation (including emptyText vs overset), unchanged master hash, front crops `864 × 1296` pixel-identical across A36/A54, and overset not blocking the ebook front. Evidence: `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`. Actionable finding: artwork density must be declared; the same PNG at 72 ppi clipped while 300 ppi was stable. The contract now records this authoring fact. That run predates the manager/UI slice; current-HEAD seam acceptance is requested.
+- E2E headless acceptance at `a67f7f3` passed with no native run and no integrated seal; the coordinator independently confirmed the same evidence. The run covered: real CLI-authored A36/A54/B fixtures, ordered guides, named groups, inline base64 source with zero CSV files, merge uses, preflight separation (including emptyText vs overset), unchanged master hash, front crops `864 × 1296` pixel-identical across A36/A54, and overset not blocking the ebook front. Evidence: `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`. Actionable finding: artwork density must be declared; the same PNG at 72 ppi clipped while 300 ppi was stable. The contract now records this authoring fact and print acceptance preserves effective PPI reporting. That run predates the manager/UI slice; current-HEAD seam acceptance is requested.
+- Manager tests now pin the separation the headless run flagged: an ebook front with `oversetStories = 2` still crops to a decodable `864 × 1296` image, while the same print-only overset blocks wrap export with `overset`. A PNG emitted for an overset document is not treated as proof that the printed front is valid.
+- Compiled seam cleared: `cover_panel::production_workflow()` exposes the real adapter composition used by AppState, so acceptance can run the Rust manager against a real fixture instead of staying command-level.
 - Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → gated wrap preview → PDF/X-4 export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
 - Cover desktop slice landed: `iriebook-ui-common::cover_panel` resolves settings, observed precedence, last-export facts and freshness for the panel; thin Tauri commands (`coverPanelState`, `coverSaveSetup`, `coverPreviewFront`, `coverAdoptFront`, `coverPreviewWrap`, `coverExportWrap`) delegate to it; adoption refreshes the in-memory thumbnail only after the core write succeeds; and the React Cover panel renders the pinned locators, observed state facts, and typed `data-error-code` surface. Wrap orchestration now consumes typed `InteriorFacts` and refuses an interior trim that disagrees with the saved cover trim. Integrated decomposition re-review and independent E2E acceptance remain pending.
 - Cover manager hardening landed: typed workflow error codes (`missing_template`, `unreadable_template`, `missing_executable`, `overset`, `spine_safety`, `resource_failure`, `render_failed`, `export_failed`), an engine-owned spine-frame safe-area check on the wrap path, a gated wrap preview that never records an export, and adapter-classified wrap warnings so warning-only `emptyText` notices do not block a finished export.
