@@ -5,9 +5,12 @@ import {
   ArrowRight,
   BookmarkPlus,
   CheckCircle2,
+  FileSearch,
+  History,
   ListChecks,
   LoaderCircle,
   Maximize2,
+  MoreHorizontal,
   Sparkles,
   Minimize2,
   RefreshCw,
@@ -33,6 +36,14 @@ import { CompanionTextPanel } from "./CompanionTextPanel";
 import { StructureValidationPanel, type StructureValidationActions } from "./StructureValidationPanel";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "../ui/dropdown-menu";
 import { Switch } from "../ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { ConfirmDialog } from "../ConfirmDialog";
@@ -535,7 +546,15 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
       )}
 
       {editor.statusPaused && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">{t("editor.status.paused")}</p>}
-      {editor.recoveryPaused && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">{t("editor.live.paused")}</p>}
+      {editor.recoveryPaused && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">
+          <p>{t("editor.live.paused")}</p>
+          <Button type="button" variant="outline" size="sm"
+            disabled={editor.busy || !attached} onClick={() => void editor.inspectLive()}>
+            {t("editor.live.inspect")}
+          </Button>
+        </div>
+      )}
 
       {!editor.view && !editor.opening && editor.error && (
         <div>
@@ -599,7 +618,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
             }}
             style={{ "--manuscript-font-size": `${fontSize}px` } as CSSProperties}
             className={cn(
-              "m-0 flex min-h-0 w-full min-w-0 max-w-none flex-col gap-3 text-foreground",
+              "m-0 flex min-h-0 max-h-none w-full min-w-0 max-w-none flex-col gap-3 text-foreground",
               fullscreen
                 ? "fixed inset-0 h-dvh max-h-none overflow-auto bg-background p-3 sm:p-5"
                 : "relative h-full overflow-visible bg-transparent",
@@ -719,6 +738,28 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                     </Button>
                   )}
                   {auto.error && <p role="alert" data-testid="draft-error" className="w-full text-sm text-destructive">{auto.error}</p>}
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button type="button" variant="ghost" size="icon" data-testid="editor-diagnostics-menu"
+                        aria-label={t("editor.diagnostics")} title={t("editor.diagnostics")}>
+                        <MoreHorizontal aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" className="w-64">
+                      <DropdownMenuLabel>{t("editor.diagnostics")}</DropdownMenuLabel>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem disabled={editor.busy || !attached} onSelect={() => void editor.inspectStatus()}>
+                        <FileSearch aria-hidden="true" />
+                        {t("editor.status.inspect")}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem
+                        disabled={editor.busy || editor.needsReconnect || editor.statusPaused || !attached}
+                        onSelect={() => void editor.inspectLive()}>
+                        <History aria-hidden="true" />
+                        {t("editor.live.inspect")}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
                 </div>
               </div>
 
@@ -1017,17 +1058,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
               onCancel={() => setDraftConfirmOpen(false)} />
           </dialog>
           </Tabs>
-        </div>
-      )}
-      {editor.view && libraryPath && (
-        <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-card/60 px-3 py-2 text-xs text-muted-foreground">
-          <span className="font-medium">{t("editor.diagnostics")}</span>
-          <Button type="button" variant="ghost" size="sm" disabled={editor.busy || !attached} onClick={() => void editor.inspectStatus()}>
-            {t("editor.status.inspect")}
-          </Button>
-          <Button type="button" variant="ghost" size="sm" disabled={editor.busy || editor.needsReconnect || editor.statusPaused || !attached} onClick={() => void editor.inspectLive()}>
-            {t("editor.live.inspect")}
-          </Button>
         </div>
       )}
       {editor.observedStatus && (
