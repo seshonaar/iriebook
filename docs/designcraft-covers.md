@@ -512,7 +512,7 @@ owed. No native run starts before that handoff.
   Scoped decomposition was approved for `46b72ad` and confirmed to carry
   through `dfe08b8` after Note 1 (edition-wins precedence) was applied; a direct
   precedence test pins it.
-  Verification: core lib 1089 passed / 4 ignored, ui-common, Tauri lib 5,
+  Verification: core lib 1090 passed / 4 ignored, ui-common 362, Tauri lib 5,
   real-CLI starter conformance, and the four starter rows. E2E accepted the
   field bag at `dfe08b8` (tests `9029975`), but the snapshot/freshness fix
   landed later at `32cdfcd`; a scoped reaffirmation is pending. Reserved-key
@@ -525,17 +525,10 @@ owed. No native run starts before that handoff.
   render. Regression `export_freshness_tracks_cover_yaml_and_blurb` exports,
   edits `VolumeDisplay`, re-exports, edits the blurb, re-exports, then deletes
   `cover.yaml`; each change flips `out_of_date`. Verification: core lib 1090
-  passed / 4 ignored, ui-common 362, Tauri 5, conformance, and all seven
-  acceptance rows. Production-owner confirmation and E2E reaffirmation are
-  pending.
-- **Open production-owner blocker for the cover field bag.** `CoverMergeFields.extras`
-  reaches the wrap merge, but `CoverMetadataSnapshot` stores only the edition
-  fields; `cover_panel::export_state` rebuilds the current snapshot with
-  `from_metadata(..., None)` and does not load `cover.yaml`. Editing
-  `VolumeDisplay`/`Tagline` after a successful export can therefore leave
-  `export_state == current` while the PDF still carries the old value. The same
-  path omits `blurb`. A snapshot/freshness fix and a post-export regression are
-  pending; the E2E rows cover merge/preview, not export freshness.
+  passed / 4 ignored, ui-common 362, Tauri 5, conformance, and all eight
+  field-bag/starter acceptance rows (four cover.yaml including freshness, four
+  starter). Production-owner review confirmed at `32cdfcd`; E2E's scoped
+  reaffirmation is pending.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
