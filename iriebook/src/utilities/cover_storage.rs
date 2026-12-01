@@ -25,9 +25,13 @@ pub struct CoverTemplateRef {
 pub struct CoverPrintSetup {
     pub binding: PaperbackBinding,
     /// Operator-facing setup labels. These are provenance, not geometry or presets.
+    #[serde(default)]
     pub printer: String,
+    #[serde(default)]
     pub interior_paper: String,
+    #[serde(default)]
     pub cover_stock: String,
+    #[serde(default)]
     pub cover_finish: String,
     pub trim_mm: PaperTrim,
     pub bleed_mm: Bleed,

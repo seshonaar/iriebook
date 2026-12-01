@@ -70,6 +70,20 @@ fn snapshot_inputs_resolve_calculated_spine_widths() {
 }
 
 #[test]
+fn hand_written_config_may_omit_setup_labels() {
+    let mut value = serde_json::to_value(config()).unwrap();
+    for label in ["printer", "interior_paper", "cover_stock", "cover_finish"] {
+        value["print_setup"].as_object_mut().unwrap().remove(label);
+    }
+    let decoded: CoverConfig = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded.print_setup.printer, "");
+    assert_eq!(decoded.print_setup.interior_paper, "");
+    assert_eq!(decoded.print_setup.cover_stock, "");
+    assert_eq!(decoded.print_setup.cover_finish, "");
+    decoded.validate().unwrap();
+}
+
+#[test]
 fn snapshot_setup_stays_flattened_in_the_version_one_json_shape() {
     let snapshot = snapshot();
     let value = serde_json::to_value(&snapshot).unwrap();
