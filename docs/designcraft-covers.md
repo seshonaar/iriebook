@@ -496,7 +496,7 @@ owed. No native run starts before that handoff.
   the four starter rows and conformance pass, and the visual comparison was
   checked. Production-owner review also confirmed the restyled asset and
   generator at the same revision; no production code changed. No native replay.
-- **Starter fonts matched to the Canva proof.** The Canva PDF (1200 × 1920)
+- **Starter fonts matched to the Canva proof (`8f55093`).** The Canva PDF (1200 × 1920)
   names Cinzel Regular/Bold and Playfair Display SC; both are OFL. The starter
   uses Cinzel for the series, volume, and title and Playfair Display SC for the
   author, with Noto Serif for the blurb. Sizes and positions were scaled from
