@@ -37,6 +37,10 @@ The shared diagnostic lives in `engines::validation::quote_diagnostics`.
 
 ## Editor behaviour
 
+The trigger is a compact book-level action in the translation workspace header, beside the
+active-book controls and edition creation. It costs no permanent editor row. Results open in a
+floating, non-modal panel so the manuscript remains editable.
+
 1. `Validate structure` validates the saved chapters and shows the issue count and position.
 2. The first issue is selected after validation. Previous/Next wrap through all issues and
    switch chapters when needed.
@@ -66,7 +70,7 @@ The validator supplies an insertion, not a replacement of the highlighted mark:
 - Core library: **994 passed, 0 failed, 3 ignored**.
 - ui-common library: **183 passed, 0 failed**; its integration journeys are green.
 - Tauri layer: **5 passed, 0 failed**.
-- Frontend: **304 passed across 56 files**; `tsc --noEmit` exit 0.
+- Frontend: **305 passed across 56 files**; `tsc --noEmit` exit 0.
 - The active English edition reports **3 unpaired curly closing quotes**; the active Romanian
   edition reports **0** under its low-open/high-close pairs.
 - `cargo test --workspace` has one unrelated pre-existing failure in

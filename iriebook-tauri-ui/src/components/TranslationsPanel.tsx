@@ -1,12 +1,12 @@
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Settings, ShieldCheck } from "lucide-react";
 import { useAppContext } from "../contexts/AppContext";
 import { setActiveTab, setBooks, setViewedBook } from "../contexts/actions";
-import { EditionEditor } from "./editor/EditionEditor";
+import { EditionEditor, type EditionEditorActions } from "./editor/EditionEditor";
 import { TranslationSettingsDialog } from "./editor/TranslationSettingsDialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
-import { useEffect, useState } from "react";
-import { Settings } from "lucide-react";
 import { toast } from "sonner";
 import { CreateEditionForm } from "./CreateEditionForm";
 
@@ -20,6 +20,7 @@ export function TranslationsPanel() {
   const activeEdition = active?.identity?.type === "translation" ? active : null;
   const hasSource = state.books.some(book => book.identity?.type !== "translation");
   const [visited, setVisited] = useState<{ path: string; library: string }[]>([]);
+  const activeEditorRef = useRef<EditionEditorActions>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsRevision, setSettingsRevision] = useState(0);
   const editionPath = activeEdition?.path ?? null;
@@ -63,6 +64,12 @@ export function TranslationsPanel() {
             <Settings aria-hidden="true" />
           </Button>
         </div>
+        {activeEdition && (
+          <Button type="button" variant="outline" size="sm" data-testid="validate-structure"
+            onClick={() => activeEditorRef.current?.validateStructure()}>
+            <ShieldCheck aria-hidden="true" />{t("translation.structureValidation.run")}
+          </Button>
+        )}
         <CreateEditionForm key={state.selectedFolder} books={state.books} preferredSourcePath={active?.path}
           disabled={state.isProcessing || state.gitOperationInProgress} onCreated={result => {
             dispatch(setBooks(result.books, result.created_path));
@@ -89,6 +96,7 @@ export function TranslationsPanel() {
         return (
           <div key={`${library}:${path}`} hidden={editionPath !== path || library !== state.selectedFolder}>
             <EditionEditor bookPath={path} libraryPath={library} attached={library === state.selectedFolder} active={library === state.selectedFolder && editionPath === path && state.activeTab === "translations"}
+              ref={library === state.selectedFolder && editionPath === path && state.activeTab === "translations" ? activeEditorRef : undefined}
               targetLanguage={targetLanguage}
               onOpenTranslationSettings={() => setSettingsOpen(true)}
               settingsRevision={settingsRevision} />

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type UIEvent } from "react";
+import { useCallback, useEffect, useId, useImperativeHandle, useRef, useState, type CSSProperties, type Ref, type UIEvent } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
@@ -30,7 +30,7 @@ import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget, type TranslationAssessmentActions } from "./TranslationAssessmentPanel";
 import { CompanionTextPanel } from "./CompanionTextPanel";
-import { StructureValidationPanel } from "./StructureValidationPanel";
+import { StructureValidationPanel, type StructureValidationActions } from "./StructureValidationPanel";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
@@ -61,6 +61,10 @@ function saveReviewVisible(visible: boolean) {
   }
 }
 
+export interface EditionEditorActions {
+  validateStructure: () => void;
+}
+
 type ToolTab = "translate" | "assess" | "knowledge" | "source";
 type ChapterTab = "manuscript" | "tools";
 type ChapterPresentation = "retired" | "retained" | "pending" | "edited" | "accepted" | "draft";
@@ -86,7 +90,8 @@ function presentationLabelKey(state: ChapterPresentation): string {
 }
 
 /** Thin bilingual presentation; every durable operation is one shared-Rust call. */
-export function EditionEditor({ bookPath, active, libraryPath, attached = true, targetLanguage = null, onOpenTranslationSettings, settingsRevision = 0 }: {
+export function EditionEditor({ ref, bookPath, active, libraryPath, attached = true, targetLanguage = null, onOpenTranslationSettings, settingsRevision = 0 }: {
+  ref?: Ref<EditionEditorActions>;
   bookPath: string;
   active: boolean;
   libraryPath?: string;
@@ -159,6 +164,14 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true, 
   const manuscriptTabRef = useRef<HTMLButtonElement>(null);
   const assessTabRef = useRef<HTMLButtonElement>(null);
   const assessmentActions = useRef<TranslationAssessmentActions>(null);
+  const structureValidationActions = useRef<StructureValidationActions>(null);
+  const [structureValidationOpen, setStructureValidationOpen] = useState(false);
+  useImperativeHandle(ref, () => ({
+    validateStructure: () => {
+      setStructureValidationOpen(true);
+      structureValidationActions.current?.validate();
+    },
+  }), []);
   const acceptRef = useRef<HTMLButtonElement | null>(null);
   const knowledgeActionRef = useRef<HTMLButtonElement>(null);
   const knowledgePanelRef = useRef<HTMLDivElement>(null);
@@ -532,24 +545,6 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true, 
             />
           </div>
         </details>
-      )}
-
-      {active && attached && editor.view && libraryPath && (
-        <StructureValidationPanel
-          bookPath={bookPath}
-          editionId={editor.view.edition_id}
-          chapters={structureChapters}
-          targetLanguage={targetLanguage}
-          revision={editor.view.revision}
-          pending={editor.pending}
-          disabled={editor.busy || editor.needsReconnect || durablePaused || !attached}
-          onNavigate={(chapterId, target) => showManuscriptTarget(target, chapterId)}
-          onWorkspace={(workspace, chapterId, refused) => {
-            const adoptText = editor.acceptAssessmentWrite(workspace, refused);
-            const saved = workspace.chapters.find(item => item.id === chapterId);
-            if (adoptText && saved) setExternalTextState({ chapterId, text: saved.text });
-          }}
-        />
       )}
 
       {editor.statusPaused && <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm">{t("editor.status.paused")}</p>}
@@ -975,6 +970,24 @@ export function EditionEditor({ bookPath, active, libraryPath, attached = true, 
                 </div>
               </details>
             )}
+            <StructureValidationPanel
+              ref={structureValidationActions}
+              open={structureValidationOpen}
+              onClose={() => setStructureValidationOpen(false)}
+              bookPath={bookPath}
+              editionId={editor.view.edition_id}
+              chapters={structureChapters}
+              targetLanguage={targetLanguage}
+              revision={editor.view.revision}
+              pending={editor.pending}
+              disabled={editor.busy || editor.needsReconnect || durablePaused || !attached}
+              onNavigate={(chapterId, target) => showManuscriptTarget(target, chapterId)}
+              onWorkspace={(workspace, chapterId, refused) => {
+                const adoptText = editor.acceptAssessmentWrite(workspace, refused);
+                const saved = workspace.chapters.find(item => item.id === chapterId);
+                if (adoptText && saved) setExternalTextState({ chapterId, text: saved.text });
+              }}
+            />
             <div role="status" className="flex h-5 shrink-0 items-center justify-end gap-1.5 text-xs text-muted-foreground">
               {editor.busy && (
                 <>

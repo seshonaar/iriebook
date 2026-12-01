@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useImperativeHandle, useState, type Ref } from "react";
+import { X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { commands, type EditorWorkspace, type StructureValidationIssueView } from "../../bindings";
 import { Button } from "../ui/button";
@@ -11,11 +12,18 @@ export interface StructureValidationChapter {
   savedText: string;
 }
 
+export interface StructureValidationActions {
+  validate: () => void;
+}
+
 /**
  * Book-level validation over saved chapters. The command owns the rules and ranges; this
  * component only starts the check, renders its issues, and asks the editor to navigate.
  */
 export function StructureValidationPanel({
+  ref,
+  open,
+  onClose,
   bookPath,
   editionId,
   chapters,
@@ -26,6 +34,9 @@ export function StructureValidationPanel({
   onNavigate,
   onWorkspace,
 }: {
+  ref?: Ref<StructureValidationActions>;
+  open: boolean;
+  onClose: () => void;
   bookPath: string;
   editionId: string;
   chapters: StructureValidationChapter[];
@@ -102,6 +113,12 @@ export function StructureValidationPanel({
     if (next.length > 0) goTo(next[0]);
   };
 
+  useImperativeHandle(ref, () => ({
+    validate: () => {
+      if (!disabled && !busy && !pending) void validate();
+    },
+  }), [busy, disabled, pending, validate]);
+
   const step = (delta: number) => {
     if (!issues || issues.length === 0) return;
     const next = (current + delta + issues.length) % issues.length;
@@ -139,16 +156,29 @@ export function StructureValidationPanel({
   };
 
   return (
-    <section aria-label={t("translation.structureValidation.title")} data-testid="structure-validation"
-      className="rounded-lg border bg-card px-3 py-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section role="dialog" aria-modal="false" aria-hidden={!open}
+      aria-label={t("translation.structureValidation.title")} data-testid="structure-validation"
+      style={{ display: open ? "flex" : "none" }}
+      className="fixed right-3 top-20 z-50 w-[min(34rem,calc(100vw-1.5rem))] max-h-[70dvh] flex-col gap-2 overflow-auto rounded-lg border bg-card p-3 shadow-xl">
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">{t("translation.structureValidation.title")}</h2>
           <p className="text-xs text-muted-foreground">{t("translation.structureValidation.description")}</p>
         </div>
-        <Button type="button" size="sm" disabled={disabled || busy || pending} onClick={() => void validate()}>
-          {t(busy ? "translation.structureValidation.running" : "translation.structureValidation.run")}
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button type="button" size="sm" disabled={disabled || busy || pending} onClick={() => void validate()}>
+            {t(busy
+              ? "translation.structureValidation.running"
+              : issues !== null
+                ? "translation.structureValidation.rerun"
+                : "translation.structureValidation.run")}
+          </Button>
+          <Button type="button" variant="ghost" size="icon" className="h-8 w-8"
+            aria-label={t("translation.structureValidation.close")} title={t("translation.structureValidation.close")}
+            onClick={onClose}>
+            <X aria-hidden="true" />
+          </Button>
+        </div>
       </div>
 
       {pending && (
