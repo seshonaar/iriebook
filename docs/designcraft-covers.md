@@ -172,8 +172,10 @@ Do not silently invent manufacturer presets or mixing rules.
 
 Print rendering has two independent checks: DesignCraft reports overset text
 and resource/font problems; IrieBook checks that the template's spine frames stay
-inside the calculated safe area. A wrap that fails either check cannot be
-exported as finished. Keep the last good export on failure. Use the proofed
+inside the calculated safe area. Name every spine frame that must be checked.
+The adapter surfaces named items, so an unnamed wide child inside a group can
+pass the group bounds while escaping the per-frame safe-area check. A wrap that
+fails either check cannot be exported as finished. Keep the last good export on failure. Use the proofed
 PDF/X-4 path for this milestone and report validation failures. Don't imply every
 printer accepts PDF/X-4.
 
@@ -379,9 +381,13 @@ owed. No native run starts before that handoff.
   "on request". Round 1 at `a67f7f3` covered fixture inspection, preflight,
   grouped items, merge uses and front crops, but left print-only overset
   isolation unproven and storage outside its scope. Round 2 at `2c12b8c`
-  (fixture fixes in test-only `e038acd`) confined overset to the back, proved
-  byte-identical front crops under print-only overset, and showed nested spine
-  bounds reaching the engine safe-area check. Round 3 at `e038acd` covered
+  (fixture fixes in test-only `e038acd`: image placement must use x/y/width,
+  B's collapsed spine was corrected, and A's spine frames were brought inside
+  fold safety) confined overset to the back, proved byte-identical front crops
+  under print-only overset on art-covered fronts, and showed nested named spine
+  bounds reaching the engine safe-area check. Finding recorded in the contract:
+  unnamed spine frames inside a group are not checked individually, so templates
+  must name every frame that needs safe-area enforcement. Round 3 at `e038acd` covered
   book-local storage/freshness, grouped children, one-level move targets, and
   adapter failure mappings, re-run at `7ff79ed`. Evidence:
   `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`,
