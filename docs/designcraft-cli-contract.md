@@ -43,7 +43,11 @@ Expected result lines, in order:
    group items where present.
 2. `guide.list` — array of `{page, index, orientation, position, spread,
    selected}`. The adapter keeps vertical guides in returned order.
-3. `data.fields` — array of `{name, kind, uses}`.
+3. `data.fields` — array of `{name, kind, uses}`. A template with placeholders
+   but no data source returns an empty array. The authoring contract is a
+   schema-only embedded source (`data.source.select` with a display name and
+   base64 CSV) so field names and uses remain inspectable without a linked CSV.
+   `data.source.remove` preserves placeholders but clears this field view.
 4. `font.list` — array of font facts including `family`, `style`, `missing`,
    `styleMissing`, `restrictedLicence`, `bitmapOnly`, `source`, `matchStatus`.
 5. `links.list` — array of `{asset, name, path, storage, status, refused}`.
@@ -70,6 +74,9 @@ Expected JSON:
 ```
 
 Preflight is a separate port. The ebook-front path does not receive it.
+Warning-only `emptyText` results from intentionally empty optional frames are
+non-blocking. Errors, overset, and resource/font faults are the blocking classes;
+the manager must not treat every warning as a failed export.
 
 ## Capability: ebook front render
 

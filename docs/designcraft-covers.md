@@ -41,6 +41,16 @@ data directly; rendering must never modify the master. Templates should embed
 their artwork or carry their required linked assets. Do not store a temporary
 merge CSV or machine-specific renderer path as book data.
 
+A template that has only placeholders and no data source returns no fields from
+`data.fields`; authoring should select a schema-only embedded source (display
+name plus base64 CSV) so Title/Author uses remain inspectable without a linked
+CSV. Removing the source preserves placeholders but clears that inspection view;
+inline rows still supply the actual values at render.
+
+Intentionally empty optional frames may produce warning-only `emptyText` results
+after merge. Those warnings are non-blocking. Only errors, overset, or resource
+faults can block a finished export.
+
 ### Geometry authority and layering
 
 There are two distinct geometry facts:
@@ -261,6 +271,15 @@ owed. No native run starts before that handoff.
   bleed-inclusive PNG export, and the pure front-trim crop rectangle. A real CLI
   run produced 1836 × 1332 px and the expected 954,18 864 × 1296 front crop.
   See `../devlogs/2026-12-01-designcraft-covers-front-render.md`.
+- Contract-compliant scratch fixture received at
+  `/tmp/opencode/oracol-designcraft.KHJncx/oracol-contract-fixture.designcraft`
+  for development only; E2E retains ownership of its own fixtures and nothing
+  from it is committed. Adapter inspection reports Title/Author uses=2, all
+  named regions, 432/468 pt guides, and clean preflight; front render produced
+  1836 × 1332. The grouped-item seam was fixed: CLI group children arrive under
+  `children`, and the adapter now walks that field as well as `items`. The
+  schema-only embedded source caveat and warning-only `emptyText` policy are
+  recorded in the contract and CLI protocol.
 - Outstanding before integrated acceptance: define and exercise durable
   template/settings storage, front preview and explicit adoption alongside
   legacy covers, export failure preservation, and export freshness.
