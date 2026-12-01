@@ -84,6 +84,19 @@ fn hand_written_config_may_omit_setup_labels() {
 }
 
 #[test]
+fn hand_written_snapshot_may_omit_setup_labels() {
+    let mut value = serde_json::to_value(snapshot()).unwrap();
+    for label in ["printer", "interior_paper", "cover_stock", "cover_finish"] {
+        value.as_object_mut().unwrap().remove(label);
+    }
+    let decoded: CoverExportSnapshot = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded.setup.printer, "");
+    assert_eq!(decoded.setup.interior_paper, "");
+    assert_eq!(decoded.setup.cover_stock, "");
+    assert_eq!(decoded.setup.cover_finish, "");
+}
+
+#[test]
 fn snapshot_setup_stays_flattened_in_the_version_one_json_shape() {
     let snapshot = snapshot();
     let value = serde_json::to_value(&snapshot).unwrap();
