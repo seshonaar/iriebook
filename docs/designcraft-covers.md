@@ -23,14 +23,13 @@ with or without a template.
 
 ## Template contract
 
-Start with one non-facing wrap page, laid out back–spine–front. Its ordered fold
-guides define the baseline panel boundaries. Give movable objects explicit names
-or top-level groups: back (stationary), front (moves by the spine-width delta), spine
-(moves by half that delta), and full-bleed background (resizes to the new bleed
-bounds). Any later artwork needs a declared anchoring or fitting rule; changing
-page dimensions must not stretch arbitrary front or back artwork. The first
-contract supports a fixed front/back trim size; a different trim size calls for
-a template designed for it.
+Start with one non-facing wrap page, laid out back–spine–front. Give movable
+objects explicit names or top-level groups: back (stationary), front (moves by
+the spine-width delta), spine (moves by half that delta), and full-bleed
+background (resizes to the new bleed bounds). Any later artwork needs a declared
+anchoring or fitting rule; changing page dimensions must not stretch arbitrary
+front or back artwork. The first contract supports a fixed front/back trim size;
+a different trim size calls for a template designed for it.
 
 Use native data-merge fields `Title`, `Series`, `Volume`, `Author`, and `Blurb`.
 Bind the same title/author fields on the front and spine. Template-owned paragraph
@@ -41,6 +40,82 @@ an actionable error, leaving saved outputs alone. Use a staged copy and pass mer
 data directly; rendering must never modify the master. Templates should embed
 their artwork or carry their required linked assets. Do not store a temporary
 merge CSV or machine-specific renderer path as book data.
+
+### Geometry authority and layering
+
+The template owns composition. IrieBook owns geometry. The engine derives the
+expected panel rectangles from trim, page count, spine width, bleed, and fold
+safety. The adapter reports the template's declared item roles and its fold
+guides; a guide or role that does not match the engine's expectation is a typed
+refusal, never a silent new baseline. Fold guides are evidence to compare, not
+the source of truth.
+
+Neutral value types live in `utilities`, not in the DesignCraft adapter:
+rectangles, panel roles, fold guides, bleed bounds, and the typed spine source
+(`Given` or `Calculated`). The adapter translates tool facts into those types;
+the engine emits target rectangles per role. The engine never emits DesignCraft
+object names or transform commands. The flow is:
+
+`adapter -> neutral facts -> engine -> target rects per role -> adapter applies transforms`
+
+### Existing cover concepts
+
+PDF-profile `printcover.jpg` remains the existing print artwork for the PDF
+profile. The DesignCraft wrap PDF is a separate book-local export: it never writes
+`printcover.jpg` and never replaces the ebook cover. `PrintCoverProfile` has no
+reader today and is deprecated by this milestone; it must not become a second
+parallel print-cover model. It is either removed in a separate cleanup or
+repurposed with an explicit designcraft source, never left as an unexercised
+neighbour.
+
+One pure effective-cover resolver owns the existing precedence for both the
+UI and publication: metadata cover, profile cover with root fallback, and the
+explicit profile override. React and publication consume its result; neither
+re-derives precedence. The wrap PDF is not part of that resolver.
+
+### Ports and workflow preconditions
+
+The DesignCraft boundary is split by capability, not one broad interface:
+template inspection, front render/merge, print preflight, and wrap
+merge/transform/render. The concrete adapter may implement several capabilities,
+but each manager is injected only with what it uses. The ebook-front path must
+not receive print-only operations.
+
+There are two workflows with separate preconditions:
+
+- Ebook front preview: template + edition metadata.
+- Paperback wrap export: template + print setup + interior facts.
+
+`InteriorFacts { trim, page_count }` is a port. Its first implementation asks
+the operator for the final PDF page count; a PDF reader can replace it later
+without touching orchestration. `PdfPageProfile` remains a page-size preset, not
+the truth about a generated interior.
+
+Metadata-to-merge-field mapping (`Title`, `Series`, `Volume`, `Author`, `Blurb`,
+edition source, empty optional) is a pure `utilities` function. The adapter
+received already-resolved values.
+
+### Adoption and storage
+
+The core cover manager renders and stages; explicit ebook adoption calls
+`file::replace_cover_image`. The on-disk thumbnail removal and backup stay in
+that resource-access write. The UI-common layer only refreshes its in-memory
+thumbnail after the core operation succeeds; it is not the adoption owner.
+
+Book config stores versioned, book-relative cover settings and a book-relative
+template reference. The DesignCraft executable path is app configuration and
+never book data. The versioned storage contract is
+`docs/designcraft-cover-storage-format.md`.
+
+Freshness is a pure policy over a persisted typed input snapshot: page count,
+trim, spine source, bleed, fold safety, template content hash, and the metadata
+values actually merged. The UI displays the computed state and does not compare
+fields. Template identity is a content hash, never a filesystem path.
+
+Staging and publishing are invariants: render from a staged self-contained copy,
+never save the master, publish exports atomically, and keep the last good export
+when a render or validation fails.
+
 
 ## Paperback setup
 
@@ -66,8 +141,12 @@ printer accepts PDF/X-4.
 | What changes | Owner |
 |---|---|
 | Stock/caliper calculations, fold and safe-area geometry | Pure print-cover engine |
-| DesignCraft CLI protocol, document inspection, merge, transforms, render, PDF validation | DesignCraft resource adapter behind an injected port |
+| Neutral cover value types (rect, roles, folds, spine source) | Utilities |
+| DesignCraft CLI protocol, document inspection, merge, transforms, render, PDF validation | DesignCraft resource adapter behind capability-specific ports |
 | Book-local configuration and durable writes; existing cover replacement | File resource access |
+| Effective ebook/PDF cover precedence | Pure utilities resolver |
+| Interior facts (trim, page count) | Injected interior-facts port |
+| Metadata-to-merge-field mapping and export freshness | Pure utilities policy |
 | Loading edition data, coordinating validation and staging, preview, adoption and export | Cover workflow manager |
 | Desktop state and commands | UI-common view adapters, thin Tauri commands and React Cover panel |
 
@@ -103,7 +182,16 @@ and keep print wrap export separate.
 - Outstanding before integrated acceptance: define and exercise durable
   template/settings storage, front preview and explicit adoption alongside
   legacy covers, export failure preservation, and export freshness.
-- Decomposition seal: pending, no integrated revision assigned.
+- Decomposition seal: pending. An early design review requested resolution of
+  panel authority, neutral geometry types, port splitting, existing print-cover
+  concepts, adoption direction, and interior-facts modelling. This revision
+  resolves those decisions; re-review is requested before the workflow/UI API is
+  frozen. The framework and adapter commits before this revision
+  (`499ee67`, `e274e7a`) predate that review. The neutral-type and split-port
+  alignment landed in `d7544bb`.
+- Storage contract: `docs/designcraft-cover-storage-format.md` is the versioned
+  book-local format for template identity, print settings, export freshness, and
+  the generated wrap/preview artifacts.
 - E2E/acceptance seal: pending, no integrated revision assigned. Independent
   acceptance should inspect disk state (unchanged legacy cover until adoption,
   reopen of saved setup, and PDF output independent of cover replacement).
