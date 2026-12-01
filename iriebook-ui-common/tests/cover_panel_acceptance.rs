@@ -1484,19 +1484,31 @@ fn cover_yaml_reserved_nested_and_invalid_keys_refuse_without_writes() {
 fn editing_cover_yaml_marks_the_export_out_of_date() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "cover-yaml-freshness");
+    let folder = book_path.parent().unwrap();
+    let cover_yaml = folder.join("cover.yaml");
     create_template(&book_path).expect("create the starter setup");
     let workflow = production_workflow();
+    let state = || panel_state(&book_path).unwrap().export_state;
+
+    fs::write(&cover_yaml, "VolumeDisplay: CARTEA I\nTagline: Night\n").unwrap();
     export_wrap(&workflow, &book_path, 320).expect("export the wrap");
-    assert_eq!(panel_state(&book_path).unwrap().export_state, "current",
-        "a fresh export must be current");
+    assert_eq!(state(), "current", "a fresh export must be current");
 
-    // Editing a cover.yaml field changes a wrap input, so the export is stale.
-    fs::write(book_path.parent().unwrap().join("cover.yaml"), "VolumeDisplay: CARTEA I\n").unwrap();
-    assert_eq!(panel_state(&book_path).unwrap().export_state, "out_of_date",
-        "editing VolumeDisplay must mark the export out of date");
+    fs::write(&cover_yaml, "VolumeDisplay: CARTEA II\nTagline: Night\n").unwrap();
+    assert_eq!(state(), "out_of_date", "editing VolumeDisplay must stale the export");
+    export_wrap(&workflow, &book_path, 320).unwrap();
+    assert_eq!(state(), "current");
 
-    // Removing the custom line restores the exported state.
-    fs::write(book_path.parent().unwrap().join("cover.yaml"), "").unwrap();
-    assert_eq!(panel_state(&book_path).unwrap().export_state, "current",
-        "restoring the exported cover.yaml makes the export current again");
+    fs::write(&cover_yaml, "VolumeDisplay: CARTEA II\nTagline: Dusk\n").unwrap();
+    assert_eq!(state(), "out_of_date", "editing Tagline must stale the export");
+    export_wrap(&workflow, &book_path, 320).unwrap();
+    assert_eq!(state(), "current");
+
+    fs::write(folder.join("blurb.md"), "A brand new back blurb.\n").unwrap();
+    assert_eq!(state(), "out_of_date", "editing the blurb must stale the export");
+    export_wrap(&workflow, &book_path, 320).unwrap();
+    assert_eq!(state(), "current");
+
+    fs::remove_file(&cover_yaml).unwrap();
+    assert_eq!(state(), "out_of_date", "deleting cover.yaml must stale the export");
 }
