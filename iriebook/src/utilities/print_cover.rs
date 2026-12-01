@@ -332,9 +332,9 @@ pub enum PrintCoverError {
     TemplatePageCount { found: u32 },
     #[error("A paperback wrap template cannot be a facing-page document")]
     TemplateFacingPages,
-    #[error("Template is missing the named region or group {role:?}")]
+    #[error("Template is missing the named region or group {}", role.name())]
     TemplateMissingPanel { role: PanelRole },
-    #[error("Template is missing required data field {field}")]
+    #[error("Template is missing required data field '{field}'")]
     TemplateMissingField { field: &'static str },
     #[error(
         "Template field {field} is used {uses} time(s); bind it on both the front and the spine"
