@@ -11,6 +11,8 @@ The action is advisory in the editor and does not block accepting a chapter or s
 auto run. Publication itself uses the same quote validator, so an unpaired double quote now
 fails the existing publish preflight before any output is written.
 
+Observation evidence lives in `../devlogs/2026-12-01-structure-validation-verification.md`.
+
 ## Input contract
 
 - The surface supplies saved chapters in publication order: `id` plus `text`.
@@ -64,18 +66,6 @@ The validator supplies an insertion, not a replacement of the highlighted mark:
   the paragraph;
 - straight marks stay straight so the publication quote fixer still owns final typography;
 - curly marks use the target language's opening/closing pair.
-
-## Verification
-
-- Core library: **994 passed, 0 failed, 3 ignored**.
-- ui-common library: **183 passed, 0 failed**; its integration journeys are green.
-- Tauri layer: **5 passed, 0 failed**.
-- Frontend: **305 passed across 56 files**; `tsc --noEmit` exit 0.
-- The active English edition reports **3 unpaired curly closing quotes**; the active Romanian
-  edition reports **0** under its low-open/high-close pairs.
-- `cargo test --workspace` has one unrelated pre-existing failure in
-  `translation_drafts::pending_branch_and_refresh_evidence_survive_real_git_clone`
-  (`Editor checkpoints are missing`), reproduced unchanged on the base commit.
 
 ## Named limits
 
