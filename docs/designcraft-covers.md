@@ -517,6 +517,14 @@ owed. No native run starts before that handoff.
   collisions are refused at parse time; the payload ordering is the defensive
   guard for programmatic callers. Review Note 2: the next cover-specific
   loader gets its own resource_access module rather than growing `file.rs`.
+- **Open production-owner blocker for the cover field bag.** `CoverMergeFields.extras`
+  reaches the wrap merge, but `CoverMetadataSnapshot` stores only the edition
+  fields; `cover_panel::export_state` rebuilds the current snapshot with
+  `from_metadata(..., None)` and does not load `cover.yaml`. Editing
+  `VolumeDisplay`/`Tagline` after a successful export can therefore leave
+  `export_state == current` while the PDF still carries the old value. The same
+  path omits `blurb`. A snapshot/freshness fix and a post-export regression are
+  pending; the E2E rows cover merge/preview, not export freshness.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
