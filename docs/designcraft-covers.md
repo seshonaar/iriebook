@@ -532,8 +532,8 @@ owed. No native run starts before that handoff.
   `current_merge` note was applied at `fdf5ca0`: preview and freshness share
   one metadata + blurb + cover.yaml builder, `merge_fields` adds validation,
   and `export_state` projects the same merge. The refactor is behavior-neutral;
-  production-owner review confirmed it at `fdf5ca0`, and E2E re-pin at
-  `fdf5ca0` is pending.
+  production-owner review confirmed it at `fdf5ca0`, and E2E scoped acceptance
+  was re-pinned there.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
