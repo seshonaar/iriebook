@@ -507,10 +507,13 @@ owed. No native run starts before that handoff.
   cannot replace edition metadata even if a caller bypasses the parser. Tests
   cover the parser, the payload precedence, the panel merge, and starter
   conformance.
-  Verification at `46b72ad`: core lib 1088 passed / 4 ignored, ui-common 361,
-  Tauri lib 5, real-CLI starter conformance, and the four starter acceptance
-  rows. This slice changes production parsing and merge behaviour, so scoped
-  decomposition and E2E seals are pending.
+  Scoped decomposition was approved for `46b72ad`; Note 1 (edition-wins
+  precedence) was applied at `dfe08b8`, and a direct precedence test pins it.
+  Verification: core lib 1089 passed / 4 ignored, ui-common, Tauri lib 5,
+  real-CLI starter conformance, and the four starter rows. E2E's cover.yaml
+  tests are committed at `9029975`; its scoped acceptance is pending. Review
+  Note 2: the next cover-specific loader gets its own resource_access module
+  rather than growing `file.rs`.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
