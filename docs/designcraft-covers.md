@@ -509,8 +509,11 @@ owed. No native run starts before that handoff.
   installs the bundled fonts. Scoped E2E acceptance was issued at production
   `8f55093` / test `71be4fa`: the starter asserts Cinzel Regular/Bold, Playfair
   Display SC Regular, and Noto Serif Regular all resolve; preview remains
-  864 × 1296. Production-owner review confirmed at `8f55093`. The front title's
-  approach to the trim's right edge is recorded as a non-blocking design note.
+  864 × 1296. Production-owner review confirmed at `8f55093`; the macOS
+  installer now copies the fonts directly into `~/Library/Fonts` at `9205f30`,
+  removing the subfolder dependency (script-only follow-up, no Rust change).
+  The front title's approach to the trim's right edge is recorded as a
+  non-blocking design note.
   The AppImage build does not yet install these fonts; until it does, an
   AppImage user must copy the bundled `*.ttf` files to their user font folder.
   This is a distribution follow-up, not a rendering-contract change.
