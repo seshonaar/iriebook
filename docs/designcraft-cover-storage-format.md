@@ -127,10 +127,11 @@ never stores GSM or infers thickness from paper weight.
   `missing`.
 - Generated previews and book-local stages are ignored transient artifacts.
   The portable data is the versioned config plus the book-local template copy.
-- The snapshot compares binding, PDF standard, geometry version, render-contract
-  version, printer/interior/cover labels, trim, bleed, fold safety, spine source,
-  template hash, and merged metadata. A change in any compared field makes the
-  export out of date.
+- The snapshot compares binding, PDF standard, geometry/render-contract versions,
+  printer/interior/cover labels, trim, bleed, fold safety, spine source, template
+  hash, and merged metadata. A label change is intentionally out of date even
+  when the numeric geometry is unchanged: it identifies a different physical
+  product.
 - The config never stores the DesignCraft executable path. That is app
   configuration, not book data.
 - The config never stores merge CSVs or preview PNG paths. Previews are
