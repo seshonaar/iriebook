@@ -218,6 +218,29 @@ pub struct PixelRect {
 /// design/fold guides. This is validated against the fixed trim contract; it is
 /// not the printer target geometry.
 #[derive(Debug, Clone, PartialEq)]
+pub struct PanelShift {
+    pub role: PanelRole,
+    pub dx_pt: f64,
+    pub dy_pt: f64,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct GuideShift {
+    pub index: usize,
+    pub position_pt: f64,
+}
+
+/// Neutral target plan for the adapter to apply through named roles.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WrapTransformPlan {
+    pub page_width_pt: f64,
+    pub page_height_pt: f64,
+    pub shifts: Vec<PanelShift>,
+    pub guide_shifts: Vec<GuideShift>,
+    pub background_to_pt: [f64; 4],
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TemplateBaseline {
     pub trim: PaperTrim,
     pub page_width_mm: f64,

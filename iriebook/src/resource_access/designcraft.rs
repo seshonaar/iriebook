@@ -14,7 +14,7 @@ use crate::utilities::cover_template::{
     TemplateFacts, TemplateField, TemplatePanelFact, panel_role_from_name,
 };
 use crate::utilities::error::IrieBookError;
-use crate::utilities::print_cover::PanelRole;
+use crate::utilities::print_cover::{PanelRole, WrapTransformPlan};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -98,6 +98,23 @@ pub struct DesignCraftPngRender {
     pub width_px: u32,
     pub height_px: u32,
     pub merge: DesignCraftMergeSummary,
+    pub staging_warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesignCraftPdfValidation {
+    pub standard: String,
+    pub valid: bool,
+    pub issues: Vec<String>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesignCraftWrapRender {
+    pub path: PathBuf,
+    pub pages: u32,
+    pub warnings: Vec<String>,
+    pub validation: DesignCraftPdfValidation,
     pub staging_warnings: Vec<String>,
 }
 
@@ -285,6 +302,19 @@ pub trait DesignCraftFrontRenderer: Send + Sync {
     ) -> Result<DesignCraftPngRender, IrieBookError>;
 }
 
+/// Paperback-wrap render/transform capability. The manager supplies the engine's
+/// neutral plan; this adapter applies it through named roles.
+pub trait DesignCraftWrapRenderer: Send + Sync {
+    fn render_wrap_pdf(
+        &self,
+        template: &Path,
+        output: &Path,
+        merge: &CoverMergeFields,
+        inspection: &DesignCraftInspection,
+        plan: &WrapTransformPlan,
+    ) -> Result<DesignCraftWrapRender, IrieBookError>;
+}
+
 pub struct DesignCraftCli {
     executable: PathBuf,
 }
@@ -308,6 +338,74 @@ impl DesignCraftCli {
             )));
         }
         Ok(version)
+    }
+
+    fn stage_template(
+        &self,
+        template: &Path,
+    ) -> Result<(tempfile::TempDir, PathBuf, Vec<String>), IrieBookError> {
+        let staging = tempfile::TempDir::new().map_err(|error| {
+            IrieBookError::DesignCraftCommand(format!("could not create a staging folder: {error}"))
+        })?;
+        let staged = staging.path().join("staged.designcraft");
+        let save_copy = format!(
+            "file.saveACopy={}",
+            json!({"path": staged.to_string_lossy(), "embedLinks": true})
+        );
+        let staged_results = self.run_commands(template, &["data.source.remove", &save_copy])?;
+        let saved: RawSaveCopy = from_value(
+            staged_results.last().ok_or_else(|| {
+                IrieBookError::DesignCraftCommand("file.saveACopy returned no result".to_string())
+            })?,
+            "file.saveACopy",
+        )?;
+        if !staged.is_file() {
+            return Err(IrieBookError::DesignCraftCommand(format!(
+                "file.saveACopy did not write the staged template: {}",
+                staged.display()
+            )));
+        }
+        Ok((staging, staged, saved.warnings))
+    }
+
+    fn validate_pdf(&self, path: &Path) -> Result<DesignCraftPdfValidation, IrieBookError> {
+        let mut invocation = Command::new(&self.executable);
+        command::remove_appimage_environment(&mut invocation);
+        let output = invocation
+            .arg("validate-pdf")
+            .arg(path)
+            .arg("--standard")
+            .arg("x4")
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| {
+                IrieBookError::DesignCraftUnavailable(format!(
+                    "could not launch {}: {error}",
+                    self.executable.display()
+                ))
+            })?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(IrieBookError::DesignCraftCommand(format!(
+                "{} validate-pdf failed with {}: {}",
+                self.executable.display(),
+                output.status,
+                stderr.trim()
+            )));
+        }
+        let raw = String::from_utf8_lossy(&output.stdout);
+        let parsed: Value = serde_json::from_str(raw.trim()).map_err(|error| {
+            IrieBookError::DesignCraftCommand(format!(
+                "validate-pdf returned unusable JSON: {error}"
+            ))
+        })?;
+        let validation: RawPdfExportValidation = from_value(&parsed, "validate-pdf")?;
+        Ok(DesignCraftPdfValidation {
+            standard: validation.standard,
+            valid: validation.valid,
+            issues: validation.issues,
+            warnings: validation.warnings,
+        })
     }
 
     fn run_commands(
@@ -538,30 +636,7 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
         validate_template_archive(template)?;
         self.ensure_supported()?;
 
-        // Stage a self-contained copy. data.source.remove strips the authoring CSV
-        // link while preserving placeholders; embedLinks makes the copy independent
-        // of machine-specific artwork paths. The master is never saved.
-        let staging = tempfile::TempDir::new().map_err(|error| {
-            IrieBookError::DesignCraftCommand(format!("could not create a staging folder: {error}"))
-        })?;
-        let staged = staging.path().join("staged.designcraft");
-        let save_copy = format!(
-            "file.saveACopy={}",
-            json!({"path": staged.to_string_lossy(), "embedLinks": true})
-        );
-        let staged_results = self.run_commands(template, &["data.source.remove", &save_copy])?;
-        let saved: RawSaveCopy = from_value(
-            staged_results.last().ok_or_else(|| {
-                IrieBookError::DesignCraftCommand("file.saveACopy returned no result".to_string())
-            })?,
-            "file.saveACopy",
-        )?;
-        if !staged.is_file() {
-            return Err(IrieBookError::DesignCraftCommand(format!(
-                "file.saveACopy did not write the staged template: {}",
-                staged.display()
-            )));
-        }
+        let (_staging, staged, staging_warnings) = self.stage_template(template)?;
 
         let merge_command = format!(
             "data.merge={}",
@@ -596,7 +671,110 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
                 overset_stories: raw.overset_stories,
                 warnings: raw.warnings,
             },
-            staging_warnings: saved.warnings,
+            staging_warnings,
+        })
+    }
+}
+
+impl DesignCraftWrapRenderer for DesignCraftCli {
+    fn render_wrap_pdf(
+        &self,
+        template: &Path,
+        output: &Path,
+        merge: &CoverMergeFields,
+        inspection: &DesignCraftInspection,
+        plan: &WrapTransformPlan,
+    ) -> Result<DesignCraftWrapRender, IrieBookError> {
+        merge.validate().map_err(IrieBookError::DesignCraftMerge)?;
+        validate_template_archive(template)?;
+        self.ensure_supported()?;
+        let (_staging, staged, staging_warnings) = self.stage_template(template)?;
+
+        let mut commands = vec![format!(
+            "data.merge={}",
+            serde_json::to_string(&merge_payload(merge)).map_err(|error| {
+                IrieBookError::DesignCraftMerge(format!("could not serialize merge data: {error}"))
+            })?
+        )];
+        commands.push(format!(
+            "layout.documentSetup={}",
+            json!({"width": plan.page_width_pt, "height": plan.page_height_pt})
+        ));
+        for shift in &plan.shifts {
+            let ids: Vec<u64> = inspection
+                .role_move_targets(shift.role)
+                .iter()
+                .map(|panel| panel.id)
+                .collect();
+            if ids.is_empty() {
+                return Err(IrieBookError::DesignCraftCommand(format!(
+                    "template has no {} objects to move",
+                    shift.role.name()
+                )));
+            }
+            commands.push(format!(
+                "transform.move={}",
+                json!({"ids": ids, "dx": shift.dx_pt, "dy": shift.dy_pt})
+            ));
+        }
+
+        let background = inspection
+            .panels_in_role(PanelRole::Background)
+            .into_iter()
+            .find_map(|panel| panel.bounds_pt.map(|bounds| (panel.id, bounds)))
+            .ok_or_else(|| {
+                IrieBookError::DesignCraftCommand(
+                    "template background has no page-space bounds".to_string(),
+                )
+            })?;
+        commands.push(format!(
+            "transform.resize={}",
+            json!({"from": background.1, "to": plan.background_to_pt, "ids": [background.0]})
+        ));
+        for guide in &plan.guide_shifts {
+            commands.push(format!(
+                "guide.move={}",
+                json!({"page": 0, "index": guide.index, "position": guide.position_pt})
+            ));
+        }
+        commands.push(format!(
+            "file.exportPdf={}",
+            json!({
+                "path": output.to_string_lossy(),
+                "pages": [1],
+                "bleed": true,
+                "standard": "x4",
+                "title": merge.title,
+                "author": merge.author
+            })
+        ));
+        let command_refs: Vec<&str> = commands.iter().map(String::as_str).collect();
+        let results = self.run_commands(&staged, &command_refs)?;
+        let merged: RawMergeResult = from_value(
+            results.first().ok_or_else(|| {
+                IrieBookError::DesignCraftCommand("data.merge returned no result".to_string())
+            })?,
+            "data.merge",
+        )?;
+        if !merged.missing_images.is_empty() {
+            return Err(IrieBookError::DesignCraftMerge(format!(
+                "merged artwork is missing: {}",
+                merged.missing_images.join(", ")
+            )));
+        }
+        let exported: RawPdfExport = from_value(
+            results.last().ok_or_else(|| {
+                IrieBookError::DesignCraftCommand("file.exportPdf returned no result".to_string())
+            })?,
+            "file.exportPdf",
+        )?;
+        let validation = self.validate_pdf(output)?;
+        Ok(DesignCraftWrapRender {
+            path: output.to_path_buf(),
+            pages: exported.pages,
+            warnings: exported.warnings,
+            validation,
+            staging_warnings,
         })
     }
 }
@@ -756,6 +934,22 @@ struct RawLink {
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct RawSaveCopy {
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct RawPdfExport {
+    pages: u32,
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct RawPdfExportValidation {
+    standard: String,
+    valid: bool,
+    issues: Vec<String>,
     warnings: Vec<String>,
 }
 

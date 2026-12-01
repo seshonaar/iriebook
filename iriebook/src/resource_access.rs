@@ -64,7 +64,7 @@ pub mod workspace_walk;
 pub use credential_storage::CredentialStore;
 pub use designcraft::{
     DesignCraftCli, DesignCraftFrontRenderer, DesignCraftInspection, DesignCraftInspector,
-    DesignCraftPreflightAccess, DesignCraftVersion,
+    DesignCraftPreflightAccess, DesignCraftVersion, DesignCraftWrapRenderer,
 };
 pub use diff_source::{DiffSource, DiffSourceAccess};
 pub use git::GitClient;

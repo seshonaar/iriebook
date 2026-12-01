@@ -301,6 +301,31 @@ fn template_shift_moves_front_by_the_delta_and_spine_by_half() {
 }
 
 #[test]
+fn wrap_transform_plan_uses_spine_delta_and_target_boxes() {
+    let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
+    let plan = wrap_transform_plan(&baseline, &geometry);
+    close(plan.page_width_pt, 918.0);
+    close(plan.page_height_pt, 648.0);
+    let front = plan
+        .shifts
+        .iter()
+        .find(|shift| shift.role == PanelRole::Front)
+        .unwrap();
+    let spine = plan
+        .shifts
+        .iter()
+        .find(|shift| shift.role == PanelRole::Spine)
+        .unwrap();
+    close(front.dx_pt, 18.0);
+    close(spine.dx_pt, 9.0);
+    assert_eq!(plan.guide_shifts[0].index, 1);
+    close(plan.guide_shifts[0].position_pt, 486.0);
+    close(plan.background_to_pt[0], -9.0);
+    close(plan.background_to_pt[2], 927.0);
+}
+
+#[test]
 fn template_page_height_and_both_panel_widths_must_match_the_requested_trim() {
     assert!(matches!(
         read_template_baseline(six_by_nine(), 900.0, 700.0, &[432.0, 468.0]),

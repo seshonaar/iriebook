@@ -1,9 +1,12 @@
 use super::*;
-use crate::engines::print_cover::read_template_baseline;
+use crate::engines::print_cover::{
+    calculate_paperback_wrap, read_template_baseline, wrap_transform_plan,
+};
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_template::panel_role_from_name;
-use crate::utilities::print_cover::PanelRole;
-use crate::utilities::print_cover::PaperTrim;
+use crate::utilities::print_cover::{
+    Bleed, PanelRole, PaperTrim, PaperbackBinding, PaperbackWrapSpec, SpineWidth,
+};
 use serde_json::json;
 use std::fs::File;
 use std::io::Write;
@@ -456,6 +459,125 @@ fn front_render_rejects_a_missing_or_invalid_png_export() {
         )
         .unwrap_err();
     assert!(matches!(error, IrieBookError::DesignCraftCommand(_)));
+}
+
+#[cfg(unix)]
+#[test]
+fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let log = directory.path().join("calls.log");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in\n  validate-pdf*) echo '{{\"standard\":\"PDF/X-4\",\"valid\":true,\"issues\":[],\"warnings\":[]}}' ;;\n  *file.saveACopy*)\n    staged=$(printf '%s' \"$*\" | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')\n    : > \"$staged\"\n    printf '{{}}\\n{{\"bytes\":1,\"path\":\"staged.designcraft\",\"warnings\":[]}}\\n' ;;\n  *data.merge*)\n    printf '{{\"missingImages\":[],\"oversetStories\":0,\"pages\":1,\"records\":1,\"warnings\":[]}}\\n{{\"width\":918}}\\n{{\"moved\":2}}\\n{{\"moved\":2}}\\n{{\"resized\":1}}\\nnull\\n{{\"path\":\"wrap.pdf\",\"bytes\":1,\"pages\":1,\"warnings\":[]}}\\n' ;;\n  *) echo 'unexpected' >&2; exit 9 ;;\nesac\n",
+        log.display()
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &script));
+    let inspection = DesignCraftInspection {
+        archive: DesignCraftArchive {
+            format_version: 2,
+            generator: None,
+        },
+        version: DesignCraftVersion {
+            major: 0,
+            minor: 22,
+            patch: 0,
+        },
+        page_count: 1,
+        facing_pages: false,
+        page_width_pt: 900.0,
+        page_height_pt: 648.0,
+        fold_guides_x_pt: vec![432.0, 468.0],
+        panels: vec![
+            TemplatePanelFact {
+                id: 8,
+                name: "background".into(),
+                kind: "<rectangle>".into(),
+                role: Some(PanelRole::Background),
+                bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+            },
+            TemplatePanelFact {
+                id: 10,
+                name: "Front Title".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Front),
+                bounds_pt: Some([488.0, 472.0, 880.0, 570.0]),
+            },
+            TemplatePanelFact {
+                id: 14,
+                name: "Front Author".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Front),
+                bounds_pt: Some([488.0, 580.0, 880.0, 622.0]),
+            },
+            TemplatePanelFact {
+                id: 20,
+                name: "Spine Title".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Spine),
+                bounds_pt: Some([435.0, 89.0, 465.0, 493.0]),
+            },
+            TemplatePanelFact {
+                id: 22,
+                name: "Spine Author".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Spine),
+                bounds_pt: Some([437.0, 484.0, 463.0, 622.0]),
+            },
+        ],
+        fields: vec![],
+        fonts: vec![],
+        links: vec![],
+    };
+    let baseline = read_template_baseline(
+        PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        900.0,
+        648.0,
+        &[432.0, 468.0],
+    )
+    .unwrap();
+    let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
+        trim: PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        bleed: Bleed::all(3.175),
+        fold_safety_mm: 5.0,
+        minimum_spine_lettering_mm: 6.35,
+        binding: PaperbackBinding::PerfectBound,
+        spine: SpineWidth::Direct { width_mm: 19.05 },
+    })
+    .unwrap();
+    let plan = wrap_transform_plan(&baseline, &geometry);
+    let output = directory.path().join("wrap.pdf");
+    let render = cli
+        .render_wrap_pdf(
+            &template,
+            &output,
+            &CoverMergeFields::new("Synthetic Title", "Synthetic Author"),
+            &inspection,
+            &plan,
+        )
+        .unwrap();
+    assert!(render.validation.valid);
+    assert_eq!(render.pages, 1);
+
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(calls.contains("layout.documentSetup"));
+    assert!(calls.contains("\"width\":918"), "{calls}");
+    assert!(calls.contains("transform.move"));
+    assert!(calls.contains("\"ids\":[10,14]"));
+    assert!(calls.contains("\"dx\":17.999"), "{calls}");
+    assert!(calls.contains("\"ids\":[20,22]"));
+    assert!(calls.contains("\"dx\":8.999"), "{calls}");
+    assert!(calls.contains("transform.resize"));
+    assert!(calls.contains("guide.move"));
+    assert!(calls.contains("\"position\":486"), "{calls}");
+    assert!(calls.contains("file.exportPdf"));
+    assert!(calls.contains("validate-pdf"));
+    assert!(calls.contains("--standard x4"));
 }
 
 #[test]

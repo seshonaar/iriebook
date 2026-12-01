@@ -5,10 +5,10 @@
 
 use crate::utilities::cover_template::TemplateFacts;
 use crate::utilities::print_cover::{
-    Bleed, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PaperTrim, PaperbackBinding,
-    PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect, PrintCoverError, Rect, RectOverflow,
-    SpineFrame, SpineFrameProblem, SpineFrameProblemKind, SpineWidth, TemplateBaseline,
-    TemplateShift, points_to_mm,
+    Bleed, GuideShift, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PanelShift, PaperTrim,
+    PaperbackBinding, PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect, PrintCoverError, Rect,
+    RectOverflow, SpineFrame, SpineFrameProblem, SpineFrameProblemKind, SpineWidth,
+    TemplateBaseline, TemplateShift, WrapTransformPlan, mm_to_points, points_to_mm,
 };
 
 /// Crop the front trim from a bleed-inclusive native render.
@@ -42,6 +42,36 @@ pub fn template_shift(
         page_width_delta_mm: delta,
         front_by_mm: delta,
         spine_by_mm: delta / 2.0,
+    }
+}
+
+pub fn wrap_transform_plan(
+    baseline: &TemplateBaseline,
+    target: &PaperbackWrapGeometry,
+) -> WrapTransformPlan {
+    let delta_pt = mm_to_points(target.spine_width_mm - baseline.spine_width_mm);
+    let (page_width_pt, page_height_pt) = target.page_size_points();
+    let fold_guides = target.fold_guides_points();
+    WrapTransformPlan {
+        page_width_pt,
+        page_height_pt,
+        shifts: vec![
+            PanelShift {
+                role: PanelRole::Front,
+                dx_pt: delta_pt,
+                dy_pt: 0.0,
+            },
+            PanelShift {
+                role: PanelRole::Spine,
+                dx_pt: delta_pt / 2.0,
+                dy_pt: 0.0,
+            },
+        ],
+        guide_shifts: vec![GuideShift {
+            index: 1,
+            position_pt: fold_guides[1],
+        }],
+        background_to_pt: target.bleed_bounds_points(),
     }
 }
 
