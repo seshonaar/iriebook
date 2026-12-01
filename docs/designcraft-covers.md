@@ -527,8 +527,8 @@ owed. No native run starts before that handoff.
   `cover.yaml`; each change flips `out_of_date`. Verification: core lib 1090
   passed / 4 ignored, ui-common 362, Tauri 5, conformance, and all eight
   field-bag/starter acceptance rows (four cover.yaml including freshness, four
-  starter). Production-owner review confirmed and E2E scoped acceptance
-  reaffirmed at `32cdfcd`; the old blocker is closed. The reviewer's
+  starter). E2E scoped acceptance was reaffirmed at `32cdfcd`; production-owner
+  review is still pending there, and the old blocker stays open until it lands. The reviewer's
   `current_merge` note was applied at `fdf5ca0`: preview and freshness share
   one metadata + blurb + cover.yaml builder, `merge_fields` adds validation,
   and `export_state` projects the same merge. The refactor is behavior-neutral;
