@@ -18,6 +18,12 @@ use iriebook_ui_common::cover_panel::{
     save_setup, CoverSetupInput,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
+
+/// Same long back-panel text the OVERSET fixture expects; production reads it from `blurb.md`.
+fn long_blurb() -> String {
+    format!("A synthetic blurb long enough to overflow the back panel once merged, repeating itself so the back frame cannot contain it: {}",
+        "the harbour closes at dusk. ".repeat(200))
+}
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -189,6 +195,7 @@ fn print_only_spine_safety_refusal_leaves_the_ebook_cover_alone() {
 fn print_only_overset_keeps_a_valid_front_and_refuses_the_wrap() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "overset");
+    fs::write(book_path.parent().unwrap().join("blurb.md"), long_blurb()).unwrap();
     let template = fixture_dir().join("OVERSET.designcraft");
     assert!(template.is_file(), "fixture template missing: {}", template.display());
 
@@ -340,7 +347,8 @@ fn a_failed_export_preserves_the_last_good_file() {
     let good_snapshot = good_config["last_export"].clone();
     let sentinel = sentinel_bytes(&book_path);
 
-    // Switching to an overset template makes the next export fail.
+    // Switching to an overset template (with the book-local blurb it merges) fails the next export.
+    fs::write(book_path.parent().unwrap().join("blurb.md"), long_blurb()).unwrap();
     save_setup(&book_path, &input(Some(&fixture_dir().join("OVERSET.designcraft")), "19.05", "5.0")).unwrap();
     let failure = export_wrap(&workflow, &book_path, 320)
         .expect_err("a print-only overset must refuse the export");

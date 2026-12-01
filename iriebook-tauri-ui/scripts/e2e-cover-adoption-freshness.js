@@ -6,7 +6,7 @@
 // Deliberately smaller than e2e-cover-panel-test.js: it avoids the unaffected paths. Run only after
 // main confirms the settled corrective revision and locator stability.
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { spawn } from "node:child_process";
@@ -113,10 +113,12 @@ async function openPanel(d, fixture) {
 }
 
 function decodedDifference(left, right) {
-  const output = execFileSync("magick",
-    ["compare", "-metric", "AE", left, right, "null:"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
-    .trim();
-  return Number.parseFloat(output.split(/\s+/)[0]);
+  // `magick compare` exits 1 whenever the images differ; the metric is on stderr.
+  const result = spawnSync("magick", ["compare", "-metric", "AE", left, right, "null:"],
+    { encoding: "utf8" });
+  const metric = (result.stderr || "").trim();
+  assert.ok(metric, `magick compare produced no metric (status ${result.status})`);
+  return Number.parseFloat(metric.split(/\s+/)[0]);
 }
 
 try {
