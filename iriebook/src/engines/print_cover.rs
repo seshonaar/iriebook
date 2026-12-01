@@ -187,6 +187,25 @@ pub fn read_template_baseline(
     })
 }
 
+pub fn spine_frames_from_facts(facts: &TemplateFacts) -> Vec<SpineFrame> {
+    facts
+        .panels
+        .iter()
+        .filter(|panel| panel.role == Some(PanelRole::Spine))
+        .filter_map(|panel| {
+            panel.bounds_pt.map(|bounds| SpineFrame {
+                name: panel.name.clone(),
+                rect: Rect {
+                    left: points_to_mm(bounds[0]),
+                    top: points_to_mm(bounds[1]),
+                    right: points_to_mm(bounds[2]),
+                    bottom: points_to_mm(bounds[3]),
+                },
+            })
+        })
+        .collect()
+}
+
 pub fn check_spine_frames(
     geometry: &PaperbackWrapGeometry,
     frames: &[SpineFrame],

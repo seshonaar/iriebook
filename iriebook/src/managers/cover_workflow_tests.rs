@@ -2,7 +2,8 @@ use super::*;
 use crate::resource_access::cover_store::{config_path, store_template_copy};
 use crate::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftMergeSummary, DesignCraftPdfValidation, DesignCraftPngRender,
-    DesignCraftPreflight, DesignCraftVersion, DesignCraftWrapRender,
+    DesignCraftPreflight, DesignCraftVersion, DesignCraftWrapRender, DesignCraftWrapWarning,
+    DesignCraftWrapWarningKind,
 };
 use crate::utilities::cover_storage::{
     COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig, CoverMetadataSnapshot,
@@ -58,7 +59,7 @@ fn inspection() -> DesignCraftInspection {
                 name: "Spine Title".into(),
                 kind: "<text frame>".into(),
                 role: Some(PanelRole::Spine),
-                bounds_pt: Some([435.0, 89.0, 465.0, 493.0]),
+                bounds_pt: Some([450.0, 89.0, 462.0, 493.0]),
             },
         ],
         fields: vec![
@@ -122,7 +123,7 @@ impl DesignCraftFrontRenderer for FakeFront {
 }
 
 struct FakeWrap {
-    warnings: Vec<String>,
+    warnings: Vec<DesignCraftWrapWarning>,
     valid: bool,
 }
 impl DesignCraftWrapRenderer for FakeWrap {
@@ -173,15 +174,19 @@ fn setup(directory: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
         bleed_mm: Bleed::all(3.175),
         fold_safety_mm: 5.0,
         minimum_spine_lettering_mm: 6.35,
-        spine: SpineWidth::Direct { width_mm: 12.7 },
+        spine: SpineWidth::Direct { width_mm: 19.05 },
     };
     save_cover_config(&book, &CoverConfig::new(template, setup)).unwrap();
     (book, directory.path().join("work"))
 }
 
 fn workflow(wrap: FakeWrap) -> CoverWorkflow {
+    workflow_with(inspection(), wrap)
+}
+
+fn workflow_with(inspection: DesignCraftInspection, wrap: FakeWrap) -> CoverWorkflow {
     CoverWorkflow::new(
-        Arc::new(FakeInspector(inspection())),
+        Arc::new(FakeInspector(inspection)),
         Arc::new(FakePreflight),
         Arc::new(FakeFront),
         Arc::new(wrap),
@@ -223,11 +228,14 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
     let first_snapshot = config.last_export.unwrap().snapshot;
 
     let failing = workflow(FakeWrap {
-        warnings: vec!["overset".into()],
+        warnings: vec![DesignCraftWrapWarning {
+            kind: DesignCraftWrapWarningKind::Overset,
+            message: "page 1: the spine title does not fit".into(),
+        }],
         valid: true,
     });
     let error = failing.export_wrap(&book, &merge, 320).unwrap_err();
-    assert!(matches!(error, CoverWorkflowError::Blocked(_)));
+    assert_eq!(error.code(), "overset");
     assert_eq!(std::fs::read(&result.path).unwrap(), first);
     assert_eq!(
         load_cover_config(&book)
@@ -246,4 +254,61 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
     );
     assert_eq!(first_snapshot.metadata, CoverMetadataSnapshot::from(&merge));
     assert!(config_path(&book).is_file());
+}
+
+#[test]
+fn spine_frames_outside_the_safe_area_block_a_finished_export() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let mut unsafe_inspection = inspection();
+    unsafe_inspection.panels[3].bounds_pt = Some([435.0, 89.0, 465.0, 493.0]);
+    let workflow = workflow_with(
+        unsafe_inspection,
+        FakeWrap {
+            warnings: vec![],
+            valid: true,
+        },
+    );
+
+    let error = workflow.export_wrap(&book, &merge, 320).unwrap_err();
+    assert_eq!(error.code(), "spine_safety");
+    assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
+}
+
+#[test]
+fn wrap_preview_is_gated_but_never_records_an_export() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow(FakeWrap {
+        warnings: vec![],
+        valid: true,
+    });
+
+    let preview = workflow.preview_wrap(&book, &merge, 320).unwrap();
+    assert!(preview.path.is_file());
+    assert_eq!(preview.path.file_name().unwrap(), "wrap-preview.pdf");
+    let config = load_cover_config(&book).unwrap().unwrap();
+    assert!(config.last_export.is_none());
+
+    let blocked = workflow_with(
+        inspection(),
+        FakeWrap {
+            warnings: vec![DesignCraftWrapWarning {
+                kind: DesignCraftWrapWarningKind::Overset,
+                message: "spine author does not fit".into(),
+            }],
+            valid: true,
+        },
+    );
+    let error = blocked.preview_wrap(&book, &merge, 320).unwrap_err();
+    assert_eq!(error.code(), "overset");
+    assert!(
+        load_cover_config(&book)
+            .unwrap()
+            .unwrap()
+            .last_export
+            .is_none()
+    );
 }

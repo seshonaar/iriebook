@@ -232,6 +232,42 @@ fn spine_frames_must_stay_inside_the_fold_safe_area() {
 }
 
 #[test]
+fn spine_frames_are_read_from_template_facts_in_millimetres() {
+    let facts = TemplateFacts {
+        page_count: 1,
+        facing_pages: false,
+        page_width_pt: 900.0,
+        page_height_pt: 648.0,
+        fold_guides_x_pt: vec![432.0, 468.0],
+        panels: vec![
+            TemplatePanelFact {
+                id: 20,
+                name: "Spine Title".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Spine),
+                bounds_pt: Some([435.0, 89.0, 465.0, 493.0]),
+            },
+            TemplatePanelFact {
+                id: 10,
+                name: "Front Title".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Front),
+                bounds_pt: Some([488.0, 472.0, 880.0, 570.0]),
+            },
+        ],
+        fields: vec![],
+    };
+
+    let frames = spine_frames_from_facts(&facts);
+    assert_eq!(frames.len(), 1);
+    assert_eq!(frames[0].name, "Spine Title");
+    close(frames[0].rect.left, 153.458_333_333_333_3);
+    close(frames[0].rect.top, 31.397_222_222_222_2);
+    close(frames[0].rect.right, 164.041_666_666_666_6);
+    close(frames[0].rect.bottom, 173.919_444_444_444_4);
+}
+
+#[test]
 fn front_trim_crop_matches_the_native_bleed_png() {
     let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 12.7 })).unwrap();
     assert_eq!(

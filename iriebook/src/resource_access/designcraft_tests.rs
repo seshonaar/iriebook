@@ -581,6 +581,23 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
 }
 
 #[test]
+fn wrap_warning_classes_block_only_finished_export_faults() {
+    let overset = DesignCraftWrapWarning::classify(
+        "page 1: 6 character(s) of the story in frame 22 do not fit it".into(),
+    );
+    assert_eq!(overset.kind, DesignCraftWrapWarningKind::Overset);
+    assert!(overset.blocks_finished_export());
+
+    let resource = DesignCraftWrapWarning::classify("missing image: artwork.png".into());
+    assert_eq!(resource.kind, DesignCraftWrapWarningKind::Resource);
+    assert!(resource.blocks_finished_export());
+
+    let empty = DesignCraftWrapWarning::classify("frame 30 is emptyText".into());
+    assert_eq!(empty.kind, DesignCraftWrapWarningKind::Other);
+    assert!(!empty.blocks_finished_export());
+}
+
+#[test]
 fn panel_roles_cover_the_template_contract_and_case_variants() {
     assert_eq!(panel_role_from_name("back"), Some(PanelRole::Back));
     assert_eq!(panel_role_from_name("Back Blurb"), Some(PanelRole::Back));

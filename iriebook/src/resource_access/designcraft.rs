@@ -109,11 +109,53 @@ pub struct DesignCraftPdfValidation {
     pub warnings: Vec<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DesignCraftWrapWarningKind {
+    Overset,
+    Resource,
+    Other,
+}
+
+/// A tool-reported wrap warning. The adapter classifies DesignCraft's warning
+/// vocabulary so the manager can block only finished-export classes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DesignCraftWrapWarning {
+    pub kind: DesignCraftWrapWarningKind,
+    pub message: String,
+}
+
+impl DesignCraftWrapWarning {
+    fn classify(message: String) -> Self {
+        let lower = message.to_ascii_lowercase();
+        let kind = if lower.contains("do not fit") || lower.contains("overset") {
+            DesignCraftWrapWarningKind::Overset
+        } else if lower.contains("font")
+            || lower.contains("link")
+            || lower.contains("resource")
+            || lower.contains("missing image")
+        {
+            DesignCraftWrapWarningKind::Resource
+        } else {
+            DesignCraftWrapWarningKind::Other
+        };
+        Self { kind, message }
+    }
+
+    /// Overset and resource faults block a finished export; warning-only
+    /// `emptyText` and other authoring notices do not.
+    pub fn blocks_finished_export(&self) -> bool {
+        matches!(
+            self.kind,
+            DesignCraftWrapWarningKind::Overset | DesignCraftWrapWarningKind::Resource
+        )
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct DesignCraftWrapRender {
     pub path: PathBuf,
     pub pages: u32,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<DesignCraftWrapWarning>,
     pub validation: DesignCraftPdfValidation,
     pub staging_warnings: Vec<String>,
 }
@@ -772,7 +814,11 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         Ok(DesignCraftWrapRender {
             path: output.to_path_buf(),
             pages: exported.pages,
-            warnings: exported.warnings,
+            warnings: exported
+                .warnings
+                .into_iter()
+                .map(DesignCraftWrapWarning::classify)
+                .collect(),
             validation,
             staging_warnings,
         })
