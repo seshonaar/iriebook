@@ -888,12 +888,16 @@ fn collect_panels(
             .as_deref()
             .and_then(panel_role_from_name)
             .or(inherited);
-        if let Some(name) = item
+        let name = item
             .name
             .as_deref()
             .map(str::trim)
-            .filter(|name| !name.is_empty())
-        {
+            .filter(|name| !name.is_empty());
+        let unnamed_spine_text = name.is_none()
+            && own_role == Some(PanelRole::Spine)
+            && !is_group_kind(&item.kind)
+            && is_text_frame_kind(&item.kind);
+        if let Some(name) = name {
             output.push(TemplatePanelFact {
                 id: item.id,
                 name: name.to_string(),
@@ -902,10 +906,27 @@ fn collect_panels(
                 bounds_pt: item.bounds,
                 role: own_role,
             });
+        } else if unnamed_spine_text {
+            output.push(TemplatePanelFact {
+                id: item.id,
+                name: match item.id {
+                    Some(id) => format!("unnamed text frame #{id}"),
+                    None => "unnamed text frame".to_string(),
+                },
+                kind: item.kind.clone(),
+                is_group: false,
+                bounds_pt: item.bounds,
+                role: own_role,
+            });
         }
         collect_panels(&item.items, own_role, output);
         collect_panels(&item.children, own_role, output);
     }
+}
+
+fn is_text_frame_kind(kind: &str) -> bool {
+    let kind = kind.trim();
+    kind.eq_ignore_ascii_case("<text frame>") || kind.eq_ignore_ascii_case("text frame")
 }
 
 fn is_group_kind(kind: &str) -> bool {

@@ -172,9 +172,10 @@ Do not silently invent manufacturer presets or mixing rules.
 
 Print rendering has two independent checks: DesignCraft reports overset text
 and resource/font problems; IrieBook checks that the template's spine frames stay
-inside the calculated safe area. Name every spine frame that must be checked.
-The adapter surfaces named items, so an unnamed wide child inside a group can
-pass the group bounds while escaping the per-frame safe-area check. A wrap that
+inside the calculated safe area. Give the spine group a name; unnamed text-frame
+children inherit that role and are retained for per-frame safety checks with an
+ID-based diagnostic name. Root transform targets still follow the naming
+convention: a named group, or named frames when no group exists. A wrap that
 fails either check cannot be exported as finished. Keep the last good export on failure. Use the proofed
 PDF/X-4 path for this milestone and report validation failures. Don't imply every
 printer accepts PDF/X-4.
@@ -359,6 +360,7 @@ owed. No native run starts before that handoff.
 - Manager tests now pin the separation the headless run flagged: an ebook front with `oversetStories = 2` still crops to a decodable `864 × 1296` image, while the same print-only overset blocks wrap export with `overset`. A PNG emitted for an overset document is not treated as proof that the printed front is valid.
 - Compiled seam cleared: `cover_panel::production_workflow()` exposes the real adapter composition used by AppState, so acceptance can run the Rust manager against a real fixture instead of staying command-level.
 - Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → gated wrap preview → PDF/X-4 export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
+- Unnamed grouped spine text retained: the adapter keeps unnamed text-frame children under a named spine group with an `unnamed text frame #<id>` diagnostic name, while transform selection still moves only the named group. Regression builds a named spine group with an unnamed wide child and asserts the engine safe-area check reports it.
 - Group-seam hardening landed: `TemplatePanelFact` carries `is_group` and an optional object id; the adapter translates the exact wire kind, and `engines::print_cover::role_move_targets`/`transform_move_ids` own the one-level group/frame policy and the id requirement beside transform planning. A selected object without an id fails the transform clearly instead of targeting id zero or being skipped. This closes the last transform-path reference back to the DesignCraft inspection type.
 - Integrated review corrections landed in `91188b4`: the manager no longer performs artifact I/O (`cover_artifacts` owns preview/export directories, front crop, atomic publish and temp discard); the adapter reports warning classes plus merged `story.get` overset and the manager owns the finished-export gate; `InteriorFactsSource` is injected (`OperatorInteriorFacts` first, PDF reader later); composition moved to `cover_composition` with an explicit executable path; adoption uses the approved preview path (latest preview only as a compatibility fallback); the operator page count is persisted in config so a changed count makes an export stale; setup validation is centralized and reports `invalid_setup`; and `CoverExportResult` no longer carries a hardcoded freshness string. A real CLI `OVERSET` probe with a seeded `blurb.md` now returns `overset` and leaves the last good export untouched; E2E's OVERSET journey must seed that blurb file.
 - Storage follow-up landed in `c92ec4b` (shared lock primitive extracted for translation and cover state; cover supplies only exports/previews/stages rules): `cover_store` owns a `.write.lock` with immediate busy refusal, writes local `.gitignore` rules on first folder use, syncs the parent after atomic rename, and composes the export snapshot's print setup via serde flatten so every setup field participates in freshness while the version-1 JSON stays flat, and keeps output-standard/geometry/render-contract versions only in the snapshot. A real-git check proves config/template remain trackable while exports/previews/stages/lock are ignored. The optional snapshot composition follow-up is therefore taken without a schema change.
@@ -386,8 +388,9 @@ owed. No native run starts before that handoff.
   fold safety) confined overset to the back, proved byte-identical front crops
   under print-only overset on art-covered fronts, and showed nested named spine
   bounds reaching the engine safe-area check. Finding recorded in the contract:
-  unnamed spine frames inside a group are not checked individually, so templates
-  must name every frame that needs safe-area enforcement. Round 3 at `e038acd` covered
+  a named spine group is enough; unnamed text-frame children are now retained
+  with an ID-based diagnostic name so the per-frame safety check cannot hide
+  them. Root transform selection still uses named groups or named frames. Round 3 at `e038acd` covered
   book-local storage/freshness, grouped children, one-level move targets, and
   adapter failure mappings, re-run at `7ff79ed`. Evidence:
   `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`,

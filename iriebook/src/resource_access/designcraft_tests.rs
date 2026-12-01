@@ -1,6 +1,7 @@
 use super::*;
 use crate::engines::print_cover::{
-    calculate_paperback_wrap, read_template_baseline, wrap_transform_plan,
+    calculate_paperback_wrap, check_spine_frames, read_template_baseline, spine_frames_from_facts,
+    wrap_transform_plan,
 };
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_template::panel_role_from_name;
@@ -192,6 +193,60 @@ fn inspection_reads_grouped_children_for_spine_roles() {
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].name, "spine");
     assert!(targets[0].is_group);
+}
+
+#[cfg(unix)]
+#[test]
+fn unnamed_spine_text_children_still_reach_the_safe_area_check() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = inspection_results(
+        1,
+        false,
+        json!([
+            {"orientation":"vertical","position":432.0},
+            {"orientation":"vertical","position":468.0}
+        ]),
+        json!([
+            {"name":"spine","kind":"<group>","bounds":[448.0,0.0,452.0,648.0],"children":[
+                {"id":31,"kind":"<text frame>","bounds":[400.0,60.0,500.0,300.0]}
+            ]}
+        ]),
+        default_fields(),
+        json!([]),
+        json!([]),
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let inspection = cli.inspect_template(&template).unwrap();
+    let facts = inspection.facts();
+    let unnamed = facts
+        .panels
+        .iter()
+        .find(|panel| {
+            panel.role == Some(PanelRole::Spine)
+                && !panel.is_group
+                && panel.name.contains("unnamed text frame #31")
+        })
+        .expect("unnamed spine text child must be retained for safety checks");
+
+    let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
+        trim: PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        bleed: Bleed::all(3.175),
+        fold_safety_mm: 5.0,
+        minimum_spine_lettering_mm: 6.35,
+        binding: PaperbackBinding::PerfectBound,
+        spine: SpineWidth::Direct { width_mm: 12.7 },
+    })
+    .unwrap();
+    let problems = check_spine_frames(&geometry, &spine_frames_from_facts(&facts));
+    assert!(
+        problems.iter().any(|problem| problem.frame == unnamed.name),
+        "unnamed wide child must be checked: {problems:?}"
+    );
 }
 
 #[cfg(unix)]
