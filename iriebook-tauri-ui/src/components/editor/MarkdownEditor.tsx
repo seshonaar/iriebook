@@ -95,6 +95,7 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
           ".cm-overlay:focus-visible": { outline: "2px solid currentColor", outlineOffset: "1px" },
           ".cm-overlay-terminology": { textDecorationLine: "underline", textDecorationStyle: "dotted", textUnderlineOffset: "0.2em" },
           ".cm-overlay-finding": { textDecorationLine: "underline", textDecorationStyle: "wavy", textDecorationColor: "var(--destructive, #b91c1c)" },
+          ".cm-overlay-quote": { textDecorationLine: "underline", textDecorationStyle: "double", textDecorationColor: "var(--destructive, #b91c1c)" },
           ".cm-overlay-source_update": { textDecorationLine: "underline", textDecorationStyle: "dashed", textUnderlineOffset: "0.2em" },
         }),
       ], lock.current),
@@ -196,10 +197,10 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
   };
   const selectedOverlayId = overlays.some(span => span.id === activeOverlayId) ? activeOverlayId! : "";
   const selectedOverlay = overlays.find(span => span.id === selectedOverlayId);
-  const findings = overlays.filter(span => span.kind === "finding");
-  const findingIndex = findings.findIndex(span => span.id === activeOverlayId);
-  const previousFinding = findings[findingIndex < 0 ? findings.length - 1 : findingIndex - 1];
-  const nextFinding = findings[findingIndex + 1];
+  const issues = overlays.filter(span => span.kind === "finding" || span.kind === "quote");
+  const issueIndex = issues.findIndex(span => span.id === activeOverlayId);
+  const previousIssue = issues[issueIndex < 0 ? issues.length - 1 : issueIndex - 1];
+  const nextIssue = issues[issueIndex + 1];
 
   return (
     <section className={cn("flex min-w-0 flex-col rounded border", className)} aria-label={label}
@@ -239,16 +240,16 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
             </select>
           </div>
         )}
-        {findings.length > 0 && (
+        {issues.length > 0 && (
           <>
             <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0"
               aria-label={t("editor.overlay.previousFinding")} title={t("editor.overlay.previousFinding")}
-              disabled={!previousFinding} onClick={() => navigateOverlay(previousFinding)}>
+              disabled={!previousIssue} onClick={() => navigateOverlay(previousIssue)}>
               <ChevronLeft aria-hidden="true" />
             </Button>
             <Button type="button" variant="ghost" size="icon" className="h-7 w-7 shrink-0"
               aria-label={t("editor.overlay.nextFinding")} title={t("editor.overlay.nextFinding")}
-              disabled={!nextFinding} onClick={() => navigateOverlay(nextFinding)}>
+              disabled={!nextIssue} onClick={() => navigateOverlay(nextIssue)}>
               <ChevronRight aria-hidden="true" />
             </Button>
           </>

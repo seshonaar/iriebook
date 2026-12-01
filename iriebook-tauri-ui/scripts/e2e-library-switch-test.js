@@ -92,7 +92,7 @@ try {
   liveDriver = driver;
 
 
-  const editionDir = path.join(rootA.library, "original", "translations", "switch-en");
+  const editionDir = path.join(rootA.library, "original", "translations", "en");
   const editionBookPath = path.join(editionDir, "manuscript.md");
   const manuscript = editionBookPath;
   const stateDir = path.join(editionDir, ".iriebook", "translation");
@@ -109,7 +109,7 @@ try {
       + `.then(v => JSON.stringify(v)).catch(e => JSON.stringify({ __invoke_error: String(e) }));`));
 
   // ---- SETUP: rootA edition with settled wording and an acceptance --------
-  await createTranslationEdition(driver, { name: "Switch edition", folder: "switch-en", returnToBooks: false });
+  await createTranslationEdition(driver, { name: "Switch edition", folder: "en", returnToBooks: false });
   await locate(By.css("section[aria-label='Bilingual editorial workspace']"), 20000, "workspace did not open");
   await driver.wait(async () => existsSync(chaptersJson), 10000, "editorial state not initialized");
 
@@ -202,7 +202,7 @@ try {
     workspace_path: rootB.library, destination: rootA.library, editors: [] } });
   assert.ok(!returned.__invoke_error, `return switch IPC failed: ${returned.__invoke_error}`);
   assert.ok(!returned.error, `return switch failed: ${returned.error}`);
-  assert.ok((returned.books ?? []).some(book => JSON.stringify(book).includes("switch-en")),
+  assert.ok((returned.books ?? []).some(book => JSON.stringify(book).includes("en")),
     "return result must carry the rootA catalog with the edition");
   const beforeReturnRevision = JSON.parse(readFileSync(chaptersJson, "utf8")).revision;
   const beforeReturnManuscript = sha256(readFileSync(manuscript, "utf8"));

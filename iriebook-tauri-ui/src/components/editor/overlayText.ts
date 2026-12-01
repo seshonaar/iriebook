@@ -31,6 +31,9 @@ export function overlayLabel(span: OverlaySpan, t: TFunction): string {
       applicability: applicability(span, t),
     });
   }
+  if (span.kind === "quote") {
+    return t(`translation.structureValidation.kind.${span.target ?? "double_closing"}`);
+  }
   return t("editor.overlay.terminology", {
     preferred: span.preferred || t("editor.overlay.unknown"),
     source: span.source_term || t("editor.overlay.unknown"),

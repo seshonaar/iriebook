@@ -43,9 +43,9 @@ pub enum IrieBookError {
         last_occurrence: QuoteOccurrence,
     },
 
-    /// Quotes are unbalanced (odd number)
+    /// Double quotes are unpaired (straight, curly, or mixed).
     #[error(
-        "Unbalanced quotes: found {count} straight double quotes (must be even)\n\n{last_occurrence}"
+        "Unbalanced quotes: found {count} unpaired double quote mark(s)\n\n{last_occurrence}"
     )]
     UnbalancedQuotes {
         count: QuoteCount,
@@ -191,7 +191,7 @@ mod tests {
         let msg = format!("{}", err);
         assert!(msg.contains("Unbalanced quotes"));
         assert!(msg.contains("found 3"));
-        assert!(msg.contains("must be even"));
+        assert!(msg.contains("unpaired double quote"));
         assert!(msg.contains("line 100"));
     }
 

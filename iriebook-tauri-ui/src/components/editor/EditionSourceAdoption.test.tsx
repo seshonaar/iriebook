@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { EditorView } from "@codemirror/view";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../../bindings";
+import { chooseEditorMenuAction } from "../../test/editorMenu";
 import { sourcePlan, sourcePreview, sourceWorkspace } from "../../test/editorialSourceFixtures";
 import { EditionEditor } from "./EditionEditor";
 
@@ -50,7 +52,8 @@ describe("mounted source adoption controls", () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
     fireEvent.click(await screen.findByRole("button", { name: "editor.structure.preview" }));
     await waitFor(() => expect(commands.editorialSourcePreview).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole("button", { name: "editor.refresh" }));
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await chooseEditorMenuAction(userEvent.setup(), "editor.refresh");
     await waitFor(() => expect(screen.queryByText("editor.structure.loading")).not.toBeInTheDocument());
     await act(async () => { finish({ status: "ok", data: sourcePreview() }); });
     expect(screen.queryByTestId("editor-source-assignment-0")).not.toBeInTheDocument();

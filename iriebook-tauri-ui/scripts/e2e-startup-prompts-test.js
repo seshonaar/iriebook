@@ -33,6 +33,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition, switchTab } from "./e2e-translation-creation.js";
+import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -100,7 +101,7 @@ function makeLibrary(name) {
   mkdirSync(originalDir, { recursive: true });
   writeFileSync(path.join(originalDir, "novel.md"), "## Chapter One\nFirst source text.\n\n## Chapter Two\nSecond source text.\n");
   writeFileSync(path.join(originalDir, "metadata.yaml"), "title: Original title\nauthor: Test Author\nlanguage: ro\n");
-  const editionDir = path.join(originalDir, "translations", name);
+  const editionDir = path.join(originalDir, "translations", "en");
   return { library, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     manuscript: path.join(editionDir, "manuscript.md"),
@@ -285,7 +286,10 @@ try {
   await locate(driverC2, workspace, 15000, "Workspace did not open after post-recovery resume");
   assert.ok((await editorContentText(driverC2))?.includes(RECOVERY_WORDING), "Post-recovery resume lost wording");
   assert.ok(draftsOf(libC).some(draft => draft.id === branchC.id), "Post-recovery resume consumed the branch");
-  await (await locate(driverC2, button("Refresh external changes"))).click();
+  await (await locate(driverC2, By.css("[data-testid='editor-actions-menu']"), 10000,
+    "chapter actions menu missing")).click();
+  await (await locate(driverC2, By.xpath("//*[@role='menuitem'][normalize-space()='Refresh external changes']"), 10000,
+    "refresh external changes menu item missing")).click();
   await driverC2.wait(async () => (await driverC2.findElements(editorAlert)).length === 0, 15000,
     "Refresh after recovery/resume must complete without error");
   assert.ok(readFileSync(libC.manuscript, "utf8").includes(RECOVERY_WORDING),

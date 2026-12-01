@@ -739,6 +739,22 @@ async translationOverlays(bookPath: string, libraryPath: string, chapter: string
     else return { status: "error", error: e  as any };
 }
 },
+async translationStructureValidation(chapters: StructureValidationChapter[], targetLanguage: string | null) : Promise<Result<StructureValidationView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_structure_validation", { chapters, targetLanguage }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async translationStructureCorrectionApply(bookPath: string, request: StructureValidationCorrectionRequest) : Promise<Result<StructureValidationCorrectionApplyView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_structure_correction_apply", { bookPath, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationSourceCoverage(bookPath: string) : Promise<Result<SourceCoverageView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_source_coverage", { bookPath }) };
@@ -1919,7 +1935,7 @@ export type OverlaySpan = {
  */
 id: string;
 /**
- * `finding | terminology`
+ * `finding | quote | source_update | terminology`
  */
 kind: string;
 /**
@@ -2211,6 +2227,56 @@ export type SourceUpdateStartRequest = { chapter: string;
  */
 connection: string | null; library_path: string }
 export type SourceUpdateSummaryView = { change_count: number; batches: SourceUpdateBatchView[]; essential_input_tokens: number; per_change_context_tokens: number }
+export type StructureValidationChapter = { id: string;
+/**
+ * Saved chapter text. Pending editor input is deliberately not accepted here.
+ */
+text: string }
+export type StructureValidationCorrectionApplyView = {
+/**
+ * `applied | stale | refused`
+ */
+state: string; message: string | null; workspace: EditorWorkspace | null }
+export type StructureValidationCorrectionRequest = { edition_id: string; expected_revision: string; chapter: string;
+/**
+ * The saved chapter text the validator inspected. Applying against different text is stale.
+ */
+expected_text: string;
+/**
+ * UTF-16 insertion/replacement range in the saved chapter.
+ */
+start: number; end: number; text: string }
+export type StructureValidationCorrectionView = {
+/**
+ * `insert_opening | insert_closing`
+ */
+kind: string;
+/**
+ * UTF-16 insertion range. `start == end` because a missing quote is inserted.
+ */
+start: number; end: number; text: string }
+export type StructureValidationIssueView = { chapter: string;
+/**
+ * `single_opening | single_closing | double_opening | double_closing`
+ */
+kind: string; mark: string;
+/**
+ * One-based line and character column within the chapter.
+ */
+line: number; column: number;
+/**
+ * UTF-16 offsets into the saved chapter text.
+ */
+start: number; end: number; context: string;
+/**
+ * A bounded insertion at the paragraph edge when the missing mark is unambiguous.
+ */
+correction: StructureValidationCorrectionView | null }
+export type StructureValidationView = {
+/**
+ * Presently quote issues only.
+ */
+provider: string; issues: StructureValidationIssueView[] }
 export type TranslationAssessmentFailedEvent = string
 export type TranslationAssessmentFinishedEvent = AssessmentOutcomeView
 export type TranslationAssessmentProgressEvent = AssessmentOperationView

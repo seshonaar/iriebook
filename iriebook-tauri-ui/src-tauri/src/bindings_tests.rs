@@ -76,6 +76,12 @@ fn export_typescript_bindings() {
             "Missing generated assessment command {command}"
         );
     }
+    for command in ["translationStructureValidation", "translationStructureCorrectionApply"] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated structure-validation command {command}"
+        );
+    }
     for command in [
         "translationSourceCoverage",
         "translationSourceUpdatePreview",
