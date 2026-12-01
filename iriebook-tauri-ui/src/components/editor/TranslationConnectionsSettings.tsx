@@ -351,11 +351,8 @@ export function TranslationConnectionsSettings() {
             </label>
           </div>
         </details>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {connections.view?.revision && (
-            <p className="text-xs text-muted-foreground">{t("translation.connections.revision")}: <code>{connections.view.revision}</code></p>
-          )}
-          <Button type="button" className="ml-auto" disabled={connections.busy || !connections.view} onClick={() => void save()}>
+        <div className="flex justify-end">
+          <Button type="button" disabled={connections.busy || !connections.view} onClick={() => void save()}>
             {t("translation.connections.save")}
           </Button>
         </div>
