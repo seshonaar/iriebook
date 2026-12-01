@@ -462,6 +462,34 @@ owed. No native run starts before that handoff.
 - **Milestone complete on `feat/designcraft-covers`.** The integrated
   decomposition seal covers `0aca2a5`; independent acceptance also covers the
   non-blocking cleanup at `533478f`. No push or merge was performed.
+- **Bundled cover starter (post-milestone slice, seals pending).** The starter
+  is a compiled resource (`iriebook/resources/cover-starter.designcraft`), not
+  book data. The Cover panel offers **Create cover template** only when the book
+  has neither a cover config nor a template file. The store copies the bytes
+  with `persist_noclobber` under the writer lock, registers their SHA-256, and
+  writes the matching 6 × 9 in setup (152.4 × 228.6 mm trim, 3.175 mm bleed,
+  19.05 mm spine). Nothing is written when a config or template already exists;
+  a failure after the copy but before the config removes only a copy that still
+  matches the bundled bytes. Existing `cover.jpg` and profile artwork are never
+  touched. **Open template**, **Use saved template edits**, and the existing
+  preview/adoption/export actions bound the new controls. Refresh only updates
+  the registered content hash and keeps the saved setup.
+- **Geometry ownership tightened for the starter.** Spine width already moved
+  the front/spine groups and the fold guide. The wrap's staged document now
+  takes the printer bleed in `layout.documentSetup {width, height, bleed}`, so
+  the PDF/X-4 bleed matches the print setup instead of the template's authored
+  bleed. The ebook front crop instead derives the bleed actually rendered by the
+  template (`rendered_bleed_mm`), so a later printer-bleed change cannot shift
+  or clip the ebook cover.
+- Verification for the starter slice: core lib 1083 passed / 4 ignored;
+  ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
+  real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
+  inspected the shipped template (four roles, `Title`/`Author` uses 2/2,
+  embedded links, six-by-nine conformance). A real-CLI smoke run with 5 mm
+  printer bleed produced a valid PDF/X-4 wrap at 964.346 × 676.346 pt and still
+  cropped the ebook front to 864 × 1296. The pre-existing
+  `translation_drafts::pending_branch_and_refresh_evidence_survive_real_git_clone`
+  failure reproduces at `07e5f7d` in a clean worktree and is unrelated.
 - Non-blocking review notes recorded: the inspection keeps flat fields beside
   `facts()` for now; conformance returns the problem list and the wrap path may
   re-read the baseline; label changes intentionally invalidate an export because
