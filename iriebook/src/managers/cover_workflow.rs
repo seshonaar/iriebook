@@ -244,7 +244,7 @@ impl CoverWorkflow {
             commit_wrap_export(book_path, &temporary, &destination, &expected, &config)
         {
             cover_artifacts::discard(&temporary);
-            return Err(resource_error(error));
+            return Err(commit_error(error));
         }
         Ok(CoverExportResult { path: destination })
     }
@@ -422,6 +422,13 @@ fn trim_agrees(left: PaperTrim, right: PaperTrim) -> bool {
 
 fn resource_error(error: impl std::fmt::Display) -> CoverWorkflowError {
     CoverWorkflowError::ResourceFailure(error.to_string())
+}
+
+fn commit_error(error: IrieBookError) -> CoverWorkflowError {
+    match error {
+        IrieBookError::CoverExportConflict(message) => CoverWorkflowError::ExportConflict(message),
+        other => resource_error(other),
+    }
 }
 
 fn template_error(error: impl std::fmt::Display) -> CoverWorkflowError {

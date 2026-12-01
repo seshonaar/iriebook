@@ -435,8 +435,7 @@ fn merged_story_overset_blocks_the_export() {
 
 #[test]
 fn export_conflict_has_a_distinct_stable_code() {
-    assert_eq!(
-        CoverWorkflowError::ExportConflict("config changed".into()).code(),
-        "export_conflict"
-    );
+    let mapped = commit_error(IrieBookError::CoverExportConflict("config changed".into()));
+    assert!(matches!(mapped, CoverWorkflowError::ExportConflict(_)));
+    assert_eq!(mapped.code(), "export_conflict");
 }
