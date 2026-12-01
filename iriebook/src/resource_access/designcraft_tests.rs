@@ -156,6 +156,38 @@ fn reads_document_guides_fields_and_clean_resources() {
 
 #[cfg(unix)]
 #[test]
+fn inspection_reads_grouped_children_for_spine_roles() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = inspection_results(
+        1,
+        false,
+        json!([
+            {"orientation":"vertical","position":432.0},
+            {"orientation":"vertical","position":468.0}
+        ]),
+        json!([
+            {"name":"back","kind":"<group>","bounds":[0.0,0.0,432.0,648.0],"children":[]},
+            {"name":"front","kind":"<group>","bounds":[468.0,0.0,900.0,648.0],"children":[]},
+            {"name":"spine","kind":"<group>","bounds":[432.0,0.0,468.0,648.0],"children":[
+                {"name":"Spine Title","kind":"<text frame>","bounds":[435.0,89.0,465.0,493.0]}
+            ]},
+            {"name":"background","kind":"<rectangle>","bounds":[-9.0,-9.0,909.0,657.0]}
+        ]),
+        default_fields(),
+        json!([]),
+        json!([]),
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let inspection = cli.inspect_template(&template).unwrap();
+    let spine = inspection.region_items(DesignCraftRegion::Spine);
+    assert!(spine.iter().any(|item| item.name == "Spine Title"));
+    assert!(!inspection.missing_regions().contains(&"spine"));
+}
+
+#[cfg(unix)]
+#[test]
 fn reports_missing_regions_and_required_fields() {
     let directory = TempDir::new().unwrap();
     let template = valid_template(&directory);

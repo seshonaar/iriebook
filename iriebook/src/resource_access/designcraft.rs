@@ -824,6 +824,7 @@ fn collect_named_items(
             });
         }
         collect_named_items(&item.items, own_region, output);
+        collect_named_items(&item.children, own_region, output);
     }
 }
 
@@ -874,6 +875,7 @@ struct RawItem {
     kind: String,
     bounds: Option<[f64; 4]>,
     items: Vec<RawItem>,
+    children: Vec<RawItem>,
 }
 
 #[derive(Debug, Default, Deserialize)]
