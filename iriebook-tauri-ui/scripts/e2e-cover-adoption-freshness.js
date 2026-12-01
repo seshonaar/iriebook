@@ -55,13 +55,23 @@ function seed(library) {
   mkdirSync(coverDir, { recursive: true });
   copyFileSync(path.join(fixtureDir, "E2E.designcraft"), path.join(coverDir, "template.designcraft"));
   const sha = createHash("sha256").update(readFileSync(path.join(coverDir, "template.designcraft"))).digest("hex");
+  const printSetup = { binding: "perfect_bound", printer: "Synthetic printer", interior_paper: "Cream 80",
+    cover_stock: "Matte 300", cover_finish: "Matte", trim_mm: { width: 152.4, height: 228.6 },
+    bleed_mm: { top: 3.175, right: 3.175, bottom: 3.175, left: 3.175 }, fold_safety_mm: 5.0,
+    minimum_spine_lettering_mm: 6.35, spine: { kind: "given", width_mm: 19.05 } };
   writeFileSync(path.join(coverDir, "config.json"), JSON.stringify({
     format: "iriebook-designcraft-cover", version: 1,
     template: { path: ".iriebook/covers/template.designcraft", sha256: sha },
-    print_setup: { binding: "perfect_bound", printer: "Synthetic printer", interior_paper: "Cream 80",
-      cover_stock: "Matte 300", cover_finish: "Matte", trim_mm: { width: 152.4, height: 228.6 },
-      bleed_mm: { top: 3.175, right: 3.175, bottom: 3.175, left: 3.175 }, fold_safety_mm: 5.0,
-      minimum_spine_lettering_mm: 6.35, spine: { kind: "given", width_mm: 19.05 } },
+    print_setup: printSetup,
+    // Print controls live under a cover output; EPUB is the default view.
+    pdf_profiles: {
+      // Draft2Digital fixes the wrap trim; the operator does not type it.
+      draft_2_digital: {
+        print_setup: { ...printSetup, trim_mm: { width: 139.7, height: 215.9 } },
+        interior_page_count: null,
+        last_export: null,
+      },
+    },
   }, null, 2));
   return { book, manuscript: path.join(book, "novel.md"), cover: path.join(book, "cover.jpg"),
     sentinel: path.join(profileDir, "printcover.jpg"), coverDir };
@@ -85,6 +95,15 @@ const setInput = async (d, id, value) => {
 };
 const waitState = (d, id, expected, timeout = 30000) =>
   d.wait(async () => (await state(d, id)) === expected, timeout, `${id} never became ${expected}`);
+const selectOutput = async (d, profile) => {
+  const select = await d.wait(until.elementLocated(
+    By.css(`${byTestId("cover-panel")} select`)), 20000, "Cover output selector missing");
+  await d.executeScript(
+    "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
+    select, profile);
+  await d.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
+    `print setup missing for ${profile}`);
+};
 
 async function startDriver(library) {
   const env = { ...process.env, IRIEBOOK_WORKSPACE: library,
@@ -157,10 +176,16 @@ try {
   console.log("ADOPTION ok: adopted image matches the approved preview, sentinel untouched");
 
   // ---- 2. Page count alone, then reopen ----------------------------------
+  // Select the print output before entering the interior page count.
+  await selectOutput(driver, "draft_2_digital");
   await setInput(driver, "cover-page-count", "320");
+  // A changed input disables preview/export until the profile setup is saved.
+  await press(driver, "cover-save-setup");
+  await driver.wait(async () => (await driver.findElements(By.css(byTestId("cover-error")))).length === 0,
+    15000, "save must not surface an error");
   await press(driver, "cover-wrap-export");
   await waitState(driver, "cover-export-state", "current", 60000);
-  const pdf = path.join(fixture.coverDir, "exports", "wrap.pdf");
+  const pdf = path.join(fixture.coverDir, "exports", "draft_2_digital", "wrap.pdf");
   assert.ok(existsSync(pdf), "exported wrap missing");
 
   await setInput(driver, "cover-page-count", "340");
@@ -171,6 +196,7 @@ try {
   try { await driver.quit(); } catch { /* gone */ }
   driver = await boot();
   await openPanel(driver, fixture);
+  await selectOutput(driver, "draft_2_digital");
   const reopenedCount = await driver.findElement(By.css(byTestId("cover-page-count")));
   assert.equal(await reopenedCount.getAttribute("value"), "340",
     "the operator page count must survive the reopen");

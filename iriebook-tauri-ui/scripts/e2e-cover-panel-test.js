@@ -72,26 +72,36 @@ function seedBook(library, name, templateName, { spineWidthMm, foldSafety, pageC
   assert.ok(existsSync(template), `fixture template missing: ${template}`);
   copyFileSync(template, path.join(coverDir, "template.designcraft"));
   const sha = createHash("sha256").update(readFileSync(path.join(coverDir, "template.designcraft"))).digest("hex");
+  const printSetup = {
+    binding: "perfect_bound",
+    printer: "Synthetic printer",
+    interior_paper: "Cream 80",
+    cover_stock: "Matte 300",
+    cover_finish: "Matte",
+    trim_mm: { width: 152.4, height: 228.6 },
+    bleed_mm: { top: 3.175, right: 3.175, bottom: 3.175, left: 3.175 },
+    fold_safety_mm: foldSafety,
+    minimum_spine_lettering_mm: 6.35,
+    spine: { kind: "given", width_mm: spineWidthMm },
+  };
   const config = {
     format: "iriebook-designcraft-cover",
     version: 1,
     template: { path: ".iriebook/covers/template.designcraft", sha256: sha },
-    print_setup: {
-      binding: "perfect_bound",
-      printer: "Synthetic printer",
-      interior_paper: "Cream 80",
-      cover_stock: "Matte 300",
-      cover_finish: "Matte",
-      trim_mm: { width: 152.4, height: 228.6 },
-      bleed_mm: { top: 3.175, right: 3.175, bottom: 3.175, left: 3.175 },
-      fold_safety_mm: foldSafety,
-      minimum_spine_lettering_mm: 6.35,
-      spine: { kind: "given", width_mm: spineWidthMm },
+    print_setup: printSetup,
+    // The EPUB view uses print_setup; each output profile keeps its own wrap.
+    pdf_profiles: {
+      // Draft2Digital fixes the wrap trim; the operator does not type it.
+      draft_2_digital: {
+        print_setup: { ...printSetup, trim_mm: { width: 139.7, height: 215.9 } },
+        interior_page_count: null,
+        last_export: null,
+      },
     },
   };
   writeFileSync(path.join(coverDir, "config.json"), JSON.stringify(config, null, 2));
   return { book, manuscript: path.join(book, "novel.md"), cover: path.join(book, "cover.jpg"),
-    coverDir, exportPdf: path.join(coverDir, "exports", "wrap.pdf"),
+    coverDir, exportPdf: path.join(coverDir, "exports", "draft_2_digital", "wrap.pdf"),
     sentinel: path.join(profileDir, "printcover.jpg") };
 }
 
@@ -121,6 +131,16 @@ const waitState = (driver, id, expected, timeout = 30000) =>
   driver.wait(async () => (await state(driver, id)) === expected, timeout,
     `${id} never became ${expected}`);
 const text = async (driver, id) => (await driver.findElement(By.css(byTestId(id)))).getText();
+// Print controls only exist under a selected cover output; EPUB is the default view.
+const selectOutput = async (driver, profile) => {
+  const select = await driver.wait(until.elementLocated(
+    By.css(`${byTestId("cover-panel")} select`)), 20000, "Cover output selector missing");
+  await driver.executeScript(
+    "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
+    select, profile);
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
+    `print setup missing for ${profile}`);
+};
 
 async function startDriver(library) {
   const env = { ...process.env, IRIEBOOK_WORKSPACE: library,
@@ -204,6 +224,8 @@ try {
   console.log("ADOPT ok: cover.jpg replaced with the previewed JPEG");
 
   // Save + reopen: labels and geometry persist; page count is typed for preview/export.
+  // The EPUB view is the default; printer controls appear only under a cover output.
+  await selectOutput(driver, "draft_2_digital");
   await setInput(driver, "cover-page-count", "320");
   await press(driver, "cover-save-setup");
   await driver.wait(async () => (await driver.findElements(By.css(byTestId("cover-error")))).length === 0,
@@ -239,6 +261,7 @@ try {
   driver = null;
   const reopened = await boot(library, "second");
   await openCoverPanel(reopened, fixture);
+  await selectOutput(reopened, "draft_2_digital");
   const printer = await reopened.findElement(By.css(byTestId("cover-printer")));
   assert.equal(await printer.getAttribute("value"), "Synthetic printer",
     "setup labels must survive a restart");
@@ -270,6 +293,7 @@ try {
   await refusalDriver.wait(until.elementLocated(By.css(byTestId("cover-ebook-preview-image"))), 30000,
     "the ebook front must still render when print safety is impossible");
   assert.deepEqual(readFileSync(refusal.cover), legacyRefusal);
+  await selectOutput(refusalDriver, "draft_2_digital");
   await setInput(refusalDriver, "cover-page-count", "320");
   await press(refusalDriver, "cover-wrap-export");
   const error = await refusalDriver.wait(until.elementLocated(By.css(byTestId("cover-error"))), 60000,

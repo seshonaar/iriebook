@@ -25,14 +25,16 @@ use iriebook::utilities::cover_storage::{
 };
 use iriebook::utilities::hash::sha256_hex_bytes;
 use iriebook::utilities::print_cover::PanelRole;
+use iriebook::utilities::types::PdfPageProfile;
 use iriebook::utilities::print_cover::WrapTransformPlan;
 use iriebook::utilities::print_cover::{
     Bleed, PaperTrim, PaperbackBinding, PaperbackWrapSpec, Rect, SpineFrame, SpineWidth,
     points_to_mm,
 };
 use iriebook_ui_common::cover_panel::{
-    CoverSetupInput, adopt_approved_front, adopt_front, create_template, export_wrap, panel_state,
-    preview_front, preview_wrap, production_workflow, refresh_template, save_setup,
+    CoverSetupInput, adopt_approved_front, adopt_front, create_template, export_profile_wrap,
+    export_wrap, panel_state, preview_front, preview_wrap, preview_wrap_for, profile_panel_state,
+    production_workflow, refresh_template, save_profile_setup, save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
 
@@ -1529,4 +1531,367 @@ fn editing_cover_yaml_marks_the_export_out_of_date() {
 
     fs::remove_file(&cover_yaml).unwrap();
     assert_eq!(state(), "out_of_date", "deleting cover.yaml must stale the export");
+}
+
+// ---- Cover output flow: one template, ebook plus independent print profiles ----
+
+fn profile_input(
+    page_count: &str,
+    bleed_mm: &str,
+    fold_safety_mm: &str,
+    spine_width_mm: &str,
+) -> CoverSetupInput {
+    let mut setup = input(None, spine_width_mm, fold_safety_mm);
+    setup.bleed_mm = bleed_mm.into();
+    setup.page_count = Some(page_count.into());
+    setup
+}
+
+fn profile_wrap_pdf(book_path: &Path, profile: PdfPageProfile) -> PathBuf {
+    cover_root(book_path)
+        .join("exports")
+        .join(profile.path_key())
+        .join("wrap.pdf")
+}
+
+fn pdf_media_size(path: &Path) -> (f64, f64) {
+    let output = std::process::Command::new("pdfinfo")
+        .arg("-box")
+        .arg(path)
+        .output()
+        .expect("pdfinfo must run");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let media: Vec<f64> = text
+        .lines()
+        .find(|line| line.starts_with("MediaBox:"))
+        .expect("MediaBox line")
+        .split_whitespace()
+        .filter_map(|token| token.parse().ok())
+        .collect();
+    (media[2] - media[0], media[3] - media[1])
+}
+
+fn expected_media(
+    profile: PdfPageProfile,
+    bleed_mm: f64,
+    spine_width_mm: f64,
+) -> (f64, f64) {
+    let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
+        trim: profile.trim_mm(),
+        bleed: Bleed::all(bleed_mm),
+        fold_safety_mm: 0.0,
+        minimum_spine_lettering_mm: 0.0,
+        binding: PaperbackBinding::PerfectBound,
+        spine: SpineWidth::Direct {
+            width_mm: spine_width_mm,
+        },
+    })
+    .unwrap();
+    (
+        iriebook::utilities::print_cover::mm_to_points(geometry.media_width_mm),
+        iriebook::utilities::print_cover::mm_to_points(geometry.media_height_mm),
+    )
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn fresh_book_clones_the_starter_and_the_ebook_output_needs_no_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "output-ebook-default");
+    let workflow = production_workflow();
+
+    // A fresh book has nothing yet.
+    let empty = panel_state(&book_path).unwrap();
+    assert!(empty.can_create_starter);
+    assert!(empty.template.is_none());
+    assert!(empty.setup.is_none());
+    assert_eq!(empty.export_state, "never_exported");
+
+    // Creating the book-local starter clones the bundled asset into the book.
+    let created = create_template(&book_path).unwrap();
+    assert!(!created.can_create_starter);
+    let template_path = created.template.as_ref().unwrap().path.clone();
+    let template_file = book_path.parent().unwrap().join(&template_path);
+    assert!(template_file.is_file(), "starter template missing");
+    assert!(
+        template_path.starts_with(".iriebook/covers/"),
+        "the template must be book-local: {template_path}"
+    );
+
+    // The EPUB output is usable with no profile selected: no profile artifacts, no
+    // printer setup required.
+    assert_eq!(created.export_state, "never_exported");
+    for profile in PdfPageProfile::ALL {
+        let state = profile_panel_state(&book_path, profile).unwrap();
+        assert_eq!(
+            state.template.as_ref().map(|template| template.path.as_str()),
+            Some(template_path.as_str()),
+            "every output must share the one book-local template"
+        );
+        assert!(
+            state.setup.is_none(),
+            "a profile with no saved wrap must not invent a print setup"
+        );
+        assert!(!profile_wrap_pdf(&book_path, profile).exists());
+    }
+
+    let legacy = cover_bytes(&book_path);
+    let sentinel = sentinel_bytes(&book_path);
+    let preview = preview_front(&workflow, &book_path).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+
+    let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
+    let adopted =
+        adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
+    assert_eq!(adopted.effective_cover, EffectiveEbookCover::BookRoot);
+    assert_ne!(cover_bytes(&book_path), legacy, "adoption must change cover.jpg");
+    assert_eq!(sentinel_bytes(&book_path), sentinel, "profile artwork is untouched");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn draft2digital_and_bookbite_export_independent_pdfx4_wraps() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "output-two-profiles");
+    create_template(&book_path).unwrap();
+    let workflow = production_workflow();
+    let template_sha_before = panel_state(&book_path).unwrap().template.unwrap().sha256;
+
+    // Draft2Digital: the operator leaves trim blank and it is derived from the profile.
+    let d2d = save_profile_setup(
+        &book_path,
+        PdfPageProfile::Draft2Digital,
+        &profile_input("320", "3.175", "3.0", "19.05"),
+    )
+    .unwrap();
+    let d2d_setup = d2d.setup.as_ref().expect("Draft2Digital setup");
+    assert_eq!((d2d_setup.trim_width_mm, d2d_setup.trim_height_mm), (139.7, 215.9));
+    assert_eq!(d2d_setup.page_count, Some(320));
+    assert_eq!(d2d.export_state, "never_exported");
+
+    let d2d_preview =
+        preview_wrap_for(&workflow, &book_path, 320, Some(PdfPageProfile::Draft2Digital)).unwrap();
+    assert_eq!(
+        Path::new(&d2d_preview.path),
+        cover_root(&book_path)
+            .join("previews")
+            .join("draft_2_digital")
+            .join("wrap-preview.pdf")
+    );
+    assert!(Path::new(&d2d_preview.path).is_file());
+
+    let d2d_state = export_profile_wrap(
+        &workflow,
+        &book_path,
+        PdfPageProfile::Draft2Digital,
+        320,
+    )
+    .unwrap();
+    assert_eq!(d2d_state.export_state, "current");
+    let d2d_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Draft2Digital);
+    assert_eq!(
+        d2d_state.last_export.as_ref().unwrap().path,
+        d2d_pdf.display().to_string()
+    );
+    assert!(d2d_pdf.is_file());
+    validate_pdf(&d2d_pdf);
+    let (d2d_width, d2d_height) = pdf_media_size(&d2d_pdf);
+    let (d2d_expected_width, d2d_expected_height) =
+        expected_media(PdfPageProfile::Draft2Digital, 3.175, 19.05);
+    assert!((d2d_width - d2d_expected_width).abs() < 0.05, "d2d width {d2d_width}");
+    assert!((d2d_height - d2d_expected_height).abs() < 0.05, "d2d height {d2d_height}");
+    let d2d_bytes = fs::read(&d2d_pdf).unwrap();
+
+    // Bookbite: distinct bleed, fold safety, spine, and page count.
+    let bookbite = save_profile_setup(
+        &book_path,
+        PdfPageProfile::Bookbite,
+        &profile_input("210", "4.0", "2.5", "22.0"),
+    )
+    .unwrap();
+    let bookbite_setup = bookbite.setup.as_ref().expect("Bookbite setup");
+    assert_eq!(
+        (bookbite_setup.trim_width_mm, bookbite_setup.trim_height_mm),
+        (148.0, 210.0)
+    );
+    assert_eq!(bookbite_setup.page_count, Some(210));
+    assert_eq!(bookbite_setup.bleed_mm, 4.0);
+    assert_eq!(bookbite.export_state, "never_exported");
+
+    let bookbite_state =
+        export_profile_wrap(&workflow, &book_path, PdfPageProfile::Bookbite, 210).unwrap();
+    assert_eq!(bookbite_state.export_state, "current");
+    let bookbite_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Bookbite);
+    assert_eq!(
+        bookbite_state.last_export.as_ref().unwrap().path,
+        bookbite_pdf.display().to_string()
+    );
+    assert!(bookbite_pdf.is_file());
+    validate_pdf(&bookbite_pdf);
+    let (bookbite_width, bookbite_height) = pdf_media_size(&bookbite_pdf);
+    let (bookbite_expected_width, bookbite_expected_height) =
+        expected_media(PdfPageProfile::Bookbite, 4.0, 22.0);
+    assert!(
+        (bookbite_width - bookbite_expected_width).abs() < 0.05,
+        "bookbite width {bookbite_width}"
+    );
+    assert!(
+        (bookbite_height - bookbite_expected_height).abs() < 0.05,
+        "bookbite height {bookbite_height}"
+    );
+    assert_ne!(
+        fs::read(&bookbite_pdf).unwrap(),
+        d2d_bytes,
+        "the two profile wraps must be distinct artifacts"
+    );
+
+    // Exporting Bookbite must not touch Draft2Digital's artifact or settings.
+    assert_eq!(fs::read(&d2d_pdf).unwrap(), d2d_bytes);
+    let d2d_after = profile_panel_state(&book_path, PdfPageProfile::Draft2Digital).unwrap();
+    assert_eq!(d2d_after.export_state, "current");
+    assert_eq!(d2d_after.setup.unwrap().page_count, Some(320));
+
+    // One template still backs both outputs.
+    assert_eq!(
+        panel_state(&book_path).unwrap().template.unwrap().sha256,
+        template_sha_before
+    );
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reachable() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "output-freshness");
+    create_template(&book_path).unwrap();
+    let workflow = production_workflow();
+
+    let d2d_input = profile_input("320", "3.175", "3.0", "19.05");
+    let bookbite_input = profile_input("210", "4.0", "2.5", "22.0");
+    save_profile_setup(&book_path, PdfPageProfile::Draft2Digital, &d2d_input).unwrap();
+    save_profile_setup(&book_path, PdfPageProfile::Bookbite, &bookbite_input).unwrap();
+    export_profile_wrap(&workflow, &book_path, PdfPageProfile::Draft2Digital, 320).unwrap();
+    export_profile_wrap(&workflow, &book_path, PdfPageProfile::Bookbite, 210).unwrap();
+
+    // Reading a fresh panel for each profile is the reopen path: both are current.
+    let reopened_d2d = profile_panel_state(&book_path, PdfPageProfile::Draft2Digital).unwrap();
+    let reopened_bookbite = profile_panel_state(&book_path, PdfPageProfile::Bookbite).unwrap();
+    assert_eq!(reopened_d2d.export_state, "current");
+    assert_eq!(reopened_bookbite.export_state, "current");
+    assert_eq!(reopened_d2d.setup.as_ref().unwrap().trim_width_mm, 139.7);
+    assert_eq!(reopened_bookbite.setup.as_ref().unwrap().trim_width_mm, 148.0);
+
+    let d2d_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Draft2Digital);
+    let bookbite_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Bookbite);
+    let d2d_bytes = fs::read(&d2d_pdf).unwrap();
+    let bookbite_bytes = fs::read(&bookbite_pdf).unwrap();
+
+    // A count change in one profile stales only that profile.
+    save_profile_setup(
+        &book_path,
+        PdfPageProfile::Draft2Digital,
+        &profile_input("321", "3.175", "3.0", "19.05"),
+    )
+    .unwrap();
+    assert_eq!(
+        profile_panel_state(&book_path, PdfPageProfile::Draft2Digital)
+            .unwrap()
+            .export_state,
+        "out_of_date"
+    );
+    assert_eq!(
+        profile_panel_state(&book_path, PdfPageProfile::Bookbite)
+            .unwrap()
+            .export_state,
+        "current"
+    );
+    assert_eq!(fs::read(&bookbite_pdf).unwrap(), bookbite_bytes);
+
+    // Restoring the count makes the untouched artifact current again.
+    save_profile_setup(&book_path, PdfPageProfile::Draft2Digital, &d2d_input).unwrap();
+    assert_eq!(
+        profile_panel_state(&book_path, PdfPageProfile::Draft2Digital)
+            .unwrap()
+            .export_state,
+        "current"
+    );
+
+    // A missing profile artifact is reported as missing, not silently current.
+    fs::remove_file(&d2d_pdf).unwrap();
+    assert_eq!(
+        profile_panel_state(&book_path, PdfPageProfile::Draft2Digital)
+            .unwrap()
+            .export_state,
+        "missing"
+    );
+    assert_eq!(
+        profile_panel_state(&book_path, PdfPageProfile::Bookbite)
+            .unwrap()
+            .export_state,
+        "current"
+    );
+    export_profile_wrap(&workflow, &book_path, PdfPageProfile::Draft2Digital, 320).unwrap();
+    assert_eq!(fs::read(&d2d_pdf).unwrap().len(), d2d_bytes.len());
+
+    // The EPUB view still offers the legacy wrap export, independent of the profiles.
+    let epub = export_wrap(&workflow, &book_path, 300).unwrap();
+    assert_eq!(epub.export_state, "current");
+    let legacy_pdf = cover_root(&book_path).join("exports").join("wrap.pdf");
+    assert!(legacy_pdf.is_file(), "legacy EPUB wrap export missing");
+    validate_pdf(&legacy_pdf);
+    let epub_state = panel_state(&book_path).unwrap();
+    assert_eq!(
+        epub_state.last_export.as_ref().unwrap().path,
+        legacy_pdf.display().to_string(),
+        "the EPUB view must expose the legacy export path"
+    );
+    assert_eq!(epub_state.export_state, "current");
+    // Both profile artifacts survive the legacy export.
+    assert_eq!(fs::read(&bookbite_pdf).unwrap(), bookbite_bytes);
+    assert_eq!(
+        profile_panel_state(&book_path, PdfPageProfile::Bookbite)
+            .unwrap()
+            .export_state,
+        "current"
+    );
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn a_profile_wrap_with_the_wrong_trim_is_refused_without_a_write() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "output-bad-trim");
+    create_template(&book_path).unwrap();
+
+    let mut config = load_cover_config(&book_path).unwrap().expect("starter config");
+    let before = fs::read(cover_root(&book_path).join("config.json")).unwrap();
+    let mut wheel = config.print_setup.clone();
+    wheel.trim_mm = PaperTrim {
+        width_mm: 148.0,
+        height_mm: 210.0,
+    };
+    config.pdf_profiles.insert(
+        PdfPageProfile::Draft2Digital,
+        iriebook::utilities::cover_storage::ProfileWrap {
+            print_setup: wheel,
+            interior_page_count: Some(320),
+            last_export: None,
+        },
+    );
+
+    let error = save_cover_config(&book_path, &config).expect_err("wrong trim must be refused");
+    let message = error.to_string();
+    assert!(
+        message.contains("Draft2Digital"),
+        "the refusal must name the profile: {message}"
+    );
+    assert_eq!(
+        fs::read(cover_root(&book_path).join("config.json")).unwrap(),
+        before,
+        "a refused profile setup must not rewrite config.json"
+    );
+    assert!(
+        !profile_wrap_pdf(&book_path, PdfPageProfile::Draft2Digital).exists(),
+        "a refused profile setup must not create an artifact"
+    );
 }
