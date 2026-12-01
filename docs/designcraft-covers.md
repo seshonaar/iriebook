@@ -284,6 +284,11 @@ owed. No native run starts before that handoff.
   `children`, and the adapter now walks that field as well as `items`. The
   schema-only embedded source caveat and warning-only `emptyText` policy are
   recorded in the contract and CLI protocol.
+- Coordinator independently re-ran the split inspector and preflight against the
+  scratch fixture: 900 × 648 pt, guides 432/468, no blocking inspection issues,
+  and zero preflight errors/warnings. Current HEAD reports neutral facts and lets
+  the engine own conformance; the earlier `missing_regions` surface was removed in
+  the R1 correction. The named-region development blocker is cleared.
 - Outstanding before integrated acceptance: wire the workflow manager, make
   front preview and explicit adoption runnable alongside legacy covers, preserve
   and expose export failure/last-good state, and surface freshness in the UI.
