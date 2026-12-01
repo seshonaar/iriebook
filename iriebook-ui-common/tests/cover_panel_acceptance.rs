@@ -13,6 +13,10 @@ use iriebook::utilities::cover_effective::{
     EffectiveEbookCover, LegacyProfileArtwork,
 };
 use iriebook::resource_access::cover_store::{cover_root, ensure_cover_store, save_cover_config};
+use iriebook::resource_access::designcraft::{
+    DesignCraftCli, DesignCraftInspector,
+};
+use iriebook::utilities::print_cover::PanelRole;
 use iriebook_ui_common::cover_panel::{
     adopt_front, export_wrap, preview_front, preview_wrap, production_workflow,
     save_setup, CoverSetupInput,
@@ -459,4 +463,33 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
     let tracked = git(book, &["check-ignore", ".iriebook/covers/config.json",
         ".iriebook/covers/template.designcraft"]);
     assert!(!tracked.status.success(), "durable cover files must stay trackable");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn fixtures_inspect_as_contract_templates() {
+    let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
+    for (name, spine) in [("A", 36.0), ("B", 36.0), ("SAFE", 18.0)] {
+        let inspection = cli.inspect_template(&fixture_dir().join(format!("{name}.designcraft")))
+            .expect("inspect fixture");
+        assert!(!inspection.facing_pages, "{name}: one non-facing wrap page");
+        assert!((inspection.page_width_pt - (2.0 * 432.0 + spine)).abs() < 0.01,
+            "{name}: page width");
+        assert!((inspection.page_height_pt - 648.0).abs() < 0.01, "{name}: page height");
+        assert_eq!(inspection.fold_guides_x_pt, vec![432.0, 432.0 + spine], "{name}: folds");
+        for role in [PanelRole::Background, PanelRole::Back, PanelRole::Front, PanelRole::Spine] {
+            assert!(!inspection.panels_in_role(role).is_empty(), "{name}: missing {role:?}");
+        }
+        let uses: Vec<(&str, u32)> = inspection.fields.iter()
+            .map(|field| (field.name.as_str(), field.uses)).collect();
+        assert_eq!(uses, vec![("Title", 2), ("Series", 1), ("Volume", 1), ("Author", 2), ("Blurb", 1)],
+            "{name}: merge-field provenance");
+        assert!(inspection.links.iter().all(|link| link.status.as_deref() == Some("embedded")),
+            "{name}: artwork must be embedded");
+    }
+    // SAFE exposes its named nested spine frames for the per-frame safety check.
+    let safe = cli.inspect_template(&fixture_dir().join("SAFE.designcraft")).unwrap();
+    let names: Vec<&str> = safe.panels_in_role(PanelRole::Spine).iter()
+        .map(|panel| panel.name.as_str()).collect();
+    assert!(names.contains(&"spine-title") && names.contains(&"spine-author"), "{names:?}");
 }
