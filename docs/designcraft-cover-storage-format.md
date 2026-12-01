@@ -143,8 +143,10 @@ never stores GSM or infers thickness from paper weight.
   orphan) before proceeding. This is a recovery guarantee, not two-file
   crash-atomicity: between the PDF rename and the snapshot write, a crash can
   leave the new PDF with the old snapshot until the next commit reconciles from
-  `.wrap.pending`. A publish/sync failure with no previous PDF is rolled back by
-  the checked rollback helper, so no orphan is left. `exports/wrap.pdf` is
+  `.wrap.pending`. A publish/sync failure with no previous PDF — including the
+  staged-file and parent syncs inside publication — is rolled back by the checked
+  rollback helper, so no orphan is left. The trailing best-effort parent sync
+  after the snapshot write is outside that rollback promise. `exports/wrap.pdf` is
   generated and not portable; after a clone or deletion, the config snapshot
   remains and freshness reports `missing`.
 - Generated exports, previews, stages, the writer lock, and temporary siblings
