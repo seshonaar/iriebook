@@ -98,7 +98,8 @@ def text_frame(doc, rect):
     return result["id"], result["story"]
 
 
-def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_fields=True):
+def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_fields=True,
+          name_spine_frames=False):
     width = 2 * TRIM_W + spine
     back_edge = TRIM_W
     spine_right = back_edge + spine
@@ -128,14 +129,20 @@ def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_
         {"rect": [0, 0, back_edge, TRIM_H], "content": "unassigned"})])[0]["id"]
     doc.apply(['object.rename=' + json.dumps({"id": back, "name": "back"})])
 
+    # Images are placed by x/y/width; `rect` only creates text frames.
     art = doc.apply(['file.place=' + json.dumps(
         {"path": str(out / "art.png"), "name": "art.png", "embed": True,
-         "rect": [spine_right, 0, spine_right + TRIM_W, TRIM_H]})])[0]["id"]
+         "x": spine_right, "y": 0, "width": TRIM_W})])[0]["id"]
 
     front_title_frame = text_frame(doc, [spine_right + 20, 40, spine_right + TRIM_W - 20, 130])
     front_author_frame = text_frame(doc, [spine_right + 20, 140, spine_right + TRIM_W - 20, 185])
-    spine_title_frame = text_frame(doc, spine_frame or [back_edge + 2, 60, spine_right - 2, 300])
-    spine_author_frame = text_frame(doc, spine_frame or [back_edge + 2, 320, spine_right - 2, 600])
+    spine_title_frame = text_frame(doc, spine_frame or [back_edge + 10, 60, spine_right - 10, 300])
+    spine_author_frame = text_frame(doc, spine_frame or [back_edge + 10, 320, spine_right - 10, 600])
+    if name_spine_frames:
+        doc.apply([
+            'object.rename=' + json.dumps({"id": spine_title_frame[0], "name": "spine-title"}),
+            'object.rename=' + json.dumps({"id": spine_author_frame[0], "name": "spine-author"}),
+        ])
     back_frame = text_frame(doc, [20, 60, back_edge - 20, 420])
 
     if seed_fields:
@@ -163,7 +170,8 @@ def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_
         stage_file.unlink()
     return {"name": name, "spine": spine, "path": final,
             "front_title_story": front_title_frame[1], "spine_title_story": spine_title_frame[1],
-            "back_story": back_frame[1]}
+            "back_story": back_frame[1], "spine_title_id": spine_title_frame[0],
+            "spine_author_id": spine_author_frame[0]}
 
 
 def collect_names(items, names):
@@ -204,9 +212,9 @@ def main():
 
     specs = [
         dict(name="A", spine=36.0, front_title="Synthetic Title", blurb="A synthetic blurb."),
-        dict(name="B", spine=18.0, front_title="Synthetic Title", blurb=LONG_BLURB),
+        dict(name="B", spine=36.0, front_title="Synthetic Title", blurb=LONG_BLURB),
         dict(name="SAFE", spine=18.0, front_title="Synthetic Title", blurb="A synthetic blurb.",
-             spine_frame=[432 - 20, 60, 432 + 18 + 20, 300]),
+             spine_frame=[432 - 20, 60, 432 + 18 + 20, 300], name_spine_frames=True),
     ]
     manifest = {}
     for spec in specs:
@@ -215,6 +223,8 @@ def main():
         manifest[spec["name"]] = {
             **facts,
             "spine": spec["spine"],
+            "front_title_story": built["front_title_story"],
+            "back_story": built["back_story"],
             "sha256": hashlib.sha256(built["path"].read_bytes()).hexdigest(),
             "size": built["path"].stat().st_size,
         }
