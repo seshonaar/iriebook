@@ -422,13 +422,22 @@ fn invalid_setup(message: impl Into<String>) -> CoverPanelFailure {
     CoverPanelFailure::new("invalid_setup", message)
 }
 
-fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure> {
-    let metadata = file::load_metadata(book_path)
-        .map_err(resource_failure)?
-        .ok_or_else(|| CoverPanelFailure::new("missing_metadata", "Book metadata is missing"))?;
+/// The one assembly of the current render inputs. Preview and export freshness
+/// both consume this, so adding an input here updates both.
+fn current_merge(book_path: &Path) -> Result<Option<CoverMergeFields>, CoverPanelFailure> {
+    let Some(metadata) = file::load_metadata(book_path).map_err(resource_failure)? else {
+        return Ok(None);
+    };
     let blurb = file::load_blurb(book_path).map_err(resource_failure)?;
     let extras = file::load_cover_extras(book_path).map_err(resource_failure)?;
-    let merge = CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras);
+    Ok(Some(
+        CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras),
+    ))
+}
+
+fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure> {
+    let merge = current_merge(book_path)?
+        .ok_or_else(|| CoverPanelFailure::new("missing_metadata", "Book metadata is missing"))?;
     merge.validate().map_err(|message| {
         CoverPanelFailure::new(
             "missing_metadata",
@@ -449,16 +458,9 @@ fn export_state(
         return Ok(CoverExportState::NeverExported);
     };
     let path = file::get_book_folder(book_path).join(&last.path);
-    let metadata = match file::load_metadata(book_path).ok().flatten() {
-        Some(metadata) => {
-            let blurb = file::load_blurb(book_path).map_err(resource_failure)?;
-            let extras = file::load_cover_extras(book_path).map_err(resource_failure)?;
-            CoverMetadataSnapshot::from(
-                &CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras),
-            )
-        }
-        None => CoverMetadataSnapshot::default(),
-    };
+    let metadata = current_merge(book_path)?
+        .map(|merge| CoverMetadataSnapshot::from(&merge))
+        .unwrap_or_default();
     let current = CoverExportSnapshot::from_inputs(
         &config.print_setup,
         &config.template.sha256,
