@@ -55,6 +55,20 @@ Expected result lines, in order:
 All measurements are points at this boundary. Neutral millimetre geometry types
 live in `utilities/print_cover.rs`.
 
+## Fixture authoring
+
+- Native merge placeholders are the field name wrapped in double angle
+  brackets: `<<Title>>`, `<<Series>>`, `<<Volume>>`, `<<Author>>`, `<<Blurb>>`.
+- `frame.create` creates a text frame and story with
+  `{rect, content: "text", text: "<<Title>>"}`; omit `text` for an empty frame.
+- Create a background rectangle with `frame.create {rect, content: "unassigned"}`
+  and rename it with `object.rename {id, name: "background"}`.
+- Group front/spine/back items with `object.group {ids}` and rename the returned
+  group id with `object.rename {id, name: "front"}` (or `spine`/`back`).
+- `document.inspect` reports group descendants under `children`.
+- Author the schema-only source with `data.source.select {name, base64}` over a
+  synthetic CSV; the template must not link a filesystem CSV.
+
 ## Capability: print preflight
 
 ```text
