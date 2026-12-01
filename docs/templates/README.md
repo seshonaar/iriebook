@@ -1,7 +1,15 @@
 # DesignCraft cover starter
 
-IrieBook ships with a DesignCraft starter. The template already contains the
-title and author fields, which IrieBook fills from the selected book's metadata.
+IrieBook ships with a DesignCraft starter. The template already contains all
+five merge fields, which IrieBook fills from the selected edition:
+
+- **Title**, **Series**, and **Volume** come from the edition metadata.
+- **Author** comes from the edition metadata.
+- **Blurb** comes from `blurb.md` beside the manuscript.
+
+**Series** and **Volume** sit above the title on the front and also on the back.
+**Blurb** fills the back panel. Missing optional values merge as empty; the
+template leaves their space blank rather than inventing text.
 
 1. Select the book in IrieBook and open **Cover → Create cover template**.
    The button appears only when the book has no DesignCraft template. IrieBook

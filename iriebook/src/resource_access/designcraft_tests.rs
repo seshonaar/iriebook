@@ -456,7 +456,16 @@ fn bundled_cover_starter_is_a_conformant_template() {
         .iter()
         .map(|field| (field.name.as_str(), field.uses))
         .collect();
-    assert_eq!(uses, [("Title", 2), ("Author", 2)]);
+    assert_eq!(
+        uses,
+        [
+            ("Title", 2),
+            ("Series", 2),
+            ("Volume", 2),
+            ("Author", 2),
+            ("Blurb", 1)
+        ]
+    );
     assert!(
         inspection
             .links

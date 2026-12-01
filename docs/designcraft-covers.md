@@ -484,8 +484,9 @@ owed. No native run starts before that handoff.
 - Verification for the starter slice: core lib 1083 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
-  inspected the shipped template (four roles, `Title`/`Author` uses 2/2,
-  embedded links, six-by-nine conformance). A real-CLI smoke run with 5 mm
+  inspected the shipped template (four roles, all five merge fields with
+  `Title`/`Series`/`Volume`/`Author` uses 2 and `Blurb` 1, embedded links,
+  six-by-nine conformance). A real-CLI smoke run with 5 mm
   printer bleed produced a valid PDF/X-4 wrap at 964.346 × 676.346 pt and still
   cropped the ebook front to 864 × 1296. The pre-existing
   `translation_drafts::pending_branch_and_refresh_evidence_survive_real_git_clone`
