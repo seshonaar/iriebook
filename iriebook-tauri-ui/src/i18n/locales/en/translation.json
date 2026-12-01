@@ -42,6 +42,8 @@
     "secretFor": "Credential for {{name}}",
     "storeSecret": "Store credential",
     "clearSecret": "Forget credential",
+    "menuFor": "Actions for {{name}}",
+    "secretHint": "Stored in this machine's credential store. It is never saved in the book or returned to the interface.",
     "revision": "Settings revision",
     "roles": "Roles",
     "noRole": "Not assigned",

@@ -1,6 +1,9 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { MoreVertical } from "lucide-react";
 import { Button } from "../ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui/dropdown-menu";
 import type {
   ConnectionCapabilitiesView,
   ConnectionDraft,
@@ -110,12 +113,22 @@ export function TranslationConnectionsSettings() {
     });
   };
 
-  const saveSecret = async (id: string) => {
-    if (await connections.storeSecret(id, secret)) {
+  const saveSecret = async () => {
+    if (!secretFor) return;
+    if (await connections.storeSecret(secretFor, secret)) {
       setSecret("");
       setSecretFor(null);
     }
   };
+
+  const beginSecret = (id: string) => {
+    setSecretFor(id);
+    setSecret("");
+  };
+
+  const secretConnection = secretFor
+    ? connections.view?.connections.find(item => item.id === secretFor) ?? null
+    : null;
 
   return (
     <section aria-label={t("translation.connections.title")} data-testid="connections-section" className="flex flex-col gap-3">
@@ -129,54 +142,83 @@ export function TranslationConnectionsSettings() {
       {connections.error && <p role="alert" className="text-destructive">{connections.error}</p>}
       <ul aria-label={t("translation.connections.list")} className="flex flex-col gap-2">
         {connections.view?.connections.map(connection => (
-          <li key={connection.id} data-testid={`connection-${connection.id}`} className="flex flex-wrap items-center gap-2 border-b py-1">
+          <li key={connection.id} data-testid={`connection-${connection.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5">
             <strong>{connection.name}</strong>
-            <span>{t(`translation.connections.kind.${connection.kind}`)}</span>
-            <code>{connection.model}</code>
+            <span className="text-sm text-muted-foreground">{t(`translation.connections.kind.${connection.kind}`)}</span>
+            <code className="text-xs">{connection.model}</code>
             {connection.context_window !== null && (
-              <span>{t("translation.connections.windowShort", { tokens: connection.context_window })}</span>
+              <span className="text-xs text-muted-foreground">{t("translation.connections.windowShort", { tokens: connection.context_window })}</span>
             )}
             {connection.reasoning_effort !== null && (
-              <span>{t(`translation.connections.effort.${connection.reasoning_effort}`)}</span>
+              <span className="text-xs text-muted-foreground">{t(`translation.connections.effort.${connection.reasoning_effort}`)}</span>
             )}
-            <span data-testid={`credential-${connection.id}`}>
+            <span data-testid={`credential-${connection.id}`} className="text-xs text-muted-foreground">
               {t(`translation.connections.credential.${connection.credential}`)}
             </span>
-            <button type="button" disabled={connections.busy} onClick={() => edit(connection.id)}>
-              {t("translation.connections.edit")}
-            </button>
-            <button type="button" disabled={connections.busy} onClick={() => void connections.remove(connection.id)}>
-              {t("translation.connections.remove")}
-            </button>
-            <label className="flex items-center gap-1">
-              {t("translation.connections.secret")}
-              <input
-                type="password"
-                aria-label={t("translation.connections.secretFor", { name: connection.name })}
-                autoComplete="off"
-                value={secretFor === connection.id ? secret : ""}
-                onChange={event => {
-                  setSecretFor(connection.id);
-                  setSecret(event.target.value);
-                }}
-              />
-            </label>
-            <Button
-              type="button"
-              disabled={connections.busy || secretFor !== connection.id || secret.trim() === ""}
-              onClick={() => void saveSecret(connection.id)}
-            >
-              {t("translation.connections.storeSecret")}
-            </Button>
-            <button type="button" disabled={connections.busy} onClick={() => void connections.clearSecret(connection.id)}>
-              {t("translation.connections.clearSecret")}
-            </button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" size="icon" className="ml-auto h-8 w-8" disabled={connections.busy}>
+                  <MoreVertical aria-hidden="true" className="h-4 w-4" />
+                  <span className="sr-only">{t("translation.connections.menuFor", { name: connection.name })}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48">
+                <DropdownMenuItem onSelect={() => edit(connection.id)}>
+                  {t("translation.connections.edit")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => beginSecret(connection.id)}>
+                  {t("translation.connections.storeSecret")}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void connections.clearSecret(connection.id)}>
+                  {t("translation.connections.clearSecret")}
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-destructive" onSelect={() => void connections.remove(connection.id)}>
+                  {t("translation.connections.remove")}
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </li>
         ))}
         {connections.view && connections.view.connections.length === 0 && (
           <li>{t("translation.connections.empty")}</li>
         )}
       </ul>
+
+      <Dialog open={secretConnection !== null} onOpenChange={next => {
+        if (!next) {
+          setSecretFor(null);
+          setSecret("");
+        }
+      }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>{t("translation.connections.secretFor", { name: secretConnection?.name ?? "" })}</DialogTitle>
+            <DialogDescription>{t("translation.connections.secretHint")}</DialogDescription>
+          </DialogHeader>
+          <label className="flex flex-col gap-1 text-sm">
+            {t("translation.connections.secret")}
+            <input
+              type="password"
+              autoComplete="off"
+              aria-label={t("translation.connections.secretFor", { name: secretConnection?.name ?? "" })}
+              value={secret}
+              onChange={event => setSecret(event.target.value)}
+            />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => {
+              setSecretFor(null);
+              setSecret("");
+            }}>
+              {t("common.labels.cancel")}
+            </Button>
+            <Button type="button" disabled={connections.busy || secret.trim() === ""} onClick={() => void saveSecret()}>
+              {t("translation.connections.storeSecret")}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
 
       <fieldset className="flex flex-col gap-2">
         <legend>{draft.id ? t("translation.connections.editing") : t("translation.connections.add")}</legend>
