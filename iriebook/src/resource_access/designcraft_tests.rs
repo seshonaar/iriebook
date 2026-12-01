@@ -187,9 +187,11 @@ fn inspection_reads_grouped_children_for_spine_roles() {
     let inspection = cli.inspect_template(&template).unwrap();
     let spine = inspection.panels_in_role(PanelRole::Spine);
     assert!(spine.iter().any(|item| item.name == "Spine Title"));
-    let targets = inspection.role_move_targets(PanelRole::Spine);
+    let targets =
+        crate::engines::print_cover::role_move_targets(&inspection.panels, PanelRole::Spine);
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].name, "spine");
+    assert!(targets[0].is_group);
 }
 
 #[cfg(unix)]
@@ -215,9 +217,10 @@ fn role_move_targets_use_named_frames_when_no_group_exists() {
     let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
 
     let inspection = cli.inspect_template(&template).unwrap();
-    let targets = inspection.role_move_targets(PanelRole::Spine);
+    let targets =
+        crate::engines::print_cover::role_move_targets(&inspection.panels, PanelRole::Spine);
     assert_eq!(targets.len(), 2);
-    assert!(targets.iter().all(|panel| !panel.kind.contains("group")));
+    assert!(targets.iter().all(|panel| !panel.is_group));
 }
 
 #[cfg(unix)]
@@ -489,37 +492,42 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
         fold_guides_x_pt: vec![432.0, 468.0],
         panels: vec![
             TemplatePanelFact {
-                id: 8,
+                id: Some(8),
                 name: "background".into(),
                 kind: "<rectangle>".into(),
+                is_group: false,
                 role: Some(PanelRole::Background),
                 bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
             },
             TemplatePanelFact {
-                id: 10,
+                id: Some(10),
                 name: "Front Title".into(),
                 kind: "<text frame>".into(),
+                is_group: false,
                 role: Some(PanelRole::Front),
                 bounds_pt: Some([488.0, 472.0, 880.0, 570.0]),
             },
             TemplatePanelFact {
-                id: 14,
+                id: Some(14),
                 name: "Front Author".into(),
                 kind: "<text frame>".into(),
+                is_group: false,
                 role: Some(PanelRole::Front),
                 bounds_pt: Some([488.0, 580.0, 880.0, 622.0]),
             },
             TemplatePanelFact {
-                id: 20,
+                id: Some(20),
                 name: "Spine Title".into(),
                 kind: "<text frame>".into(),
+                is_group: false,
                 role: Some(PanelRole::Spine),
                 bounds_pt: Some([435.0, 89.0, 465.0, 493.0]),
             },
             TemplatePanelFact {
-                id: 22,
+                id: Some(22),
                 name: "Spine Author".into(),
                 kind: "<text frame>".into(),
+                is_group: false,
                 role: Some(PanelRole::Spine),
                 bounds_pt: Some([437.0, 484.0, 463.0, 622.0]),
             },

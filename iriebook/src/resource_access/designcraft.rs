@@ -180,21 +180,6 @@ impl DesignCraftInspection {
     /// If a role group exists, moving that group already moves its descendants;
     /// returning the children as well would move them twice. If no group exists,
     /// the named frames are the targets.
-    pub fn role_move_targets(&self, role: PanelRole) -> Vec<&TemplatePanelFact> {
-        let matching: Vec<_> = self.panels_in_role(role);
-        let has_group = matching
-            .iter()
-            .any(|panel| panel.kind.to_ascii_lowercase().contains("group"));
-        if has_group {
-            matching
-                .into_iter()
-                .filter(|panel| panel.kind.to_ascii_lowercase().contains("group"))
-                .collect()
-        } else {
-            matching
-        }
-    }
-
     pub fn resource_issues(&self) -> Vec<DesignCraftResourceIssue> {
         let mut issues = Vec::new();
         for font in &self.fonts {
@@ -744,14 +729,12 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             json!({"width": plan.page_width_pt, "height": plan.page_height_pt})
         ));
         for shift in &plan.shifts {
-            let ids: Vec<u64> = inspection
-                .role_move_targets(shift.role)
-                .iter()
-                .map(|panel| panel.id)
-                .collect();
-            if ids.is_empty() {
+            let targets =
+                crate::engines::print_cover::role_move_targets(&inspection.panels, shift.role);
+            let ids: Vec<u64> = targets.iter().filter_map(|panel| panel.id).collect();
+            if ids.is_empty() || ids.len() != targets.len() {
                 return Err(IrieBookError::DesignCraftCommand(format!(
-                    "template has no {} objects to move",
+                    "template has no {} objects with ids to move",
                     shift.role.name()
                 )));
             }
@@ -764,7 +747,7 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         let background = inspection
             .panels_in_role(PanelRole::Background)
             .into_iter()
-            .find_map(|panel| panel.bounds_pt.map(|bounds| (panel.id, bounds)))
+            .find_map(|panel| panel.id.zip(panel.bounds_pt))
             .ok_or_else(|| {
                 IrieBookError::DesignCraftCommand(
                     "template background has no page-space bounds".to_string(),
@@ -921,6 +904,7 @@ fn collect_panels(
                 id: item.id,
                 name: name.to_string(),
                 kind: item.kind.clone(),
+                is_group: item.kind.to_ascii_lowercase().contains("group"),
                 bounds_pt: item.bounds,
                 role: own_role,
             });
@@ -967,7 +951,7 @@ struct RawSpread {
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct RawItem {
-    id: u64,
+    id: Option<u64>,
     name: Option<String>,
     kind: String,
     bounds: Option<[f64; 4]>,

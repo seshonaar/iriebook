@@ -241,16 +241,18 @@ fn spine_frames_are_read_from_template_facts_in_millimetres() {
         fold_guides_x_pt: vec![432.0, 468.0],
         panels: vec![
             TemplatePanelFact {
-                id: 20,
+                id: Some(20),
                 name: "Spine Title".into(),
                 kind: "<text frame>".into(),
+                is_group: false,
                 role: Some(PanelRole::Spine),
                 bounds_pt: Some([435.0, 89.0, 465.0, 493.0]),
             },
             TemplatePanelFact {
-                id: 10,
+                id: Some(10),
                 name: "Front Title".into(),
                 kind: "<text frame>".into(),
+                is_group: false,
                 role: Some(PanelRole::Front),
                 bounds_pt: Some([488.0, 472.0, 880.0, 570.0]),
             },
@@ -399,9 +401,10 @@ fn template_facts() -> TemplateFacts {
         panels: PanelRole::ALL
             .into_iter()
             .map(|role| TemplatePanelFact {
-                id: 0,
+                id: Some(0),
                 name: role.name().to_string(),
-                kind: "<group>".to_string(),
+                kind: "group".to_string(),
+                is_group: true,
                 role: Some(role),
                 bounds_pt: None,
             })
@@ -522,4 +525,51 @@ proptest! {
         prop_assert!((geometry.media_height_mm - geometry.page_height_mm - 2.0 * bleed).abs() < 1e-9);
         prop_assert!(geometry.spine_safe_area.width() > 0.0);
     }
+}
+
+#[test]
+fn role_move_targets_prefer_groups_then_named_frames() {
+    let frames = vec![
+        TemplatePanelFact {
+            id: Some(1),
+            name: "Spine Title".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
+            id: Some(2),
+            name: "Spine Author".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+    ];
+    let targets = role_move_targets(&frames, PanelRole::Spine);
+    assert_eq!(targets.len(), 2);
+    assert!(targets.iter().all(|panel| !panel.is_group));
+
+    let grouped = vec![
+        TemplatePanelFact {
+            id: Some(3),
+            name: "spine".into(),
+            kind: "group".into(),
+            is_group: true,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
+            id: Some(1),
+            name: "Spine Title".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            role: Some(PanelRole::Spine),
+            bounds_pt: None,
+        },
+    ];
+    let targets = role_move_targets(&grouped, PanelRole::Spine);
+    assert_eq!(targets.len(), 1);
+    assert_eq!(targets[0].name, "spine");
 }

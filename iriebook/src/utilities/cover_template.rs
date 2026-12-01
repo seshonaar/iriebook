@@ -26,9 +26,11 @@ pub fn panel_role_from_name(name: &str) -> Option<PanelRole> {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct TemplatePanelFact {
-    pub id: u64,
+    pub id: Option<u64>,
     pub name: String,
     pub kind: String,
+    /// Neutral grouping fact. The adapter translates the tool's kind spelling here.
+    pub is_group: bool,
     pub role: Option<PanelRole>,
     pub bounds_pt: Option<[f64; 4]>,
 }

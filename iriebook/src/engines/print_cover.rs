@@ -3,7 +3,7 @@
 //! Neutral value types live in `utilities::print_cover`; this engine owns the
 //! printer-independent arithmetic and safe-area checks.
 
-use crate::utilities::cover_template::TemplateFacts;
+use crate::utilities::cover_template::{TemplateFacts, TemplatePanelFact};
 use crate::utilities::print_cover::{
     Bleed, GuideShift, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PanelShift, PaperTrim,
     PaperbackBinding, PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect, PrintCoverError, Rect,
@@ -185,6 +185,23 @@ pub fn read_template_baseline(
         fold_guides_x_mm: [left_mm, right_mm],
         spine_width_mm: right_mm - left_mm,
     })
+}
+
+/// Choose one-level transform targets for a role: the groups when any exist,
+/// otherwise the frames. This is IrieBook's transform contract, not a tool fact.
+pub fn role_move_targets(panels: &[TemplatePanelFact], role: PanelRole) -> Vec<&TemplatePanelFact> {
+    let matching: Vec<_> = panels
+        .iter()
+        .filter(|panel| panel.role == Some(role))
+        .collect();
+    if matching.iter().any(|panel| panel.is_group) {
+        matching
+            .into_iter()
+            .filter(|panel| panel.is_group)
+            .collect()
+    } else {
+        matching
+    }
 }
 
 pub fn spine_frames_from_facts(facts: &TemplateFacts) -> Vec<SpineFrame> {
