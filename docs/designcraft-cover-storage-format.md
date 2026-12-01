@@ -8,7 +8,7 @@ contract, not the renderer contract.
 The selected book or translation edition owns its cover state under:
 
 ```
-<book>/.iriebook/cover/
+<book>/.iriebook/covers/
 ```
 
 The path is always relative to the book root. The format never stores an absolute
@@ -18,14 +18,18 @@ path, the DesignCraft executable path, or a temporary merge CSV.
 
 | Path | Tracked | Purpose |
 |---|---|---|
-| `.iriebook/cover/config.json` | yes | Versioned settings, template identity, last-export snapshot |
-| `.iriebook/cover/template.designcraft` | yes | Book-local template copy |
-| `.iriebook/cover/exports/wrap.pdf` | generated | Last good paperback wrap export |
-| `.iriebook/cover/previews/` | generated | Ephemeral PNG previews; may be deleted at any time |
-| `.iriebook/cover/.write.lock` | no | Writer lock for durable cover writes |
+| `.iriebook/covers/config.json` | yes | Versioned settings, template identity, last-export snapshot |
+| `.iriebook/covers/template.designcraft` | yes | Book-local template copy |
+| `.iriebook/covers/exports/wrap.pdf` | generated | Last good paperback wrap export |
+| `.iriebook/covers/previews/` | generated | Ephemeral PNG previews; may be deleted at any time |
+| `.iriebook/covers/stages/` | generated | Book-local transient stages, if an implementation uses them; ignored |
+| `.iriebook/covers/.write.lock` | no | Writer lock for durable cover writes |
 
-Generated exports and previews are book-local artifacts. They are not the ebook
-cover and are not written to `cover.jpg` or the PDF profile's `printcover.jpg`.
+Generated exports, previews, and stages are book-local transient artifacts. They
+are not the ebook cover and are not written to `cover.jpg` or the PDF profile's
+`printcover.jpg`. The config and template copy are the portable, versioned pair.
+Current front rendering stages in the operating-system temp directory, never in
+book data; any future book-local staging must use `stages/` and remain ignored.
 The last-export record remains meaningful if a generated file is later removed:
 the missing file makes the export stale rather than silently current.
 
@@ -36,7 +40,7 @@ the missing file makes the export stale rather than silently current.
   "format": "iriebook-designcraft-cover",
   "version": 1,
   "template": {
-    "path": ".iriebook/cover/template.designcraft",
+    "path": ".iriebook/covers/template.designcraft",
     "sha256": "64 lowercase hex characters"
   },
   "print_setup": {
@@ -52,7 +56,7 @@ the missing file makes the export stale rather than silently current.
     "spine": { "kind": "given", "width_mm": 12.7 }
   },
   "last_export": {
-    "path": ".iriebook/cover/exports/wrap.pdf",
+    "path": ".iriebook/covers/exports/wrap.pdf",
     "exported_at": "2026-12-01T12:00:00Z",
     "pdf_standard": "pdf_x_4",
     "geometry_version": 1,
@@ -115,7 +119,11 @@ never stores GSM or infers thickness from paper weight.
   replaces a valid config or export.
 - A successful wrap export replaces the last good export only after PDF
   validation. A failed render or validation leaves the previous export and its
-  snapshot intact.
+  snapshot intact. `exports/wrap.pdf` is generated and not portable; after a
+  clone or deletion, the config snapshot remains and freshness reports
+  `missing`.
+- Generated previews and book-local stages are ignored transient artifacts.
+  The portable data is the versioned config plus the book-local template copy.
 - The snapshot compares binding, PDF standard, geometry version, render-contract
   version, printer/interior/cover labels, trim, bleed, fold safety, spine source,
   template hash, and merged metadata. A change in any compared field makes the
@@ -150,7 +158,7 @@ The UI displays the computed enum. It does not compare individual fields.
 
 - `cover.jpg` at the book root remains the ebook cover.
 - A PDF profile's `cover.jpg` / `printcover.jpg` remain that profile's artwork.
-- `.iriebook/cover/exports/wrap.pdf` is a separate paperback wrap artifact.
+- `.iriebook/covers/exports/wrap.pdf` is a separate paperback wrap artifact.
 - `PrintCoverProfile` is deprecated and has no role in this format.
 
 ## Not yet specified here

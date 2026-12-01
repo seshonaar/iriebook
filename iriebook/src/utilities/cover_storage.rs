@@ -11,9 +11,9 @@ pub const COVER_FORMAT: &str = "iriebook-designcraft-cover";
 pub const COVER_VERSION: u64 = 1;
 pub const COVER_GEOMETRY_VERSION: u32 = 1;
 pub const COVER_RENDER_CONTRACT_VERSION: u32 = 1;
-pub const COVER_TEMPLATE_PATH: &str = ".iriebook/cover/template.designcraft";
-pub const COVER_CONFIG_PATH: &str = ".iriebook/cover/config.json";
-pub const COVER_EXPORT_PATH: &str = ".iriebook/cover/exports/wrap.pdf";
+pub const COVER_TEMPLATE_PATH: &str = ".iriebook/covers/template.designcraft";
+pub const COVER_CONFIG_PATH: &str = ".iriebook/covers/config.json";
+pub const COVER_EXPORT_PATH: &str = ".iriebook/covers/exports/wrap.pdf";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoverTemplateRef {

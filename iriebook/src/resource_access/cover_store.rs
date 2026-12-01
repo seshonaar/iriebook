@@ -11,7 +11,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 pub fn cover_root(book_path: &Path) -> PathBuf {
-    file::get_book_folder(book_path).join(".iriebook/cover")
+    file::get_book_folder(book_path).join(".iriebook/covers")
 }
 
 pub fn config_path(book_path: &Path) -> PathBuf {
@@ -37,16 +37,12 @@ pub fn load_cover_config(book_path: &Path) -> Result<Option<CoverConfig>, IrieBo
             path.display()
         ))
     })?;
-    config
-        .validate()
-        .map_err(IrieBookError::CoverStorage)?;
+    config.validate().map_err(IrieBookError::CoverStorage)?;
     Ok(Some(config))
 }
 
 pub fn save_cover_config(book_path: &Path, config: &CoverConfig) -> Result<PathBuf, IrieBookError> {
-    config
-        .validate()
-        .map_err(IrieBookError::CoverStorage)?;
+    config.validate().map_err(IrieBookError::CoverStorage)?;
     let path = config_path(book_path);
     let bytes = serde_json::to_vec_pretty(config)
         .map_err(|error| IrieBookError::CoverStorage(error.to_string()))?;

@@ -267,8 +267,8 @@ owed. No native run starts before that handoff.
 - First implementation slice landed in `499ee67`: pure paperback geometry and the
   injected DesignCraft inspection/resource checks, with 15 geometry tests and 12
   adapter tests. See `../devlogs/2026-12-01-designcraft-covers-first-slice.md`.
-  The exploratory proof template still needs contract-compliant named regions
-  before merge/transform/render work.
+  The exploratory proof template was not contract-compliant; a scratch contract
+  fixture later cleared that development blocker (see below).
 - Ebook front render slice landed in `e274e7a`: staged self-contained copy,
   `data.source.remove` to drop the authoring CSV link, `file.saveACopy` with
   `embedLinks`, inline merge rows with explicit empty optional keys, native
@@ -284,9 +284,11 @@ owed. No native run starts before that handoff.
   `children`, and the adapter now walks that field as well as `items`. The
   schema-only embedded source caveat and warning-only `emptyText` policy are
   recorded in the contract and CLI protocol.
-- Outstanding before integrated acceptance: define and exercise durable
-  template/settings storage, front preview and explicit adoption alongside
-  legacy covers, export failure preservation, and export freshness.
+- Outstanding before integrated acceptance: wire the workflow manager, make
+  front preview and explicit adoption runnable alongside legacy covers, preserve
+  and expose export failure/last-good state, and surface freshness in the UI.
+  Durable storage is defined and implemented; the remaining work is orchestration
+  and controls.
 - Coordinator clarification integrated: observed EPUB precedence remains the
   book-root `cover.jpg`; there is no live profile override, and per-profile
   artwork stays labelled legacy PDF-profile artwork without migration. The
