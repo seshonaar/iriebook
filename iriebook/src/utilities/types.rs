@@ -247,17 +247,10 @@ impl PdfPageProfile {
     }
 
     pub fn trim_mm(self) -> crate::utilities::print_cover::PaperTrim {
-        let (width, height) = self.dimensions();
-        let millimetres = |dimension: &str| {
-            let (value, factor) = match dimension.strip_suffix("in") {
-                Some(value) => (value, 254.0),
-                None => (dimension.strip_suffix("mm").expect("PDF profile unit"), 10.0),
-            };
-            value.parse::<f64>().expect("PDF profile dimension") * factor / 10.0
-        };
+        let page = self.output_profile().page;
         crate::utilities::print_cover::PaperTrim {
-            width_mm: millimetres(width),
-            height_mm: millimetres(height),
+            width_mm: page.width.millimetres(),
+            height_mm: page.height.millimetres(),
         }
     }
 
@@ -267,8 +260,8 @@ impl PdfPageProfile {
                 id: self,
                 label: "Draft2Digital",
                 page: PdfPageSettings {
-                    width: "5.5in",
-                    height: "8.5in",
+                    width: PdfPageLength::InchTenths(55),
+                    height: PdfPageLength::InchTenths(85),
                 },
                 identifier_display: IdentifierDisplayMode::Simple,
                 cover: CoverProfile {
@@ -281,8 +274,8 @@ impl PdfPageProfile {
                 id: self,
                 label: "Bookbite",
                 page: PdfPageSettings {
-                    width: "148mm",
-                    height: "210mm",
+                    width: PdfPageLength::Millimetres(148),
+                    height: PdfPageLength::Millimetres(210),
                 },
                 identifier_display: IdentifierDisplayMode::BibliotecaNationalaRomaniei,
                 cover: CoverProfile {
@@ -294,9 +287,9 @@ impl PdfPageProfile {
         }
     }
 
-    pub fn dimensions(self) -> (&'static str, &'static str) {
+    pub fn dimensions(self) -> (String, String) {
         let page = self.output_profile().page;
-        (page.width, page.height)
+        (page.width.to_string(), page.height.to_string())
     }
 
     pub fn label(self) -> &'static str {
@@ -467,8 +460,32 @@ fn default_pdf_profile_engine() -> String {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PdfPageSettings {
-    pub width: &'static str,
-    pub height: &'static str,
+    pub width: PdfPageLength,
+    pub height: PdfPageLength,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PdfPageLength {
+    InchTenths(u16),
+    Millimetres(u16),
+}
+
+impl PdfPageLength {
+    fn millimetres(self) -> f64 {
+        match self {
+            Self::InchTenths(value) => f64::from(value) * 254.0 / 100.0,
+            Self::Millimetres(value) => f64::from(value),
+        }
+    }
+}
+
+impl std::fmt::Display for PdfPageLength {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InchTenths(value) => write!(formatter, "{}in", f64::from(*value) / 10.0),
+            Self::Millimetres(value) => write!(formatter, "{value}mm"),
+        }
+    }
 }
 
 #[derive(
@@ -520,11 +537,12 @@ pub fn available_pdf_page_profiles() -> Vec<PdfPageProfileInfo> {
         .into_iter()
         .map(|profile| {
             let output_profile = profile.output_profile();
+            let (width, height) = profile.dimensions();
             PdfPageProfileInfo {
                 profile,
                 label: output_profile.label.to_string(),
-                width: output_profile.page.width.to_string(),
-                height: output_profile.page.height.to_string(),
+                width,
+                height,
                 identifier_display: output_profile.identifier_display,
             }
         })
@@ -1032,11 +1050,22 @@ mod tests {
 
     #[test]
     fn pdf_page_profile_dimensions_match_trim_sizes() {
-        assert_eq!(
-            PdfPageProfile::Draft2Digital.dimensions(),
-            ("5.5in", "8.5in")
-        );
-        assert_eq!(PdfPageProfile::Bookbite.dimensions(), ("148mm", "210mm"));
+        for (profile, width, height, trim_width, trim_height) in [
+            (
+                PdfPageProfile::Draft2Digital,
+                "5.5in",
+                "8.5in",
+                139.7,
+                215.9,
+            ),
+            (PdfPageProfile::Bookbite, "148mm", "210mm", 148.0, 210.0),
+        ] {
+            let (actual_width, actual_height) = profile.dimensions();
+            assert_eq!(actual_width, width);
+            assert_eq!(actual_height, height);
+            let trim = profile.trim_mm();
+            assert_eq!((trim.width_mm, trim.height_mm), (trim_width, trim_height));
+        }
     }
 
     #[test]

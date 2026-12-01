@@ -495,15 +495,8 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
     let directory = TempDir::new().unwrap();
     let cli = DesignCraftCli::new(DEFAULT_EXECUTABLE);
     let inspection = cli.inspect_template(&template).unwrap();
-    let baseline = read_template_baseline(
-        crate::utilities::cover_starter::config()
-            .print_setup
-            .trim_mm,
-        inspection.page_width_pt,
-        inspection.page_height_pt,
-        &inspection.fold_guides_x_pt,
-    )
-    .unwrap();
+    let baseline =
+        crate::engines::print_cover::authored_template_baseline(&inspection.facts()).unwrap();
     let merge = CoverMergeFields::new("A Book", "An Author");
     for profile in PdfPageProfile::ALL {
         let geometry = calculate_paperback_wrap(&PaperbackWrapSpec::perfect_bound(
@@ -515,7 +508,7 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
             &baseline,
             &geometry,
             &inspection.panels,
-            inspection.front_artwork(),
+            crate::utilities::cover_template::front_artwork(&inspection.panels),
         )
         .unwrap();
         assert!(plan.front_artwork.is_some());

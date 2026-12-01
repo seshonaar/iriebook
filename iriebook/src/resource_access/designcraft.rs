@@ -175,15 +175,6 @@ impl DesignCraftInspection {
             .collect()
     }
 
-    pub fn front_artwork(&self) -> Option<(u64, [f64; 4])> {
-        self.panels.iter().find_map(|panel| {
-            if panel.role != Some(PanelRole::Front) || panel.name != "Replace this picture" {
-                return None;
-            }
-            Some((panel.id?, panel.bounds_pt?))
-        })
-    }
-
     /// Transform targets for one role, choosing one level only.
     ///
     /// If a role group exists, moving that group already moves its descendants;

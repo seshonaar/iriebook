@@ -5,6 +5,27 @@
 
 use crate::utilities::print_cover::PanelRole;
 
+/// An authored front frame with this name may be cropped to fill print bleed.
+pub const FRONT_ARTWORK_PANEL_NAME: &str = "Replace this picture";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FrontArtworkFact {
+    pub id: u64,
+    pub bounds_pt: [f64; 4],
+}
+
+pub fn front_artwork(panels: &[TemplatePanelFact]) -> Option<FrontArtworkFact> {
+    panels.iter().find_map(|panel| {
+        if panel.role != Some(PanelRole::Front) || panel.name != FRONT_ARTWORK_PANEL_NAME {
+            return None;
+        }
+        Some(FrontArtworkFact {
+            id: panel.id?,
+            bounds_pt: panel.bounds_pt?,
+        })
+    })
+}
+
 /// Map a template item or group name to the role it declares.
 pub fn panel_role_from_name(name: &str) -> Option<PanelRole> {
     let normalized = name.trim().to_ascii_lowercase();

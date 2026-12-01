@@ -5,9 +5,9 @@
 //! each operation needs. Adoption and export stay explicit.
 
 use crate::engines::print_cover::{
-    calculate_paperback_wrap, check_spine_frames, check_template_conformance, fit_spine_frames,
-    front_trim_crop, read_template_baseline, rendered_bleed_mm, spine_frames_from_facts,
-    wrap_transform_plan,
+    authored_template_baseline, calculate_paperback_wrap, check_spine_frames,
+    check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
+    spine_frames_from_facts, wrap_transform_plan,
 };
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_store::{
@@ -22,10 +22,11 @@ use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
     CoverConfig, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, cover_wrap_path,
 };
+use crate::utilities::cover_template::front_artwork;
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{
     Bleed, InteriorFacts, PaperTrim, PaperbackBinding, PaperbackWrapSpec, PrintCoverError,
-    SpineFrameProblemKind, SpineWidth, TemplateBaseline, points_to_mm,
+    SpineFrameProblemKind, SpineWidth, TemplateBaseline,
 };
 use crate::utilities::types::PdfPageProfile;
 use std::path::{Path, PathBuf};
@@ -369,7 +370,7 @@ impl CoverWorkflow {
             &loaded.baseline,
             &geometry,
             &loaded.inspection.panels,
-            loaded.inspection.front_artwork(),
+            front_artwork(&loaded.inspection.panels),
         )
         .map_err(geometry_error)?;
         let mut spine_frames = spine_frames_from_facts(&loaded.inspection.facts());
@@ -473,27 +474,12 @@ impl CoverWorkflow {
             .inspector
             .inspect_template(&template)
             .map_err(template_error)?;
-        let authored_trim = PaperTrim {
-            width_mm: points_to_mm(
-                inspection
-                    .fold_guides_x_pt
-                    .first()
-                    .copied()
-                    .unwrap_or_default(),
-            ),
-            height_mm: points_to_mm(inspection.page_height_pt),
-        };
-        let checks = check_template_conformance(&inspection.facts(), authored_trim);
+        let facts = inspection.facts();
+        let baseline = authored_template_baseline(&facts).map_err(template_error)?;
+        let checks = check_template_conformance(&facts, baseline.trim);
         if let Some(problem) = checks.first() {
             return Err(CoverWorkflowError::UnreadableTemplate(problem.to_string()));
         }
-        let baseline = read_template_baseline(
-            authored_trim,
-            inspection.page_width_pt,
-            inspection.page_height_pt,
-            &inspection.fold_guides_x_pt,
-        )
-        .map_err(template_error)?;
         Ok(LoadedTemplate {
             config,
             template,

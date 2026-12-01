@@ -266,8 +266,8 @@ impl EbookPublicationManager {
         let pdf_profile =
             file::load_pdf_profile_document(input_path, book_config.pdf.active_profile)?;
         effective_pdf_config.enabled = pdf_profile.render.enabled;
-        effective_pdf_config.page_width = pdf_profile.page.width.clone();
-        effective_pdf_config.page_height = pdf_profile.page.height.clone();
+        effective_pdf_config.page_width = pdf_profile.page.width.to_string();
+        effective_pdf_config.page_height = pdf_profile.page.height.to_string();
         effective_pdf_config.title_page = pdf_profile.title_page.clone();
         effective_pdf_config.font_family = pdf_profile.render.font_family.clone();
         effective_pdf_config.font_size = pdf_profile.render.font_size.clone();

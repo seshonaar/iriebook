@@ -3,7 +3,7 @@
 //! Neutral value types live in `utilities::print_cover`; this engine owns the
 //! printer-independent arithmetic and safe-area checks.
 
-use crate::utilities::cover_template::{TemplateFacts, TemplatePanelFact};
+use crate::utilities::cover_template::{FrontArtworkFact, TemplateFacts, TemplatePanelFact};
 use crate::utilities::print_cover::{
     Bleed, GuideShift, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PanelShift, PaperTrim,
     PaperbackBinding, PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect, PrintCoverError, Rect,
@@ -94,7 +94,7 @@ pub fn wrap_transform_plan(
     baseline: &TemplateBaseline,
     target: &PaperbackWrapGeometry,
     panels: &[TemplatePanelFact],
-    front_artwork: Option<(u64, [f64; 4])>,
+    front_artwork: Option<FrontArtworkFact>,
 ) -> Result<WrapTransformPlan, PrintCoverError> {
     let delta_pt = mm_to_points(target.spine_width_mm - baseline.spine_width_mm);
     let (page_width_pt, page_height_pt) = target.page_size_points();
@@ -197,7 +197,7 @@ pub fn wrap_transform_plan(
         );
         // Resize crop-to-fill artwork in authored coordinates before the
         // parent panel is transformed.
-        if let Some((id, from_pt)) = front_artwork {
+        if let Some(artwork) = front_artwork {
             let front = &plan.fits[0];
             let bleed = target.bleed_bounds_points();
             let to_pt = [
@@ -206,8 +206,11 @@ pub fn wrap_transform_plan(
                 front.from_pt[0] + (bleed[2] - front.to_pt[0]) / scale,
                 (bleed[3] - vertical_inset) / scale,
             ];
-            plan.front_artwork =
-                Some(crate::utilities::print_cover::FrontArtworkFit { id, from_pt, to_pt });
+            plan.front_artwork = Some(crate::utilities::print_cover::FrontArtworkFit {
+                id: artwork.id,
+                from_pt: artwork.bounds_pt,
+                to_pt,
+            });
         }
     }
     Ok(plan)
@@ -259,13 +262,29 @@ pub fn rect_contains_with_tolerance(outer: &Rect, inner: &Rect, tolerance_mm: f6
         && overflow.bottom_mm <= tolerance_mm
 }
 
-/// Validate a template's authored baseline declaration against the fixed trim
-/// contract.
-///
-/// The template page is trim-sized; bleed lives outside it. The two guides are
-/// the back/spine and spine/front folds. The engine uses this only to verify that
-/// the template was authored for the same trim; printer target geometry is
-/// calculated separately by [`calculate_paperback_wrap`].
+/// Read the authored trim from the page height and back fold. The baseline
+/// validator checks that the front panel has the same width as the back.
+pub fn authored_template_baseline(
+    facts: &TemplateFacts,
+) -> Result<TemplateBaseline, PrintCoverError> {
+    let [back_fold, _] = facts.fold_guides_x_pt.as_slice() else {
+        return Err(PrintCoverError::TemplateFoldGuides {
+            found: facts.fold_guides_x_pt.len(),
+        });
+    };
+    read_template_baseline(
+        PaperTrim {
+            width_mm: points_to_mm(*back_fold),
+            height_mm: points_to_mm(facts.page_height_pt),
+        },
+        facts.page_width_pt,
+        facts.page_height_pt,
+        &facts.fold_guides_x_pt,
+    )
+}
+
+/// Validate the authored page and fold guides against the expected trim.
+/// The template page excludes bleed; printer target geometry is separate.
 pub fn read_template_baseline(
     trim: PaperTrim,
     page_width_pt: f64,
