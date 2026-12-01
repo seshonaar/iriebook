@@ -425,8 +425,10 @@ owed. No native run starts before that handoff.
   snapshot comparison and grouped-children parsing. This is **not** the milestone
   seal. Later refinements (`e764097`/`bfcc30c` grouped children, `c17ccdd`
   snapshot/symlink hardening, `eb98790` PrintCoverError conformance) are within
-  the approved architecture. The workflow manager and UI have since landed; their
-  decomposition re-review is pending.
+  the approved architecture. The workflow manager and UI landed at
+  `91188b4`/`6c46885`; the coordinator records their scoped decomposition
+  approval there, reconfirmed in the `df4714d` review. The E2E acceptance seal
+  remains owed and independent.
 - Non-blocking review notes recorded: the inspection keeps flat fields beside
   `facts()` for now; conformance returns the problem list and the wrap path may
   re-read the baseline; label changes intentionally invalidate an export because
