@@ -399,7 +399,8 @@ fn adoption_refuses_a_stale_content_sha256() {
     let stale = "0".repeat(64);
     let failure = adopt_approved_front(&workflow, &manager, &book_path, &stale)
         .expect_err("a content identity that does not match the preview must be refused");
-    assert!(!failure.code.is_empty(), "a stale approval must carry an error code");
+    assert_eq!(failure.code, "resource_failure", "{}", failure.message);
+    assert!(failure.message.contains("the approved preview changed"), "{}", failure.message);
     assert_eq!(cover_bytes(&book_path), legacy, "a stale approval must leave the cover alone");
     assert_eq!(sentinel_bytes(&book_path), sentinel, "a stale approval must not touch printcover.jpg");
 }
