@@ -64,6 +64,15 @@ describe("Translations active-book presentation", () => {
     expect(commands.editorialInspectOpen).not.toHaveBeenCalled();
   });
 
+  it("offers book-level structure validation beside the active-book commands", async () => {
+    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
+      selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });
+    render(<TranslationsPanel />);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    fireEvent.click(screen.getByTestId("validate-structure"));
+    await waitFor(() => expect(commands.translationStructureValidation).toHaveBeenCalled());
+  });
+
   it("opens machine-local translation settings from the workspace header", async () => {
     vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
       selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });

@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { createRef } from "react";
 import { EditorView } from "@codemirror/view";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type EditorWorkspace } from "../../bindings";
-import { EditionEditor } from "./EditionEditor";
+import { EditionEditor, type EditionEditorActions } from "./EditionEditor";
 
 function workspace(): EditorWorkspace {
   return {
@@ -54,8 +55,10 @@ describe("book-level structure validation in the mounted editor", () => {
   });
 
   it("selects the issue chapter and highlights the exact saved range", async () => {
-    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active targetLanguage="en" />);
-    fireEvent.click(await screen.findByRole("button", { name: "translation.structureValidation.run" }));
+    const actions = createRef<EditionEditorActions>();
+    render(<EditionEditor ref={actions} bookPath="/library/edition/manuscript.md" libraryPath="/library" active targetLanguage="en" />);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await act(async () => actions.current?.validateStructure());
 
     await waitFor(() => expect(commands.translationStructureValidation).toHaveBeenCalledWith(
       [
@@ -81,8 +84,10 @@ describe("book-level structure validation in the mounted editor", () => {
       status: "ok",
       data: { state: "applied", message: null, workspace: corrected },
     });
-    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active targetLanguage="en" />);
-    fireEvent.click(await screen.findByRole("button", { name: "translation.structureValidation.run" }));
+    const actions = createRef<EditionEditorActions>();
+    render(<EditionEditor ref={actions} bookPath="/library/edition/manuscript.md" libraryPath="/library" active targetLanguage="en" />);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await act(async () => actions.current?.validateStructure());
     fireEvent.click(await screen.findByRole("button", { name: "translation.structureValidation.apply" }));
 
     await waitFor(() => expect(screen.getByRole("textbox", { name: "editor.translation" }))

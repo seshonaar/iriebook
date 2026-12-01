@@ -39,6 +39,8 @@ function renderPanel(overrides: Partial<Parameters<typeof StructureValidationPan
   const onNavigate = vi.fn();
   const onWorkspace = vi.fn();
   render(<StructureValidationPanel
+    open
+    onClose={vi.fn()}
     bookPath="/library/edition/manuscript.md"
     editionId="edition"
     chapters={chapters()}
@@ -139,6 +141,8 @@ describe("structure validation panel", () => {
 
   it("drops a result when the saved revision changes", async () => {
     const { rerender } = render(<StructureValidationPanel
+      open
+      onClose={vi.fn()}
       bookPath="/library/edition/manuscript.md"
       editionId="edition"
       chapters={chapters()}
@@ -153,6 +157,8 @@ describe("structure validation panel", () => {
     await screen.findByText("translation.structureValidation.position");
 
     rerender(<StructureValidationPanel
+      open
+      onClose={vi.fn()}
       bookPath="/library/edition/manuscript.md"
       editionId="edition"
       chapters={chapters()}
