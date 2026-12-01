@@ -94,6 +94,12 @@ and keep print wrap export separate.
   adapter tests. See `../devlogs/2026-12-01-designcraft-covers-first-slice.md`.
   The exploratory proof template still needs contract-compliant named regions
   before merge/transform/render work.
+- Ebook front render slice landed in `e274e7a`: staged self-contained copy,
+  `data.source.remove` to drop the authoring CSV link, `file.saveACopy` with
+  `embedLinks`, inline merge rows with explicit empty optional keys, native
+  bleed-inclusive PNG export, and the pure front-trim crop rectangle. A real CLI
+  run produced 1836 × 1332 px and the expected 954,18 864 × 1296 front crop.
+  See `../devlogs/2026-12-01-designcraft-covers-front-render.md`.
 - Outstanding before integrated acceptance: define and exercise durable
   template/settings storage, front preview and explicit adoption alongside
   legacy covers, export failure preservation, and export freshness.
