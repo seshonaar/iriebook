@@ -240,9 +240,9 @@ edition. The panel is opened from the selected book/edition.
 | Error surface | `cover-error` with `data-error-code` |
 
 Distinct `data-error-code` values: `missing_template`, `unreadable_template`,
-`missing_executable`, `missing_metadata`, `invalid_setup`, `overset`,
-`resource_failure`, `spine_safety`, `render_failed`, `export_conflict`,
-`export_failed`.
+`missing_executable`, `missing_metadata`, `invalid_setup`, `invalid_config`,
+`overset`, `resource_failure`, `spine_safety`, `render_failed`,
+`export_conflict`, `export_failed`.
 
 Rust seam entry points: `iriebook_ui_common::cover_composition::production_workflow()`
 builds the real DesignCraft adapter set (explicit application-config path via
@@ -328,8 +328,10 @@ owed. No native run starts before that handoff.
 - Cleared: the workflow manager, runnable front preview/adoption beside legacy
   covers, export failure/last-good state, and freshness rendering are implemented.
   Durable storage now owns writer serialization and local ignore rules, and the
-  pinned Cover panel controls exist. The scoped readiness handoff has been sent; native acceptance still waits for current-HEAD
-  E2E fixture evidence. No seal is claimed.
+  pinned Cover panel controls exist. A scoped native journey passed on an
+  overlapping revision (handoff `19f1aac`, test-only `51c3b8b`), but it has no
+  pinned SHA and is not a seal. Page-count freshness and exact-preview adoption
+  were fixed later; a settled-HEAD rerun is requested. No seal is claimed.
 - Coordinator clarification integrated: observed EPUB precedence remains the
   book-root `cover.jpg`; there is no live profile override, and per-profile
   artwork stays labelled legacy PDF-profile artwork without migration. The
@@ -364,6 +366,7 @@ owed. No native run starts before that handoff.
 - Manager tests now pin the separation the headless run flagged: an ebook front with `oversetStories = 2` still crops to a decodable `864 × 1296` image, while the same print-only overset blocks wrap export with `overset`. A PNG emitted for an overset document is not treated as proof that the printed front is valid.
 - Compiled seam cleared: `cover_panel::production_workflow()` exposes the real adapter composition used by AppState, so acceptance can run the Rust manager against a real fixture instead of staying command-level.
 - Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → gated wrap preview → PDF/X-4 export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
+- Scoped native journey PASS recorded with caveat: run overlapped production edits (`19f1aac` handoff, test-only `51c3b8b`), so no pinned SHA/seal. Evidence: `../devlogs/2026-12-01-designcraft-covers-native-acceptance.md`. Its page-count and re-render-on-adopt observations are fixed at `91188b4`/`05a6f86`; invalid config now renders an error-only panel with `invalid_config` instead of default-looking fields. E2E has been sent the settled revision for scoped rerun.
 - Final integration hardening: the wrap transform plan now carries front/spine target IDs plus the background ID and its authored-to-target bounds, so the adapter applies the plan without selecting any target itself. Transform selection is authored-only, so unnamed spine safety facts are checked but never moved. Export commit verifies the on-disk config still equals the config the render began with, then publishes the PDF and last-export snapshot under one writer lock, restoring the previous PDF if the config write fails. A conflict surfaces the distinct `export_conflict` code; a pending marker recovers an interrupted first export on the next commit. Desktop adoption uses the approved preview SHA-256 content identity and refuses changed bytes. E2E's real-CLI acceptance passes 13/13 at this revision.
 - Unnamed grouped spine text retained: the adapter keeps unnamed text-frame children under a named spine group with an `unnamed text frame #<id>` diagnostic name, while transform selection still moves only the named group. Regression builds a named spine group with an unnamed wide child and asserts the engine safe-area check reports it.
 - Group-seam hardening landed: `TemplatePanelFact` carries `is_group` and an optional object id; the adapter translates the exact wire kind, and `engines::print_cover::role_move_targets`/`transform_move_ids` own the one-level group/frame policy and the id requirement beside transform planning. A selected object without an id fails the transform clearly instead of targeting id zero or being skipped. This closes the last transform-path reference back to the DesignCraft inspection type.
@@ -413,7 +416,8 @@ owed. No native run starts before that handoff.
 - E2E fixture recipe pinned in the acceptance plan: inline schema source, named
   roles, placeholder insertion, group checks, story overset evidence, and final
   inline merge. No open CLI questions remain. Headless rounds 1-3 are recorded
-  above; native acceptance still waits for the scoped handoff.
+  above; native journey evidence exists but awaits a settled-HEAD rerun before
+  any acceptance seal.
 - Fixture gate cleared by the E2E-owned generator at `ba913ee` (test-only): A/B/SAFE
   cover named roles, exactly two ordered vertical fold guides, the five merge
   fields with uses 2/2/1/1/1, embedded art with no refused link, and a short

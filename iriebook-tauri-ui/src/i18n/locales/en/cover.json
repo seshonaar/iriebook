@@ -1,5 +1,6 @@
 {
   "open": "Cover",
+  "retry": "Retry",
   "template": {
     "choose": "Choose template",
     "selectTitle": "Choose a DesignCraft template",

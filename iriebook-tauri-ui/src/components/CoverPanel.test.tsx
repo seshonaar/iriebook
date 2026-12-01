@@ -110,6 +110,20 @@ describe("CoverPanel", () => {
     );
   });
 
+  it("shows an error-only panel instead of default setup fields for an invalid config", async () => {
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "error",
+      error: { code: "invalid_config", message: "config.json is not a valid cover config" },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    const error = await screen.findByTestId("cover-error");
+    expect(error).toHaveAttribute("data-error-code", "invalid_config");
+    expect(screen.queryByTestId("cover-print-setup")).not.toBeInTheDocument();
+    expect(screen.getByTestId("cover-retry")).toBeInTheDocument();
+  });
+
   it("previews, adopts, and reports the adopted state", async () => {
     const onAdopted = vi.fn();
     mockedCommands.coverPreviewFront.mockResolvedValue({

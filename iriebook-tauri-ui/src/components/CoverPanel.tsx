@@ -228,6 +228,33 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   // the typed field into the command's integer transport shape.
   const pageCountValue = (): number => Number.parseInt(form.pageCount, 10) || 0;
 
+  if (!panel && error) {
+    return (
+      <div className="space-y-3" data-testid="cover-panel">
+        <div
+          className="rounded border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
+          data-testid="cover-error"
+          data-error-code={error.code}
+          role="alert"
+        >
+          {error.message}
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid="cover-retry"
+          onClick={() => {
+            setError(null);
+            void load();
+          }}
+        >
+          {t("cover.retry")}
+        </Button>
+      </div>
+    );
+  }
+
   const previewSrc = preview
     ? `${convertFileSrc(preview.path)}?v=${preview.revision}`
     : null;

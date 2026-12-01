@@ -21,6 +21,7 @@ use iriebook::utilities::cover_storage::{
     CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
     CoverPrintSetup, cover_export_state,
 };
+use iriebook::utilities::error::IrieBookError;
 use iriebook::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -150,7 +151,7 @@ pub struct CoverWrapPreviewView {
 pub use crate::cover_composition::production_workflow;
 
 pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
-    let config = load_cover_config(book_path).map_err(resource_failure)?;
+    let config = load_cover_config(book_path).map_err(config_failure)?;
     let template = config
         .as_ref()
         .map(|config| template_view(book_path, config));
@@ -591,6 +592,13 @@ fn revision_of(path: &Path) -> String {
 
 fn resource_failure(error: impl std::fmt::Display) -> CoverPanelFailure {
     CoverPanelFailure::new("resource_failure", error.to_string())
+}
+
+fn config_failure(error: IrieBookError) -> CoverPanelFailure {
+    match error {
+        IrieBookError::CoverStorage(message) => CoverPanelFailure::new("invalid_config", message),
+        other => resource_failure(other),
+    }
 }
 
 #[cfg(test)]
