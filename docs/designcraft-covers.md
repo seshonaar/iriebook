@@ -12,10 +12,14 @@
   centers it; the starter's marked front artwork fills the panel and bleed.
   The adapter applies the plan and checks merged stories after transformation.
   EPUB retains the authored crop. The legacy unscoped wrap stays readable.
-- Verification scope: Rust profile isolation and freshness, React output
-  selection, and DesignCraft CLI PDF/X-4 renders for both trims. Independent
-  decomposition and desktop acceptance are pending for this slice. E2E has
-  the readiness handoff; report implementation issues back to this slice.
+- Production revision: `c0b941c`. Build and Clippy passed for the workspace;
+  317 React tests and the frontend build passed; real DesignCraft CLI
+  renders validated PDF/X-4 at both trims. Workspace-wide tests hit existing
+  translation checkpoint clone failures outside the cover flow. Implementation
+  evidence: `../devlogs/2026-12-01-cover-output-flow-verification.md`.
+- Independent decomposition and desktop acceptance are pending for `c0b941c`.
+  Both sessions have scoped handoffs; the next action is to address any
+  reported blockers and record both decisions.
 
 ## First milestone: one book, two outputs
 
