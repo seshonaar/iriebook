@@ -27,7 +27,8 @@
   authored trim derivation into the geometry engine, used by production and
   the real renderer test. Review:
   `../devlogs/2026-12-01-designcraft-covers-output-first-review.md`.
-  Confirmation and scoped real-CLI re-acceptance at `054e706` are requested.
+  The decomposition reviewer confirmed both conditions and scoped approval
+  at `054e706`. Scoped real-CLI re-acceptance of that revision is pending.
 
 ## First milestone: one book, two outputs
 
