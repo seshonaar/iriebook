@@ -12,8 +12,8 @@ Implementation and headless tests are green. A pass was run against a copied rea
 remaining checkpoints still read.
 
 Independent acceptance: **PASS at production `51bf870`**, test-only evidence commit `fc5aad2`,
-report `scripts/editorial-retention-evidence.md`. Core/manager **3/3**, shared open path **2/2**.
-Decomposition review is pending. Nothing is pushed.
+report `../devlogs/2026-12-01-editorial-retention-acceptance.md`. Core/manager **3/3**, shared
+open path **2/2**. Decomposition review is pending. Nothing is pushed.
 
 ## Why
 
