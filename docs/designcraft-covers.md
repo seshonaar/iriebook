@@ -64,7 +64,9 @@ Neutral value types live in `utilities`, not in the DesignCraft adapter:
 rectangles, panel roles, fold guides, bleed bounds, and the typed spine source
 (`Given` or `Calculated`). The adapter translates tool facts into those types;
 the engine emits target rectangles per role. The engine never emits DesignCraft
-object names or transform commands. The flow is:
+object names or transform commands. Inspection reports declared roles and guides
+before any render exists, so the manager never has to render merely to discover
+geometry. The flow is:
 
 `adapter -> neutral facts -> engine -> target rects per role -> adapter applies transforms`
 
@@ -72,8 +74,9 @@ object names or transform commands. The flow is:
 
 Preserve the observed ebook precedence: Pandoc's explicit EPUB cover is the
 book-root `cover.jpg`. There is no live PDF-profile EPUB override today;
-`CoverProfile.override_epub_cover` and `PrintCoverProfile` are unread legacy
-fields and must not be activated. Do not implement a new override policy, and do
+`CoverProfile.override_epub_cover` and `file::resolve_pdf_cover_path` are
+unexercised/dormant, and `PrintCoverProfile` is unread legacy. None of them may
+be activated by this milestone. Do not implement a new override policy, and do
 not delete or migrate the live per-profile `cover.jpg` / `printcover.jpg`
 artwork.
 
@@ -110,7 +113,9 @@ received already-resolved values.
 
 The core cover manager renders and stages; explicit ebook adoption calls
 `file::replace_cover_image`. That resource-access write already backs up the old
-cover, removes the on-disk thumbnail, and writes the new `cover.jpg` atomically.
+cover to `irie/cover.jpg.bak`, removes the on-disk thumbnail, and writes the new
+`cover.jpg` atomically. Declining adoption or closing the panel simply does not
+call that write; no second staging or rollback layer is needed for decline.
 The UI-common layer only refreshes its in-memory thumbnail after the core
 operation succeeds; it is not the adoption owner and must not duplicate the
 replacement.
@@ -273,6 +278,12 @@ owed. No native run starts before that handoff.
   confirms `/usr/bin/designcraft-cli` 0.22.0 and never invokes the GUI binary.
   Scoped readiness handoffs are gated by the readiness handoff section above;
   the controls and workflow manager do not exist yet.
+- Adoption seam confirmed and hardened: `file::replace_cover_image` already
+  writes the backup and removes the on-disk thumbnail; UI-common only refreshes
+  memory. `BookUIManager` now keys cover engines by the cover path (not the
+  manuscript path), preventing the stray/stale engine hazard the reviewer
+  flagged. Declining adoption is simply not calling the write; the existing
+  `irie/cover.jpg.bak` is the rollback net, not a second staging layer.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision
