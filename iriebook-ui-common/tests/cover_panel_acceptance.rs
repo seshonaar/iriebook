@@ -588,6 +588,9 @@ fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
     fs::write(&staged, b"second wrap").unwrap();
     let error = commit_wrap_export(&book_path, &staged, &destination, &approved, &approved)
         .expect_err("a config that changed under the lock must refuse the export");
+    // The store now types the refusal distinctly from a generic storage failure.
+    assert!(matches!(error, iriebook::utilities::error::IrieBookError::CoverExportConflict(_)),
+        "the store must return the typed conflict, got {error:?}");
     assert!(error.to_string().contains("changed since the export began"), "{error}");
 
     // Nothing published: the last good PDF survives untouched.
