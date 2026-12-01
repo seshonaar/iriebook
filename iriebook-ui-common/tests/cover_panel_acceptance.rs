@@ -13,8 +13,12 @@ use iriebook::utilities::cover_effective::{
     EffectiveEbookCover, LegacyProfileArtwork,
 };
 use iriebook::resource_access::cover_store::{cover_root, ensure_cover_store, save_cover_config};
+use iriebook::engines::print_cover::{calculate_paperback_wrap, check_spine_frames};
 use iriebook::resource_access::designcraft::{
     DesignCraftCli, DesignCraftInspector,
+};
+use iriebook::utilities::print_cover::{
+    Bleed, PaperbackBinding, PaperbackWrapSpec, PaperTrim, Rect, SpineFrame, SpineWidth, points_to_mm,
 };
 use iriebook::utilities::print_cover::PanelRole;
 use iriebook_ui_common::cover_panel::{
@@ -492,4 +496,39 @@ fn fixtures_inspect_as_contract_templates() {
     let names: Vec<&str> = safe.panels_in_role(PanelRole::Spine).iter()
         .map(|panel| panel.name.as_str()).collect();
     assert!(names.contains(&"spine-title") && names.contains(&"spine-author"), "{names:?}");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn an_unnamed_spine_child_is_surfaced_and_checked() {
+    let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
+    let inspection = cli.inspect_template(&fixture_dir().join("HIDDEN.designcraft"))
+        .expect("inspect hidden-descendant fixture");
+
+    let spine_panels: Vec<_> = inspection.panels_in_role(PanelRole::Spine);
+    let child = spine_panels.iter()
+        .find(|panel| panel.name.starts_with("unnamed text frame #"))
+        .expect("the wide unnamed child must be surfaced with a diagnostic name");
+    assert!(child.bounds_pt.is_some(), "the diagnostic child must keep its bounds");
+
+    let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
+        trim: PaperTrim { width_mm: 152.4, height_mm: 228.6 },
+        bleed: Bleed::all(points_to_mm(9.0)),
+        fold_safety_mm: 5.0,
+        minimum_spine_lettering_mm: 6.35,
+        binding: PaperbackBinding::PerfectBound,
+        spine: SpineWidth::Direct { width_mm: points_to_mm(54.0) },
+    }).expect("wrap geometry");
+    let frames: Vec<SpineFrame> = spine_panels.iter().filter_map(|panel| {
+        panel.bounds_pt.map(|b| SpineFrame {
+            name: panel.name.clone(),
+            rect: Rect {
+                left: points_to_mm(b[0]), top: points_to_mm(b[1]),
+                right: points_to_mm(b[2]), bottom: points_to_mm(b[3]),
+            },
+        })
+    }).collect();
+    let problems = check_spine_frames(&geometry, &frames);
+    assert!(problems.iter().any(|problem| problem.frame == child.name),
+        "the engine must report the unnamed wide child: {problems:?}");
 }

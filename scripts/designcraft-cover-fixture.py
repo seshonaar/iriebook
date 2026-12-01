@@ -219,6 +219,9 @@ def main():
         # fold-safety rule (desktop default in the readiness handoff).
         dict(name="E2E", spine=54.0, front_title="Synthetic Title", blurb="A synthetic blurb.",
              spine_inset=20.0),
+        # Unnamed-descendant case: a named spine group with a wide, unnamed child.
+        dict(name="HIDDEN", spine=54.0, front_title="Synthetic Title", blurb="A synthetic blurb.",
+             spine_frame=[432 - 20, 60, 432 + 54 + 20, 300], spine_inset=20.0),
         # Print-only overset: same spine-safe geometry, long blurb in the back panel only.
         dict(name="OVERSET", spine=54.0, front_title="Synthetic Title", blurb=LONG_BLURB,
              spine_inset=20.0),
