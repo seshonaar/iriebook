@@ -140,10 +140,13 @@ never stores GSM or infers thickness from paper weight.
 - Publication writes `.iriebook/covers/exports/.wrap.pending` before replacing
   the PDF and removes it after the snapshot is written. If a process dies in that
   window, the next commit restores the previous PDF (or removes a first-export
-  orphan) before proceeding, so the snapshot and artifact cannot silently
-  disagree. `exports/wrap.pdf` is generated and not portable; after a
-  clone or deletion, the config snapshot remains and freshness reports
-  `missing`.
+  orphan) before proceeding. This is a recovery guarantee, not two-file
+  crash-atomicity: between the PDF rename and the snapshot write, a crash can
+  leave the new PDF with the old snapshot until the next commit reconciles from
+  `.wrap.pending`. A publish/sync failure with no previous PDF is rolled back by
+  the checked rollback helper, so no orphan is left. `exports/wrap.pdf` is
+  generated and not portable; after a clone or deletion, the config snapshot
+  remains and freshness reports `missing`.
 - Generated exports, previews, stages, the writer lock, and temporary siblings
   are ignored through the local `.gitignore`. The portable data is the versioned
   config plus the book-local template copy.
