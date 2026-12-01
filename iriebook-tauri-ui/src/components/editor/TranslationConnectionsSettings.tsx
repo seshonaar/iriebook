@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { MoreVertical } from "lucide-react";
+import { MoreVertical, RefreshCw } from "lucide-react";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "../ui/dropdown-menu";
+import { Input } from "../ui/input";
 import type {
   ConnectionCapabilitiesView,
   ConnectionDraft,
@@ -13,6 +14,8 @@ import { useTranslationConnections } from "../../hooks/useTranslationConnections
 
 const KINDS = ["open_router", "open_code_go", "open_ai_compatible", "deterministic"] as const;
 const EFFORTS = ["none", "minimal", "low", "medium", "high"] as const;
+const fieldClass = "grid gap-1.5 text-sm font-medium";
+const selectClass = "h-9 w-full rounded-md border border-input bg-background px-3 text-sm shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50";
 
 const DECLARED: ConnectionCapabilitiesView = {
   model_discovery: true,
@@ -131,21 +134,21 @@ export function TranslationConnectionsSettings() {
     : null;
 
   return (
-    <section aria-label={t("translation.connections.title")} data-testid="connections-section" className="flex flex-col gap-3">
-      <div className="flex items-center gap-3">
-        <h3>{t("translation.connections.title")}</h3>
-        <button type="button" disabled={connections.busy} onClick={() => void connections.reload()}>
-          {t("translation.connections.reload")}
-        </button>
+    <section aria-label={t("translation.connections.title")} data-testid="connections-section" className="flex flex-col gap-5">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-sm font-semibold tracking-tight">{t("translation.connections.title")}</h3>
+        <Button type="button" variant="ghost" size="sm" disabled={connections.busy}
+          onClick={() => void connections.reload()}>
+          <RefreshCw aria-hidden="true" />{t("translation.connections.reload")}
+        </Button>
       </div>
-      <p>{t("translation.connections.machineLocal")}</p>
-      {connections.error && <p role="alert" className="text-destructive">{connections.error}</p>}
-      <ul aria-label={t("translation.connections.list")} className="flex flex-col gap-2">
+      {connections.error && <p role="alert" className="text-sm text-destructive">{connections.error}</p>}
+      <ul aria-label={t("translation.connections.list")} className="flex flex-col divide-y overflow-hidden rounded-lg border">
         {connections.view?.connections.map(connection => (
-          <li key={connection.id} data-testid={`connection-${connection.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5">
-            <strong>{connection.name}</strong>
-            <span className="text-sm text-muted-foreground">{t(`translation.connections.kind.${connection.kind}`)}</span>
-            <code className="text-xs">{connection.model}</code>
+          <li key={connection.id} data-testid={`connection-${connection.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2">
+            <strong className="font-medium">{connection.name}</strong>
+            <span className="text-xs text-muted-foreground">{t(`translation.connections.kind.${connection.kind}`)}</span>
+            <code className="text-xs text-muted-foreground">{connection.model}</code>
             {connection.context_window !== null && (
               <span className="text-xs text-muted-foreground">{t("translation.connections.windowShort", { tokens: connection.context_window })}</span>
             )}
@@ -181,7 +184,7 @@ export function TranslationConnectionsSettings() {
           </li>
         ))}
         {connections.view && connections.view.connections.length === 0 && (
-          <li>{t("translation.connections.empty")}</li>
+          <li className="px-3 py-3 text-sm text-muted-foreground">{t("translation.connections.empty")}</li>
         )}
       </ul>
 
@@ -196,9 +199,9 @@ export function TranslationConnectionsSettings() {
             <DialogTitle>{t("translation.connections.secretFor", { name: secretConnection?.name ?? "" })}</DialogTitle>
             <DialogDescription>{t("translation.connections.secretHint")}</DialogDescription>
           </DialogHeader>
-          <label className="flex flex-col gap-1 text-sm">
+          <label className={fieldClass}>
             {t("translation.connections.secret")}
-            <input
+            <Input
               type="password"
               autoComplete="off"
               aria-label={t("translation.connections.secretFor", { name: secretConnection?.name ?? "" })}
@@ -220,33 +223,38 @@ export function TranslationConnectionsSettings() {
         </DialogContent>
       </Dialog>
 
-      <fieldset className="flex flex-col gap-2">
-        <legend>{draft.id ? t("translation.connections.editing") : t("translation.connections.add")}</legend>
-        <label>{t("translation.connections.name")}
-          <input aria-label={t("translation.connections.name")} value={draft.name}
-            onChange={event => setDraft({ ...draft, name: event.target.value })} />
-        </label>
-        <label>{t("translation.connections.kindLabel")}
-          <select aria-label={t("translation.connections.kindLabel")} value={draft.kind}
-            onChange={event => {
-              modelsRequest.current += 1;
-              setModels([]);
-              setModelFilter("");
-              setDraft({
-                ...draft,
-                kind: event.target.value,
-                base_url: "",
-                model: "",
-                context_window: null,
-                api_key: null,
-              });
-            }}>
-            {KINDS.map(kind => <option key={kind} value={kind}>{t(`translation.connections.kind.${kind}`)}</option>)}
-          </select>
-        </label>
+      <fieldset className="flex flex-col gap-4 rounded-lg border bg-muted/10 p-4">
+        <legend className="px-1 text-sm font-semibold">{draft.id ? t("translation.connections.editing") : t("translation.connections.add")}</legend>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={fieldClass}>
+            {t("translation.connections.name")}
+            <Input aria-label={t("translation.connections.name")} value={draft.name}
+              onChange={event => setDraft({ ...draft, name: event.target.value })} />
+          </label>
+          <label className={fieldClass}>
+            {t("translation.connections.kindLabel")}
+            <select aria-label={t("translation.connections.kindLabel")} className={selectClass} value={draft.kind}
+              onChange={event => {
+                modelsRequest.current += 1;
+                setModels([]);
+                setModelFilter("");
+                setDraft({
+                  ...draft,
+                  kind: event.target.value,
+                  base_url: "",
+                  model: "",
+                  context_window: null,
+                  api_key: null,
+                });
+              }}>
+              {KINDS.map(kind => <option key={kind} value={kind}>{t(`translation.connections.kind.${kind}`)}</option>)}
+            </select>
+          </label>
+        </div>
         {draft.kind !== "deterministic" && (
-          <label>{t("translation.connections.apiKey")}
-            <input
+          <label className={fieldClass}>
+            {t("translation.connections.apiKey")}
+            <Input
               aria-label={t("translation.connections.apiKey")}
               type="password"
               autoComplete="off"
@@ -256,49 +264,53 @@ export function TranslationConnectionsSettings() {
             />
           </label>
         )}
-        <label>{t("translation.connections.model")}
+        <label className={fieldClass}>
+          {t("translation.connections.model")}
           <div className="flex items-center gap-2">
-            <input aria-label={t("translation.connections.model")} value={draft.model}
+            <Input aria-label={t("translation.connections.model")} className="min-w-0 flex-1" value={draft.model}
               placeholder={t("translation.connections.modelHint")}
               onChange={event => setDraft({ ...draft, model: event.target.value })} />
-            <button
-              type="button"
+            <Button type="button" variant="outline" size="sm" className="shrink-0"
               disabled={connections.busy || draft.kind === "deterministic" || !draft.capabilities.model_discovery}
-              onClick={() => void loadModels(draft)}
-            >
+              onClick={() => void loadModels(draft)}>
               {t("translation.connections.loadModels")}
-            </button>
+            </Button>
           </div>
         </label>
         {models.length > 0 && (
-          <div className="flex flex-col gap-2">
-            <label>{t("translation.connections.filterModels")}
-              <input
-                aria-label={t("translation.connections.filterModels")}
-                type="search"
-                value={modelFilter}
-                placeholder={t("translation.connections.filterModelsHint", { count: models.length })}
-                onChange={event => setModelFilter(event.target.value)}
-              />
-            </label>
-            <label>{t("translation.connections.availableModels")}
-              <select
-                aria-label={t("translation.connections.availableModels")}
-                value=""
-                disabled={filteredModels.length === 0}
-                onChange={event => chooseModel(event.target.value)}
-              >
-                <option value="">{filteredModels.length > 0
-                  ? t("translation.connections.chooseModel", { count: filteredModels.length })
-                  : t("translation.connections.noModelsMatch")}</option>
-                {filteredModels.map(model => (
-                  <option key={model.id} value={model.id}>
-                    {model.id}{model.context_window ? ` — ${model.context_window.toLocaleString()} tokens` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="text-sm">
+          <div className="flex flex-col gap-3 rounded-md border bg-background/60 p-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className={fieldClass}>
+                {t("translation.connections.filterModels")}
+                <Input
+                  aria-label={t("translation.connections.filterModels")}
+                  type="search"
+                  value={modelFilter}
+                  placeholder={t("translation.connections.filterModelsHint", { count: models.length })}
+                  onChange={event => setModelFilter(event.target.value)}
+                />
+              </label>
+              <label className={fieldClass}>
+                {t("translation.connections.availableModels")}
+                <select
+                  aria-label={t("translation.connections.availableModels")}
+                  className={selectClass}
+                  value=""
+                  disabled={filteredModels.length === 0}
+                  onChange={event => chooseModel(event.target.value)}
+                >
+                  <option value="">{filteredModels.length > 0
+                    ? t("translation.connections.chooseModel", { count: filteredModels.length })
+                    : t("translation.connections.noModelsMatch")}</option>
+                  {filteredModels.map(model => (
+                    <option key={model.id} value={model.id}>
+                      {model.id}{model.context_window ? ` — ${model.context_window.toLocaleString()} tokens` : ""}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <p className="text-xs text-muted-foreground">
               {t("translation.connections.modelsShown", {
                 shown: filteredModels.length,
                 total: models.length,
@@ -307,16 +319,18 @@ export function TranslationConnectionsSettings() {
           </div>
         )}
         {/* Everything below is tuning. A first connection only needs a provider and a model. */}
-        <details data-testid="advanced-settings">
-          <summary>{t("translation.connections.advanced")}</summary>
-          <div className="flex flex-col gap-2 pt-2">
-            <label>{t("translation.connections.endpoint")}
-              <input aria-label={t("translation.connections.endpoint")} value={draft.base_url}
+        <details data-testid="advanced-settings" className="rounded-md border bg-background/60 px-3 py-2">
+          <summary className="cursor-pointer select-none text-sm font-medium">{t("translation.connections.advanced")}</summary>
+          <div className="grid gap-3 pt-3 sm:grid-cols-3">
+            <label className={fieldClass}>
+              {t("translation.connections.endpoint")}
+              <Input aria-label={t("translation.connections.endpoint")} value={draft.base_url}
                 placeholder={t("translation.connections.endpointHint")}
                 onChange={event => setDraft({ ...draft, base_url: event.target.value })} />
             </label>
-            <label>{t("translation.connections.contextWindow")}
-              <input aria-label={t("translation.connections.contextWindow")} type="number" min={1}
+            <label className={fieldClass}>
+              {t("translation.connections.contextWindow")}
+              <Input aria-label={t("translation.connections.contextWindow")} type="number" min={1}
                 placeholder={t("translation.connections.contextWindowHint")}
                 value={draft.context_window ?? ""}
                 onChange={event => setDraft({
@@ -324,8 +338,9 @@ export function TranslationConnectionsSettings() {
                   context_window: event.target.value.trim() === "" ? null : Number(event.target.value),
                 })} />
             </label>
-            <label>{t("translation.connections.reasoningEffort")}
-              <select aria-label={t("translation.connections.reasoningEffort")}
+            <label className={fieldClass}>
+              {t("translation.connections.reasoningEffort")}
+              <select aria-label={t("translation.connections.reasoningEffort")} className={selectClass}
                 value={draft.reasoning_effort ?? ""}
                 onChange={event => setDraft({ ...draft, reasoning_effort: event.target.value || null })}>
                 <option value="">{t("translation.connections.effort.endpointDefault")}</option>
@@ -336,31 +351,37 @@ export function TranslationConnectionsSettings() {
             </label>
           </div>
         </details>
-        <Button type="button" disabled={connections.busy || !connections.view} onClick={() => void save()}>
-          {t("translation.connections.save")}
-        </Button>
-        {connections.view?.revision && (
-          <p className="text-sm">{t("translation.connections.revision")}: <code>{connections.view.revision}</code></p>
-        )}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {connections.view?.revision && (
+            <p className="text-xs text-muted-foreground">{t("translation.connections.revision")}: <code>{connections.view.revision}</code></p>
+          )}
+          <Button type="button" className="ml-auto" disabled={connections.busy || !connections.view} onClick={() => void save()}>
+            {t("translation.connections.save")}
+          </Button>
+        </div>
       </fieldset>
 
-      <fieldset className="flex flex-col gap-2">
-        <legend>{t("translation.connections.roles")}</legend>
-        {(["translator", "assessor", "knowledge"] as const).map(role => (
-          <label key={role}>{t(`translation.connections.role.${role}`)}
-            <select
-              aria-label={t(`translation.connections.role.${role}`)}
-              disabled={connections.busy}
-              value={connections.view?.roles[role] ?? ""}
-              onChange={event => void connections.setRole(role, event.target.value || null)}
-            >
-              <option value="">{t("translation.connections.noRole")}</option>
-              {connections.view?.connections.map(connection => (
-                <option key={connection.id} value={connection.id}>{connection.name}</option>
-              ))}
-            </select>
-          </label>
-        ))}
+      <fieldset className="flex flex-col gap-3 rounded-lg border bg-muted/10 p-4">
+        <legend className="px-1 text-sm font-semibold">{t("translation.connections.roles")}</legend>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {(["translator", "assessor", "knowledge"] as const).map(role => (
+            <label key={role} className={fieldClass}>
+              {t(`translation.connections.role.${role}`)}
+              <select
+                aria-label={t(`translation.connections.role.${role}`)}
+                className={selectClass}
+                disabled={connections.busy}
+                value={connections.view?.roles[role] ?? ""}
+                onChange={event => void connections.setRole(role, event.target.value || null)}
+              >
+                <option value="">{t("translation.connections.noRole")}</option>
+                {connections.view?.connections.map(connection => (
+                  <option key={connection.id} value={connection.id}>{connection.name}</option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </div>
       </fieldset>
     </section>
   );

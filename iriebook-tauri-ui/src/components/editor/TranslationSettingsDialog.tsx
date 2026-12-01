@@ -17,7 +17,7 @@ export function TranslationSettingsDialog({ open, onOpenChange }: {
       <DialogContent className="max-h-[85vh] max-w-3xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("translation.settings.title")}</DialogTitle>
-          <DialogDescription>{t("translation.connections.machineLocal")}</DialogDescription>
+          <DialogDescription>{t("translation.settings.description")}</DialogDescription>
         </DialogHeader>
         <TranslationConnectionsSettings />
       </DialogContent>
