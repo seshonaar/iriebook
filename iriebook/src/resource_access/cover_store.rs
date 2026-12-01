@@ -59,10 +59,10 @@ pub fn ensure_cover_store(book_path: &Path) -> Result<(), IrieBookError> {
 
 pub fn load_cover_config(book_path: &Path) -> Result<Option<CoverConfig>, IrieBookError> {
     let path = config_path(book_path);
+    ensure_safe_under_book(book_path, &path)?;
     if !path.is_file() {
         return Ok(None);
     }
-    ensure_safe_under_book(book_path, &path)?;
     let bytes = fs::read(&path).map_err(|source| IrieBookError::FileRead {
         path: path.display().to_string(),
         source,

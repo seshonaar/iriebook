@@ -362,10 +362,12 @@ owed. No native run starts before that handoff.
 - Book-local cover storage landed: versioned `config.json`, atomic writes,
   book-relative template copy with SHA-256 identity, verified template loading
   that requires a regular file and refuses symlinks or escapes, and the pure
-  `never_exported | current | out_of_date | missing` freshness policy. The
-  comparison is explicit over every typed snapshot field, including binding,
-  output standard, and geometry/render revisions. The storage keeps generated
-  exports separate from the ebook and print-profile artwork.
+  `never_exported | current | out_of_date | missing` freshness policy. Freshness
+  uses derived equality over the composed snapshot: page count, flattened print
+  setup, output standard, geometry/render revisions, template hash, and metadata. A
+  new field participates structurally; there is no hand-written comparator. The
+  storage keeps generated exports separate from the ebook and print-profile
+  artwork.
 - E2E readiness matrix updated at `b4aded3`: controls pinned but not implemented;
   storage schema and CLI contract documented; adapter injectable in core with
   app-config wiring pending; UI error codes named with manager projection

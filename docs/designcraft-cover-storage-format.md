@@ -141,7 +141,8 @@ never stores GSM or infers thickness from paper weight.
 - The snapshot compares the entire typed print setup, PDF standard,
   geometry/render-contract versions, template hash, and merged metadata. The setup
   is flattened into the version-1 JSON shape, so adding a setup field participates
-  structurally in freshness without a schema change. A label change is
+  structurally in freshness without a schema change. Freshness is derived
+  snapshot equality, not a hand-written field list. A label change is
   intentionally out of date even when the numeric geometry is unchanged: it
   identifies a different physical product.
 - The config never stores the DesignCraft executable path. That is app

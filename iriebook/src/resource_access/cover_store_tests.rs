@@ -119,6 +119,21 @@ fn a_symlink_escape_is_refused() {
 
 #[cfg(unix)]
 #[test]
+fn a_symlinked_config_pointing_to_a_directory_is_refused_not_reported_absent() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let outside = TempDir::new().unwrap();
+    let link = config_path(&book);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(outside.path(), &link).unwrap();
+
+    let error = load_cover_config(&book).unwrap_err();
+    assert!(error.to_string().contains("symlink"), "{error}");
+}
+
+#[cfg(unix)]
+#[test]
 fn a_symlink_template_is_refused_even_when_it_points_inside_the_book() {
     let directory = TempDir::new().unwrap();
     let book = directory.path().join("book.md");

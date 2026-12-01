@@ -120,18 +120,6 @@ impl CoverExportSnapshot {
             metadata,
         }
     }
-
-    /// Compare every persisted input field explicitly. A new snapshot field must be
-    /// added here; relying on struct equality alone makes omissions easy to miss.
-    pub fn same_inputs(&self, other: &Self) -> bool {
-        self.page_count == other.page_count
-            && self.setup == other.setup
-            && self.pdf_standard == other.pdf_standard
-            && self.geometry_version == other.geometry_version
-            && self.render_contract_version == other.render_contract_version
-            && self.template_sha256 == other.template_sha256
-            && self.metadata == other.metadata
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -182,7 +170,7 @@ pub fn cover_export_state(
     if !export_exists {
         return CoverExportState::Missing;
     }
-    if last.snapshot.same_inputs(current) {
+    if &last.snapshot == current {
         CoverExportState::Current
     } else {
         CoverExportState::OutOfDate
