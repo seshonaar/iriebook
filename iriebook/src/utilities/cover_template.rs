@@ -49,29 +49,3 @@ pub struct TemplateFacts {
     pub panels: Vec<TemplatePanelFact>,
     pub fields: Vec<TemplateField>,
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TemplateProblemKind {
-    PageCount,
-    FacingPages,
-    FoldGuides,
-    Baseline,
-    MissingPanel,
-    MissingField,
-    FieldPlacement,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TemplateProblem {
-    pub kind: TemplateProblemKind,
-    pub message: String,
-}
-
-impl TemplateProblem {
-    pub fn new(kind: TemplateProblemKind, message: impl Into<String>) -> Self {
-        Self {
-            kind,
-            message: message.into(),
-        }
-    }
-}

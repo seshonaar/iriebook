@@ -1,7 +1,5 @@
 use super::*;
-use crate::utilities::cover_template::{
-    TemplateFacts, TemplateField, TemplatePanelFact, TemplateProblemKind,
-};
+use crate::utilities::cover_template::{TemplateFacts, TemplateField, TemplatePanelFact};
 use crate::utilities::print_cover::*;
 use proptest::prelude::*;
 
@@ -381,15 +379,23 @@ fn template_conformance_reports_missing_roles_and_field_placement() {
     title.uses = 1;
 
     let problems = check_template_conformance(&facts, six_by_nine());
-    assert!(problems.iter().any(|problem| {
-        problem.kind == TemplateProblemKind::MissingPanel && problem.message.contains("spine")
-    }));
-    assert!(problems.iter().any(|problem| {
-        problem.kind == TemplateProblemKind::MissingField && problem.message.contains("Author")
-    }));
-    assert!(problems.iter().any(|problem| {
-        problem.kind == TemplateProblemKind::FieldPlacement && problem.message.contains("Title")
-    }));
+    assert!(problems.iter().any(|problem| matches!(
+        problem,
+        PrintCoverError::TemplateMissingPanel {
+            role: PanelRole::Spine
+        }
+    )));
+    assert!(problems.iter().any(|problem| matches!(
+        problem,
+        PrintCoverError::TemplateMissingField { field: "Author" }
+    )));
+    assert!(problems.iter().any(|problem| matches!(
+        problem,
+        PrintCoverError::TemplateFieldPlacement {
+            field: "Title",
+            uses: 1
+        }
+    )));
 }
 
 #[test]
@@ -403,17 +409,17 @@ fn template_conformance_reports_page_facing_and_guide_problems() {
     assert!(
         problems
             .iter()
-            .any(|problem| problem.kind == TemplateProblemKind::PageCount)
+            .any(|problem| matches!(problem, PrintCoverError::TemplatePageCount { .. }))
     );
     assert!(
         problems
             .iter()
-            .any(|problem| problem.kind == TemplateProblemKind::FacingPages)
+            .any(|problem| matches!(problem, PrintCoverError::TemplateFacingPages))
     );
     assert!(
         problems
             .iter()
-            .any(|problem| problem.kind == TemplateProblemKind::FoldGuides)
+            .any(|problem| matches!(problem, PrintCoverError::TemplateFoldGuides { .. }))
     );
 }
 

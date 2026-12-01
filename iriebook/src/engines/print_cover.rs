@@ -3,7 +3,7 @@
 //! Neutral value types live in `utilities::print_cover`; this engine owns the
 //! printer-independent arithmetic and safe-area checks.
 
-use crate::utilities::cover_template::{TemplateFacts, TemplateProblem, TemplateProblemKind};
+use crate::utilities::cover_template::TemplateFacts;
 use crate::utilities::print_cover::{
     Bleed, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PaperTrim, PaperbackBinding,
     PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect, PrintCoverError, Rect, RectOverflow,
@@ -305,72 +305,45 @@ fn approximately_equal(left: f64, right: f64, tolerance: f64) -> bool {
 ///
 /// This is the conformance owner. The DesignCraft adapter only reports the
 /// page, guides, panel roles, and merge fields; it does not decide validity.
-pub fn check_template_conformance(facts: &TemplateFacts, trim: PaperTrim) -> Vec<TemplateProblem> {
+pub fn check_template_conformance(facts: &TemplateFacts, trim: PaperTrim) -> Vec<PrintCoverError> {
     let mut problems = Vec::new();
     if facts.page_count != 1 {
-        problems.push(TemplateProblem::new(
-            TemplateProblemKind::PageCount,
-            format!(
-                "Template must contain exactly one wrap page; found {}",
-                facts.page_count
-            ),
-        ));
+        problems.push(PrintCoverError::TemplatePageCount {
+            found: facts.page_count,
+        });
     }
     if facts.facing_pages {
-        problems.push(TemplateProblem::new(
-            TemplateProblemKind::FacingPages,
-            "Template is a facing-page document; a paperback wrap needs one non-facing page",
-        ));
+        problems.push(PrintCoverError::TemplateFacingPages);
     }
-
     if let Err(error) = read_template_baseline(
         trim,
         facts.page_width_pt,
         facts.page_height_pt,
         &facts.fold_guides_x_pt,
     ) {
-        let kind = match error {
-            PrintCoverError::TemplateFoldGuides { .. }
-            | PrintCoverError::TemplateFoldGuideOrder
-            | PrintCoverError::TemplateFoldGuideOutsidePage => TemplateProblemKind::FoldGuides,
-            _ => TemplateProblemKind::Baseline,
-        };
-        problems.push(TemplateProblem::new(kind, error.to_string()));
+        problems.push(error);
     }
-
     for role in PanelRole::ALL {
         if !facts.panels.iter().any(|panel| panel.role == Some(role)) {
-            problems.push(TemplateProblem::new(
-                TemplateProblemKind::MissingPanel,
-                format!(
-                    "Template is missing the named region or group \"{}\"",
-                    role.name()
-                ),
-            ));
+            problems.push(PrintCoverError::TemplateMissingPanel { role });
         }
     }
-
     for required in ["Title", "Author"] {
         match facts
             .fields
             .iter()
             .find(|field| field.name.eq_ignore_ascii_case(required))
         {
-            None => problems.push(TemplateProblem::new(
-                TemplateProblemKind::MissingField,
-                format!("Template is missing the data-merge field \"{required}\""),
-            )),
-            Some(field) if field.uses < 2 => problems.push(TemplateProblem::new(
-                TemplateProblemKind::FieldPlacement,
-                format!(
-                    "Template field \"{required}\" is used {} time(s); bind it on both the front and the spine",
-                    field.uses
-                ),
-            )),
+            None => problems.push(PrintCoverError::TemplateMissingField { field: required }),
+            Some(field) if field.uses < 2 => {
+                problems.push(PrintCoverError::TemplateFieldPlacement {
+                    field: required,
+                    uses: field.uses,
+                });
+            }
             Some(_) => {}
         }
     }
-
     problems
 }
 

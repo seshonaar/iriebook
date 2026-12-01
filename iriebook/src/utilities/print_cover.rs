@@ -299,6 +299,14 @@ pub enum PrintCoverError {
     TemplatePageCount { found: u32 },
     #[error("A paperback wrap template cannot be a facing-page document")]
     TemplateFacingPages,
+    #[error("Template is missing the named region or group {role:?}")]
+    TemplateMissingPanel { role: PanelRole },
+    #[error("Template is missing required data field {field}")]
+    TemplateMissingField { field: &'static str },
+    #[error(
+        "Template field {field} is used {uses} time(s); bind it on both the front and the spine"
+    )]
+    TemplateFieldPlacement { field: &'static str, uses: u32 },
     #[error("Template page height {found_mm:.2} mm does not match trim height {expected_mm:.2} mm")]
     TemplateHeight { expected_mm: f64, found_mm: f64 },
     #[error("Template {panel} panel is {found_mm:.2} mm; expected {expected_mm:.2} mm")]
