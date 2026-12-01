@@ -45,16 +45,19 @@ impl BookUIManager {
         }
     }
 
-    /// Get or create engine for a specific book
-    pub fn get_or_create_engine(&mut self, book_path: &Path) -> Arc<dyn CoverLoadingEngine> {
-        // Find existing engine
-        if let Some((_, engine)) = self.engines.iter().find(|(p, _)| p == book_path) {
+    /// Get or create the engine for a book's current cover path.
+    ///
+    /// The key is the cover path because that is what the engine loads and what
+    /// a cover replacement changes. Callers must not key this by the manuscript
+    /// path: the engine would then reject the cover path as a mismatch.
+    pub fn get_or_create_engine(&mut self, cover_path: &Path) -> Arc<dyn CoverLoadingEngine> {
+        if let Some((_, engine)) = self.engines.iter().find(|(path, _)| path == cover_path) {
             return engine.clone();
         }
 
-        // Create new engine
-        let engine = self.create_engine(book_path);
-        self.engines.push((book_path.to_path_buf(), engine.clone()));
+        let engine = self.create_engine(cover_path);
+        self.engines
+            .push((cover_path.to_path_buf(), engine.clone()));
         engine
     }
 
@@ -63,13 +66,13 @@ impl BookUIManager {
         self.engines.clear();
     }
 
-    fn remove_engine(&mut self, book_path: &Path) {
-        self.engines.retain(|(path, _)| path != book_path);
+    fn remove_engine(&mut self, cover_path: &Path) {
+        self.engines.retain(|(path, _)| path != cover_path);
     }
 
-    /// Get thumbnail for a book's cover
-    pub fn get_thumbnail(&mut self, book_path: &Path, cover_path: &Path) -> CoverStatus {
-        let engine = self.get_or_create_engine(book_path);
+    /// Get thumbnail for a cover path. The path is the engine key.
+    pub fn get_thumbnail(&mut self, cover_path: &Path) -> CoverStatus {
+        let engine = self.get_or_create_engine(cover_path);
         engine.get_thumbnail(cover_path)
     }
 
@@ -89,7 +92,7 @@ impl BookUIManager {
         }
 
         self.remove_engine(&cover_path);
-        let _ = self.get_thumbnail(&cover_path, &cover_path);
+        let _ = self.get_thumbnail(&cover_path);
 
         Ok(())
     }
@@ -102,11 +105,10 @@ mod tests {
     #[test]
     fn test_manager_creates_engine_on_first_request() {
         let mut manager = BookUIManager::new(true); // Use mock engine for test
-        let book_path = PathBuf::from("/test/book.md");
         let cover_path = PathBuf::from("/test/cover.jpg");
 
         // First request should create engine and return NotStarted (mock default)
-        let status = manager.get_thumbnail(&book_path, &cover_path);
+        let status = manager.get_thumbnail(&cover_path);
         assert!(matches!(status, CoverStatus::NotStarted));
 
         // Engine should be stored
@@ -116,15 +118,14 @@ mod tests {
     #[test]
     fn test_manager_reuses_existing_engine() {
         let mut manager = BookUIManager::new(true); // Use mock engine for test
-        let book_path = PathBuf::from("/test/book.md");
         let cover_path = PathBuf::from("/test/cover.jpg");
 
         // First request
-        let status1 = manager.get_thumbnail(&book_path, &cover_path);
+        let status1 = manager.get_thumbnail(&cover_path);
         let len1 = manager.engines.len();
 
-        // Second request with same book
-        let status2 = manager.get_thumbnail(&book_path, &cover_path);
+        // Second request with the same cover path
+        let status2 = manager.get_thumbnail(&cover_path);
         let len2 = manager.engines.len();
 
         // Mock engine returns NotStarted for new requests
@@ -138,11 +139,10 @@ mod tests {
     #[test]
     fn test_manager_clears_engines() {
         let mut manager = BookUIManager::new(true); // Use mock engine for test
-        let book_path = PathBuf::from("/test/book.md");
         let cover_path = PathBuf::from("/test/cover.jpg");
 
         // Create an engine
-        manager.get_thumbnail(&book_path, &cover_path);
+        manager.get_thumbnail(&cover_path);
         assert_eq!(manager.engines.len(), 1);
 
         // Clear engines
@@ -153,32 +153,29 @@ mod tests {
     #[test]
     fn test_manager_uses_mock_engine() {
         let mut manager = BookUIManager::new(true);
-        let book_path = PathBuf::from("/test/book.md");
         let cover_path = PathBuf::from("/test/cover.jpg");
 
         // Mock engine should return NotStarted by default
-        let status = manager.get_thumbnail(&book_path, &cover_path);
+        let status = manager.get_thumbnail(&cover_path);
         assert!(matches!(status, CoverStatus::NotStarted));
     }
 
     #[test]
     fn test_manager_creates_separate_engines() {
         let mut manager = BookUIManager::new(true); // Use mock engine for test
-        let book_path1 = PathBuf::from("/test/book1.md");
-        let book_path2 = PathBuf::from("/test/book2.md");
         let cover_path1 = PathBuf::from("/test/cover1.jpg");
         let cover_path2 = PathBuf::from("/test/cover2.jpg");
 
-        // Create engines for different books
-        manager.get_thumbnail(&book_path1, &cover_path1);
-        manager.get_thumbnail(&book_path2, &cover_path2);
+        // Create engines for different covers
+        manager.get_thumbnail(&cover_path1);
+        manager.get_thumbnail(&cover_path2);
 
         // Should have two engines
         assert_eq!(manager.engines.len(), 2);
     }
 
     #[test]
-    fn test_replace_cover_image_resets_engine() {
+    fn test_replace_cover_image_resets_cover_keyed_engine() {
         let temp_dir = tempfile::TempDir::new().unwrap();
         let book_path = temp_dir.path().join("book.md");
         std::fs::write(&book_path, "# Test").unwrap();
@@ -190,7 +187,8 @@ mod tests {
         let cover_path = temp_dir.path().join("cover.jpg");
         let mut manager = BookUIManager::new(true);
 
-        let _ = manager.get_thumbnail(&cover_path, &cover_path);
+        let _ = manager.get_thumbnail(&cover_path);
+        assert_eq!(manager.engines[0].0, cover_path);
         let initial_engine = manager.engines[0].1.clone();
 
         manager
@@ -198,6 +196,7 @@ mod tests {
             .unwrap();
 
         assert_eq!(manager.engines.len(), 1);
+        assert_eq!(manager.engines[0].0, cover_path);
         let new_engine = manager.engines[0].1.clone();
         assert!(!Arc::ptr_eq(&initial_engine, &new_engine));
     }

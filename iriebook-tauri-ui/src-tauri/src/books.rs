@@ -7,10 +7,10 @@ use iriebook_ui_common::{
     AddBookError, AddBookErrorCode, AddBookResult, AnalysisResponse, BatchProcessor, BookConfig,
     BookListChangedEvent, BookMetadata, BookOutputLink, ChangeBookResult, CoverReloadEvent,
     CoverStatus, PdfProfileState, ProcessingUpdateEvent, add_book_with_rescan, book_scanner,
-    change_book_with_rescan, check_for_duplicate, collect_distinct_authors, collect_distinct_series,
-    delete_book_with_rescan, get_available_book_outputs, get_pdf_profile_state, load_book_config,
-    load_metadata, replace_pdf_profile_image_slot, save_book_config, save_metadata,
-    set_active_pdf_profile,
+    change_book_with_rescan, check_for_duplicate, collect_distinct_authors,
+    collect_distinct_series, delete_book_with_rescan, get_available_book_outputs,
+    get_pdf_profile_state, load_book_config, load_metadata, replace_pdf_profile_image_slot,
+    save_book_config, save_metadata, set_active_pdf_profile,
 };
 use std::path::PathBuf;
 use tauri::State;
@@ -71,7 +71,7 @@ pub fn load_cover_image(
 
     let manager = app_state.book_ui_manager();
     let mut book_ui_manager = manager.lock().unwrap();
-    let status = book_ui_manager.get_thumbnail(&path, &path);
+    let status = book_ui_manager.get_thumbnail(&path);
 
     Ok(status)
 }
