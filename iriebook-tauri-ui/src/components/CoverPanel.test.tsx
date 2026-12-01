@@ -1,0 +1,193 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { CoverPanel } from "./CoverPanel";
+import { commands, type CoverPanelState } from "../bindings";
+
+const mockedCommands = vi.mocked(commands);
+
+const panelState: CoverPanelState = {
+  template: {
+    path: ".iriebook/covers/template.designcraft",
+    sha256: "a".repeat(64),
+    present: true,
+    problem: null,
+  },
+  setup: {
+    binding: "perfect_bound",
+    printer: "Synthetic Printer",
+    interior_paper: "Cream 80gsm",
+    cover_stock: "Matte 300gsm",
+    cover_finish: "Matte",
+    trim_width_mm: 152.4,
+    trim_height_mm: 228.6,
+    bleed_mm: 3.175,
+    bleed_uniform: true,
+    fold_safety_mm: 5,
+    minimum_spine_lettering_mm: 6.35,
+    spine_mode: "given",
+    spine_width_mm: 19.05,
+    thickness_per_page_mm: null,
+    leaf_caliper_mm: null,
+    allowance_mm: null,
+    page_count: 320,
+  },
+  export_state: "never_exported",
+  last_export: null,
+  effective_cover: "book_root",
+  legacy_profile_artwork: "absent",
+  effective_cover_path: "/tmp/book/cover.jpg",
+  preview_path: null,
+  preview_revision: null,
+};
+
+describe("CoverPanel", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    mockedCommands.coverPanelState.mockResolvedValue({
+      status: "ok",
+      data: panelState,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+  });
+
+  it("renders the pinned cover locators and observed cover facts", async () => {
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    expect(await screen.findByTestId("cover-print-setup")).toBeInTheDocument();
+    for (const testId of [
+      "cover-template-picker",
+      "cover-ebook-preview",
+      "cover-use-as-ebook",
+      "cover-printer",
+      "cover-binding",
+      "cover-interior-paper",
+      "cover-cover-stock",
+      "cover-cover-finish",
+      "cover-trim-width",
+      "cover-trim-height",
+      "cover-bleed",
+      "cover-fold-safety",
+      "cover-min-spine-lettering",
+      "cover-spine-mode",
+      "cover-spine-width",
+      "cover-thickness-per-page",
+      "cover-leaf-caliper",
+      "cover-spine-allowance",
+      "cover-page-count",
+      "cover-wrap-preview",
+      "cover-wrap-export",
+      "cover-export-facts",
+      "cover-adoption-state",
+      "cover-effective-cover",
+      "cover-legacy-profile-artwork",
+      "cover-export-state",
+    ]) {
+      expect(screen.getByTestId(testId)).toBeInTheDocument();
+    }
+
+    expect(screen.getByTestId("cover-effective-cover")).toHaveAttribute(
+      "data-state",
+      "book_root"
+    );
+    expect(screen.getByTestId("cover-legacy-profile-artwork")).toHaveAttribute(
+      "data-state",
+      "absent"
+    );
+    expect(screen.getByTestId("cover-export-state")).toHaveAttribute(
+      "data-state",
+      "never_exported"
+    );
+    expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute(
+      "data-state",
+      "preview"
+    );
+    expect(screen.getByTestId("cover-use-as-ebook")).toHaveAccessibleName(
+      "Use as ebook cover"
+    );
+  });
+
+  it("previews, adopts, and reports the adopted state", async () => {
+    const onAdopted = vi.fn();
+    mockedCommands.coverPreviewFront.mockResolvedValue({
+      status: "ok",
+      data: {
+        path: "/tmp/book/.iriebook/covers/previews/front.png",
+        width_px: 864,
+        height_px: 1296,
+        template_sha256: "a".repeat(64),
+        revision: "42",
+      },
+    });
+    mockedCommands.coverAdoptFront.mockResolvedValue({
+      status: "ok",
+      data: { ...panelState, effective_cover_path: "/tmp/book/cover.jpg" },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" onAdopted={onAdopted} />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId("cover-ebook-preview"));
+    await waitFor(() =>
+      expect(mockedCommands.coverPreviewFront).toHaveBeenCalledWith("/tmp/book.md")
+    );
+    expect(screen.getByTestId("cover-ebook-preview-image")).toBeInTheDocument();
+
+    await user.click(screen.getByTestId("cover-use-as-ebook"));
+    await waitFor(() =>
+      expect(mockedCommands.coverAdoptFront).toHaveBeenCalledWith("/tmp/book.md")
+    );
+    expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute(
+      "data-state",
+      "adopted"
+    );
+    expect(onAdopted).toHaveBeenCalledWith("/tmp/book/cover.jpg");
+  });
+
+  it("surfaces typed error codes from the workflow", async () => {
+    mockedCommands.coverPreviewFront.mockResolvedValue({
+      status: "error",
+      error: { code: "overset", message: "spine author does not fit" },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("cover-ebook-preview"));
+
+    const error = await screen.findByTestId("cover-error");
+    expect(error).toHaveAttribute("data-error-code", "overset");
+    expect(error).toHaveTextContent("spine author does not fit");
+  });
+
+  it("saves the setup with string measurements and the chosen template", async () => {
+    mockedCommands.selectFile.mockResolvedValue({
+      status: "ok",
+      data: "/tmp/book/template.designcraft",
+    });
+    mockedCommands.coverSaveSetup.mockResolvedValue({
+      status: "ok",
+      data: panelState,
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId("cover-template-picker"));
+    await user.click(screen.getByTestId("cover-save-setup"));
+
+    await waitFor(() =>
+      expect(mockedCommands.coverSaveSetup).toHaveBeenCalledWith(
+        "/tmp/book.md",
+        expect.objectContaining({
+          trim_width_mm: "152.4",
+          spine_mode: "given",
+          page_count: "320",
+          template_source: "/tmp/book/template.designcraft",
+        })
+      )
+    );
+  });
+});

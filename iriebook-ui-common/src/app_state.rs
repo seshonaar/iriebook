@@ -17,10 +17,11 @@ use iriebook::engines::translation::contracts::{
 use iriebook::engines::validation::validator::Validator;
 use iriebook::engines::{default_google_docs_image_expander, default_image_reference_validator};
 use iriebook::managers::{
-    diff_manager::DiffManager, ebook_publication::EbookPublicationManager,
-    edition_manager::EditionManager, editorial_drafts::EditorialDraftManager,
-    editorial_manager::EditorialManager, epub_import::EpubImportManager,
-    google_docs_sync::GoogleDocsSyncManager, publication_attempt::PublicationAttemptManager,
+    cover_workflow::CoverWorkflow, diff_manager::DiffManager,
+    ebook_publication::EbookPublicationManager, edition_manager::EditionManager,
+    editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
+    epub_import::EpubImportManager, google_docs_sync::GoogleDocsSyncManager,
+    publication_attempt::PublicationAttemptManager,
     publication_readiness::PublicationReadinessManager, repository_manager::RepositoryManager,
     source_coverage::SourceCoverageManager, source_structure::SourceStructureManager,
 };
@@ -31,6 +32,7 @@ use iriebook::resource_access::traits::{
 use iriebook::resource_access::{
     archive::ZipArchiver,
     calibre::CalibreConverter,
+    designcraft::DesignCraftCli,
     diff_source::DiffSource,
     git::GitClient,
     github_auth::GitHubAuthenticator,
@@ -91,6 +93,7 @@ pub struct AppState {
     google_docs_client: Arc<dyn GoogleDocsAccess>,
     ebook_publication_manager: Arc<EbookPublicationManager>,
     book_ui_manager: Arc<Mutex<BookUIManager>>,
+    cover_workflow: Arc<CoverWorkflow>,
     calibre_access: Arc<dyn CalibreAccess>,
     series_candidate_provider: Arc<dyn SeriesCandidateProvider>,
 }
@@ -129,6 +132,7 @@ pub struct AppStateBuilder {
     series_candidate_provider: Option<Arc<dyn SeriesCandidateProvider>>,
     source_folder_locator: Option<Arc<dyn SourceFolderLocator>>,
     epub_import_manager: Option<Arc<EpubImportManager>>,
+    cover_workflow: Option<Arc<CoverWorkflow>>,
     // Engine traits
     validator: Option<Arc<dyn ValidatorEngine>>,
     quote_fixer: Option<Arc<dyn QuoteFixerEngine>>,
@@ -170,6 +174,7 @@ impl AppStateBuilder {
             series_candidate_provider: None,
             source_folder_locator: None,
             epub_import_manager: None,
+            cover_workflow: None,
             validator: None,
             quote_fixer: None,
             whitespace_trimmer: None,
@@ -187,6 +192,12 @@ impl AppStateBuilder {
     /// Set the workspace path (required)
     pub fn workspace_path(mut self, path: PathBuf) -> Self {
         self.workspace_path = Some(path);
+        self
+    }
+
+    /// Inject the cover workflow. Production uses the DesignCraft CLI adapter.
+    pub fn with_cover_workflow(mut self, workflow: Arc<CoverWorkflow>) -> Self {
+        self.cover_workflow = Some(workflow);
         self
     }
 
@@ -545,6 +556,15 @@ impl AppStateBuilder {
                 ebook_publication_manager.clone(),
             ));
         let book_ui_manager = Arc::new(Mutex::new(BookUIManager::new(self.use_mock_book_ui)));
+        let cover_workflow = self.cover_workflow.unwrap_or_else(|| {
+            let cli = DesignCraftCli::from_path();
+            Arc::new(CoverWorkflow::new(
+                Arc::new(cli.clone()),
+                Arc::new(cli.clone()),
+                Arc::new(cli.clone()),
+                Arc::new(cli),
+            ))
+        });
 
         let generation_locks =
             Arc::new(iriebook::managers::generation_locks::ChapterGenerationLocks::new());
@@ -648,6 +668,7 @@ impl AppStateBuilder {
             google_docs_client: google_docs_access,
             ebook_publication_manager,
             book_ui_manager,
+            cover_workflow,
             calibre_access,
             series_candidate_provider,
         }
@@ -791,6 +812,11 @@ impl AppState {
         self.book_ui_manager.clone()
     }
 
+    /// Get the cover workflow for ebook front and wrap operations
+    pub fn cover_workflow(&self) -> Arc<CoverWorkflow> {
+        self.cover_workflow.clone()
+    }
+
     /// Get series candidate provider
     pub fn series_candidate_provider(&self) -> Arc<dyn SeriesCandidateProvider> {
         self.series_candidate_provider.clone()
@@ -819,6 +845,8 @@ mod tests {
         let _docs_client = app_state.google_docs_client();
         let _publication = app_state.publication();
         let _publication_preview = app_state.publication_preview();
+        let cover = app_state.cover_workflow();
+        assert!(Arc::ptr_eq(&cover, &app_state.cover_workflow()));
     }
 
     #[test]

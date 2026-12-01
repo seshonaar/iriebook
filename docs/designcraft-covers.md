@@ -180,7 +180,7 @@ printer accepts PDF/X-4.
 | DesignCraft CLI protocol, document inspection, merge, transforms, render, PDF validation | DesignCraft resource adapter behind capability-specific ports |
 | Book-local configuration and durable writes; existing cover replacement | File resource access |
 | Effective-cover projection (observed precedence) | Pure utilities projection |
-| Interior facts (trim, page count) | Injected interior-facts port |
+| Interior facts (trim, page count) | Typed `InteriorFacts` through the wrap workflow; operator page count now, reader later |
 | Metadata-to-merge-field mapping and export freshness | Pure utilities policy |
 | Loading edition data, coordinating validation and staging, preview, adoption and export | Cover workflow manager |
 | Desktop state and commands | UI-common view adapters, thin Tauri commands and React Cover panel |
@@ -189,10 +189,11 @@ PDF interior profile configuration and the ebook publication manager do not need
 to know how DesignCraft renders a wrap. Use the existing cover path for adoption
 and keep print wrap export separate.
 
-## First UI readiness contract (planned)
+## First UI readiness contract
 
-Not implemented yet. These names are the handoff contract; a change requires
-updating the acceptance plan. The panel is opened from the selected book/edition.
+Implemented. These names are the handoff contract; a change requires updating
+the acceptance plan. The panel is opened from the selected book or translation
+edition. The panel is opened from the selected book/edition.
 
 | Purpose | Stable locator |
 |---|---|
@@ -301,11 +302,11 @@ owed. No native run starts before that handoff.
   and zero preflight errors/warnings. Current HEAD reports neutral facts and lets
   the engine own conformance; the earlier `missing_regions` surface was removed in
   the R1 correction. The named-region development blocker is cleared.
-- Outstanding before integrated acceptance: wire the workflow manager, make
-  front preview and explicit adoption runnable alongside legacy covers, preserve
-  and expose export failure/last-good state, and surface freshness in the UI.
-  Durable storage is defined and implemented; the remaining work is orchestration
-  and controls.
+- Cleared: the workflow manager, runnable front preview/adoption beside legacy
+  covers, export failure/last-good state, and freshness rendering are implemented.
+  Durable storage and the pinned Cover panel controls now exist. Native acceptance
+  still waits for the E2E-owned fixture and the scoped readiness handoff; no seal
+  is claimed.
 - Coordinator clarification integrated: observed EPUB precedence remains the
   book-root `cover.jpg`; there is no live profile override, and per-profile
   artwork stays labelled legacy PDF-profile artwork without migration. The
@@ -335,6 +336,7 @@ owed. No native run starts before that handoff.
   the export state uses `never_exported`; and storage now records
   printer/interior/cover labels, binding, PDF standard, geometry version, and
   render-contract version in the snapshot.
+- Cover desktop slice landed: `iriebook-ui-common::cover_panel` resolves settings, observed precedence, last-export facts and freshness for the panel; thin Tauri commands (`coverPanelState`, `coverSaveSetup`, `coverPreviewFront`, `coverAdoptFront`, `coverPreviewWrap`, `coverExportWrap`) delegate to it; adoption refreshes the in-memory thumbnail only after the core write succeeds; and the React Cover panel renders the pinned locators, observed state facts, and typed `data-error-code` surface. Wrap orchestration now consumes typed `InteriorFacts` and refuses an interior trim that disagrees with the saved cover trim. Integrated decomposition re-review and independent E2E acceptance remain pending.
 - Cover manager hardening landed: typed workflow error codes (`missing_template`, `unreadable_template`, `missing_executable`, `overset`, `spine_safety`, `resource_failure`, `render_failed`, `export_failed`), an engine-owned spine-frame safe-area check on the wrap path, a gated wrap preview that never records an export, and adapter-classified wrap warnings so warning-only `emptyText` notices do not block a finished export.
 - Cover workflow manager landed: ebook front preview crops the native bleed PNG, explicit adoption calls `file::replace_cover_image`, and wrap export gates preflight/overset/PDF validation, keeps the last good export, and saves the typed freshness snapshot.
 - Real wrap render landed in `1e52d6b`: neutral page/role/guide transform plan, page setup, role shifts, background resize, guide move, PDF/X-4 export, and CLI validation. The contract fixture produced a valid PDF; the export reported one overset warning for the manager gate, so no finished-export claim is made yet.

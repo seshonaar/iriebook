@@ -22,8 +22,9 @@ import {
 } from "./ui/dropdown-menu";
 import { MoreVertical, FileText, GitCompareArrows, FolderOpen, ChevronDown } from "lucide-react";
 import { useAppContext } from "../contexts/AppContext";
-import { openDiffTab } from "../contexts/actions";
+import { openDiffTab, setCoverStatus } from "../contexts/actions";
 import { CoverImage } from "./CoverImage";
+import { CoverPanel } from "./CoverPanel";
 
 interface MetadataDisplayProps {
   bookPath: string;
@@ -289,6 +290,12 @@ export function MetadataDisplay({
     }
   };
 
+  const handleCoverAdopted = (coverPath: string | null) => {
+    if (coverPath) {
+      dispatch(setCoverStatus(coverPath, { type: "not_started" }));
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex w-full flex-wrap items-center gap-2 mb-4">
@@ -358,6 +365,9 @@ export function MetadataDisplay({
         <TabsList className="mb-4">
           <TabsTrigger value="metadata">Metadata</TabsTrigger>
           <TabsTrigger value="pdf-profile">PDF Profile</TabsTrigger>
+          <TabsTrigger value="cover" data-testid="cover-panel-open">
+            {t("cover.open")}
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="metadata">
@@ -399,6 +409,10 @@ export function MetadataDisplay({
                 )}
             </div>
           </div>
+        </TabsContent>
+
+        <TabsContent value="cover">
+          <CoverPanel bookPath={bookPath} onAdopted={handleCoverAdopted} />
         </TabsContent>
 
         <TabsContent value="pdf-profile">

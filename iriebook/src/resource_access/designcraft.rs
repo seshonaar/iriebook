@@ -357,6 +357,7 @@ pub trait DesignCraftWrapRenderer: Send + Sync {
     ) -> Result<DesignCraftWrapRender, IrieBookError>;
 }
 
+#[derive(Clone)]
 pub struct DesignCraftCli {
     executable: PathBuf,
 }

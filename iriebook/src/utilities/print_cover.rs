@@ -48,6 +48,16 @@ pub struct PaperTrim {
     pub height_mm: f64,
 }
 
+/// Facts about the finished interior that constrain the wrap.
+///
+/// The first implementation takes the operator's final page count and the saved
+/// trim; a PDF reader can supply the same typed facts later.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InteriorFacts {
+    pub trim: PaperTrim,
+    pub page_count: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Bleed {
     #[serde(rename = "top")]

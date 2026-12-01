@@ -6,6 +6,7 @@
 mod books;
 mod cloud;
 mod companion;
+mod cover;
 mod diff;
 mod editorial;
 mod external_open;
@@ -118,6 +119,13 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             books::get_autocomplete_series,
             books::replace_cover_image,
             books::get_book_pdf_profile,
+            // Cover: DesignCraft ebook front and paperback wrap
+            cover::cover_panel_state,
+            cover::cover_save_setup,
+            cover::cover_preview_front,
+            cover::cover_adopt_front,
+            cover::cover_preview_wrap,
+            cover::cover_export_wrap,
             books::set_book_pdf_profile,
             books::replace_book_pdf_profile_image,
             books::get_book_outputs,

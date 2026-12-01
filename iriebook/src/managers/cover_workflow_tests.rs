@@ -11,7 +11,7 @@ use crate::utilities::cover_storage::{
 };
 use crate::utilities::cover_template::TemplatePanelFact;
 use crate::utilities::error::IrieBookError;
-use crate::utilities::print_cover::{Bleed, PanelRole, PaperTrim};
+use crate::utilities::print_cover::{Bleed, InteriorFacts, PanelRole, PaperTrim};
 use image::{Rgba, RgbaImage};
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -180,6 +180,16 @@ fn setup(directory: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
     (book, directory.path().join("work"))
 }
 
+fn interior() -> InteriorFacts {
+    InteriorFacts {
+        trim: PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        page_count: 320,
+    }
+}
+
 fn workflow(wrap: FakeWrap) -> CoverWorkflow {
     workflow_with(inspection(), wrap)
 }
@@ -221,7 +231,7 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
         warnings: vec![],
         valid: true,
     });
-    let result = successful.export_wrap(&book, &merge, 320).unwrap();
+    let result = successful.export_wrap(&book, &merge, interior()).unwrap();
     assert!(result.path.is_file());
     let first = std::fs::read(&result.path).unwrap();
     let config = load_cover_config(&book).unwrap().expect("config");
@@ -234,7 +244,7 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
         }],
         valid: true,
     });
-    let error = failing.export_wrap(&book, &merge, 320).unwrap_err();
+    let error = failing.export_wrap(&book, &merge, interior()).unwrap_err();
     assert_eq!(error.code(), "overset");
     assert_eq!(std::fs::read(&result.path).unwrap(), first);
     assert_eq!(
@@ -271,7 +281,7 @@ fn spine_frames_outside_the_safe_area_block_a_finished_export() {
         },
     );
 
-    let error = workflow.export_wrap(&book, &merge, 320).unwrap_err();
+    let error = workflow.export_wrap(&book, &merge, interior()).unwrap_err();
     assert_eq!(error.code(), "spine_safety");
     assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
 }
@@ -286,7 +296,7 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
         valid: true,
     });
 
-    let preview = workflow.preview_wrap(&book, &merge, 320).unwrap();
+    let preview = workflow.preview_wrap(&book, &merge, interior()).unwrap();
     assert!(preview.path.is_file());
     assert_eq!(preview.path.file_name().unwrap(), "wrap-preview.pdf");
     let config = load_cover_config(&book).unwrap().unwrap();
@@ -302,7 +312,7 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
             valid: true,
         },
     );
-    let error = blocked.preview_wrap(&book, &merge, 320).unwrap_err();
+    let error = blocked.preview_wrap(&book, &merge, interior()).unwrap_err();
     assert_eq!(error.code(), "overset");
     assert!(
         load_cover_config(&book)
@@ -311,4 +321,27 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
             .last_export
             .is_none()
     );
+}
+
+#[test]
+fn interior_trim_must_agree_with_the_saved_cover_trim() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow(FakeWrap {
+        warnings: vec![],
+        valid: true,
+    });
+    let mismatched = InteriorFacts {
+        trim: PaperTrim {
+            width_mm: 140.0,
+            height_mm: 216.0,
+        },
+        page_count: 320,
+    };
+
+    let error = workflow.export_wrap(&book, &merge, mismatched).unwrap_err();
+    assert_eq!(error.code(), "render_failed");
+    assert!(error.to_string().contains("does not agree"));
+    assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
 }

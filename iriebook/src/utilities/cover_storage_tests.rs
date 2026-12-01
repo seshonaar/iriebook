@@ -56,6 +56,32 @@ fn snapshot() -> CoverExportSnapshot {
 }
 
 #[test]
+fn snapshot_inputs_resolve_calculated_spine_widths() {
+    let mut setup = config().print_setup;
+    setup.spine = SpineWidth::LeafCaliper {
+        page_count: 100,
+        leaf_caliper_mm: 0.12,
+        allowance_mm: 1.0,
+    };
+    let snapshot = CoverExportSnapshot::from_inputs(
+        &setup,
+        &"a".repeat(64),
+        320,
+        CoverMetadataSnapshot::default(),
+    );
+    assert_eq!(snapshot.page_count, 320);
+    assert_eq!(
+        snapshot.spine,
+        SpineWidth::LeafCaliper {
+            page_count: 320,
+            leaf_caliper_mm: 0.12,
+            allowance_mm: 1.0,
+        }
+    );
+    assert_eq!(snapshot.template_sha256, "a".repeat(64));
+}
+
+#[test]
 fn no_export_is_never_exported() {
     assert_eq!(
         cover_export_state(&config(), &snapshot(), false),

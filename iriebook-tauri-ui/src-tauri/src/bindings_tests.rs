@@ -43,6 +43,19 @@ fn export_typescript_bindings() {
         );
     }
     for command in [
+        "coverPanelState",
+        "coverSaveSetup",
+        "coverPreviewFront",
+        "coverAdoptFront",
+        "coverPreviewWrap",
+        "coverExportWrap",
+    ] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated cover command {command}"
+        );
+    }
+    for command in [
         "translationGenerationAssembled",
         "translationGenerationSetKnowledgeBefore",
     ] {
@@ -76,7 +89,10 @@ fn export_typescript_bindings() {
             "Missing generated assessment command {command}"
         );
     }
-    for command in ["translationStructureValidation", "translationStructureCorrectionApply"] {
+    for command in [
+        "translationStructureValidation",
+        "translationStructureCorrectionApply",
+    ] {
         assert!(
             bindings.contains(&format!("async {command}(")),
             "Missing generated structure-validation command {command}"

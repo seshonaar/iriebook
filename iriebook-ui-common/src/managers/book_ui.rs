@@ -76,6 +76,14 @@ impl BookUIManager {
         engine.get_thumbnail(cover_path)
     }
 
+    /// Refresh the in-memory thumbnail for a cover path after the core cover
+    /// workflow has already written the replacement. The write owner stays in
+    /// core; this only invalidates and reloads the UI cache.
+    pub fn refresh_cover(&mut self, cover_path: &Path) {
+        self.remove_engine(cover_path);
+        let _ = self.get_thumbnail(cover_path);
+    }
+
     /// Replace cover image and trigger a fresh thumbnail load
     pub fn replace_cover_image(
         &mut self,
@@ -91,8 +99,7 @@ impl BookUIManager {
             ));
         }
 
-        self.remove_engine(&cover_path);
-        let _ = self.get_thumbnail(&cover_path);
+        self.refresh_cover(&cover_path);
 
         Ok(())
     }

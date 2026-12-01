@@ -19,12 +19,12 @@ use crate::resource_access::file;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
     COVER_EXPORT_PATH, COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig,
-    CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, CoverPrintSetup,
+    CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{
-    PaperbackBinding, PaperbackWrapSpec, PrintCoverError, SpineFrameProblemKind, SpineWidth,
-    TemplateBaseline,
+    InteriorFacts, PaperbackBinding, PaperbackWrapSpec, PrintCoverError, SpineFrameProblemKind,
+    SpineWidth, TemplateBaseline,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -182,12 +182,12 @@ impl CoverWorkflow {
         &self,
         book_path: &Path,
         merge: &CoverMergeFields,
-        page_count: u32,
+        interior: InteriorFacts,
     ) -> Result<CoverWrapPreview, CoverWorkflowError> {
         let destination = cover_root(book_path)
             .join("previews")
             .join("wrap-preview.pdf");
-        self.render_wrap_to(book_path, merge, page_count, &destination)?;
+        self.render_wrap_to(book_path, merge, interior, &destination)?;
         Ok(CoverWrapPreview { path: destination })
     }
 
@@ -195,21 +195,21 @@ impl CoverWorkflow {
         &self,
         book_path: &Path,
         merge: &CoverMergeFields,
-        page_count: u32,
+        interior: InteriorFacts,
     ) -> Result<CoverExportResult, CoverWorkflowError> {
         let destination = cover_root(book_path).join("exports").join("wrap.pdf");
-        let mut config = self.render_wrap_to(book_path, merge, page_count, &destination)?;
+        let mut config = self.render_wrap_to(book_path, merge, interior, &destination)?;
         config.last_export = Some(CoverLastExport {
             path: COVER_EXPORT_PATH.to_string(),
             exported_at: chrono::Utc::now().to_rfc3339(),
             pdf_standard: "pdf_x_4".to_string(),
             geometry_version: COVER_GEOMETRY_VERSION,
             render_contract_version: COVER_RENDER_CONTRACT_VERSION,
-            snapshot: export_snapshot(
+            snapshot: CoverExportSnapshot::from_inputs(
                 &config.print_setup,
                 &config.template.sha256,
-                page_count,
-                merge,
+                interior.page_count,
+                CoverMetadataSnapshot::from(merge),
             ),
         });
         save_cover_config(book_path, &config).map_err(resource_error)?;
@@ -223,15 +223,24 @@ impl CoverWorkflow {
         &self,
         book_path: &Path,
         merge: &CoverMergeFields,
-        page_count: u32,
+        interior: InteriorFacts,
         destination: &Path,
     ) -> Result<CoverConfig, CoverWorkflowError> {
-        if page_count == 0 {
+        if interior.page_count == 0 {
             return Err(CoverWorkflowError::RenderFailed(
                 "the interior page count must be greater than zero".to_string(),
             ));
         }
         let loaded = self.load_template(book_path)?;
+        if !trim_agrees(interior.trim, loaded.config.print_setup.trim_mm) {
+            return Err(CoverWorkflowError::RenderFailed(format!(
+                "interior trim {:.2} × {:.2} mm does not agree with the saved cover trim {:.2} × {:.2} mm",
+                interior.trim.width_mm,
+                interior.trim.height_mm,
+                loaded.config.print_setup.trim_mm.width_mm,
+                loaded.config.print_setup.trim_mm.height_mm,
+            )));
+        }
         let preflight = self
             .preflight
             .preflight_template(&loaded.template)
@@ -241,12 +250,15 @@ impl CoverWorkflow {
         }
 
         let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
-            trim: loaded.config.print_setup.trim_mm,
+            trim: interior.trim,
             bleed: loaded.config.print_setup.bleed_mm,
             fold_safety_mm: loaded.config.print_setup.fold_safety_mm,
             minimum_spine_lettering_mm: loaded.config.print_setup.minimum_spine_lettering_mm,
             binding: loaded.config.print_setup.binding,
-            spine: with_page_count(loaded.config.print_setup.spine, page_count),
+            spine: loaded
+                .config
+                .print_setup
+                .spine_for_page_count(interior.page_count),
         })
         .map_err(geometry_error)?;
 
@@ -370,6 +382,13 @@ impl CoverWorkflow {
     }
 }
 
+fn trim_agrees(
+    left: crate::utilities::print_cover::PaperTrim,
+    right: crate::utilities::print_cover::PaperTrim,
+) -> bool {
+    (left.width_mm - right.width_mm).abs() < 1e-6 && (left.height_mm - right.height_mm).abs() < 1e-6
+}
+
 fn resource_error(error: impl std::fmt::Display) -> CoverWorkflowError {
     CoverWorkflowError::ResourceFailure(error.to_string())
 }
@@ -432,56 +451,6 @@ fn preflight_failure(
         CoverWorkflowError::ResourceFailure(issue.message.clone())
     } else {
         CoverWorkflowError::RenderFailed(issue.message.clone())
-    }
-}
-
-fn with_page_count(spine: SpineWidth, page_count: u32) -> SpineWidth {
-    match spine {
-        SpineWidth::PerPage {
-            thickness_per_page_mm,
-            allowance_mm,
-            ..
-        } => SpineWidth::PerPage {
-            page_count,
-            thickness_per_page_mm,
-            allowance_mm,
-        },
-        SpineWidth::LeafCaliper {
-            leaf_caliper_mm,
-            allowance_mm,
-            ..
-        } => SpineWidth::LeafCaliper {
-            page_count,
-            leaf_caliper_mm,
-            allowance_mm,
-        },
-        direct => direct,
-    }
-}
-
-fn export_snapshot(
-    setup: &CoverPrintSetup,
-    template_sha256: &str,
-    page_count: u32,
-    merge: &CoverMergeFields,
-) -> CoverExportSnapshot {
-    CoverExportSnapshot {
-        page_count,
-        binding: setup.binding,
-        pdf_standard: "pdf_x_4".to_string(),
-        geometry_version: COVER_GEOMETRY_VERSION,
-        render_contract_version: COVER_RENDER_CONTRACT_VERSION,
-        printer: setup.printer.clone(),
-        interior_paper: setup.interior_paper.clone(),
-        cover_stock: setup.cover_stock.clone(),
-        cover_finish: setup.cover_finish.clone(),
-        trim_mm: setup.trim_mm,
-        bleed_mm: setup.bleed_mm,
-        fold_safety_mm: setup.fold_safety_mm,
-        minimum_spine_lettering_mm: setup.minimum_spine_lettering_mm,
-        spine: with_page_count(setup.spine, page_count),
-        template_sha256: template_sha256.to_string(),
-        metadata: CoverMetadataSnapshot::from(merge),
     }
 }
 

@@ -1,4 +1,5 @@
 import common from './common.json';
+import cover from './cover.json';
 import menu from './menu.json';
 import books from './books.json';
 import metadata from './metadata.json';
@@ -18,6 +19,7 @@ import knowledge from './knowledge.json';
 
 export default {
   common,
+  cover,
   menu,
   books,
   metadata,

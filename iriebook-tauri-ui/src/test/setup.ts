@@ -126,6 +126,12 @@ vi.mock("../bindings", () => ({
         data: { data_url: "data:image/png;base64,abc123", width: 100, height: 150 },
       })
     ),
+    coverPanelState: vi.fn(),
+    coverSaveSetup: vi.fn(),
+    coverPreviewFront: vi.fn(),
+    coverAdoptFront: vi.fn(),
+    coverPreviewWrap: vi.fn(),
+    coverExportWrap: vi.fn(),
     loadBookMetadata: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: {} })
     ),

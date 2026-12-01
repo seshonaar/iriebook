@@ -1,0 +1,74 @@
+{
+  "open": "Cover",
+  "template": {
+    "choose": "Choose template",
+    "selectTitle": "Choose a DesignCraft template",
+    "none": "No template selected"
+  },
+  "setup": {
+    "title": "Print setup",
+    "printer": "Printer",
+    "binding": "Binding",
+    "interiorPaper": "Interior paper",
+    "coverStock": "Cover stock",
+    "coverFinish": "Cover finish",
+    "trimWidth": "Trim width (mm)",
+    "trimHeight": "Trim height (mm)",
+    "bleed": "Bleed (mm)",
+    "foldSafety": "Fold safety (mm)",
+    "minSpineLettering": "Minimum spine lettering (mm)",
+    "spineMode": "Spine source",
+    "spineWidth": "Spine width (mm)",
+    "thicknessPerPage": "Thickness per page (mm)",
+    "leafCaliper": "Leaf caliper (mm)",
+    "allowance": "Spine allowance (mm)",
+    "pageCount": "Final interior page count",
+    "save": "Save print setup"
+  },
+  "binding": {
+    "perfectBound": "Perfect bound"
+  },
+  "spine": {
+    "given": "Printer-given width",
+    "perPage": "Thickness per page",
+    "leafCaliper": "Leaf caliper"
+  },
+  "ebook": {
+    "title": "Ebook cover",
+    "preview": "Preview ebook front",
+    "previewAlt": "Cropped ebook front preview"
+  },
+  "state": {
+    "preview": "Preview only",
+    "adopted": "Adopted as ebook cover",
+    "bookRootCover": "Book-root cover.jpg",
+    "noCover": "No effective ebook cover",
+    "legacyPresent": "Legacy PDF-profile artwork present",
+    "legacyAbsent": "No legacy PDF-profile artwork"
+  },
+  "wrap": {
+    "title": "Paperback wrap",
+    "preview": "Preview wrap",
+    "export": "Export wrap"
+  },
+  "exportState": {
+    "never_exported": "Never exported",
+    "current": "Export is current",
+    "out_of_date": "Export is out of date",
+    "missing": "Exported PDF is missing"
+  },
+  "facts": {
+    "pageCount": "Page count",
+    "printer": "Printer",
+    "trim": "Trim",
+    "spine": "Spine",
+    "exportedAt": "Exported at",
+    "template": "Template",
+    "none": "No wrap export has been recorded."
+  },
+  "toasts": {
+    "setupSaved": "Cover print setup saved.",
+    "adopted": "Ebook cover adopted.",
+    "exported": "Wrap export completed."
+  }
+}

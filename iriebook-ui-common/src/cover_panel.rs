@@ -1,0 +1,570 @@
+//! Desktop-facing cover panel view adapter.
+//!
+//! This layer resolves book metadata, persisted settings, observed cover
+//! precedence, and the workflow's typed error codes into one stable view. It
+//! does not own rendering, geometry, freshness, or adoption.
+
+use crate::managers::BookUIManager;
+use iriebook::engines::print_cover::resolve_spine_width;
+use iriebook::managers::cover_workflow::{CoverWorkflow, CoverWorkflowError};
+use iriebook::resource_access::cover_store::{
+    cover_root, load_cover_config, save_cover_config, store_template_copy, verified_template,
+};
+use iriebook::resource_access::file;
+use iriebook::utilities::cover_effective::{
+    CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, LegacyProfileArtwork,
+    project_effective_cover,
+};
+use iriebook::utilities::cover_metadata::CoverMergeFields;
+use iriebook::utilities::cover_storage::{
+    CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
+    CoverPrintSetup, cover_export_state,
+};
+use iriebook::utilities::print_cover::{
+    Bleed, InteriorFacts, PaperTrim, PaperbackBinding, SpineWidth,
+};
+use serde::{Deserialize, Serialize};
+use specta::Type;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverPanelFailure {
+    pub code: String,
+    pub message: String,
+}
+
+impl CoverPanelFailure {
+    fn new(code: &str, message: impl Into<String>) -> Self {
+        Self {
+            code: code.to_string(),
+            message: message.into(),
+        }
+    }
+}
+
+impl From<CoverWorkflowError> for CoverPanelFailure {
+    fn from(error: CoverWorkflowError) -> Self {
+        Self::new(error.code(), error.to_string())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverTemplateView {
+    pub path: String,
+    pub sha256: String,
+    pub present: bool,
+    pub problem: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct CoverSetupView {
+    pub binding: String,
+    pub printer: String,
+    pub interior_paper: String,
+    pub cover_stock: String,
+    pub cover_finish: String,
+    pub trim_width_mm: f64,
+    pub trim_height_mm: f64,
+    pub bleed_mm: f64,
+    pub bleed_uniform: bool,
+    pub fold_safety_mm: f64,
+    pub minimum_spine_lettering_mm: f64,
+    pub spine_mode: String,
+    pub spine_width_mm: Option<f64>,
+    pub thickness_per_page_mm: Option<f64>,
+    pub leaf_caliper_mm: Option<f64>,
+    pub allowance_mm: Option<f64>,
+    pub page_count: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct CoverLastExportView {
+    pub path: String,
+    pub exported_at: String,
+    pub pdf_standard: String,
+    pub page_count: u32,
+    pub binding: String,
+    pub printer: String,
+    pub interior_paper: String,
+    pub cover_stock: String,
+    pub cover_finish: String,
+    pub trim_width_mm: f64,
+    pub trim_height_mm: f64,
+    pub spine_mode: String,
+    pub spine_width_mm: Option<f64>,
+    pub template_sha256: String,
+    pub metadata_title: String,
+    pub metadata_author: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct CoverPanelState {
+    pub template: Option<CoverTemplateView>,
+    pub setup: Option<CoverSetupView>,
+    pub export_state: String,
+    pub last_export: Option<CoverLastExportView>,
+    pub effective_cover: EffectiveEbookCover,
+    pub legacy_profile_artwork: LegacyProfileArtwork,
+    pub effective_cover_path: Option<String>,
+    pub preview_path: Option<String>,
+    pub preview_revision: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverSetupInput {
+    pub binding: String,
+    pub printer: String,
+    pub interior_paper: String,
+    pub cover_stock: String,
+    pub cover_finish: String,
+    pub trim_width_mm: String,
+    pub trim_height_mm: String,
+    pub bleed_mm: String,
+    pub fold_safety_mm: String,
+    pub minimum_spine_lettering_mm: String,
+    pub spine_mode: String,
+    pub spine_width_mm: String,
+    pub thickness_per_page_mm: String,
+    pub leaf_caliper_mm: String,
+    pub allowance_mm: String,
+    pub page_count: Option<String>,
+    pub template_source: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverPreviewView {
+    pub path: String,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub template_sha256: String,
+    pub revision: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverWrapPreviewView {
+    pub path: String,
+    pub revision: String,
+}
+
+pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
+    let config = load_cover_config(book_path).map_err(resource_failure)?;
+    let template = config
+        .as_ref()
+        .map(|config| template_view(book_path, config));
+    let setup = config.as_ref().map(|config| {
+        let page_count = config
+            .last_export
+            .as_ref()
+            .map(|last| last.snapshot.page_count)
+            .or_else(|| stored_page_count(&config.print_setup.spine));
+        setup_view(&config.print_setup, page_count)
+    });
+    let last_export = config
+        .as_ref()
+        .and_then(|config| config.last_export.as_ref())
+        .map(|last| last_export_view(book_path, last));
+    let export_state = export_state(book_path, config.as_ref())?;
+    let projection = effective_cover(book_path)?;
+    let preview = cover_root(book_path).join("previews").join("front.png");
+    let preview_path = preview.is_file().then(|| path_string(&preview));
+    let preview_revision = preview_path.as_ref().map(|_| revision_of(&preview));
+
+    Ok(CoverPanelState {
+        template,
+        setup,
+        export_state: export_state.as_str().to_string(),
+        last_export,
+        effective_cover: projection.effective_cover,
+        legacy_profile_artwork: projection.legacy_profile_artwork,
+        effective_cover_path: (projection.effective_cover == EffectiveEbookCover::BookRoot)
+            .then(|| path_string(&file::get_book_folder(book_path).join("cover.jpg"))),
+        preview_path,
+        preview_revision,
+    })
+}
+
+pub fn save_setup(
+    book_path: &Path,
+    input: &CoverSetupInput,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let existing = load_cover_config(book_path).map_err(resource_failure)?;
+    let setup = parse_setup(input)?;
+    let template = match input
+        .template_source
+        .as_deref()
+        .map(str::trim)
+        .filter(|source| !source.is_empty())
+    {
+        Some(source) => store_template_copy(book_path, Path::new(source))
+            .map_err(|error| CoverPanelFailure::new("unreadable_template", error.to_string()))?,
+        None => existing
+            .as_ref()
+            .map(|config| config.template.clone())
+            .ok_or_else(|| CoverPanelFailure::new("missing_template", "Choose a template first"))?,
+    };
+
+    let mut config = match existing {
+        Some(config) => config,
+        None => CoverConfig::new(template.clone(), setup.clone()),
+    };
+    config.template = template;
+    config.print_setup = setup;
+    save_cover_config(book_path, &config).map_err(resource_failure)?;
+    panel_state(book_path)
+}
+
+pub fn preview_front(
+    workflow: &CoverWorkflow,
+    book_path: &Path,
+) -> Result<CoverPreviewView, CoverPanelFailure> {
+    let merge = merge_fields(book_path)?;
+    let work_dir = cover_root(book_path).join("previews");
+    let preview = workflow.preview_ebook_front(book_path, &merge, &work_dir)?;
+    Ok(CoverPreviewView {
+        revision: revision_of(&preview.path),
+        path: path_string(&preview.path),
+        width_px: preview.width_px,
+        height_px: preview.height_px,
+        template_sha256: preview.template_sha256,
+    })
+}
+
+pub fn adopt_front(
+    workflow: &CoverWorkflow,
+    book_ui_manager: &Arc<Mutex<BookUIManager>>,
+    book_path: &Path,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let merge = merge_fields(book_path)?;
+    let work_dir = cover_root(book_path).join("previews");
+    let cover_path = workflow.adopt_ebook_front(book_path, &merge, &work_dir)?;
+    book_ui_manager
+        .lock()
+        .map_err(|_| CoverPanelFailure::new("resource_failure", "cover cache is unavailable"))?
+        .refresh_cover(&cover_path);
+    panel_state(book_path)
+}
+
+pub fn preview_wrap(
+    workflow: &CoverWorkflow,
+    book_path: &Path,
+    page_count: u32,
+) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
+    let merge = merge_fields(book_path)?;
+    let interior = interior_facts(book_path, page_count)?;
+    let preview = workflow.preview_wrap(book_path, &merge, interior)?;
+    Ok(CoverWrapPreviewView {
+        revision: revision_of(&preview.path),
+        path: path_string(&preview.path),
+    })
+}
+
+pub fn export_wrap(
+    workflow: &CoverWorkflow,
+    book_path: &Path,
+    page_count: u32,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let merge = merge_fields(book_path)?;
+    let interior = interior_facts(book_path, page_count)?;
+    workflow.export_wrap(book_path, &merge, interior)?;
+    panel_state(book_path)
+}
+
+fn interior_facts(book_path: &Path, page_count: u32) -> Result<InteriorFacts, CoverPanelFailure> {
+    let config = load_cover_config(book_path)
+        .map_err(resource_failure)?
+        .ok_or_else(|| CoverPanelFailure::new("missing_template", "No cover setup is saved"))?;
+    Ok(InteriorFacts {
+        trim: config.print_setup.trim_mm,
+        page_count,
+    })
+}
+
+fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFailure> {
+    if input.binding != "perfect_bound" {
+        return Err(invalid_setup(
+            "Only perfect-bound paperback wraps are supported",
+        ));
+    }
+    let trim = PaperTrim {
+        width_mm: positive(&input.trim_width_mm, "trim width")?,
+        height_mm: positive(&input.trim_height_mm, "trim height")?,
+    };
+    let bleed = Bleed::all(non_negative(&input.bleed_mm, "bleed")?);
+    let fold_safety_mm = non_negative(&input.fold_safety_mm, "fold safety")?;
+    let minimum_spine_lettering_mm =
+        non_negative(&input.minimum_spine_lettering_mm, "minimum spine lettering")?;
+    let spine = match input.spine_mode.as_str() {
+        "given" => SpineWidth::Direct {
+            width_mm: positive(&input.spine_width_mm, "spine width")?,
+        },
+        "per_page" => SpineWidth::PerPage {
+            page_count: require_page_count(input.page_count.as_deref())?,
+            thickness_per_page_mm: positive(&input.thickness_per_page_mm, "thickness per page")?,
+            allowance_mm: non_negative(&input.allowance_mm, "spine allowance")?,
+        },
+        "leaf_caliper" => SpineWidth::LeafCaliper {
+            page_count: require_page_count(input.page_count.as_deref())?,
+            leaf_caliper_mm: positive(&input.leaf_caliper_mm, "leaf caliper")?,
+            allowance_mm: non_negative(&input.allowance_mm, "spine allowance")?,
+        },
+        other => {
+            return Err(invalid_setup(format!(
+                "unknown spine source mode {other:?}"
+            )));
+        }
+    };
+
+    Ok(CoverPrintSetup {
+        binding: PaperbackBinding::PerfectBound,
+        printer: input.printer.trim().to_string(),
+        interior_paper: input.interior_paper.trim().to_string(),
+        cover_stock: input.cover_stock.trim().to_string(),
+        cover_finish: input.cover_finish.trim().to_string(),
+        trim_mm: trim,
+        bleed_mm: bleed,
+        fold_safety_mm,
+        minimum_spine_lettering_mm,
+        spine,
+    })
+}
+
+fn require_page_count(page_count: Option<&str>) -> Result<u32, CoverPanelFailure> {
+    let parsed = page_count
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| invalid_setup("the final interior page count is required"))?
+        .parse::<u32>()
+        .map_err(|_| invalid_setup("the final interior page count must be a whole number"))?;
+    if parsed == 0 {
+        return Err(invalid_setup(
+            "the final interior page count must be greater than zero",
+        ));
+    }
+    Ok(parsed)
+}
+
+fn positive(value: &str, field: &str) -> Result<f64, CoverPanelFailure> {
+    let parsed = parse_number(value, field)?;
+    if parsed <= 0.0 {
+        return Err(invalid_setup(format!("{field} must be greater than zero")));
+    }
+    Ok(parsed)
+}
+
+fn non_negative(value: &str, field: &str) -> Result<f64, CoverPanelFailure> {
+    let parsed = parse_number(value, field)?;
+    if parsed < 0.0 {
+        return Err(invalid_setup(format!("{field} must not be negative")));
+    }
+    Ok(parsed)
+}
+
+fn parse_number(value: &str, field: &str) -> Result<f64, CoverPanelFailure> {
+    let parsed: f64 = value
+        .trim()
+        .parse()
+        .map_err(|_| invalid_setup(format!("{field} must be a number")))?;
+    if !parsed.is_finite() {
+        return Err(invalid_setup(format!("{field} must be finite")));
+    }
+    Ok(parsed)
+}
+
+fn invalid_setup(message: impl Into<String>) -> CoverPanelFailure {
+    CoverPanelFailure::new("render_failed", message)
+}
+
+fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure> {
+    let metadata = file::load_metadata(book_path)
+        .map_err(resource_failure)?
+        .ok_or_else(|| CoverPanelFailure::new("missing_metadata", "Book metadata is missing"))?;
+    let merge = CoverMergeFields::from_metadata(&metadata, None);
+    merge.validate().map_err(|message| {
+        CoverPanelFailure::new(
+            "missing_metadata",
+            format!("Book metadata is incomplete: {message}"),
+        )
+    })?;
+    Ok(merge)
+}
+
+fn export_state(
+    book_path: &Path,
+    config: Option<&CoverConfig>,
+) -> Result<CoverExportState, CoverPanelFailure> {
+    let Some(config) = config else {
+        return Ok(CoverExportState::NeverExported);
+    };
+    let Some(last) = config.last_export.as_ref() else {
+        return Ok(CoverExportState::NeverExported);
+    };
+    let path = file::get_book_folder(book_path).join(&last.path);
+    let metadata = file::load_metadata(book_path)
+        .ok()
+        .flatten()
+        .map(|metadata| {
+            CoverMetadataSnapshot::from(&CoverMergeFields::from_metadata(&metadata, None))
+        })
+        .unwrap_or_default();
+    let current = CoverExportSnapshot::from_inputs(
+        &config.print_setup,
+        &config.template.sha256,
+        last.snapshot.page_count,
+        metadata,
+    );
+    Ok(cover_export_state(config, &current, path.is_file()))
+}
+
+fn effective_cover(book_path: &Path) -> Result<EffectiveCoverProjection, CoverPanelFailure> {
+    let book_root = file::get_book_folder(book_path);
+    let book_config = file::load_book_config(book_path)
+        .map_err(resource_failure)?
+        .unwrap_or_default();
+    let profile = book_config.pdf.active_profile;
+    let profile_cover =
+        file::get_pdf_profile_file(book_path, profile, "cover.jpg").map_err(resource_failure)?;
+    let profile_print_cover = file::get_pdf_profile_file(book_path, profile, "printcover.jpg")
+        .map_err(resource_failure)?;
+    Ok(project_effective_cover(CoverPrecedenceFacts {
+        book_root_cover_exists: book_root.join("cover.jpg").is_file(),
+        legacy_profile_artwork_exists: profile_cover.is_file() || profile_print_cover.is_file(),
+    }))
+}
+
+fn template_view(book_path: &Path, config: &CoverConfig) -> CoverTemplateView {
+    let configured = file::get_book_folder(book_path).join(&config.template.path);
+    let present = configured.is_file();
+    let problem = if present {
+        verified_template(book_path, &config.template)
+            .err()
+            .map(|error| error.to_string())
+    } else {
+        Some("the configured template file is missing".to_string())
+    };
+    CoverTemplateView {
+        path: config.template.path.clone(),
+        sha256: config.template.sha256.clone(),
+        present,
+        problem,
+    }
+}
+
+fn setup_view(setup: &CoverPrintSetup, page_count: Option<u32>) -> CoverSetupView {
+    let (spine_mode, spine_width_mm, thickness_per_page_mm, leaf_caliper_mm, allowance_mm) =
+        match setup.spine {
+            SpineWidth::Direct { width_mm } => ("given", Some(width_mm), None, None, None),
+            SpineWidth::PerPage {
+                thickness_per_page_mm,
+                allowance_mm,
+                ..
+            } => (
+                "per_page",
+                None,
+                Some(thickness_per_page_mm),
+                None,
+                Some(allowance_mm),
+            ),
+            SpineWidth::LeafCaliper {
+                leaf_caliper_mm,
+                allowance_mm,
+                ..
+            } => (
+                "leaf_caliper",
+                None,
+                None,
+                Some(leaf_caliper_mm),
+                Some(allowance_mm),
+            ),
+        };
+    let bleed_uniform = setup.bleed_mm.top_mm == setup.bleed_mm.right_mm
+        && setup.bleed_mm.top_mm == setup.bleed_mm.bottom_mm
+        && setup.bleed_mm.top_mm == setup.bleed_mm.left_mm;
+    CoverSetupView {
+        binding: binding_label(setup.binding).to_string(),
+        printer: setup.printer.clone(),
+        interior_paper: setup.interior_paper.clone(),
+        cover_stock: setup.cover_stock.clone(),
+        cover_finish: setup.cover_finish.clone(),
+        trim_width_mm: setup.trim_mm.width_mm,
+        trim_height_mm: setup.trim_mm.height_mm,
+        bleed_mm: setup.bleed_mm.top_mm,
+        bleed_uniform,
+        fold_safety_mm: setup.fold_safety_mm,
+        minimum_spine_lettering_mm: setup.minimum_spine_lettering_mm,
+        spine_mode: spine_mode.to_string(),
+        spine_width_mm,
+        thickness_per_page_mm,
+        leaf_caliper_mm,
+        allowance_mm,
+        page_count: stored_page_count(&setup.spine).or(page_count),
+    }
+}
+
+fn stored_page_count(spine: &SpineWidth) -> Option<u32> {
+    match spine {
+        SpineWidth::PerPage { page_count, .. } | SpineWidth::LeafCaliper { page_count, .. } => {
+            Some(*page_count)
+        }
+        SpineWidth::Direct { .. } => None,
+    }
+}
+
+fn last_export_view(book_path: &Path, last: &CoverLastExport) -> CoverLastExportView {
+    let snapshot = &last.snapshot;
+    let (spine_mode, spine_width_mm) = match snapshot.spine {
+        SpineWidth::Direct { .. } => ("given", resolve_spine_width(&snapshot.spine).ok()),
+        SpineWidth::PerPage { .. } => ("per_page", resolve_spine_width(&snapshot.spine).ok()),
+        SpineWidth::LeafCaliper { .. } => {
+            ("leaf_caliper", resolve_spine_width(&snapshot.spine).ok())
+        }
+    };
+    CoverLastExportView {
+        path: path_string(&file::get_book_folder(book_path).join(&last.path)),
+        exported_at: last.exported_at.clone(),
+        pdf_standard: last.pdf_standard.clone(),
+        page_count: snapshot.page_count,
+        binding: binding_label(snapshot.binding).to_string(),
+        printer: snapshot.printer.clone(),
+        interior_paper: snapshot.interior_paper.clone(),
+        cover_stock: snapshot.cover_stock.clone(),
+        cover_finish: snapshot.cover_finish.clone(),
+        trim_width_mm: snapshot.trim_mm.width_mm,
+        trim_height_mm: snapshot.trim_mm.height_mm,
+        spine_mode: spine_mode.to_string(),
+        spine_width_mm,
+        template_sha256: snapshot.template_sha256.clone(),
+        metadata_title: snapshot.metadata.title.clone(),
+        metadata_author: snapshot.metadata.author.clone(),
+    }
+}
+
+fn binding_label(binding: PaperbackBinding) -> &'static str {
+    match binding {
+        PaperbackBinding::PerfectBound => "perfect_bound",
+        PaperbackBinding::Hinged => "hinged",
+        PaperbackBinding::TurnIn => "turn_in",
+        PaperbackBinding::Flap => "flap",
+    }
+}
+
+fn path_string(path: &Path) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+fn revision_of(path: &Path) -> String {
+    std::fs::metadata(path)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|modified| modified.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|duration| duration.as_millis().to_string())
+        .unwrap_or_else(|| "0".to_string())
+}
+
+fn resource_failure(error: impl std::fmt::Display) -> CoverPanelFailure {
+    CoverPanelFailure::new("resource_failure", error.to_string())
+}
+
+#[cfg(test)]
+#[path = "cover_panel_tests.rs"]
+mod tests;

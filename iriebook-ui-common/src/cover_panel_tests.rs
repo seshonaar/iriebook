@@ -1,0 +1,395 @@
+use super::*;
+use image::{Rgba, RgbaImage};
+use iriebook::resource_access::designcraft::{
+    DesignCraftArchive, DesignCraftInspection, DesignCraftInspector, DesignCraftMergeSummary,
+    DesignCraftPdfValidation, DesignCraftPngRender, DesignCraftPreflight,
+    DesignCraftPreflightAccess, DesignCraftVersion, DesignCraftWrapRender, DesignCraftWrapRenderer,
+    DesignCraftWrapWarning, DesignCraftWrapWarningKind,
+};
+use iriebook::utilities::cover_template::TemplatePanelFact;
+use iriebook::utilities::error::IrieBookError;
+use iriebook::utilities::print_cover::PanelRole;
+use std::path::PathBuf;
+use tempfile::TempDir;
+
+fn inspection() -> DesignCraftInspection {
+    DesignCraftInspection {
+        archive: DesignCraftArchive {
+            format_version: 2,
+            generator: None,
+        },
+        version: DesignCraftVersion {
+            major: 0,
+            minor: 22,
+            patch: 0,
+        },
+        page_count: 1,
+        facing_pages: false,
+        page_width_pt: 900.0,
+        page_height_pt: 648.0,
+        fold_guides_x_pt: vec![432.0, 468.0],
+        panels: vec![
+            TemplatePanelFact {
+                id: 8,
+                name: "background".into(),
+                kind: "<rectangle>".into(),
+                role: Some(PanelRole::Background),
+                bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+            },
+            TemplatePanelFact {
+                id: 9,
+                name: "Back Blurb".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Back),
+                bounds_pt: Some([45.0, 87.0, 387.0, 565.0]),
+            },
+            TemplatePanelFact {
+                id: 10,
+                name: "Front Title".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Front),
+                bounds_pt: Some([488.0, 472.0, 880.0, 570.0]),
+            },
+            TemplatePanelFact {
+                id: 20,
+                name: "Spine Title".into(),
+                kind: "<text frame>".into(),
+                role: Some(PanelRole::Spine),
+                bounds_pt: Some([450.0, 89.0, 462.0, 493.0]),
+            },
+        ],
+        fields: vec![
+            iriebook::utilities::cover_template::TemplateField {
+                name: "Title".into(),
+                uses: 2,
+            },
+            iriebook::utilities::cover_template::TemplateField {
+                name: "Author".into(),
+                uses: 2,
+            },
+        ],
+        fonts: vec![],
+        links: vec![],
+    }
+}
+
+struct FakeInspector(DesignCraftInspection);
+impl DesignCraftInspector for FakeInspector {
+    fn executable_version(&self) -> Result<DesignCraftVersion, IrieBookError> {
+        Ok(self.0.version)
+    }
+    fn inspect_template(&self, _template: &Path) -> Result<DesignCraftInspection, IrieBookError> {
+        Ok(self.0.clone())
+    }
+}
+
+struct FakePreflight;
+impl DesignCraftPreflightAccess for FakePreflight {
+    fn preflight_template(&self, _template: &Path) -> Result<DesignCraftPreflight, IrieBookError> {
+        Ok(DesignCraftPreflight::default())
+    }
+}
+
+struct FakeFront;
+impl iriebook::resource_access::designcraft::DesignCraftFrontRenderer for FakeFront {
+    fn render_front_png(
+        &self,
+        _template: &Path,
+        output: &Path,
+        _merge: &CoverMergeFields,
+        _scale: u32,
+    ) -> Result<DesignCraftPngRender, IrieBookError> {
+        RgbaImage::from_pixel(1836, 1332, Rgba([10, 20, 30, 255]))
+            .save(output)
+            .unwrap();
+        Ok(DesignCraftPngRender {
+            path: output.to_path_buf(),
+            width_px: 1836,
+            height_px: 1332,
+            merge: DesignCraftMergeSummary {
+                records: 1,
+                pages: 1,
+                missing_images: vec![],
+                overset_stories: 0,
+                warnings: vec![],
+            },
+            staging_warnings: vec![],
+        })
+    }
+}
+
+struct FakeWrap {
+    warnings: Vec<DesignCraftWrapWarning>,
+}
+
+impl DesignCraftWrapRenderer for FakeWrap {
+    fn render_wrap_pdf(
+        &self,
+        _template: &Path,
+        output: &Path,
+        _merge: &CoverMergeFields,
+        _inspection: &DesignCraftInspection,
+        _plan: &iriebook::utilities::print_cover::WrapTransformPlan,
+    ) -> Result<DesignCraftWrapRender, IrieBookError> {
+        std::fs::write(output, b"%PDF-1.4\n").unwrap();
+        Ok(DesignCraftWrapRender {
+            path: output.to_path_buf(),
+            pages: 1,
+            warnings: self.warnings.clone(),
+            validation: DesignCraftPdfValidation {
+                standard: "PDF/X-4".into(),
+                valid: true,
+                issues: vec![],
+                warnings: vec![],
+            },
+            staging_warnings: vec![],
+        })
+    }
+}
+
+fn workflow(wrap: FakeWrap) -> CoverWorkflow {
+    CoverWorkflow::new(
+        Arc::new(FakeInspector(inspection())),
+        Arc::new(FakePreflight),
+        Arc::new(FakeFront),
+        Arc::new(wrap),
+    )
+}
+
+fn book(directory: &TempDir) -> PathBuf {
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    std::fs::write(
+        directory.path().join("metadata.yaml"),
+        "title: Synthetic Title\nauthor: Synthetic Author\n",
+    )
+    .unwrap();
+    book
+}
+
+fn setup_input() -> CoverSetupInput {
+    CoverSetupInput {
+        binding: "perfect_bound".into(),
+        printer: "Printer".into(),
+        interior_paper: "Paper".into(),
+        cover_stock: "Stock".into(),
+        cover_finish: "Matte".into(),
+        trim_width_mm: "152.4".into(),
+        trim_height_mm: "228.6".into(),
+        bleed_mm: "3.175".into(),
+        fold_safety_mm: "5.0".into(),
+        minimum_spine_lettering_mm: "6.35".into(),
+        spine_mode: "given".into(),
+        spine_width_mm: "19.05".into(),
+        thickness_per_page_mm: String::new(),
+        leaf_caliper_mm: String::new(),
+        allowance_mm: String::new(),
+        page_count: Some("320".into()),
+        template_source: None,
+    }
+}
+
+fn save_template_and_setup(book: &Path, directory: &TempDir) -> CoverPanelState {
+    let source = directory.path().join("source.designcraft");
+    std::fs::write(&source, b"fixture").unwrap();
+    let mut input = setup_input();
+    input.template_source = Some(source.to_string_lossy().into_owned());
+    save_setup(book, &input).unwrap()
+}
+
+#[test]
+fn panel_state_reports_observed_precedence_and_never_exported() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    std::fs::write(directory.path().join("cover.jpg"), b"root").unwrap();
+    let profile = file::get_pdf_profile_file(
+        &book,
+        iriebook::utilities::types::PdfPageProfile::default(),
+        "printcover.jpg",
+    )
+    .unwrap();
+    std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
+    std::fs::write(&profile, b"legacy").unwrap();
+    let state = save_template_and_setup(&book, &directory);
+
+    assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
+    assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
+    assert_eq!(state.export_state, "never_exported");
+    assert!(state.template.as_ref().unwrap().present);
+    assert!(state.template.as_ref().unwrap().problem.is_none());
+    assert_eq!(state.setup.as_ref().unwrap().spine_width_mm, Some(19.05));
+    assert_eq!(state.setup.as_ref().unwrap().page_count, None);
+}
+
+#[test]
+fn saving_setup_without_a_template_is_a_missing_template() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+
+    let failure = save_setup(&book, &setup_input()).unwrap_err();
+    assert_eq!(failure.code, "missing_template");
+}
+
+#[test]
+fn invalid_setup_input_is_a_render_failure() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let source = directory.path().join("source.designcraft");
+    std::fs::write(&source, b"fixture").unwrap();
+    let mut input = setup_input();
+    input.template_source = Some(source.to_string_lossy().into_owned());
+    input.trim_width_mm = "wide".into();
+
+    let failure = save_setup(&book, &input).unwrap_err();
+    assert_eq!(failure.code, "render_failed");
+    assert!(failure.message.contains("trim width"));
+}
+
+#[test]
+fn preview_front_requires_book_metadata() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    std::fs::remove_file(directory.path().join("metadata.yaml")).unwrap();
+    save_template_and_setup(&book, &directory);
+
+    let failure = preview_front(&workflow(FakeWrap { warnings: vec![] }), &book).unwrap_err();
+    assert_eq!(failure.code, "missing_metadata");
+}
+
+#[test]
+fn preview_and_adoption_use_the_existing_cover_boundary() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let workflow = workflow(FakeWrap { warnings: vec![] });
+    std::fs::write(directory.path().join("cover.jpg"), b"old cover").unwrap();
+
+    let preview = preview_front(&workflow, &book).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+    assert!(Path::new(&preview.path).is_file());
+
+    let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
+    let state = adopt_front(&workflow, &manager, &book).unwrap();
+    assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
+    assert!(directory.path().join("cover.jpg").is_file());
+    assert!(directory.path().join("irie/cover.jpg.bak").is_file());
+}
+
+#[test]
+fn overset_and_wrap_preview_surface_codes_without_recording_an_export() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+
+    let clean = workflow(FakeWrap { warnings: vec![] });
+    let preview = preview_wrap(&clean, &book, 320).unwrap();
+    assert!(Path::new(&preview.path).is_file());
+    assert!(
+        load_cover_config(&book)
+            .unwrap()
+            .unwrap()
+            .last_export
+            .is_none()
+    );
+
+    let blocked = workflow(FakeWrap {
+        warnings: vec![DesignCraftWrapWarning {
+            kind: DesignCraftWrapWarningKind::Overset,
+            message: "spine author does not fit".into(),
+        }],
+    });
+    let failure = export_wrap(&blocked, &book, 320).unwrap_err();
+    assert_eq!(failure.code, "overset");
+    assert!(
+        load_cover_config(&book)
+            .unwrap()
+            .unwrap()
+            .last_export
+            .is_none()
+    );
+}
+
+#[test]
+fn export_records_freshness_and_saving_setup_preserves_it() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let workflow = workflow(FakeWrap { warnings: vec![] });
+
+    let exported = export_wrap(&workflow, &book, 320).unwrap();
+    assert_eq!(exported.export_state, "current");
+    let last = exported.last_export.as_ref().unwrap();
+    assert_eq!(last.page_count, 320);
+    assert_eq!(last.metadata_title, "Synthetic Title");
+    assert!(Path::new(&last.path).is_file());
+
+    let mut change = setup_input();
+    change.printer = "Another Printer".into();
+    let saved = save_setup(&book, &change).unwrap();
+    assert!(saved.last_export.is_some());
+    assert_eq!(saved.export_state, "out_of_date");
+}
+
+#[test]
+fn legacy_profile_artwork_does_not_override_the_book_root_cover() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    std::fs::write(directory.path().join("cover.jpg"), b"root").unwrap();
+    save_template_and_setup(&book, &directory);
+    let profile = file::get_pdf_profile_file(
+        &book,
+        iriebook::utilities::types::PdfPageProfile::default(),
+        "cover.jpg",
+    )
+    .unwrap();
+    std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
+    std::fs::write(&profile, b"profile").unwrap();
+
+    let state = panel_state(&book).unwrap();
+    assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
+    assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
+    assert_eq!(
+        state.effective_cover_path.as_deref(),
+        Some(
+            file::get_book_folder(&book)
+                .join("cover.jpg")
+                .to_string_lossy()
+                .as_ref()
+        )
+    );
+}
+
+#[test]
+fn stored_page_count_for_calculated_spines_is_visible_in_the_view() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let source = directory.path().join("source.designcraft");
+    std::fs::write(&source, b"fixture").unwrap();
+    let mut input = setup_input();
+    input.template_source = Some(source.to_string_lossy().into_owned());
+    input.spine_mode = "leaf_caliper".into();
+    input.leaf_caliper_mm = "0.12".into();
+    input.allowance_mm = "1.0".into();
+    let state = save_setup(&book, &input).unwrap();
+
+    let setup = state.setup.unwrap();
+    assert_eq!(setup.spine_mode, "leaf_caliper");
+    assert_eq!(setup.page_count, Some(320));
+    assert_eq!(setup.leaf_caliper_mm, Some(0.12));
+}
+
+#[test]
+fn edition_trim_mismatch_is_reported_without_writing_anything() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let workflow = workflow(FakeWrap { warnings: vec![] });
+
+    let mut mismatch = setup_input();
+    mismatch.trim_width_mm = "140.0".into();
+    let saved = save_setup(&book, &mismatch).unwrap();
+    assert_eq!(saved.setup.unwrap().trim_width_mm, 140.0);
+    let failure = preview_front(&workflow, &book).unwrap_err();
+    assert_eq!(failure.code, "unreadable_template");
+    assert!(!directory.path().join("cover.jpg").exists());
+}

@@ -36,7 +36,7 @@ pub struct CoverPrintSetup {
     pub spine: SpineWidth,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoverMetadataSnapshot {
     pub title: String,
     pub series: String,
@@ -53,6 +53,34 @@ impl From<&CoverMergeFields> for CoverMetadataSnapshot {
             volume: fields.volume.clone().unwrap_or_default(),
             author: fields.author.clone(),
             blurb: fields.blurb.clone().unwrap_or_default(),
+        }
+    }
+}
+
+impl CoverPrintSetup {
+    /// Resolve a calculated spine source against the final interior page count.
+    /// Direct printer-given widths ignore the count by design.
+    pub fn spine_for_page_count(&self, page_count: u32) -> SpineWidth {
+        match self.spine {
+            SpineWidth::PerPage {
+                thickness_per_page_mm,
+                allowance_mm,
+                ..
+            } => SpineWidth::PerPage {
+                page_count,
+                thickness_per_page_mm,
+                allowance_mm,
+            },
+            SpineWidth::LeafCaliper {
+                leaf_caliper_mm,
+                allowance_mm,
+                ..
+            } => SpineWidth::LeafCaliper {
+                page_count,
+                leaf_caliper_mm,
+                allowance_mm,
+            },
+            direct => direct,
         }
     }
 }
@@ -78,6 +106,33 @@ pub struct CoverExportSnapshot {
 }
 
 impl CoverExportSnapshot {
+    /// Snapshot every input that produces the finished wrap artifact.
+    pub fn from_inputs(
+        setup: &CoverPrintSetup,
+        template_sha256: &str,
+        page_count: u32,
+        metadata: CoverMetadataSnapshot,
+    ) -> Self {
+        Self {
+            page_count,
+            binding: setup.binding,
+            pdf_standard: "pdf_x_4".to_string(),
+            geometry_version: COVER_GEOMETRY_VERSION,
+            render_contract_version: COVER_RENDER_CONTRACT_VERSION,
+            printer: setup.printer.clone(),
+            interior_paper: setup.interior_paper.clone(),
+            cover_stock: setup.cover_stock.clone(),
+            cover_finish: setup.cover_finish.clone(),
+            trim_mm: setup.trim_mm,
+            bleed_mm: setup.bleed_mm,
+            fold_safety_mm: setup.fold_safety_mm,
+            minimum_spine_lettering_mm: setup.minimum_spine_lettering_mm,
+            spine: setup.spine_for_page_count(page_count),
+            template_sha256: template_sha256.to_string(),
+            metadata,
+        }
+    }
+
     /// Compare every persisted input field explicitly. A new snapshot field must be
     /// added here; relying on struct equality alone makes omissions easy to miss.
     pub fn same_inputs(&self, other: &Self) -> bool {
