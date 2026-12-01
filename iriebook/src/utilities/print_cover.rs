@@ -1,5 +1,6 @@
 //! Neutral print-cover value types.
 
+use serde::{Deserialize, Serialize};
 use std::fmt;
 use thiserror::Error;
 
@@ -18,17 +19,23 @@ pub fn mm_to_points(millimetres: f64) -> f64 {
     millimetres * POINTS_PER_MM
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PaperTrim {
+    #[serde(rename = "width")]
     pub width_mm: f64,
+    #[serde(rename = "height")]
     pub height_mm: f64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct Bleed {
+    #[serde(rename = "top")]
     pub top_mm: f64,
+    #[serde(rename = "right")]
     pub right_mm: f64,
+    #[serde(rename = "bottom")]
     pub bottom_mm: f64,
+    #[serde(rename = "left")]
     pub left_mm: f64,
 }
 
@@ -90,7 +97,8 @@ pub struct RectOverflow {
 
 /// Binding geometry is not interchangeable. Hinges, turn-ins, and flaps need their own
 /// calculations; this milestone only lays out a plain perfect-bound wrap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PaperbackBinding {
     PerfectBound,
     Hinged,
@@ -99,9 +107,11 @@ pub enum PaperbackBinding {
 }
 
 /// How the printer's spine width is obtained.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpineWidth {
     /// The printer's guide already gives the finished spine width.
+    #[serde(rename = "given")]
     Direct { width_mm: f64 },
     /// Printer-supplied thickness for one page, multiplied by the final page count.
     PerPage {

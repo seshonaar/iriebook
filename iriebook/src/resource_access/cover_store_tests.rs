@@ -1,0 +1,126 @@
+use super::*;
+use crate::utilities::cover_storage::{
+    COVER_FORMAT, COVER_VERSION, CoverConfig, CoverPrintSetup, CoverTemplateRef,
+};
+use crate::utilities::hash::sha256_hex_bytes;
+use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
+use tempfile::TempDir;
+
+fn print_setup() -> CoverPrintSetup {
+    CoverPrintSetup {
+        binding: PaperbackBinding::PerfectBound,
+        printer: "Synthetic printer".to_string(),
+        interior_paper: "Synthetic interior".to_string(),
+        cover_stock: "Synthetic cover".to_string(),
+        cover_finish: "Matte".to_string(),
+        trim_mm: PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        bleed_mm: Bleed::all(3.175),
+        fold_safety_mm: 3.0,
+        minimum_spine_lettering_mm: 6.35,
+        spine: SpineWidth::Direct { width_mm: 12.7 },
+    }
+}
+
+fn config() -> CoverConfig {
+    CoverConfig::new(
+        CoverTemplateRef {
+            path: COVER_TEMPLATE_PATH.to_string(),
+            sha256: "0".repeat(64),
+        },
+        print_setup(),
+    )
+}
+
+#[test]
+fn saves_and_reloads_a_versioned_config() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let config = config();
+
+    let path = save_cover_config(&book, &config).unwrap();
+    assert_eq!(path, config_path(&book));
+    let loaded = load_cover_config(&book).unwrap().expect("config");
+    assert_eq!(loaded, config);
+}
+
+#[test]
+fn missing_config_is_none_and_unknown_version_is_refused() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    assert!(load_cover_config(&book).unwrap().is_none());
+
+    let path = config_path(&book);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut value = serde_json::to_value(config()).unwrap();
+    value["version"] = serde_json::json!(99);
+    std::fs::write(&path, serde_json::to_vec_pretty(&value).unwrap()).unwrap();
+    let error = load_cover_config(&book).unwrap_err();
+    assert!(error.to_string().contains("unsupported"));
+}
+
+#[test]
+fn template_copy_has_a_verified_content_identity() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let source = directory.path().join("template.designcraft");
+    std::fs::write(&source, b"synthetic template bytes").unwrap();
+
+    let reference = store_template_copy(&book, &source).unwrap();
+    assert_eq!(reference.path, COVER_TEMPLATE_PATH);
+    assert_eq!(
+        reference.sha256,
+        sha256_hex_bytes(b"synthetic template bytes")
+    );
+    let loaded = verified_template(&book, &reference).unwrap();
+    assert_eq!(std::fs::read(&loaded).unwrap(), b"synthetic template bytes");
+
+    std::fs::write(&loaded, b"tampered").unwrap();
+    let error = verified_template(&book, &reference).unwrap_err();
+    assert!(error.to_string().contains("has changed"));
+}
+
+#[test]
+fn template_paths_must_be_book_relative_without_parent_segments() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let mut config = config();
+    config.template.path = "../outside.designcraft".to_string();
+    let error = save_cover_config(&book, &config).unwrap_err();
+    assert!(error.to_string().contains("book-relative"));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_escape_is_refused() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let outside_directory = TempDir::new().unwrap();
+    let outside = outside_directory.path().join("outside.designcraft");
+    std::fs::write(&outside, b"outside").unwrap();
+    let link = template_path(&book);
+    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+    let reference = CoverTemplateRef {
+        path: COVER_TEMPLATE_PATH.to_string(),
+        sha256: sha256_hex_bytes(b"outside"),
+    };
+    let error = verified_template(&book, &reference).unwrap_err();
+    assert!(error.to_string().contains("outside the book root"));
+}
+
+#[test]
+fn config_format_is_pinned() {
+    let config = config();
+    assert_eq!(config.format, COVER_FORMAT);
+    assert_eq!(config.version, COVER_VERSION);
+    config.validate().unwrap();
+}

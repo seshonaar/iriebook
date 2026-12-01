@@ -1,0 +1,181 @@
+//! Versioned book-local DesignCraft cover configuration.
+//!
+//! This is the storage contract, not the renderer. Paths are book-relative and
+//! the executable path is intentionally absent.
+
+use crate::utilities::cover_metadata::CoverMergeFields;
+use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
+use serde::{Deserialize, Serialize};
+
+pub const COVER_FORMAT: &str = "iriebook-designcraft-cover";
+pub const COVER_VERSION: u64 = 1;
+pub const COVER_GEOMETRY_VERSION: u32 = 1;
+pub const COVER_RENDER_CONTRACT_VERSION: u32 = 1;
+pub const COVER_TEMPLATE_PATH: &str = ".iriebook/cover/template.designcraft";
+pub const COVER_CONFIG_PATH: &str = ".iriebook/cover/config.json";
+pub const COVER_EXPORT_PATH: &str = ".iriebook/cover/exports/wrap.pdf";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoverTemplateRef {
+    pub path: String,
+    pub sha256: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoverPrintSetup {
+    pub binding: PaperbackBinding,
+    /// Operator-facing setup labels. These are provenance, not geometry or presets.
+    pub printer: String,
+    pub interior_paper: String,
+    pub cover_stock: String,
+    pub cover_finish: String,
+    pub trim_mm: PaperTrim,
+    pub bleed_mm: Bleed,
+    pub fold_safety_mm: f64,
+    pub minimum_spine_lettering_mm: f64,
+    pub spine: SpineWidth,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoverMetadataSnapshot {
+    pub title: String,
+    pub series: String,
+    pub volume: String,
+    pub author: String,
+    pub blurb: String,
+}
+
+impl From<&CoverMergeFields> for CoverMetadataSnapshot {
+    fn from(fields: &CoverMergeFields) -> Self {
+        Self {
+            title: fields.title.clone(),
+            series: fields.series.clone().unwrap_or_default(),
+            volume: fields.volume.clone().unwrap_or_default(),
+            author: fields.author.clone(),
+            blurb: fields.blurb.clone().unwrap_or_default(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoverExportSnapshot {
+    pub page_count: u32,
+    pub binding: PaperbackBinding,
+    pub pdf_standard: String,
+    pub geometry_version: u32,
+    pub render_contract_version: u32,
+    pub printer: String,
+    pub interior_paper: String,
+    pub cover_stock: String,
+    pub cover_finish: String,
+    pub trim_mm: PaperTrim,
+    pub bleed_mm: Bleed,
+    pub fold_safety_mm: f64,
+    pub minimum_spine_lettering_mm: f64,
+    pub spine: SpineWidth,
+    pub template_sha256: String,
+    pub metadata: CoverMetadataSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoverLastExport {
+    pub path: String,
+    pub exported_at: String,
+    pub pdf_standard: String,
+    pub geometry_version: u32,
+    pub render_contract_version: u32,
+    pub snapshot: CoverExportSnapshot,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoverConfig {
+    pub format: String,
+    pub version: u64,
+    pub template: CoverTemplateRef,
+    pub print_setup: CoverPrintSetup,
+    #[serde(default)]
+    pub last_export: Option<CoverLastExport>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoverExportState {
+    NeverExported,
+    Current,
+    OutOfDate,
+    Missing,
+}
+
+impl CoverExportState {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::NeverExported => "never_exported",
+            Self::Current => "current",
+            Self::OutOfDate => "out_of_date",
+            Self::Missing => "missing",
+        }
+    }
+}
+
+/// Pure export-freshness policy. The UI displays this result; it never compares fields.
+pub fn cover_export_state(
+    config: &CoverConfig,
+    current: &CoverExportSnapshot,
+    export_exists: bool,
+) -> CoverExportState {
+    let Some(last) = &config.last_export else {
+        return CoverExportState::NeverExported;
+    };
+    if !export_exists {
+        return CoverExportState::Missing;
+    }
+    if last.snapshot == *current {
+        CoverExportState::Current
+    } else {
+        CoverExportState::OutOfDate
+    }
+}
+
+impl CoverConfig {
+    pub fn new(template: CoverTemplateRef, print_setup: CoverPrintSetup) -> Self {
+        Self {
+            format: COVER_FORMAT.to_string(),
+            version: COVER_VERSION,
+            template,
+            print_setup,
+            last_export: None,
+        }
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self.format != COVER_FORMAT {
+            return Err(format!(
+                "cover config format is {:?}; expected {COVER_FORMAT:?}",
+                self.format
+            ));
+        }
+        if self.version != COVER_VERSION {
+            return Err(format!(
+                "cover config version {} is unsupported; this build supports {COVER_VERSION}",
+                self.version
+            ));
+        }
+        let path = std::path::Path::new(&self.template.path);
+        if path.is_absolute()
+            || path
+                .components()
+                .any(|component| matches!(component, std::path::Component::ParentDir))
+        {
+            return Err(
+                "cover template path must be book-relative and must not contain ..".to_string(),
+            );
+        }
+        if !crate::utilities::hash::is_lowercase_sha256(&self.template.sha256) {
+            return Err("cover template identity must be a lowercase SHA-256".to_string());
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[path = "cover_storage_tests.rs"]
+mod tests;

@@ -1,0 +1,105 @@
+use super::*;
+use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
+
+fn config() -> CoverConfig {
+    CoverConfig::new(
+        CoverTemplateRef {
+            path: COVER_TEMPLATE_PATH.to_string(),
+            sha256: "0".repeat(64),
+        },
+        CoverPrintSetup {
+            binding: PaperbackBinding::PerfectBound,
+            printer: "Synthetic printer".to_string(),
+            interior_paper: "Synthetic interior".to_string(),
+            cover_stock: "Synthetic cover".to_string(),
+            cover_finish: "Matte".to_string(),
+            trim_mm: PaperTrim {
+                width_mm: 152.4,
+                height_mm: 228.6,
+            },
+            bleed_mm: Bleed::all(3.175),
+            fold_safety_mm: 3.0,
+            minimum_spine_lettering_mm: 6.35,
+            spine: SpineWidth::Direct { width_mm: 12.7 },
+        },
+    )
+}
+
+fn snapshot() -> CoverExportSnapshot {
+    CoverExportSnapshot {
+        page_count: 320,
+        binding: PaperbackBinding::PerfectBound,
+        pdf_standard: "pdf_x_4".to_string(),
+        geometry_version: COVER_GEOMETRY_VERSION,
+        render_contract_version: COVER_RENDER_CONTRACT_VERSION,
+        printer: "Synthetic printer".to_string(),
+        interior_paper: "Synthetic interior".to_string(),
+        cover_stock: "Synthetic cover".to_string(),
+        cover_finish: "Matte".to_string(),
+        trim_mm: PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        bleed_mm: Bleed::all(3.175),
+        fold_safety_mm: 3.0,
+        minimum_spine_lettering_mm: 6.35,
+        spine: SpineWidth::Direct { width_mm: 12.7 },
+        template_sha256: "0".repeat(64),
+        metadata: CoverMetadataSnapshot {
+            title: "Synthetic Title".to_string(),
+            series: String::new(),
+            volume: String::new(),
+            author: "Synthetic Author".to_string(),
+            blurb: String::new(),
+        },
+    }
+}
+
+#[test]
+fn no_export_is_never_exported() {
+    assert_eq!(
+        cover_export_state(&config(), &snapshot(), false),
+        CoverExportState::NeverExported
+    );
+}
+
+#[test]
+fn deleted_export_is_missing_even_when_the_snapshot_matches() {
+    let mut config = config();
+    config.last_export = Some(CoverLastExport {
+        path: COVER_EXPORT_PATH.to_string(),
+        exported_at: "2026-12-01T12:00:00Z".to_string(),
+        pdf_standard: "pdf_x_4".to_string(),
+        geometry_version: COVER_GEOMETRY_VERSION,
+        render_contract_version: COVER_RENDER_CONTRACT_VERSION,
+        snapshot: snapshot(),
+    });
+    assert_eq!(
+        cover_export_state(&config, &snapshot(), false),
+        CoverExportState::Missing
+    );
+    assert_eq!(
+        cover_export_state(&config, &snapshot(), true),
+        CoverExportState::Current
+    );
+}
+
+#[test]
+fn any_snapshot_change_is_out_of_date() {
+    let mut config = config();
+    config.last_export = Some(CoverLastExport {
+        path: COVER_EXPORT_PATH.to_string(),
+        exported_at: "2026-12-01T12:00:00Z".to_string(),
+        pdf_standard: "pdf_x_4".to_string(),
+        geometry_version: COVER_GEOMETRY_VERSION,
+        render_contract_version: COVER_RENDER_CONTRACT_VERSION,
+        snapshot: snapshot(),
+    });
+    let mut changed = snapshot();
+    changed.binding = PaperbackBinding::Hinged;
+    assert_eq!(
+        cover_export_state(&config, &changed, true),
+        CoverExportState::OutOfDate
+    );
+    assert_eq!(CoverExportState::NeverExported.as_str(), "never_exported");
+}

@@ -124,6 +124,10 @@ pub enum IrieBookError {
     #[error("DesignCraft merge data is invalid: {0}")]
     DesignCraftMerge(String),
 
+    /// Durable cover storage is invalid or unavailable.
+    #[error("Cover storage problem: {0}")]
+    CoverStorage(String),
+
     /// DesignCraft ran but failed or returned an unusable response.
     #[error("DesignCraft command failed: {0}")]
     DesignCraftCommand(String),
