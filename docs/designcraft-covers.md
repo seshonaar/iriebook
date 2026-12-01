@@ -511,6 +511,9 @@ owed. No native run starts before that handoff.
   Display SC Regular, and Noto Serif Regular all resolve; preview remains
   864 × 1296. Production-owner review confirmed at `8f55093`. The front title's
   approach to the trim's right edge is recorded as a non-blocking design note.
+  The AppImage build does not yet install these fonts; until it does, an
+  AppImage user must copy the bundled `*.ttf` files to their user font folder.
+  This is a distribution follow-up, not a rendering-contract change.
 - **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
   `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw

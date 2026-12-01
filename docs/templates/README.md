@@ -34,7 +34,8 @@ edition metadata and cannot be set in `cover.yaml`.
 The starter uses **Cinzel** for the series, volume, and title and **Playfair
 Display SC** for the author; the back blurb uses **Noto Serif**. The Arch and
 macOS dependency installers copy the bundled OFL fonts to your user font
-folder. On other systems:
+folder. The AppImage does not install them yet; install them from the bundled
+folder if you use that package. On other systems:
 
 ```bash
 install -Dm644 iriebook/resources/fonts/*.ttf ~/.local/share/fonts/iriebook/
