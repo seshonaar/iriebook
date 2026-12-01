@@ -244,6 +244,58 @@ fn print_only_overset_keeps_a_valid_front_and_refuses_the_wrap() {
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+fn merged_overset_keeps_the_previous_wrap_and_config() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "overset-preserve");
+    fs::write(book_path.parent().unwrap().join("blurb.md"), long_blurb()).unwrap();
+    let template = fixture_dir().join("OVERSET.designcraft");
+    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+    ensure_cover_store(&book_path).unwrap();
+
+    // A previous good export and its snapshot already exist on disk.
+    let begun = load_cover_config(&book_path).unwrap().expect("seeded config");
+    let mut approved = begun.clone();
+    approved.interior_page_count = Some(320);
+    approved.last_export = Some(CoverLastExport {
+        path: COVER_EXPORT_PATH.to_string(),
+        exported_at: "2026-12-01T00:00:00Z".to_string(),
+        snapshot: CoverExportSnapshot::from_inputs(
+            &begun.print_setup,
+            &begun.template.sha256,
+            320,
+            CoverMetadataSnapshot {
+                title: "Synthetic cover title".to_string(),
+                series: String::new(),
+                volume: String::new(),
+                author: "Cover Acceptance".to_string(),
+                blurb: String::new(),
+            },
+        ),
+    });
+    save_cover_config(&book_path, &approved).unwrap();
+    let exports = cover_root(&book_path).join("exports");
+    fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    fs::write(&destination, b"previous wrap").unwrap();
+
+    // The merged back story oversets; the export is gated before commit.
+    let workflow = production_workflow();
+    let failure = export_wrap(&workflow, &book_path, 320)
+        .expect_err("a merged overset must refuse the wrap export");
+    assert_eq!(failure.code, "overset", "{}", failure.message);
+
+    assert_eq!(fs::read(&destination).unwrap(), b"previous wrap",
+        "a refused overset must keep the previous wrap");
+    assert_eq!(load_cover_config(&book_path).unwrap().expect("config"), approved,
+        "a refused overset must keep the previous config and its snapshot");
+    let leftovers: Vec<_> = fs::read_dir(&exports).unwrap().filter_map(Result::ok)
+        .map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(leftovers, vec!["wrap.pdf".to_string()],
+        "a refused overset must not leave a staged artifact: {leftovers:?}");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
 fn cover_store_creates_ignore_rules_and_a_writer_lock() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "storage");
