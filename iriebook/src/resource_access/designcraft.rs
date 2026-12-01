@@ -9,160 +9,19 @@
 use crate::resource_access::command;
 use crate::utilities::error::IrieBookError;
 use serde::Deserialize;
-use serde_json::Value;
-use std::fmt;
-use std::fs::File;
-use std::io::Read;
+use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use zip::ZipArchive;
 
-pub const DESIGNCRAFT_MIMETYPE: &str = "application/vnd.designcraft+zip";
-pub const DESIGNCRAFT_FORMAT_VERSION: u64 = 2;
-pub const MINIMUM_SUPPORTED_MAJOR: u32 = 0;
-pub const MINIMUM_SUPPORTED_MINOR: u32 = 22;
+#[path = "designcraft_archive.rs"]
+mod archive;
+
+pub use archive::{
+    DESIGNCRAFT_FORMAT_VERSION, DESIGNCRAFT_MIMETYPE, DesignCraftArchive, DesignCraftVersion,
+    MINIMUM_SUPPORTED_MAJOR, MINIMUM_SUPPORTED_MINOR, validate_template_archive,
+};
+
 pub const DEFAULT_EXECUTABLE: &str = "designcraft-cli";
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct DesignCraftVersion {
-    pub major: u32,
-    pub minor: u32,
-    pub patch: u32,
-}
-
-impl DesignCraftVersion {
-    pub fn parse(raw: &str) -> Option<Self> {
-        let token = raw.split_whitespace().last()?.trim_start_matches('v');
-        let core = token.split(['-', '+']).next()?;
-        let mut parts = core.split('.');
-        Some(Self {
-            major: parts.next()?.parse().ok()?,
-            minor: parts.next()?.parse().ok()?,
-            patch: parts.next()?.parse().ok()?,
-        })
-    }
-
-    pub fn is_supported(&self) -> bool {
-        self.major > MINIMUM_SUPPORTED_MAJOR
-            || (self.major == MINIMUM_SUPPORTED_MAJOR && self.minor >= MINIMUM_SUPPORTED_MINOR)
-    }
-}
-
-impl fmt::Display for DesignCraftVersion {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "{}.{}.{}", self.major, self.minor, self.patch)
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DesignCraftArchive {
-    pub format_version: u64,
-    pub generator: Option<String>,
-}
-
-/// Read the archive envelope without launching DesignCraft.
-pub fn validate_template_archive(path: &Path) -> Result<DesignCraftArchive, IrieBookError> {
-    if !path.is_file() {
-        return Err(IrieBookError::DesignCraftTemplate(format!(
-            "template not found: {}",
-            path.display()
-        )));
-    }
-    let file = File::open(path).map_err(|source| IrieBookError::FileRead {
-        path: path.display().to_string(),
-        source,
-    })?;
-    let mut archive = ZipArchive::new(file).map_err(|error| {
-        IrieBookError::DesignCraftTemplate(format!(
-            "{} is not a readable DesignCraft archive: {error}",
-            path.display()
-        ))
-    })?;
-
-    let mimetype = read_zip_text(&mut archive, "mimetype", path)?;
-    if mimetype.trim() != DESIGNCRAFT_MIMETYPE {
-        return Err(IrieBookError::DesignCraftTemplate(format!(
-            "{} has mimetype {:?}; expected {DESIGNCRAFT_MIMETYPE}",
-            path.display(),
-            mimetype.trim()
-        )));
-    }
-
-    let meta = read_zip_json(&mut archive, "meta.json", path)?;
-    let format = meta
-        .get("format")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    if format != "designcraft" {
-        return Err(IrieBookError::DesignCraftTemplate(format!(
-            "{} meta.json format is {format:?}; expected \"designcraft\"",
-            path.display()
-        )));
-    }
-    let format_version = meta.get("version").and_then(Value::as_u64).ok_or_else(|| {
-        IrieBookError::DesignCraftTemplate(format!(
-            "{} meta.json has no numeric format version",
-            path.display()
-        ))
-    })?;
-    if format_version != DESIGNCRAFT_FORMAT_VERSION {
-        return Err(IrieBookError::DesignCraftTemplate(format!(
-            "{} uses DesignCraft format version {format_version}; this build supports {DESIGNCRAFT_FORMAT_VERSION}",
-            path.display()
-        )));
-    }
-
-    let document = read_zip_json(&mut archive, "document.json", path)?;
-    if !document.is_object() {
-        return Err(IrieBookError::DesignCraftTemplate(format!(
-            "{} document.json is not an object",
-            path.display()
-        )));
-    }
-
-    Ok(DesignCraftArchive {
-        format_version,
-        generator: meta
-            .get("generator")
-            .and_then(Value::as_str)
-            .map(str::to_string),
-    })
-}
-
-fn read_zip_text(
-    archive: &mut ZipArchive<File>,
-    entry: &str,
-    path: &Path,
-) -> Result<String, IrieBookError> {
-    let mut file = archive.by_name(entry).map_err(|error| {
-        IrieBookError::DesignCraftTemplate(format!(
-            "{} is missing {entry}: {error}",
-            path.display()
-        ))
-    })?;
-    let mut text = String::new();
-    file.read_to_string(&mut text).map_err(|error| {
-        IrieBookError::DesignCraftTemplate(format!(
-            "{} {entry} is not UTF-8: {error}",
-            path.display()
-        ))
-    })?;
-    Ok(text)
-}
-
-fn read_zip_json(
-    archive: &mut ZipArchive<File>,
-    entry: &str,
-    path: &Path,
-) -> Result<Value, IrieBookError> {
-    let text = read_zip_text(archive, entry, path)?;
-    serde_json::from_str(&text).map_err(|error| {
-        IrieBookError::DesignCraftTemplate(format!(
-            "{} {entry} is not valid JSON: {error}",
-            path.display()
-        ))
-    })
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesignCraftRegion {
@@ -250,6 +109,90 @@ pub struct DesignCraftInspection {
     pub fonts: Vec<DesignCraftFontStatus>,
     pub links: Vec<DesignCraftLinkStatus>,
     pub preflight: DesignCraftPreflight,
+}
+
+/// Edition metadata passed to the template's native merge fields.
+///
+/// Optional fields are serialized as explicit empty strings so a template's
+/// placeholders are removed rather than left showing their authored sample text.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DesignCraftMergeData {
+    pub title: String,
+    pub series: Option<String>,
+    pub volume: Option<String>,
+    pub author: String,
+    pub blurb: Option<String>,
+}
+
+impl DesignCraftMergeData {
+    pub fn new(title: impl Into<String>, author: impl Into<String>) -> Self {
+        Self {
+            title: title.into(),
+            series: None,
+            volume: None,
+            author: author.into(),
+            blurb: None,
+        }
+    }
+
+    pub fn with_series(mut self, series: impl Into<String>) -> Self {
+        self.series = Some(series.into());
+        self
+    }
+
+    pub fn with_volume(mut self, volume: impl Into<String>) -> Self {
+        self.volume = Some(volume.into());
+        self
+    }
+
+    pub fn with_blurb(mut self, blurb: impl Into<String>) -> Self {
+        self.blurb = Some(blurb.into());
+        self
+    }
+
+    fn validate(&self) -> Result<(), IrieBookError> {
+        if self.title.trim().is_empty() {
+            return Err(IrieBookError::DesignCraftMerge(
+                "the merge record needs a non-empty Title".to_string(),
+            ));
+        }
+        if self.author.trim().is_empty() {
+            return Err(IrieBookError::DesignCraftMerge(
+                "the merge record needs a non-empty Author".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    fn payload(&self) -> Value {
+        json!({
+            "rows": [{
+                "Title": self.title,
+                "Series": self.series.clone().unwrap_or_default(),
+                "Volume": self.volume.clone().unwrap_or_default(),
+                "Author": self.author,
+                "Blurb": self.blurb.clone().unwrap_or_default(),
+            }]
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct DesignCraftMergeSummary {
+    pub records: u32,
+    pub pages: u32,
+    pub missing_images: Vec<String>,
+    pub overset_stories: u32,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DesignCraftPngRender {
+    pub path: PathBuf,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub merge: DesignCraftMergeSummary,
+    pub staging_warnings: Vec<String>,
 }
 
 impl DesignCraftInspection {
@@ -486,6 +429,13 @@ impl DesignCraftResourceIssue {
 pub trait DesignCraftAccess: Send + Sync {
     fn executable_version(&self) -> Result<DesignCraftVersion, IrieBookError>;
     fn inspect_template(&self, template: &Path) -> Result<DesignCraftInspection, IrieBookError>;
+    fn render_front_png(
+        &self,
+        template: &Path,
+        output: &Path,
+        merge: &DesignCraftMergeData,
+        scale: u32,
+    ) -> Result<DesignCraftPngRender, IrieBookError>;
 }
 
 pub struct DesignCraftCli {
@@ -518,6 +468,25 @@ impl DesignCraftCli {
         template: &Path,
         commands: &[&str],
     ) -> Result<Vec<Value>, IrieBookError> {
+        self.run_invocation(template, commands, None)
+    }
+
+    fn run_commands_with_export(
+        &self,
+        template: &Path,
+        commands: &[&str],
+        scale: u32,
+        export: &Path,
+    ) -> Result<Vec<Value>, IrieBookError> {
+        self.run_invocation(template, commands, Some((scale, export)))
+    }
+
+    fn run_invocation(
+        &self,
+        template: &Path,
+        commands: &[&str],
+        export: Option<(u32, &Path)>,
+    ) -> Result<Vec<Value>, IrieBookError> {
         let mut invocation = Command::new(&self.executable);
         command::remove_appimage_environment(&mut invocation);
         invocation
@@ -527,6 +496,15 @@ impl DesignCraftCli {
             .stdin(Stdio::null());
         for id in commands {
             invocation.arg("--cmd").arg(id);
+        }
+        if let Some((scale, path)) = export {
+            invocation
+                .arg("--page")
+                .arg("0")
+                .arg("--scale")
+                .arg(scale.to_string())
+                .arg("--export")
+                .arg(path);
         }
         let output = invocation.output().map_err(|error| {
             IrieBookError::DesignCraftUnavailable(format!(
@@ -683,6 +661,84 @@ impl DesignCraftAccess for DesignCraftCli {
             },
         })
     }
+
+    fn render_front_png(
+        &self,
+        template: &Path,
+        output: &Path,
+        merge: &DesignCraftMergeData,
+        scale: u32,
+    ) -> Result<DesignCraftPngRender, IrieBookError> {
+        merge.validate()?;
+        if scale == 0 {
+            return Err(IrieBookError::DesignCraftMerge(
+                "render scale must be greater than zero".to_string(),
+            ));
+        }
+        validate_template_archive(template)?;
+        self.ensure_supported()?;
+
+        // Stage a self-contained copy. data.source.remove strips the authoring CSV
+        // link while preserving placeholders; embedLinks makes the copy independent
+        // of machine-specific artwork paths. The master is never saved.
+        let staging = tempfile::TempDir::new().map_err(|error| {
+            IrieBookError::DesignCraftCommand(format!("could not create a staging folder: {error}"))
+        })?;
+        let staged = staging.path().join("staged.designcraft");
+        let save_copy = format!(
+            "file.saveACopy={}",
+            json!({"path": staged.to_string_lossy(), "embedLinks": true})
+        );
+        let staged_results = self.run_commands(template, &["data.source.remove", &save_copy])?;
+        let saved: RawSaveCopy = from_value(
+            staged_results.last().ok_or_else(|| {
+                IrieBookError::DesignCraftCommand("file.saveACopy returned no result".to_string())
+            })?,
+            "file.saveACopy",
+        )?;
+        if !staged.is_file() {
+            return Err(IrieBookError::DesignCraftCommand(format!(
+                "file.saveACopy did not write the staged template: {}",
+                staged.display()
+            )));
+        }
+
+        let merge_command = format!(
+            "data.merge={}",
+            serde_json::to_string(&merge.payload()).map_err(|error| {
+                IrieBookError::DesignCraftMerge(format!("could not serialize merge data: {error}"))
+            })?
+        );
+        let merge_results =
+            self.run_commands_with_export(&staged, &[&merge_command], scale, output)?;
+        let raw: RawMergeResult = from_value(
+            merge_results.last().ok_or_else(|| {
+                IrieBookError::DesignCraftCommand("data.merge returned no result".to_string())
+            })?,
+            "data.merge",
+        )?;
+        if !raw.missing_images.is_empty() {
+            return Err(IrieBookError::DesignCraftMerge(format!(
+                "merged artwork is missing: {}",
+                raw.missing_images.join(", ")
+            )));
+        }
+        let (width_px, height_px) = png_dimensions(output)?;
+
+        Ok(DesignCraftPngRender {
+            path: output.to_path_buf(),
+            width_px,
+            height_px,
+            merge: DesignCraftMergeSummary {
+                records: raw.records,
+                pages: raw.pages,
+                missing_images: raw.missing_images,
+                overset_stories: raw.overset_stories,
+                warnings: raw.warnings,
+            },
+            staging_warnings: saved.warnings,
+        })
+    }
 }
 
 fn from_value<T: serde::de::DeserializeOwned>(
@@ -692,6 +748,23 @@ fn from_value<T: serde::de::DeserializeOwned>(
     serde_json::from_value(value.clone()).map_err(|error| {
         IrieBookError::DesignCraftCommand(format!("{command} response is not usable: {error}"))
     })
+}
+
+fn png_dimensions(path: &Path) -> Result<(u32, u32), IrieBookError> {
+    let bytes = std::fs::read(path).map_err(|source| IrieBookError::FileRead {
+        path: path.display().to_string(),
+        source,
+    })?;
+    if bytes.len() < 24 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" || &bytes[12..16] != b"IHDR" {
+        return Err(IrieBookError::DesignCraftCommand(format!(
+            "{} is not a valid PNG export",
+            path.display()
+        )));
+    }
+    Ok((
+        u32::from_be_bytes(bytes[16..20].try_into().expect("four bytes")),
+        u32::from_be_bytes(bytes[20..24].try_into().expect("four bytes")),
+    ))
 }
 
 fn parse_command_results(stdout: &str, expected: usize) -> Result<Vec<Value>, String> {
@@ -832,6 +905,22 @@ struct RawLink {
     storage: Option<String>,
     status: Option<String>,
     refused: Option<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct RawSaveCopy {
+    warnings: Vec<String>,
+}
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+struct RawMergeResult {
+    records: u32,
+    pages: u32,
+    missing_images: Vec<String>,
+    overset_stories: u32,
+    warnings: Vec<String>,
 }
 
 #[derive(Debug, Default, Deserialize)]

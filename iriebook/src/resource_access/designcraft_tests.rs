@@ -375,6 +375,105 @@ fn failed_and_malformed_cli_responses_are_reported() {
     assert!(matches!(error, IrieBookError::DesignCraftCommand(_)));
 }
 
+#[cfg(unix)]
+#[test]
+fn stages_merges_and_exports_a_bleed_png() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let log = directory.path().join("calls.log");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in\n  *file.saveACopy*)\n    staged=$(printf '%s' \"$*\" | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')\n    : > \"$staged\"\n    printf '{{}}\\n{{\"bytes\":1,\"path\":\"staged.designcraft\",\"warnings\":[]}}\\n' ;;\n  *data.merge*) echo '{{\"missingImages\":[],\"oversetStories\":1,\"pages\":1,\"records\":1,\"warnings\":[]}}' ;;\n  *) echo 'unexpected invocation' >&2; exit 9 ;;\nesac\n",
+        log.display()
+    );
+    let output = directory.path().join("front.png");
+    let image = image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255]));
+    image.save(&output).unwrap();
+    let cli = DesignCraftCli::new(fake_cli(&directory, &script));
+    let merge = DesignCraftMergeData::new("Synthetic Title", "Synthetic Author")
+        .with_blurb("Line one.\nLine two.");
+
+    let render = cli.render_front_png(&template, &output, &merge, 2).unwrap();
+    assert_eq!(render.width_px, 1);
+    assert_eq!(render.height_px, 1);
+    assert_eq!(render.merge.records, 1);
+    assert_eq!(render.merge.overset_stories, 1);
+    assert!(render.staging_warnings.is_empty());
+
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(calls.contains("data.source.remove"));
+    assert!(calls.contains("file.saveACopy"));
+    assert!(calls.contains("data.merge"));
+    assert!(calls.contains("--scale 2"));
+    assert!(calls.contains("--export"));
+    assert!(calls.contains("\"Title\":\"Synthetic Title\""));
+    assert!(calls.contains("\"Author\":\"Synthetic Author\""));
+    assert!(calls.contains("\"Series\":\"\""));
+    assert!(calls.contains("\"Volume\":\"\""));
+    assert!(calls.contains("\"Blurb\":\"Line one.\\nLine two.\""));
+}
+
+#[cfg(unix)]
+#[test]
+fn front_render_requires_title_and_author() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let output = directory.path().join("front.png");
+    let cli = DesignCraftCli::new(fake_cli(&directory, "#!/bin/sh\nexit 0\n"));
+    let error = cli
+        .render_front_png(
+            &template,
+            &output,
+            &DesignCraftMergeData::new("", "Author"),
+            2,
+        )
+        .unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftMerge(_)));
+    let error = cli
+        .render_front_png(
+            &template,
+            &output,
+            &DesignCraftMergeData::new("Title", " "),
+            2,
+        )
+        .unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftMerge(_)));
+}
+
+#[cfg(unix)]
+#[test]
+fn front_render_rejects_a_missing_or_invalid_png_export() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let log = directory.path().join("calls.log");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in\n  *file.saveACopy*)\n    staged=$(printf '%s' \"$*\" | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')\n    : > \"$staged\"\n    printf '{{}}\\n{{\"bytes\":1,\"path\":\"staged.designcraft\",\"warnings\":[]}}\\n' ;;\n  *data.merge*) echo '{{\"missingImages\":[],\"oversetStories\":0,\"pages\":1,\"records\":1,\"warnings\":[]}}' ;;\nesac\n",
+        log.display()
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &script));
+    let output = directory.path().join("missing.png");
+    let error = cli
+        .render_front_png(
+            &template,
+            &output,
+            &DesignCraftMergeData::new("Title", "Author"),
+            2,
+        )
+        .unwrap_err();
+    assert!(matches!(error, IrieBookError::FileRead { .. }));
+
+    let invalid = directory.path().join("invalid.png");
+    std::fs::write(&invalid, b"not a png").unwrap();
+    let error = cli
+        .render_front_png(
+            &template,
+            &invalid,
+            &DesignCraftMergeData::new("Title", "Author"),
+            2,
+        )
+        .unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftCommand(_)));
+}
+
 #[test]
 fn region_names_cover_the_template_contract_and_case_variants() {
     assert_eq!(region_from_name("back"), Some(DesignCraftRegion::Back));

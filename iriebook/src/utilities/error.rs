@@ -120,6 +120,10 @@ pub enum IrieBookError {
     #[error("DesignCraft template problem: {0}")]
     DesignCraftTemplate(String),
 
+    /// DesignCraft merge data cannot produce a valid record.
+    #[error("DesignCraft merge data is invalid: {0}")]
+    DesignCraftMerge(String),
+
     /// DesignCraft ran but failed or returned an unusable response.
     #[error("DesignCraft command failed: {0}")]
     DesignCraftCommand(String),

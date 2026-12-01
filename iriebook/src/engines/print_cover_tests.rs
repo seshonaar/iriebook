@@ -230,6 +230,32 @@ fn spine_frames_must_stay_inside_the_fold_safe_area() {
 }
 
 #[test]
+fn front_trim_crop_matches_the_native_bleed_png() {
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 12.7 })).unwrap();
+    assert_eq!(
+        geometry.front_trim_crop(2),
+        Some(PixelRect {
+            x: 954,
+            y: 18,
+            width: 864,
+            height: 1296,
+        })
+    );
+    assert_eq!(geometry.front_trim_crop(0), None);
+
+    let wider = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
+    assert_eq!(
+        wider.front_trim_crop(2),
+        Some(PixelRect {
+            x: 990,
+            y: 18,
+            width: 864,
+            height: 1296,
+        })
+    );
+}
+
+#[test]
 fn asymmetric_bleed_expands_the_background_independently() {
     let mut spec = spec(SpineWidth::Direct { width_mm: 25.0 });
     spec.bleed = Bleed {

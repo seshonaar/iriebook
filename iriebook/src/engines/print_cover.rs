@@ -203,7 +203,37 @@ pub struct PaperbackWrapGeometry {
     pub minimum_spine_lettering_mm: f64,
 }
 
+/// A crop rectangle in exported PNG pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PixelRect {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
 impl PaperbackWrapGeometry {
+    /// Crop the front trim from a bleed-inclusive native render.
+    ///
+    /// DesignCraft's `--export` includes the page's bleed. The front panel's trim
+    /// starts at the front-side fold and the top trim, both offset by the bleed.
+    pub fn front_trim_crop(&self, scale: u32) -> Option<PixelRect> {
+        if scale == 0 {
+            return None;
+        }
+        let scale = scale as f64;
+        let x = ((self.bleed.left_mm + self.front_panel.left) * POINTS_PER_MM * scale).round();
+        let y = (self.bleed.top_mm * POINTS_PER_MM * scale).round();
+        let width = (self.trim.width_mm * POINTS_PER_MM * scale).round();
+        let height = (self.trim.height_mm * POINTS_PER_MM * scale).round();
+        Some(PixelRect {
+            x: x.max(0.0) as u32,
+            y: y.max(0.0) as u32,
+            width: width.max(0.0) as u32,
+            height: height.max(0.0) as u32,
+        })
+    }
+
     pub fn page_size_points(&self) -> (f64, f64) {
         (
             mm_to_points(self.page_width_mm),
