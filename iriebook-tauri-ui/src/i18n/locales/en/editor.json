@@ -60,6 +60,7 @@
   "enterFullscreen": "Full screen",
   "exitFullscreen": "Exit full screen",
   "diagnostics": "Editor recovery and diagnostics",
+  "moreActions": "More editor actions",
   "chapterWorkflow": "Chapter workflow",
   "workflow": {
     "title": "Chapter workflow",
