@@ -529,7 +529,11 @@ owed. No native run starts before that handoff.
   few RGB points. The shadow layers add one merge-field use each
   (`VolumeDisplay` 2, `Author` 3); both contract tests were updated. Verification:
   core starter conformance and the UI-common starter acceptance row pass.
-  Scoped E2E re-acceptance for the final asset is pending.
+  Decomposition scope-check at `cd227b8` found no concern: the shadow layers are
+  composition (the front group carries both), role detection ignores the
+  `* Shadow` names, and the field-use updates are data. The reviewer noted the
+  exact-use assertions now encode cosmetic detail, a non-blocking test-owner
+  observation. Scoped E2E re-acceptance for the final asset is pending.
 - **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
   `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw
