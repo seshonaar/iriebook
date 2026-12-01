@@ -47,6 +47,7 @@ describe("TranslationConnectionsSettings", () => {
     expect(screen.getByTestId("credential-connection-1")).toHaveTextContent(
       "translation.connections.credential.present",
     );
+    expect(screen.queryByText("revision-1")).not.toBeInTheDocument();
     const inputs = screen.getAllByRole("textbox") as HTMLInputElement[];
     expect(inputs.every(input => input.value === "" || input.value === "https://openrouter.ai/api/v1")).toBe(true);
   });
@@ -77,7 +78,7 @@ describe("TranslationConnectionsSettings", () => {
     // An untouched declaration travels with the edit instead of being dropped.
     expect(draft.context_window).toBe(128000);
     expect(draft.reasoning_effort).toBe("none");
-    expect(await screen.findByText("revision-2")).toBeInTheDocument();
+    expect(await screen.findByText("anthropic/claude-2")).toBeInTheDocument();
   });
 
   it("refuses a stale revision and leaves the rendered view exactly as it was", async () => {
@@ -95,7 +96,6 @@ describe("TranslationConnectionsSettings", () => {
     await user.click(screen.getByRole("button", { name: "translation.connections.save" }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent("reload before saving");
-    expect(screen.getByText("revision-1")).toBeInTheDocument();
     expect(screen.getByText("anthropic/claude")).toBeInTheDocument();
   });
 
