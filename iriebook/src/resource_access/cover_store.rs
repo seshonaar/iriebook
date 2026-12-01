@@ -112,7 +112,7 @@ pub fn commit_wrap_export(
         IrieBookError::CoverStorage("cover config disappeared during export".to_string())
     })?;
     if &current != expected {
-        return Err(IrieBookError::CoverStorage(
+        return Err(IrieBookError::CoverExportConflict(
             "cover config changed since the export began; retry the export".to_string(),
         ));
     }
@@ -125,6 +125,8 @@ pub fn commit_wrap_export(
         ))
     })?;
     let backup = parent.join(".wrap.previous.pdf");
+    let pending = parent.join(".wrap.pending");
+    recover_interrupted_export(destination, &backup, &pending)?;
     let had_previous = destination.is_file();
     if had_previous {
         fs::rename(destination, &backup).map_err(|source| IrieBookError::FileWrite {
@@ -132,24 +134,80 @@ pub fn commit_wrap_export(
             source,
         })?;
     }
+    write_pending(&pending)?;
     if let Err(error) = cover_artifacts::publish_generated(book_path, temporary, destination) {
         restore_previous(destination, &backup, had_previous);
+        remove_pending(&pending);
         return Err(error);
     }
     if let Err(error) = write_cover_config_unlocked(book_path, config) {
         let _ = fs::remove_file(destination);
         restore_previous(destination, &backup, had_previous);
+        remove_pending(&pending);
         return Err(error);
     }
+    remove_pending(&pending);
     if had_previous {
         let _ = fs::remove_file(&backup);
     }
+    sync_parent(parent);
     Ok(destination.to_path_buf())
 }
 
 fn restore_previous(destination: &Path, backup: &Path, had_previous: bool) {
     if had_previous {
         let _ = fs::rename(backup, destination);
+    }
+}
+
+fn write_pending(path: &Path) -> Result<(), IrieBookError> {
+    let file = File::create(path).map_err(|source| IrieBookError::FileWrite {
+        path: path.display().to_string(),
+        source,
+    })?;
+    file.sync_all().map_err(|source| IrieBookError::FileWrite {
+        path: path.display().to_string(),
+        source,
+    })
+}
+
+fn remove_pending(path: &Path) {
+    let _ = fs::remove_file(path);
+}
+
+fn recover_interrupted_export(
+    destination: &Path,
+    backup: &Path,
+    pending: &Path,
+) -> Result<(), IrieBookError> {
+    if !pending.is_file() {
+        return Ok(());
+    }
+    if backup.is_file() {
+        fs::rename(backup, destination).map_err(|source| IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source,
+        })?;
+    } else if destination.is_file() {
+        fs::remove_file(destination).map_err(|source| IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source,
+        })?;
+    }
+    fs::remove_file(pending).map_err(|source| IrieBookError::FileWrite {
+        path: pending.display().to_string(),
+        source,
+    })?;
+    if let Some(parent) = destination.parent() {
+        sync_parent(parent);
+    }
+    Ok(())
+}
+
+fn sync_parent(parent: &Path) {
+    #[cfg(unix)]
+    if let Ok(folder) = File::open(parent) {
+        let _ = folder.sync_all();
     }
 }
 

@@ -432,3 +432,11 @@ fn merged_story_overset_blocks_the_export() {
     assert!(error.to_string().contains("story 21"));
     assert!(!cover_root(&book).join("exports/wrap.pdf").exists());
 }
+
+#[test]
+fn export_conflict_has_a_distinct_stable_code() {
+    assert_eq!(
+        CoverWorkflowError::ExportConflict("config changed".into()).code(),
+        "export_conflict"
+    );
+}

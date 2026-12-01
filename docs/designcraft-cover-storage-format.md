@@ -134,9 +134,14 @@ never stores GSM or infers thickness from paper weight.
   parent folder on Unix. A failed write never replaces a valid config or export.
 - A successful wrap export replaces the last good export only after PDF
   validation and an expected-config check under the writer lock. If the config
-  changed while the render was running, the export is refused before publication.
-  A failed render, validation, or config write leaves the previous export and its
-  snapshot intact. `exports/wrap.pdf` is generated and not portable; after a
+  changed while the render was running, the export is refused before publication
+  with `export_conflict`. A failed render, validation, or config write leaves the
+  previous export and its snapshot intact.
+- Publication writes `.iriebook/covers/exports/.wrap.pending` before replacing
+  the PDF and removes it after the snapshot is written. If a process dies in that
+  window, the next commit restores the previous PDF (or removes a first-export
+  orphan) before proceeding, so the snapshot and artifact cannot silently
+  disagree. `exports/wrap.pdf` is generated and not portable; after a
   clone or deletion, the config snapshot remains and freshness reports
   `missing`.
 - Generated exports, previews, stages, the writer lock, and temporary siblings

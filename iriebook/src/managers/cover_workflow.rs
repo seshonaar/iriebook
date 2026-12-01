@@ -89,6 +89,8 @@ pub enum CoverWorkflowError {
     RenderFailed(String),
     #[error("Cover export failed: {0}")]
     ExportFailed(String),
+    #[error("Cover export conflict: {0}")]
+    ExportConflict(String),
 }
 
 impl CoverWorkflowError {
@@ -103,6 +105,7 @@ impl CoverWorkflowError {
             Self::ResourceFailure(_) => "resource_failure",
             Self::RenderFailed(_) => "render_failed",
             Self::ExportFailed(_) => "export_failed",
+            Self::ExportConflict(_) => "export_conflict",
         }
     }
 }

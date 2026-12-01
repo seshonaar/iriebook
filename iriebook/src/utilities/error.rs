@@ -44,9 +44,7 @@ pub enum IrieBookError {
     },
 
     /// Double quotes are unpaired (straight, curly, or mixed).
-    #[error(
-        "Unbalanced quotes: found {count} unpaired double quote mark(s)\n\n{last_occurrence}"
-    )]
+    #[error("Unbalanced quotes: found {count} unpaired double quote mark(s)\n\n{last_occurrence}")]
     UnbalancedQuotes {
         count: QuoteCount,
         last_occurrence: QuoteOccurrence,
@@ -127,6 +125,10 @@ pub enum IrieBookError {
     /// Durable cover storage is invalid or unavailable.
     #[error("Cover storage problem: {0}")]
     CoverStorage(String),
+
+    /// The persisted cover config changed while an export was in flight.
+    #[error("Cover export conflict: {0}")]
+    CoverExportConflict(String),
 
     /// DesignCraft ran but failed or returned an unusable response.
     #[error("DesignCraft command failed: {0}")]

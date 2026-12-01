@@ -307,3 +307,28 @@ fn changed_config_refuses_the_export_before_publishing() {
         "a refused conflict must not publish or discard the render"
     );
 }
+
+#[test]
+fn interrupted_first_export_is_cleaned_before_the_next_commit() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let config = config();
+    save_cover_config(&book, &config).unwrap();
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+
+    // Simulate a crash after publishing a first export but before writing the snapshot.
+    let destination = exports.join("wrap.pdf");
+    std::fs::write(&destination, b"orphan new").unwrap();
+    std::fs::write(exports.join(".wrap.pending"), b"").unwrap();
+
+    let temporary = exports.join(".wrap.tmp-next.pdf");
+    std::fs::write(&temporary, b"next wrap").unwrap();
+    commit_wrap_export(&book, &temporary, &destination, &config, &config).unwrap();
+
+    assert_eq!(std::fs::read(&destination).unwrap(), b"next wrap");
+    assert!(!exports.join(".wrap.pending").exists());
+    assert!(!exports.join(".wrap.previous.pdf").exists());
+    assert!(!temporary.exists());
+}
