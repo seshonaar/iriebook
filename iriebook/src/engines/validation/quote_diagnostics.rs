@@ -58,15 +58,12 @@ fn single_quote_issues(content: &str) -> Vec<QuoteIssue> {
         .iter()
         .filter_map(|&index| {
             let start = *starts.get(index)?;
-            let role = scan
-                .tokens
-                .iter()
-                .find(|token| token.index == index)
-                .map(|token| match token.role {
-                    SingleQuoteRole::Opening => QuoteIssueRole::Opening,
-                    SingleQuoteRole::Closing => QuoteIssueRole::Closing,
-                    SingleQuoteRole::Apostrophe => return None,
-                })?;
+            let token = scan.tokens.iter().find(|token| token.index == index)?;
+            let role = match token.role {
+                SingleQuoteRole::Opening => QuoteIssueRole::Opening,
+                SingleQuoteRole::Closing => QuoteIssueRole::Closing,
+                SingleQuoteRole::Apostrophe => return None,
+            };
             Some(issue_at(
                 content,
                 start,
@@ -122,7 +119,8 @@ fn double_quote_issues(content: &str) -> Vec<QuoteIssue> {
                 }
             }
             '”' | '»' => {
-                if open.pop().is_none() {
+                let unmatched = open.pop().is_none();
+                if unmatched {
                     issues.push(issue_at(
                         content,
                         start,
@@ -166,7 +164,19 @@ fn classify_straight(previous: Option<char>, next: Option<char>) -> StraightRole
             character.is_whitespace()
                 || matches!(
                     character,
-                    '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '}' | '—' | '–' | '-' | '*' | '_'
+                    '.' | ','
+                        | ';'
+                        | ':'
+                        | '!'
+                        | '?'
+                        | ')'
+                        | ']'
+                        | '}'
+                        | '—'
+                        | '–'
+                        | '-'
+                        | '*'
+                        | '_'
                 )
         });
 

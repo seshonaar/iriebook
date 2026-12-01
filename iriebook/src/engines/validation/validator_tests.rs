@@ -1,4 +1,4 @@
-use super::{count_double_quotes, extract_context, validate};
+use super::validate;
 use crate::utilities::error::IrieBookError;
 use crate::utilities::publication_language::QuoteValidationPolicy;
 use crate::utilities::types::{Column, LineNumber, QuoteCount};
@@ -76,29 +76,43 @@ fn accepts_balanced_double_quotes() {
 }
 
 #[test]
-fn counts_double_quotes() {
-    assert_eq!(
-        count_double_quotes(r#"One "two" three "four" five"#),
-        QuoteCount(4)
-    );
+fn accepts_balanced_curly_double_quotes() {
+    assert!(validate("She said “hello” and “goodbye”.", BALANCE).is_ok());
+    assert!(validate("Er sagte „Hallo“ und ging.", BALANCE).is_ok());
 }
 
 #[test]
-fn extracts_context_correctly() {
-    let content = "This is a test with 'quote' in the middle";
-    let context = extract_context(content, LineNumber(1), Column(21));
-
-    assert!(context.contains("with"));
-    assert!(context.contains("quote"));
+fn detects_orphan_curly_closing_quote() {
+    let error = validate("*Words are like smoke*,” he replied.\n", BALANCE).unwrap_err();
+    match error {
+        IrieBookError::UnbalancedQuotes {
+            count,
+            last_occurrence,
+        } => {
+            assert_eq!(count, QuoteCount(1));
+            assert_eq!(last_occurrence.char_found, '”');
+        }
+        _ => panic!("expected UnbalancedQuotes"),
+    }
 }
 
 #[test]
-fn handles_context_at_line_start_and_end() {
-    let start = extract_context("'quote at start", LineNumber(1), Column(1));
-    assert!(start.contains("quote"));
-    assert!(!start.starts_with("..."));
+fn detects_orphan_straight_closing_quote() {
+    let error = validate("So clear off!\"\n", BALANCE).unwrap_err();
+    match error {
+        IrieBookError::UnbalancedQuotes {
+            count,
+            last_occurrence,
+        } => {
+            assert_eq!(count, QuoteCount(1));
+            assert_eq!(last_occurrence.char_found, '"');
+        }
+        _ => panic!("expected UnbalancedQuotes"),
+    }
+}
 
-    let end = extract_context("quote at end'", LineNumber(1), Column(13));
-    assert!(end.contains("quote"));
-    assert!(!end.ends_with("..."));
+#[test]
+fn preserve_policy_still_checks_curly_double_quotes() {
+    let error = validate("“Hello", PRESERVE).unwrap_err();
+    assert!(matches!(error, IrieBookError::UnbalancedQuotes { .. }));
 }
