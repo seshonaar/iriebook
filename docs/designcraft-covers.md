@@ -243,8 +243,8 @@ PDF-profile artwork is untouched.
 
 A scoped native readiness handoff is issued only when all of these are true:
 
-- the revised contract has passed decomposition re-review, or the coordinating
-  session explicitly accepts the interim review;
+- the contract/seam has scoped decomposition approval (granted; re-review is
+  required when the workflow manager and UI land);
 - the cover workflow manager and the locatable controls above exist;
 - the path/schema contract and CLI protocol are current;
 - deterministic fixture seeding works without driving the UI.
@@ -358,16 +358,16 @@ owed. No native run starts before that handoff.
   roles, placeholder insertion, group checks, story overset evidence, and final
   inline merge. No open CLI questions remain. The headless seam signal is issued
   at current HEAD; native acceptance still waits for the scoped handoff.
-- Decomposition seal: pending. An early design review requested resolution of
-  panel authority, neutral geometry types, port splitting, existing print-cover
-  concepts, adoption direction, and interior-facts modelling. This revision
-  resolves those decisions. A bounded document re-review handoff is being sent
-  to the reviewer: seams 1–6, the rollback/no-second-staging note, inspection
-  roles/guides before render, and clarifications 7–12. No production API is
-  declared frozen until that review returns. The framework and adapter commits
-  before this revision (`499ee67`, `e274e7a`) predate the review; the
-  neutral-type and split-port alignment landed in `d7544bb`, with adoption-seam
-  hardening in `6be6d27`.
+- Scoped decomposition approval granted for the contract revision and current
+  seam at `59b11a0`/`a67f7f3`: R1–R4 and N1–N3 cleared. This is **not** the
+  milestone seal; the workflow manager and UI do not exist. Later refinements
+  (`e764097`/`bfcc30c` grouped children, `c17ccdd` snapshot/symlink hardening,
+  `eb98790` PrintCoverError conformance) are within the approved architecture,
+  but re-review is required when the manager/UI land.
+- Non-blocking review notes recorded: the inspection keeps flat fields beside
+  `facts()` for now; conformance returns the problem list and the wrap path may
+  re-read the baseline; label changes intentionally invalidate an export because
+  they identify a different physical product.
 - Storage contract: `docs/designcraft-cover-storage-format.md` is the versioned
   book-local format for template identity, print settings, export freshness, and
   the generated wrap/preview artifacts.
