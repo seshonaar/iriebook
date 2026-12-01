@@ -102,10 +102,12 @@ be activated by this milestone. Do not implement a new override policy, and do
 not delete or migrate the live per-profile `cover.jpg` / `printcover.jpg`
 artwork.
 
-A read-only effective-cover projection tells the UI and publication what is
-actually effective: the book-root cover for EPUB, with per-profile artwork
-labelled separately as legacy PDF-profile artwork. React and publication consume
-that projection; neither invents precedence. The DesignCraft wrap PDF is separate
+A read-only effective-cover projection tells the UI what is actually effective:
+the book-root cover for EPUB, with per-profile artwork labelled separately as
+legacy PDF-profile artwork. React consumes that projection. Publication still
+resolves book-root `cover.jpg` directly through Pandoc; behaviour matches while
+the root cover is the only live rule. If a live precedence change is introduced,
+publication must consume the same projection rather than inventing one. The DesignCraft wrap PDF is separate
 from both and never writes `printcover.jpg`. `PrintCoverProfile` is deprecated
 and scheduled for removal in a dedicated cleanup; it has no milestone role.
 
