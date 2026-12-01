@@ -30,10 +30,12 @@ BACK_W = 432.0
 SPINE_W = 54.0
 PAGE_W = 2 * TRIM_W + SPINE_W
 FRONT_X = TRIM_W + SPINE_W
-GOLD = {"c": 0, "m": 20, "y": 70, "k": 2}
-SIGNATURE_GOLD = {"c": 0, "m": 19, "y": 85, "k": 3}
+GOLD = {"c": 0, "m": 20, "y": 78, "k": 2}
+BRIGHT_GOLD = {"c": 0, "m": 20, "y": 76, "k": 0}
+SIGNATURE_GOLD = {"c": 0, "m": 24, "y": 87, "k": 9}
 IVORY = {"c": 10.268, "m": 11.216, "y": 21.001, "k": 2.587}
 INK = {"c": 0, "m": 32, "y": 36, "k": 86}
+SHADOW = {"c": 0, "m": 40, "y": 100, "k": 53}
 
 
 def command(tool, **params):
@@ -109,8 +111,8 @@ def placeholder_art(path):
 
 
 def add_text(doc, *, name, rect, field, font, style, size, tracking, leading=None,
-             stroke=0, fill="Gold", align="center", vertical="top", caps=True,
-             indent=None, space_after=None, hyphenate=False):
+             stroke=0, fill="Gold", stroke_color="Ink", align="center", vertical="top",
+             caps=True, indent=None, space_after=None, hyphenate=False):
     created = doc.apply([command("frame.create", rect=rect, content="text")])[0]
     frame, story = created["id"], created["story"]
     chars = {
@@ -119,7 +121,7 @@ def add_text(doc, *, name, rect, field, font, style, size, tracking, leading=Non
         "size": size,
         "tracking": tracking,
         "fill": fill,
-        "stroke": "Ink",
+        "stroke": stroke_color,
         "strokeWeight": stroke,
     }
     if caps:
@@ -141,6 +143,30 @@ def add_text(doc, *, name, rect, field, font, style, size, tracking, leading=Non
     return frame
 
 
+def add_shadowed_text(doc, *, name, rect, field, font, style, size, tracking,
+                      leading=None, fill="Signature Gold", shadow_weight=1.6,
+                      shadow_offset=1.2, shadow_solid=False, shadow_fill="Shadow",
+                      shadow_opacity=1.0, align="center", vertical="top", caps=True):
+    shifted = [rect[0] + shadow_offset, rect[1] + shadow_offset,
+               rect[2] + shadow_offset, rect[3] + shadow_offset]
+    if shadow_solid:
+        back = add_text(doc, name=f"{name} Shadow", rect=shifted, field=field, font=font,
+                        style=style, size=size, tracking=tracking, leading=leading,
+                        stroke=0, fill=shadow_fill, stroke_color="Shadow",
+                        align=align, vertical=vertical, caps=caps)
+        if shadow_opacity < 1.0:
+            doc.apply([command("object.opacity", ids=[back], opacity=shadow_opacity)])
+    else:
+        back = add_text(doc, name=f"{name} Shadow", rect=shifted, field=field, font=font,
+                        style=style, size=size, tracking=tracking, leading=leading,
+                        stroke=shadow_weight, fill="[None]", stroke_color="Shadow",
+                        align=align, vertical=vertical, caps=caps)
+    front = add_text(doc, name=name, rect=rect, field=field, font=font, style=style,
+                     size=size, tracking=tracking, leading=leading, stroke=0,
+                     fill=fill, align=align, vertical=vertical, caps=caps)
+    return back, front
+
+
 def build(out: Path, art: Path):
     with tempfile.TemporaryDirectory(prefix="cover-starter-") as directory:
         work = Path(directory)
@@ -153,12 +179,14 @@ def build(out: Path, art: Path):
             command("guide.add", orientation="vertical", position=BACK_W),
             command("guide.add", orientation="vertical", position=FRONT_X),
             command("swatch.create", name="Gold", color=GOLD),
+            command("swatch.create", name="Bright Gold", color=BRIGHT_GOLD),
             command("swatch.create", name="Signature Gold", color=SIGNATURE_GOLD),
             command("swatch.create", name="Ivory", color=IVORY),
             command("swatch.create", name="Ink", color=INK),
+            command("swatch.create", name="Shadow", color=SHADOW),
             command("data.source.select", name="IrieBook sample fields.csv",
                     base64=base64.b64encode(
-                        b"Title,Series,VolumeDisplay,Author,Blurb\nExample,Example,CARTEA I,Example,Example\n"
+                        b"Title,Series,VolumeDisplay,Author,Blurb\nExample,Example,Cartea I,Example,Example\n"
                     ).decode()),
         ])
 
@@ -206,21 +234,24 @@ def build(out: Path, art: Path):
         series = add_text(doc, name="Series",
                           rect=[FRONT_X + 20, 29, FRONT_X + 412, 78],
                           field="Series", font="Cinzel", style="Regular",
-                          size=18, tracking=20, leading=23, stroke=0.2)
-        volume = add_text(doc, name="Volume",
-                          rect=[FRONT_X + 20, 475, FRONT_X + 412, 504],
-                          field="VolumeDisplay", font="Cinzel", style="Bold",
-                          size=23, tracking=20, leading=27, stroke=0.2,
-                          fill="Signature Gold")
+                          size=17.5, tracking=20, leading=23, stroke=0.9,
+                          fill="[None]", stroke_color="Bright Gold", caps=False)
+        volume_shadow, volume = add_shadowed_text(
+            doc, name="Volume", rect=[FRONT_X + 20, 475, FRONT_X + 412, 504],
+            field="VolumeDisplay", font="Cinzel", style="Bold",
+            size=23, tracking=20, leading=27, shadow_weight=1.7,
+            shadow_offset=0, caps=False)
         title = add_text(doc, name="Title",
-                         rect=[FRONT_X + 20, 470, FRONT_X + 412, 570],
+                         rect=[FRONT_X + 20, 461, FRONT_X + 412, 561],
                          field="Title", font="Cinzel", style="Regular",
-                         size=45, tracking=120, leading=50, vertical="bottom", stroke=0.5)
-        author = add_text(doc, name="Author",
-                          rect=[FRONT_X + 20, 591, FRONT_X + 412, 632],
-                          field="Author", font="Playfair Display SC", style="Regular",
-                          size=25, tracking=0, leading=29, stroke=0.2,
-                          fill="Signature Gold", caps=False)
+                         size=45, tracking=0, leading=50, vertical="bottom",
+                         stroke=2.6, fill="[None]", stroke_color="Bright Gold")
+        author_shadow, author = add_shadowed_text(
+            doc, name="Author", rect=[FRONT_X + 20, 591, FRONT_X + 412, 632],
+            field="Author", font="Playfair Display SC", style="Regular",
+            size=27, tracking=0, leading=29, shadow_solid=True,
+            shadow_fill="Signature Gold", shadow_opacity=0.5,
+            shadow_offset=0.96, caps=False)
 
         spine_title = add_text(doc, name="Spine Title", rect=[257, 253, 661, 287],
                                field="Title", font="Cinzel", style="Regular",
@@ -235,7 +266,8 @@ def build(out: Path, art: Path):
 
         for role, ids in [
             ("back", [back_panel, blurb]),
-            ("front", [picture, series, volume, title, author]),
+            ("front", [picture, series, volume_shadow, volume, title,
+                       author_shadow, author]),
             ("spine", [spine_title, spine_author]),
         ]:
             group = doc.apply([command("object.group", ids=ids)])[0]["id"]

@@ -517,6 +517,19 @@ owed. No native run starts before that handoff.
   The AppImage build does not yet install these fonts; until it does, an
   AppImage user must copy the bundled `*.ttf` files to their user font folder.
   This is a distribution follow-up, not a rendering-contract change.
+- **Starter look matched to the Canva proof.** The title and series are
+  stroke-only gold, as in the PDF (`fill: [None]`). The title uses 2.6 pt of
+  `#ffcc53`, tracking 0, raised above the earlier position; the series uses
+  17.5 pt Cinzel, 0.9 pt of `#ffcc53`, and mixed-case small caps so
+  `Cartea I` renders with a larger initial **C**. `CARTEA I` has a centered dark
+  stroke copy; the author has no stroke, just a 50% `#eeba2b` copy offset 0.96 pt
+  down-right. The CMYK swatches were corrected against measured renders:
+  series and title `0/20/76/0` → 255,207,80; volume/author
+  `0/24/87/9` → 236,185,42, matching the PDF's `#ffcc53` and `#eeba2b` within a
+  few RGB points. The shadow layers add one merge-field use each
+  (`VolumeDisplay` 2, `Author` 3); both contract tests were updated. Verification:
+  core starter conformance and the UI-common starter acceptance row pass.
+  Scoped E2E re-acceptance for the final asset is pending.
 - **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
   `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw

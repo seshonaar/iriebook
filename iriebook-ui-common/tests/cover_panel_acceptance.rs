@@ -1205,8 +1205,8 @@ fn starter_template_creates_a_conformant_config_and_leaves_artwork() {
         [
             ("Title", 2),
             ("Series", 1),
-            ("VolumeDisplay", 1),
-            ("Author", 2),
+            ("VolumeDisplay", 2),
+            ("Author", 3),
             ("Blurb", 1),
         ],
         "the bundled starter must bind all five merge fields"
