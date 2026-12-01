@@ -32,8 +32,10 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { Builder, By, Select, until } from "selenium-webdriver";
+import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -62,7 +64,7 @@ function makeLibrary(name) {
   writeFileSync(path.join(originalDir, "novel.md"),
     "## Chapter One\nFirst source paragraph.\n\nSecond source paragraph.\n\n## Chapter Two\nThird source paragraph.\n\n## Chapter Three\nFourth source paragraph.\n\n## Chapter Four\nFifth source paragraph.\n");
   writeFileSync(path.join(originalDir, "metadata.yaml"), `title: ${name} title\nauthor: Test Author\nlanguage: ro\n`);
-  const editionDir = path.join(originalDir, "translations", `${name}-en`);
+  const editionDir = path.join(originalDir, "translations", "en");
   return { library, editionDir,
     editionBookPath: path.join(editionDir, "manuscript.md"),
     chaptersJson: path.join(editionDir, ".iriebook", "translation", "chapters.json"),
@@ -71,19 +73,17 @@ function makeLibrary(name) {
 
 const workspaceSection = By.css("section[aria-label='Bilingual editorial workspace']");
 const generationSection = By.css("[data-testid='generation-section']");
-const planButton = By.xpath("//button[@aria-label='Plan this chapter']");
+const planButton = By.xpath("//button[@aria-label='Prepare translation']");
 const startButton = By.xpath("//button[@aria-label='Translate this chapter']");
 const stopButton = By.xpath("//button[@aria-label='Stop']");
-const regenerateButton = By.xpath("//button[@aria-label='Regenerate this attempt']");
-const connectionsDisclosure = By.css("[data-testid='connections-disclosure']");
-const connectionsSummary = By.css("[data-testid='connections-disclosure'] > summary");
+const regenerateButton = By.xpath("//button[@aria-label='Start a new translation attempt']");
 const nameInput = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
 const contextWindowInput = By.xpath("//input[@aria-label='Context window (tokens)']");
 const saveConnection = By.xpath("//button[normalize-space()='Save connection']");
 const translatorRole = By.xpath("//select[@aria-label='Translator']");
-const planSummary = By.css("dl[data-testid='plan-summary']");
+const planSummary = By.css("[data-testid='plan-summary']");
 const generationStatus = By.css("[data-testid='generation-status']");
 const generationProgress = By.css("[data-testid='generation-progress']");
 const generationAttempt = By.css("[data-testid='generation-attempt']");
@@ -97,7 +97,18 @@ function locatorHelpers(driver, connectionsFile) {
   const press = async (loc, t = 15000, m) => {
     // A toast can steal a click on WebKit; let pending ones clear first.
     await settleToasts().catch(() => {});
-    const element = await locate(loc, t, m);
+    const element = await driver.wait(async () => {
+      // Retained editions stay mounted but hidden, and WebKit reports off-screen controls as
+      // hidden: scroll each candidate into view and take the first one that is really visible.
+      for (const candidate of await driver.findElements(loc)) {
+        try {
+          if (await candidate.isDisplayed()) return candidate;
+          await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", candidate);
+          if (await candidate.isDisplayed()) return candidate;
+        } catch { /* stale between find and probe */ }
+      }
+      return false;
+    }, t, m ?? `Element not found: ${loc}`);
     await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
     try {
       await driver.wait(until.elementIsVisible(element), 5000);
@@ -141,7 +152,7 @@ function locatorHelpers(driver, connectionsFile) {
    *  once, because a click can land on an auto-dismissing toast overlay and vanish. */
   const planChapter = async () => {
     for (let attempt = 1; attempt <= 3; attempt++) {
-      await press(planButton, 15000, "Plan this chapter button missing");
+      await press(planButton, 15000, "Prepare translation button missing");
       const outcome = await driver.wait(async () => {
         if ((await driver.findElements(planSummary)).length) return "summary";
         const alerts = await driver.findElements(By.css("[data-testid='generation-section'] p[role='alert']"));
@@ -177,6 +188,7 @@ function locatorHelpers(driver, connectionsFile) {
     await driver.wait(async () => (await rows()) === 2, 20000, "Edition row did not appear");
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await openTool(driver, "Translate");
     await driver.wait(async () => existsSync(workspace.chaptersJson), 10000, "editorial state not initialized");
   };
   const openEdition = async workspace => {
@@ -184,6 +196,7 @@ function locatorHelpers(driver, connectionsFile) {
     await press(By.xpath("//button[@role='tab' and normalize-space()='Books']"));
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
+    await openTool(driver, "Translate");
     await locate(generationSection, 20000, "generation section missing");
   };
   const chapterIds = workspace => JSON.parse(readFileSync(workspace.chaptersJson, "utf8")).chapters.map(chapter => chapter.id);
@@ -215,10 +228,10 @@ function locatorHelpers(driver, connectionsFile) {
       5000, "advanced settings must be open before its fields are filled");
   };
   const openConnections = async () => {
-    const details = await locate(connectionsDisclosure, 15000, "connections disclosure missing");
-    if ((await driver.executeScript("return arguments[0].open", details)) !== true) {
-      await press(connectionsSummary);
-    }
+    await openSettingsConnections(driver, press, locate);
+  };
+  const closeConnections = async () => {
+    await closeSettings(driver, press);
   };
   /** Add a deterministic connection; returns its row testid and credential text. */
   const addConnection = async (name, model, expectedModel = model) => {
@@ -258,6 +271,7 @@ function locatorHelpers(driver, connectionsFile) {
       const connection = settings.connections.find(item => item.name === name);
       return connection && settings.roles.translator === connection.id;
     }, 10000, `the backend never recorded ${name} as the translator role`);
+    await closeConnections();
   };
   return { locate, press, text, rows, settleToasts, waitWorkspaceVisible, openTranslations, planChapter, summaryValues, batches,
     createEdition, openEdition, chapterIds, selectChapter, openConnections, addConnection, assignTranslator,
@@ -346,7 +360,7 @@ try {
     await helpers.locate(generationSection, 15000, "per-chapter generation section missing");
     assert.ok(await (await helpers.locate(planButton)).isEnabled(), "Plan must start enabled for a loaded chapter");
     assert.ok(!(await (await helpers.locate(startButton)).isEnabled()), "Translate must stay disabled before a plan exists");
-    await helpers.locate(connectionsDisclosure, 10000, "connections disclosure missing");
+    await helpers.locate(By.css("[aria-label='Translation settings']"), 10000, "translation settings trigger missing");
     console.log("SURFACES ok: generation section and connections disclosure are reachable by testid");
 
     // ---- Planning without a translator connection is refused ---------------
@@ -519,11 +533,11 @@ try {
     const live = await driver.executeScript(`
       const buttons = [...document.querySelectorAll("button")];
       const byLabel = label => buttons.find(button => (button.getAttribute("aria-label") || button.textContent).trim() === label);
-      const regen = byLabel("Regenerate this attempt");
+      const regen = byLabel("Start a new translation attempt");
       return {
         state: document.querySelector("[data-testid='generation-status']")?.textContent?.trim(),
         stopDisabled: byLabel("Stop")?.disabled ?? null,
-        planDisabled: byLabel("Plan this chapter")?.disabled ?? null,
+        planDisabled: byLabel("Prepare translation")?.disabled ?? null,
         translateDisabled: byLabel("Translate this chapter")?.disabled ?? null,
         regeneratePresent: !!regen,
         regenerateDisabled: regen?.disabled ?? null,

@@ -19,6 +19,7 @@ import { fileURLToPath } from "node:url";
 import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
+import { refreshExternalChanges } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -30,7 +31,7 @@ const original = path.join(originalDir, "novel.md");
 mkdirSync(originalDir, { recursive: true });
 writeFileSync(original, "## Chapter One\nFirst source text.\n\n## Chapter Two\nSecond source text.\n");
 writeFileSync(path.join(originalDir, "metadata.yaml"), "title: Original title\nauthor: Test Author\nlanguage: ro\n");
-const editionDir = path.join(originalDir, "translations", "resolution-en");
+const editionDir = path.join(originalDir, "translations", "en");
 const editionBookPath = path.join(editionDir, "manuscript.md");
 const manuscript = path.join(editionDir, "manuscript.md");
 const translationState = path.join(editionDir, ".iriebook", "translation");
@@ -56,7 +57,7 @@ async function ready(url, child) {
 
 // ---- Locators -------------------------------------------------------------
 const workspace = By.css("section[aria-label='Bilingual editorial workspace']");
-const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[normalize-space()='${text}']`);
+const chapterButton = text => By.xpath(`//nav[@aria-label='Chapters in publication order']//button[@aria-label='${text}']`);
 const button = text => By.xpath(`//button[normalize-space()='${text}']`);
 const savedFact = By.css("[data-testid='editor-saved']");
 const acceptedFact = By.css("[data-testid='editor-accepted']");
@@ -121,7 +122,7 @@ try {
     .withCapabilities({ browserName: "wry", "tauri:options": { application: path.resolve(ui, "../target/debug/iriebook-tauri-ui") } }).build();
 
   // ---- Fixture: an original with two H2 chapters, one edition -------------
-  await createTranslationEdition(driver, { name: "Resolution Test", folder: "resolution-en", returnToBooks: false });
+  await createTranslationEdition(driver, { name: "Resolution Test", folder: "en", returnToBooks: false });
   await locate(workspace, 20000, "Bilingual editorial workspace did not open");
   await locate(chapterButton("Chapter One"), 10000, "Source chapters missing from the editor");
   assert.ok(!(await driver.findElements(review)).length, "Review region must not exist before Refresh");
@@ -137,7 +138,7 @@ try {
 
   // ---- Competing external canonical revision ------------------------------
   writeFileSync(manuscript, "## Chapter One\nExternal canonical wording for chapter one.\n\n## Chapter Two\nExternal canonical wording for chapter two.\n");
-  await (await locate(button("Refresh external changes"))).click();
+  await refreshExternalChanges(press);
   await locate(review, 15000, "Review region did not appear after external edit + Refresh");
   const reviewElement = await locate(review);
   const fieldsets = await reviewElement.findElements(By.css("ol li fieldset"));
