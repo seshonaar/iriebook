@@ -45,6 +45,42 @@ pub fn template_shift(
     }
 }
 
+/// Choose one-level transform targets for a role: the groups when any exist,
+/// otherwise the frames. This is IrieBook's transform contract, not a tool fact.
+pub fn role_move_targets(panels: &[TemplatePanelFact], role: PanelRole) -> Vec<&TemplatePanelFact> {
+    let matching: Vec<_> = panels
+        .iter()
+        .filter(|panel| panel.role == Some(role))
+        .collect();
+    if matching.iter().any(|panel| panel.is_group) {
+        matching
+            .into_iter()
+            .filter(|panel| panel.is_group)
+            .collect()
+    } else {
+        matching
+    }
+}
+
+/// Resolve the object ids for a moved role. A selected object without an id is
+/// a refused transform, never a silent id-zero target or a skipped object.
+pub fn transform_move_ids(
+    panels: &[TemplatePanelFact],
+    role: PanelRole,
+) -> Result<Vec<u64>, String> {
+    let targets = role_move_targets(panels, role);
+    if targets.is_empty() {
+        return Err(format!("template has no {} objects to move", role.name()));
+    }
+    if targets.iter().any(|panel| panel.id.is_none()) {
+        return Err(format!(
+            "selected {} object(s) have no stable object id; refusing the transform",
+            role.name()
+        ));
+    }
+    Ok(targets.into_iter().filter_map(|panel| panel.id).collect())
+}
+
 pub fn wrap_transform_plan(
     baseline: &TemplateBaseline,
     target: &PaperbackWrapGeometry,
@@ -185,23 +221,6 @@ pub fn read_template_baseline(
         fold_guides_x_mm: [left_mm, right_mm],
         spine_width_mm: right_mm - left_mm,
     })
-}
-
-/// Choose one-level transform targets for a role: the groups when any exist,
-/// otherwise the frames. This is IrieBook's transform contract, not a tool fact.
-pub fn role_move_targets(panels: &[TemplatePanelFact], role: PanelRole) -> Vec<&TemplatePanelFact> {
-    let matching: Vec<_> = panels
-        .iter()
-        .filter(|panel| panel.role == Some(role))
-        .collect();
-    if matching.iter().any(|panel| panel.is_group) {
-        matching
-            .into_iter()
-            .filter(|panel| panel.is_group)
-            .collect()
-    } else {
-        matching
-    }
 }
 
 pub fn spine_frames_from_facts(facts: &TemplateFacts) -> Vec<SpineFrame> {

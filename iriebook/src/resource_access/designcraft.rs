@@ -729,15 +729,9 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             json!({"width": plan.page_width_pt, "height": plan.page_height_pt})
         ));
         for shift in &plan.shifts {
-            let targets =
-                crate::engines::print_cover::role_move_targets(&inspection.panels, shift.role);
-            let ids: Vec<u64> = targets.iter().filter_map(|panel| panel.id).collect();
-            if ids.is_empty() || ids.len() != targets.len() {
-                return Err(IrieBookError::DesignCraftCommand(format!(
-                    "template has no {} objects with ids to move",
-                    shift.role.name()
-                )));
-            }
+            let ids =
+                crate::engines::print_cover::transform_move_ids(&inspection.panels, shift.role)
+                    .map_err(IrieBookError::DesignCraftCommand)?;
             commands.push(format!(
                 "transform.move={}",
                 json!({"ids": ids, "dx": shift.dx_pt, "dy": shift.dy_pt})
@@ -904,7 +898,7 @@ fn collect_panels(
                 id: item.id,
                 name: name.to_string(),
                 kind: item.kind.clone(),
-                is_group: item.kind.to_ascii_lowercase().contains("group"),
+                is_group: is_group_kind(&item.kind),
                 bounds_pt: item.bounds,
                 role: own_role,
             });
@@ -912,6 +906,11 @@ fn collect_panels(
         collect_panels(&item.items, own_role, output);
         collect_panels(&item.children, own_role, output);
     }
+}
+
+fn is_group_kind(kind: &str) -> bool {
+    let kind = kind.trim();
+    kind.eq_ignore_ascii_case("<group>") || kind.eq_ignore_ascii_case("group")
 }
 
 fn collect_story_ids(items: &[RawItem], output: &mut Vec<u64>) {

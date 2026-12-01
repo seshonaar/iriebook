@@ -551,7 +551,7 @@ fn role_move_targets_prefer_groups_then_named_frames() {
     assert_eq!(targets.len(), 2);
     assert!(targets.iter().all(|panel| !panel.is_group));
 
-    let grouped = vec![
+    let mut grouped = vec![
         TemplatePanelFact {
             id: Some(3),
             name: "spine".into(),
@@ -572,4 +572,12 @@ fn role_move_targets_prefer_groups_then_named_frames() {
     let targets = role_move_targets(&grouped, PanelRole::Spine);
     assert_eq!(targets.len(), 1);
     assert_eq!(targets[0].name, "spine");
+    assert_eq!(
+        transform_move_ids(&grouped, PanelRole::Spine).unwrap(),
+        vec![3]
+    );
+
+    grouped[0].id = None;
+    let error = transform_move_ids(&grouped, PanelRole::Spine).unwrap_err();
+    assert!(error.contains("no stable object id"), "{error}");
 }
