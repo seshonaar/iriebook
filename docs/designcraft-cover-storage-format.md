@@ -133,8 +133,9 @@ never stores GSM or infers thickness from paper weight.
   configuration, not book data.
 - The config never stores merge CSVs or preview PNG paths. Previews are
   regenerable.
-- `PrintCoverProfile` is deprecated with no milestone role and is removed in a
-  separate cleanup; it never becomes a second print-cover source here.
+- `PrintCoverProfile` is deprecated and scheduled for removal in a dedicated
+  cleanup; it has no milestone role and never becomes a second print-cover
+  source here.
 - Generating a wrap never changes the effective ebook cover or
   `printcover.jpg`.
 - The effective ebook cover remains the observed book-root `cover.jpg`.
@@ -160,7 +161,8 @@ The UI displays the computed enum. It does not compare individual fields.
 - `cover.jpg` at the book root remains the ebook cover.
 - A PDF profile's `cover.jpg` / `printcover.jpg` remain that profile's artwork.
 - `.iriebook/covers/exports/wrap.pdf` is a separate paperback wrap artifact.
-- `PrintCoverProfile` is deprecated and has no role in this format.
+- `PrintCoverProfile` is deprecated, scheduled for removal, and has no role in
+  this format.
 
 ## Not yet specified here
 

@@ -9,10 +9,11 @@ with or without a template.
 - **Ebook:** preview just the front, cropped to trim. This requires only a template
   and that edition's metadata. **Use as ebook cover** explicitly adopts the preview
   through the existing cover replacement workflow. Losing a render or declining
-  adoption must leave the existing cover intact. Respect the existing metadata and
-  PDF-profile cover precedence: make the effective ebook cover clear and don't claim
-  a root cover replacement changed a profile override. Print-only overset or
-  spine safety must not block an otherwise valid ebook front.
+  adoption must leave the existing cover intact. Preserve observed EPUB behavior:
+  book-root `cover.jpg` is effective; per-profile artwork remains separate legacy
+  PDF-profile artwork, and no profile override is active. Do not claim a root
+  replacement changed a profile override. Print-only overset or spine safety must
+  not block an otherwise valid ebook front.
 - **Paperback:** select a print setup, preview the wrap, and explicitly export one
   front–spine–back PDF. Generating the wrap never changes the ebook cover. Its trim
   size must agree with the interior; use the final interior page count, including
@@ -325,8 +326,10 @@ owed. No native run starts before that handoff.
 - Book-local cover storage landed: versioned `config.json`, atomic writes,
   book-relative template copy with SHA-256 identity, verified template loading
   that requires a regular file and refuses symlinks or escapes, and the pure
-  `never_exported | current | out_of_date | missing` freshness policy. The storage keeps generated exports
-  separate from the ebook and print-profile artwork.
+  `never_exported | current | out_of_date | missing` freshness policy. The
+  comparison is explicit over every typed snapshot field, including binding,
+  output standard, and geometry/render revisions. The storage keeps generated
+  exports separate from the ebook and print-profile artwork.
 - Decomposition seal: pending. An early design review requested resolution of
   panel authority, neutral geometry types, port splitting, existing print-cover
   concepts, adoption direction, and interior-facts modelling. This revision
