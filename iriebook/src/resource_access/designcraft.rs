@@ -11,7 +11,7 @@
 use crate::resource_access::command;
 use crate::utilities::cover_metadata::{CoverMergeFields, VOLUME_DISPLAY_FIELD};
 use crate::utilities::cover_template::{
-    TemplateFacts, TemplateField, TemplatePanelFact, panel_role_from_name,
+    TemplateFacts, TemplateField, TemplatePanelFact, TemplatePlaceholderFact, panel_role_from_name,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{PanelRole, WrapTransformPlan};
@@ -80,6 +80,7 @@ pub struct DesignCraftInspection {
     pub panels: Vec<TemplatePanelFact>,
     pub story_ids: Vec<u64>,
     pub fields: Vec<TemplateField>,
+    pub placeholders: Vec<TemplatePlaceholderFact>,
     pub fonts: Vec<DesignCraftFontStatus>,
     pub links: Vec<DesignCraftLinkStatus>,
 }
@@ -165,6 +166,7 @@ impl DesignCraftInspection {
             fold_guides_x_pt: self.fold_guides_x_pt.clone(),
             panels: self.panels.clone(),
             fields: self.fields.clone(),
+            placeholders: self.placeholders.clone(),
         }
     }
 
@@ -562,6 +564,7 @@ impl DesignCraftInspector for DesignCraftCli {
 
     fn inspect_template(&self, template: &Path) -> Result<DesignCraftInspection, IrieBookError> {
         let archive = validate_template_archive(template)?;
+        let placeholders = archive.placeholders.clone();
         let version = self.ensure_supported()?;
         let results = self.run_commands(
             template,
@@ -617,6 +620,7 @@ impl DesignCraftInspector for DesignCraftCli {
                     uses: field.uses,
                 })
                 .collect(),
+            placeholders,
             fonts: fonts
                 .into_iter()
                 .map(|font| DesignCraftFontStatus {

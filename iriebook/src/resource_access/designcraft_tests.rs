@@ -5,6 +5,10 @@ use crate::engines::print_cover::{
 };
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_template::panel_role_from_name;
+use crate::utilities::cover_template::{
+    FRONT_ARTWORK_FIELD, TemplatePlaceholderAnchor, TemplatePlaceholderFact,
+    TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
+};
 use crate::utilities::print_cover::{
     Bleed, PanelRole, PaperTrim, PaperbackBinding, PaperbackWrapSpec, SpineWidth,
 };
@@ -629,6 +633,7 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
         archive: DesignCraftArchive {
             format_version: 2,
             generator: None,
+            placeholders: vec![],
         },
         version: DesignCraftVersion {
             major: 0,
@@ -689,6 +694,24 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
         ],
         story_ids: vec![],
         fields: vec![],
+        placeholders: vec![
+            TemplatePlaceholderFact {
+                field: FRONT_ARTWORK_FIELD.to_string(),
+                role: TemplatePlaceholderRole::Image,
+                anchor: TemplatePlaceholderAnchor::Item {
+                    id: 13,
+                    bounds_pt: Some([490.0, 474.0, 878.0, 568.0]),
+                },
+            },
+            TemplatePlaceholderFact {
+                field: WRAP_ARTWORK_FIELD.to_string(),
+                role: TemplatePlaceholderRole::Image,
+                anchor: TemplatePlaceholderAnchor::Item {
+                    id: 14,
+                    bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+                },
+            },
+        ],
         fonts: vec![],
         links: vec![],
     };

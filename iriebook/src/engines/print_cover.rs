@@ -3,7 +3,10 @@
 //! Neutral value types live in `utilities::print_cover`; this engine owns the
 //! printer-independent arithmetic and safe-area checks.
 
-use crate::utilities::cover_template::{FrontArtworkFact, TemplateFacts, TemplatePanelFact};
+use crate::utilities::cover_template::{
+    FRONT_ARTWORK_FIELD, FrontArtworkFact, TemplateFacts, TemplatePanelFact,
+    TemplatePlaceholderAnchor, TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
+};
 use crate::utilities::print_cover::{
     Bleed, GuideShift, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PanelShift, PaperTrim,
     PaperbackBinding, PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect, PrintCoverError, Rect,
@@ -545,7 +548,10 @@ pub fn check_template_conformance(facts: &TemplateFacts, trim: PaperTrim) -> Vec
     ) {
         problems.push(error);
     }
-    for role in PanelRole::ALL {
+    // The spine is a geometric panel between the folds; a design may carry no
+    // spine group (no spine text, no spine lines). Background, back, and front
+    // are required.
+    for role in [PanelRole::Background, PanelRole::Back, PanelRole::Front] {
         if !facts.panels.iter().any(|panel| panel.role == Some(role)) {
             problems.push(PrintCoverError::TemplateMissingPanel { role });
         }
@@ -567,6 +573,111 @@ pub fn check_template_conformance(facts: &TemplateFacts, trim: PaperTrim) -> Vec
         }
     }
     problems
+}
+
+/// Both image slots must be bound exactly once. The front slot must sit inside
+/// the front panel; the wrap slot must cover the page box. This is the only
+/// slot rule; association and every inspection call it.
+pub fn check_image_slots(facts: &TemplateFacts) -> Vec<PrintCoverError> {
+    let mut problems = Vec::new();
+    check_image_slot(
+        facts,
+        FRONT_ARTWORK_FIELD,
+        SlotPlacement::FrontPanel,
+        &mut problems,
+    );
+    check_image_slot(
+        facts,
+        WRAP_ARTWORK_FIELD,
+        SlotPlacement::PageBox,
+        &mut problems,
+    );
+    problems
+}
+
+enum SlotPlacement {
+    FrontPanel,
+    PageBox,
+}
+
+const SLOT_TOLERANCE_PT: f64 = 0.5;
+
+fn check_image_slot(
+    facts: &TemplateFacts,
+    field: &'static str,
+    placement: SlotPlacement,
+    problems: &mut Vec<PrintCoverError>,
+) {
+    let slots: Vec<_> = facts
+        .placeholders
+        .iter()
+        .filter(|placeholder| placeholder.field == field)
+        .collect();
+    if slots.is_empty() {
+        problems.push(PrintCoverError::TemplateImageSlot(format!(
+            "the design does not bind {field}"
+        )));
+        return;
+    }
+    if slots.len() > 1 {
+        problems.push(PrintCoverError::TemplateImageSlot(format!(
+            "the design binds {field} {} times; bind it once",
+            slots.len()
+        )));
+        return;
+    }
+    let slot = slots[0];
+    if slot.role != TemplatePlaceholderRole::Image {
+        problems.push(PrintCoverError::TemplateImageSlot(format!(
+            "{field} must be an image field"
+        )));
+        return;
+    }
+    let TemplatePlaceholderAnchor::Item {
+        bounds_pt: Some(bounds),
+        ..
+    } = &slot.anchor
+    else {
+        problems.push(PrintCoverError::TemplateImageSlot(format!(
+            "{field} must be anchored to a frame with page bounds"
+        )));
+        return;
+    };
+    match placement {
+        SlotPlacement::FrontPanel => {
+            let Some(front) = facts
+                .panels
+                .iter()
+                .find(|panel| panel.role == Some(PanelRole::Front))
+                .and_then(|panel| panel.bounds_pt)
+            else {
+                problems.push(PrintCoverError::TemplateImageSlot(format!(
+                    "{field} has no front panel to sit in"
+                )));
+                return;
+            };
+            let inside = bounds[0] >= front[0] - SLOT_TOLERANCE_PT
+                && bounds[1] >= front[1] - SLOT_TOLERANCE_PT
+                && bounds[2] <= front[2] + SLOT_TOLERANCE_PT
+                && bounds[3] <= front[3] + SLOT_TOLERANCE_PT;
+            if !inside {
+                problems.push(PrintCoverError::TemplateImageSlot(format!(
+                    "{field} must sit inside the front panel"
+                )));
+            }
+        }
+        SlotPlacement::PageBox => {
+            let covers = bounds[0] <= SLOT_TOLERANCE_PT
+                && bounds[1] <= SLOT_TOLERANCE_PT
+                && bounds[2] >= facts.page_width_pt - SLOT_TOLERANCE_PT
+                && bounds[3] >= facts.page_height_pt - SLOT_TOLERANCE_PT;
+            if !covers {
+                problems.push(PrintCoverError::TemplateImageSlot(format!(
+                    "{field} must cover the whole page box"
+                )));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

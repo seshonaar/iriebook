@@ -260,6 +260,7 @@ fn spine_frames_are_read_from_template_facts_in_millimetres() {
             },
         ],
         fields: vec![],
+        placeholders: Vec::new(),
     };
 
     let frames = spine_frames_from_facts(&facts);
@@ -494,6 +495,7 @@ fn template_facts() -> TemplateFacts {
                 },
             })
             .collect(),
+        placeholders: Vec::new(),
     }
 }
 
@@ -503,11 +505,20 @@ fn template_conformance_accepts_the_contract_fixture_shape() {
 }
 
 #[test]
-fn template_conformance_reports_missing_roles_and_field_placement() {
+fn template_conformance_allows_a_design_without_a_spine_group() {
     let mut facts = template_facts();
     facts
         .panels
         .retain(|panel| panel.role != Some(PanelRole::Spine));
+    assert!(check_template_conformance(&facts, six_by_nine()).is_empty());
+}
+
+#[test]
+fn template_conformance_reports_missing_roles_and_field_placement() {
+    let mut facts = template_facts();
+    facts
+        .panels
+        .retain(|panel| panel.role != Some(PanelRole::Front));
     facts.fields.retain(|field| field.name != "Author");
     let title = facts
         .fields
@@ -520,7 +531,7 @@ fn template_conformance_reports_missing_roles_and_field_placement() {
     assert!(problems.iter().any(|problem| matches!(
         problem,
         PrintCoverError::TemplateMissingPanel {
-            role: PanelRole::Spine
+            role: PanelRole::Front
         }
     )));
     assert!(problems.iter().any(|problem| matches!(
@@ -775,4 +786,101 @@ fn wrap_plan_without_group_uses_authored_frames_not_unnamed_safety_facts() {
         .find(|shift| shift.role == PanelRole::Spine)
         .unwrap();
     assert_eq!(spine.target_ids, vec![20]);
+}
+
+#[test]
+fn image_slots_accept_the_contract_placement() {
+    let mut facts = template_facts();
+    set_front_bounds(&mut facts);
+    facts.placeholders = contract_slots([490.0, 474.0, 878.0, 568.0]);
+    assert!(
+        check_image_slots(&facts).is_empty(),
+        "{:?}",
+        check_image_slots(&facts)
+    );
+}
+
+#[test]
+fn a_missing_front_slot_is_reported() {
+    let mut facts = template_facts();
+    facts.placeholders = contract_slots([490.0, 474.0, 878.0, 568.0])
+        .into_iter()
+        .filter(|slot| slot.field != FRONT_ARTWORK_FIELD)
+        .collect();
+    let problems = check_image_slots(&facts);
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.to_string().contains("does not bind FrontArtwork"))
+    );
+}
+
+#[test]
+fn a_front_slot_outside_the_front_panel_is_reported() {
+    let mut facts = template_facts();
+    set_front_bounds(&mut facts);
+    facts.placeholders = contract_slots([400.0, 474.0, 878.0, 568.0]);
+    let problems = check_image_slots(&facts);
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.to_string().contains("inside the front panel"))
+    );
+}
+
+#[test]
+fn a_wrap_slot_that_does_not_cover_the_page_is_reported() {
+    let mut facts = template_facts();
+    facts.placeholders = contract_slots([490.0, 474.0, 878.0, 568.0]);
+    if let Some(wrap) = facts
+        .placeholders
+        .iter_mut()
+        .find(|slot| slot.field == WRAP_ARTWORK_FIELD)
+    {
+        wrap.anchor = crate::utilities::cover_template::TemplatePlaceholderAnchor::Item {
+            id: 14,
+            bounds_pt: Some([100.0, 100.0, 800.0, 600.0]),
+        };
+    }
+    let problems = check_image_slots(&facts);
+    assert!(
+        problems
+            .iter()
+            .any(|problem| problem.to_string().contains("whole page box"))
+    );
+}
+
+fn set_front_bounds(facts: &mut TemplateFacts) {
+    for panel in &mut facts.panels {
+        if panel.role == Some(PanelRole::Front) {
+            panel.bounds_pt = Some([488.0, 472.0, 880.0, 570.0]);
+        }
+    }
+}
+
+fn contract_slots(
+    front: [f64; 4],
+) -> Vec<crate::utilities::cover_template::TemplatePlaceholderFact> {
+    use crate::utilities::cover_template::{
+        FRONT_ARTWORK_FIELD, TemplatePlaceholderAnchor, TemplatePlaceholderFact,
+        TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
+    };
+    vec![
+        TemplatePlaceholderFact {
+            field: FRONT_ARTWORK_FIELD.to_string(),
+            role: TemplatePlaceholderRole::Image,
+            anchor: TemplatePlaceholderAnchor::Item {
+                id: 13,
+                bounds_pt: Some(front),
+            },
+        },
+        TemplatePlaceholderFact {
+            field: WRAP_ARTWORK_FIELD.to_string(),
+            role: TemplatePlaceholderRole::Image,
+            anchor: TemplatePlaceholderAnchor::Item {
+                id: 14,
+                bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+            },
+        },
+    ]
 }

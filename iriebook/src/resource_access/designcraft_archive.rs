@@ -1,5 +1,8 @@
 //! DesignCraft archive envelope and version checks.
 
+use crate::utilities::cover_template::{
+    TemplatePlaceholderAnchor, TemplatePlaceholderFact, TemplatePlaceholderRole,
+};
 use crate::utilities::error::IrieBookError;
 use serde_json::Value;
 use std::fmt;
@@ -44,10 +47,11 @@ impl fmt::Display for DesignCraftVersion {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct DesignCraftArchive {
     pub format_version: u64,
     pub generator: Option<String>,
+    pub placeholders: Vec<TemplatePlaceholderFact>,
 }
 
 /// Read the archive envelope without launching DesignCraft.
@@ -116,6 +120,7 @@ pub fn validate_template_archive(path: &Path) -> Result<DesignCraftArchive, Irie
             .get("generator")
             .and_then(Value::as_str)
             .map(str::to_string),
+        placeholders: document_placeholders(&document),
     })
 }
 
@@ -153,3 +158,104 @@ fn read_zip_json(
         ))
     })
 }
+
+/// Data-merge placeholders, with the anchored item's bounds where the anchor is
+/// an item. Reading `document.json` is the only way to see these: `data.fields`
+/// lists the attached source's columns, not the placeholder bindings.
+pub fn document_placeholders(document: &Value) -> Vec<TemplatePlaceholderFact> {
+    let Some(placeholders) = document
+        .get("dataMerge")
+        .and_then(|merge| merge.get("placeholders"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    placeholders
+        .iter()
+        .filter_map(|placeholder| {
+            let field = placeholder.get("field")?.as_str()?.to_string();
+            let role = match placeholder.get("role")?.as_str()? {
+                "text" => TemplatePlaceholderRole::Text,
+                "image" => TemplatePlaceholderRole::Image,
+                "qr" => TemplatePlaceholderRole::Qr,
+                "hyperlink" => TemplatePlaceholderRole::Hyperlink,
+                _ => return None,
+            };
+            let anchor = placeholder.get("anchor")?;
+            let anchor = match anchor.get("kind")?.as_str()? {
+                "item" => {
+                    let id = anchor.get("id")?.as_u64()?;
+                    TemplatePlaceholderAnchor::Item {
+                        id,
+                        bounds_pt: item_bounds(document, id),
+                    }
+                }
+                "text" => TemplatePlaceholderAnchor::Text {
+                    story: anchor.get("story")?.as_u64()?,
+                    start: anchor.get("start")?.as_u64()? as usize,
+                    end: anchor.get("end")?.as_u64()? as usize,
+                },
+                _ => return None,
+            };
+            Some(TemplatePlaceholderFact {
+                field,
+                role,
+                anchor,
+            })
+        })
+        .collect()
+}
+
+fn item_bounds(document: &Value, id: u64) -> Option<[f64; 4]> {
+    fn search(items: &Value, id: u64) -> Option<[f64; 4]> {
+        for item in items.as_array()? {
+            if item.get("id").and_then(Value::as_u64) == Some(id) {
+                return item_bounds_value(item);
+            }
+            let children = item
+                .get("children")
+                .or_else(|| item.get("content").and_then(|content| content.get("items")));
+            if let Some(children) = children
+                && let Some(found) = search(children, id)
+            {
+                return Some(found);
+            }
+        }
+        None
+    }
+    for spread in document.get("spreads")?.as_array()? {
+        if let Some(found) = spread.get("items").and_then(|items| search(items, id)) {
+            return Some(found);
+        }
+    }
+    None
+}
+
+fn item_bounds_value(item: &Value) -> Option<[f64; 4]> {
+    if let Some(bounds) = item.get("bounds").and_then(Value::as_array) {
+        let mut values = [0.0; 4];
+        for (index, value) in bounds.iter().take(4).enumerate() {
+            values[index] = value.as_f64()?;
+        }
+        return Some(values);
+    }
+    let mut min = [f64::INFINITY; 2];
+    let mut max = [f64::NEG_INFINITY; 2];
+    let subpaths = item.get("path")?.get("subpaths")?.as_array()?;
+    for subpath in subpaths {
+        for anchor in subpath.get("anchors")?.as_array()? {
+            let point = anchor.get("p")?.as_array()?;
+            let x = point.first()?.as_f64()?;
+            let y = point.get(1)?.as_f64()?;
+            min[0] = min[0].min(x);
+            min[1] = min[1].min(y);
+            max[0] = max[0].max(x);
+            max[1] = max[1].max(y);
+        }
+    }
+    (min[0].is_finite() && min[1].is_finite()).then_some([min[0], min[1], max[0], max[1]])
+}
+
+#[cfg(test)]
+#[path = "designcraft_archive_tests.rs"]
+mod tests;

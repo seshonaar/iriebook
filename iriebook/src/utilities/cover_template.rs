@@ -8,6 +8,10 @@ use crate::utilities::print_cover::PanelRole;
 /// An authored front frame with this name may be cropped to fill print bleed.
 pub const FRONT_ARTWORK_PANEL_NAME: &str = "Replace this picture";
 
+/// Reserved image merge fields the design must bind.
+pub const FRONT_ARTWORK_FIELD: &str = "FrontArtwork";
+pub const WRAP_ARTWORK_FIELD: &str = "WrapArtwork";
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrontArtworkFact {
     pub id: u64,
@@ -58,6 +62,45 @@ pub struct TemplatePanelFact {
     pub bounds_pt: Option<[f64; 4]>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TemplatePlaceholderRole {
+    Text,
+    Image,
+    Qr,
+    Hyperlink,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum TemplatePlaceholderAnchor {
+    Text {
+        story: u64,
+        start: usize,
+        end: usize,
+    },
+    Item {
+        id: u64,
+        bounds_pt: Option<[f64; 4]>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TemplatePlaceholderFact {
+    pub field: String,
+    pub role: TemplatePlaceholderRole,
+    pub anchor: TemplatePlaceholderAnchor,
+}
+
+impl TemplateFacts {
+    /// The single image binding for a reserved field, if the design has one.
+    pub fn image_slot(&self, field: &str) -> Option<&TemplatePlaceholderFact> {
+        let mut slots = self.placeholders.iter().filter(|placeholder| {
+            placeholder.field == field && placeholder.role == TemplatePlaceholderRole::Image
+        });
+        let first = slots.next()?;
+        slots.next().is_none().then_some(first)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TemplateField {
     pub name: String,
@@ -73,4 +116,5 @@ pub struct TemplateFacts {
     pub fold_guides_x_pt: Vec<f64>,
     pub panels: Vec<TemplatePanelFact>,
     pub fields: Vec<TemplateField>,
+    pub placeholders: Vec<TemplatePlaceholderFact>,
 }

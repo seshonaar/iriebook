@@ -9,7 +9,10 @@ use crate::utilities::cover_storage::{
     COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig, CoverDesignRef,
     CoverMetadataSnapshot, CoverPrintSetup,
 };
-use crate::utilities::cover_template::TemplatePanelFact;
+use crate::utilities::cover_template::{
+    FRONT_ARTWORK_FIELD, TemplatePanelFact, TemplatePlaceholderAnchor, TemplatePlaceholderFact,
+    TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
+};
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{Bleed, InteriorFacts, PanelRole, PaperTrim};
 use image::{Rgba, RgbaImage};
@@ -21,6 +24,7 @@ fn inspection() -> DesignCraftInspection {
         archive: DesignCraftArchive {
             format_version: 2,
             generator: None,
+            placeholders: vec![],
         },
         version: DesignCraftVersion {
             major: 0,
@@ -79,6 +83,24 @@ fn inspection() -> DesignCraftInspection {
             crate::utilities::cover_template::TemplateField {
                 name: "Author".into(),
                 uses: 2,
+            },
+        ],
+        placeholders: vec![
+            TemplatePlaceholderFact {
+                field: FRONT_ARTWORK_FIELD.to_string(),
+                role: TemplatePlaceholderRole::Image,
+                anchor: TemplatePlaceholderAnchor::Item {
+                    id: 13,
+                    bounds_pt: Some([490.0, 474.0, 878.0, 568.0]),
+                },
+            },
+            TemplatePlaceholderFact {
+                field: WRAP_ARTWORK_FIELD.to_string(),
+                role: TemplatePlaceholderRole::Image,
+                anchor: TemplatePlaceholderAnchor::Item {
+                    id: 14,
+                    bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+                },
             },
         ],
         fonts: vec![],

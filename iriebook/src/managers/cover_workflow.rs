@@ -5,7 +5,7 @@
 //! each operation needs. Adoption and export stay explicit.
 
 use crate::engines::print_cover::{
-    authored_template_baseline, calculate_paperback_wrap, check_spine_frames,
+    authored_template_baseline, calculate_paperback_wrap, check_image_slots, check_spine_frames,
     check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
     spine_frames_from_facts, wrap_transform_plan,
 };
@@ -495,7 +495,8 @@ impl CoverWorkflow {
         let facts = inspection.facts();
         let baseline = authored_template_baseline(&facts).map_err(design_error)?;
         let checks = check_template_conformance(&facts, baseline.trim);
-        if let Some(problem) = checks.first() {
+        let slots = check_image_slots(&facts);
+        if let Some(problem) = checks.first().or_else(|| slots.first()) {
             return Err(CoverWorkflowError::InvalidDesign(problem.to_string()));
         }
         Ok(LoadedDesign {
@@ -532,7 +533,8 @@ impl CoverWorkflow {
         let facts = inspection.facts();
         let baseline = authored_template_baseline(&facts).map_err(design_error)?;
         let checks = check_template_conformance(&facts, baseline.trim);
-        if let Some(problem) = checks.first() {
+        let slots = check_image_slots(&facts);
+        if let Some(problem) = checks.first().or_else(|| slots.first()) {
             return Err(CoverWorkflowError::InvalidDesign(problem.to_string()));
         }
         let mut config = load_cover_config(book_path)

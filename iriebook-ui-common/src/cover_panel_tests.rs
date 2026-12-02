@@ -6,7 +6,10 @@ use iriebook::resource_access::designcraft::{
     DesignCraftPreflightAccess, DesignCraftVersion, DesignCraftWrapRender, DesignCraftWrapRenderer,
     DesignCraftWrapWarning, DesignCraftWrapWarningKind,
 };
-use iriebook::utilities::cover_template::TemplatePanelFact;
+use iriebook::utilities::cover_template::{
+    FRONT_ARTWORK_FIELD, TemplatePanelFact, TemplatePlaceholderAnchor, TemplatePlaceholderFact,
+    TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
+};
 use iriebook::utilities::error::IrieBookError;
 use iriebook::utilities::print_cover::PanelRole;
 use std::path::PathBuf;
@@ -17,6 +20,7 @@ fn inspection() -> DesignCraftInspection {
         archive: DesignCraftArchive {
             format_version: 2,
             generator: None,
+            placeholders: vec![],
         },
         version: DesignCraftVersion {
             major: 0,
@@ -75,6 +79,24 @@ fn inspection() -> DesignCraftInspection {
             iriebook::utilities::cover_template::TemplateField {
                 name: "Author".into(),
                 uses: 2,
+            },
+        ],
+        placeholders: vec![
+            TemplatePlaceholderFact {
+                field: FRONT_ARTWORK_FIELD.to_string(),
+                role: TemplatePlaceholderRole::Image,
+                anchor: TemplatePlaceholderAnchor::Item {
+                    id: 13,
+                    bounds_pt: Some([490.0, 474.0, 878.0, 568.0]),
+                },
+            },
+            TemplatePlaceholderFact {
+                field: WRAP_ARTWORK_FIELD.to_string(),
+                role: TemplatePlaceholderRole::Image,
+                anchor: TemplatePlaceholderAnchor::Item {
+                    id: 14,
+                    bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+                },
             },
         ],
         fonts: vec![],

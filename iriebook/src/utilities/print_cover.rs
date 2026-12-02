@@ -363,6 +363,8 @@ pub enum PrintCoverError {
     TransformTargetMissingId { role: PanelRole },
     #[error("Selected {} object has no page-space bounds", role.name())]
     TransformTargetMissingBounds { role: PanelRole },
+    #[error("Template image slot: {0}")]
+    TemplateImageSlot(String),
     #[error("Template is missing required data field '{field}'")]
     TemplateMissingField { field: &'static str },
     #[error(

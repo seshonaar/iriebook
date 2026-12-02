@@ -186,7 +186,8 @@ def build(out: Path, art: Path):
             command("swatch.create", name="Shadow", color=SHADOW),
             command("data.source.select", name="IrieBook sample fields.csv",
                     base64=base64.b64encode(
-                        b"Title,Series,VolumeDisplay,Author,Blurb\nExample,Example,Cartea I,Example,Example\n"
+                        b"Title,Series,VolumeDisplay,Author,Blurb,FrontArtwork,WrapArtwork\n"
+                        b"Example,Example,Cartea I,Example,Example,,\n"
                     ).decode()),
         ])
 
@@ -199,6 +200,13 @@ def build(out: Path, art: Path):
             command("object.fill", ids=[background], swatch="Ink"),
             command("object.rename", id=background, name="background"),
         ])
+
+        wrap_art = doc.apply([command(
+            "frame.create",
+            rect=[-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED],
+            content="graphic",
+        )])[0]["id"]
+        doc.apply([command("object.rename", id=wrap_art, name="Wrap artwork")])
 
         back_panel = doc.apply([command(
             "frame.create", rect=[0, 0, BACK_W, TRIM_H], content="unassigned"
@@ -225,6 +233,10 @@ def build(out: Path, art: Path):
                             name=art.name, frame=picture, embed=True)
         doc.apply([
             command("object.rename", id=picture, name="Replace this picture"),
+            command("data.placeholder.add", field="FrontArtwork", role="image",
+                    item=picture),
+            command("data.placeholder.add", field="WrapArtwork", role="image",
+                    item=wrap_art),
             place,
             command("object.fittingOptions", ids=[picture], autoFit=True,
                     fitting="fillProportionally", align=4),

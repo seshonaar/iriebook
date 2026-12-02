@@ -1,0 +1,74 @@
+use super::*;
+use crate::utilities::cover_template::{
+    FRONT_ARTWORK_FIELD, TemplatePlaceholderAnchor, TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
+};
+use serde_json::json;
+use std::path::Path;
+
+#[test]
+fn placeholders_read_item_bounds_from_the_frame_path() {
+    let document = json!({
+        "spreads": [{"items": [
+            {"id": 13, "path": {"subpaths": [{"anchors": [
+                {"p": [10.0, 20.0]},
+                {"p": [110.0, 20.0]},
+                {"p": [110.0, 220.0]},
+                {"p": [10.0, 220.0]}
+            ]}]}}
+        ]}],
+        "dataMerge": {"placeholders": [
+            {"field": "FrontArtwork", "role": "image", "anchor": {"kind": "item", "id": 13}},
+            {"field": "Title", "role": "text", "anchor": {"kind": "text", "story": 7, "start": 0, "end": 9}}
+        ]}
+    });
+
+    let placeholders = document_placeholders(&document);
+    assert_eq!(placeholders.len(), 2);
+    assert_eq!(placeholders[0].field, "FrontArtwork");
+    assert_eq!(placeholders[0].role, TemplatePlaceholderRole::Image);
+    match &placeholders[0].anchor {
+        TemplatePlaceholderAnchor::Item { id, bounds_pt } => {
+            assert_eq!(*id, 13);
+            assert_eq!(*bounds_pt, Some([10.0, 20.0, 110.0, 220.0]));
+        }
+        other => panic!("unexpected anchor {other:?}"),
+    }
+    assert_eq!(placeholders[1].role, TemplatePlaceholderRole::Text);
+}
+
+#[test]
+fn the_bundled_starter_binds_both_image_slots_over_the_contract_areas() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/cover-starter.designcraft");
+    let archive = validate_template_archive(&path).unwrap();
+
+    let slot = |field: &str| {
+        archive
+            .placeholders
+            .iter()
+            .find(|placeholder| placeholder.field == field)
+            .unwrap_or_else(|| panic!("starter does not bind {field}"))
+    };
+
+    match &slot(FRONT_ARTWORK_FIELD).anchor {
+        TemplatePlaceholderAnchor::Item { bounds_pt, .. } => {
+            let bounds = bounds_pt.expect("front slot bounds");
+            assert_eq!(bounds, [477.0, -9.0, 927.0, 657.0]);
+        }
+        other => panic!("unexpected front anchor {other:?}"),
+    }
+    match &slot(WRAP_ARTWORK_FIELD).anchor {
+        TemplatePlaceholderAnchor::Item { bounds_pt, .. } => {
+            let bounds = bounds_pt.expect("wrap slot bounds");
+            assert_eq!(bounds, [-9.0, -9.0, 927.0, 657.0]);
+        }
+        other => panic!("unexpected wrap anchor {other:?}"),
+    }
+    assert_eq!(
+        slot(FRONT_ARTWORK_FIELD).role,
+        TemplatePlaceholderRole::Image
+    );
+    assert_eq!(
+        slot(WRAP_ARTWORK_FIELD).role,
+        TemplatePlaceholderRole::Image
+    );
+}
