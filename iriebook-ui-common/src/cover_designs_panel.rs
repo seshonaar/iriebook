@@ -8,6 +8,7 @@ use crate::cover_panel::CoverPanelFailure;
 use iriebook::managers::cover_design_library::{
     CoverDesignLibraryManager, CoverDesignLifecycleError,
 };
+use iriebook::managers::cover_design_thumbnails::CoverDesignThumbnailManager;
 use iriebook::resource_access::cover_design_usage::WorkspaceCoverDesignUsage;
 use iriebook::resource_access::design_library::CoverDesignLibrary;
 use serde::{Deserialize, Serialize};
@@ -35,6 +36,10 @@ pub fn designs_state(workspace: &Path) -> Result<CoverDesignsState, CoverPanelFa
     let map = usage.usage();
     let manager = manager(workspace);
     let entries = manager.list().map_err(lifecycle_failure)?;
+    let thumbnails = CoverDesignThumbnailManager::new(
+        workspace,
+        crate::cover_composition::production_thumbnailer(),
+    );
     let mut designs = Vec::with_capacity(entries.len());
     for entry in entries {
         let used_by = map
@@ -43,12 +48,16 @@ pub fn designs_state(workspace: &Path) -> Result<CoverDesignsState, CoverPanelFa
             .flatten()
             .filter_map(|book| relative(workspace, book))
             .collect();
+        let (thumbnail_path, problem) = match thumbnails.ensure(&entry.name, &entry.sha256) {
+            Ok(path) => (Some(path.to_string_lossy().into_owned()), None),
+            Err(error) => (None, Some(error.to_string())),
+        };
         designs.push(CoverDesignRow {
             name: entry.name,
             sha256: entry.sha256,
-            thumbnail_path: None,
+            thumbnail_path,
             used_by,
-            problem: None,
+            problem,
         });
     }
     Ok(CoverDesignsState { designs })

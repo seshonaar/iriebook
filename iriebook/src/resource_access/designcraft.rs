@@ -326,6 +326,17 @@ pub trait DesignCraftInspector: Send + Sync {
     fn inspect_template(&self, template: &Path) -> Result<DesignCraftInspection, IrieBookError>;
 }
 
+/// Workspace design thumbnails. Kept separate from inspection so the design
+/// library tab can degrade to no thumbnail when the renderer is unavailable.
+pub trait DesignCraftThumbnailer: Send + Sync {
+    fn render_thumbnail(
+        &self,
+        design: &Path,
+        output: &Path,
+        size: u32,
+    ) -> Result<(), IrieBookError>;
+}
+
 /// Print preflight capability. The ebook-front path does not receive this port.
 pub trait DesignCraftPreflightAccess: Send + Sync {
     fn preflight_template(&self, template: &Path) -> Result<DesignCraftPreflight, IrieBookError>;
@@ -631,6 +642,39 @@ impl DesignCraftInspector for DesignCraftCli {
                 })
                 .collect(),
         })
+    }
+}
+
+impl DesignCraftThumbnailer for DesignCraftCli {
+    fn render_thumbnail(
+        &self,
+        design: &Path,
+        output: &Path,
+        size: u32,
+    ) -> Result<(), IrieBookError> {
+        let mut invocation = Command::new(&self.executable);
+        command::remove_appimage_environment(&mut invocation);
+        let result = invocation
+            .arg("thumbnail")
+            .arg(design)
+            .arg(output)
+            .arg(size.to_string())
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| {
+                IrieBookError::DesignCraftUnavailable(format!(
+                    "could not launch {}: {error}",
+                    self.executable.display()
+                ))
+            })?;
+        if !result.status.success() {
+            return Err(IrieBookError::DesignCraftCommand(format!(
+                "thumbnail exited with {}: {}",
+                result.status,
+                String::from_utf8_lossy(&result.stderr).trim()
+            )));
+        }
+        Ok(())
     }
 }
 

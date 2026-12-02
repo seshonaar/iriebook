@@ -3,6 +3,7 @@ pub mod companion_apply;
 pub mod companion_proposal;
 pub mod companion_text;
 pub mod cover_design_library;
+pub mod cover_design_thumbnails;
 pub mod cover_workflow;
 pub mod diff_manager;
 pub mod ebook_publication;

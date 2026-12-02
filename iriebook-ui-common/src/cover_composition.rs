@@ -5,9 +5,15 @@
 //! supply an explicit path without touching the view adapter.
 
 use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
-use iriebook::resource_access::designcraft::{DEFAULT_EXECUTABLE, DesignCraftCli};
+use iriebook::resource_access::designcraft::{
+    DEFAULT_EXECUTABLE, DesignCraftCli, DesignCraftThumbnailer,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
+
+pub fn production_thumbnailer() -> Arc<dyn DesignCraftThumbnailer> {
+    Arc::new(DesignCraftCli::new(DEFAULT_EXECUTABLE))
+}
 
 pub fn production_workflow(workspace: impl Into<PathBuf>) -> CoverWorkflow {
     workflow_with_executable(workspace, DEFAULT_EXECUTABLE)
