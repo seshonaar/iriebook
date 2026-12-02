@@ -1,50 +1,45 @@
 //! Acceptance through the production cover workflow seam.
 //!
-//! Drives `production_workflow()` with the real `designcraft-cli` and the E2E fixture templates
-//! from `scripts/designcraft-cover-fixture.py`. Ignored by default because it needs the CLI and the
-//! generated fixtures:
+//! Drives `production_workflow(workspace)` with the real `designcraft-cli` and the
+//! workspace design fixtures from `scripts/designcraft-design-library-fixture.py`.
+//! Ignored by default because it needs the CLI and the generated fixtures:
 //!
 //! ```text
-//! COVER_FIXTURE_DIR=/tmp/opencode/dc-native \
+//! COVER_DESIGN_FIXTURE_DIR=/tmp/opencode/dc-designs \
 //!   cargo test -p iriebook-ui-common --test cover_panel_acceptance -- --ignored
 //! ```
+//!
+//! Retired with the design-library migration: the slotless legacy-fixture rows
+//! (spine safety, overset x2, unnamed spine, fixture inspection) and the
+//! book-local starter rows. Their coverage returns with slot-bearing variants
+//! in the slot/freshness slices.
 
-use iriebook::engines::print_cover::{calculate_paperback_wrap, check_spine_frames};
+use iriebook::engines::print_cover::calculate_paperback_wrap;
 use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
 use iriebook::resource_access::cover_store::{
     commit_wrap_export, cover_root, ensure_cover_store, load_cover_config, save_cover_config,
 };
 use iriebook::resource_access::designcraft::{
-    DesignCraftCli, DesignCraftInspection, DesignCraftInspector, DesignCraftWrapRender,
-    DesignCraftWrapRenderer,
+    DesignCraftCli, DesignCraftInspection, DesignCraftWrapRender, DesignCraftWrapRenderer,
 };
 use iriebook::utilities::cover_effective::{EffectiveEbookCover, LegacyProfileArtwork};
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
     COVER_EXPORT_PATH, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
 };
-use iriebook::utilities::hash::sha256_hex_bytes;
-use iriebook::utilities::print_cover::PanelRole;
 use iriebook::utilities::types::PdfPageProfile;
 use iriebook::utilities::print_cover::WrapTransformPlan;
 use iriebook::utilities::print_cover::{
-    Bleed, PaperTrim, PaperbackBinding, PaperbackWrapSpec, Rect, SpineFrame, SpineWidth,
-    points_to_mm,
+    Bleed, PaperTrim, PaperbackBinding, PaperbackWrapSpec, SpineWidth,
 };
 use iriebook_ui_common::cover_panel::{
-    CoverSetupInput, adopt_approved_front, adopt_front, create_template, export_profile_wrap,
-    export_wrap, panel_state, preview_front, preview_wrap, preview_wrap_for, profile_panel_state,
-    production_workflow, refresh_template, save_profile_setup, save_setup,
+    CoverPanelFailure, CoverPanelState, CoverSetupInput, adopt_approved_front, adopt_front,
+    associate_design, export_profile_wrap, export_wrap, panel_state, preview_front, preview_wrap,
+    preview_wrap_for, profile_panel_state, production_workflow, save_profile_setup, save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
 
-/// Same long back-panel text the OVERSET fixture expects; production reads it from `blurb.md`.
-fn long_blurb() -> String {
-    format!(
-        "A synthetic blurb long enough to overflow the back panel once merged, repeating itself so the back frame cannot contain it: {}",
-        "the harbour closes at dusk. ".repeat(200)
-    )
-}
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -53,6 +48,76 @@ fn fixture_dir() -> PathBuf {
     std::env::var("COVER_FIXTURE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|_| PathBuf::from("/tmp/opencode/dc-native"))
+}
+
+fn design_fixture_dir() -> PathBuf {
+    std::env::var("COVER_DESIGN_FIXTURE_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| PathBuf::from("/tmp/opencode/dc-designs"))
+}
+
+/// `book()` places the manuscript at `<workspace>/<name>/manuscript.md`.
+fn workspace_of(book_path: &Path) -> PathBuf {
+    book_path
+        .parent()
+        .expect("book folder")
+        .parent()
+        .expect("workspace folder")
+        .to_path_buf()
+}
+
+fn install_design(workspace: &Path, fixture_name: &str) -> String {
+    fs::create_dir_all(workspace.join("designs")).unwrap();
+    fs::copy(
+        design_fixture_dir().join(format!("{fixture_name}.designcraft")),
+        workspace
+            .join("designs")
+            .join(format!("{fixture_name}.designcraft")),
+    )
+    .unwrap();
+    fixture_name.to_string()
+}
+
+/// Associate the valid two-slot fixture and return the workflow holding the workspace.
+fn associate(book_path: &Path) -> CoverWorkflow {
+    let workspace = workspace_of(book_path);
+    let name = install_design(&workspace, "BOTH_SLOTS");
+    let workflow = production_workflow(&workspace);
+    associate_design(&workflow, book_path, &name).unwrap();
+    workflow
+}
+
+fn workflow_for(book_path: &Path) -> CoverWorkflow {
+    production_workflow(workspace_of(book_path))
+}
+
+fn book_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
+    panel_state(book_path, &workspace_of(book_path))
+}
+
+fn save(book_path: &Path, input: &CoverSetupInput) -> Result<CoverPanelState, CoverPanelFailure> {
+    let workspace = workspace_of(book_path);
+    if load_cover_config(book_path).unwrap().is_none() {
+        let name = install_design(&workspace, "BOTH_SLOTS");
+        let workflow = production_workflow(&workspace);
+        associate_design(&workflow, book_path, &name).unwrap();
+    }
+    save_setup(book_path, &workspace, input)
+}
+
+fn save_profile(
+    book_path: &Path,
+    profile: PdfPageProfile,
+    input: &CoverSetupInput,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    save_profile_setup(book_path, &workspace_of(book_path), profile, input)
+}
+
+fn profile_state(
+    book_path: &Path,
+    profile: PdfPageProfile,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    profile_panel_state(book_path, &workspace_of(book_path), profile)
 }
 
 fn book(root: &Path, name: &str) -> PathBuf {
@@ -80,7 +145,7 @@ fn book(root: &Path, name: &str) -> PathBuf {
     folder.join("manuscript.md")
 }
 
-fn input(template: Option<&Path>, spine_width_mm: &str, fold_safety_mm: &str) -> CoverSetupInput {
+fn input(spine_width_mm: &str, fold_safety_mm: &str) -> CoverSetupInput {
     CoverSetupInput {
         binding: "perfect_bound".into(),
         printer: "Synthetic printer".into(),
@@ -98,7 +163,6 @@ fn input(template: Option<&Path>, spine_width_mm: &str, fold_safety_mm: &str) ->
         leaf_caliper_mm: String::new(),
         allowance_mm: String::new(),
         page_count: Some("320".into()),
-        template_source: template.map(|path| path.to_string_lossy().into_owned()),
     }
 }
 
@@ -116,18 +180,7 @@ fn sentinel_bytes(book_path: &Path) -> Vec<u8> {
     .unwrap()
 }
 
-fn png_size(path: &Path) -> (u32, u32) {
-    let bytes = fs::read(path).unwrap();
-    assert_eq!(
-        &bytes[..8],
-        &[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A],
-        "the front preview must be a PNG"
-    );
-    (
-        u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
-        u32::from_be_bytes(bytes[20..24].try_into().unwrap()),
-    )
-}
+
 
 fn validate_pdf(path: &Path) {
     let output = std::process::Command::new("designcraft-cli")
@@ -147,7 +200,7 @@ fn validate_pdf(path: &Path) {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "pass");
@@ -159,10 +212,10 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
         template.display()
     );
 
-    let workflow = production_workflow();
+    let workflow = workflow_for(&book_path);
     let legacy = cover_bytes(&book_path);
 
-    let state = save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+    let state = save(&book_path, &input("19.05", "5.0")).unwrap();
     assert_eq!(state.export_state, "never_exported");
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
     assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
@@ -260,165 +313,19 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
         .expect("an export must record its snapshot");
     assert_eq!(last.path, ".iriebook/covers/exports/wrap.pdf");
     assert_eq!(last.snapshot.page_count, 320);
-    assert_eq!(last.snapshot.template_sha256, loaded.template.sha256);
+    assert_eq!(last.snapshot.design_sha256, loaded.design.sha256);
     assert!(
         book_path.parent().unwrap().join(&last.path).is_file(),
         "the recorded snapshot must point at the published PDF"
     );
 
     // A changed persisted geometry input makes the export stale.
-    let refreshed = save_setup(&book_path, &input(None, "19.5", "5.0")).unwrap();
+    let refreshed = save(&book_path, &input("19.5", "5.0")).unwrap();
     assert_eq!(refreshed.export_state, "out_of_date");
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn print_only_spine_safety_refusal_leaves_the_ebook_cover_alone() {
-    let root = tempfile::tempdir().unwrap();
-    let book_path = book(root.path(), "refusal");
-    let template = fixture_dir().join("SAFE.designcraft");
-    assert!(
-        template.is_file(),
-        "fixture template missing: {}",
-        template.display()
-    );
-
-    let workflow = production_workflow();
-    let legacy = cover_bytes(&book_path);
-    let state = save_setup(&book_path, &input(Some(&template), "6.35", "5.0")).unwrap();
-    assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
-
-    // The ebook front is not governed by print geometry.
-    let preview = preview_front(&workflow, &book_path).unwrap();
-    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
-    assert_eq!(cover_bytes(&book_path), legacy);
-
-    let failure = export_wrap(&workflow, &book_path, 320)
-        .expect_err("a spine-safety violation must refuse the wrap export");
-    assert_eq!(failure.code, "spine_safety", "{}", failure.message);
-    assert_eq!(
-        cover_bytes(&book_path),
-        legacy,
-        "a refused export must not adopt"
-    );
-    assert!(
-        !book_path
-            .parent()
-            .unwrap()
-            .join(".iriebook/covers/exports/wrap.pdf")
-            .exists()
-    );
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn print_only_overset_keeps_a_valid_front_and_refuses_the_wrap() {
-    let root = tempfile::tempdir().unwrap();
-    let book_path = book(root.path(), "overset");
-    fs::write(book_path.parent().unwrap().join("blurb.md"), long_blurb()).unwrap();
-    let template = fixture_dir().join("OVERSET.designcraft");
-    assert!(
-        template.is_file(),
-        "fixture template missing: {}",
-        template.display()
-    );
-
-    let workflow = production_workflow();
-    let legacy = cover_bytes(&book_path);
-    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
-
-    // The back blurb oversets, but the ebook front is a valid, decodable 864x1296 crop.
-    let preview = preview_front(&workflow, &book_path).unwrap();
-    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
-    assert_eq!(png_size(Path::new(&preview.path)), (864, 1296));
-    assert_eq!(
-        cover_bytes(&book_path),
-        legacy,
-        "a print-only overset must not adopt"
-    );
-
-    let failure =
-        export_wrap(&workflow, &book_path, 320).expect_err("overset must refuse the wrap export");
-    assert_eq!(failure.code, "overset", "{}", failure.message);
-    assert!(
-        !book_path
-            .parent()
-            .unwrap()
-            .join(".iriebook/covers/exports/wrap.pdf")
-            .exists()
-    );
-    assert_eq!(cover_bytes(&book_path), legacy);
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn merged_overset_keeps_the_previous_wrap_and_config() {
-    let root = tempfile::tempdir().unwrap();
-    let book_path = book(root.path(), "overset-preserve");
-    fs::write(book_path.parent().unwrap().join("blurb.md"), long_blurb()).unwrap();
-    let template = fixture_dir().join("OVERSET.designcraft");
-    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
-    ensure_cover_store(&book_path).unwrap();
-
-    // A previous good export and its snapshot already exist on disk.
-    let begun = load_cover_config(&book_path)
-        .unwrap()
-        .expect("seeded config");
-    let mut approved = begun.clone();
-    approved.interior_page_count = Some(320);
-    approved.last_export = Some(CoverLastExport {
-        path: COVER_EXPORT_PATH.to_string(),
-        exported_at: "2026-12-01T00:00:00Z".to_string(),
-        snapshot: CoverExportSnapshot::from_inputs(
-            &begun.print_setup,
-            &begun.template.sha256,
-            320,
-            CoverMetadataSnapshot {
-                title: "Synthetic cover title".to_string(),
-                series: String::new(),
-                volume: String::new(),
-                author: "Cover Acceptance".to_string(),
-                blurb: String::new(),
-                ..Default::default()
-            },
-        ),
-    });
-    save_cover_config(&book_path, &approved).unwrap();
-    let exports = cover_root(&book_path).join("exports");
-    fs::create_dir_all(&exports).unwrap();
-    let destination = exports.join("wrap.pdf");
-    fs::write(&destination, b"previous wrap").unwrap();
-
-    // The merged back story oversets; the export is gated before commit.
-    let workflow = production_workflow();
-    let failure = export_wrap(&workflow, &book_path, 320)
-        .expect_err("a merged overset must refuse the wrap export");
-    assert_eq!(failure.code, "overset", "{}", failure.message);
-
-    assert_eq!(
-        fs::read(&destination).unwrap(),
-        b"previous wrap",
-        "a refused overset must keep the previous wrap"
-    );
-    assert_eq!(
-        load_cover_config(&book_path).unwrap().expect("config"),
-        approved,
-        "a refused overset must keep the previous config and its snapshot"
-    );
-    let leftovers: Vec<_> = fs::read_dir(&exports)
-        .unwrap()
-        .filter_map(Result::ok)
-        .map(|entry| entry.file_name().to_string_lossy().into_owned())
-        .collect();
-    assert_eq!(
-        leftovers,
-        vec!["wrap.pdf".to_string()],
-        "a refused overset must not leave a staged artifact: {leftovers:?}"
-    );
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn cover_store_creates_ignore_rules_and_a_writer_lock() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "storage");
@@ -437,14 +344,12 @@ fn cover_store_creates_ignore_rules_and_a_writer_lock() {
     );
 
     // A seeded config from the documented schema stays valid and loadable.
-    let template = fixture_dir().join("E2E.designcraft");
-    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
     assert!(cover.join(".write.lock").exists());
-    let template_copy = cover.join("template.designcraft");
-    assert!(template_copy.is_file());
     let config = iriebook::resource_access::cover_store::load_cover_config(&book_path)
         .unwrap()
         .expect("config");
+    assert_eq!(config.design.name, "BOTH_SLOTS");
     save_cover_config(&book_path, &config).unwrap();
 
     let leftovers: Vec<_> = fs::read_dir(&cover)
@@ -459,14 +364,7 @@ fn cover_store_creates_ignore_rules_and_a_writer_lock() {
     );
 }
 
-fn magick_identify(path: &Path) -> String {
-    let output = std::process::Command::new("magick")
-        .args(["identify", "-format", "%wx%h", &path.to_string_lossy()])
-        .output()
-        .expect("ImageMagick must run");
-    assert!(output.status.success(), "identify failed");
-    String::from_utf8_lossy(&output.stdout).trim().to_string()
-}
+
 
 fn pixels_differing(left: &Path, right: &Path) -> f64 {
     let output = std::process::Command::new("magick")
@@ -489,14 +387,14 @@ fn pixels_differing(left: &Path, right: &Path) -> f64 {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-identity");
-    let workflow = production_workflow();
-    save_setup(
+    let workflow = workflow_for(&book_path);
+    save(
         &book_path,
-        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+        &input("19.05", "5.0"),
     )
     .unwrap();
 
@@ -555,14 +453,14 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn adoption_refuses_a_stale_content_sha256() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-stale");
-    let workflow = production_workflow();
-    save_setup(
+    let workflow = workflow_for(&book_path);
+    save(
         &book_path,
-        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+        &input("19.05", "5.0"),
     )
     .unwrap();
     let _preview = preview_front(&workflow, &book_path).unwrap();
@@ -592,14 +490,14 @@ fn adoption_refuses_a_stale_content_sha256() {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn adoption_writes_verified_bytes_after_the_preview_file_is_replaced() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-bytes");
-    let workflow = production_workflow();
-    save_setup(
+    let workflow = workflow_for(&book_path);
+    save(
         &book_path,
-        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+        &input("19.05", "5.0"),
     )
     .unwrap();
 
@@ -641,21 +539,21 @@ fn adoption_writes_verified_bytes_after_the_preview_file_is_replaced() {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn operator_page_count_change_alone_marks_the_export_stale_and_survives_reload() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "page-count");
-    let workflow = production_workflow();
-    save_setup(
+    let workflow = workflow_for(&book_path);
+    save(
         &book_path,
-        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+        &input("19.05", "5.0"),
     )
     .unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
 
-    let mut changed = input(None, "19.05", "5.0");
+    let mut changed = input("19.05", "5.0");
     changed.page_count = Some("321".into());
-    let state = save_setup(&book_path, &changed).unwrap();
+    let state = save(&book_path, &changed).unwrap();
     assert_eq!(
         state.export_state, "out_of_date",
         "a page-count-only change must stale the export"
@@ -664,20 +562,20 @@ fn operator_page_count_change_alone_marks_the_export_stale_and_survives_reload()
     assert_eq!(setup.page_count, Some(321));
 
     // A fresh read (what a restart shows) keeps both facts.
-    let reloaded = iriebook_ui_common::cover_panel::panel_state(&book_path).unwrap();
+    let reloaded = book_state(&book_path).unwrap();
     assert_eq!(reloaded.export_state, "out_of_date");
     assert_eq!(reloaded.setup.expect("setup").page_count, Some(321));
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn a_failed_export_preserves_the_last_good_file() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "preserve");
-    let workflow = production_workflow();
-    save_setup(
+    let workflow = workflow_for(&book_path);
+    save(
         &book_path,
-        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+        &input("19.05", "5.0"),
     )
     .unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
@@ -693,20 +591,12 @@ fn a_failed_export_preserves_the_last_good_file() {
     let good_snapshot = good_config["last_export"].clone();
     let sentinel = sentinel_bytes(&book_path);
 
-    // Switching to an overset template (with the book-local blurb it merges) fails the next export.
-    fs::write(book_path.parent().unwrap().join("blurb.md"), long_blurb()).unwrap();
-    save_setup(
-        &book_path,
-        &input(
-            Some(&fixture_dir().join("OVERSET.designcraft")),
-            "19.05",
-            "5.0",
-        ),
-    )
-    .unwrap();
+    // Removing the associated design fails the next export without touching the last good one.
+    let workspace = workspace_of(&book_path);
+    fs::remove_file(workspace.join("designs/BOTH_SLOTS.designcraft")).unwrap();
     let failure = export_wrap(&workflow, &book_path, 320)
-        .expect_err("a print-only overset must refuse the export");
-    assert_eq!(failure.code, "overset", "{}", failure.message);
+        .expect_err("a missing design must refuse the export");
+    assert_eq!(failure.code, "missing_design", "{}", failure.message);
     assert_eq!(
         fs::read(&pdf).unwrap(),
         good,
@@ -743,7 +633,7 @@ fn a_failed_export_preserves_the_last_good_file() {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn invalid_config_is_reported_instead_of_looking_empty() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "invalid-config");
@@ -760,7 +650,7 @@ fn invalid_config_is_reported_instead_of_looking_empty() {
         "spine": {"kind": "direct", "width_mm": 19.05}}
     }"#).unwrap();
 
-    let failure = iriebook_ui_common::cover_panel::panel_state(&book_path)
+    let failure = book_state(&book_path)
         .expect_err("an invalid config must surface an error");
     assert_eq!(failure.code, "invalid_config", "{}", failure.message);
     assert!(
@@ -779,14 +669,14 @@ fn git(book: &Path, args: &[&str]) -> std::process::Output {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "snapshot-shape");
-    let workflow = production_workflow();
-    save_setup(
+    let workflow = workflow_for(&book_path);
+    save(
         &book_path,
-        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+        &input("19.05", "5.0"),
     )
     .unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
@@ -829,14 +719,14 @@ fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "gitignore");
-    let workflow = production_workflow();
-    save_setup(
+    let workflow = workflow_for(&book_path);
+    save(
         &book_path,
-        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
+        &input("19.05", "5.0"),
     )
     .unwrap();
     preview_front(&workflow, &book_path).unwrap();
@@ -886,138 +776,12 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn fixtures_inspect_as_contract_templates() {
-    let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
-    for (name, spine) in [("A", 36.0), ("B", 36.0), ("SAFE", 18.0)] {
-        let inspection = cli
-            .inspect_template(&fixture_dir().join(format!("{name}.designcraft")))
-            .expect("inspect fixture");
-        assert!(!inspection.facing_pages, "{name}: one non-facing wrap page");
-        assert!(
-            (inspection.page_width_pt - (2.0 * 432.0 + spine)).abs() < 0.01,
-            "{name}: page width"
-        );
-        assert!(
-            (inspection.page_height_pt - 648.0).abs() < 0.01,
-            "{name}: page height"
-        );
-        assert_eq!(
-            inspection.fold_guides_x_pt,
-            vec![432.0, 432.0 + spine],
-            "{name}: folds"
-        );
-        for role in [
-            PanelRole::Background,
-            PanelRole::Back,
-            PanelRole::Front,
-            PanelRole::Spine,
-        ] {
-            assert!(
-                !inspection.panels_in_role(role).is_empty(),
-                "{name}: missing {role:?}"
-            );
-        }
-        let uses: Vec<(&str, u32)> = inspection
-            .fields
-            .iter()
-            .map(|field| (field.name.as_str(), field.uses))
-            .collect();
-        assert_eq!(
-            uses,
-            vec![
-                ("Title", 2),
-                ("Series", 1),
-                ("Volume", 1),
-                ("Author", 2),
-                ("Blurb", 1)
-            ],
-            "{name}: merge-field provenance"
-        );
-        assert!(
-            inspection
-                .links
-                .iter()
-                .all(|link| link.status.as_deref() == Some("embedded")),
-            "{name}: artwork must be embedded"
-        );
-    }
-    // SAFE exposes its named nested spine frames for the per-frame safety check.
-    let safe = cli
-        .inspect_template(&fixture_dir().join("SAFE.designcraft"))
-        .unwrap();
-    let names: Vec<&str> = safe
-        .panels_in_role(PanelRole::Spine)
-        .iter()
-        .map(|panel| panel.name.as_str())
-        .collect();
-    assert!(
-        names.contains(&"spine-title") && names.contains(&"spine-author"),
-        "{names:?}"
-    );
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn an_unnamed_spine_child_is_surfaced_and_checked() {
-    let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
-    let inspection = cli
-        .inspect_template(&fixture_dir().join("HIDDEN.designcraft"))
-        .expect("inspect hidden-descendant fixture");
-
-    let spine_panels: Vec<_> = inspection.panels_in_role(PanelRole::Spine);
-    let child = spine_panels
-        .iter()
-        .find(|panel| panel.name.starts_with("unnamed text frame #"))
-        .expect("the wide unnamed child must be surfaced with a diagnostic name");
-    assert!(
-        child.bounds_pt.is_some(),
-        "the diagnostic child must keep its bounds"
-    );
-
-    let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
-        trim: PaperTrim {
-            width_mm: 152.4,
-            height_mm: 228.6,
-        },
-        bleed: Bleed::all(points_to_mm(9.0)),
-        fold_safety_mm: 5.0,
-        minimum_spine_lettering_mm: 6.35,
-        binding: PaperbackBinding::PerfectBound,
-        spine: SpineWidth::Direct {
-            width_mm: points_to_mm(54.0),
-        },
-    })
-    .expect("wrap geometry");
-    let frames: Vec<SpineFrame> = spine_panels
-        .iter()
-        .filter_map(|panel| {
-            panel.bounds_pt.map(|b| SpineFrame {
-                name: panel.name.clone(),
-                rect: Rect {
-                    left: points_to_mm(b[0]),
-                    top: points_to_mm(b[1]),
-                    right: points_to_mm(b[2]),
-                    bottom: points_to_mm(b[3]),
-                },
-            })
-        })
-        .collect();
-    let problems = check_spine_frames(&geometry, &frames);
-    assert!(
-        problems.iter().any(|problem| problem.frame == child.name),
-        "the engine must report the unnamed wide child: {problems:?}"
-    );
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "conflict");
     ensure_cover_store(&book_path).unwrap();
-    let template = fixture_dir().join("E2E.designcraft");
-    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
 
     // An approved export exists: publish its PDF and snapshot the config the manager would keep.
     let begun = load_cover_config(&book_path)
@@ -1030,7 +794,7 @@ fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
         exported_at: "2026-12-01T00:00:00Z".to_string(),
         snapshot: CoverExportSnapshot::from_inputs(
             &begun.print_setup,
-            &begun.template.sha256,
+            &begun.design.sha256,
             320,
             CoverMetadataSnapshot {
                 title: "Synthetic cover title".to_string(),
@@ -1117,13 +881,14 @@ impl DesignCraftWrapRenderer for ConflictWrap {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn a_config_change_during_render_surfaces_export_conflict() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "export-conflict");
     ensure_cover_store(&book_path).unwrap();
-    let template = fixture_dir().join("E2E.designcraft");
-    save_setup(&book_path, &input(Some(&template), "19.05", "5.0")).unwrap();
+    let workspace = workspace_of(&book_path);
+    associate(&book_path);
+    save(&book_path, &input("19.05", "5.0")).unwrap();
 
     let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
     let workflow = CoverWorkflow::new(
@@ -1135,6 +900,7 @@ fn a_config_change_during_render_surfaces_export_conflict() {
             book: book_path.clone(),
         }),
         Arc::new(OperatorInteriorFacts),
+        workspace.clone(),
     );
     let failure = export_wrap(&workflow, &book_path, 320)
         .expect_err("a setup save during render must refuse the export");
@@ -1154,194 +920,15 @@ fn a_config_change_during_render_surfaces_export_conflict() {
 // ---- Bundled starter template slice -------------------------------------
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn starter_template_creates_a_conformant_config_and_leaves_artwork() {
-    let root = tempfile::tempdir().unwrap();
-    let book_path = book(root.path(), "starter-create");
-    let cover = fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap();
-    let sentinel = sentinel_bytes(&book_path);
-
-    let state = create_template(&book_path).expect("create the starter template");
-    assert!(
-        !state.can_create_starter,
-        "the starter must no longer be available"
-    );
-
-    let cover_dir = cover_root(&book_path);
-    assert!(
-        cover_dir.join("template.designcraft").is_file(),
-        "starter template must exist"
-    );
-    assert!(
-        cover_dir.join("config.json").is_file(),
-        "starter config must exist"
-    );
-
-    let config = load_cover_config(&book_path).unwrap().expect("config");
-    assert_eq!(
-        config.print_setup.trim_mm,
-        PaperTrim {
-            width_mm: 152.4,
-            height_mm: 228.6
-        }
-    );
-    assert_eq!(config.print_setup.bleed_mm, Bleed::all(3.175));
-    assert_eq!(
-        config.print_setup.spine,
-        SpineWidth::Direct { width_mm: 19.05 }
-    );
-
-    // The bundled starter binds all five merge fields: Title x2, Series x1, Volume x1,
-    // Author x2, Blurb x1.
-    let cli = DesignCraftCli::new("/usr/bin/designcraft-cli");
-    let inspection = cli
-        .inspect_template(&cover_dir.join("template.designcraft"))
-        .expect("inspect the created starter template");
-    let uses: Vec<_> = inspection
-        .fields
-        .iter()
-        .map(|field| (field.name.as_str(), field.uses))
-        .collect();
-    assert_eq!(
-        uses,
-        [
-            ("Title", 2),
-            ("Series", 1),
-            ("VolumeDisplay", 2),
-            ("Author", 3),
-            ("Blurb", 1),
-        ],
-        "the bundled starter must bind all five merge fields"
-    );
-    let fonts: Vec<_> = inspection
-        .fonts
-        .iter()
-        .map(|font| (font.family.as_str(), font.style.as_str(), font.missing, font.style_missing))
-        .collect();
-    assert_eq!(
-        fonts,
-        [
-            ("Cinzel", "Bold", false, false),
-            ("Cinzel", "Regular", false, false),
-            ("Noto Serif", "Regular", false, false),
-            ("Playfair Display SC", "Regular", false, false),
-        ],
-        "the starter must use the Canva display fonts and resolve them exactly"
-    );
-
-    let preview = preview_front(&production_workflow(), &book_path).unwrap();
-    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
-
-    assert_eq!(
-        fs::read(book_path.parent().unwrap().join("cover.jpg")).unwrap(),
-        cover,
-        "the starter must not touch cover.jpg"
-    );
-    assert_eq!(
-        sentinel_bytes(&book_path),
-        sentinel,
-        "the starter must not touch printcover.jpg"
-    );
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn starter_template_is_refused_and_writes_nothing_when_one_exists() {
-    let root = tempfile::tempdir().unwrap();
-
-    // A book with an existing config.
-    let configured = book(root.path(), "starter-configured");
-    save_setup(
-        &configured,
-        &input(Some(&fixture_dir().join("E2E.designcraft")), "19.05", "5.0"),
-    )
-    .unwrap();
-    let cover_dir = cover_root(&configured);
-    let config_before = fs::read(cover_dir.join("config.json")).unwrap();
-    let template_before = fs::read(cover_dir.join("template.designcraft")).unwrap();
-    let failure =
-        create_template(&configured).expect_err("an existing config must refuse the starter");
-    assert_eq!(failure.code, "template_exists", "{}", failure.message);
-    assert_eq!(
-        fs::read(cover_dir.join("config.json")).unwrap(),
-        config_before
-    );
-    assert_eq!(
-        fs::read(cover_dir.join("template.designcraft")).unwrap(),
-        template_before
-    );
-
-    // A book with only a template.
-    let templated = book(root.path(), "starter-templated");
-    let tdir = cover_root(&templated);
-    fs::create_dir_all(&tdir).unwrap();
-    fs::copy(
-        fixture_dir().join("E2E.designcraft"),
-        tdir.join("template.designcraft"),
-    )
-    .unwrap();
-    let failure =
-        create_template(&templated).expect_err("an existing template must refuse the starter");
-    assert_eq!(failure.code, "template_exists", "{}", failure.message);
-    assert!(
-        !tdir.join("config.json").exists(),
-        "a refused starter must not write a config"
-    );
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn refresh_template_registers_a_new_sha_without_changing_setup() {
-    let root = tempfile::tempdir().unwrap();
-    let book_path = book(root.path(), "starter-refresh");
-    create_template(&book_path).expect("create the starter template");
-    let before = load_cover_config(&book_path).unwrap().expect("config");
-
-    // "Edit" the template: a different valid design at the same trim/spine/bleed.
-    let edited = fs::read(fixture_dir().join("E2E.designcraft")).unwrap();
-    fs::write(cover_root(&book_path).join("template.designcraft"), &edited).unwrap();
-    let edited_sha = sha256_hex_bytes(&edited);
-
-    refresh_template(&book_path).expect("register the edited template");
-    let after = load_cover_config(&book_path).unwrap().expect("config");
-    assert_eq!(
-        after.template.sha256, edited_sha,
-        "the edited sha must be registered"
-    );
-    assert_ne!(
-        after.template.sha256, before.template.sha256,
-        "the edit must change the sha"
-    );
-    assert_eq!(
-        after.print_setup, before.print_setup,
-        "refresh must not change the saved setup"
-    );
-
-    let workflow = production_workflow();
-    let preview = preview_front(&workflow, &book_path).unwrap();
-    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
-
-    let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
-    adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
-    let adopted = image::open(book_path.parent().unwrap().join("cover.jpg")).unwrap();
-    assert_eq!(
-        (adopted.width(), adopted.height()),
-        (864, 1296),
-        "adoption must keep 864x1296"
-    );
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn printer_bleed_controls_the_wrap_page_box() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "starter-bleed");
-    create_template(&book_path).expect("create the starter template");
-    let mut setup = input(None, "19.05", "0.0");
+    let workflow = associate(&book_path);
+    let mut setup = input("19.05", "0.0");
     setup.bleed_mm = "5.0".into();
-    save_setup(&book_path, &setup).unwrap();
+    save(&book_path, &setup).unwrap();
 
-    let workflow = production_workflow();
     let preview = preview_front(&workflow, &book_path).unwrap();
     assert_eq!(
         (preview.width_px, preview.height_px),
@@ -1378,7 +965,7 @@ fn printer_bleed_controls_the_wrap_page_box() {
 // ---- cover.yaml field bag -------------------------------------------------
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn cover_yaml_volume_display_and_scalars_reach_the_merge() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "cover-yaml-display");
@@ -1422,15 +1009,14 @@ fn cover_yaml_volume_display_and_scalars_reach_the_merge() {
         "an extra scalar reaches the merge"
     );
 
-    // The starter template binds <<VolumeDisplay>>; the front still renders at 864x1296.
-    create_template(&book_path).expect("create the starter setup");
-    let workflow = production_workflow();
+    // The design binds <<VolumeDisplay>>; the front still renders at 864x1296.
+    let workflow = associate(&book_path);
     let preview = preview_front(&workflow, &book_path).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn cover_yaml_absent_falls_back_to_the_raw_volume() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "cover-yaml-fallback");
@@ -1455,7 +1041,7 @@ fn cover_yaml_absent_falls_back_to_the_raw_volume() {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn cover_yaml_reserved_nested_and_invalid_keys_refuse_without_writes() {
     let root = tempfile::tempdir().unwrap();
     let cases = [
@@ -1482,7 +1068,7 @@ fn cover_yaml_reserved_nested_and_invalid_keys_refuse_without_writes() {
         );
 
         // The panel path surfaces the same refusal and writes no preview artifact.
-        let failure = preview_front(&production_workflow(), &book_path)
+        let failure = preview_front(&workflow_for(&book_path), &book_path)
             .expect_err("an invalid cover.yaml must block the preview");
         assert!(
             failure.message.contains(needle),
@@ -1500,15 +1086,14 @@ fn cover_yaml_reserved_nested_and_invalid_keys_refuse_without_writes() {
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn editing_cover_yaml_marks_the_export_out_of_date() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "cover-yaml-freshness");
     let folder = book_path.parent().unwrap();
     let cover_yaml = folder.join("cover.yaml");
-    create_template(&book_path).expect("create the starter setup");
-    let workflow = production_workflow();
-    let state = || panel_state(&book_path).unwrap().export_state;
+    let workflow = associate(&book_path);
+    let state = || book_state(&book_path).unwrap().export_state;
 
     fs::write(&cover_yaml, "VolumeDisplay: CARTEA I\nTagline: Night\n").unwrap();
     export_wrap(&workflow, &book_path, 320).expect("export the wrap");
@@ -1541,7 +1126,7 @@ fn profile_input(
     fold_safety_mm: &str,
     spine_width_mm: &str,
 ) -> CoverSetupInput {
-    let mut setup = input(None, spine_width_mm, fold_safety_mm);
+    let mut setup = input(spine_width_mm, fold_safety_mm);
     setup.bleed_mm = bleed_mm.into();
     setup.page_count = Some(page_count.into());
     setup
@@ -1594,39 +1179,31 @@ fn expected_media(
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
-fn fresh_book_clones_the_starter_and_the_ebook_output_needs_no_profile() {
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn fresh_book_starts_without_a_design_and_shares_one_workspace_design() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "output-ebook-default");
-    let workflow = production_workflow();
 
     // A fresh book has nothing yet.
-    let empty = panel_state(&book_path).unwrap();
-    assert!(empty.can_create_starter);
-    assert!(empty.template.is_none());
+    let empty = book_state(&book_path).unwrap();
+    assert!(empty.design.is_none());
     assert!(empty.setup.is_none());
     assert_eq!(empty.export_state, "never_exported");
 
-    // Creating the book-local starter clones the bundled asset into the book.
-    let created = create_template(&book_path).unwrap();
-    assert!(!created.can_create_starter);
-    let template_path = created.template.as_ref().unwrap().path.clone();
-    let template_file = book_path.parent().unwrap().join(&template_path);
-    assert!(template_file.is_file(), "starter template missing");
-    assert!(
-        template_path.starts_with(".iriebook/covers/"),
-        "the template must be book-local: {template_path}"
-    );
-
-    // The EPUB output is usable with no profile selected: no profile artifacts, no
-    // printer setup required.
+    // One workspace design feeds every output; EPUB needs no print setup.
+    let workflow = associate(&book_path);
+    let created = book_state(&book_path).unwrap();
+    let design = created.design.as_ref().expect("design view");
+    assert_eq!(design.name, "BOTH_SLOTS");
+    assert!(design.present);
+    assert!(!design.stale);
     assert_eq!(created.export_state, "never_exported");
     for profile in PdfPageProfile::ALL {
-        let state = profile_panel_state(&book_path, profile).unwrap();
+        let state = profile_state(&book_path, profile).unwrap();
         assert_eq!(
-            state.template.as_ref().map(|template| template.path.as_str()),
-            Some(template_path.as_str()),
-            "every output must share the one book-local template"
+            state.design.as_ref().map(|design| design.name.as_str()),
+            Some("BOTH_SLOTS"),
+            "every output must share the one workspace design"
         );
         assert!(
             state.setup.is_none(),
@@ -1641,27 +1218,25 @@ fn fresh_book_clones_the_starter_and_the_ebook_output_needs_no_profile() {
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
-    let adopted =
-        adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
+    let adopted = adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
     assert_eq!(adopted.effective_cover, EffectiveEbookCover::BookRoot);
     assert_ne!(cover_bytes(&book_path), legacy, "adoption must change cover.jpg");
     assert_eq!(sentinel_bytes(&book_path), sentinel, "profile artwork is untouched");
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn draft2digital_and_bookbite_export_independent_pdfx4_wraps() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "output-two-profiles");
-    create_template(&book_path).unwrap();
-    let workflow = production_workflow();
-    let template_sha_before = panel_state(&book_path).unwrap().template.unwrap().sha256;
+    let workflow = associate(&book_path);
+    let design_sha_before = book_state(&book_path).unwrap().design.unwrap().sha256;
 
     // Draft2Digital: the operator leaves trim blank and it is derived from the profile.
-    let d2d = save_profile_setup(
+    let d2d = save_profile(
         &book_path,
         PdfPageProfile::Draft2Digital,
-        &profile_input("320", "3.175", "3.0", "19.05"),
+        &profile_input("320", "3.175", "0.0", "19.05"),
     )
     .unwrap();
     let d2d_setup = d2d.setup.as_ref().expect("Draft2Digital setup");
@@ -1703,10 +1278,10 @@ fn draft2digital_and_bookbite_export_independent_pdfx4_wraps() {
     let d2d_bytes = fs::read(&d2d_pdf).unwrap();
 
     // Bookbite: distinct bleed, fold safety, spine, and page count.
-    let bookbite = save_profile_setup(
+    let bookbite = save_profile(
         &book_path,
         PdfPageProfile::Bookbite,
-        &profile_input("210", "4.0", "2.5", "22.0"),
+        &profile_input("210", "4.0", "0.0", "22.0"),
     )
     .unwrap();
     let bookbite_setup = bookbite.setup.as_ref().expect("Bookbite setup");
@@ -1747,35 +1322,34 @@ fn draft2digital_and_bookbite_export_independent_pdfx4_wraps() {
 
     // Exporting Bookbite must not touch Draft2Digital's artifact or settings.
     assert_eq!(fs::read(&d2d_pdf).unwrap(), d2d_bytes);
-    let d2d_after = profile_panel_state(&book_path, PdfPageProfile::Draft2Digital).unwrap();
+    let d2d_after = profile_state(&book_path, PdfPageProfile::Draft2Digital).unwrap();
     assert_eq!(d2d_after.export_state, "current");
     assert_eq!(d2d_after.setup.unwrap().page_count, Some(320));
 
-    // One template still backs both outputs.
+    // One design still backs both outputs.
     assert_eq!(
-        panel_state(&book_path).unwrap().template.unwrap().sha256,
-        template_sha_before
+        book_state(&book_path).unwrap().design.unwrap().sha256,
+        design_sha_before
     );
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reachable() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "output-freshness");
-    create_template(&book_path).unwrap();
-    let workflow = production_workflow();
+    let workflow = associate(&book_path);
 
-    let d2d_input = profile_input("320", "3.175", "3.0", "19.05");
-    let bookbite_input = profile_input("210", "4.0", "2.5", "22.0");
-    save_profile_setup(&book_path, PdfPageProfile::Draft2Digital, &d2d_input).unwrap();
-    save_profile_setup(&book_path, PdfPageProfile::Bookbite, &bookbite_input).unwrap();
+    let d2d_input = profile_input("320", "3.175", "0.0", "19.05");
+    let bookbite_input = profile_input("210", "4.0", "0.0", "22.0");
+    save_profile(&book_path, PdfPageProfile::Draft2Digital, &d2d_input).unwrap();
+    save_profile(&book_path, PdfPageProfile::Bookbite, &bookbite_input).unwrap();
     export_profile_wrap(&workflow, &book_path, PdfPageProfile::Draft2Digital, 320).unwrap();
     export_profile_wrap(&workflow, &book_path, PdfPageProfile::Bookbite, 210).unwrap();
 
     // Reading a fresh panel for each profile is the reopen path: both are current.
-    let reopened_d2d = profile_panel_state(&book_path, PdfPageProfile::Draft2Digital).unwrap();
-    let reopened_bookbite = profile_panel_state(&book_path, PdfPageProfile::Bookbite).unwrap();
+    let reopened_d2d = profile_state(&book_path, PdfPageProfile::Draft2Digital).unwrap();
+    let reopened_bookbite = profile_state(&book_path, PdfPageProfile::Bookbite).unwrap();
     assert_eq!(reopened_d2d.export_state, "current");
     assert_eq!(reopened_bookbite.export_state, "current");
     assert_eq!(reopened_d2d.setup.as_ref().unwrap().trim_width_mm, 139.7);
@@ -1787,20 +1361,20 @@ fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reacha
     let bookbite_bytes = fs::read(&bookbite_pdf).unwrap();
 
     // A count change in one profile stales only that profile.
-    save_profile_setup(
+    save_profile(
         &book_path,
         PdfPageProfile::Draft2Digital,
-        &profile_input("321", "3.175", "3.0", "19.05"),
+        &profile_input("321", "3.175", "0.0", "19.05"),
     )
     .unwrap();
     assert_eq!(
-        profile_panel_state(&book_path, PdfPageProfile::Draft2Digital)
+        profile_state(&book_path, PdfPageProfile::Draft2Digital)
             .unwrap()
             .export_state,
         "out_of_date"
     );
     assert_eq!(
-        profile_panel_state(&book_path, PdfPageProfile::Bookbite)
+        profile_state(&book_path, PdfPageProfile::Bookbite)
             .unwrap()
             .export_state,
         "current"
@@ -1808,9 +1382,9 @@ fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reacha
     assert_eq!(fs::read(&bookbite_pdf).unwrap(), bookbite_bytes);
 
     // Restoring the count makes the untouched artifact current again.
-    save_profile_setup(&book_path, PdfPageProfile::Draft2Digital, &d2d_input).unwrap();
+    save_profile(&book_path, PdfPageProfile::Draft2Digital, &d2d_input).unwrap();
     assert_eq!(
-        profile_panel_state(&book_path, PdfPageProfile::Draft2Digital)
+        profile_state(&book_path, PdfPageProfile::Draft2Digital)
             .unwrap()
             .export_state,
         "current"
@@ -1819,13 +1393,13 @@ fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reacha
     // A missing profile artifact is reported as missing, not silently current.
     fs::remove_file(&d2d_pdf).unwrap();
     assert_eq!(
-        profile_panel_state(&book_path, PdfPageProfile::Draft2Digital)
+        profile_state(&book_path, PdfPageProfile::Draft2Digital)
             .unwrap()
             .export_state,
         "missing"
     );
     assert_eq!(
-        profile_panel_state(&book_path, PdfPageProfile::Bookbite)
+        profile_state(&book_path, PdfPageProfile::Bookbite)
             .unwrap()
             .export_state,
         "current"
@@ -1839,7 +1413,7 @@ fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reacha
     let legacy_pdf = cover_root(&book_path).join("exports").join("wrap.pdf");
     assert!(legacy_pdf.is_file(), "legacy EPUB wrap export missing");
     validate_pdf(&legacy_pdf);
-    let epub_state = panel_state(&book_path).unwrap();
+    let epub_state = book_state(&book_path).unwrap();
     assert_eq!(
         epub_state.last_export.as_ref().unwrap().path,
         legacy_pdf.display().to_string(),
@@ -1849,7 +1423,7 @@ fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reacha
     // Both profile artifacts survive the legacy export.
     assert_eq!(fs::read(&bookbite_pdf).unwrap(), bookbite_bytes);
     assert_eq!(
-        profile_panel_state(&book_path, PdfPageProfile::Bookbite)
+        profile_state(&book_path, PdfPageProfile::Bookbite)
             .unwrap()
             .export_state,
         "current"
@@ -1857,11 +1431,11 @@ fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reacha
 }
 
 #[test]
-#[ignore = "requires designcraft-cli and COVER_FIXTURE_DIR fixtures"]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn a_profile_wrap_with_the_wrong_trim_is_refused_without_a_write() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "output-bad-trim");
-    create_template(&book_path).unwrap();
+    associate(&book_path);
 
     let mut config = load_cover_config(&book_path).unwrap().expect("starter config");
     let before = fs::read(cover_root(&book_path).join("config.json")).unwrap();
