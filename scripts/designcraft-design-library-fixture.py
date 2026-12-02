@@ -40,8 +40,9 @@ TRIM_W, TRIM_H = 432.0, 648.0
 SPINE = 54.0
 FRONT_X = TRIM_W + SPINE        # 486
 
-FRONT_RGB = (255, 0, 255)       # magenta sentinel
-WRAP_RGB = (0, 255, 255)        # cyan sentinel
+FRONT_RGB = (255, 140, 0)       # orange design-time front sentinel
+WRAP_RGB = (0, 255, 255)        # cyan design-time wrap sentinel
+BOOK_FRONT_RGB = (255, 0, 255)  # magenta book front artwork
 BACK_RGB = (220, 30, 30)        # red back marker
 FRONT_MARK_RGB = (30, 190, 60)  # green front marker
 
@@ -171,13 +172,20 @@ def build(out, name, *, front, wrap, title=True,
     return finish(doc, out, name)
 
 
-def build_slots(out, name, slots):
+def build_slots(out, name, slots, *, text_role=frozenset()):
     """Author explicit slot placements; `slots` is [(field, image, x, y, width)]."""
     doc = Doc(out / f"{name}.designcraft")
     start(doc, out, name, sorted({field for field, *_ in slots}))
     for field, image, x, y, width in slots:
         item = place(doc, out / image, x=x, y=y, width=width, name=field)
-        add_slot(doc, field, item)
+        if field in text_role:
+            # Anchor the field to a text story with role text; it must not count
+            # as an image slot.
+            _, story = text_frame(doc, [x, y, x + width, y + 40])
+            doc.apply(['data.placeholder.add=' + json.dumps(
+                {"field": field, "role": "text", "story": story, "at": 0})])
+        else:
+            add_slot(doc, field, item)
     return finish(doc, out, name)
 
 
@@ -207,7 +215,8 @@ def main():
     solid(out / "front-sentinel.png", 432, 648, FRONT_RGB)
     solid(out / "wrap-sentinel.png", 936, 666, WRAP_RGB)
     split(out / "wrap-markers.png", 936, 666, BACK_RGB, FRONT_MARK_RGB, 468)
-    solid(out / "front-markers.png", 432, 648, FRONT_MARK_RGB)
+    solid(out / "front-markers.png", 432, 648, BOOK_FRONT_RGB)
+    solid(out / "book-front.png", 432, 648, BOOK_FRONT_RGB)
 
     designs = {
         "BOTH_SLOTS": build(out, "BOTH_SLOTS", front=True, wrap=True),
@@ -235,6 +244,10 @@ def main():
             ("FrontArtwork", "front-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
             ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
         ]),
+        "FRONT_TEXT_ROLE": build_slots(out, "FRONT_TEXT_ROLE", [
+            ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, TRIM_W),
+            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+        ], text_role={"FrontArtwork"}),
         "FRONT_TWICE": build_slots(out, "FRONT_TWICE", [
             ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, 180),
             ("FrontArtwork", "front-markers.png", FRONT_X + 200, 0, 232),
@@ -264,7 +277,7 @@ def main():
         if not slots:
             raise SystemExit(f"{name}: expected image slots, found none")
 
-    jpeg(out / "front-sentinel.png", out / "book-front.jpg")
+    jpeg(out / "book-front.png", out / "book-front.jpg")
     jpeg(out / "wrap-markers.png", out / "book-wrap.jpg")
     jpeg(out / "wrap-markers.png", out / "book-wrap-only.jpg")
 
@@ -280,14 +293,16 @@ def main():
             "FRONT_FULL_PAGE": "FrontArtwork not inside the front panel",
             "FRONT_TWICE": "FrontArtwork bound twice",
             "WRAP_TWICE": "WrapArtwork bound twice",
+            "FRONT_TEXT_ROLE": "FrontArtwork declared with the text role",
         },
         "artwork": {
             "front": str(out / "book-front.jpg"),
             "wrap": str(out / "book-wrap.jpg"),
             "wrap_only": str(out / "book-wrap-only.jpg"),
         },
-        "colours": {"front": FRONT_RGB, "wrap": WRAP_RGB,
-                    "back_marker": BACK_RGB, "front_marker": FRONT_MARK_RGB},
+        "colours": {"front_sentinel": FRONT_RGB, "wrap_sentinel": WRAP_RGB,
+                    "book_front": BOOK_FRONT_RGB, "back_marker": BACK_RGB,
+                    "front_marker": FRONT_MARK_RGB},
         "crop_preview_px": [864, 1296],
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
