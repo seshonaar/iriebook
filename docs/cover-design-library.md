@@ -213,6 +213,8 @@ say so.
 ## Library lifecycle
 
 - **Create from starter** copies the bundled starter into `designs/`.
+- **Import** validates a DesignCraft file through the workflow and writes it
+  into `designs/`; the lifecycle manager stays renderer-free.
 - **Duplicate** copies a design under a new name; variants are made here, never
   per book.
 - **Rename** and **delete** are refused while any book in the workspace names

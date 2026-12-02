@@ -123,20 +123,23 @@ pub fn wrap_transform_plan(
         page_width_pt,
         page_height_pt,
         bleed_pt: mm_to_points(target.bleed.left_mm),
-        shifts: vec![
-            PanelShift {
+        shifts: {
+            let mut shifts = vec![PanelShift {
                 role: PanelRole::Front,
                 dx_pt: delta_pt,
                 dy_pt: 0.0,
                 target_ids: transform_move_ids(panels, PanelRole::Front)?,
-            },
-            PanelShift {
-                role: PanelRole::Spine,
-                dx_pt: delta_pt / 2.0,
-                dy_pt: 0.0,
-                target_ids: transform_move_ids(panels, PanelRole::Spine)?,
-            },
-        ],
+            }];
+            if !role_move_targets(panels, PanelRole::Spine).is_empty() {
+                shifts.push(PanelShift {
+                    role: PanelRole::Spine,
+                    dx_pt: delta_pt / 2.0,
+                    dy_pt: 0.0,
+                    target_ids: transform_move_ids(panels, PanelRole::Spine)?,
+                });
+            }
+            shifts
+        },
         fits: Vec::new(),
         front_artwork: None,
         guide_shifts: vec![GuideShift {
@@ -163,7 +166,7 @@ pub fn wrap_transform_plan(
             .min(target.trim.height_mm / baseline.trim.height_mm);
         let vertical_inset = (page_height_pt - authored_height * scale) / 2.0;
         plan.shifts.clear();
-        for (role, from, to) in [
+        let mut fit_targets = vec![
             (
                 PanelRole::Front,
                 [authored_folds[1], authored_folds[1] + authored_width],
@@ -174,8 +177,11 @@ pub fn wrap_transform_plan(
                 [0.0, authored_folds[0]],
                 [0.0, fold_guides[0]],
             ),
-            (PanelRole::Spine, authored_folds, fold_guides),
-        ] {
+        ];
+        if !role_move_targets(panels, PanelRole::Spine).is_empty() {
+            fit_targets.push((PanelRole::Spine, authored_folds, fold_guides));
+        }
+        for (role, from, to) in fit_targets {
             let target_ids = transform_move_ids(panels, role)?;
             let half_width = (from[1] - from[0]) * scale / 2.0;
             let center = (to[0] + to[1]) / 2.0;

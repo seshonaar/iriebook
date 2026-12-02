@@ -625,3 +625,48 @@ fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() 
             .exists()
     );
 }
+
+#[test]
+fn importing_a_design_validates_then_writes_it_to_the_workspace() {
+    let directory = TempDir::new().unwrap();
+    setup(&directory);
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![],
+            valid: true,
+            overset_stories: 0,
+            overset_details: vec![],
+        },
+    );
+    let source = directory.path().join("existing.designcraft");
+    std::fs::write(&source, b"design bytes").unwrap();
+
+    workflow.import_design(&source, "imported").unwrap();
+    assert_eq!(
+        std::fs::read(directory.path().join("designs/imported.designcraft")).unwrap(),
+        b"design bytes"
+    );
+
+    let error = workflow.import_design(&source, "imported").unwrap_err();
+    assert_eq!(error.code(), "design_exists");
+}
+
+#[test]
+fn importing_a_missing_file_is_an_invalid_design() {
+    let directory = TempDir::new().unwrap();
+    setup(&directory);
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![],
+            valid: true,
+            overset_stories: 0,
+            overset_details: vec![],
+        },
+    );
+    let error = workflow
+        .import_design(&directory.path().join("absent.designcraft"), "absent")
+        .unwrap_err();
+    assert_eq!(error.code(), "invalid_design");
+}

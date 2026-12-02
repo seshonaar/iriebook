@@ -43,8 +43,14 @@ fn staging_copies_and_hashes_the_bytes_the_renderer_reads() {
     let staged = stage(&book, &work).unwrap();
     assert_eq!(fs::read(staged.front.as_ref().unwrap()).unwrap(), b"front");
     assert_eq!(fs::read(staged.wrap.as_ref().unwrap()).unwrap(), b"wrap");
-    assert_eq!(staged.front_sha256, crate::utilities::hash::sha256_hex_bytes(b"front"));
-    assert_eq!(staged.wrap_sha256, crate::utilities::hash::sha256_hex_bytes(b"wrap"));
+    assert_eq!(
+        staged.front_sha256,
+        crate::utilities::hash::sha256_hex_bytes(b"front")
+    );
+    assert_eq!(
+        staged.wrap_sha256,
+        crate::utilities::hash::sha256_hex_bytes(b"wrap")
+    );
 }
 
 #[test]

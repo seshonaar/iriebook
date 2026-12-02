@@ -335,3 +335,23 @@ fn rollback_failure_keeps_the_recovery_marker() {
     );
     assert_eq!(std::fs::read(&destination).unwrap(), b"new");
 }
+
+#[test]
+fn a_pre_release_template_config_is_refused_with_a_repair_message() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let path = config_path(&book);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(
+        &path,
+        br#"{"format":"iriebook-designcraft-cover","version":1,"template":{"path":".iriebook/covers/template.designcraft","sha256":"0000000000000000000000000000000000000000000000000000000000000000"}}"#,
+    )
+    .unwrap();
+
+    let error = load_cover_config(&book).unwrap_err();
+    assert!(
+        error.to_string().contains("choose a design again"),
+        "{error}"
+    );
+}

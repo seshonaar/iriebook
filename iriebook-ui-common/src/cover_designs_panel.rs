@@ -70,6 +70,21 @@ pub fn create_design(workspace: &Path, name: &str) -> Result<CoverDesignsState, 
     designs_state(workspace)
 }
 
+pub fn import_design(
+    workspace: &Path,
+    workflow: &iriebook::managers::cover_workflow::CoverWorkflow,
+    source: &Path,
+    name: &str,
+) -> Result<CoverDesignsState, CoverPanelFailure> {
+    workflow
+        .import_design(source, name)
+        .map_err(|error| CoverPanelFailure {
+            code: error.code().to_string(),
+            message: error.to_string(),
+        })?;
+    designs_state(workspace)
+}
+
 pub fn duplicate_design(
     workspace: &Path,
     from: &str,

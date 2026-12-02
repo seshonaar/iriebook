@@ -87,6 +87,8 @@ pub enum CoverWorkflowError {
     InvalidDesign(String),
     #[error("The book has no cover picture to render")]
     MissingArtwork,
+    #[error("A cover design with that name already exists")]
+    DesignExists,
     #[error("DesignCraft is unavailable: {0}")]
     MissingExecutable(String),
     #[error("Text does not fit the cover: {0}")]
@@ -111,6 +113,7 @@ impl CoverWorkflowError {
             Self::MissingDesign => "missing_design",
             Self::InvalidDesign(_) => "invalid_design",
             Self::MissingArtwork => "missing_artwork",
+            Self::DesignExists => "design_exists",
             Self::MissingExecutable(_) => "missing_executable",
             Self::Overset(_) => "overset",
             Self::SpineSafety(_) => "spine_safety",
@@ -302,8 +305,14 @@ impl CoverWorkflow {
         }
         .map_err(resource_error)?
         .join("wrap.pdf");
-        let (mut config, interior, temporary, design_sha256, front_artwork_sha256, wrap_artwork_sha256) =
-            self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
+        let (
+            mut config,
+            interior,
+            temporary,
+            design_sha256,
+            front_artwork_sha256,
+            wrap_artwork_sha256,
+        ) = self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         let expected = config.clone();
         let (setup, count, last_export) = match profile {
             Some(profile) => {
@@ -352,7 +361,8 @@ impl CoverWorkflow {
         page_count: Option<u32>,
         destination: &Path,
         profile: Option<PdfPageProfile>,
-    ) -> Result<(CoverConfig, InteriorFacts, PathBuf, String, String, String), CoverWorkflowError> {
+    ) -> Result<(CoverConfig, InteriorFacts, PathBuf, String, String, String), CoverWorkflowError>
+    {
         let loaded = self.load_design(book_path)?;
         let print_setup = match profile {
             Some(profile) => {
@@ -521,10 +531,12 @@ impl CoverWorkflow {
         let staged = library
             .stage(&config.design.name, staging.path())
             .map_err(design_error)?;
-        let artwork = cover_artwork::stage(book_path, &staging.path().join("artwork"))
-            .map_err(|error| match error {
-                IrieBookError::CoverArtwork(_) => CoverWorkflowError::MissingArtwork,
-                other => resource_error(other),
+        let artwork =
+            cover_artwork::stage(book_path, &staging.path().join("artwork")).map_err(|error| {
+                match error {
+                    IrieBookError::CoverArtwork(_) => CoverWorkflowError::MissingArtwork,
+                    other => resource_error(other),
+                }
             })?;
         let inspection = self
             .inspector
@@ -545,6 +557,45 @@ impl CoverWorkflow {
             inspection,
             baseline,
         })
+    }
+
+    /// Import a DesignCraft file into the workspace library after validating it.
+    ///
+    /// Validation uses the adapter, so it lives here rather than in the
+    /// renderer-free lifecycle manager.
+    pub fn import_design(&self, source: &Path, name: &str) -> Result<(), CoverWorkflowError> {
+        let bytes = std::fs::read(source).map_err(|error| {
+            CoverWorkflowError::InvalidDesign(format!(
+                "{} cannot be read: {error}",
+                source.display()
+            ))
+        })?;
+        let staging = tempfile::Builder::new()
+            .prefix("iriebook-design-import-")
+            .tempdir()
+            .map_err(resource_error)?;
+        let staged = staging.path().join(format!("{name}.designcraft"));
+        std::fs::write(&staged, &bytes).map_err(resource_error)?;
+        let inspection = self
+            .inspector
+            .inspect_template(&staged)
+            .map_err(design_error)?;
+        let facts = inspection.facts();
+        let baseline = authored_template_baseline(&facts).map_err(design_error)?;
+        let checks = check_template_conformance(&facts, baseline.trim);
+        let slots = check_image_slots(&facts);
+        if let Some(problem) = checks.first().or_else(|| slots.first()) {
+            return Err(CoverWorkflowError::InvalidDesign(problem.to_string()));
+        }
+        CoverDesignLibrary::new(&self.workspace)
+            .write_new(name, &bytes)
+            .map_err(|error| {
+                if error.to_string().contains("already exists") {
+                    CoverWorkflowError::DesignExists
+                } else {
+                    design_error(error)
+                }
+            })
     }
 
     /// Associate a workspace design with the book after validating it.

@@ -340,6 +340,60 @@ fn template_baseline_reads_the_proof_page_and_fold_guides() {
 }
 
 #[test]
+fn a_design_without_a_spine_group_still_plans() {
+    let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
+    let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
+    let panels = [
+        TemplatePanelFact {
+            id: Some(8),
+            name: "background".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Background),
+            bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+        },
+        TemplatePanelFact {
+            id: Some(9),
+            name: "Back panel".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Back),
+            bounds_pt: None,
+        },
+        TemplatePanelFact {
+            id: Some(10),
+            name: "Front panel".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Front),
+            bounds_pt: None,
+        },
+    ];
+
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels, None).unwrap();
+    assert!(
+        plan.shifts
+            .iter()
+            .all(|shift| shift.role != PanelRole::Spine)
+    );
+    assert!(plan.fits.iter().all(|fit| fit.role != PanelRole::Spine));
+    assert_eq!(plan.shifts[0].role, PanelRole::Front);
+
+    // A different trim size also plans without a spine move target.
+    let mut settings = spec(SpineWidth::Direct { width_mm: 19.05 });
+    settings.trim = PaperTrim {
+        width_mm: 139.7,
+        height_mm: 215.9,
+    };
+    let target = calculate_paperback_wrap(&settings).unwrap();
+    let scaled = wrap_transform_plan(&baseline, &target, &panels, None).unwrap();
+    assert!(scaled.fits.iter().all(|fit| fit.role != PanelRole::Spine));
+}
+
+#[test]
 fn template_shift_moves_front_by_the_delta_and_spine_by_half() {
     let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
     let geometry = calculate_paperback_wrap(&spec(SpineWidth::Direct { width_mm: 19.05 })).unwrap();
