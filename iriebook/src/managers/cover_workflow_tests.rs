@@ -195,6 +195,44 @@ impl DesignCraftWrapRenderer for FakeWrap {
     }
 }
 
+struct UnavailableInspector;
+
+impl DesignCraftInspector for UnavailableInspector {
+    fn executable_version(&self) -> Result<DesignCraftVersion, IrieBookError> {
+        Err(IrieBookError::DesignCraftUnavailable(
+            "could not launch designcraft-cli".into(),
+        ))
+    }
+
+    fn inspect_template(&self, _template: &Path) -> Result<DesignCraftInspection, IrieBookError> {
+        Err(IrieBookError::DesignCraftUnavailable(
+            "could not launch designcraft-cli".into(),
+        ))
+    }
+}
+
+#[test]
+fn association_reports_a_missing_executable_distinctly() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    std::fs::create_dir_all(directory.path().join("designs")).unwrap();
+    std::fs::write(directory.path().join("designs/canonical.designcraft"), b"design").unwrap();
+    let workflow = CoverWorkflow::new(
+        Arc::new(UnavailableInspector),
+        Arc::new(FakePreflight),
+        Arc::new(FakeFront::default()),
+        Arc::new(FakeWrap::default()),
+        Arc::new(OperatorInteriorFacts),
+        directory.path().to_path_buf(),
+    );
+
+    let error = workflow
+        .associate_design(&book, "canonical")
+        .unwrap_err();
+    assert_eq!(error.code(), "missing_executable", "{error}");
+}
+
 #[test]
 fn preview_distinguishes_no_design_from_missing_design() {
     let directory = TempDir::new().unwrap();

@@ -541,7 +541,7 @@ impl CoverWorkflow {
         let inspection = self
             .inspector
             .inspect_template(&staged.path)
-            .map_err(design_error)?;
+            .map_err(design_inspection_error)?;
         let facts = inspection.facts();
         let baseline = authored_template_baseline(&facts).map_err(design_error)?;
         let checks = check_template_conformance(&facts, baseline.trim);
@@ -579,7 +579,7 @@ impl CoverWorkflow {
         let inspection = self
             .inspector
             .inspect_template(&staged)
-            .map_err(design_error)?;
+            .map_err(design_inspection_error)?;
         let facts = inspection.facts();
         let baseline = authored_template_baseline(&facts).map_err(design_error)?;
         let checks = check_template_conformance(&facts, baseline.trim);
@@ -619,7 +619,7 @@ impl CoverWorkflow {
         let inspection = self
             .inspector
             .inspect_template(&staged.path)
-            .map_err(design_error)?;
+            .map_err(design_inspection_error)?;
         let facts = inspection.facts();
         let baseline = authored_template_baseline(&facts).map_err(design_error)?;
         let checks = check_template_conformance(&facts, baseline.trim);
@@ -664,6 +664,15 @@ fn commit_error(error: IrieBookError) -> CoverWorkflowError {
 
 fn design_error(error: impl std::fmt::Display) -> CoverWorkflowError {
     CoverWorkflowError::InvalidDesign(error.to_string())
+}
+
+fn design_inspection_error(error: IrieBookError) -> CoverWorkflowError {
+    match error {
+        IrieBookError::DesignCraftUnavailable(message) => {
+            CoverWorkflowError::MissingExecutable(message)
+        }
+        other => CoverWorkflowError::InvalidDesign(other.to_string()),
+    }
 }
 
 fn designcraft_error(error: IrieBookError) -> CoverWorkflowError {
