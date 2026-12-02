@@ -30,6 +30,7 @@ pub mod config;
 pub mod cover_artifacts;
 pub mod cover_store;
 pub mod credential_storage;
+pub mod design_library;
 pub mod designcraft;
 pub mod diff_source;
 mod edition_deletion;

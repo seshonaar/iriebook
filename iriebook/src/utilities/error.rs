@@ -126,6 +126,10 @@ pub enum IrieBookError {
     #[error("Cover storage problem: {0}")]
     CoverStorage(String),
 
+    /// A workspace cover design is missing, invalid, or cannot be written.
+    #[error("Cover design problem: {0}")]
+    CoverDesign(String),
+
     /// The persisted cover config changed while an export was in flight.
     #[error("Cover export conflict: {0}")]
     CoverExportConflict(String),
