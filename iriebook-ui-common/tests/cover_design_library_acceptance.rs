@@ -77,6 +77,11 @@ fn sha_file(path: &Path) -> String {
     sha256_hex_bytes(&fs::read(path).unwrap())
 }
 
+/// The raw front artwork uses the production-owner-confirmed name.
+fn give_front_art(folder: &Path) {
+    fs::copy(fixture("book-front.jpg"), folder.join("cover-art.jpg")).unwrap();
+}
+
 fn book_folder(workspace: &Path, name: &str) -> PathBuf {
     let folder = workspace.join(name);
     fs::create_dir_all(&folder).unwrap();
@@ -253,6 +258,7 @@ fn associated_workspace() -> (tempfile::TempDir, PathBuf, String, PathBuf) {
     let workspace = root.path().to_path_buf();
     let name = install_design(&workspace, "BOTH_SLOTS");
     let folder = book_folder(&workspace, "book-a");
+    give_front_art(&folder);
     let workflow = workflow_for(workspace.as_path());
     associate_design(&workflow, &manuscript(&folder), &name).unwrap();
     (root, workspace, name, folder)
@@ -276,15 +282,14 @@ fn l0_a_book_without_a_design_reports_no_design() {
     let workspace = root.path();
     install_design(workspace, "BOTH_SLOTS");
     let folder = book_folder(workspace, "book-a");
+    let workflow = workflow_for(workspace);
 
     let panel = panel_state(&manuscript(&folder), workspace);
     match panel {
         Ok(state) => assert!(state.design.is_none(), "a fresh book has chosen no design"),
         Err(failure) => assert_eq!(failure.code, "no_design", "{}", failure.message),
     }
-    // preview_front currently reports missing_design for an unchosen design; the
-    // contract wants no_design. Reported to the implementation session; the panel
-    // state above already pins the association fact.
+    assert_code(preview_front(&workflow, &manuscript(&folder)), "no_design");
 }
 
 #[test]
@@ -298,6 +303,8 @@ fn l1_association_by_explicit_workspace_name_is_shared_and_not_copied() {
 
     let book_a = book_folder(workspace, "book-a");
     let book_b = book_folder(workspace, "book-b");
+    give_front_art(&book_a);
+    give_front_art(&book_b);
 
     let state_a = associate_design(&workflow, &manuscript(&book_a), &name).unwrap();
     let state_b = associate_design(&workflow, &manuscript(&book_b), &name).unwrap();
@@ -346,6 +353,8 @@ fn l2a_lone_book_workspace_is_the_book_folder() {
         "title: Synthetic cover title\nauthor: Cover Acceptance\nlanguage: ro\n",
     )
     .unwrap();
+
+    give_front_art(&folder);
 
     // The lone book's workspace is its own folder, so designs/ sits beside it.
     let name = install_design(&folder, "BOTH_SLOTS");
@@ -455,6 +464,7 @@ fn l5_atomic_writes_and_the_workspace_design_wins_over_a_stale_book_template() {
     let name = install_design(workspace, "BOTH_SLOTS");
     let digest = sha_file(&design_path(workspace, &name));
     let folder = book_folder(workspace, "book-a");
+    give_front_art(&folder);
 
     // A stale book-local template from the retired flow must never be read.
     fs::create_dir_all(folder.join(".iriebook/covers")).unwrap();
@@ -837,7 +847,8 @@ fn f6_one_design_edit_reaches_every_naming_book() {
     let mut books = Vec::new();
     for label in ["book-a", "book-b"] {
         let folder = book_folder(workspace, label);
-            associate_design(&workflow, &manuscript(&folder), &name).unwrap();
+        give_front_art(&folder);
+        associate_design(&workflow, &manuscript(&folder), &name).unwrap();
         preview_front(&workflow, &manuscript(&folder)).unwrap();
         books.push(manuscript(&folder));
     }

@@ -791,6 +791,9 @@ fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
         snapshot: CoverExportSnapshot::from_inputs(
             &begun.print_setup,
             &begun.design.sha256,
+            // This row creates no artwork, so both artwork digests are empty.
+            "",
+            "",
             320,
             CoverMetadataSnapshot {
                 title: "Synthetic cover title".to_string(),
