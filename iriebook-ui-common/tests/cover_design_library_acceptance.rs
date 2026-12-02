@@ -1169,8 +1169,29 @@ fn s5_a_wrap_only_book_yields_the_front_crop_of_its_full_picture() {
 // ---- C. Rendering and freshness ---------------------------------------------
 
 
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s0_missing_executable_is_distinct_from_invalid_design() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    let name = install_design(workspace, "BOTH_SLOTS");
+    let folder = book_folder(workspace, "book-a");
+    give_front_art(&folder);
+    give_wrap_art(&folder);
 
+    let fake = workflow_without_cli(
+        workspace,
+        &root.path().join("no-such-designcraft-cli"),
+    );
+    assert_code(
+        associate_design(&fake, &manuscript(&folder), &name),
+        "missing_executable",
+    );
 
-
-
-
+    let workflow = workflow_for(workspace);
+    associate_design(&workflow, &manuscript(&folder), &name).unwrap();
+    assert_code(
+        preview_front(&fake, &manuscript(&folder)),
+        "missing_executable",
+    );
+}
