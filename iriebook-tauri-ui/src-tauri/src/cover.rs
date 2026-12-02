@@ -3,6 +3,7 @@
 use crate::state::AppStateHolder;
 use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::AppState;
+use iriebook_ui_common::cover_designs_panel::{self, CoverDesignsState};
 use iriebook_ui_common::cover_panel::{
     self, CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput,
     CoverWrapPreviewView,
@@ -122,4 +123,84 @@ pub fn cover_export_wrap(
         Some(profile) => cover_panel::export_profile_wrap(&workflow, book, profile, page_count),
         None => cover_panel::export_wrap(&workflow, book, page_count),
     }
+}
+
+// ============= WORKSPACE COVER DESIGNS =============
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_designs_state(
+    app_state_holder: State<AppStateHolder>,
+) -> Result<CoverDesignsState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_designs_panel::designs_state(state.workspace_path())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_design_create(
+    app_state_holder: State<AppStateHolder>,
+    name: String,
+) -> Result<CoverDesignsState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_designs_panel::create_design(state.workspace_path(), &name)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_design_duplicate(
+    app_state_holder: State<AppStateHolder>,
+    from: String,
+    to: String,
+) -> Result<CoverDesignsState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_designs_panel::duplicate_design(state.workspace_path(), &from, &to)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_design_rename(
+    app_state_holder: State<AppStateHolder>,
+    from: String,
+    to: String,
+) -> Result<CoverDesignsState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_designs_panel::rename_design(state.workspace_path(), &from, &to)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_design_delete(
+    app_state_holder: State<AppStateHolder>,
+    name: String,
+) -> Result<CoverDesignsState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_designs_panel::delete_design(state.workspace_path(), &name)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_design_import(
+    app_state_holder: State<AppStateHolder>,
+    source: String,
+    name: String,
+) -> Result<CoverDesignsState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_designs_panel::import_design(
+        state.workspace_path(),
+        &state.cover_workflow(),
+        Path::new(&source),
+        &name,
+    )
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_design_path(
+    app_state_holder: State<AppStateHolder>,
+    name: String,
+) -> Result<String, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_designs_panel::open_design_path(state.workspace_path(), &name)
+        .map(|path| path.to_string_lossy().into_owned())
 }
