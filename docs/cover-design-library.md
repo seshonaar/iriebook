@@ -283,11 +283,132 @@ the per-profile wrap freshness all stay as they are.
 - A machine-wide design store.
 - Carrying forward the book-local template.
 
-## Test seams
+## Test seam (ui-common)
 
-- Core: library naming/atomicity, staged digest equals the rendered bytes,
-  config and snapshot schema, placeholder facts, slot placement, usage provider
-  walk, and a stale `template.designcraft` that is never read.
+The acceptance suite drives these functions directly; the Tauri commands only
+forward to them.
+
+```rust
+// iriebook/src/managers/cover_workflow.rs
+impl CoverWorkflow {
+    pub fn new(
+        inspector: Arc<dyn DesignCraftInspector>,
+        preflight: Arc<dyn DesignCraftPreflightAccess>,
+        front: Arc<dyn DesignCraftFrontRenderer>,
+        wrap: Arc<dyn DesignCraftWrapRenderer>,
+        interior_facts: Arc<dyn InteriorFactsSource>,
+        workspace: PathBuf,
+    ) -> Self;
+}
+
+// iriebook-ui-common/src/cover_panel.rs
+pub fn panel_state(book_path: &Path, workspace: &Path)
+    -> Result<CoverPanelState, CoverPanelFailure>;
+pub fn profile_panel_state(book_path: &Path, workspace: &Path, profile: PdfPageProfile)
+    -> Result<CoverPanelState, CoverPanelFailure>;
+pub fn associate_design(workflow: &CoverWorkflow, book_path: &Path, name: &str)
+    -> Result<CoverPanelState, CoverPanelFailure>;
+pub fn save_setup(book_path: &Path, workspace: &Path, input: &CoverSetupInput)
+    -> Result<CoverPanelState, CoverPanelFailure>;
+pub fn save_profile_setup(
+    book_path: &Path, workspace: &Path, profile: PdfPageProfile, input: &CoverSetupInput,
+) -> Result<CoverPanelState, CoverPanelFailure>;
+pub fn preview_front(workflow: &CoverWorkflow, book_path: &Path)
+    -> Result<CoverPreviewView, CoverPanelFailure>;
+pub fn adopt_approved_front(
+    workflow: &CoverWorkflow, book_ui_manager: &Arc<Mutex<BookUIManager>>,
+    book_path: &Path, workspace: &Path, content_sha256: &str,
+) -> Result<CoverPanelState, CoverPanelFailure>;
+pub fn adopt_front(
+    workflow: &CoverWorkflow, book_ui_manager: &Arc<Mutex<BookUIManager>>,
+    book_path: &Path, workspace: &Path, preview_path: &Path,
+) -> Result<CoverPanelState, CoverPanelFailure>;
+pub fn preview_wrap(workflow: &CoverWorkflow, book_path: &Path, page_count: u32)
+    -> Result<CoverWrapPreviewView, CoverPanelFailure>;
+pub fn preview_wrap_for(
+    workflow: &CoverWorkflow, book_path: &Path, page_count: u32, profile: Option<PdfPageProfile>,
+) -> Result<CoverWrapPreviewView, CoverPanelFailure>;
+pub fn export_wrap(workflow: &CoverWorkflow, book_path: &Path, page_count: u32)
+    -> Result<CoverPanelState, CoverPanelFailure>;
+pub fn export_profile_wrap(
+    workflow: &CoverWorkflow, book_path: &Path, profile: PdfPageProfile, page_count: u32,
+) -> Result<CoverPanelState, CoverPanelFailure>;
+
+// iriebook-ui-common/src/cover_designs_panel.rs
+pub struct CoverDesignRow {
+    pub name: String,
+    pub sha256: String,
+    pub thumbnail_path: Option<String>,
+    pub used_by: Vec<String>,
+    pub problem: Option<String>,
+}
+pub struct CoverDesignsState { pub designs: Vec<CoverDesignRow> }
+
+pub fn designs_state(workspace: &Path)
+    -> Result<CoverDesignsState, CoverPanelFailure>;
+pub fn create_design(workspace: &Path, name: &str)
+    -> Result<CoverDesignsState, CoverPanelFailure>;
+pub fn duplicate_design(workspace: &Path, from: &str, to: &str)
+    -> Result<CoverDesignsState, CoverPanelFailure>;
+pub fn rename_design(workspace: &Path, from: &str, to: &str)
+    -> Result<CoverDesignsState, CoverPanelFailure>;
+pub fn delete_design(workspace: &Path, name: &str)
+    -> Result<CoverDesignsState, CoverPanelFailure>;
+pub fn open_design_path(workspace: &Path, name: &str)
+    -> Result<PathBuf, CoverPanelFailure>;
+```
+
+Panel types:
+
+```rust
+pub struct CoverDesignView {
+    pub name: String,
+    /// Digest recorded when the front preview or adoption was made; empty
+    /// when none was.
+    pub sha256: String,
+    /// Digest of the design file now; empty when the file is missing.
+    pub current_sha256: String,
+    pub stale: bool,
+    pub present: bool,
+    pub problem: Option<String>,
+}
+
+pub struct CoverPanelState {
+    pub design: Option<CoverDesignView>,
+    pub setup: Option<CoverSetupView>,
+    pub export_state: String,
+    pub last_export: Option<CoverLastExportView>,
+    pub effective_cover: EffectiveEbookCover,
+    pub legacy_profile_artwork: LegacyProfileArtwork,
+    pub effective_cover_path: Option<String>,
+    pub preview_path: Option<String>,
+    pub preview_revision: Option<String>,
+    pub preview_stale: bool,
+}
+```
+
+`CoverPreviewView` and `CoverLastExportView` rename `template_sha256` to
+`design_sha256`. `CoverSetupInput.template_source` is removed. The
+`create_template`, `refresh_template`, and `import_template` functions are
+removed; `can_create_starter` leaves the panel state.
+
+## Merge wire for image slots
+
+A rendered merge reports every unresolved picture as
+`missing_images: [{ field, path, record }]`. The workflow treats an entry with
+an empty `path` as the intentional blank and fails only on a non-empty path.
+The merge warning that accompanies the blank is informational; acceptance must
+not require an empty `warnings` list when a slot is intentionally blank.
+
+`CoverDesignRow.used_by` lists workspace-relative book folders. Thumbnail
+failure is per-row (`problem`), not a state failure.
+
+## Coverage
+
+- Core: library naming and atomicity, staged digest equals the rendered bytes,
+  config and snapshot schema, placeholder facts, slot placement, the usage
+  provider over `workspace_walk`, and a stale `template.designcraft` that is
+  never read.
 - ui-common seam with real `designcraft-cli`: both slots substitute; a blank
   slot stays blank; a missing picture is refused; editing a design stales
   preview and wraps; a design without slots is refused at association.
