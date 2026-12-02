@@ -741,8 +741,8 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
         "{listing}"
     );
     assert!(
-        listing.contains(".iriebook/covers/template.designcraft"),
-        "{listing}"
+        !listing.contains(".designcraft"),
+        "the workspace design must not be copied into the book: {listing}"
     );
     for generated in ["exports/", "previews/", ".write.lock"] {
         assert!(
@@ -763,11 +763,7 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
     assert!(ignored.status.success(), "generated files must be ignored");
     let tracked = git(
         book,
-        &[
-            "check-ignore",
-            ".iriebook/covers/config.json",
-            ".iriebook/covers/template.designcraft",
-        ],
+        &["check-ignore", ".iriebook/covers/config.json"],
     );
     assert!(
         !tracked.status.success(),
