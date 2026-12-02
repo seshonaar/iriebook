@@ -40,8 +40,12 @@ development workbooks keep their files but nothing reads them.
 └── book-b/…
 ```
 
-A lone book opened on its own has `designs/` beside it; the workspace is that
-book's folder.
+The workspace root is always supplied by the caller: the desktop app passes the
+folder it scanned, and a CLI run passes the folder it was given. Core code never
+derives the workspace from a book path and never walks ancestors. A lone book's
+workspace is its own folder, so `designs/` sits beside the manuscript. A book
+nested deeper in a workspace is reached through that workspace, which the app
+already knows; without it the design is reported missing rather than guessed.
 
 The design name is the file stem. Names are unique in the workspace; the
 library refuses to create or rename onto an existing name.
@@ -73,13 +77,26 @@ A binding is stored in the design as:
 ```
 
 Verification reads `dataMerge.placeholders` from `document.json` inside the
-archive, keeps entries whose `role` is `image` and whose `anchor.kind` is
-`item`, and requires one entry for each field. `data.fields` cannot be used: it
-returns nothing when no data source is attached. `id` and `sourceId` are not
-part of the contract.
+archive and keeps entries whose `anchor.kind` is `item`. `data.fields` lists
+the attached source's fields, not the placeholders: its `kind` is the source
+column type (`text` for the picture path), so it cannot prove a slot. `id` and
+`sourceId` are not part of the contract.
+
+The adapter exposes placeholders as neutral facts carrying field, role, and
+anchor (story range or item id). `TemplateField` keeps the source `kind` for
+completeness. Placement is one engine rule used by association and every
+inspection: `FrontArtwork` bound exactly once to a frame inside the front
+panel, `WrapArtwork` bound exactly once to a frame over the page box.
 
 Authoring needs a data source to declare the fields; the placeholder then
 survives `data.source.remove` and a save, so a design carries no CSV dependency.
+The shipped starter declares all fields in its source, including the two
+picture fields.
+
+`FrontArtwork` and `WrapArtwork` are reserved in `cover.yaml`. The reserved set
+has one owner: `cover_metadata` refuses them, taking the names from
+`cover_template`, so a designation cannot drift between the file reader and the
+template vocabulary.
 
 ## Rendering
 
@@ -171,6 +188,13 @@ say so.
   count; the per-profile freshness rules already compare snapshots.
 - A changed digest makes the ebook preview and both profile wraps stale; a
   re-render refreshes them.
+- A render stages the design once and hashes the staged bytes; the renderer
+  reads that same staged copy. The digest is never taken from an earlier read
+  of the original path, so an edit in flight cannot pair one version's digest
+  with another version's pixels.
+- Missing, invalid, and changed stay distinct: absence is `missing_design`,
+  a broken or unbound design is `invalid_design`, and only a digest difference
+  is freshness.
 
 ## Library lifecycle
 
@@ -178,18 +202,35 @@ say so.
 - **Duplicate** copies a design under a new name; variants are made here, never
   per book.
 - **Rename** and **delete** are refused while any book in the workspace names
-  the design. Usage is found by scanning the workspace's books.
+  the design.
 - **Open** hands the file to DesignCraft. The library never edits a design.
 - Writes are atomic (temp file, then rename); renders stage a copy, so an edit
   in flight cannot produce a half-written render input.
 - A book naming a missing design fails loudly with a repair action; it never
   falls back to the starter or to another design.
 
+The lifecycle manager owns policy only and has no DesignCraft dependency: the
+starter is known-good and a duplicate is a copy. Association validates through
+the workflow, which owns inspection; the lifecycle manager never imports the
+adapter.
+
+Usage is a separate discovery, not part of design storage: a
+`workspace_walk`-based provider reports which books name a design, and the
+lifecycle manager composes the guard from it. Design storage keeps names,
+files, digests, and atomic writes, and knows nothing about book configs.
+
 ## UI
 
 A **Cover designs** tab sits between the main book list and Translations. It
 lists the workspace designs with a thumbnail, usage count, and the lifecycle
 actions above.
+
+The view is built in `iriebook-ui-common/src/cover_designs_panel.rs`, beside
+`cover_panel.rs`; the Tauri commands stay thin. Thumbnails are workspace
+artifacts: a core service calls the DesignCraft thumbnail command and caches
+`<workspace>/.iriebook/design-thumbnails/<name>-<digest>.png`, keyed by the
+design digest, generated and gitignored. `workspace_walk` already skips
+`.iriebook`, so the cache never looks like a book.
 
 The per-book Cover panel keeps choosing the design and the output: EPUB front
 by default, Draft2Digital or Bookbite for print setup and wrap export. It
@@ -201,29 +242,35 @@ preview or export.
 | Volatility | Layer | Component | Reason for change |
 | --- | --- | --- | --- |
 | High | Client | `CoverDesignsTab.tsx`, `CoverPanel.tsx`, thin Tauri commands | layout, wording, panel flows |
-| Medium | Manager | `managers/cover_design_library.rs` (new) | library lifecycle rules and guards |
-| Medium | Manager | `managers/cover_workflow.rs` | which design and pictures an output uses |
-| Medium | Resource Access | `resource_access/designcraft.rs` | DesignCraft CLI/format changes, slot facts, merge rows |
-| Low | Resource Access | `resource_access/design_library.rs` (new) | workspace folder layout, naming, atomic writes, digests, usage scan |
+| Medium | Manager | `managers/cover_design_library.rs` (new) | library lifecycle rules and guards; no renderer |
+| Medium | Manager | `managers/cover_workflow.rs` | which design and pictures an output uses; association |
+| Medium | Resource Access | `resource_access/designcraft.rs` | DesignCraft CLI/format changes, placeholder facts, merge rows |
+| Low | Resource Access | `resource_access/design_library.rs` (new) | workspace folder layout, naming, atomic writes, digests; no book schema |
+| Low | Resource Access | `resource_access/cover_design_usage.rs` (new) | which books name a design; uses `workspace_walk` and `cover_store` |
 | Low | Resource Access | `resource_access/cover_store.rs` | book config, artifacts, commit recovery |
-| Very low | Engine | `engines/print_cover.rs` | print geometry, spine safety, crop targets |
-| Very low | Utility | `utilities/cover_template.rs` | neutral roles, reserved fields, slot facts |
+| Very low | Engine | `engines/print_cover.rs` | print geometry, spine safety, crop targets, slot placement |
+| Very low | Utility | `utilities/cover_template.rs` | neutral roles, reserved fields, placeholder and slot facts |
 | Low | Utility | `utilities/cover_storage.rs` | config schema and snapshots |
-| Low | Utility | `utilities/cover_metadata.rs` | merge-field vocabulary |
+| Low | Utility | `utilities/cover_metadata.rs` | merge-field vocabulary and reserved `cover.yaml` names |
 
 Dependency direction is unchanged: UI adapters → ui-common → managers → engine
 and resource access → utilities. DesignCraft remains behind the existing
-inspector/renderer traits. The library manager depends on the library resource,
-the template validator, and the bundled starter; the workflow manager depends on
-design resolution, the adapter, and the engine. No manager reads another
-manager's storage.
+inspector/renderer traits. The lifecycle manager depends on design storage, the
+usage provider, and the bundled starter; association and rendering live in the
+workflow manager, which depends on design staging, the adapter, and the engine.
+No manager reads another manager's storage.
+
+The workspace root is a resource-access input, not a derived property: the
+client passes it explicitly, so no core type consults a client's selection.
 
 ## Retired
 
 - Book-local template creation, import, copy, and refresh.
 - Template hash as a refusal (`verified_template`); the digest becomes a
-  freshness token.
-- Template path resolution under the book root.
+  freshness token. No code path treats a digest mismatch as an error.
+- Template path resolution under the book root. `template.designcraft` is never
+  read; a test keeps a stale file beside a book and renders the associated
+  design.
 - The starter's fixed front picture, replaced by the `FrontArtwork` slot.
 
 `cover.yaml`, the merge fields, the two PDF profiles, EPUB-first ordering, and
@@ -238,7 +285,9 @@ the per-profile wrap freshness all stay as they are.
 
 ## Test seams
 
-- Core: library naming/atomicity/usage, config and snapshot schema, slot facts.
+- Core: library naming/atomicity, staged digest equals the rendered bytes,
+  config and snapshot schema, placeholder facts, slot placement, usage provider
+  walk, and a stale `template.designcraft` that is never read.
 - ui-common seam with real `designcraft-cli`: both slots substitute; a blank
   slot stays blank; a missing picture is refused; editing a design stales
   preview and wraps; a design without slots is refused at association.
