@@ -3,6 +3,13 @@
 Status: version 1 draft, design-review candidate. This is the book-local data
 contract, not the renderer contract.
 
+> **Superseded in part (2026-12-02).** The book-local template copy is retired
+> before release. The design now lives in `<workspace>/designs/` and `config.json`
+> records `{ design: name, sha256 }`, where the digest is a freshness token. See
+> `cover-design-library.md`. The export, preview, lock, and snapshot rules below
+> still apply; the template rows and paths do not.
+
+
 ## Location
 
 The selected book or translation edition owns its cover state under:

@@ -1,5 +1,20 @@
 # DesignCraft covers
 
+## Direction change: workspace design library (2026-12-02)
+
+The book-local template flow below is superseded before release. A cover design
+is a workspace resource associated by name; the book owns only its raw pictures
+(`cover.jpg`, `cover-wrap.jpg`). Editing a shared design intentionally reaches
+every book that names it. DesignCraft image merge fields supply the artwork:
+`FrontArtwork` and `WrapArtwork`, both bound in the design and both sent on
+every render.
+
+Contract and volatility placement: `cover-design-library.md`. The output-first
+ordering, the two PDF profiles, per-profile freshness, and the wrap geometry
+from the closed slice remain valid; only the template source, the artwork
+substitution, and the library UI change. No production change is in place yet;
+decomposition review and an updated acceptance plan are the next handoffs.
+
 ## Output-first cover flow (post-milestone slice)
 
 - The Cover panel opens on EPUB: create or import a book-local template,

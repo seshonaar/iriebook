@@ -1,5 +1,11 @@
 # DesignCraft cover starter
 
+> **Planned change (2026-12-02).** The book-local template copy is being replaced
+> by a workspace design library: designs live in `<workspace>/designs/` and a
+> book associates one by name, supplying only `cover.jpg` and `cover-wrap.jpg`.
+> The steps below describe the current development build until that lands. See
+> `../cover-design-library.md`.
+
 The Cover panel starts on **EPUB cover**. Create a book-local copy of the
 bundled starter (or choose a DesignCraft file), then preview and adopt the
 front. EPUB uses the design’s authored trim and does not ask for print setup.
