@@ -23,46 +23,44 @@ fn require_state(
 #[tauri::command]
 #[specta::specta]
 pub fn cover_panel_state(
+    app_state_holder: State<AppStateHolder>,
     book_path: String,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
     let book = Path::new(&book_path);
     match profile {
-        Some(profile) => cover_panel::profile_panel_state(book, profile),
-        None => cover_panel::panel_state(book),
+        Some(profile) => cover_panel::profile_panel_state(book, state.workspace_path(), profile),
+        None => cover_panel::panel_state(book, state.workspace_path()),
     }
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn cover_create_template(book_path: String) -> Result<CoverPanelState, CoverPanelFailure> {
-    cover_panel::create_template(Path::new(&book_path))
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn cover_refresh_template(
+pub fn cover_associate_design(
+    app_state_holder: State<AppStateHolder>,
     book_path: String,
-    source: Option<String>,
+    name: String,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
-    let book = Path::new(&book_path);
-    match source {
-        Some(source) => cover_panel::import_template(book, Path::new(&source)),
-        None => cover_panel::refresh_template(book),
-    }
+    let state = require_state(&app_state_holder)?;
+    cover_panel::associate_design(&state.cover_workflow(), Path::new(&book_path), &name)
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn cover_save_setup(
+    app_state_holder: State<AppStateHolder>,
     book_path: String,
     input: CoverSetupInput,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
     let book = Path::new(&book_path);
     match profile {
-        Some(profile) => cover_panel::save_profile_setup(book, profile, &input),
-        None => cover_panel::save_setup(book, &input),
+        Some(profile) => {
+            cover_panel::save_profile_setup(book, state.workspace_path(), profile, &input)
+        }
+        None => cover_panel::save_setup(book, state.workspace_path(), &input),
     }
 }
 

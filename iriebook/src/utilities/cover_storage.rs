@@ -12,13 +12,12 @@ pub const COVER_FORMAT: &str = "iriebook-designcraft-cover";
 pub const COVER_VERSION: u64 = 1;
 pub const COVER_GEOMETRY_VERSION: u32 = 1;
 pub const COVER_RENDER_CONTRACT_VERSION: u32 = 1;
-pub const COVER_TEMPLATE_PATH: &str = ".iriebook/covers/template.designcraft";
 pub const COVER_CONFIG_PATH: &str = ".iriebook/covers/config.json";
 pub const COVER_EXPORT_PATH: &str = ".iriebook/covers/exports/wrap.pdf";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CoverTemplateRef {
-    pub path: String,
+pub struct CoverDesignRef {
+    pub name: String,
     pub sha256: String,
 }
 
@@ -109,6 +108,25 @@ impl CoverPrintSetup {
         Ok(())
     }
 
+    /// Starting setup for a freshly associated design: the design's authored
+    /// trim and spine, no bleed or safety. Print profiles override it.
+    pub fn for_authored_design(trim: PaperTrim, spine_width_mm: f64) -> Self {
+        Self {
+            binding: PaperbackBinding::PerfectBound,
+            printer: String::new(),
+            interior_paper: String::new(),
+            cover_stock: String::new(),
+            cover_finish: String::new(),
+            trim_mm: trim,
+            bleed_mm: Bleed::all(0.0),
+            fold_safety_mm: 0.0,
+            minimum_spine_lettering_mm: 0.0,
+            spine: SpineWidth::Direct {
+                width_mm: spine_width_mm,
+            },
+        }
+    }
+
     /// Resolve a calculated spine source against the final interior page count.
     /// Direct printer-given widths ignore the count by design.
     pub fn spine_for_page_count(&self, page_count: u32) -> SpineWidth {
@@ -146,7 +164,7 @@ pub struct CoverExportSnapshot {
     pub pdf_standard: String,
     pub geometry_version: u32,
     pub render_contract_version: u32,
-    pub template_sha256: String,
+    pub design_sha256: String,
     pub metadata: CoverMetadataSnapshot,
 }
 
@@ -154,7 +172,7 @@ impl CoverExportSnapshot {
     /// Snapshot every input that produces the finished wrap artifact.
     pub fn from_inputs(
         setup: &CoverPrintSetup,
-        template_sha256: &str,
+        design_sha256: &str,
         page_count: u32,
         metadata: CoverMetadataSnapshot,
     ) -> Self {
@@ -167,7 +185,7 @@ impl CoverExportSnapshot {
             pdf_standard: "pdf_x_4".to_string(),
             geometry_version: COVER_GEOMETRY_VERSION,
             render_contract_version: COVER_RENDER_CONTRACT_VERSION,
-            template_sha256: template_sha256.to_string(),
+            design_sha256: design_sha256.to_string(),
             metadata,
         }
     }
@@ -180,11 +198,32 @@ pub struct CoverLastExport {
     pub snapshot: CoverExportSnapshot,
 }
 
+/// A design name is a file stem, never a path.
+pub fn validate_design_name(name: &str) -> Result<(), String> {
+    let invalid = name.is_empty()
+        || name == "."
+        || name == ".."
+        || name.starts_with('.')
+        || name.ends_with('.')
+        || name.ends_with(' ')
+        || name.chars().any(|character| {
+            character.is_control()
+                || matches!(
+                    character,
+                    '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'
+                )
+        });
+    if invalid {
+        return Err(format!("design name {name:?} is not a plain file name"));
+    }
+    Ok(())
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoverConfig {
     pub format: String,
     pub version: u64,
-    pub template: CoverTemplateRef,
+    pub design: CoverDesignRef,
     pub print_setup: CoverPrintSetup,
     /// The operator's final interior page count, persisted so freshness can
     /// notice a changed count before the next export.
@@ -216,6 +255,7 @@ pub struct ProfileWrap {
 pub enum CoverExportState {
     NeverExported,
     Current,
+    DesignChanged,
     OutOfDate,
     Missing,
 }
@@ -225,6 +265,7 @@ impl CoverExportState {
         match self {
             Self::NeverExported => "never_exported",
             Self::Current => "current",
+            Self::DesignChanged => "design_changed",
             Self::OutOfDate => "out_of_date",
             Self::Missing => "missing",
         }
@@ -244,18 +285,25 @@ pub fn cover_export_state(
         return CoverExportState::Missing;
     }
     if &last.snapshot == current {
-        CoverExportState::Current
+        return CoverExportState::Current;
+    }
+    let mut previous = last.snapshot.clone();
+    let mut next = current.clone();
+    previous.design_sha256.clear();
+    next.design_sha256.clear();
+    if previous == next {
+        CoverExportState::DesignChanged
     } else {
         CoverExportState::OutOfDate
     }
 }
 
 impl CoverConfig {
-    pub fn new(template: CoverTemplateRef, print_setup: CoverPrintSetup) -> Self {
+    pub fn new(design: CoverDesignRef, print_setup: CoverPrintSetup) -> Self {
         Self {
             format: COVER_FORMAT.to_string(),
             version: COVER_VERSION,
-            template,
+            design,
             print_setup,
             interior_page_count: None,
             last_export: None,
@@ -276,18 +324,9 @@ impl CoverConfig {
                 self.version
             ));
         }
-        let path = std::path::Path::new(&self.template.path);
-        if path.is_absolute()
-            || path
-                .components()
-                .any(|component| matches!(component, std::path::Component::ParentDir))
-        {
-            return Err(
-                "cover template path must be book-relative and must not contain ..".to_string(),
-            );
-        }
-        if !crate::utilities::hash::is_lowercase_sha256(&self.template.sha256) {
-            return Err("cover template identity must be a lowercase SHA-256".to_string());
+        validate_design_name(&self.design.name)?;
+        if !crate::utilities::hash::is_lowercase_sha256(&self.design.sha256) {
+            return Err("cover design identity must be a lowercase SHA-256".to_string());
         }
         if self.interior_page_count == Some(0) {
             return Err("interior page count must be greater than zero".to_string());

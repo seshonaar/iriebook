@@ -1,12 +1,9 @@
-//! Durable book-local cover configuration and template copy.
+//! Durable book-local cover configuration, exports, and recovery.
 
 use super::cover_artifacts;
 use super::state_write;
 use crate::resource_access::file;
-use crate::utilities::cover_starter;
-use crate::utilities::cover_storage::{
-    COVER_CONFIG_PATH, COVER_TEMPLATE_PATH, CoverConfig, CoverTemplateRef,
-};
+use crate::utilities::cover_storage::{COVER_CONFIG_PATH, CoverConfig};
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
 use std::fs::{self, File};
@@ -21,16 +18,12 @@ pub fn config_path(book_path: &Path) -> PathBuf {
     file::get_book_folder(book_path).join(COVER_CONFIG_PATH)
 }
 
-pub fn template_path(book_path: &Path) -> PathBuf {
-    file::get_book_folder(book_path).join(COVER_TEMPLATE_PATH)
-}
-
 const COVER_TRANSIENT_RULES: &[&str] = &["exports/", "previews/", "stages/"];
 
 /// Writer ownership for durable cover state.
 ///
-/// Config and template writes take this lock. Generated previews and exports
-/// remain transient artifacts; only the durable pair is serialized here.
+/// Config writes take this lock. Generated previews and exports remain
+/// transient artifacts; only the durable config is serialized here.
 pub(crate) type CoverWriteLock = state_write::StateWriteLock;
 
 /// Acquire the book-local cover writer lock and ensure local ignore rules.
@@ -116,7 +109,7 @@ pub fn save_profile_wrap(
 ) -> Result<(), IrieBookError> {
     let _lock = lock_cover_store(book_path)?;
     let mut config = load_cover_config(book_path)?
-        .ok_or_else(|| IrieBookError::CoverStorage("Choose a cover template first".into()))?;
+        .ok_or_else(|| IrieBookError::CoverStorage("Choose a cover design first".into()))?;
     let last_export = config
         .pdf_profiles
         .remove(&profile)
@@ -334,185 +327,6 @@ fn sync_parent(parent: &Path) {
     if let Ok(folder) = File::open(parent) {
         let _ = folder.sync_all();
     }
-}
-
-pub fn can_create_starter(book_path: &Path) -> Result<bool, IrieBookError> {
-    for path in [config_path(book_path), template_path(book_path)] {
-        ensure_safe_under_book(book_path, &path)?;
-        if path
-            .try_exists()
-            .map_err(|source| IrieBookError::FileRead {
-                path: path.display().to_string(),
-                source,
-            })?
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
-}
-
-/// Clone the built-in starter only into a book with no existing cover template.
-pub fn create_starter_template(book_path: &Path) -> Result<bool, IrieBookError> {
-    let _lock = lock_cover_store(book_path)?;
-    if !can_create_starter(book_path)? {
-        return Ok(false);
-    }
-
-    let bytes = cover_starter::template_bytes();
-    let destination = template_path(book_path);
-    let write_error = |source| IrieBookError::FileWrite {
-        path: destination.display().to_string(),
-        source,
-    };
-    let mut temporary = tempfile::Builder::new()
-        .prefix(".template.designcraft.tmp-")
-        .tempfile_in(cover_root(book_path))
-        .map_err(write_error)?;
-    temporary.write_all(bytes).map_err(write_error)?;
-    temporary.as_file().sync_all().map_err(write_error)?;
-    temporary
-        .persist_noclobber(&destination)
-        .map_err(|error| write_error(error.error))?;
-
-    if let Err(error) = write_cover_config_unlocked(book_path, &cover_starter::config()) {
-        // A parent-sync failure can occur after the config was published.
-        // Only roll back an unregistered copy that still contains our bytes.
-        if matches!(config_path(book_path).try_exists(), Ok(false))
-            && fs::read(&destination).is_ok_and(|found| found == bytes)
-        {
-            fs::remove_file(&destination).map_err(write_error)?;
-        }
-        return Err(error);
-    }
-    Ok(true)
-}
-
-/// Register edits made to the book-local template in DesignCraft.
-pub fn refresh_template(book_path: &Path) -> Result<(), IrieBookError> {
-    let _lock = lock_cover_store(book_path)?;
-    let mut config = load_cover_config(book_path)?
-        .ok_or_else(|| IrieBookError::CoverStorage("Choose or create a template first".into()))?;
-    let path = resolve_template_file(book_path, &config.template)?;
-    config.template.sha256 = template_digest(&path)?;
-    write_cover_config_unlocked(book_path, &config)?;
-    Ok(())
-}
-
-/// Register a new book-local design without changing any print settings.
-pub fn import_template(book_path: &Path, source: &Path) -> Result<(), IrieBookError> {
-    let bytes = fs::read(source).map_err(|error| IrieBookError::FileRead {
-        path: source.display().to_string(),
-        source: error,
-    })?;
-    let _lock = lock_cover_store(book_path)?;
-    let mut config = load_cover_config(book_path)?.unwrap_or_else(cover_starter::config);
-    // Validate a separate copy before switching the config. Never overwrite
-    // the previously registered template, which may contain local edits.
-    let root = cover_root(book_path);
-    let write_error = |source| IrieBookError::FileWrite {
-        path: root.display().to_string(),
-        source,
-    };
-    let mut copy = tempfile::Builder::new()
-        .prefix("template-")
-        .suffix(".designcraft")
-        .tempfile_in(&root)
-        .map_err(write_error)?;
-    copy.write_all(&bytes).map_err(write_error)?;
-    copy.as_file().sync_all().map_err(write_error)?;
-    super::designcraft::validate_template_archive(copy.path())?;
-    let name = copy.path().file_name().expect("imported template filename");
-    config.template = CoverTemplateRef {
-        path: format!(".iriebook/covers/{}", name.to_string_lossy()),
-        sha256: sha256_hex_bytes(&bytes),
-    };
-    copy.keep().map_err(|error| write_error(error.error))?;
-    write_cover_config_unlocked(book_path, &config)?;
-    Ok(())
-}
-
-/// Copy a template into book-local storage and return its content identity.
-pub fn store_template_copy(
-    book_path: &Path,
-    source: &Path,
-) -> Result<CoverTemplateRef, IrieBookError> {
-    if !source.is_file() {
-        return Err(IrieBookError::FileRead {
-            path: source.display().to_string(),
-            source: std::io::Error::new(std::io::ErrorKind::NotFound, "template not found"),
-        });
-    }
-    let bytes = fs::read(source).map_err(|source_error| IrieBookError::FileRead {
-        path: source.display().to_string(),
-        source: source_error,
-    })?;
-    let sha256 = sha256_hex_bytes(&bytes);
-    let _lock = lock_cover_store(book_path)?;
-    let destination = template_path(book_path);
-    write_atomic(book_path, &destination, &bytes)?;
-    Ok(CoverTemplateRef {
-        path: COVER_TEMPLATE_PATH.to_string(),
-        sha256,
-    })
-}
-
-/// Resolve and verify a configured template, refusing symlink/path escapes.
-pub fn verified_template(
-    book_path: &Path,
-    template: &CoverTemplateRef,
-) -> Result<PathBuf, IrieBookError> {
-    let canonical = resolve_template_file(book_path, template)?;
-    let actual = template_digest(&canonical)?;
-    if actual != template.sha256 {
-        return Err(IrieBookError::CoverStorage(format!(
-            "cover template {} has changed (expected {}, found {})",
-            template.path, template.sha256, actual
-        )));
-    }
-    Ok(canonical)
-}
-
-pub fn resolve_template_file(
-    book_path: &Path,
-    template: &CoverTemplateRef,
-) -> Result<PathBuf, IrieBookError> {
-    let book_root = file::get_book_folder(book_path);
-    let canonical_root = book_root.canonicalize().map_err(|error| {
-        IrieBookError::CoverStorage(format!(
-            "book root {} cannot be resolved: {error}",
-            book_root.display()
-        ))
-    })?;
-    let candidate = book_root.join(&template.path);
-    ensure_safe_under_book(book_path, &candidate)?;
-    let canonical = candidate
-        .canonicalize()
-        .map_err(|error| IrieBookError::FileRead {
-            path: candidate.display().to_string(),
-            source: error,
-        })?;
-    if !canonical.starts_with(&canonical_root) {
-        return Err(IrieBookError::CoverStorage(format!(
-            "cover template {} resolves outside the book root",
-            template.path
-        )));
-    }
-    if !canonical.is_file() {
-        return Err(IrieBookError::CoverStorage(
-            "Cover template is not a file".into(),
-        ));
-    }
-    Ok(canonical)
-}
-
-fn template_digest(path: &Path) -> Result<String, IrieBookError> {
-    fs::read(path)
-        .map(|bytes| sha256_hex_bytes(&bytes))
-        .map_err(|source| IrieBookError::FileRead {
-            path: path.display().to_string(),
-            source,
-        })
 }
 
 pub(crate) fn ensure_safe_under_book(book_path: &Path, path: &Path) -> Result<(), IrieBookError> {

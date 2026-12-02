@@ -16,6 +16,7 @@ pub mod book_viewing;
 pub mod collection_management;
 pub mod companion_text;
 pub mod cover_composition;
+pub mod cover_designs_panel;
 pub mod cover_panel;
 pub mod default_paths;
 pub mod diff_commands;
@@ -74,8 +75,8 @@ pub use collection_management::{
     add_book_with_rescan, change_book_with_rescan, check_for_duplicate, delete_book_with_rescan,
 };
 pub use cover_panel::{
-    CoverLastExportView, CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput,
-    CoverSetupView, CoverTemplateView, CoverWrapPreviewView,
+    CoverDesignView, CoverLastExportView, CoverPanelFailure, CoverPanelState, CoverPreviewView,
+    CoverSetupInput, CoverSetupView, CoverWrapPreviewView,
 };
 pub use default_paths::get_default_library_path;
 pub use diff_commands::{

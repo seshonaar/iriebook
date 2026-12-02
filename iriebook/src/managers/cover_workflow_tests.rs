@@ -1,15 +1,13 @@
 use super::*;
-use crate::resource_access::cover_store::{
-    config_path, cover_root, save_cover_config, store_template_copy,
-};
+use crate::resource_access::cover_store::{config_path, cover_root, save_cover_config};
 use crate::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftMergeSummary, DesignCraftPdfValidation, DesignCraftPngRender,
     DesignCraftPreflight, DesignCraftVersion, DesignCraftWrapRender, DesignCraftWrapWarning,
     DesignCraftWrapWarningKind,
 };
 use crate::utilities::cover_storage::{
-    COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig, CoverMetadataSnapshot,
-    CoverPrintSetup,
+    COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig, CoverDesignRef,
+    CoverMetadataSnapshot, CoverPrintSetup,
 };
 use crate::utilities::cover_template::TemplatePanelFact;
 use crate::utilities::error::IrieBookError;
@@ -178,9 +176,18 @@ impl DesignCraftWrapRenderer for FakeWrap {
 fn setup(directory: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
     let book = directory.path().join("book.md");
     std::fs::write(&book, "# Book").unwrap();
-    let source = directory.path().join("template.designcraft");
-    std::fs::write(&source, b"fixture").unwrap();
-    let template = store_template_copy(&book, &source).unwrap();
+    let workspace = directory.path();
+    std::fs::create_dir_all(workspace.join("designs")).unwrap();
+    let design_bytes = b"fixture";
+    std::fs::write(
+        workspace.join("designs/canonical.designcraft"),
+        design_bytes,
+    )
+    .unwrap();
+    let design = CoverDesignRef {
+        name: "canonical".to_string(),
+        sha256: crate::utilities::hash::sha256_hex_bytes(design_bytes),
+    };
     let setup = CoverPrintSetup {
         binding: PaperbackBinding::PerfectBound,
         printer: "Printer".into(),
@@ -196,19 +203,24 @@ fn setup(directory: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
         minimum_spine_lettering_mm: 6.35,
         spine: SpineWidth::Direct { width_mm: 19.05 },
     };
-    save_cover_config(&book, &CoverConfig::new(template, setup)).unwrap();
+    save_cover_config(&book, &CoverConfig::new(design, setup)).unwrap();
     (book, directory.path().join("work"))
 }
 
-fn workflow(wrap: FakeWrap) -> CoverWorkflow {
-    workflow_with(inspection(), wrap)
+fn workflow(workspace: &std::path::Path, wrap: FakeWrap) -> CoverWorkflow {
+    workflow_with(workspace, inspection(), wrap)
 }
 
-fn workflow_with(inspection: DesignCraftInspection, wrap: FakeWrap) -> CoverWorkflow {
-    workflow_with_front(inspection, FakeFront::default(), wrap)
+fn workflow_with(
+    workspace: &std::path::Path,
+    inspection: DesignCraftInspection,
+    wrap: FakeWrap,
+) -> CoverWorkflow {
+    workflow_with_front(workspace, inspection, FakeFront::default(), wrap)
 }
 
 fn workflow_with_front(
+    workspace: &std::path::Path,
     inspection: DesignCraftInspection,
     front: FakeFront,
     wrap: FakeWrap,
@@ -219,6 +231,7 @@ fn workflow_with_front(
         Arc::new(front),
         Arc::new(wrap),
         Arc::new(OperatorInteriorFacts),
+        workspace.to_path_buf(),
     )
 }
 
@@ -227,11 +240,14 @@ fn previews_and_adopts_a_cropped_front() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
-    let workflow = workflow(FakeWrap {
-        warnings: vec![],
-        valid: true,
-        ..Default::default()
-    });
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![],
+            valid: true,
+            ..Default::default()
+        },
+    );
 
     let preview = workflow.preview_ebook_front(&book, &merge).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
@@ -257,11 +273,14 @@ fn the_ebook_crop_follows_the_authored_trim_and_bleed_not_the_printer_setup() {
     save_cover_config(&book, &config).unwrap();
 
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
-    let workflow = workflow(FakeWrap {
-        warnings: vec![],
-        valid: true,
-        ..Default::default()
-    });
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![],
+            valid: true,
+            ..Default::default()
+        },
+    );
     let preview = workflow.preview_ebook_front(&book, &merge).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
 }
@@ -271,25 +290,31 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
-    let successful = workflow(FakeWrap {
-        warnings: vec![],
-        valid: true,
-        ..Default::default()
-    });
+    let successful = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![],
+            valid: true,
+            ..Default::default()
+        },
+    );
     let result = successful.export_wrap(&book, &merge, Some(320)).unwrap();
     assert!(result.path.is_file());
     let first = std::fs::read(&result.path).unwrap();
     let config = load_cover_config(&book).unwrap().expect("config");
     let first_snapshot = config.last_export.unwrap().snapshot;
 
-    let failing = workflow(FakeWrap {
-        warnings: vec![DesignCraftWrapWarning {
-            kind: DesignCraftWrapWarningKind::Overset,
-            message: "page 1: the spine title does not fit".into(),
-        }],
-        valid: true,
-        ..Default::default()
-    });
+    let failing = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![DesignCraftWrapWarning {
+                kind: DesignCraftWrapWarningKind::Overset,
+                message: "page 1: the spine title does not fit".into(),
+            }],
+            valid: true,
+            ..Default::default()
+        },
+    );
     let error = failing.export_wrap(&book, &merge, Some(320)).unwrap_err();
     assert_eq!(error.code(), "overset");
     assert_eq!(std::fs::read(&result.path).unwrap(), first);
@@ -320,6 +345,7 @@ fn spine_frames_outside_the_safe_area_block_a_finished_export() {
     let mut unsafe_inspection = inspection();
     unsafe_inspection.panels[3].bounds_pt = Some([435.0, 89.0, 465.0, 493.0]);
     let workflow = workflow_with(
+        directory.path(),
         unsafe_inspection,
         FakeWrap {
             warnings: vec![],
@@ -338,11 +364,14 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
-    let workflow = workflow(FakeWrap {
-        warnings: vec![],
-        valid: true,
-        ..Default::default()
-    });
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![],
+            valid: true,
+            ..Default::default()
+        },
+    );
 
     let preview = workflow.preview_wrap(&book, &merge, Some(320)).unwrap();
     assert!(preview.path.is_file());
@@ -351,6 +380,7 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
     assert!(config.last_export.is_none());
 
     let blocked = workflow_with(
+        directory.path(),
         inspection(),
         FakeWrap {
             warnings: vec![DesignCraftWrapWarning {
@@ -403,6 +433,7 @@ fn interior_trim_must_agree_with_the_saved_cover_trim() {
             ..Default::default()
         }),
         Arc::new(MismatchedFacts),
+        directory.path().to_path_buf(),
     );
 
     let error = workflow.export_wrap(&book, &merge, Some(320)).unwrap_err();
@@ -417,6 +448,7 @@ fn print_only_overset_does_not_block_the_ebook_front() {
     let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
     let workflow = workflow_with_front(
+        directory.path(),
         inspection(),
         FakeFront { overset_stories: 2 },
         FakeWrap {
@@ -444,12 +476,15 @@ fn merged_story_overset_blocks_the_export() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
-    let workflow = workflow(FakeWrap {
-        overset_stories: 1,
-        overset_details: vec!["story 21: 20 character(s) do not fit".into()],
-        valid: true,
-        ..Default::default()
-    });
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            overset_stories: 1,
+            overset_details: vec!["story 21: 20 character(s) do not fit".into()],
+            valid: true,
+            ..Default::default()
+        },
+    );
 
     let error = workflow.export_wrap(&book, &merge, Some(320)).unwrap_err();
     assert_eq!(error.code(), "overset");
@@ -504,11 +539,14 @@ fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() 
     let (book, _work) = setup(&directory);
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
 
-    let good = workflow(FakeWrap {
-        warnings: vec![],
-        valid: true,
-        ..Default::default()
-    })
+    let good = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![],
+            valid: true,
+            ..Default::default()
+        },
+    )
     .export_wrap(&book, &merge, Some(320))
     .unwrap();
     let good_pdf = std::fs::read(&good.path).unwrap();
@@ -525,6 +563,7 @@ fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() 
         Arc::new(FakeFront::default()),
         Arc::new(ConflictWrap { book: book.clone() }),
         Arc::new(OperatorInteriorFacts),
+        directory.path().to_path_buf(),
     );
     let error = conflicting
         .export_wrap(&book, &merge, Some(320))

@@ -1,8 +1,7 @@
 use super::*;
 use crate::utilities::cover_storage::{
-    COVER_FORMAT, COVER_VERSION, CoverConfig, CoverPrintSetup, CoverTemplateRef,
+    COVER_FORMAT, COVER_VERSION, CoverConfig, CoverDesignRef, CoverPrintSetup,
 };
-use crate::utilities::hash::sha256_hex_bytes;
 use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use tempfile::TempDir;
 
@@ -26,56 +25,12 @@ fn print_setup() -> CoverPrintSetup {
 
 fn config() -> CoverConfig {
     CoverConfig::new(
-        CoverTemplateRef {
-            path: COVER_TEMPLATE_PATH.to_string(),
+        CoverDesignRef {
+            name: "canonical".to_string(),
             sha256: "0".repeat(64),
         },
         print_setup(),
     )
-}
-
-#[test]
-fn starter_creates_a_book_local_template_once_and_accepts_saved_edits() {
-    let directory = TempDir::new().unwrap();
-    let book = directory.path().join("book.md");
-    fs::write(&book, "# Book").unwrap();
-
-    assert!(can_create_starter(&book).unwrap());
-    assert!(create_starter_template(&book).unwrap());
-    let original = load_cover_config(&book).unwrap().unwrap();
-    assert_eq!(
-        verified_template(&book, &original.template).unwrap(),
-        template_path(&book)
-    );
-    assert_eq!(original.print_setup.trim_mm, print_setup().trim_mm);
-    assert_eq!(original.interior_page_count, None);
-    assert!(!can_create_starter(&book).unwrap());
-
-    let edits = b"edited template";
-    fs::write(template_path(&book), edits).unwrap();
-    assert!(!create_starter_template(&book).unwrap());
-    assert_eq!(fs::read(template_path(&book)).unwrap(), edits);
-    assert_eq!(load_cover_config(&book).unwrap().unwrap(), original);
-
-    refresh_template(&book).unwrap();
-    let refreshed = load_cover_config(&book).unwrap().unwrap();
-    assert_eq!(refreshed.template.sha256, sha256_hex_bytes(edits));
-    assert_eq!(refreshed.print_setup, original.print_setup);
-}
-
-#[test]
-fn starter_never_overwrites_an_unregistered_template() {
-    let directory = TempDir::new().unwrap();
-    let book = directory.path().join("book.md");
-    fs::write(&book, "# Book").unwrap();
-    let template = template_path(&book);
-    fs::create_dir_all(template.parent().unwrap()).unwrap();
-    fs::write(&template, b"existing template").unwrap();
-
-    assert!(!can_create_starter(&book).unwrap());
-    assert!(!create_starter_template(&book).unwrap());
-    assert_eq!(fs::read(template).unwrap(), b"existing template");
-    assert!(load_cover_config(&book).unwrap().is_none());
 }
 
 #[test]
@@ -107,60 +62,6 @@ fn missing_config_is_none_and_unknown_version_is_refused() {
     assert!(error.to_string().contains("unsupported"));
 }
 
-#[test]
-fn template_copy_has_a_verified_content_identity() {
-    let directory = TempDir::new().unwrap();
-    let book = directory.path().join("book.md");
-    std::fs::write(&book, "# Book").unwrap();
-    let source = directory.path().join("template.designcraft");
-    std::fs::write(&source, b"synthetic template bytes").unwrap();
-
-    let reference = store_template_copy(&book, &source).unwrap();
-    assert_eq!(reference.path, COVER_TEMPLATE_PATH);
-    assert_eq!(
-        reference.sha256,
-        sha256_hex_bytes(b"synthetic template bytes")
-    );
-    let loaded = verified_template(&book, &reference).unwrap();
-    assert_eq!(std::fs::read(&loaded).unwrap(), b"synthetic template bytes");
-
-    std::fs::write(&loaded, b"tampered").unwrap();
-    let error = verified_template(&book, &reference).unwrap_err();
-    assert!(error.to_string().contains("has changed"));
-}
-
-#[test]
-fn template_paths_must_be_book_relative_without_parent_segments() {
-    let directory = TempDir::new().unwrap();
-    let book = directory.path().join("book.md");
-    std::fs::write(&book, "# Book").unwrap();
-    let mut config = config();
-    config.template.path = "../outside.designcraft".to_string();
-    let error = save_cover_config(&book, &config).unwrap_err();
-    assert!(error.to_string().contains("book-relative"));
-}
-
-#[cfg(unix)]
-#[test]
-fn a_symlink_escape_is_refused() {
-    let directory = TempDir::new().unwrap();
-    let book = directory.path().join("book.md");
-    std::fs::write(&book, "# Book").unwrap();
-    let outside_directory = TempDir::new().unwrap();
-    let outside = outside_directory.path().join("outside.designcraft");
-    std::fs::write(&outside, b"outside").unwrap();
-    let link = template_path(&book);
-    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&outside, &link).unwrap();
-
-    let reference = CoverTemplateRef {
-        path: COVER_TEMPLATE_PATH.to_string(),
-        sha256: sha256_hex_bytes(b"outside"),
-    };
-    let error = verified_template(&book, &reference).unwrap_err();
-    assert!(error.to_string().contains("symlink"));
-}
-
 #[cfg(unix)]
 #[test]
 fn a_symlinked_config_pointing_to_a_directory_is_refused_not_reported_absent() {
@@ -174,26 +75,6 @@ fn a_symlinked_config_pointing_to_a_directory_is_refused_not_reported_absent() {
 
     let error = load_cover_config(&book).unwrap_err();
     assert!(error.to_string().contains("symlink"), "{error}");
-}
-
-#[cfg(unix)]
-#[test]
-fn a_symlink_template_is_refused_even_when_it_points_inside_the_book() {
-    let directory = TempDir::new().unwrap();
-    let book = directory.path().join("book.md");
-    std::fs::write(&book, "# Book").unwrap();
-    let real = directory.path().join("real.designcraft");
-    std::fs::write(&real, b"inside").unwrap();
-    let link = template_path(&book);
-    std::fs::create_dir_all(link.parent().unwrap()).unwrap();
-    std::os::unix::fs::symlink(&real, &link).unwrap();
-
-    let reference = CoverTemplateRef {
-        path: COVER_TEMPLATE_PATH.to_string(),
-        sha256: sha256_hex_bytes(b"inside"),
-    };
-    let error = verified_template(&book, &reference).unwrap_err();
-    assert!(error.to_string().contains("symlink"));
 }
 
 #[cfg(unix)]
@@ -220,18 +101,13 @@ fn config_format_is_pinned() {
 }
 
 #[test]
-fn portable_config_and_template_are_trackable_while_generated_artifacts_are_ignored() {
+fn portable_config_is_trackable_while_generated_artifacts_are_ignored() {
     use std::process::Command;
 
     let directory = TempDir::new().unwrap();
     let book = directory.path().join("book.md");
     std::fs::write(&book, "# Book").unwrap();
-    let source = directory.path().join("source.designcraft");
-    std::fs::write(&source, b"template bytes").unwrap();
-    let template = store_template_copy(&book, &source).unwrap();
-    let mut config = config();
-    config.template = template;
-    save_cover_config(&book, &config).unwrap();
+    save_cover_config(&book, &config()).unwrap();
 
     let root = cover_root(&book);
     for generated in [
@@ -262,7 +138,6 @@ fn portable_config_and_template_are_trackable_while_generated_artifacts_are_igno
     let status = String::from_utf8(git(&["status", "--porcelain"]).stdout).unwrap();
 
     assert!(status.contains(".iriebook/covers/config.json"));
-    assert!(status.contains(".iriebook/covers/template.designcraft"));
     assert!(!status.contains("exports/wrap.pdf"));
     assert!(!status.contains("previews/front.png"));
     assert!(!status.contains("stages/staged.designcraft"));
@@ -281,17 +156,15 @@ fn portable_config_and_template_are_trackable_while_generated_artifacts_are_igno
             .unwrap();
         assert!(output.status.success(), "{ignored} must be ignored");
     }
-    for tracked in [
-        ".iriebook/covers/config.json",
-        ".iriebook/covers/template.designcraft",
-    ] {
-        let output = Command::new("git")
-            .args(["check-ignore", "--quiet", tracked])
-            .current_dir(directory.path())
-            .output()
-            .unwrap();
-        assert!(!output.status.success(), "{tracked} must remain trackable");
-    }
+    let output = Command::new("git")
+        .args(["check-ignore", "--quiet", ".iriebook/covers/config.json"])
+        .current_dir(directory.path())
+        .output()
+        .unwrap();
+    assert!(
+        !output.status.success(),
+        "config.json must remain trackable"
+    );
 }
 
 #[cfg(unix)]

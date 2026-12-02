@@ -9,11 +9,14 @@ use iriebook::resource_access::designcraft::{DEFAULT_EXECUTABLE, DesignCraftCli}
 use std::path::PathBuf;
 use std::sync::Arc;
 
-pub fn production_workflow() -> CoverWorkflow {
-    workflow_with_executable(DEFAULT_EXECUTABLE)
+pub fn production_workflow(workspace: impl Into<PathBuf>) -> CoverWorkflow {
+    workflow_with_executable(workspace, DEFAULT_EXECUTABLE)
 }
 
-pub fn workflow_with_executable(executable: impl Into<PathBuf>) -> CoverWorkflow {
+pub fn workflow_with_executable(
+    workspace: impl Into<PathBuf>,
+    executable: impl Into<PathBuf>,
+) -> CoverWorkflow {
     let cli = DesignCraftCli::new(executable);
     CoverWorkflow::new(
         Arc::new(cli.clone()),
@@ -21,5 +24,6 @@ pub fn workflow_with_executable(executable: impl Into<PathBuf>) -> CoverWorkflow
         Arc::new(cli.clone()),
         Arc::new(cli),
         Arc::new(OperatorInteriorFacts),
+        workspace.into(),
     )
 }

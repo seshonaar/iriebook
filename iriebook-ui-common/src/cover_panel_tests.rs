@@ -158,13 +158,14 @@ impl DesignCraftWrapRenderer for FakeWrap {
     }
 }
 
-fn workflow(wrap: FakeWrap) -> CoverWorkflow {
+fn workflow(workspace: &std::path::Path, wrap: FakeWrap) -> CoverWorkflow {
     CoverWorkflow::new(
         Arc::new(FakeInspector(inspection())),
         Arc::new(FakePreflight),
         Arc::new(FakeFront),
         Arc::new(wrap),
         Arc::new(iriebook::managers::cover_workflow::OperatorInteriorFacts),
+        workspace.to_path_buf(),
     )
 }
 
@@ -197,16 +198,20 @@ fn setup_input() -> CoverSetupInput {
         leaf_caliper_mm: String::new(),
         allowance_mm: String::new(),
         page_count: Some("320".into()),
-        template_source: None,
     }
 }
 
 fn save_template_and_setup(book: &Path, directory: &TempDir) -> CoverPanelState {
-    let source = directory.path().join("source.designcraft");
-    std::fs::write(&source, b"fixture").unwrap();
-    let mut input = setup_input();
-    input.template_source = Some(source.to_string_lossy().into_owned());
-    save_setup(book, &input).unwrap()
+    std::fs::create_dir_all(directory.path().join("designs")).unwrap();
+    std::fs::write(
+        directory.path().join("designs/canonical.designcraft"),
+        b"fixture",
+    )
+    .unwrap();
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+    associate_design(&workflow, book, "canonical").unwrap();
+    let input = setup_input();
+    save_setup(book, directory.path(), &input).unwrap()
 }
 
 #[test]
@@ -227,32 +232,37 @@ fn panel_state_reports_observed_precedence_and_never_exported() {
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
     assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
     assert_eq!(state.export_state, "never_exported");
-    assert!(state.template.as_ref().unwrap().present);
-    assert!(state.template.as_ref().unwrap().problem.is_none());
+    assert!(state.design.as_ref().unwrap().present);
+    assert!(state.design.as_ref().unwrap().problem.is_none());
     assert_eq!(state.setup.as_ref().unwrap().spine_width_mm, Some(19.05));
     assert_eq!(state.setup.as_ref().unwrap().page_count, Some(320));
 }
 
 #[test]
-fn saving_setup_without_a_template_is_a_missing_template() {
+fn saving_setup_without_a_design_is_a_no_design_failure() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
 
-    let failure = save_setup(&book, &setup_input()).unwrap_err();
-    assert_eq!(failure.code, "missing_template");
+    let failure = save_setup(&book, directory.path(), &setup_input()).unwrap_err();
+    assert_eq!(failure.code, "no_design");
 }
 
 #[test]
 fn invalid_setup_input_is_a_setup_failure() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
-    let source = directory.path().join("source.designcraft");
-    std::fs::write(&source, b"fixture").unwrap();
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+    std::fs::create_dir_all(directory.path().join("designs")).unwrap();
+    std::fs::write(
+        directory.path().join("designs/canonical.designcraft"),
+        b"fixture",
+    )
+    .unwrap();
+    associate_design(&workflow, &book, "canonical").unwrap();
     let mut input = setup_input();
-    input.template_source = Some(source.to_string_lossy().into_owned());
     input.trim_width_mm = "wide".into();
 
-    let failure = save_setup(&book, &input).unwrap_err();
+    let failure = save_setup(&book, directory.path(), &input).unwrap_err();
     assert_eq!(failure.code, "invalid_setup");
     assert!(failure.message.contains("trim width"));
 }
@@ -264,7 +274,11 @@ fn preview_front_requires_book_metadata() {
     std::fs::remove_file(directory.path().join("metadata.yaml")).unwrap();
     save_template_and_setup(&book, &directory);
 
-    let failure = preview_front(&workflow(FakeWrap { warnings: vec![] }), &book).unwrap_err();
+    let failure = preview_front(
+        &workflow(directory.path(), FakeWrap { warnings: vec![] }),
+        &book,
+    )
+    .unwrap_err();
     assert_eq!(failure.code, "missing_metadata");
 }
 
@@ -273,7 +287,7 @@ fn preview_and_adoption_use_the_existing_cover_boundary() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
     std::fs::write(directory.path().join("cover.jpg"), b"old cover").unwrap();
 
     let preview = preview_front(&workflow, &book).unwrap();
@@ -293,7 +307,7 @@ fn overset_and_wrap_preview_surface_codes_without_recording_an_export() {
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
 
-    let clean = workflow(FakeWrap { warnings: vec![] });
+    let clean = workflow(directory.path(), FakeWrap { warnings: vec![] });
     let preview = preview_wrap(&clean, &book, 320).unwrap();
     assert!(Path::new(&preview.path).is_file());
     assert!(
@@ -304,12 +318,15 @@ fn overset_and_wrap_preview_surface_codes_without_recording_an_export() {
             .is_none()
     );
 
-    let blocked = workflow(FakeWrap {
-        warnings: vec![DesignCraftWrapWarning {
-            kind: DesignCraftWrapWarningKind::Overset,
-            message: "spine author does not fit".into(),
-        }],
-    });
+    let blocked = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![DesignCraftWrapWarning {
+                kind: DesignCraftWrapWarningKind::Overset,
+                message: "spine author does not fit".into(),
+            }],
+        },
+    );
     let failure = export_wrap(&blocked, &book, 320).unwrap_err();
     assert_eq!(failure.code, "overset");
     assert!(
@@ -326,7 +343,7 @@ fn export_records_freshness_and_saving_setup_preserves_it() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
     let exported = export_wrap(&workflow, &book, 320).unwrap();
     assert_eq!(exported.export_state, "current");
@@ -337,7 +354,7 @@ fn export_records_freshness_and_saving_setup_preserves_it() {
 
     let mut change = setup_input();
     change.printer = "Another Printer".into();
-    let saved = save_setup(&book, &change).unwrap();
+    let saved = save_setup(&book, directory.path(), &change).unwrap();
     assert!(saved.last_export.is_some());
     assert_eq!(saved.export_state, "out_of_date");
 }
@@ -357,7 +374,7 @@ fn legacy_profile_artwork_does_not_override_the_book_root_cover() {
     std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
     std::fs::write(&profile, b"profile").unwrap();
 
-    let state = panel_state(&book).unwrap();
+    let state = panel_state(&book, directory.path()).unwrap();
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
     assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
     assert_eq!(
@@ -375,14 +392,19 @@ fn legacy_profile_artwork_does_not_override_the_book_root_cover() {
 fn stored_page_count_for_calculated_spines_is_visible_in_the_view() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
-    let source = directory.path().join("source.designcraft");
-    std::fs::write(&source, b"fixture").unwrap();
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+    std::fs::create_dir_all(directory.path().join("designs")).unwrap();
+    std::fs::write(
+        directory.path().join("designs/canonical.designcraft"),
+        b"fixture",
+    )
+    .unwrap();
+    associate_design(&workflow, &book, "canonical").unwrap();
     let mut input = setup_input();
-    input.template_source = Some(source.to_string_lossy().into_owned());
     input.spine_mode = "leaf_caliper".into();
     input.leaf_caliper_mm = "0.12".into();
     input.allowance_mm = "1.0".into();
-    let state = save_setup(&book, &input).unwrap();
+    let state = save_setup(&book, directory.path(), &input).unwrap();
 
     let setup = state.setup.unwrap();
     assert_eq!(setup.spine_mode, "leaf_caliper");
@@ -395,11 +417,11 @@ fn print_trim_changes_leave_the_ebook_front_at_its_authored_size() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
     let mut mismatch = setup_input();
     mismatch.trim_width_mm = "140.0".into();
-    let saved = save_setup(&book, &mismatch).unwrap();
+    let saved = save_setup(&book, directory.path(), &mismatch).unwrap();
     assert_eq!(saved.setup.unwrap().trim_width_mm, 140.0);
     let preview = preview_front(&workflow, &book).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
@@ -413,20 +435,20 @@ fn pdf_profiles_save_and_export_independently() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
     let mut input = setup_input();
     input.printer = "First printer".into();
-    let draft = save_profile_setup(&book, Draft2Digital, &input).unwrap();
+    let draft = save_profile_setup(&book, directory.path(), Draft2Digital, &input).unwrap();
     assert_eq!(draft.setup.unwrap().trim_width_mm, 139.7);
     assert!(
-        profile_panel_state(&book, Bookbite)
+        profile_panel_state(&book, directory.path(), Bookbite)
             .unwrap()
             .setup
             .is_none()
     );
     let draft = export_profile_wrap(&workflow, &book, Draft2Digital, 320).unwrap();
     input.printer = "Second printer".into();
-    let bookbite = save_profile_setup(&book, Bookbite, &input).unwrap();
+    let bookbite = save_profile_setup(&book, directory.path(), Bookbite, &input).unwrap();
     assert_eq!(bookbite.setup.unwrap().trim_width_mm, 148.0);
     let bookbite = export_profile_wrap(&workflow, &book, Bookbite, 240).unwrap();
     assert_eq!(draft.export_state, "current");
@@ -436,27 +458,27 @@ fn pdf_profiles_save_and_export_independently() {
         bookbite.last_export.unwrap().path
     );
     assert_eq!(
-        profile_panel_state(&book, Draft2Digital)
+        profile_panel_state(&book, directory.path(), Draft2Digital)
             .unwrap()
             .export_state,
         "current"
     );
     input.page_count = Some("250".into());
     assert_eq!(
-        save_profile_setup(&book, Bookbite, &input)
+        save_profile_setup(&book, directory.path(), Bookbite, &input)
             .unwrap()
             .export_state,
         "out_of_date"
     );
     assert_eq!(
-        profile_panel_state(&book, Draft2Digital)
+        profile_panel_state(&book, directory.path(), Draft2Digital)
             .unwrap()
             .export_state,
         "current"
     );
     std::fs::write(directory.path().join("blurb.md"), "A new blurb").unwrap();
     assert_eq!(
-        profile_panel_state(&book, Draft2Digital)
+        profile_panel_state(&book, directory.path(), Draft2Digital)
             .unwrap()
             .export_state,
         "out_of_date"
@@ -468,14 +490,14 @@ fn changing_the_final_page_count_invalidates_an_export() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
     let exported = export_wrap(&workflow, &book, 320).unwrap();
     assert_eq!(exported.export_state, "current");
     assert_eq!(exported.setup.as_ref().unwrap().page_count, Some(320));
 
     let mut change = setup_input();
     change.page_count = Some("340".into());
-    let saved = save_setup(&book, &change).unwrap();
+    let saved = save_setup(&book, directory.path(), &change).unwrap();
     assert_eq!(saved.setup.as_ref().unwrap().page_count, Some(340));
     assert_eq!(saved.export_state, "out_of_date");
 }
@@ -485,7 +507,7 @@ fn adoption_refuses_a_preview_outside_the_book_previews_folder() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
     let outside = directory.path().join("outside.png");
     std::fs::write(&outside, b"not a preview").unwrap();
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
@@ -500,7 +522,7 @@ fn adoption_uses_the_book_scoped_preview_content_identity() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
     let preview = preview_front(&workflow, &book).unwrap();
     let path = Path::new(&preview.path);
     let mut image = image::open(path).unwrap().to_rgba8();
@@ -527,7 +549,7 @@ fn adoption_writes_verified_bytes_even_if_the_preview_path_changes() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
     let preview = preview_front(&workflow, &book).unwrap();
     let approved = iriebook::resource_access::cover_artifacts::verified_front_preview_bytes(
         &book,
@@ -596,7 +618,7 @@ fn export_freshness_tracks_cover_yaml_and_blurb() {
     )
     .unwrap();
     std::fs::write(directory.path().join("blurb.md"), "A blurb.").unwrap();
-    let workflow = workflow(FakeWrap { warnings: vec![] });
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
     assert_eq!(
         export_wrap(&workflow, &book, 320).unwrap().export_state,
@@ -608,19 +630,28 @@ fn export_freshness_tracks_cover_yaml_and_blurb() {
         "VolumeDisplay: CARTEA II\nTagline: Night\n",
     )
     .unwrap();
-    assert_eq!(panel_state(&book).unwrap().export_state, "out_of_date");
+    assert_eq!(
+        panel_state(&book, directory.path()).unwrap().export_state,
+        "out_of_date"
+    );
 
     assert_eq!(
         export_wrap(&workflow, &book, 320).unwrap().export_state,
         "current"
     );
     std::fs::write(directory.path().join("blurb.md"), "A changed blurb.").unwrap();
-    assert_eq!(panel_state(&book).unwrap().export_state, "out_of_date");
+    assert_eq!(
+        panel_state(&book, directory.path()).unwrap().export_state,
+        "out_of_date"
+    );
 
     assert_eq!(
         export_wrap(&workflow, &book, 320).unwrap().export_state,
         "current"
     );
     std::fs::remove_file(directory.path().join("cover.yaml")).unwrap();
-    assert_eq!(panel_state(&book).unwrap().export_state, "out_of_date");
+    assert_eq!(
+        panel_state(&book, directory.path()).unwrap().export_state,
+        "out_of_date"
+    );
 }

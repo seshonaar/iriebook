@@ -35,13 +35,26 @@ fn a_written_design_is_never_overwritten() {
     library.write_new("canonical", b"first").unwrap();
     let error = library.write_new("canonical", b"second").unwrap_err();
     assert!(error.to_string().contains("already exists"));
-    assert_eq!(library.digest("canonical").unwrap(), sha256_hex_bytes(b"first"));
+    assert_eq!(
+        library.digest("canonical").unwrap(),
+        sha256_hex_bytes(b"first")
+    );
 }
 
 #[test]
 fn design_names_are_plain_file_names() {
     let (_root, library) = library();
-    for name in ["", ".", "..", ".hidden", "a/b", "a\\b", "a:b", "trailing.", "trailing "] {
+    for name in [
+        "",
+        ".",
+        "..",
+        ".hidden",
+        "a/b",
+        "a\\b",
+        "a:b",
+        "trailing.",
+        "trailing ",
+    ] {
         let error = library.write_new(name, b"bytes").unwrap_err();
         assert!(
             error.to_string().contains("not a plain file name"),

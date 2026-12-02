@@ -6,6 +6,7 @@
 //! A design is `<workspace>/designs/<name>.designcraft`. Names are file stems,
 //! never paths. Reads refuse symlinks and escapes from the designs folder.
 
+use crate::utilities::cover_storage::validate_design_name;
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
 use std::fs;
@@ -226,21 +227,7 @@ fn design_name(path: &Path) -> Option<String> {
 }
 
 fn validate_name(name: &str) -> Result<(), IrieBookError> {
-    let invalid = name.is_empty()
-        || name == "."
-        || name == ".."
-        || name.starts_with('.')
-        || name.ends_with('.')
-        || name.ends_with(' ')
-        || name.chars().any(|character| {
-            character.is_control() || matches!(character, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|')
-        });
-    if invalid {
-        return Err(IrieBookError::CoverDesign(format!(
-            "design name {name:?} is not a plain file name"
-        )));
-    }
-    Ok(())
+    validate_design_name(name).map_err(IrieBookError::CoverDesign)
 }
 
 fn missing(name: &str) -> IrieBookError {

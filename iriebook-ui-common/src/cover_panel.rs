@@ -9,8 +9,9 @@ use iriebook::engines::print_cover::resolve_spine_width;
 use iriebook::managers::cover_workflow::{CoverWorkflow, CoverWorkflowError};
 use iriebook::resource_access::cover_artifacts;
 use iriebook::resource_access::cover_store::{
-    self, cover_root, load_cover_config, save_cover_config, store_template_copy, verified_template,
+    self, cover_root, load_cover_config, save_cover_config,
 };
+use iriebook::resource_access::design_library::CoverDesignLibrary;
 use iriebook::resource_access::file;
 use iriebook::utilities::cover_effective::{
     CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, LegacyProfileArtwork,
@@ -50,10 +51,13 @@ impl From<CoverWorkflowError> for CoverPanelFailure {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct CoverTemplateView {
-    pub path: String,
-    pub editable_path: Option<String>,
+pub struct CoverDesignView {
+    pub name: String,
+    /// Digest recorded when the front preview or adoption was made.
     pub sha256: String,
+    /// Digest of the design file now.
+    pub current_sha256: String,
+    pub stale: bool,
     pub present: bool,
     pub problem: Option<String>,
 }
@@ -94,15 +98,14 @@ pub struct CoverLastExportView {
     pub trim_height_mm: f64,
     pub spine_mode: String,
     pub spine_width_mm: Option<f64>,
-    pub template_sha256: String,
+    pub design_sha256: String,
     pub metadata_title: String,
     pub metadata_author: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct CoverPanelState {
-    pub template: Option<CoverTemplateView>,
-    pub can_create_starter: bool,
+    pub design: Option<CoverDesignView>,
     pub setup: Option<CoverSetupView>,
     pub export_state: String,
     pub last_export: Option<CoverLastExportView>,
@@ -111,6 +114,7 @@ pub struct CoverPanelState {
     pub effective_cover_path: Option<String>,
     pub preview_path: Option<String>,
     pub preview_revision: Option<String>,
+    pub preview_stale: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -131,7 +135,6 @@ pub struct CoverSetupInput {
     pub leaf_caliper_mm: String,
     pub allowance_mm: String,
     pub page_count: Option<String>,
-    pub template_source: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -139,7 +142,7 @@ pub struct CoverPreviewView {
     pub path: String,
     pub width_px: u32,
     pub height_px: u32,
-    pub template_sha256: String,
+    pub design_sha256: String,
     pub content_sha256: String,
     pub revision: String,
 }
@@ -152,27 +155,30 @@ pub struct CoverWrapPreviewView {
 
 pub use crate::cover_composition::production_workflow;
 
-pub fn panel_state(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
-    panel_state_for(book_path, None)
+pub fn panel_state(
+    book_path: &Path,
+    workspace: &Path,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    panel_state_for(book_path, workspace, None)
 }
 
 use iriebook::utilities::types::PdfPageProfile;
 
 pub fn profile_panel_state(
     book_path: &Path,
+    workspace: &Path,
     profile: PdfPageProfile,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
-    panel_state_for(book_path, Some(profile))
+    panel_state_for(book_path, workspace, Some(profile))
 }
 
 fn panel_state_for(
     book_path: &Path,
+    workspace: &Path,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let mut config = load_cover_config(book_path).map_err(config_failure)?;
-    let template = config
-        .as_ref()
-        .map(|config| template_view(book_path, config));
+    let design = config.as_ref().map(|config| design_view(workspace, config));
     if let Some(profile) = profile {
         config = config.and_then(|mut config| {
             let wrap = config.pdf_profiles.remove(&profile)?;
@@ -198,17 +204,28 @@ fn panel_state_for(
         .as_ref()
         .and_then(|config| config.last_export.as_ref())
         .map(|last| last_export_view(book_path, last));
-    let export_state = export_state(book_path, config.as_ref())?;
+    let export_state = export_state(book_path, workspace, config.as_ref())?;
     let projection = effective_cover(book_path)?;
     let preview = cover_root(book_path).join("previews").join("front.png");
     let preview_path = preview.is_file().then(|| path_string(&preview));
     let preview_revision = preview_path
         .as_ref()
         .map(|_| cover_artifacts::preview_revision(&preview).unwrap_or_else(|_| "0".to_string()));
+    let preview_stale = match (preview_path.is_some(), config.as_ref()) {
+        (false, _) => false,
+        (true, Some(config)) => {
+            let current = CoverDesignLibrary::new(workspace)
+                .digest(&config.design.name)
+                .unwrap_or_default();
+            cover_artifacts::preview_design_sha256(book_path)
+                .map(|recorded| recorded != current)
+                .unwrap_or(true)
+        }
+        (true, None) => true,
+    };
 
     Ok(CoverPanelState {
-        template,
-        can_create_starter: cover_store::can_create_starter(book_path).map_err(resource_failure)?,
+        design,
         setup,
         export_state: export_state.as_str().to_string(),
         last_export,
@@ -218,67 +235,39 @@ fn panel_state_for(
             .then(|| path_string(&file::get_book_folder(book_path).join("cover.jpg"))),
         preview_path,
         preview_revision,
+        preview_stale,
     })
 }
 
-pub fn create_template(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
-    if !cover_store::create_starter_template(book_path).map_err(resource_failure)? {
-        return Err(CoverPanelFailure::new(
-            "template_exists",
-            "This book already has a cover template",
-        ));
-    }
-    panel_state(book_path)
-}
-
-pub fn refresh_template(book_path: &Path) -> Result<CoverPanelState, CoverPanelFailure> {
-    cover_store::refresh_template(book_path).map_err(resource_failure)?;
-    panel_state(book_path)
-}
-
-pub fn import_template(
+/// Associate a workspace design with the book after validation.
+pub fn associate_design(
+    workflow: &CoverWorkflow,
     book_path: &Path,
-    source: &Path,
+    name: &str,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
-    cover_store::import_template(book_path, source)
-        .map_err(|error| CoverPanelFailure::new("unreadable_template", error.to_string()))?;
-    panel_state(book_path)
+    workflow.associate_design(book_path, name)?;
+    panel_state(book_path, workflow.workspace())
 }
 
 pub fn save_setup(
     book_path: &Path,
+    workspace: &Path,
     input: &CoverSetupInput,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let existing = load_cover_config(book_path).map_err(resource_failure)?;
     let page_count = optional_page_count(input.page_count.as_deref())?;
     let setup = parse_setup(input)?;
-    let template = match input
-        .template_source
-        .as_deref()
-        .map(str::trim)
-        .filter(|source| !source.is_empty())
-    {
-        Some(source) => store_template_copy(book_path, Path::new(source))
-            .map_err(|error| CoverPanelFailure::new("unreadable_template", error.to_string()))?,
-        None => existing
-            .as_ref()
-            .map(|config| config.template.clone())
-            .ok_or_else(|| CoverPanelFailure::new("missing_template", "Choose a template first"))?,
-    };
-
-    let mut config = match existing {
-        Some(config) => config,
-        None => CoverConfig::new(template.clone(), setup.clone()),
-    };
-    config.template = template;
+    let mut config = existing
+        .ok_or_else(|| CoverPanelFailure::new("no_design", "Choose a cover design first"))?;
     config.print_setup = setup;
     config.interior_page_count = page_count;
     save_cover_config(book_path, &config).map_err(resource_failure)?;
-    panel_state(book_path)
+    panel_state(book_path, workspace)
 }
 
 pub fn save_profile_setup(
     book_path: &Path,
+    workspace: &Path,
     profile: PdfPageProfile,
     input: &CoverSetupInput,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
@@ -289,7 +278,7 @@ pub fn save_profile_setup(
     let setup = parse_setup(&input)?;
     let count = optional_page_count(input.page_count.as_deref())?;
     cover_store::save_profile_wrap(book_path, profile, setup, count).map_err(resource_failure)?;
-    profile_panel_state(book_path, profile)
+    profile_panel_state(book_path, workspace, profile)
 }
 
 pub fn preview_front(
@@ -305,7 +294,7 @@ pub fn preview_front(
         path: path_string(&preview.path),
         width_px: preview.width_px,
         height_px: preview.height_px,
-        template_sha256: preview.template_sha256,
+        design_sha256: preview.design_sha256,
     })
 }
 
@@ -331,7 +320,7 @@ pub fn adopt_approved_front(
         .lock()
         .map_err(|_| CoverPanelFailure::new("resource_failure", "cover cache is unavailable"))?
         .refresh_cover(&cover_path);
-    panel_state(book_path)
+    panel_state(book_path, workflow.workspace())
 }
 
 /// Internal/acceptance helper for an approved preview artifact inside the book.
@@ -346,7 +335,7 @@ pub fn adopt_front(
         .lock()
         .map_err(|_| CoverPanelFailure::new("resource_failure", "cover cache is unavailable"))?
         .refresh_cover(&cover_path);
-    panel_state(book_path)
+    panel_state(book_path, workflow.workspace())
 }
 
 pub fn preview_wrap(
@@ -378,7 +367,7 @@ pub fn export_wrap(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let merge = merge_fields(book_path)?;
     workflow.export_wrap(book_path, &merge, Some(page_count))?;
-    panel_state(book_path)
+    panel_state(book_path, workflow.workspace())
 }
 
 pub fn export_profile_wrap(
@@ -389,7 +378,7 @@ pub fn export_profile_wrap(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let merge = merge_fields(book_path)?;
     workflow.export_wrap_for(book_path, &merge, Some(page_count), Some(profile))?;
-    profile_panel_state(book_path, profile)
+    profile_panel_state(book_path, workflow.workspace(), profile)
 }
 
 fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFailure> {
@@ -518,6 +507,7 @@ fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure>
 
 fn export_state(
     book_path: &Path,
+    workspace: &Path,
     config: Option<&CoverConfig>,
 ) -> Result<CoverExportState, CoverPanelFailure> {
     let Some(config) = config else {
@@ -530,9 +520,12 @@ fn export_state(
     let metadata = current_merge(book_path)?
         .map(|merge| CoverMetadataSnapshot::from(&merge))
         .unwrap_or_default();
+    let current_sha256 = CoverDesignLibrary::new(workspace)
+        .digest(&config.design.name)
+        .unwrap_or_default();
     let current = CoverExportSnapshot::from_inputs(
         &config.print_setup,
-        &config.template.sha256,
+        &current_sha256,
         config
             .interior_page_count
             .unwrap_or(last.snapshot.page_count),
@@ -557,22 +550,17 @@ fn effective_cover(book_path: &Path) -> Result<EffectiveCoverProjection, CoverPa
     }))
 }
 
-fn template_view(book_path: &Path, config: &CoverConfig) -> CoverTemplateView {
-    let configured = file::get_book_folder(book_path).join(&config.template.path);
-    let present = configured.is_file();
-    let problem = if present {
-        verified_template(book_path, &config.template)
-            .err()
-            .map(|error| error.to_string())
-    } else {
-        Some("the configured template file is missing".to_string())
-    };
-    CoverTemplateView {
-        path: config.template.path.clone(),
-        editable_path: cover_store::resolve_template_file(book_path, &config.template)
-            .ok()
-            .map(|path| path_string(&path)),
-        sha256: config.template.sha256.clone(),
+fn design_view(workspace: &Path, config: &CoverConfig) -> CoverDesignView {
+    let library = CoverDesignLibrary::new(workspace);
+    let current = library.digest(&config.design.name);
+    let present = current.is_ok();
+    let current_sha256 = current.as_deref().unwrap_or_default().to_string();
+    let problem = current.err().map(|error| error.to_string());
+    CoverDesignView {
+        name: config.design.name.clone(),
+        sha256: config.design.sha256.clone(),
+        stale: present && current_sha256 != config.design.sha256,
+        current_sha256,
         present,
         problem,
     }
@@ -660,7 +648,7 @@ fn last_export_view(book_path: &Path, last: &CoverLastExport) -> CoverLastExport
         trim_height_mm: setup.trim_mm.height_mm,
         spine_mode: spine_mode.to_string(),
         spine_width_mm,
-        template_sha256: snapshot.template_sha256.clone(),
+        design_sha256: snapshot.design_sha256.clone(),
         metadata_title: snapshot.metadata.title.clone(),
         metadata_author: snapshot.metadata.author.clone(),
     }

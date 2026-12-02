@@ -3,8 +3,8 @@ use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWid
 
 fn config() -> CoverConfig {
     CoverConfig::new(
-        CoverTemplateRef {
-            path: COVER_TEMPLATE_PATH.to_string(),
+        CoverDesignRef {
+            name: "canonical".to_string(),
             sha256: "0".repeat(64),
         },
         CoverPrintSetup {
@@ -32,7 +32,7 @@ fn snapshot() -> CoverExportSnapshot {
         pdf_standard: "pdf_x_4".to_string(),
         geometry_version: COVER_GEOMETRY_VERSION,
         render_contract_version: COVER_RENDER_CONTRACT_VERSION,
-        template_sha256: "0".repeat(64),
+        design_sha256: "0".repeat(64),
         metadata: CoverMetadataSnapshot {
             title: "Synthetic Title".to_string(),
             series: String::new(),
@@ -67,7 +67,7 @@ fn snapshot_inputs_resolve_calculated_spine_widths() {
             allowance_mm: 1.0,
         }
     );
-    assert_eq!(snapshot.template_sha256, "a".repeat(64));
+    assert_eq!(snapshot.design_sha256, "a".repeat(64));
 }
 
 #[test]

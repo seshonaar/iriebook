@@ -11,8 +11,9 @@ use crate::engines::print_cover::{
 };
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_store::{
-    commit_wrap_export, load_cover_config, verified_template,
+    commit_wrap_export, load_cover_config, save_cover_config,
 };
+use crate::resource_access::design_library::{CoverDesignLibrary, StagedDesign};
 use crate::resource_access::designcraft::{
     DesignCraftFrontRenderer, DesignCraftInspection, DesignCraftInspector, DesignCraftPreflight,
     DesignCraftPreflightAccess, DesignCraftWrapRenderer, DesignCraftWrapWarningKind,
@@ -20,7 +21,8 @@ use crate::resource_access::designcraft::{
 use crate::resource_access::file;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
-    CoverConfig, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, cover_wrap_path,
+    CoverConfig, CoverDesignRef, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
+    CoverPrintSetup, cover_wrap_path,
 };
 use crate::utilities::cover_template::front_artwork;
 use crate::utilities::error::IrieBookError;
@@ -40,7 +42,7 @@ pub struct CoverPreview {
     pub path: PathBuf,
     pub width_px: u32,
     pub height_px: u32,
-    pub template_sha256: String,
+    pub design_sha256: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -76,10 +78,10 @@ impl InteriorFactsSource for OperatorInteriorFacts {
 
 #[derive(Debug, Error)]
 pub enum CoverWorkflowError {
-    #[error("No cover setup is saved")]
-    MissingTemplate,
-    #[error("Cover template cannot be used: {0}")]
-    UnreadableTemplate(String),
+    #[error("No cover design is chosen")]
+    MissingDesign,
+    #[error("Cover design cannot be used: {0}")]
+    InvalidDesign(String),
     #[error("DesignCraft is unavailable: {0}")]
     MissingExecutable(String),
     #[error("Text does not fit the cover: {0}")]
@@ -100,8 +102,8 @@ impl CoverWorkflowError {
     /// Stable code consumed by the desktop error surface.
     pub fn code(&self) -> &'static str {
         match self {
-            Self::MissingTemplate => "missing_template",
-            Self::UnreadableTemplate(_) => "unreadable_template",
+            Self::MissingDesign => "missing_design",
+            Self::InvalidDesign(_) => "invalid_design",
             Self::MissingExecutable(_) => "missing_executable",
             Self::Overset(_) => "overset",
             Self::SpineSafety(_) => "spine_safety",
@@ -119,11 +121,13 @@ pub struct CoverWorkflow {
     front: Arc<dyn DesignCraftFrontRenderer>,
     wrap: Arc<dyn DesignCraftWrapRenderer>,
     interior_facts: Arc<dyn InteriorFactsSource>,
+    workspace: PathBuf,
 }
 
-struct LoadedTemplate {
+struct LoadedDesign {
     config: CoverConfig,
-    template: PathBuf,
+    _staging: tempfile::TempDir,
+    staged: StagedDesign,
     inspection: DesignCraftInspection,
     baseline: TemplateBaseline,
 }
@@ -135,6 +139,7 @@ impl CoverWorkflow {
         front: Arc<dyn DesignCraftFrontRenderer>,
         wrap: Arc<dyn DesignCraftWrapRenderer>,
         interior_facts: Arc<dyn InteriorFactsSource>,
+        workspace: PathBuf,
     ) -> Self {
         Self {
             inspector,
@@ -142,7 +147,12 @@ impl CoverWorkflow {
             front,
             wrap,
             interior_facts,
+            workspace,
         }
+    }
+
+    pub fn workspace(&self) -> &Path {
+        &self.workspace
     }
 
     pub fn preview_ebook_front(
@@ -150,12 +160,12 @@ impl CoverWorkflow {
         book_path: &Path,
         merge: &CoverMergeFields,
     ) -> Result<CoverPreview, CoverWorkflowError> {
-        let loaded = self.load_template(book_path)?;
+        let loaded = self.load_design(book_path)?;
         let work_dir = cover_artifacts::preview_dir(book_path).map_err(resource_error)?;
         let raw = work_dir.join("front-bleed.png");
         let render = self
             .front
-            .render_front_png(&loaded.template, &raw, merge, PREVIEW_SCALE)
+            .render_front_png(&loaded.staged.path, &raw, merge, PREVIEW_SCALE)
             .map_err(designcraft_error)?;
         if !render.merge.missing_images.is_empty() {
             return Err(CoverWorkflowError::ResourceFailure(format!(
@@ -184,12 +194,14 @@ impl CoverWorkflow {
         let output = work_dir.join("front.png");
         cover_artifacts::crop_front(&raw, &output, crop)
             .map_err(|error| CoverWorkflowError::RenderFailed(error.to_string()))?;
+        cover_artifacts::write_preview_design_sha256(book_path, &loaded.staged.sha256)
+            .map_err(resource_error)?;
 
         Ok(CoverPreview {
             path: output,
             width_px: crop.width,
             height_px: crop.height,
-            template_sha256: loaded.config.template.sha256,
+            design_sha256: loaded.staged.sha256,
         })
     }
 
@@ -237,7 +249,7 @@ impl CoverWorkflow {
         }
         .map_err(resource_error)?
         .join("wrap-preview.pdf");
-        let (_, _, temporary) =
+        let (_, _, temporary, _) =
             self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         if let Err(error) = cover_artifacts::publish_generated(book_path, &temporary, &destination)
         {
@@ -269,7 +281,7 @@ impl CoverWorkflow {
         }
         .map_err(resource_error)?
         .join("wrap.pdf");
-        let (mut config, interior, temporary) =
+        let (mut config, interior, temporary, design_sha256) =
             self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         let expected = config.clone();
         let (setup, count, last_export) = match profile {
@@ -296,7 +308,7 @@ impl CoverWorkflow {
             exported_at: chrono::Utc::now().to_rfc3339(),
             snapshot: CoverExportSnapshot::from_inputs(
                 setup,
-                &config.template.sha256,
+                &design_sha256,
                 interior.page_count,
                 CoverMetadataSnapshot::from(merge),
             ),
@@ -317,8 +329,8 @@ impl CoverWorkflow {
         page_count: Option<u32>,
         destination: &Path,
         profile: Option<PdfPageProfile>,
-    ) -> Result<(CoverConfig, InteriorFacts, PathBuf), CoverWorkflowError> {
-        let loaded = self.load_template(book_path)?;
+    ) -> Result<(CoverConfig, InteriorFacts, PathBuf, String), CoverWorkflowError> {
+        let loaded = self.load_design(book_path)?;
         let print_setup = match profile {
             Some(profile) => {
                 &loaded
@@ -350,7 +362,7 @@ impl CoverWorkflow {
         }
         let preflight = self
             .preflight
-            .preflight_template(&loaded.template)
+            .preflight_template(&loaded.staged.path)
             .map_err(designcraft_error)?;
         if preflight.errors > 0 {
             return Err(preflight_failure(&preflight));
@@ -399,7 +411,7 @@ impl CoverWorkflow {
         let temporary =
             cover_artifacts::temporary_sibling(book_path, destination).map_err(resource_error)?;
         let render = match self.wrap.render_wrap_pdf(
-            &loaded.template,
+            &loaded.staged.path,
             &temporary,
             merge,
             &loaded.inspection,
@@ -458,34 +470,88 @@ impl CoverWorkflow {
                     .unwrap_or_else(|| "PDF validation failed".to_string()),
             ));
         }
-        Ok((loaded.config, interior, temporary))
+        Ok((loaded.config, interior, temporary, loaded.staged.sha256))
     }
 
-    fn load_template(&self, book_path: &Path) -> Result<LoadedTemplate, CoverWorkflowError> {
+    fn load_design(&self, book_path: &Path) -> Result<LoadedDesign, CoverWorkflowError> {
         let config = load_cover_config(book_path)
             .map_err(resource_error)?
-            .ok_or(CoverWorkflowError::MissingTemplate)?;
-        let candidate = file::get_book_folder(book_path).join(&config.template.path);
-        if !candidate.is_file() {
-            return Err(CoverWorkflowError::MissingTemplate);
+            .ok_or(CoverWorkflowError::MissingDesign)?;
+        let library = CoverDesignLibrary::new(&self.workspace);
+        if !library.exists(&config.design.name) {
+            return Err(CoverWorkflowError::MissingDesign);
         }
-        let template = verified_template(book_path, &config.template).map_err(template_error)?;
+        let staging = tempfile::Builder::new()
+            .prefix("iriebook-design-")
+            .tempdir()
+            .map_err(resource_error)?;
+        let staged = library
+            .stage(&config.design.name, staging.path())
+            .map_err(design_error)?;
         let inspection = self
             .inspector
-            .inspect_template(&template)
-            .map_err(template_error)?;
+            .inspect_template(&staged.path)
+            .map_err(design_error)?;
         let facts = inspection.facts();
-        let baseline = authored_template_baseline(&facts).map_err(template_error)?;
+        let baseline = authored_template_baseline(&facts).map_err(design_error)?;
         let checks = check_template_conformance(&facts, baseline.trim);
         if let Some(problem) = checks.first() {
-            return Err(CoverWorkflowError::UnreadableTemplate(problem.to_string()));
+            return Err(CoverWorkflowError::InvalidDesign(problem.to_string()));
         }
-        Ok(LoadedTemplate {
+        Ok(LoadedDesign {
             config,
-            template,
+            _staging: staging,
+            staged,
             inspection,
             baseline,
         })
+    }
+
+    /// Associate a workspace design with the book after validating it.
+    ///
+    /// The digest is the staged copy the next render will read, so a design
+    /// that changes after this call simply reads as stale.
+    pub fn associate_design(
+        &self,
+        book_path: &Path,
+        name: &str,
+    ) -> Result<CoverConfig, CoverWorkflowError> {
+        let library = CoverDesignLibrary::new(&self.workspace);
+        if !library.exists(name) {
+            return Err(CoverWorkflowError::MissingDesign);
+        }
+        let staging = tempfile::Builder::new()
+            .prefix("iriebook-design-")
+            .tempdir()
+            .map_err(resource_error)?;
+        let staged = library.stage(name, staging.path()).map_err(design_error)?;
+        let inspection = self
+            .inspector
+            .inspect_template(&staged.path)
+            .map_err(design_error)?;
+        let facts = inspection.facts();
+        let baseline = authored_template_baseline(&facts).map_err(design_error)?;
+        let checks = check_template_conformance(&facts, baseline.trim);
+        if let Some(problem) = checks.first() {
+            return Err(CoverWorkflowError::InvalidDesign(problem.to_string()));
+        }
+        let mut config = load_cover_config(book_path)
+            .map_err(resource_error)?
+            .unwrap_or_else(|| {
+                CoverConfig::new(
+                    CoverDesignRef {
+                        name: name.to_string(),
+                        sha256: staged.sha256.clone(),
+                    },
+                    CoverPrintSetup::for_authored_design(baseline.trim, baseline.spine_width_mm),
+                )
+            });
+        config.design = CoverDesignRef {
+            name: name.to_string(),
+            sha256: staged.sha256.clone(),
+        };
+        save_cover_config(book_path, &config).map_err(resource_error)?;
+        Ok(config)
     }
 }
 
@@ -504,8 +570,8 @@ fn commit_error(error: IrieBookError) -> CoverWorkflowError {
     }
 }
 
-fn template_error(error: impl std::fmt::Display) -> CoverWorkflowError {
-    CoverWorkflowError::UnreadableTemplate(error.to_string())
+fn design_error(error: impl std::fmt::Display) -> CoverWorkflowError {
+    CoverWorkflowError::InvalidDesign(error.to_string())
 }
 
 fn designcraft_error(error: IrieBookError) -> CoverWorkflowError {
@@ -513,9 +579,7 @@ fn designcraft_error(error: IrieBookError) -> CoverWorkflowError {
         IrieBookError::DesignCraftUnavailable(message) => {
             CoverWorkflowError::MissingExecutable(message)
         }
-        IrieBookError::DesignCraftTemplate(message) => {
-            CoverWorkflowError::UnreadableTemplate(message)
-        }
+        IrieBookError::DesignCraftTemplate(message) => CoverWorkflowError::InvalidDesign(message),
         IrieBookError::DesignCraftMerge(message)
             if message.contains("merged artwork is missing") =>
         {
