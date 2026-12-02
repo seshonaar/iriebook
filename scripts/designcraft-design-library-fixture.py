@@ -123,13 +123,17 @@ def text_frame(doc, rect):
     return result["id"], result["story"]
 
 
-def build(out, name, *, front, wrap, title=True):
-    doc = Doc(out / f"{name}.designcraft")
-    columns = ["Title"]
-    if front:
-        columns.append("FrontArtwork")
-    if wrap:
-        columns.append("WrapArtwork")
+def finish(doc, out, name):
+    # Detach the scratch source; the archive keeps the declared fields.
+    doc.apply(['data.source.remove'])
+    final = out / f"{name}.designcraft"
+    final.write_bytes(doc.path.read_bytes())
+    for stage_file in out.glob(f"{name}.stage*.designcraft"):
+        stage_file.unlink()
+    return final
+
+
+def start(doc, out, name, columns):
     csv_text = ",".join(columns) + "\n" + ",".join(["Sample"] + ["x"] * (len(columns) - 1)) + "\n"
     doc.apply([
         'file.new=' + json.dumps({"units": "points", "width": PAGE_W, "height": PAGE_H,
@@ -140,30 +144,41 @@ def build(out, name, *, front, wrap, title=True):
             "base64": base64.b64encode(csv_text.encode()).decode()}),
     ])
 
-    slot_ids = {}
-    if wrap:
-        slot_ids["WrapArtwork"] = place(
-            doc, out / "wrap-sentinel.png", x=-BLEED, y=-BLEED, width=PAGE_W + 2 * BLEED,
-            name="WrapArtwork")
+
+def build(out, name, *, front, wrap, title=True,
+          front_art="front-sentinel.png", wrap_art="wrap-sentinel.png"):
+    doc = Doc(out / f"{name}.designcraft")
+    columns = ["Title"]
     if front:
-        slot_ids["FrontArtwork"] = place(
-            doc, out / "front-sentinel.png", x=FRONT_X, y=0, width=TRIM_W,
-            name="FrontArtwork")
-    for field, item in slot_ids.items():
-        add_slot(doc, field, item)
+        columns.append("FrontArtwork")
+    if wrap:
+        columns.append("WrapArtwork")
+    start(doc, out, name, columns)
+
+    if wrap:
+        item = place(doc, out / wrap_art, x=-BLEED, y=-BLEED,
+                     width=PAGE_W + 2 * BLEED, name="WrapArtwork")
+        add_slot(doc, "WrapArtwork", item)
+    if front:
+        item = place(doc, out / front_art, x=FRONT_X, y=0, width=TRIM_W,
+                     name="FrontArtwork")
+        add_slot(doc, "FrontArtwork", item)
 
     if title:
-        frame, story = text_frame(doc, [FRONT_X + 20, 40, PAGE_W - 20, 130])
+        _, story = text_frame(doc, [FRONT_X + 20, 40, PAGE_W - 20, 130])
         doc.apply(['data.placeholder.add=' + json.dumps(
             {"field": "Title", "story": story, "at": 0})])
+    return finish(doc, out, name)
 
-    # Detach the scratch source; the archive keeps the declared fields.
-    doc.apply(['data.source.remove'])
-    final = out / f"{name}.designcraft"
-    final.write_bytes(doc.path.read_bytes())
-    for stage_file in out.glob(f"{name}.stage*.designcraft"):
-        stage_file.unlink()
-    return final
+
+def build_slots(out, name, slots):
+    """Author explicit slot placements; `slots` is [(field, image, x, y, width)]."""
+    doc = Doc(out / f"{name}.designcraft")
+    start(doc, out, name, sorted({field for field, *_ in slots}))
+    for field, image, x, y, width in slots:
+        item = place(doc, out / image, x=x, y=y, width=width, name=field)
+        add_slot(doc, field, item)
+    return finish(doc, out, name)
 
 
 def inspect_slots(path):
@@ -199,38 +214,55 @@ def main():
         "NO_WRAP": build(out, "NO_WRAP", front=True, wrap=False),
         "NO_FRONT": build(out, "NO_FRONT", front=False, wrap=True),
         "NO_SLOTS": build(out, "NO_SLOTS", front=False, wrap=False),
-        # The crop design carries the same slots; the split sentinel makes a
-        # swapped back/front obvious even before a picture is merged.
-        "CROP_MARKERS": build(out, "CROP_MARKERS", front=False, wrap=False),
+        # Valid two-slot design whose wrap sentinel is split back/front, so a
+        # wrap-only book's EPUB crop is unambiguous.
+        "CROP_MARKERS": build(out, "CROP_MARKERS", front=True, wrap=True,
+                              wrap_art="wrap-markers.png"),
     }
-    # Replace CROP_MARKERS with a split wrap sentinel.
-    crop = Doc(out / "CROP_MARKERS.designcraft")
-    crop.apply(['file.new=' + json.dumps({"units": "points", "width": PAGE_W, "height": PAGE_H,
-                                          "pages": 1, "facingPages": False, "bleed": BLEED,
-                                          "title": "CROP_MARKERS"}),
-                'data.source.select=' + json.dumps({
-                    "name": "Synthetic field seed.csv",
-                    "base64": base64.b64encode(b"WrapArtwork\nx\n").decode()})])
-    wrap_id = place(crop, out / "wrap-markers.png", x=-BLEED, y=-BLEED,
-                    width=PAGE_W + 2 * BLEED, name="WrapArtwork")
-    add_slot(crop, "WrapArtwork", wrap_id)
-    crop.apply(['data.source.remove'])
-    (out / "CROP_MARKERS.designcraft").write_bytes(crop.path.read_bytes())
-    designs["CROP_MARKERS"] = out / "CROP_MARKERS.designcraft"
-    for stage_file in out.glob("CROP_MARKERS.stage*.designcraft"):
-        stage_file.unlink()
+
+    # Misplaced and duplicate slots: each isolates one placement failure while
+    # the other slot stays valid.
+    invalid = {
+        "FRONT_IN_BACK": build_slots(out, "FRONT_IN_BACK", [
+            ("FrontArtwork", "front-sentinel.png", 40, 20, 392),
+            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+        ]),
+        "WRAP_FRONT_ONLY": build_slots(out, "WRAP_FRONT_ONLY", [
+            ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, TRIM_W),
+            ("WrapArtwork", "wrap-sentinel.png", FRONT_X, 0, TRIM_W),
+        ]),
+        "FRONT_FULL_PAGE": build_slots(out, "FRONT_FULL_PAGE", [
+            ("FrontArtwork", "front-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+        ]),
+        "FRONT_TWICE": build_slots(out, "FRONT_TWICE", [
+            ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, 180),
+            ("FrontArtwork", "front-markers.png", FRONT_X + 200, 0, 232),
+            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+        ]),
+        "WRAP_TWICE": build_slots(out, "WRAP_TWICE", [
+            ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, TRIM_W),
+            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+            ("WrapArtwork", "wrap-markers.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+        ]),
+    }
 
     expected = {"BOTH_SLOTS": ["FrontArtwork", "WrapArtwork"],
                 "NO_WRAP": ["FrontArtwork"],
                 "NO_FRONT": ["WrapArtwork"],
                 "NO_SLOTS": [],
-                "CROP_MARKERS": ["WrapArtwork"]}
+                "CROP_MARKERS": ["FrontArtwork", "WrapArtwork"]}
     for name, path in designs.items():
         slots = [slot for slot in inspect_slots(path)
                  if slot["role"] == "image" and slot["kind"] == "item"]
         fields = sorted(slot["field"] for slot in slots)
         if fields != sorted(expected[name]):
             raise SystemExit(f"{name}: expected {expected[name]}, found {fields}")
+    for name, path in invalid.items():
+        slots = [slot for slot in inspect_slots(path)
+                 if slot["role"] == "image" and slot["kind"] == "item"]
+        if not slots:
+            raise SystemExit(f"{name}: expected image slots, found none")
 
     jpeg(out / "front-sentinel.png", out / "book-front.jpg")
     jpeg(out / "wrap-markers.png", out / "book-wrap.jpg")
@@ -241,6 +273,14 @@ def main():
                  "trim": [TRIM_W, TRIM_H], "spine": SPINE, "front_x": FRONT_X},
         "designs": {name: str(path) for name, path in designs.items()},
         "slots": expected,
+        "invalid_designs": {name: str(path) for name, path in invalid.items()},
+        "invalid_cases": {
+            "FRONT_IN_BACK": "FrontArtwork outside the front panel",
+            "WRAP_FRONT_ONLY": "WrapArtwork not over the page box",
+            "FRONT_FULL_PAGE": "FrontArtwork not inside the front panel",
+            "FRONT_TWICE": "FrontArtwork bound twice",
+            "WRAP_TWICE": "WrapArtwork bound twice",
+        },
         "artwork": {
             "front": str(out / "book-front.jpg"),
             "wrap": str(out / "book-wrap.jpg"),
