@@ -20,14 +20,14 @@ use iriebook::managers::cover_workflow::CoverWorkflow;
 use iriebook::utilities::hash::sha256_hex_bytes;
 use iriebook::utilities::print_cover::{Bleed, PaperbackBinding, PaperbackWrapSpec, SpineWidth};
 use iriebook::utilities::types::PdfPageProfile;
-use iriebook_ui_common::cover_composition::production_workflow;
+use iriebook_ui_common::cover_composition::{production_workflow, workflow_with_executable};
 use iriebook_ui_common::cover_designs_panel::{
     CoverDesignsState, create_design, delete_design, designs_state, duplicate_design,
     open_design_path, rename_design,
 };
 use iriebook_ui_common::cover_panel::{
     CoverPanelFailure, CoverPanelState, CoverSetupInput, adopt_approved_front, associate_design,
-    export_profile_wrap, export_wrap, panel_state, preview_front,
+    export_profile_wrap, export_wrap, panel_state, preview_front, preview_wrap,
     profile_panel_state, save_profile_setup, save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
@@ -878,3 +878,299 @@ fn f6_one_design_edit_reaches_every_naming_book() {
     let designs = designs_state(workspace).unwrap();
     assert_used_by(design_row(&designs, &name), &["book-a", "book-b"]);
 }
+
+// ---- S. Slots and artwork ----------------------------------------------------
+
+fn workflow_without_cli(workspace: &Path, executable: &Path) -> CoverWorkflow {
+    workflow_with_executable(workspace, executable)
+}
+
+/// Copies the book's full-page picture fixture. `cover-wrap.jpg` is the wrap artwork.
+fn give_wrap_art(folder: &Path) {
+    fs::copy(fixture("book-wrap.jpg"), folder.join("cover-wrap.jpg")).unwrap();
+}
+
+fn sample_rgb(path: &Path, x: u32, y: u32) -> (u8, u8, u8) {
+    let output = Command::new("magick")
+        .arg(path)
+        .args(["-crop", &format!("1x1+{x}+{y}"), "-depth", "8", "txt:-"])
+        .output()
+        .expect("magick must run");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let line = text.lines().last().expect("magick pixel line");
+    let start = line.find('(').expect("pixel tuple") + 1;
+    let end = line[start..].find(')').expect("pixel tuple") + start;
+    let channels: Vec<u8> = line[start..end]
+        .split(',')
+        .take(3)
+        .map(|value| value.trim().parse().expect("channel"))
+        .collect();
+    (channels[0], channels[1], channels[2])
+}
+
+fn approx(actual: (u8, u8, u8), expected: (u8, u8, u8), tolerance: u8) -> bool {
+    actual.0.abs_diff(expected.0) <= tolerance
+        && actual.1.abs_diff(expected.1) <= tolerance
+        && actual.2.abs_diff(expected.2) <= tolerance
+}
+
+/// True when the grid inside the rectangle hits `colour` within tolerance.
+fn closer_to(actual: (u8, u8, u8), target: (u8, u8, u8), other: (u8, u8, u8)) -> bool {
+    let distance = |a: (u8, u8, u8), b: (u8, u8, u8)| {
+        let d = |x: u8, y: u8| (f64::from(x) - f64::from(y)).powi(2);
+        (d(a.0, b.0) + d(a.1, b.1) + d(a.2, b.2)).sqrt()
+    };
+    distance(actual, target) < distance(actual, other)
+}
+
+fn region_has(
+    path: &Path,
+    x0: u32,
+    y0: u32,
+    x1: u32,
+    y1: u32,
+    colour: (u8, u8, u8),
+    tolerance: u8,
+) -> bool {
+    let mut y = y0;
+    while y < y1 {
+        let mut x = x0;
+        while x < x1 {
+            if approx(sample_rgb(path, x, y), colour, tolerance) {
+                return true;
+            }
+            x += ((x1 - x0) / 6).max(1);
+        }
+        y += ((y1 - y0) / 6).max(1);
+    }
+    false
+}
+
+fn rasterize(pdf: &Path, prefix: &Path) -> PathBuf {
+    let output = Command::new("pdftoppm")
+        .args(["-png", "-r", "72", "-singlefile"])
+        .arg(pdf)
+        .arg(prefix)
+        .output()
+        .expect("pdftoppm must run");
+    assert!(
+        output.status.success(),
+        "pdftoppm failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    prefix.with_extension("png")
+}
+
+fn config_path(folder: &Path) -> PathBuf {
+    folder.join(".iriebook/covers/config.json")
+}
+
+fn assert_association_refused(fixture_name: &str) {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    let name = install_design(workspace, fixture_name);
+    let folder = book_folder(workspace, "book-a");
+    give_front_art(&folder);
+    give_wrap_art(&folder);
+    let workflow = workflow_for(workspace);
+    assert_code(
+        associate_design(&workflow, &manuscript(&folder), &name),
+        "invalid_design",
+    );
+    assert!(
+        !config_path(&folder).exists(),
+        "a failed association must not be persisted"
+    );
+}
+
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s1a_missing_slots_are_refused_at_association() {
+    assert_association_refused("NO_WRAP");
+    assert_association_refused("NO_FRONT");
+    assert_association_refused("NO_SLOTS");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s1b_misplaced_front_slots_are_refused_at_association() {
+    assert_association_refused("FRONT_IN_BACK");
+    assert_association_refused("FRONT_FULL_PAGE");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s1c_misplaced_wrap_slots_are_refused_at_association() {
+    assert_association_refused("WRAP_FRONT_ONLY");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s1d_duplicate_slots_are_refused_at_association() {
+    assert_association_refused("FRONT_TWICE");
+    assert_association_refused("WRAP_TWICE");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s1e_a_slot_with_the_text_role_is_refused() {
+    assert_association_refused("FRONT_TEXT_ROLE");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s2_both_slots_substitute_absolute_book_paths() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    let name = install_design(workspace, "BOTH_SLOTS");
+    let digest = sha_file(&design_path(workspace, &name));
+    // A path with a space proves the merge receives a usable absolute path.
+    let folder = book_folder(workspace, "book with space");
+    give_front_art(&folder);
+    give_wrap_art(&folder);
+    let workflow = workflow_for(workspace);
+    associate_design(&workflow, &manuscript(&folder), &name).unwrap();
+    save_setup(
+        &manuscript(&folder),
+        workspace,
+        &base_input("320"),
+    )
+    .unwrap();
+
+    let preview = preview_front(&workflow, &manuscript(&folder)).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+    assert_eq!(preview.design_sha256, digest);
+    let front = sample_rgb(Path::new(&preview.path), 432, 648);
+    assert!(
+        closer_to(front, (255, 0, 255), (255, 140, 0)),
+        "the book front picture must replace the design sentinel: {front:?}"
+    );
+
+    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    let raster = rasterize(Path::new(&wrap.path), &root.path().join("wrap-s2"));
+    let magenta = sample_rgb(&raster, 800, 300);
+    let red = sample_rgb(&raster, 100, 300);
+    assert!(
+        approx(red, (220, 30, 30), 30),
+        "back picture marker missing: {red:?}"
+    );
+    assert!(
+        closer_to(magenta, (255, 0, 255), (220, 30, 30)),
+        "front picture marker missing: {magenta:?}"
+    );
+    assert!(
+        !region_has(&raster, 50, 100, 400, 600, (0, 255, 255), 30),
+        "the cyan design wrap sentinel must be replaced"
+    );
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s3_a_blank_slot_stays_blank() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    let name = install_design(workspace, "BOTH_SLOTS");
+    let folder = book_folder(workspace, "front-only");
+    give_front_art(&folder); // no cover-wrap.jpg
+    let workflow = workflow_for(workspace);
+    associate_design(&workflow, &manuscript(&folder), &name).unwrap();
+    save_setup(
+        &manuscript(&folder),
+        workspace,
+        &base_input("320"),
+    )
+    .unwrap();
+
+    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    let raster = rasterize(Path::new(&wrap.path), &root.path().join("wrap-s3"));
+    // The intentional blank is white (no design background in the fixture). The
+    // accompanying merge warning is informational; warnings must not be required
+    // to be empty.
+    let back = sample_rgb(&raster, 100, 300);
+    assert!(
+        approx(back, (255, 255, 255), 20),
+        "a blank wrap slot must stay blank, saw {back:?}"
+    );
+    assert!(
+        !region_has(&raster, 30, 80, 430, 620, (0, 255, 255), 30),
+        "the cyan wrap sentinel must be blanked"
+    );
+    assert!(
+        !region_has(&raster, 30, 80, 430, 620, (220, 30, 30), 30),
+        "no wrap picture was supplied"
+    );
+    let front = sample_rgb(&raster, 800, 300);
+    assert!(
+        closer_to(front, (255, 0, 255), (255, 140, 0)),
+        "front picture missing: {front:?}"
+    );
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s4_no_artwork_is_refused_before_the_cli_runs() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    let name = install_design(workspace, "BOTH_SLOTS");
+    let folder = book_folder(workspace, "empty");
+    let workflow = workflow_for(workspace);
+    associate_design(&workflow, &manuscript(&folder), &name).unwrap();
+
+    let missing_cli = workflow_without_cli(
+        workspace,
+        &root.path().join("no-such-designcraft-cli"),
+    );
+    assert_code(
+        preview_front(&missing_cli, &manuscript(&folder)),
+        "missing_artwork",
+    );
+    save_setup(
+        &manuscript(&folder),
+        workspace,
+        &base_input("320"),
+    )
+    .unwrap();
+    assert_code(
+        export_wrap(&missing_cli, &manuscript(&folder), 320),
+        "missing_artwork",
+    );
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn s5_a_wrap_only_book_yields_the_front_crop_of_its_full_picture() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    let name = install_design(workspace, "CROP_MARKERS");
+    let folder = book_folder(workspace, "wrap-only");
+    give_wrap_art(&folder); // no cover.jpg
+    let workflow = workflow_for(workspace);
+    associate_design(&workflow, &manuscript(&folder), &name).unwrap();
+
+    let preview = preview_front(&workflow, &manuscript(&folder)).unwrap();
+    assert_eq!((preview.width_px, preview.height_px), (864, 1296));
+    let pixels = Path::new(&preview.path);
+    let front = sample_rgb(pixels, 432, 648);
+    assert!(
+        approx(front, (30, 190, 60), 25),
+        "the front crop must be the front region of the wrap picture: {front:?}"
+    );
+    assert!(
+        !region_has(pixels, 80, 200, 780, 1100, (220, 30, 30), 30),
+        "the back marker must not leak into the front crop"
+    );
+    assert!(
+        !region_has(pixels, 80, 200, 780, 1100, (255, 140, 0), 30),
+        "the design front sentinel must be blank"
+    );
+}
+
+// ---- C. Rendering and freshness ---------------------------------------------
+
+
+
+
+
+
+
