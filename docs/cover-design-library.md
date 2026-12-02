@@ -88,7 +88,11 @@ bounds travel in the fact so the engine never reads the DesignCraft archive.
 `TemplateField` keeps the source `kind` for completeness. Placement is one
 engine rule used by association and every inspection: `FrontArtwork` bound
 exactly once to a frame inside the front panel, `WrapArtwork` bound exactly once
-to a frame over the page box.
+to a frame over the page box. The bundled starter binds both slots.
+
+The spine group is optional. Background, back, front, and the two folds define
+the wrap; a design without a spine group simply has no spine text or lines, and
+no spine safety check.
 
 Authoring needs a data source to declare the fields; the placeholder then
 survives `data.source.remove` and a save, so a design carries no CSV dependency.
