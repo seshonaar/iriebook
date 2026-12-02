@@ -201,6 +201,58 @@ fn inspection_reads_grouped_children_for_spine_roles() {
 
 #[cfg(unix)]
 #[test]
+fn inspection_reads_group_content_items_for_slots_stories_and_spine_frames() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let results = inspection_results(
+        1,
+        false,
+        json!([
+            {"orientation":"vertical","position":432.0},
+            {"orientation":"vertical","position":468.0}
+        ]),
+        json!([
+            {"name":"back","kind":"<group>","bounds":[0.0,0.0,432.0,648.0],
+             "content":{"items":[]}},
+            {"name":"front","kind":"<group>","bounds":[468.0,0.0,900.0,648.0],
+             "content":{"items":[
+                {"id":11,"name":"Replace this picture","kind":"<rectangle>",
+                 "bounds":[486.0,0.0,918.0,648.0],"story":77}
+             ]}},
+            {"name":"spine","kind":"<group>","bounds":[432.0,0.0,468.0,648.0],
+             "content":{"items":[
+                {"id":21,"name":"Spine Title","kind":"<text frame>",
+                 "bounds":[435.0,89.0,465.0,493.0],"story":78}
+             ]}},
+            {"name":"background","kind":"<rectangle>","bounds":[-9.0,-9.0,909.0,657.0]}
+        ]),
+        default_fields(),
+        json!([]),
+        json!([]),
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &cli_script(&results)));
+
+    let inspection = cli.inspect_template(&template).unwrap();
+    let front = inspection
+        .panels
+        .iter()
+        .find(|panel| panel.name == "Replace this picture")
+        .expect("content item front frame");
+    assert_eq!(front.id, Some(11));
+    assert_eq!(front.role, Some(PanelRole::Front));
+    assert_eq!(front.bounds_pt, Some([486.0, 0.0, 918.0, 648.0]));
+    assert!(inspection.story_ids.contains(&77));
+    assert!(inspection.story_ids.contains(&78));
+
+    let artwork = crate::utilities::cover_template::front_artwork(&inspection.panels)
+        .expect("front artwork frame from content items");
+    assert_eq!(artwork.id, 11);
+    let frames = spine_frames_from_facts(&inspection.facts());
+    assert!(frames.iter().any(|frame| frame.name == "Spine Title"));
+}
+
+#[cfg(unix)]
+#[test]
 fn unnamed_spine_text_children_still_reach_the_safe_area_check() {
     let directory = TempDir::new().unwrap();
     let template = valid_template(&directory);
@@ -467,7 +519,9 @@ fn bundled_cover_starter_is_a_conformant_template() {
             ("Series", 1),
             ("VolumeDisplay", 2),
             ("Author", 3),
-            ("Blurb", 1)
+            ("Blurb", 1),
+            ("FrontArtwork", 1),
+            ("WrapArtwork", 1)
         ]
     );
     assert!(

@@ -1054,8 +1054,29 @@ fn collect_panels(
             });
         }
         collect_panels(&item.items, own_role, output);
-        collect_panels(&item.children, own_role, output);
+        let nested = nested_items(item);
+        collect_panels(&nested, own_role, output);
     }
+}
+
+/// Children may arrive under `children` (older inspect shape) or under a
+/// group's `content.items` (the authored archive shape). Prefer `children`
+/// when present so the same object is never collected twice.
+fn nested_items(item: &RawItem) -> Vec<RawItem> {
+    if !item.children.is_empty() {
+        return item.children.clone();
+    }
+    item.content
+        .as_ref()
+        .and_then(|content| content.get("items"))
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| serde_json::from_value(item.clone()).ok())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn is_text_frame_kind(kind: &str) -> bool {
@@ -1076,7 +1097,8 @@ fn collect_story_ids(items: &[RawItem], output: &mut Vec<u64>) {
             output.push(story);
         }
         collect_story_ids(&item.items, output);
-        collect_story_ids(&item.children, output);
+        let nested = nested_items(item);
+        collect_story_ids(&nested, output);
     }
 }
 
@@ -1102,7 +1124,7 @@ struct RawSpread {
     items: Vec<RawItem>,
 }
 
-#[derive(Debug, Default, Deserialize)]
+#[derive(Debug, Default, Clone, Deserialize)]
 #[serde(default)]
 struct RawItem {
     id: Option<u64>,
@@ -1112,6 +1134,8 @@ struct RawItem {
     story: Option<u64>,
     items: Vec<RawItem>,
     children: Vec<RawItem>,
+    /// Group content; `items` is the authored archive shape.
+    content: Option<Value>,
 }
 
 #[derive(Debug, Default, Deserialize)]
