@@ -11,8 +11,8 @@
 use crate::resource_access::command;
 use crate::utilities::cover_metadata::{CoverMergeFields, VOLUME_DISPLAY_FIELD};
 use crate::utilities::cover_template::{
-    FRONT_ARTWORK_FIELD, TemplateFacts, TemplateField, TemplatePanelFact,
-    TemplatePlaceholderFact, WRAP_ARTWORK_FIELD, panel_role_from_name,
+    FRONT_ARTWORK_FIELD, TemplateFacts, TemplateField, TemplatePanelFact, TemplatePlaceholderFact,
+    WRAP_ARTWORK_FIELD, panel_role_from_name,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{PanelRole, WrapTransformPlan};
@@ -297,19 +297,23 @@ fn merge_payload(merge: &CoverMergeFields) -> Value {
     // key would leave the design-time placeholder in place.
     row.insert(
         FRONT_ARTWORK_FIELD.to_string(),
-        json!(merge
-            .front_artwork
-            .as_ref()
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_default()),
+        json!(
+            merge
+                .front_artwork
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        ),
     );
     row.insert(
         WRAP_ARTWORK_FIELD.to_string(),
-        json!(merge
-            .wrap_artwork
-            .as_ref()
-            .map(|path| path.to_string_lossy().into_owned())
-            .unwrap_or_default()),
+        json!(
+            merge
+                .wrap_artwork
+                .as_ref()
+                .map(|path| path.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        ),
     );
     json!({ "rows": [Value::Object(row)] })
 }
