@@ -19,7 +19,8 @@ serves and its edits are reviewed in the workspace's own history.
 | Owner | Artifact |
 | --- | --- |
 | Workspace | `designs/<name>.designcraft` |
-| Book | `cover.jpg` (front artwork), `cover-wrap.jpg` (full artwork), metadata, `cover.yaml` |
+| Book | `cover-art.jpg` (raw front), `cover-wrap.jpg` (raw full artwork), metadata, `cover.yaml` |
+| Book | `cover.jpg` (effective ebook cover, and raw-front fallback when `cover-art.jpg` is absent) |
 | Book | `.iriebook/covers/config.json` (design name, print setup, snapshots) |
 | Book | rendered artifacts (`cover.jpg` adoption, profile `wrap.pdf` files) |
 
@@ -34,8 +35,9 @@ development workbooks keep their files but nothing reads them.
 │   ├── irie-canonical.designcraft
 │   └── irie-noir.designcraft
 ├── book-a/
-│   ├── cover.jpg
+│   ├── cover-art.jpg
 │   ├── cover-wrap.jpg
+│   ├── cover.jpg
 │   └── .iriebook/covers/config.json
 └── book-b/…
 ```
@@ -161,7 +163,7 @@ Stable codes consumed by the desktop surface:
 | `invalid_design` | unreadable archive, failed conformance, or a missing or misplaced image slot |
 | `design_exists` | create, duplicate, or rename target already exists |
 | `design_in_use` | rename or delete while a workspace book names the design |
-| `missing_artwork` | neither `cover.jpg` nor `cover-wrap.jpg` exists; refused before DesignCraft runs |
+| `missing_artwork` | none of `cover-art.jpg`, `cover.jpg`, or `cover-wrap.jpg` exists; refused before DesignCraft runs |
 | `missing_executable` | DesignCraft is unavailable, for association or rendering |
 
 `invalid_design` replaces `unreadable_template`; `no_design` replaces
