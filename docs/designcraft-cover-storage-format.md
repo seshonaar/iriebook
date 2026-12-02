@@ -1,6 +1,6 @@
 # DesignCraft cover storage format
 
-Status: version 1 draft, design-review candidate. This is the book-local data
+Status: version 2, design-review candidate. This is the book-local data
 contract, not the renderer contract. The workspace design library is specified
 in `cover-design-library.md`.
 
@@ -56,12 +56,12 @@ top-level print fields remain for compatibility with unscoped exports; they
 are not used by the EPUB crop or by either profile. All outputs share the
 single top-level design reference.
 
-## `config.json` version 1
+## `config.json` version 2
 
 ```json
 {
   "format": "iriebook-designcraft-cover",
-  "version": 1,
+  "version": 2,
   "design": {
     "name": "irie-canonical",
     "sha256": "64 lowercase hex characters"
@@ -98,6 +98,8 @@ single top-level design reference.
       "minimum_spine_lettering_mm": 6.35,
       "spine": { "kind": "given", "width_mm": 12.7 },
       "design_sha256": "64 lowercase hex characters",
+      "front_artwork_sha256": "64 lowercase hex characters, or empty",
+      "wrap_artwork_sha256": "64 lowercase hex characters, or empty",
       "metadata": {
         "title": "…",
         "series": "",
@@ -138,7 +140,8 @@ never stores GSM or infers thickness from paper weight.
 ## Rules
 
 - The config version is checked before use. An unknown version is an actionable
-  refusal; this draft never guesses.
+  refusal; this draft never guesses. A pre-release version-1 file that still
+  names `template` is refused with a "choose a design again" message.
 - Design identity is the name plus the SHA-256 of the file it named when the
   front was last previewed or adopted. The digest is a freshness token, never a
   lock: a changed design makes artifacts stale, it is not an error.
@@ -214,8 +217,10 @@ compare individual fields.
 
 ## Relationship to existing cover files
 
-- `cover.jpg` at the book root is the front artwork for the EPUB and the front
-  panel.
+- `cover-art.jpg` at the book root is the raw front artwork for the EPUB and
+  the front panel.
+- `cover.jpg` at the book root is the effective ebook cover, and the raw front
+  fallback for books without `cover-art.jpg`. Adoption writes only this file.
 - `cover-wrap.jpg` at the book root is the full raw artwork with no spine trace.
 - A PDF profile's `cover.jpg` / `printcover.jpg` remain that profile's artwork.
 - `.iriebook/covers/exports/wrap.pdf` is a separate paperback wrap artifact.

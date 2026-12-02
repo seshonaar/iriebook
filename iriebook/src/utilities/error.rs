@@ -130,6 +130,10 @@ pub enum IrieBookError {
     #[error("Cover design problem: {0}")]
     CoverDesign(String),
 
+    /// The book has no raw cover artwork to render.
+    #[error("Cover artwork problem: {0}")]
+    CoverArtwork(String),
+
     /// The persisted cover config changed while an export was in flight.
     #[error("Cover export conflict: {0}")]
     CoverExportConflict(String),

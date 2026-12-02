@@ -10,6 +10,7 @@ use crate::engines::print_cover::{
     spine_frames_from_facts, wrap_transform_plan,
 };
 use crate::resource_access::cover_artifacts;
+use crate::resource_access::cover_artwork::{self, StagedArtwork};
 use crate::resource_access::cover_store::{
     commit_wrap_export, load_cover_config, save_cover_config,
 };
@@ -79,9 +80,13 @@ impl InteriorFactsSource for OperatorInteriorFacts {
 #[derive(Debug, Error)]
 pub enum CoverWorkflowError {
     #[error("No cover design is chosen")]
+    NoDesign,
+    #[error("The chosen cover design is missing from the workspace")]
     MissingDesign,
     #[error("Cover design cannot be used: {0}")]
     InvalidDesign(String),
+    #[error("The book has no cover picture to render")]
+    MissingArtwork,
     #[error("DesignCraft is unavailable: {0}")]
     MissingExecutable(String),
     #[error("Text does not fit the cover: {0}")]
@@ -102,8 +107,10 @@ impl CoverWorkflowError {
     /// Stable code consumed by the desktop error surface.
     pub fn code(&self) -> &'static str {
         match self {
+            Self::NoDesign => "no_design",
             Self::MissingDesign => "missing_design",
             Self::InvalidDesign(_) => "invalid_design",
+            Self::MissingArtwork => "missing_artwork",
             Self::MissingExecutable(_) => "missing_executable",
             Self::Overset(_) => "overset",
             Self::SpineSafety(_) => "spine_safety",
@@ -128,6 +135,7 @@ struct LoadedDesign {
     config: CoverConfig,
     _staging: tempfile::TempDir,
     staged: StagedDesign,
+    artwork: StagedArtwork,
     inspection: DesignCraftInspection,
     baseline: TemplateBaseline,
 }
@@ -161,16 +169,25 @@ impl CoverWorkflow {
         merge: &CoverMergeFields,
     ) -> Result<CoverPreview, CoverWorkflowError> {
         let loaded = self.load_design(book_path)?;
+        let mut merge = merge.clone();
+        merge.front_artwork = loaded.artwork.front.clone();
+        merge.wrap_artwork = loaded.artwork.wrap.clone();
         let work_dir = cover_artifacts::preview_dir(book_path).map_err(resource_error)?;
         let raw = work_dir.join("front-bleed.png");
         let render = self
             .front
-            .render_front_png(&loaded.staged.path, &raw, merge, PREVIEW_SCALE)
+            .render_front_png(&loaded.staged.path, &raw, &merge, PREVIEW_SCALE)
             .map_err(designcraft_error)?;
         if !render.merge.missing_images.is_empty() {
             return Err(CoverWorkflowError::ResourceFailure(format!(
                 "merged artwork is missing: {}",
-                render.merge.missing_images.join(", ")
+                render
+                    .merge
+                    .missing_images
+                    .iter()
+                    .map(|image| image.label())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )));
         }
 
@@ -194,8 +211,12 @@ impl CoverWorkflow {
         let output = work_dir.join("front.png");
         cover_artifacts::crop_front(&raw, &output, crop)
             .map_err(|error| CoverWorkflowError::RenderFailed(error.to_string()))?;
-        cover_artifacts::write_preview_design_sha256(book_path, &loaded.staged.sha256)
-            .map_err(resource_error)?;
+        cover_artifacts::write_preview_record(
+            book_path,
+            &loaded.staged.sha256,
+            &loaded.artwork.front_sha256,
+        )
+        .map_err(resource_error)?;
 
         Ok(CoverPreview {
             path: output,
@@ -249,7 +270,7 @@ impl CoverWorkflow {
         }
         .map_err(resource_error)?
         .join("wrap-preview.pdf");
-        let (_, _, temporary, _) =
+        let (_, _, temporary, _, _, _) =
             self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         if let Err(error) = cover_artifacts::publish_generated(book_path, &temporary, &destination)
         {
@@ -281,7 +302,7 @@ impl CoverWorkflow {
         }
         .map_err(resource_error)?
         .join("wrap.pdf");
-        let (mut config, interior, temporary, design_sha256) =
+        let (mut config, interior, temporary, design_sha256, front_artwork_sha256, wrap_artwork_sha256) =
             self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         let expected = config.clone();
         let (setup, count, last_export) = match profile {
@@ -309,6 +330,8 @@ impl CoverWorkflow {
             snapshot: CoverExportSnapshot::from_inputs(
                 setup,
                 &design_sha256,
+                &front_artwork_sha256,
+                &wrap_artwork_sha256,
                 interior.page_count,
                 CoverMetadataSnapshot::from(merge),
             ),
@@ -329,7 +352,7 @@ impl CoverWorkflow {
         page_count: Option<u32>,
         destination: &Path,
         profile: Option<PdfPageProfile>,
-    ) -> Result<(CoverConfig, InteriorFacts, PathBuf, String), CoverWorkflowError> {
+    ) -> Result<(CoverConfig, InteriorFacts, PathBuf, String, String, String), CoverWorkflowError> {
         let loaded = self.load_design(book_path)?;
         let print_setup = match profile {
             Some(profile) => {
@@ -408,12 +431,15 @@ impl CoverWorkflow {
             return Err(CoverWorkflowError::SpineSafety(messages));
         }
 
+        let mut merge = merge.clone();
+        merge.front_artwork = loaded.artwork.front.clone();
+        merge.wrap_artwork = loaded.artwork.wrap.clone();
         let temporary =
             cover_artifacts::temporary_sibling(book_path, destination).map_err(resource_error)?;
         let render = match self.wrap.render_wrap_pdf(
             &loaded.staged.path,
             &temporary,
-            merge,
+            &merge,
             &loaded.inspection,
             &plan,
         ) {
@@ -470,13 +496,20 @@ impl CoverWorkflow {
                     .unwrap_or_else(|| "PDF validation failed".to_string()),
             ));
         }
-        Ok((loaded.config, interior, temporary, loaded.staged.sha256))
+        Ok((
+            loaded.config,
+            interior,
+            temporary,
+            loaded.staged.sha256,
+            loaded.artwork.front_sha256,
+            loaded.artwork.wrap_sha256,
+        ))
     }
 
     fn load_design(&self, book_path: &Path) -> Result<LoadedDesign, CoverWorkflowError> {
         let config = load_cover_config(book_path)
             .map_err(resource_error)?
-            .ok_or(CoverWorkflowError::MissingDesign)?;
+            .ok_or(CoverWorkflowError::NoDesign)?;
         let library = CoverDesignLibrary::new(&self.workspace);
         if !library.exists(&config.design.name) {
             return Err(CoverWorkflowError::MissingDesign);
@@ -488,6 +521,11 @@ impl CoverWorkflow {
         let staged = library
             .stage(&config.design.name, staging.path())
             .map_err(design_error)?;
+        let artwork = cover_artwork::stage(book_path, &staging.path().join("artwork"))
+            .map_err(|error| match error {
+                IrieBookError::CoverArtwork(_) => CoverWorkflowError::MissingArtwork,
+                other => resource_error(other),
+            })?;
         let inspection = self
             .inspector
             .inspect_template(&staged.path)
@@ -503,6 +541,7 @@ impl CoverWorkflow {
             config,
             _staging: staging,
             staged,
+            artwork,
             inspection,
             baseline,
         })

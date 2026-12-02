@@ -2,7 +2,8 @@
 
 > **Planned change (2026-12-02).** The book-local template copy is being replaced
 > by a workspace design library: designs live in `<workspace>/designs/` and a
-> book associates one by name, supplying only `cover.jpg` and `cover-wrap.jpg`.
+> book associates one by name, supplying raw `cover-art.jpg` (or `cover.jpg` as
+> the fallback) and `cover-wrap.jpg`. Adoption writes `cover.jpg`.
 > The steps below describe the current development build until that lands. See
 > `../cover-design-library.md`.
 

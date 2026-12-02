@@ -5,7 +5,15 @@ use std::collections::BTreeMap;
 
 pub const COVER_FIELDS_FILE: &str = "cover.yaml";
 pub const VOLUME_DISPLAY_FIELD: &str = "VolumeDisplay";
-const RESERVED_FIELDS: [&str; 5] = ["Title", "Series", "Volume", "Author", "Blurb"];
+const RESERVED_FIELDS: [&str; 7] = [
+    "Title",
+    "Series",
+    "Volume",
+    "Author",
+    "Blurb",
+    crate::utilities::cover_template::FRONT_ARTWORK_FIELD,
+    crate::utilities::cover_template::WRAP_ARTWORK_FIELD,
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CoverMergeFields {
@@ -17,6 +25,11 @@ pub struct CoverMergeFields {
     /// Book-local cover fields from `cover.yaml`, keyed by their exact
     /// DesignCraft merge-field names.
     pub extras: BTreeMap<String, String>,
+    /// Absolute paths to the staged raw artwork for this render. `None` is sent
+    /// as the intentional blank. These are render inputs, not metadata, and do
+    /// not enter metadata snapshots.
+    pub front_artwork: Option<std::path::PathBuf>,
+    pub wrap_artwork: Option<std::path::PathBuf>,
 }
 
 impl CoverMergeFields {
@@ -28,6 +41,8 @@ impl CoverMergeFields {
             author: author.into(),
             blurb: None,
             extras: BTreeMap::new(),
+            front_artwork: None,
+            wrap_artwork: None,
         }
     }
 
@@ -39,6 +54,8 @@ impl CoverMergeFields {
             author: metadata.author.clone(),
             blurb,
             extras: BTreeMap::new(),
+            front_artwork: None,
+            wrap_artwork: None,
         }
     }
 

@@ -224,6 +224,7 @@ fn setup_input() -> CoverSetupInput {
 }
 
 fn save_template_and_setup(book: &Path, directory: &TempDir) -> CoverPanelState {
+    std::fs::write(directory.path().join("cover-art.jpg"), b"front").unwrap();
     std::fs::create_dir_all(directory.path().join("designs")).unwrap();
     std::fs::write(
         directory.path().join("designs/canonical.designcraft"),

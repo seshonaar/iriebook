@@ -11,7 +11,8 @@
 use crate::resource_access::command;
 use crate::utilities::cover_metadata::{CoverMergeFields, VOLUME_DISPLAY_FIELD};
 use crate::utilities::cover_template::{
-    TemplateFacts, TemplateField, TemplatePanelFact, TemplatePlaceholderFact, panel_role_from_name,
+    FRONT_ARTWORK_FIELD, TemplateFacts, TemplateField, TemplatePanelFact,
+    TemplatePlaceholderFact, WRAP_ARTWORK_FIELD, panel_role_from_name,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{PanelRole, WrapTransformPlan};
@@ -85,11 +86,24 @@ pub struct DesignCraftInspection {
     pub links: Vec<DesignCraftLinkStatus>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct MissingMergeImage {
+    pub field: String,
+    pub path: String,
+    pub record: u32,
+}
+
+impl MissingMergeImage {
+    pub fn label(&self) -> String {
+        format!("{}: {}", self.field, self.path)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct DesignCraftMergeSummary {
     pub records: u32,
     pub pages: u32,
-    pub missing_images: Vec<String>,
+    pub missing_images: Vec<MissingMergeImage>,
     pub overset_stories: u32,
     pub warnings: Vec<String>,
 }
@@ -278,6 +292,24 @@ fn merge_payload(merge: &CoverMergeFields) -> Value {
     row.insert(
         VOLUME_DISPLAY_FIELD.to_string(),
         json!(merge.volume_display()),
+    );
+    // Always present: an absent picture is the intentional blank. An omitted
+    // key would leave the design-time placeholder in place.
+    row.insert(
+        FRONT_ARTWORK_FIELD.to_string(),
+        json!(merge
+            .front_artwork
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default()),
+    );
+    row.insert(
+        WRAP_ARTWORK_FIELD.to_string(),
+        json!(merge
+            .wrap_artwork
+            .as_ref()
+            .map(|path| path.to_string_lossy().into_owned())
+            .unwrap_or_default()),
     );
     json!({ "rows": [Value::Object(row)] })
 }
@@ -744,10 +776,15 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
             })?,
             "data.merge",
         )?;
-        if !raw.missing_images.is_empty() {
+        let missing_images = resolved_missing_images(raw.missing_images);
+        if !missing_images.is_empty() {
             return Err(IrieBookError::DesignCraftMerge(format!(
                 "merged artwork is missing: {}",
-                raw.missing_images.join(", ")
+                missing_images
+                    .iter()
+                    .map(MissingMergeImage::label)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )));
         }
         let (width_px, height_px) = png_dimensions(output)?;
@@ -759,7 +796,7 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
             merge: DesignCraftMergeSummary {
                 records: raw.records,
                 pages: raw.pages,
-                missing_images: raw.missing_images,
+                missing_images,
                 overset_stories: raw.overset_stories,
                 warnings: raw.warnings,
             },
@@ -888,10 +925,15 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         } else {
             overset_details.len() as u32
         };
-        if !merged.missing_images.is_empty() {
+        let missing_images = resolved_missing_images(merged.missing_images);
+        if !missing_images.is_empty() {
             return Err(IrieBookError::DesignCraftMerge(format!(
                 "merged artwork is missing: {}",
-                merged.missing_images.join(", ")
+                missing_images
+                    .iter()
+                    .map(MissingMergeImage::label)
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )));
         }
         let exported: RawPdfExport = from_value(
@@ -1141,12 +1183,19 @@ struct RawStory {
     overset_chars: Option<u64>,
 }
 
+fn resolved_missing_images(entries: Vec<MissingMergeImage>) -> Vec<MissingMergeImage> {
+    entries
+        .into_iter()
+        .filter(|entry| !entry.path.is_empty())
+        .collect()
+}
+
 #[derive(Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 struct RawMergeResult {
     records: u32,
     pages: u32,
-    missing_images: Vec<String>,
+    missing_images: Vec<MissingMergeImage>,
     overset_stories: u32,
     warnings: Vec<String>,
 }

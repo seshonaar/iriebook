@@ -106,8 +106,13 @@ template vocabulary.
 
 ## Rendering
 
-- `FrontArtwork` receives an absolute path to `cover.jpg` when it exists.
+- `FrontArtwork` receives an absolute path to the raw front: `cover-art.jpg`
+  when it exists, else `cover.jpg` (the effective cover and the fallback for
+  books that never had a separate raw front).
 - `WrapArtwork` receives an absolute path to `cover-wrap.jpg` when it exists.
+- Adoption writes `cover.jpg` only. It never overwrites `cover-art.jpg`, so a
+  later render cannot print the title over the title already burned into the
+  adopted cover.
 - Both keys are always sent; an absent picture is the empty string, which
   blanks the slot. An omitted key is not equivalent: DesignCraft leaves the
   design-time placeholder in place, and unknown keys are ignored silently.
@@ -192,6 +197,9 @@ say so.
   front preview/adoption.
 - Each wrap snapshot records the design digest beside its settings and page
   count; the per-profile freshness rules already compare snapshots.
+- Each wrap snapshot also records `front_artwork_sha256` and
+  `wrap_artwork_sha256`; the preview record carries the front digest. Editing a
+  picture stales the preview and both wraps.
 - A changed digest makes the ebook preview and both profile wraps stale; a
   re-render refreshes them.
 - A render stages the design once and hashes the staged bytes; the renderer

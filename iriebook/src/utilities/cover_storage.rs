@@ -9,10 +9,16 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const COVER_FORMAT: &str = "iriebook-designcraft-cover";
-pub const COVER_VERSION: u64 = 1;
+pub const COVER_VERSION: u64 = 2;
 pub const COVER_GEOMETRY_VERSION: u32 = 1;
 pub const COVER_RENDER_CONTRACT_VERSION: u32 = 1;
 pub const COVER_CONFIG_PATH: &str = ".iriebook/covers/config.json";
+/// Raw front artwork; falls back to the effective `cover.jpg` when absent.
+pub const COVER_FRONT_ARTWORK_PATH: &str = "cover-art.jpg";
+/// Raw full artwork with no spine trace.
+pub const COVER_WRAP_ARTWORK_PATH: &str = "cover-wrap.jpg";
+/// Effective ebook cover, and the legacy raw front.
+pub const COVER_EFFECTIVE_PATH: &str = "cover.jpg";
 pub const COVER_EXPORT_PATH: &str = ".iriebook/covers/exports/wrap.pdf";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,6 +171,11 @@ pub struct CoverExportSnapshot {
     pub geometry_version: u32,
     pub render_contract_version: u32,
     pub design_sha256: String,
+    /// Digests of the staged raw pictures this artifact was rendered from.
+    #[serde(default)]
+    pub front_artwork_sha256: String,
+    #[serde(default)]
+    pub wrap_artwork_sha256: String,
     pub metadata: CoverMetadataSnapshot,
 }
 
@@ -173,6 +184,8 @@ impl CoverExportSnapshot {
     pub fn from_inputs(
         setup: &CoverPrintSetup,
         design_sha256: &str,
+        front_artwork_sha256: &str,
+        wrap_artwork_sha256: &str,
         page_count: u32,
         metadata: CoverMetadataSnapshot,
     ) -> Self {
@@ -186,6 +199,8 @@ impl CoverExportSnapshot {
             geometry_version: COVER_GEOMETRY_VERSION,
             render_contract_version: COVER_RENDER_CONTRACT_VERSION,
             design_sha256: design_sha256.to_string(),
+            front_artwork_sha256: front_artwork_sha256.to_string(),
+            wrap_artwork_sha256: wrap_artwork_sha256.to_string(),
             metadata,
         }
     }

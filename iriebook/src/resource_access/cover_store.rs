@@ -86,6 +86,12 @@ pub fn load_cover_config(book_path: &Path) -> Result<Option<CoverConfig>, IrieBo
         source,
     })?;
     let config: CoverConfig = serde_json::from_slice(&bytes).map_err(|error| {
+        if String::from_utf8_lossy(&bytes).contains("\"template\"") {
+            return IrieBookError::CoverStorage(format!(
+                "{} was saved by the book-local template build; delete it and choose a design again",
+                path.display()
+            ));
+        }
         IrieBookError::CoverStorage(format!(
             "{} is not a valid cover config: {error}",
             path.display()

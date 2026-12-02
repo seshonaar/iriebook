@@ -33,6 +33,8 @@ fn snapshot() -> CoverExportSnapshot {
         geometry_version: COVER_GEOMETRY_VERSION,
         render_contract_version: COVER_RENDER_CONTRACT_VERSION,
         design_sha256: "0".repeat(64),
+        front_artwork_sha256: "0".repeat(64),
+        wrap_artwork_sha256: "0".repeat(64),
         metadata: CoverMetadataSnapshot {
             title: "Synthetic Title".to_string(),
             series: String::new(),
@@ -55,6 +57,8 @@ fn snapshot_inputs_resolve_calculated_spine_widths() {
     let snapshot = CoverExportSnapshot::from_inputs(
         &setup,
         &"a".repeat(64),
+        &"b".repeat(64),
+        &"c".repeat(64),
         320,
         CoverMetadataSnapshot::default(),
     );

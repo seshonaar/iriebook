@@ -195,10 +195,32 @@ impl DesignCraftWrapRenderer for FakeWrap {
     }
 }
 
+#[test]
+fn preview_distinguishes_no_design_from_missing_design() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow(directory.path(), FakeWrap::default());
+
+    let error = workflow.preview_ebook_front(&book, &merge).unwrap_err();
+    assert_eq!(error.code(), "no_design", "{error}");
+
+    let (book, _work) = setup(&directory);
+    std::fs::remove_file(directory.path().join("designs/canonical.designcraft")).unwrap();
+    let error = workflow.preview_ebook_front(&book, &merge).unwrap_err();
+    assert_eq!(error.code(), "missing_design", "{error}");
+    assert_eq!(
+        error.to_string(),
+        "The chosen cover design is missing from the workspace"
+    );
+}
+
 fn setup(directory: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
     let book = directory.path().join("book.md");
     std::fs::write(&book, "# Book").unwrap();
     let workspace = directory.path();
+    std::fs::write(workspace.join("cover.jpg"), b"front").unwrap();
     std::fs::create_dir_all(workspace.join("designs")).unwrap();
     let design_bytes = b"fixture";
     std::fs::write(

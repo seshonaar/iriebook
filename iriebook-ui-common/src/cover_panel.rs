@@ -217,8 +217,9 @@ fn panel_state_for(
             let current = CoverDesignLibrary::new(workspace)
                 .digest(&config.design.name)
                 .unwrap_or_default();
-            cover_artifacts::preview_design_sha256(book_path)
-                .map(|recorded| recorded != current)
+            let (front_artwork, _) = iriebook::resource_access::cover_artwork::digests(book_path);
+            cover_artifacts::preview_record(book_path)
+                .map(|(design, artwork)| design != current || artwork != front_artwork)
                 .unwrap_or(true)
         }
         (true, None) => true,
@@ -523,9 +524,13 @@ fn export_state(
     let current_sha256 = CoverDesignLibrary::new(workspace)
         .digest(&config.design.name)
         .unwrap_or_default();
+    let (front_artwork_sha256, wrap_artwork_sha256) =
+        iriebook::resource_access::cover_artwork::digests(book_path);
     let current = CoverExportSnapshot::from_inputs(
         &config.print_setup,
         &current_sha256,
+        &front_artwork_sha256,
+        &wrap_artwork_sha256,
         config
             .interior_page_count
             .unwrap_or(last.snapshot.page_count),
