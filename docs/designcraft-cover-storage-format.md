@@ -1,14 +1,11 @@
 # DesignCraft cover storage format
 
 Status: version 1 draft, design-review candidate. This is the book-local data
-contract, not the renderer contract.
+contract, not the renderer contract. The workspace design library is specified
+in `cover-design-library.md`.
 
-> **Superseded in part (2026-12-02).** The book-local template copy is retired
-> before release. The design now lives in `<workspace>/designs/` and `config.json`
-> records `{ design: name, sha256 }`, where the digest is a freshness token. See
-> `cover-design-library.md`. The export, preview, lock, and snapshot rules below
-> still apply; the template rows and paths do not.
-
+The book owns its pictures, metadata, and cover settings. The design itself
+lives in the workspace and is referenced by name.
 
 ## Location
 
@@ -25,19 +22,19 @@ path, the DesignCraft executable path, or a temporary merge CSV.
 
 | Path | Tracked | Purpose |
 |---|---|---|
-| `.iriebook/covers/config.json` | yes | Versioned settings, template identity, last-export snapshot |
-| `.iriebook/covers/template.designcraft` | yes | Book-local copy of the bundled starter; imported templates use a separate registered filename |
+| `.iriebook/covers/config.json` | yes | Versioned settings, design identity, last-export snapshot |
 | `.iriebook/covers/exports/<profile>/wrap.pdf` | generated | Last good paperback wrap for the selected PDF profile |
 | `.iriebook/covers/exports/wrap.pdf` | generated | Legacy unscoped wrap; remains accessible |
 | `.iriebook/covers/previews/` | generated | Ephemeral PNG previews; may be deleted at any time |
 | `.iriebook/covers/stages/` | generated | Book-local transient stages, if an implementation uses them; ignored |
-| `.iriebook/covers/.write.lock` | no | Writer lock owned by `cover_store` for config/template writes |
+| `.iriebook/covers/.write.lock` | no | Writer lock owned by `cover_store` for config writes |
 | `.iriebook/covers/.gitignore` | yes | Local ignore rules for generated artifacts and lock/temporary files |
 
 Generated exports, previews, and stages are book-local transient artifacts. They
 are not the ebook cover and are not written to `cover.jpg` or the PDF profile's
-`printcover.jpg`. The config and template copy are the portable, versioned pair.
-`cover_store` acquires `.write.lock` for config/template writes and writes the
+`printcover.jpg`. The config is the portable, versioned book data; the design is
+portable through the workspace.
+`cover_store` acquires `.write.lock` for config writes and writes the
 local `.gitignore` on the first cover-folder use, covering `exports/`,
 `previews/`, `stages/`, the lock, and temporary files. A second cooperating
 writer is refused with a retry-later error rather than waiting. The lock and
@@ -57,7 +54,7 @@ and `last_export`, using the corresponding shapes below. The profile supplies
 the trim. An absent entry means its print setup has not been saved. The
 top-level print fields remain for compatibility with unscoped exports; they
 are not used by the EPUB crop or by either profile. All outputs share the
-single top-level template reference.
+single top-level design reference.
 
 ## `config.json` version 1
 
@@ -65,8 +62,8 @@ single top-level template reference.
 {
   "format": "iriebook-designcraft-cover",
   "version": 1,
-  "template": {
-    "path": ".iriebook/covers/template.designcraft",
+  "design": {
+    "name": "irie-canonical",
     "sha256": "64 lowercase hex characters"
   },
   "print_setup": {
@@ -100,7 +97,7 @@ single top-level template reference.
       "fold_safety_mm": 3.0,
       "minimum_spine_lettering_mm": 6.35,
       "spine": { "kind": "given", "width_mm": 12.7 },
-      "template_sha256": "64 lowercase hex characters",
+      "design_sha256": "64 lowercase hex characters",
       "metadata": {
         "title": "…",
         "series": "",
@@ -142,13 +139,16 @@ never stores GSM or infers thickness from paper weight.
 
 - The config version is checked before use. An unknown version is an actionable
   refusal; this draft never guesses.
-- Template identity is the SHA-256 of the book-local template copy, not its path.
-- `template.path` must remain inside the book root. Loading a template from an
-  absolute path is refused. The template copy must be a regular file, not a
-  symlink; canonicalise the book root and template path before reading, and
-  refuse any symlink or resolved path outside the canonical book root.
-- Config/template writes hold the book-local writer lock. A second cooperating
-  writer is refused immediately. Generated artifacts remain transient and are
+- Design identity is the name plus the SHA-256 of the file it named when the
+  front was last previewed or adopted. The digest is a freshness token, never a
+  lock: a changed design makes artifacts stale, it is not an error.
+- The name must resolve to a regular file in `<workspace>/designs/`. The config
+  never stores a path. Canonicalise the workspace designs folder and the design,
+  and refuse a symlink or a resolved path outside it. An unknown name is
+  `missing_design`; a design that cannot be read or lacks a slot is
+  `invalid_design`.
+- Config writes hold the book-local writer lock. Design writes belong to the
+  workspace library, not to a book. Generated artifacts remain transient and are
   not serialized by this lock.
 - Writes are atomic: write a temporary sibling, sync it, rename, and sync the
   parent folder on Unix. A failed write never replaces a valid config or export.
@@ -170,19 +170,20 @@ never stores GSM or infers thickness from paper weight.
   generated and not portable; after a clone or deletion, the config snapshot
   remains and freshness reports `missing`.
 - Generated exports, previews, stages, the writer lock, and temporary siblings
-  are ignored through the local `.gitignore`. The portable data is the versioned
-  config plus the book-local template copy.
+  are ignored through the local `.gitignore`. The portable book data is the
+  versioned config; the design is portable through the workspace.
 - `interior_page_count` persists the operator's final count for direct spine
   sources too, so changing it alone makes the previous export out of date. It is
   optional in version 1: older configs parse as `null` and fall back to the last
   export's snapshot count.
 - The snapshot compares the entire typed print setup, PDF standard,
-  geometry/render-contract versions, template hash, and merged metadata. The setup
+  geometry/render-contract versions, design digest, and merged metadata. The setup
   is flattened into the version-1 JSON shape, so adding a setup field participates
   structurally in freshness without a schema change. Freshness is derived
   snapshot equality, not a hand-written field list. A label change is
   intentionally out of date even when the numeric geometry is unchanged: it
-  identifies a different physical product.
+  identifies a different physical product. A design digest difference is
+  reported as `design_changed` rather than a generic out-of-date.
 - The config never stores the DesignCraft executable path. That is app
   configuration, not book data.
 - The config never stores merge CSVs or preview PNG paths. Previews are
@@ -202,21 +203,29 @@ Freshness is computed, not stored as a boolean. A pure policy compares the curre
 typed inputs with `last_export.snapshot`:
 
 - missing export file → `missing`;
-- different template hash, page count, binding, PDF standard, geometry version,
-  render-contract version, printer/interior/cover labels, trim, bleed, fold
-  safety, spine source, or merged metadata → `out_of_date`;
+- snapshot equal apart from the design digest → `design_changed`;
+- any other difference (design digest included) → `out_of_date`;
 - no export or no valid snapshot → `never_exported`;
 - all fields equal and the file present → `current`.
 
-The UI displays the computed enum. It does not compare individual fields.
+The design digest difference is reported only when everything else matches; a
+settings change outranks it. The UI displays the computed enum. It does not
+compare individual fields.
 
 ## Relationship to existing cover files
 
-- `cover.jpg` at the book root remains the ebook cover.
+- `cover.jpg` at the book root is the front artwork for the EPUB and the front
+  panel.
+- `cover-wrap.jpg` at the book root is the full raw artwork with no spine trace.
 - A PDF profile's `cover.jpg` / `printcover.jpg` remain that profile's artwork.
 - `.iriebook/covers/exports/wrap.pdf` is a separate paperback wrap artifact.
 - `PrintCoverProfile` is deprecated, scheduled for removal, and has no role in
   this format.
+
+The bundled starter is a design source only: its bytes create a workspace
+design. The descriptor that registered a matching book-local print setup
+retires with the book-local template; a design's authored trim and spine are
+read from the file.
 
 ## Not yet specified here
 

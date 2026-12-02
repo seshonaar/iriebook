@@ -82,11 +82,13 @@ the attached source's fields, not the placeholders: its `kind` is the source
 column type (`text` for the picture path), so it cannot prove a slot. `id` and
 `sourceId` are not part of the contract.
 
-The adapter exposes placeholders as neutral facts carrying field, role, and
-anchor (story range or item id). `TemplateField` keeps the source `kind` for
-completeness. Placement is one engine rule used by association and every
-inspection: `FrontArtwork` bound exactly once to a frame inside the front
-panel, `WrapArtwork` bound exactly once to a frame over the page box.
+The adapter exposes placeholders as neutral facts carrying field, role, anchor
+(story range or item id), and — for an item anchor — the item's bounds. The
+bounds travel in the fact so the engine never reads the DesignCraft archive.
+`TemplateField` keeps the source `kind` for completeness. Placement is one
+engine rule used by association and every inspection: `FrontArtwork` bound
+exactly once to a frame inside the front panel, `WrapArtwork` bound exactly once
+to a frame over the page box.
 
 Authoring needs a data source to declare the fields; the placeholder then
 survives `data.source.remove` and a save, so a design carries no CSV dependency.
@@ -226,11 +228,13 @@ lists the workspace designs with a thumbnail, usage count, and the lifecycle
 actions above.
 
 The view is built in `iriebook-ui-common/src/cover_designs_panel.rs`, beside
-`cover_panel.rs`; the Tauri commands stay thin. Thumbnails are workspace
-artifacts: a core service calls the DesignCraft thumbnail command and caches
-`<workspace>/.iriebook/design-thumbnails/<name>-<digest>.png`, keyed by the
-design digest, generated and gitignored. `workspace_walk` already skips
-`.iriebook`, so the cache never looks like a book.
+`cover_panel.rs`; the Tauri commands stay thin. Thumbnails belong to
+`managers/cover_design_thumbnails.rs`: a small manager that depends on the
+library resource, the adapter's thumbnail capability, and the workspace cache.
+It is not part of the lifecycle manager, which must stay free of the renderer.
+The cache is `<workspace>/.iriebook/design-thumbnails/<name>-<digest>.png`,
+keyed by the design digest, generated and gitignored. `workspace_walk` already
+skips `.iriebook`, so the cache never looks like a book.
 
 The per-book Cover panel keeps choosing the design and the output: EPUB front
 by default, Draft2Digital or Bookbite for print setup and wrap export. It
@@ -243,6 +247,7 @@ preview or export.
 | --- | --- | --- | --- |
 | High | Client | `CoverDesignsTab.tsx`, `CoverPanel.tsx`, thin Tauri commands | layout, wording, panel flows |
 | Medium | Manager | `managers/cover_design_library.rs` (new) | library lifecycle rules and guards; no renderer |
+| Low | Manager | `managers/cover_design_thumbnails.rs` (new) | thumbnail policy and workspace cache; renderer only here |
 | Medium | Manager | `managers/cover_workflow.rs` | which design and pictures an output uses; association |
 | Medium | Resource Access | `resource_access/designcraft.rs` | DesignCraft CLI/format changes, placeholder facts, merge rows |
 | Low | Resource Access | `resource_access/design_library.rs` (new) | workspace folder layout, naming, atomic writes, digests; no book schema |
@@ -256,9 +261,10 @@ preview or export.
 Dependency direction is unchanged: UI adapters → ui-common → managers → engine
 and resource access → utilities. DesignCraft remains behind the existing
 inspector/renderer traits. The lifecycle manager depends on design storage, the
-usage provider, and the bundled starter; association and rendering live in the
-workflow manager, which depends on design staging, the adapter, and the engine.
-No manager reads another manager's storage.
+usage provider, and the bundled starter; the thumbnail manager depends on design
+storage, the adapter's thumbnail capability, and the workspace cache; association
+and rendering live in the workflow manager, which depends on design staging, the
+adapter, and the engine. No manager reads another manager's storage.
 
 The workspace root is a resource-access input, not a derived property: the
 client passes it explicitly, so no core type consults a client's selection.
