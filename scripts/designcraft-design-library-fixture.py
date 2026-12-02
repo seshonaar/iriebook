@@ -95,11 +95,12 @@ def run(cmds, in_file=None, scale=None, export=None):
 class Doc:
     def __init__(self, path):
         self.path = path
+        self.stem = Path(path).stem
         self.stage = 0
 
     def apply(self, cmds):
         self.stage += 1
-        target = self.path.with_name(f"{self.path.stem}.stage{self.stage}{self.path.suffix}")
+        target = self.path.with_name(f"{self.stem}.stage{self.stage}{self.path.suffix}")
         results = run(list(cmds) + ['file.saveACopy=' + json.dumps(
             {"path": str(target), "embedLinks": True})],
             in_file=self.path if self.path.exists() else None)
@@ -118,6 +119,22 @@ def add_slot(doc, field, item):
         {"field": field, "role": "image", "item": item})])
 
 
+def place_in_frame(doc, image, rect, name):
+    """Create a frame with page bounds, then place the image into it.
+
+    The image field anchors to the frame (anchor.kind == item with bounds),
+    not to a bare placed-image object.
+    """
+    frame = doc.apply(['frame.create=' + json.dumps(
+        {"rect": rect, "content": "graphic"})])[0]["id"]
+    doc.apply([
+        'file.place=' + json.dumps({"path": str(Path(image).resolve()), "name": name,
+                                    "embed": True, "frame": frame}),
+        'object.rename=' + json.dumps({"id": frame, "name": name}),
+    ])
+    return frame
+
+
 def text_frame(doc, rect):
     result = doc.apply(['frame.create=' + json.dumps(
         {"rect": rect, "content": "text", "text": ""})])[0]
@@ -125,8 +142,8 @@ def text_frame(doc, rect):
 
 
 def finish(doc, out, name):
-    # Detach the scratch source; the archive keeps the declared fields.
-    doc.apply(['data.source.remove'])
+    # Keep the embedded source so the archive reports the field list; there is
+    # no external CSV dependency.
     final = out / f"{name}.designcraft"
     final.write_bytes(doc.path.read_bytes())
     for stage_file in out.glob(f"{name}.stage*.designcraft"):
@@ -140,51 +157,117 @@ def start(doc, out, name, columns):
         'file.new=' + json.dumps({"units": "points", "width": PAGE_W, "height": PAGE_H,
                                   "pages": 1, "facingPages": False, "bleed": BLEED,
                                   "title": name}),
+        'guide.add=' + json.dumps({"orientation": "vertical", "position": TRIM_W}),
+        'guide.add=' + json.dumps({"orientation": "vertical", "position": FRONT_X}),
         'data.source.select=' + json.dumps({
             "name": "Synthetic field seed.csv",
             "base64": base64.b64encode(csv_text.encode()).decode()}),
     ])
 
 
+TEXT_FIELDS = ["Title", "Author", "Series", "Volume", "VolumeDisplay", "Blurb"]
+
+
+def add_background(doc):
+    background = doc.apply(['frame.create=' + json.dumps(
+        {"rect": [-BLEED, -BLEED, PAGE_W + 2 * BLEED, TRIM_H + 2 * BLEED],
+         "content": "unassigned"})])[0]["id"]
+    doc.apply([
+        'object.fill=' + json.dumps({"ids": [background], "swatch": "[Paper]"}),
+        'object.rename=' + json.dumps({"id": background, "name": "background"}),
+    ])
+
+
+def text_with_placeholder(doc, rect, field):
+    frame, story = text_frame(doc, rect)
+    doc.apply(['data.placeholder.add=' + json.dumps(
+        {"field": field, "story": story, "at": 0})])
+    return frame
+
+
+def add_content_roles(doc, front_items, *, text_roles=True):
+    back = doc.apply(['frame.create=' + json.dumps(
+        {"rect": [0, 0, TRIM_W, TRIM_H], "content": "unassigned"})])[0]["id"]
+    doc.apply(['object.rename=' + json.dumps({"id": back, "name": "back"})])
+
+    items = list(front_items)
+    if text_roles:
+        # Back matter keeps the required text fields reachable.
+        text_with_placeholder(doc, [20, 60, TRIM_W - 20, 140], "Blurb")
+        text_with_placeholder(doc, [20, 160, TRIM_W - 20, 200], "Series")
+        text_with_placeholder(doc, [20, 220, TRIM_W - 20, 260], "Volume")
+        text_with_placeholder(doc, [20, 280, TRIM_W - 20, 320], "VolumeDisplay")
+        items.append(text_with_placeholder(doc, [FRONT_X + 20, 40, PAGE_W - 20, 130], "Title"))
+        items.append(text_with_placeholder(doc, [FRONT_X + 20, 140, PAGE_W - 20, 185], "Author"))
+
+    while len(items) < 2:
+        # object.group needs two objects; a 1x1 transparent filler keeps the role.
+        filler = doc.apply(['frame.create=' + json.dumps(
+            {"rect": [PAGE_W - 1, TRIM_H - 1, PAGE_W, TRIM_H],
+             "content": "unassigned"})])[0]["id"]
+        items.append(filler)
+    front = doc.apply(['object.group=' + json.dumps({"ids": items})])[0]["id"]
+    doc.apply(['object.rename=' + json.dumps({"id": front, "name": "front"})])
+
+    spine_items = []
+    if text_roles:
+        spine_items.append(text_with_placeholder(doc, [TRIM_W + 16, 60, FRONT_X - 16, 300], "Title"))
+        spine_items.append(text_with_placeholder(doc, [TRIM_W + 16, 320, FRONT_X - 16, 600], "Author"))
+    while len(spine_items) < 2:
+        filler = doc.apply(['frame.create=' + json.dumps(
+            {"rect": [TRIM_W + 1, TRIM_H - 2, FRONT_X - 1, TRIM_H - 1],
+             "content": "unassigned"})])[0]["id"]
+        spine_items.append(filler)
+    spine = doc.apply(['object.group=' + json.dumps({"ids": spine_items})])[0]["id"]
+    doc.apply(['object.rename=' + json.dumps({"id": spine, "name": "spine"})])
+
+
 def build(out, name, *, front, wrap, title=True,
           front_art="front-sentinel.png", wrap_art="wrap-sentinel.png"):
     doc = Doc(out / f"{name}.designcraft")
-    columns = ["Title"]
+    columns = list(TEXT_FIELDS)
     if front:
         columns.append("FrontArtwork")
     if wrap:
         columns.append("WrapArtwork")
     start(doc, out, name, columns)
 
+    add_background(doc)
+    wrap_item = None
     if wrap:
-        item = place(doc, out / wrap_art, x=-BLEED, y=-BLEED,
-                     width=PAGE_W + 2 * BLEED, name="WrapArtwork")
-        add_slot(doc, "WrapArtwork", item)
+        # Behind the content: a full picture shows through behind the front.
+        wrap_item = place_in_frame(
+            doc, out / wrap_art, [-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED],
+            "WrapArtwork")
+    front_items = []
     if front:
-        item = place(doc, out / front_art, x=FRONT_X, y=0, width=TRIM_W,
-                     name="FrontArtwork")
-        add_slot(doc, "FrontArtwork", item)
-
-    if title:
-        _, story = text_frame(doc, [FRONT_X + 20, 40, PAGE_W - 20, 130])
-        doc.apply(['data.placeholder.add=' + json.dumps(
-            {"field": "Title", "story": story, "at": 0})])
+        item = place_in_frame(
+            doc, out / front_art, [FRONT_X, 0, PAGE_W, TRIM_H],
+            "Replace this picture")
+        front_items.append(item)
+    add_content_roles(doc, front_items, text_roles=title)
+    if front:
+        add_slot(doc, "FrontArtwork", front_items[0])
+    if wrap:
+        add_slot(doc, "WrapArtwork", wrap_item)
     return finish(doc, out, name)
 
 
 def build_slots(out, name, slots, *, text_role=frozenset()):
-    """Author explicit slot placements; `slots` is [(field, image, x, y, width)]."""
+    """Author explicit slot placements; `slots` is [(field, image, rect)]."""
     doc = Doc(out / f"{name}.designcraft")
-    start(doc, out, name, sorted({field for field, *_ in slots}))
-    for field, image, x, y, width in slots:
-        item = place(doc, out / image, x=x, y=y, width=width, name=field)
+    start(doc, out, name, sorted(set(TEXT_FIELDS) | {field for field, *_ in slots}))
+    add_background(doc)
+    add_content_roles(doc, [], text_roles=False)
+    for field, image, rect in slots:
         if field in text_role:
             # Anchor the field to a text story with role text; it must not count
             # as an image slot.
-            _, story = text_frame(doc, [x, y, x + width, y + 40])
+            _, story = text_frame(doc, rect)
             doc.apply(['data.placeholder.add=' + json.dumps(
                 {"field": field, "role": "text", "story": story, "at": 0})])
         else:
+            item = place_in_frame(doc, out / image, rect, field)
             add_slot(doc, field, item)
     return finish(doc, out, name)
 
@@ -233,30 +316,30 @@ def main():
     # the other slot stays valid.
     invalid = {
         "FRONT_IN_BACK": build_slots(out, "FRONT_IN_BACK", [
-            ("FrontArtwork", "front-sentinel.png", 40, 20, 392),
-            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+            ("FrontArtwork", "front-sentinel.png", [40, 20, 432, 620]),
+            ("WrapArtwork", "wrap-sentinel.png", [-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED]),
         ]),
         "WRAP_FRONT_ONLY": build_slots(out, "WRAP_FRONT_ONLY", [
-            ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, TRIM_W),
-            ("WrapArtwork", "wrap-sentinel.png", FRONT_X, 0, TRIM_W),
+            ("FrontArtwork", "front-sentinel.png", [FRONT_X, 0, PAGE_W, TRIM_H]),
+            ("WrapArtwork", "wrap-sentinel.png", [FRONT_X, 0, PAGE_W, TRIM_H]),
         ]),
         "FRONT_FULL_PAGE": build_slots(out, "FRONT_FULL_PAGE", [
-            ("FrontArtwork", "front-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
-            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+            ("FrontArtwork", "front-sentinel.png", [-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED]),
+            ("WrapArtwork", "wrap-sentinel.png", [-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED]),
         ]),
         "FRONT_TEXT_ROLE": build_slots(out, "FRONT_TEXT_ROLE", [
-            ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, TRIM_W),
-            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+            ("FrontArtwork", "front-sentinel.png", [FRONT_X, 0, PAGE_W, TRIM_H]),
+            ("WrapArtwork", "wrap-sentinel.png", [-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED]),
         ], text_role={"FrontArtwork"}),
         "FRONT_TWICE": build_slots(out, "FRONT_TWICE", [
-            ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, 180),
-            ("FrontArtwork", "front-markers.png", FRONT_X + 200, 0, 232),
-            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+            ("FrontArtwork", "front-sentinel.png", [FRONT_X, 0, FRONT_X + 180, TRIM_H]),
+            ("FrontArtwork", "front-markers.png", [FRONT_X + 200, 0, PAGE_W, TRIM_H]),
+            ("WrapArtwork", "wrap-sentinel.png", [-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED]),
         ]),
         "WRAP_TWICE": build_slots(out, "WRAP_TWICE", [
-            ("FrontArtwork", "front-sentinel.png", FRONT_X, 0, TRIM_W),
-            ("WrapArtwork", "wrap-sentinel.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
-            ("WrapArtwork", "wrap-markers.png", -BLEED, -BLEED, PAGE_W + 2 * BLEED),
+            ("FrontArtwork", "front-sentinel.png", [FRONT_X, 0, PAGE_W, TRIM_H]),
+            ("WrapArtwork", "wrap-sentinel.png", [-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED]),
+            ("WrapArtwork", "wrap-markers.png", [-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED]),
         ]),
     }
 
