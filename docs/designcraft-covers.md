@@ -39,13 +39,15 @@ origin instead of re-deriving fallback from a filename.
 Commits: `be3dd40` core install/clear, `a83b8e4` panel and commands, `ef848ef`
 docs, `0182057` in-app design-name dialogs, `d84f0ba` shared atomic writer and
 artwork origin. E2E accepted the flow at `ef848ef` plus test-only `ae44d0c`
-(`cover_artwork_acceptance` 8/8, panel 21/21, design 25/25). The decomposition
-reviewer closed both findings and granted unconditional scoped approval for
-`ef848ef..d84f0ba`; review record:
+(`cover_artwork_acceptance` 8/8, panel 21/21, design 25/25), then re-pinned the
+scoped seal at `d84f0ba` and verified it at `ed567e7` (docs-only delta):
+8/8, 25/25, 21/21. The decomposition reviewer closed both findings and granted
+unconditional scoped approval for `ef848ef..d84f0ba`; review record:
 `../devlogs/2026-12-03-designcraft-covers-artwork-install-review.md`.
 
 Verification at `d84f0ba`: core 1137, ui-common 207, frontend 328, workspace
-tests and Clippy green, `cover_artwork_acceptance` 8/8. No push or merge.
+tests and Clippy green, `cover_artwork_acceptance` 8/8. Both scoped seals cover
+the refactor; no push or merge.
 
 ## Output-first cover flow (post-milestone slice)
 
