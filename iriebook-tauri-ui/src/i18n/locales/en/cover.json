@@ -7,14 +7,6 @@
   },
   "open": "Cover",
   "retry": "Retry",
-  "template": {
-    "create": "Create cover template",
-    "choose": "Choose template",
-    "open": "Open template",
-    "refresh": "Use saved template edits",
-    "selectTitle": "Choose a DesignCraft template",
-    "none": "No template selected"
-  },
   "setup": {
     "title": "Print setup",
     "printer": "Printer",
@@ -67,7 +59,8 @@
     "never_exported": "Never exported",
     "current": "Export is current",
     "out_of_date": "Export is out of date",
-    "missing": "Exported PDF is missing"
+    "missing": "Exported PDF is missing",
+    "design_changed": "The design changed since this export"
   },
   "facts": {
     "pageCount": "Page count",
@@ -75,13 +68,48 @@
     "trim": "Trim",
     "spine": "Spine",
     "exportedAt": "Exported at",
-    "template": "Template",
-    "none": "No wrap export has been recorded."
+    "none": "No wrap export has been recorded.",
+    "design": "Design"
   },
   "toasts": {
-    "templateRefreshed": "Template updated. Preview the ebook front again.",
     "setupSaved": "Cover print setup saved.",
     "adopted": "Ebook cover adopted.",
-    "exported": "Wrap export completed."
+    "exported": "Wrap export completed.",
+    "designAssociated": "Cover design selected."
+  },
+  "design": {
+    "label": "Cover design",
+    "none": "No design chosen",
+    "open": "Open design",
+    "missing": "The chosen design is missing from the workspace",
+    "stale": "The design changed since the last preview or export",
+    "previewStale": "The cover preview is older than the design or artwork"
+  },
+  "designs": {
+    "tab": "Cover designs",
+    "title": "Workspace cover designs",
+    "subtitle": "One shared design feeds every book that names it. Books own only their raw pictures.",
+    "empty": "No designs yet. Create one from the starter or import a DesignCraft file.",
+    "create": "New design",
+    "import": "Import design",
+    "open": "Open",
+    "duplicate": "Duplicate",
+    "rename": "Rename",
+    "delete": "Delete",
+    "usedBy": "Used by {{count}} book(s)",
+    "unused": "Not used by any book",
+    "namePrompt": "Design name",
+    "importTitle": "Choose a DesignCraft design to import",
+    "duplicatePrompt": "New name for the copy",
+    "renamePrompt": "New design name",
+    "deleteConfirm": "Delete design {{name}}?",
+    "deleteInUse": "This design is used by a book and cannot be deleted.",
+    "thumbnailAlt": "Cover design {{name}}",
+    "noThumbnail": "No preview",
+    "created": "Design created.",
+    "imported": "Design imported.",
+    "duplicated": "Design copied.",
+    "renamed": "Design renamed.",
+    "deleted": "Design deleted."
   }
 }

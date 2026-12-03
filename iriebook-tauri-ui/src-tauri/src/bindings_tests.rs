@@ -44,13 +44,19 @@ fn export_typescript_bindings() {
     }
     for command in [
         "coverPanelState",
-        "coverCreateTemplate",
-        "coverRefreshTemplate",
+        "coverAssociateDesign",
         "coverSaveSetup",
         "coverPreviewFront",
         "coverAdoptFront",
         "coverPreviewWrap",
         "coverExportWrap",
+        "coverDesignsState",
+        "coverDesignCreate",
+        "coverDesignDuplicate",
+        "coverDesignRename",
+        "coverDesignDelete",
+        "coverDesignImport",
+        "coverDesignPath",
     ] {
         assert!(
             bindings.contains(&format!("async {command}(")),

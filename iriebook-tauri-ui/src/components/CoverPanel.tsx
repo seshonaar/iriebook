@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import { commands, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
+import { commands, type CoverDesignRow, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
 import { Button } from "./ui/button";
 
 interface CoverPanelProps {
@@ -82,6 +82,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   );
   const [error, setError] = useState<CoverPanelFailure | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [designs, setDesigns] = useState<CoverDesignRow[]>([]);
 
   const applyPanel = useCallback((state: CoverPanelState) => {
     setPanel(state);
@@ -109,6 +110,12 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   }, [load]);
 
   useEffect(() => {
+    void commands.coverDesignsState().then((result) => {
+      if (result.status === "ok") setDesigns(result.data.designs);
+    });
+  }, []);
+
+  useEffect(() => {
     void commands.getPdfPageProfiles().then((result) => {
       if (result.status === "ok") setProfiles(result.data);
       else fail({ code: "resource_failure", message: result.error });
@@ -121,55 +128,33 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     setWrapPreview(null);
   };
 
-  const pickTemplate = async () => {
+  const associateDesign = async (name: string) => {
+    if (!name) return;
     setError(null);
-    const result = await commands.selectFile(t("cover.template.selectTitle"), [
-      ["DesignCraft", ["designcraft"]],
-    ]);
-    if (result.status === "error") {
-      fail({ code: "resource_failure", message: result.error });
-      return;
-    }
-    if (result.data) {
-      await refreshTemplate(result.data);
-    }
-  };
-
-  const createStarter = async () => {
-    setError(null);
-    setBusy("create-starter");
-    const result = await commands.coverCreateTemplate(bookPath);
+    setBusy("associate");
+    const result = await commands.coverAssociateDesign(bookPath, name);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
       return;
     }
-    if (profile) await load();
-    else applyPanel(result.data);
-  };
-
-  const refreshTemplate = async (source: string | null = null) => {
-    setError(null);
-    setBusy("refresh-template");
-    const result = await commands.coverRefreshTemplate(bookPath, source);
-    setBusy(null);
-    if (result.status === "error") {
-      fail(result.error);
-      return;
-    }
-    if (profile) await load();
-    else applyPanel(result.data);
+    applyPanel(result.data);
     setPreview(null);
     setWrapPreview(null);
     setAdoption("preview");
-    toast.success(t("cover.toasts.templateRefreshed"));
+    toast.success(t("cover.toasts.designAssociated"));
   };
 
-  const openTemplate = async (path: string) => {
+  const openDesign = async (name: string) => {
     setError(null);
-    const result = await commands.openFile(path);
-    if (result.status === "error") {
-      fail({ code: "resource_failure", message: result.error });
+    const resolved = await commands.coverDesignPath(name);
+    if (resolved.status === "error") {
+      fail(resolved.error);
+      return;
+    }
+    const opened = await commands.openFile(resolved.data);
+    if (opened.status === "error") {
+      fail({ code: "resource_failure", message: opened.error });
     }
   };
 
@@ -193,7 +178,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       leaf_caliper_mm: form.leafCaliper,
       allowance_mm: form.allowance,
       page_count: form.pageCount.trim() === "" ? null : form.pageCount.trim(),
-      template_source: null,
     }, profile);
     setBusy(null);
     if (result.status === "error") {
@@ -302,49 +286,53 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     ? `${convertFileSrc(preview.path)}?v=${preview.revision}`
     : null;
   const lastExport = panel?.last_export ?? null;
-  const editableTemplate = panel?.template?.editable_path;
 
   return (
     <div className="space-y-5" data-testid="cover-panel">
       <div className="space-y-2">
-        <div className="flex flex-wrap items-center gap-2">
-          {panel?.can_create_starter && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="space-y-1 text-sm">
+            <span>{t("cover.design.label")}</span>
+            <select
+              className="w-full min-w-56 rounded-md border bg-background px-2 py-1"
+              data-testid="cover-design-select"
+              value={panel?.design?.name ?? ""}
+              disabled={busy !== null}
+              onChange={(event) => void associateDesign(event.target.value)}
+            >
+              <option value="">{t("cover.design.none")}</option>
+              {designs.map((design) => (
+                <option key={design.name} value={design.name}>{design.name}</option>
+              ))}
+            </select>
+          </label>
+          {panel?.design && (
             <Button
               type="button"
+              variant="outline"
               size="sm"
-              data-testid="cover-create-template"
-              onClick={createStarter}
-              disabled={busy !== null}
+              data-testid="cover-design-open"
+              onClick={() => void openDesign(panel.design!.name)}
+              disabled={busy !== null || !panel.design.present}
             >
-              {t("cover.template.create")}
+              {t("cover.design.open")}
             </Button>
           )}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            data-testid="cover-template-picker"
-            onClick={pickTemplate}
-            disabled={busy !== null}
-          >
-            {t("cover.template.choose")}
-          </Button>
-          <span className="text-sm text-muted-foreground" data-testid="cover-template-path">
-            {panel?.template?.path ?? t("cover.template.none")}
-          </span>
         </div>
-        {editableTemplate && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={() => void openTemplate(editableTemplate)}>
-              {t("cover.template.open")}
-            </Button>
-            <Button type="button" variant="outline" size="sm" onClick={() => void refreshTemplate()} disabled={busy !== null}>
-              {t("cover.template.refresh")}
-            </Button>
-          </div>
+        {panel?.design && !panel.design.present && (
+          <p className="text-sm text-destructive" data-testid="cover-design-missing">
+            {panel.design.problem ?? t("cover.design.missing")}
+          </p>
         )}
-        {panel?.template?.problem && (
-          <p className="text-sm text-destructive">{panel.template.problem}</p>
+        {panel?.design?.present && panel.design.stale && (
+          <p className="text-sm text-amber-600" data-testid="cover-design-stale">
+            {t("cover.design.stale")}
+          </p>
+        )}
+        {panel?.preview_stale && (
+          <p className="text-sm text-amber-600" data-testid="cover-preview-stale">
+            {t("cover.design.previewStale")}
+          </p>
         )}
       </div>
 
@@ -533,7 +521,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           size="sm"
           data-testid="cover-save-setup"
           onClick={saveSetup}
-          disabled={busy !== null || !panel?.template}
+          disabled={busy !== null || !panel?.design}
         >
           {t("cover.setup.save")}
         </Button>
@@ -658,8 +646,8 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
               </dd>
               <dt>{t("cover.facts.exportedAt")}</dt>
               <dd>{lastExport.exported_at}</dd>
-              <dt>{t("cover.facts.template")}</dt>
-              <dd className="truncate font-mono text-xs">{lastExport.template_sha256}</dd>
+              <dt>{t("cover.facts.design")}</dt>
+              <dd className="truncate font-mono text-xs">{lastExport.design_sha256}</dd>
             </dl>
           ) : (
             <span>{t("cover.facts.none")}</span>

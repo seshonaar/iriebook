@@ -7,14 +7,14 @@ import { commands, type CoverPanelState } from "../bindings";
 const mockedCommands = vi.mocked(commands);
 
 const panelState: CoverPanelState = {
-  template: {
-    path: ".iriebook/covers/template.designcraft",
-    editable_path: "/tmp/book/.iriebook/covers/template.designcraft",
+  design: {
+    name: "canonical",
     sha256: "a".repeat(64),
+    current_sha256: "a".repeat(64),
+    stale: false,
     present: true,
     problem: null,
   },
-  can_create_starter: false,
   setup: {
     binding: "perfect_bound",
     printer: "Synthetic Printer",
@@ -41,6 +41,7 @@ const panelState: CoverPanelState = {
   effective_cover_path: "/tmp/book/cover.jpg",
   preview_path: null,
   preview_revision: null,
+  preview_stale: false,
 };
 
 describe("CoverPanel", () => {
@@ -49,6 +50,27 @@ describe("CoverPanel", () => {
     mockedCommands.coverPanelState.mockResolvedValue({
       status: "ok",
       data: panelState,
+    });
+    mockedCommands.coverDesignsState.mockResolvedValue({
+      status: "ok",
+      data: {
+        designs: [
+          {
+            name: "canonical",
+            sha256: "a".repeat(64),
+            thumbnail_path: "/tmp/work/.iriebook/design-thumbnails/canonical.png",
+            used_by: ["book"],
+            problem: null,
+          },
+          {
+            name: "noir",
+            sha256: "c".repeat(64),
+            thumbnail_path: null,
+            used_by: [],
+            problem: null,
+          },
+        ],
+      },
     });
     mockedCommands.getPdfPageProfiles.mockResolvedValue({
       status: "ok",
@@ -63,25 +85,42 @@ describe("CoverPanel", () => {
     cleanup();
   });
 
-  it("creates a starter only for a book without a template and opens the saved copy", async () => {
+  it("associates a workspace design and opens it in DesignCraft", async () => {
     const user = userEvent.setup();
-    mockedCommands.coverPanelState.mockResolvedValueOnce({
+    mockedCommands.coverAssociateDesign.mockResolvedValue({ status: "ok", data: panelState });
+    mockedCommands.coverDesignPath.mockResolvedValue({
       status: "ok",
-      data: { ...panelState, template: null, setup: null, can_create_starter: true },
+      data: "/workspace/designs/canonical.designcraft",
     });
-    mockedCommands.coverCreateTemplate.mockResolvedValue({ status: "ok", data: panelState });
     mockedCommands.openFile.mockResolvedValue({ status: "ok", data: null });
-    mockedCommands.coverRefreshTemplate.mockResolvedValue({ status: "ok", data: panelState });
+
     render(<CoverPanel bookPath="/tmp/book.md" />);
 
-    await user.click(await screen.findByRole("button", { name: "cover.template.create" }));
-    expect(mockedCommands.coverCreateTemplate).toHaveBeenCalledWith("/tmp/book.md");
-    expect(screen.queryByRole("button", { name: "cover.template.create" })).not.toBeInTheDocument();
+    await user.selectOptions(await screen.findByTestId("cover-design-select"), "noir");
+    expect(mockedCommands.coverAssociateDesign).toHaveBeenCalledWith("/tmp/book.md", "noir");
 
-    await user.click(screen.getByRole("button", { name: "cover.template.open" }));
-    expect(mockedCommands.openFile).toHaveBeenCalledWith(panelState.template?.editable_path);
-    await user.click(screen.getByRole("button", { name: "cover.template.refresh" }));
-    expect(mockedCommands.coverRefreshTemplate).toHaveBeenCalledWith("/tmp/book.md", null);
+    await waitFor(() => expect(screen.getByTestId("cover-design-open")).toBeEnabled());
+    await user.click(screen.getByTestId("cover-design-open"));
+    expect(mockedCommands.coverDesignPath).toHaveBeenCalledWith("canonical");
+    expect(mockedCommands.openFile).toHaveBeenCalledWith(
+      "/workspace/designs/canonical.designcraft"
+    );
+  });
+
+  it("marks a design and preview that changed since the last render", async () => {
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        ...panelState,
+        design: { ...panelState.design!, stale: true, current_sha256: "d".repeat(64) },
+        preview_stale: true,
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    expect(await screen.findByTestId("cover-design-stale")).toBeInTheDocument();
+    expect(screen.getByTestId("cover-preview-stale")).toBeInTheDocument();
   });
 
   it("defaults to EPUB and shows printer controls only for a PDF profile", async () => {
@@ -90,6 +129,7 @@ describe("CoverPanel", () => {
     expect(await screen.findByTestId("cover-ebook-preview")).toBeInTheDocument();
     expect(screen.queryByTestId("cover-print-setup")).not.toBeInTheDocument();
     expect(screen.getByTestId("cover-use-as-ebook")).toHaveAccessibleName("Use as ebook cover");
+    expect(screen.getByTestId("cover-design-select")).toBeInTheDocument();
     expect(screen.getByTestId("cover-effective-cover")).toHaveAttribute("data-state", "book_root");
     expect(screen.getByTestId("cover-legacy-profile-artwork")).toHaveAttribute("data-state", "absent");
     expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute("data-state", "preview");
@@ -97,7 +137,6 @@ describe("CoverPanel", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
     expect(await screen.findByTestId("cover-print-setup")).toBeInTheDocument();
     for (const testId of [
-      "cover-template-picker",
       "cover-printer",
       "cover-binding",
       "cover-interior-paper",
@@ -129,13 +168,13 @@ describe("CoverPanel", () => {
   it("shows an error-only panel instead of default setup fields for an invalid config", async () => {
     mockedCommands.coverPanelState.mockResolvedValueOnce({
       status: "error",
-      error: { code: "invalid_config", message: "config.json is not a valid cover config" },
+      error: { code: "invalid_design", message: "config.json is not a valid cover config" },
     });
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
 
     const error = await screen.findByTestId("cover-error");
-    expect(error).toHaveAttribute("data-error-code", "invalid_config");
+    expect(error).toHaveAttribute("data-error-code", "invalid_design");
     expect(screen.queryByTestId("cover-print-setup")).not.toBeInTheDocument();
     expect(screen.getByTestId("cover-retry")).toBeInTheDocument();
   });
@@ -148,7 +187,7 @@ describe("CoverPanel", () => {
         path: "/tmp/book/.iriebook/covers/previews/front.png",
         width_px: 864,
         height_px: 1296,
-        template_sha256: "a".repeat(64),
+        design_sha256: "a".repeat(64),
         content_sha256: "b".repeat(64),
         revision: "42",
       },
@@ -225,26 +264,17 @@ describe("CoverPanel", () => {
     expect(error).toHaveTextContent("spine author does not fit");
   });
 
-  it("imports a template before any profile and saves setup only to the selected profile", async () => {
-    mockedCommands.selectFile.mockResolvedValue({
-      status: "ok",
-      data: "/tmp/book/template.designcraft",
-    });
+  it("saves setup only to the selected profile", async () => {
     mockedCommands.coverSaveSetup.mockResolvedValue({
       status: "ok",
       data: panelState,
     });
-    mockedCommands.coverRefreshTemplate.mockResolvedValue({ status: "ok", data: panelState });
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByTestId("cover-template-picker"));
-    expect(mockedCommands.coverRefreshTemplate).toHaveBeenCalledWith(
-      "/tmp/book.md", "/tmp/book/template.designcraft"
-    );
-    expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
     await screen.findByRole("option", { name: /Bookbite/ });
+    expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
     await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "bookbite");
     await waitFor(() => expect(screen.getByTestId("cover-save-setup")).toBeEnabled());
     await user.click(screen.getByTestId("cover-save-setup"));
@@ -255,10 +285,12 @@ describe("CoverPanel", () => {
         expect.objectContaining({
           spine_mode: "given",
           page_count: "320",
-          template_source: null,
         }),
         "bookbite"
       )
     );
+    expect(
+      mockedCommands.coverSaveSetup.mock.calls[0][1]
+    ).not.toHaveProperty("template_source");
   });
 });

@@ -197,17 +197,65 @@ async coverPanelState(bookPath: string, profile: PdfPageProfile | null) : Promis
     else return { status: "error", error: e  as any };
 }
 },
-async coverCreateTemplate(bookPath: string) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+async coverDesignsState() : Promise<Result<CoverDesignsState, CoverPanelFailure>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_create_template", { bookPath }) };
+    return { status: "ok", data: await TAURI_INVOKE("cover_designs_state") };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
 }
 },
-async coverRefreshTemplate(bookPath: string, source: string | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+async coverDesignCreate(name: string) : Promise<Result<CoverDesignsState, CoverPanelFailure>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_refresh_template", { bookPath, source }) };
+    return { status: "ok", data: await TAURI_INVOKE("cover_design_create", { name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coverDesignDuplicate(from: string, to: string) : Promise<Result<CoverDesignsState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_design_duplicate", { from, to }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coverDesignRename(from: string, to: string) : Promise<Result<CoverDesignsState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_design_rename", { from, to }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coverDesignDelete(name: string) : Promise<Result<CoverDesignsState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_design_delete", { name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coverDesignImport(source: string, name: string) : Promise<Result<CoverDesignsState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_design_import", { source, name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coverDesignPath(name: string) : Promise<Result<string, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_design_path", { name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coverAssociateDesign(bookPath: string, name: string) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_associate_design", { bookPath, name }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1588,16 +1636,31 @@ reasoning_effort: string | null;
  * `present`, `absent` or `unavailable`. Never the secret itself.
  */
 credential: string }
-export type CoverLastExportView = { path: string; exported_at: string; pdf_standard: string; page_count: number; binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; spine_mode: string; spine_width_mm: number | null; template_sha256: string; metadata_title: string; metadata_author: string }
+export type CoverDesignRow = { name: string; sha256: string; thumbnail_path: string | null;
+/**
+ * Workspace-relative book folders naming this design.
+ */
+used_by: string[]; problem: string | null }
+export type CoverDesignView = { name: string;
+/**
+ * Digest recorded when the front preview or adoption was made.
+ */
+sha256: string;
+/**
+ * Digest of the design file now.
+ */
+current_sha256: string; stale: boolean; present: boolean; problem: string | null }
+export type CoverDesignsState = { designs: CoverDesignRow[] }
+export type CoverLastExportView = { path: string; exported_at: string; pdf_standard: string; page_count: number; binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; spine_mode: string; spine_width_mm: number | null; design_sha256: string; metadata_title: string; metadata_author: string }
 export type CoverPanelFailure = { code: string; message: string }
-export type CoverPanelState = { template: CoverTemplateView | null; can_create_starter: boolean; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null }
-export type CoverPreviewView = { path: string; width_px: number; height_px: number; template_sha256: string; content_sha256: string; revision: string }
+export type CoverPanelState = { design: CoverDesignView | null; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null; preview_stale: boolean }
+export type CoverPreviewView = { path: string; width_px: number; height_px: number; design_sha256: string; content_sha256: string; revision: string }
 /**
  * Event emitted when a cover should be reloaded
  * The UI should query cover status after receiving this event
  */
 export type CoverReloadEvent = { book_path: string }
-export type CoverSetupInput = { binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: string; trim_height_mm: string; bleed_mm: string; fold_safety_mm: string; minimum_spine_lettering_mm: string; spine_mode: string; spine_width_mm: string; thickness_per_page_mm: string; leaf_caliper_mm: string; allowance_mm: string; page_count: string | null; template_source: string | null }
+export type CoverSetupInput = { binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: string; trim_height_mm: string; bleed_mm: string; fold_safety_mm: string; minimum_spine_lettering_mm: string; spine_mode: string; spine_width_mm: string; thickness_per_page_mm: string; leaf_caliper_mm: string; allowance_mm: string; page_count: string | null }
 export type CoverSetupView = { binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; bleed_mm: number; bleed_uniform: boolean; fold_safety_mm: number; minimum_spine_lettering_mm: number; spine_mode: string; spine_width_mm: number | null; thickness_per_page_mm: number | null; leaf_caliper_mm: number | null; allowance_mm: number | null; page_count: number | null }
 /**
  * Status of cover loading operation
@@ -1619,7 +1682,6 @@ export type CoverStatus =
  * Error during loading
  */
 { type: "error"; message: string }
-export type CoverTemplateView = { path: string; editable_path: string | null; sha256: string; present: boolean; problem: string | null }
 export type CoverWrapPreviewView = { path: string; revision: string }
 /**
  * GitHub Device Flow information for UI display
