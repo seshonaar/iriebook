@@ -4,6 +4,14 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { commands, type CoverDesignRow, type CoverDesignsState } from "../bindings";
 import { Button } from "./ui/button";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { PromptDialog } from "./PromptDialog";
+
+type PromptRequest =
+  | { kind: "create" }
+  | { kind: "import"; source: string }
+  | { kind: "duplicate"; row: CoverDesignRow }
+  | { kind: "rename"; row: CoverDesignRow };
 
 function baseName(path: string): string {
   const file = path.split(/[\\/]/).pop() ?? "design";
@@ -15,6 +23,8 @@ export function CoverDesignsTab() {
   const [rows, setRows] = useState<CoverDesignRow[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [prompt, setPrompt] = useState<PromptRequest | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<CoverDesignRow | null>(null);
 
   const fail = useCallback((message: string) => {
     setError(message);
@@ -40,9 +50,7 @@ export function CoverDesignsTab() {
     void load();
   }, [load]);
 
-  const create = async () => {
-    const name = window.prompt(t("cover.designs.namePrompt"))?.trim();
-    if (!name) return;
+  const create = async (name: string) => {
     setError(null);
     setBusy("create");
     const result = await commands.coverDesignCreate(name);
@@ -64,26 +72,10 @@ export function CoverDesignsTab() {
       return;
     }
     if (!picked.data) return;
-    const source = picked.data;
-    const name = window.prompt(t("cover.designs.namePrompt"), baseName(source))?.trim();
-    if (!name) return;
-    setError(null);
-    setBusy("import");
-    const result = await commands.coverDesignImport(source, name);
-    setBusy(null);
-    if (result.status === "error") {
-      fail(result.error.message);
-      return;
-    }
-    apply(result.data);
-    toast.success(t("cover.designs.imported"));
+    setPrompt({ kind: "import", source: picked.data });
   };
 
-  const duplicate = async (row: CoverDesignRow) => {
-    const name = window
-      .prompt(t("cover.designs.duplicatePrompt"), `${row.name} copy`)
-      ?.trim();
-    if (!name) return;
+  const duplicate = async (row: CoverDesignRow, name: string) => {
     setError(null);
     setBusy(`duplicate-${row.name}`);
     const result = await commands.coverDesignDuplicate(row.name, name);
@@ -96,9 +88,8 @@ export function CoverDesignsTab() {
     toast.success(t("cover.designs.duplicated"));
   };
 
-  const rename = async (row: CoverDesignRow) => {
-    const name = window.prompt(t("cover.designs.renamePrompt"), row.name)?.trim();
-    if (!name || name === row.name) return;
+  const rename = async (row: CoverDesignRow, name: string) => {
+    if (name === row.name) return;
     setError(null);
     setBusy(`rename-${row.name}`);
     const result = await commands.coverDesignRename(row.name, name);
@@ -112,7 +103,6 @@ export function CoverDesignsTab() {
   };
 
   const remove = async (row: CoverDesignRow) => {
-    if (!window.confirm(t("cover.designs.deleteConfirm", { name: row.name }))) return;
     setError(null);
     setBusy(`delete-${row.name}`);
     const result = await commands.coverDesignDelete(row.name);
@@ -124,6 +114,74 @@ export function CoverDesignsTab() {
     apply(result.data);
     toast.success(t("cover.designs.deleted"));
   };
+
+  const submitPrompt = (name: string) => {
+    const request = prompt;
+    setPrompt(null);
+    if (!request) return;
+    switch (request.kind) {
+      case "create":
+        void create(name);
+        break;
+      case "import":
+        void (async () => {
+          setError(null);
+          setBusy("import");
+          const result = await commands.coverDesignImport(request.source, name);
+          setBusy(null);
+          if (result.status === "error") {
+            fail(result.error.message);
+            return;
+          }
+          apply(result.data);
+          toast.success(t("cover.designs.imported"));
+        })();
+        break;
+      case "duplicate":
+        void duplicate(request.row, name);
+        break;
+      case "rename":
+        void rename(request.row, name);
+        break;
+    }
+  };
+
+  const promptTitle = prompt
+    ? t(
+        prompt.kind === "create"
+          ? "cover.designs.createTitle"
+          : prompt.kind === "import"
+            ? "cover.designs.import"
+            : prompt.kind === "duplicate"
+              ? "cover.designs.duplicateTitle"
+              : "cover.designs.renameTitle"
+      )
+    : "";
+  const promptDescription = prompt
+    ? t(
+        prompt.kind === "create"
+          ? "cover.designs.createDescription"
+          : prompt.kind === "import"
+            ? "cover.designs.importDescription"
+            : prompt.kind === "duplicate"
+              ? "cover.designs.duplicateDescription"
+              : "cover.designs.renameDescription",
+        {
+          name:
+            prompt.kind === "duplicate" || prompt.kind === "rename"
+              ? prompt.row.name
+              : "",
+        }
+      )
+    : undefined;
+  const promptInitial =
+    prompt?.kind === "import"
+      ? baseName(prompt.source)
+      : prompt?.kind === "duplicate"
+        ? `${prompt.row.name} copy`
+        : prompt?.kind === "rename"
+          ? prompt.row.name
+          : "";
 
   const open = async (row: CoverDesignRow) => {
     const resolved = await commands.coverDesignPath(row.name);
@@ -149,7 +207,7 @@ export function CoverDesignsTab() {
             type="button"
             size="sm"
             data-testid="cover-design-create"
-            onClick={() => void create()}
+            onClick={() => setPrompt({ kind: "create" })}
             disabled={busy !== null}
           >
             {t("cover.designs.create")}
@@ -235,7 +293,7 @@ export function CoverDesignsTab() {
                   variant="outline"
                   size="sm"
                   data-testid={`cover-design-duplicate-${row.name}`}
-                  onClick={() => void duplicate(row)}
+                  onClick={() => setPrompt({ kind: "duplicate", row })}
                   disabled={busy !== null}
                 >
                   {t("cover.designs.duplicate")}
@@ -245,7 +303,7 @@ export function CoverDesignsTab() {
                   variant="outline"
                   size="sm"
                   data-testid={`cover-design-rename-${row.name}`}
-                  onClick={() => void rename(row)}
+                  onClick={() => setPrompt({ kind: "rename", row })}
                   disabled={busy !== null}
                 >
                   {t("cover.designs.rename")}
@@ -255,7 +313,7 @@ export function CoverDesignsTab() {
                   variant="ghost"
                   size="sm"
                   data-testid={`cover-design-delete-${row.name}`}
-                  onClick={() => void remove(row)}
+                  onClick={() => setDeleteTarget(row)}
                   disabled={busy !== null || row.used_by.length > 0}
                   title={row.used_by.length > 0 ? t("cover.designs.deleteInUse") : undefined}
                 >
@@ -266,6 +324,33 @@ export function CoverDesignsTab() {
           ))}
         </div>
       )}
+
+      <PromptDialog
+        open={prompt !== null}
+        onOpenChange={(open) => {
+          if (!open) setPrompt(null);
+        }}
+        title={promptTitle}
+        description={promptDescription}
+        label={t("cover.designs.namePrompt")}
+        initialValue={promptInitial}
+        busy={busy !== null}
+        onSubmit={submitPrompt}
+      />
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title={t("cover.designs.deleteTitle")}
+        description={t("cover.designs.deleteConfirm", { name: deleteTarget?.name ?? "" })}
+        variant="destructive"
+        confirmText={t("cover.designs.delete")}
+        onConfirm={() => {
+          if (deleteTarget) void remove(deleteTarget);
+        }}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

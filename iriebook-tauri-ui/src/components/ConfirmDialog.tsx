@@ -46,16 +46,16 @@ export function ConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
+      <DialogContent data-testid="confirm-dialog">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="break-words">{description}</DialogDescription>
         </DialogHeader>
         <DialogFooter>
-          <Button variant="outline" onClick={handleCancel}>
+          <Button variant="outline" data-testid="confirm-dialog-cancel" onClick={handleCancel}>
             {cancelText || t('dialogs.confirm.defaultCancel')}
           </Button>
-          <Button variant={variant} onClick={handleConfirm}>
+          <Button variant={variant} data-testid="confirm-dialog-confirm" onClick={handleConfirm}>
             {confirmText || t('dialogs.confirm.defaultConfirm')}
           </Button>
         </DialogFooter>

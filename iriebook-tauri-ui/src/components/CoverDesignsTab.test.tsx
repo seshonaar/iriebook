@@ -54,8 +54,7 @@ describe("CoverDesignsTab", () => {
     );
   });
 
-  it("creates a design from a name prompt", async () => {
-    vi.spyOn(window, "prompt").mockReturnValue("fresh");
+  it("creates a design from the in-app dialog", async () => {
     mockedCommands.coverDesignCreate.mockResolvedValue({
       status: "ok",
       data: { designs: [...state.designs] },
@@ -64,8 +63,61 @@ describe("CoverDesignsTab", () => {
 
     const user = userEvent.setup();
     await user.click(await screen.findByTestId("cover-design-create"));
+
+    const input = await screen.findByTestId("prompt-dialog-input");
+    expect(screen.getByTestId("prompt-dialog-submit")).toBeDisabled();
+    await user.type(input, "fresh");
+    await user.click(screen.getByTestId("prompt-dialog-submit"));
+
     await waitFor(() =>
       expect(mockedCommands.coverDesignCreate).toHaveBeenCalledWith("fresh")
+    );
+  });
+
+  it("renames a design from a prefilled dialog", async () => {
+    mockedCommands.coverDesignRename.mockResolvedValue({
+      status: "ok",
+      data: { designs: [...state.designs] },
+    });
+    render(<CoverDesignsTab />);
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("cover-design-rename-noir"));
+
+    const input = await screen.findByTestId("prompt-dialog-input");
+    expect(input).toHaveValue("noir");
+    await user.clear(input);
+    await user.type(input, "noir-2");
+    await user.click(screen.getByTestId("prompt-dialog-submit"));
+
+    await waitFor(() =>
+      expect(mockedCommands.coverDesignRename).toHaveBeenCalledWith("noir", "noir-2")
+    );
+  });
+
+  it("names an imported design in the dialog", async () => {
+    mockedCommands.selectFile.mockResolvedValue({
+      status: "ok",
+      data: "/tmp/pictures/noir.designcraft",
+    });
+    mockedCommands.coverDesignImport.mockResolvedValue({
+      status: "ok",
+      data: { designs: [...state.designs] },
+    });
+    render(<CoverDesignsTab />);
+
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("cover-design-import"));
+
+    const input = await screen.findByTestId("prompt-dialog-input");
+    expect(input).toHaveValue("noir");
+    await user.click(screen.getByTestId("prompt-dialog-submit"));
+
+    await waitFor(() =>
+      expect(mockedCommands.coverDesignImport).toHaveBeenCalledWith(
+        "/tmp/pictures/noir.designcraft",
+        "noir"
+      )
     );
   });
 
@@ -77,7 +129,6 @@ describe("CoverDesignsTab", () => {
   });
 
   it("surfaces a lifecycle failure without dropping the list", async () => {
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     mockedCommands.coverDesignDelete.mockResolvedValue({
       status: "error",
       error: { code: "design_in_use", message: "design is used by 1 book" },
@@ -86,6 +137,9 @@ describe("CoverDesignsTab", () => {
 
     const user = userEvent.setup();
     await user.click(await screen.findByTestId("cover-design-delete-noir"));
+
+    expect(await screen.findByTestId("confirm-dialog")).toBeInTheDocument();
+    await user.click(screen.getByTestId("confirm-dialog-confirm"));
 
     expect(await screen.findByTestId("cover-designs-error")).toHaveTextContent(
       "design is used by 1 book"
