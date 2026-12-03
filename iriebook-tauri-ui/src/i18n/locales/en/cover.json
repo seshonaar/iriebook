@@ -85,6 +85,26 @@
     "stale": "The design changed since the last preview or export",
     "previewStale": "The cover preview is older than the design or artwork"
   },
+  "artwork": {
+    "title": "Cover pictures",
+    "front": "Front artwork",
+    "wrap": "Wrap artwork",
+    "frontHint": "Cropped into the design's front slot.",
+    "wrapHint": "Full wrap picture, without a spine trace.",
+    "none": "No picture",
+    "choose": "Choose…",
+    "replace": "Replace…",
+    "remove": "Remove",
+    "unreadable": "unreadable picture",
+    "fallback": "Using cover.jpg — choose a picture to set a dedicated raw front.",
+    "chooseFrontTitle": "Choose front artwork",
+    "chooseWrapTitle": "Choose wrap artwork",
+    "frontSet": "Front artwork updated.",
+    "wrapSet": "Wrap artwork updated.",
+    "removed": "Artwork removed.",
+    "removeFrontConfirm": "Remove the front artwork? cover.jpg stays as the fallback.",
+    "removeWrapConfirm": "Remove the wrap artwork?"
+  },
   "designs": {
     "tab": "Cover designs",
     "title": "Workspace cover designs",

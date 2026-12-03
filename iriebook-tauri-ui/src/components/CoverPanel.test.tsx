@@ -34,6 +34,7 @@ const panelState: CoverPanelState = {
     allowance_mm: null,
     page_count: 320,
   },
+  artwork: { front: null, wrap: null },
   export_state: "never_exported",
   last_export: null,
   effective_cover: "book_root",
@@ -104,6 +105,133 @@ describe("CoverPanel", () => {
     expect(mockedCommands.coverDesignPath).toHaveBeenCalledWith("canonical");
     expect(mockedCommands.openFile).toHaveBeenCalledWith(
       "/workspace/designs/canonical.designcraft"
+    );
+  });
+
+  it("browses for front artwork and installs it", async () => {
+    const user = userEvent.setup();
+    mockedCommands.selectFile.mockResolvedValue({
+      status: "ok",
+      data: "/tmp/pictures/front.png",
+    });
+    mockedCommands.coverSetArtwork.mockResolvedValue({
+      status: "ok",
+      data: {
+        ...panelState,
+        artwork: {
+          ...panelState.artwork,
+          front: {
+            path: "/tmp/book/cover-art.jpg",
+            file_name: "cover-art.jpg",
+            width_px: 1200,
+            height_px: 1800,
+            byte_size: 234_000,
+            fallback: false,
+          },
+        },
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    await user.click(await screen.findByTestId("cover-artwork-choose-front"));
+
+    expect(mockedCommands.selectFile).toHaveBeenCalledWith(
+      "cover.artwork.chooseFrontTitle",
+      [
+        ["Images", ["jpg", "jpeg", "png", "webp"]],
+      ]
+    );
+    expect(mockedCommands.coverSetArtwork).toHaveBeenCalledWith(
+      "/tmp/book.md",
+      "front",
+      "/tmp/pictures/front.png"
+    );
+    expect(await screen.findByTestId("cover-artwork-facts-front")).toHaveTextContent(
+      "cover-art.jpg"
+    );
+    expect(screen.getByTestId("cover-artwork-remove-front")).toBeInTheDocument();
+  });
+
+  it("shows cover.jpg as a fallback front without offering to remove it", async () => {
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        ...panelState,
+        artwork: {
+          ...panelState.artwork,
+          front: {
+            path: "/tmp/book/cover.jpg",
+            file_name: "cover.jpg",
+            width_px: 1200,
+            height_px: 1800,
+            byte_size: 1000,
+            fallback: true,
+          },
+        },
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    expect(await screen.findByTestId("cover-artwork-fallback-front")).toHaveTextContent(
+      "cover.artwork.fallback"
+    );
+    expect(screen.queryByTestId("cover-artwork-remove-front")).not.toBeInTheDocument();
+  });
+
+  it("removes the chosen wrap after confirmation", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        ...panelState,
+        artwork: {
+          ...panelState.artwork,
+          wrap: {
+            path: "/tmp/book/cover-wrap.jpg",
+            file_name: "cover-wrap.jpg",
+            width_px: 2700,
+            height_px: 1800,
+            byte_size: 4000,
+            fallback: false,
+          },
+        },
+      },
+    });
+    mockedCommands.coverClearArtwork.mockResolvedValue({ status: "ok", data: panelState });
+    const user = userEvent.setup();
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    await user.click(await screen.findByTestId("cover-artwork-remove-wrap"));
+
+    expect(confirm).toHaveBeenCalled();
+    expect(mockedCommands.coverClearArtwork).toHaveBeenCalledWith("/tmp/book.md", "wrap");
+    await waitFor(() =>
+      expect(screen.getByTestId("cover-artwork-wrap")).toHaveAttribute("data-state", "absent")
+    );
+    confirm.mockRestore();
+  });
+
+  it("reports an unusable picture without hiding the panel", async () => {
+    mockedCommands.selectFile.mockResolvedValue({
+      status: "ok",
+      data: "/tmp/pictures/notes.png",
+    });
+    mockedCommands.coverSetArtwork.mockResolvedValue({
+      status: "error",
+      error: { code: "invalid_artwork", message: "notes.png is not a supported picture" },
+    });
+    const user = userEvent.setup();
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    await user.click(await screen.findByTestId("cover-artwork-choose-front"));
+
+    expect(await screen.findByTestId("cover-error")).toHaveAttribute(
+      "data-error-code",
+      "invalid_artwork"
     );
   });
 

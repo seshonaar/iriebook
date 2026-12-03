@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { toast } from "sonner";
-import { commands, type CoverDesignRow, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
+import { commands, type CoverArtworkFileView, type CoverArtworkSlot, type CoverDesignRow, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
 import { Button } from "./ui/button";
 
 interface CoverPanelProps {
@@ -62,6 +62,97 @@ function formFromSetup(setup: CoverSetupView | null): CoverFormState {
     allowance: setup.allowance_mm?.toString() ?? "",
     pageCount: setup.page_count?.toString() ?? "",
   };
+}
+
+function fileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${bytes} B`;
+}
+
+interface ArtworkRowProps {
+  slot: CoverArtworkSlot;
+  file: CoverArtworkFileView | null;
+  busy: string | null;
+  onChoose: () => void;
+  onClear: () => void;
+}
+
+function ArtworkRow({ slot, file, busy, onChoose, onClear }: ArtworkRowProps) {
+  const { t } = useTranslation();
+  const title = t(slot === "front" ? "cover.artwork.front" : "cover.artwork.wrap");
+  const hint = t(
+    slot === "front" ? "cover.artwork.frontHint" : "cover.artwork.wrapHint"
+  );
+  return (
+    <div
+      className="flex items-center gap-3"
+      data-testid={`cover-artwork-${slot}`}
+      data-state={file ? "present" : "absent"}
+    >
+      {file ? (
+        <img
+          src={convertFileSrc(file.path)}
+          alt={title}
+          className="h-20 w-14 rounded border object-cover"
+          data-testid={`cover-artwork-image-${slot}`}
+        />
+      ) : (
+        <div className="flex h-20 w-14 items-center justify-center rounded border border-dashed px-1 text-center text-[10px] text-muted-foreground">
+          {t("cover.artwork.none")}
+        </div>
+      )}
+      <div className="min-w-0 flex-1 space-y-1">
+        <p className="text-sm font-medium">{title}</p>
+        {file ? (
+          <p
+            className="truncate text-xs text-muted-foreground"
+            data-testid={`cover-artwork-facts-${slot}`}
+          >
+            {file.file_name}
+            {file.width_px > 0
+              ? ` · ${file.width_px} × ${file.height_px}`
+              : ` · ${t("cover.artwork.unreadable")}`}
+            {` · ${fileSize(file.byte_size)}`}
+          </p>
+        ) : (
+          <p className="text-xs text-muted-foreground">{hint}</p>
+        )}
+        {file?.fallback && (
+          <p
+            className="text-xs text-amber-600"
+            data-testid={`cover-artwork-fallback-${slot}`}
+          >
+            {t("cover.artwork.fallback")}
+          </p>
+        )}
+      </div>
+      <div className="flex gap-2">
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-testid={`cover-artwork-choose-${slot}`}
+          disabled={busy !== null}
+          onClick={onChoose}
+        >
+          {file ? t("cover.artwork.replace") : t("cover.artwork.choose")}
+        </Button>
+        {file && !file.fallback && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-testid={`cover-artwork-remove-${slot}`}
+            disabled={busy !== null}
+            onClick={onClear}
+          >
+            {t("cover.artwork.remove")}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
@@ -156,6 +247,51 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     if (opened.status === "error") {
       fail({ code: "resource_failure", message: opened.error });
     }
+  };
+
+  const chooseArtwork = async (slot: CoverArtworkSlot) => {
+    const selected = await commands.selectFile(
+      t(slot === "front" ? "cover.artwork.chooseFrontTitle" : "cover.artwork.chooseWrapTitle"),
+      [["Images", ["jpg", "jpeg", "png", "webp"]]]
+    );
+    if (selected.status === "error") {
+      fail({ code: "resource_failure", message: selected.error });
+      return;
+    }
+    if (!selected.data) return;
+    setError(null);
+    setBusy(`artwork-${slot}`);
+    const result = await commands.coverSetArtwork(bookPath, slot, selected.data);
+    setBusy(null);
+    if (result.status === "error") {
+      fail(result.error);
+      return;
+    }
+    applyPanel(result.data);
+    setPreview(null);
+    setWrapPreview(null);
+    setAdoption("preview");
+    toast.success(t(slot === "front" ? "cover.artwork.frontSet" : "cover.artwork.wrapSet"));
+  };
+
+  const clearArtwork = async (slot: CoverArtworkSlot) => {
+    const question = t(
+      slot === "front" ? "cover.artwork.removeFrontConfirm" : "cover.artwork.removeWrapConfirm"
+    );
+    if (!window.confirm(question)) return;
+    setError(null);
+    setBusy(`artwork-${slot}`);
+    const result = await commands.coverClearArtwork(bookPath, slot);
+    setBusy(null);
+    if (result.status === "error") {
+      fail(result.error);
+      return;
+    }
+    applyPanel(result.data);
+    setPreview(null);
+    setWrapPreview(null);
+    setAdoption("preview");
+    toast.success(t("cover.artwork.removed"));
   };
 
   const saveSetup = async () => {
@@ -335,6 +471,24 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           </p>
         )}
       </div>
+
+      <section className="space-y-3" data-testid="cover-artwork">
+        <h3 className="text-sm font-semibold">{t("cover.artwork.title")}</h3>
+        <ArtworkRow
+          slot="front"
+          file={panel?.artwork.front ?? null}
+          busy={busy}
+          onChoose={() => void chooseArtwork("front")}
+          onClear={() => void clearArtwork("front")}
+        />
+        <ArtworkRow
+          slot="wrap"
+          file={panel?.artwork.wrap ?? null}
+          busy={busy}
+          onChoose={() => void chooseArtwork("wrap")}
+          onClear={() => void clearArtwork("wrap")}
+        />
+      </section>
 
       <label className="block space-y-1 text-sm">
         <span>{t("cover.output.label")}</span>

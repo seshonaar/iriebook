@@ -5,7 +5,7 @@ use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::AppState;
 use iriebook_ui_common::cover_designs_panel::{self, CoverDesignsState};
 use iriebook_ui_common::cover_panel::{
-    self, CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput,
+    self, CoverArtworkSlot, CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput,
     CoverWrapPreviewView,
 };
 use std::path::Path;
@@ -45,6 +45,34 @@ pub fn cover_associate_design(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
     cover_panel::associate_design(&state.cover_workflow(), Path::new(&book_path), &name)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_set_artwork(
+    app_state_holder: State<AppStateHolder>,
+    book_path: String,
+    slot: CoverArtworkSlot,
+    source: String,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_panel::set_artwork(
+        Path::new(&book_path),
+        state.workspace_path(),
+        slot,
+        Path::new(&source),
+    )
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_clear_artwork(
+    app_state_holder: State<AppStateHolder>,
+    book_path: String,
+    slot: CoverArtworkSlot,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_panel::clear_artwork(Path::new(&book_path), state.workspace_path(), slot)
 }
 
 #[tauri::command]

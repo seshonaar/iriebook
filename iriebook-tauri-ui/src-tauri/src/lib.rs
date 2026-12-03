@@ -129,6 +129,8 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             cover::cover_design_import,
             cover::cover_design_path,
             cover::cover_associate_design,
+            cover::cover_set_artwork,
+            cover::cover_clear_artwork,
             cover::cover_save_setup,
             cover::cover_preview_front,
             cover::cover_adopt_front,

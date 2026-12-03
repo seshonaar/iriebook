@@ -261,6 +261,22 @@ async coverAssociateDesign(bookPath: string, name: string) : Promise<Result<Cove
     else return { status: "error", error: e  as any };
 }
 },
+async coverSetArtwork(bookPath: string, slot: CoverArtworkSlot, source: string) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_set_artwork", { bookPath, slot, source }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async coverClearArtwork(bookPath: string, slot: CoverArtworkSlot) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_clear_artwork", { bookPath, slot }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async coverSaveSetup(bookPath: string, input: CoverSetupInput, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_save_setup", { bookPath, input, profile }) };
@@ -1636,6 +1652,16 @@ reasoning_effort: string | null;
  * `present`, `absent` or `unavailable`. Never the secret itself.
  */
 credential: string }
+export type CoverArtworkFileView = { path: string; file_name: string; width_px: number; height_px: number; byte_size: number;
+/**
+ * True when `cover.jpg` is standing in for an absent raw front.
+ */
+fallback: boolean }
+/**
+ * The two pictures a book owns; distinct from the effective `cover.jpg`.
+ */
+export type CoverArtworkSlot = "front" | "wrap"
+export type CoverArtworkView = { front: CoverArtworkFileView | null; wrap: CoverArtworkFileView | null }
 export type CoverDesignRow = { name: string; sha256: string; thumbnail_path: string | null;
 /**
  * Workspace-relative book folders naming this design.
@@ -1653,7 +1679,7 @@ current_sha256: string; stale: boolean; present: boolean; problem: string | null
 export type CoverDesignsState = { designs: CoverDesignRow[] }
 export type CoverLastExportView = { path: string; exported_at: string; pdf_standard: string; page_count: number; binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; spine_mode: string; spine_width_mm: number | null; design_sha256: string; metadata_title: string; metadata_author: string }
 export type CoverPanelFailure = { code: string; message: string }
-export type CoverPanelState = { design: CoverDesignView | null; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null; preview_stale: boolean }
+export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverArtworkView; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null; preview_stale: boolean }
 export type CoverPreviewView = { path: string; width_px: number; height_px: number; design_sha256: string; content_sha256: string; revision: string }
 /**
  * Event emitted when a cover should be reloaded
