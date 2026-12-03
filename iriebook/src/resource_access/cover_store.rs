@@ -85,13 +85,16 @@ pub fn load_cover_config(book_path: &Path) -> Result<Option<CoverConfig>, IrieBo
         path: path.display().to_string(),
         source,
     })?;
-    let config: CoverConfig = serde_json::from_slice(&bytes).map_err(|error| {
-        if String::from_utf8_lossy(&bytes).contains("\"template\"") {
-            return IrieBookError::CoverStorage(format!(
-                "{} was saved by the book-local template build; delete it and choose a design again",
-                path.display()
-            ));
-        }
+    let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|error| {
+        IrieBookError::CoverStorage(format!("{} is not valid JSON: {error}", path.display()))
+    })?;
+    if value.get("template").is_some() {
+        return Err(IrieBookError::CoverStorage(format!(
+            "{} was saved by the book-local template build; delete it and choose a design again",
+            path.display()
+        )));
+    }
+    let config: CoverConfig = serde_json::from_value(value).map_err(|error| {
         IrieBookError::CoverStorage(format!(
             "{} is not a valid cover config: {error}",
             path.display()

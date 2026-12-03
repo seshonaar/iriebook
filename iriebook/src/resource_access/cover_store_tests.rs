@@ -355,3 +355,16 @@ fn a_pre_release_template_config_is_refused_with_a_repair_message() {
         "{error}"
     );
 }
+
+#[test]
+fn a_plain_string_named_template_is_not_mistaken_for_the_old_key() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let mut config = config();
+    config.print_setup.printer = "template".to_string();
+    save_cover_config(&book, &config).unwrap();
+
+    let loaded = load_cover_config(&book).unwrap().unwrap();
+    assert_eq!(loaded.print_setup.printer, "template");
+}
