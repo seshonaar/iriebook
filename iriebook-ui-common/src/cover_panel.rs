@@ -8,7 +8,7 @@ use crate::managers::BookUIManager;
 use iriebook::engines::print_cover::resolve_spine_width;
 use iriebook::managers::cover_workflow::{CoverWorkflow, CoverWorkflowError};
 use iriebook::resource_access::cover_artifacts;
-use iriebook::resource_access::cover_artwork::{self, ArtworkSlot};
+use iriebook::resource_access::cover_artwork::{self, ArtworkOrigin, ArtworkSlot};
 use iriebook::resource_access::cover_store::{
     self, cover_root, load_cover_config, save_cover_config,
 };
@@ -210,8 +210,7 @@ pub fn profile_panel_state(
 
 fn artwork_view(book_path: &Path) -> CoverArtworkView {
     let resolved = cover_artwork::resolve(book_path);
-    let view = |path: &Option<std::path::PathBuf>, fallback: bool| {
-        let path = path.as_ref()?;
+    let view = |path: &Path, fallback: bool| {
         let file = cover_artwork::describe(path)?;
         Some(CoverArtworkFileView {
             path: path_string(path),
@@ -225,14 +224,14 @@ fn artwork_view(book_path: &Path) -> CoverArtworkView {
             fallback,
         })
     };
-    let front_fallback = resolved
-        .front
-        .as_ref()
-        .and_then(|path| path.file_name())
-        .is_some_and(|name| name == "cover.jpg");
     CoverArtworkView {
-        front: view(&resolved.front, front_fallback),
-        wrap: view(&resolved.wrap, false),
+        front: resolved.front.as_ref().and_then(|front| {
+            view(
+                &front.path,
+                front.origin == ArtworkOrigin::EffectiveFallback,
+            )
+        }),
+        wrap: resolved.wrap.as_deref().and_then(|path| view(path, false)),
     }
 }
 

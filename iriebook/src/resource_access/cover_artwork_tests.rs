@@ -24,7 +24,9 @@ fn a_separate_raw_front_is_preferred_over_the_effective_cover() {
     fs::write(root.path().join("cover-wrap.jpg"), b"wrap").unwrap();
 
     let artwork = resolve(&book);
-    assert_eq!(artwork.front.unwrap(), root.path().join("cover-art.jpg"));
+    let front = artwork.front.unwrap();
+    assert_eq!(front.path, root.path().join("cover-art.jpg"));
+    assert_eq!(front.origin, ArtworkOrigin::Raw);
     assert_eq!(artwork.wrap.unwrap(), root.path().join("cover-wrap.jpg"));
 }
 
@@ -35,7 +37,9 @@ fn the_effective_cover_is_the_front_fallback_for_old_books() {
     fs::write(root.path().join("cover.jpg"), b"effective").unwrap();
 
     let artwork = resolve(&book);
-    assert_eq!(artwork.front.unwrap(), root.path().join("cover.jpg"));
+    let front = artwork.front.unwrap();
+    assert_eq!(front.path, root.path().join("cover.jpg"));
+    assert_eq!(front.origin, ArtworkOrigin::EffectiveFallback);
     assert!(artwork.wrap.is_none());
 }
 

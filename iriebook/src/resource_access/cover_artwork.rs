@@ -15,7 +15,7 @@ use image::codecs::jpeg::JpegEncoder;
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageReader, Rgb, RgbImage};
 use std::fs;
-use std::io::{Cursor, Write};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
 /// The two pictures a book owns and the canonical file each one occupies.
@@ -34,9 +34,24 @@ impl ArtworkSlot {
     }
 }
 
+/// Where the front picture came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtworkOrigin {
+    /// `cover-art.jpg`, the dedicated raw front.
+    Raw,
+    /// `cover.jpg`, the effective cover standing in for a missing raw front.
+    EffectiveFallback,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtworkRef {
+    pub path: PathBuf,
+    pub origin: ArtworkOrigin,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CoverArtwork {
-    pub front: Option<PathBuf>,
+    pub front: Option<ArtworkRef>,
     pub wrap: Option<PathBuf>,
 }
 
@@ -61,22 +76,35 @@ pub fn resolve(book_path: &Path) -> CoverArtwork {
         let path = root.join(name);
         path.is_file().then_some(path)
     };
+    let front = pick(COVER_FRONT_ARTWORK_PATH)
+        .map(|path| ArtworkRef {
+            path,
+            origin: ArtworkOrigin::Raw,
+        })
+        .or_else(|| {
+            pick(COVER_EFFECTIVE_PATH).map(|path| ArtworkRef {
+                path,
+                origin: ArtworkOrigin::EffectiveFallback,
+            })
+        });
     CoverArtwork {
-        front: pick(COVER_FRONT_ARTWORK_PATH).or_else(|| pick(COVER_EFFECTIVE_PATH)),
+        front,
         wrap: pick(COVER_WRAP_ARTWORK_PATH),
     }
 }
 
 /// Digests of the raw pictures as they are now, without staging.
 pub fn digests(book_path: &Path) -> (String, String) {
-    let hash = |path: &Option<PathBuf>| {
-        path.as_ref()
-            .and_then(|path| fs::read(path).ok())
+    let hash = |path: Option<&Path>| {
+        path.and_then(|path| fs::read(path).ok())
             .map(|bytes| sha256_hex_bytes(&bytes))
             .unwrap_or_default()
     };
     let artwork = resolve(book_path);
-    (hash(&artwork.front), hash(&artwork.wrap))
+    (
+        hash(artwork.front.as_ref().map(|front| front.path.as_path())),
+        hash(artwork.wrap.as_deref()),
+    )
 }
 
 /// Header facts about a picture, without decoding its pixels.
@@ -106,7 +134,7 @@ pub fn describe(path: &Path) -> Option<ArtworkFile> {
 pub fn install(book_path: &Path, slot: ArtworkSlot, source: &Path) -> Result<(), IrieBookError> {
     let bytes = jpeg_bytes(source)?;
     let root = file::get_book_folder(book_path);
-    write_atomically(&root, &root.join(slot.file_name()), &bytes)
+    super::atomic_write::write(&root.join(slot.file_name()), &bytes, None)
 }
 
 /// Remove the book's raw picture for `slot`. The effective `cover.jpg` is never
@@ -173,28 +201,6 @@ fn flatten_on_white(image: &DynamicImage) -> RgbImage {
     rgb
 }
 
-fn write_atomically(root: &Path, destination: &Path, bytes: &[u8]) -> Result<(), IrieBookError> {
-    let mut temporary =
-        tempfile::NamedTempFile::new_in(root).map_err(|source| IrieBookError::FileWrite {
-            path: destination.display().to_string(),
-            source,
-        })?;
-    temporary
-        .write_all(bytes)
-        .and_then(|_| temporary.as_file().sync_all())
-        .map_err(|source| IrieBookError::FileWrite {
-            path: destination.display().to_string(),
-            source,
-        })?;
-    temporary
-        .persist(destination)
-        .map_err(|error| IrieBookError::FileWrite {
-            path: destination.display().to_string(),
-            source: error.error,
-        })?;
-    Ok(())
-}
-
 /// Copy the raw pictures into `directory` and hash those same bytes.
 pub fn stage(book_path: &Path, directory: &Path) -> Result<StagedArtwork, IrieBookError> {
     let artwork = resolve(book_path);
@@ -207,7 +213,11 @@ pub fn stage(book_path: &Path, directory: &Path) -> Result<StagedArtwork, IrieBo
         path: directory.display().to_string(),
         source,
     })?;
-    let front = stage_one(artwork.front.as_deref(), directory, "front.jpg")?;
+    let front = stage_one(
+        artwork.front.as_ref().map(|front| front.path.as_path()),
+        directory,
+        "front.jpg",
+    )?;
     let wrap = stage_one(artwork.wrap.as_deref(), directory, "wrap.jpg")?;
     Ok(StagedArtwork {
         front: front.as_ref().map(|(path, _)| path.clone()),

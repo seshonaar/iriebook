@@ -134,7 +134,7 @@ impl CoverDesignLibrary {
         if destination.exists() {
             return Err(exists(name));
         }
-        write_atomic(&destination, bytes)
+        super::atomic_write::write(&destination, bytes, None)
     }
 
     /// Copy an existing design to a new name. Refuses an existing target.
@@ -149,7 +149,7 @@ impl CoverDesignLibrary {
             path: source.display().to_string(),
             source: source_error,
         })?;
-        write_atomic(&destination, &bytes)
+        super::atomic_write::write(&destination, &bytes, None)
     }
 
     /// Rename a design file. Refuses an existing target.
@@ -236,35 +236,6 @@ fn missing(name: &str) -> IrieBookError {
 
 fn exists(name: &str) -> IrieBookError {
     IrieBookError::CoverDesign(format!("design {name:?} already exists"))
-}
-
-fn write_atomic(destination: &Path, bytes: &[u8]) -> Result<(), IrieBookError> {
-    let parent = destination.parent().ok_or_else(|| {
-        IrieBookError::CoverDesign(format!(
-            "design path {} has no parent folder",
-            destination.display()
-        ))
-    })?;
-    let temporary = parent.join(format!(
-        ".{}.{}.tmp",
-        destination
-            .file_stem()
-            .and_then(|stem| stem.to_str())
-            .unwrap_or("design"),
-        std::process::id()
-    ));
-    fs::write(&temporary, bytes).map_err(|source| IrieBookError::FileWrite {
-        path: temporary.display().to_string(),
-        source,
-    })?;
-    if let Err(error) = fs::rename(&temporary, destination) {
-        let _ = fs::remove_file(&temporary);
-        return Err(IrieBookError::CoverDesign(format!(
-            "design cannot be written to {}: {error}",
-            destination.display()
-        )));
-    }
-    Ok(())
 }
 
 #[cfg(test)]

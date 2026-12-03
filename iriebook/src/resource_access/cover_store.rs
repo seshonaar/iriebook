@@ -392,52 +392,8 @@ pub(crate) fn ensure_safe_under_book(book_path: &Path, path: &Path) -> Result<()
 }
 
 fn write_atomic(book_path: &Path, path: &Path, bytes: &[u8]) -> Result<(), IrieBookError> {
-    ensure_safe_under_book(book_path, path)?;
-    let parent = path.parent().ok_or_else(|| {
-        IrieBookError::CoverStorage(format!("{} has no parent folder", path.display()))
-    })?;
-    fs::create_dir_all(parent).map_err(|source| IrieBookError::FileWrite {
-        path: parent.display().to_string(),
-        source,
-    })?;
-    ensure_safe_under_book(book_path, path)?;
-    let temporary = parent.join(format!(
-        ".{}.tmp-{}",
-        path.file_name()
-            .and_then(|name| name.to_str())
-            .unwrap_or("cover"),
-        std::process::id()
-    ));
-    {
-        let mut file = fs::File::create(&temporary).map_err(|source| IrieBookError::FileWrite {
-            path: temporary.display().to_string(),
-            source,
-        })?;
-        file.write_all(bytes)
-            .map_err(|source| IrieBookError::FileWrite {
-                path: temporary.display().to_string(),
-                source,
-            })?;
-        file.sync_all().map_err(|source| IrieBookError::FileWrite {
-            path: temporary.display().to_string(),
-            source,
-        })?;
-    }
-    fs::rename(&temporary, path).map_err(|source| {
-        let _ = fs::remove_file(&temporary);
-        IrieBookError::FileWrite {
-            path: path.display().to_string(),
-            source,
-        }
-    })?;
-    #[cfg(unix)]
-    File::open(parent)
-        .and_then(|folder| folder.sync_all())
-        .map_err(|source| IrieBookError::FileWrite {
-            path: parent.display().to_string(),
-            source,
-        })?;
-    Ok(())
+    let guard = |candidate: &Path| ensure_safe_under_book(book_path, candidate);
+    super::atomic_write::write(path, bytes, Some(&guard))
 }
 
 #[cfg(test)]
