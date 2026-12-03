@@ -54,6 +54,11 @@ waived). Verification at `d84f0ba`: core 1137, ui-common 207, frontend 328,
 workspace tests and Clippy green. Both scoped seals cover the refactor; no push
 or merge.
 
+The generated front preview opens the shared zoom/pan viewer (`de718de`,
+presentation-only). E2E verified it at `de718de`: CoverPanel 13/13 including the
+zoom row, full frontend 329/329. No new acceptance row or contract re-pin; the
+picture-flow acceptance stays anchored at `7b78928`.
+
 ## Output-first cover flow (post-milestone slice)
 
 - The Cover panel opens on EPUB: create or import a book-local template,
