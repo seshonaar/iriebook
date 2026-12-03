@@ -38,6 +38,7 @@
   "ebook": {
     "title": "Ebook cover",
     "preview": "Preview ebook front",
+    "openPreview": "Open full preview",
     "previewAlt": "Cropped ebook front preview"
   },
   "state": {

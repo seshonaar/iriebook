@@ -285,7 +285,8 @@ skips `.iriebook`, so the cache never looks like a book.
 The per-book Cover panel keeps choosing the design and the output: EPUB front
 by default, Draft2Digital or Bookbite for print setup and wrap export. It
 offers the library's names and a stale marker when the design changed since the
-preview or export.
+preview or export. The generated front preview opens in the same zoom/pan
+viewer as the book cover.
 
 Previews and design thumbnails live under `.iriebook`. The asset protocol scope
 must set `requireLiteralLeadingDot: false`: Tauri defaults it to true on Unix,

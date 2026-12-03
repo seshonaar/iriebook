@@ -348,6 +348,36 @@ describe("CoverPanel", () => {
     expect(onAdopted).toHaveBeenCalledWith("/tmp/book/cover.jpg");
   });
 
+  it("opens the ebook front preview in the zoom viewer", async () => {
+    mockedCommands.coverPreviewFront.mockResolvedValue({
+      status: "ok",
+      data: {
+        path: "/tmp/book/.iriebook/covers/previews/front.png",
+        width_px: 864,
+        height_px: 1296,
+        design_sha256: "a".repeat(64),
+        content_sha256: "b".repeat(64),
+        revision: "42",
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId("cover-ebook-preview"));
+    await user.click(await screen.findByTestId("cover-ebook-preview-image"));
+
+    expect(
+      await screen.findByRole("button", { name: "books.viewer.zoomIn" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "books.viewer.zoomOut" })
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "books.viewer.zoomReset" })
+    ).toBeInTheDocument();
+  });
+
   it("renders a wrap preview without opening an external viewer", async () => {
     mockedCommands.coverPreviewWrap.mockResolvedValue({
       status: "ok",

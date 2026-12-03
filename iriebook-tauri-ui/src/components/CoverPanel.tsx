@@ -4,6 +4,7 @@ import { convertFileSrc } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import { commands, type CoverArtworkFileView, type CoverArtworkSlot, type CoverDesignRow, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
 import { Button } from "./ui/button";
+import { ImagePreviewDialog } from "./ImagePreviewDialog";
 
 interface CoverPanelProps {
   bookPath: string;
@@ -168,6 +169,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     revision: string;
     contentSha256: string;
   } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [wrapPreview, setWrapPreview] = useState<{ path: string; revision: string } | null>(
     null
   );
@@ -706,12 +708,28 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           </Button>
         </div>
         {previewSrc && (
-          <img
-            src={previewSrc}
-            alt={t("cover.ebook.previewAlt")}
-            className="max-h-80 rounded border"
-            data-testid="cover-ebook-preview-image"
-          />
+          <>
+            <button
+              type="button"
+              className="w-fit cursor-zoom-in rounded focus:outline-none focus:ring-2 focus:ring-ring"
+              data-testid="cover-ebook-preview-open"
+              aria-label={t("cover.ebook.openPreview")}
+              onClick={() => setPreviewOpen(true)}
+            >
+              <img
+                src={previewSrc}
+                alt={t("cover.ebook.previewAlt")}
+                className="max-h-80 rounded border"
+                data-testid="cover-ebook-preview-image"
+              />
+            </button>
+            <ImagePreviewDialog
+              open={previewOpen}
+              onOpenChange={setPreviewOpen}
+              src={previewSrc}
+              alt={t("cover.ebook.previewAlt")}
+            />
+          </>
         )}
         <div className="flex flex-wrap gap-4 text-sm">
           <span data-testid="cover-adoption-state" data-state={adoption}>
