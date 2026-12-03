@@ -11,9 +11,20 @@ every render.
 
 Contract and volatility placement: `cover-design-library.md`. The output-first
 ordering, the two PDF profiles, per-profile freshness, and the wrap geometry
-from the closed slice remain valid; only the template source, the artwork
-substitution, and the library UI change. No production change is in place yet;
-decomposition review and an updated acceptance plan are the next handoffs.
+from the closed slice remain valid.
+
+Implemented (`07da9ba`…`22c0978`): workspace design storage and lifecycle,
+association by name, usage discovery, thumbnail cache, the two image slots with
+the engine placement rule, staged raw artwork (`cover-art.jpg` / `cover.jpg`
+fallback / `cover-wrap.jpg`) with snapshot and preview digests, design import,
+version-2 config with a pre-release refusal, and the Cover designs tab.
+Decomposition approved at `71438c9`.
+
+Acceptance: A/F committed at `23ae95c` (15/15); the slot and artwork rows pass
+25/25 with the real CLI at the integrated revision, the panel suite 21/21, the
+React widget suite 322/322, and core/ui-common 1126/201. The maintainer sealed
+with the committed evidence plus these integrated runs; a fresh E2E statement
+was waived because that session kept replaying stale revisions.
 
 ## Output-first cover flow (post-milestone slice)
 

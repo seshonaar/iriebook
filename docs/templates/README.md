@@ -1,15 +1,22 @@
 # DesignCraft cover starter
 
-> **Planned change (2026-12-02).** The book-local template copy is being replaced
-> by a workspace design library: designs live in `<workspace>/designs/` and a
-> book associates one by name, supplying raw `cover-art.jpg` (or `cover.jpg` as
-> the fallback) and `cover-wrap.jpg`. Adoption writes `cover.jpg`.
-> The steps below describe the current development build until that lands. See
-> `../cover-design-library.md`.
+The Cover panel starts on **EPUB cover**. Choose a **cover design** from the
+workspace library, preview the authored front, and adopt it. EPUB uses the
+design’s authored trim and does not ask for print setup.
 
-The Cover panel starts on **EPUB cover**. Create a book-local copy of the
-bundled starter (or choose a DesignCraft file), then preview and adopt the
-front. EPUB uses the design’s authored trim and does not ask for print setup.
+Designs live once per workspace under `<workspace>/designs/`. The **Cover
+designs** tab, between Books and Translations, creates a design from the bundled
+starter, imports a DesignCraft file, duplicates, renames, and deletes. Editing a
+design in DesignCraft reaches every book that names it; a book never keeps its
+own copy. A lone book’s workspace is its own folder, so `designs/` sits beside
+the manuscript there.
+
+The book owns only its pictures:
+
+- `cover-art.jpg` — raw front artwork. `cover.jpg` is used when it is absent.
+- `cover-wrap.jpg` — raw full artwork with no spine trace.
+- `cover.jpg` — the finished ebook cover. **Use as ebook cover** writes it and
+  never overwrites the raw front.
 
 To make a paperback wrap, select **Draft2Digital** or **Bookbite** under
 **Cover output**. The selected profile supplies the trim. Save its printer
@@ -73,22 +80,17 @@ The volume line uses **VolumeDisplay**: set it in `cover.yaml` (for example
 `VolumeDisplay: Cartea I`) or let it fall back to the raw **Volume**. Use mixed
 case so Cinzel's small caps give the line its larger initial letter.
 
-1. Select the book in IrieBook and open **Cover → Create cover template**.
-   The button appears only when the book has no DesignCraft template. IrieBook
-   creates `.iriebook/covers/template.designcraft` inside the book and saves
-   the matching geometry automatically. An existing `cover.jpg` is unaffected.
-2. Click **Open template**. In DesignCraft's **Layers** panel, expand the `front`
-   group and select **Replace this picture**. Choose **File → Place…** and pick
-   your image. Keep the existing frame so the artwork stays in the right place.
-   The lower title band covers part of the picture, so keep its focal point in
-   the upper portion of the front. If you need to reset the fit, use the frame's
-   fitting options to fill it proportionally.
-3. Embed the new picture using **Embed Link** in the **Links** panel, then
-   save the book-local template in DesignCraft.
-4. Back in IrieBook, click **Use saved template edits**, then **Preview ebook
-   front**. IrieBook needs `designcraft-cli` 0.22.0 or newer to render it.
-5. Once it looks right, click **Use as ebook cover** and regenerate the EPUB
-   to include the new `cover.jpg`.
+1. Put `cover-art.jpg` beside the manuscript. For a paperback wrap, add
+   `cover-wrap.jpg` too. The design crops both to fill its slots.
+2. In the **Cover designs** tab, create a design from the starter or import one,
+   then select it in the book’s Cover panel. **Open design** edits the shared
+   file in DesignCraft; save there and the next preview uses the change.
+3. Click **Preview ebook front**. IrieBook needs `designcraft-cli` 0.22.0 or
+   newer. When it looks right, click **Use as ebook cover** and regenerate the
+   EPUB to include the new `cover.jpg`.
+4. For paperback, select **Draft2Digital** or **Bookbite**, save that profile’s
+   print setup and final page count, then preview and export its own PDF/X-4
+   wrap.
 
 The starter produces a **864 × 1296 px** portrait cover (2:3). Its 6 × 9 in
 front panel is a DesignCraft layout dimension; the ebook uses the pixel
@@ -96,12 +98,9 @@ dimensions. The preview crops out the back, spine, and bleed, and it follows
 the template's own bleed, so changing printer settings later cannot shift the
 ebook cover.
 
-Each book or edition has one active template. For paperback, customize the
-back in that same template and use **Print setup** to specify the printer's
-spine and other requirements. The same template adapts the spine width and the
-wrap's bleed; the trim must match what the template was drawn for. This starter
-is laid out for 6 × 9 in trim, so use a template designed for your trim if the
-paperback is a different size.
+Each book associates one design by name. For paperback, the design adapts the
+spine width and the wrap’s bleed. A design’s authored trim is read from the
+file; the two built-in profiles fix the target trim by their printer.
 
 The template is a source for both outputs, but each output is optional:
 

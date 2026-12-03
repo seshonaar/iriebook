@@ -1,7 +1,8 @@
 # Workspace cover designs
 
-Status: proposed, awaiting decomposition review. Supersedes the book-local
-template flow in `designcraft-covers.md`; no production change is in place yet.
+Status: implemented. Decomposition approved at `71438c9`; the storage,
+association, slot, artwork, import, and tab slices are committed. Supersedes the
+book-local template flow in `designcraft-covers.md`.
 
 ## Why
 
