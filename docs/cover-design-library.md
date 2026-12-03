@@ -28,6 +28,26 @@ serves and its edits are reviewed in the workspace's own history.
 No migration tooling: the book-local template feature has not shipped. Existing
 development workbooks keep their files but nothing reads them.
 
+## Choosing the pictures
+
+The Cover tab owns both raw pictures. Each row shows a thumbnail, the canonical
+file name, its pixel size and byte size, with **Choose…**/**Replace…** and
+**Remove**. Choosing opens a file dialog, copies the selected picture into the
+book, and leaves the original where it was.
+
+- The picture is decoded and re-encoded as JPEG (quality 92) and written
+  atomically to the canonical name. A PNG or WebP therefore cannot land as
+  mislabeled `.jpg` bytes; EXIF orientation is applied first, and transparency
+  is flattened onto white.
+- **Front artwork** writes `cover-art.jpg`. When that file is absent, the panel
+  shows `cover.jpg` with a fallback note and no Remove action, because
+  `cover.jpg` is the adopted ebook cover, not a raw input.
+- **Wrap artwork** writes `cover-wrap.jpg` and has its own Remove.
+- Removing a raw picture never deletes `cover.jpg`, never deletes the design, and
+  never touches another book.
+- Replacing a picture marks an existing front preview stale through the artwork
+  digest; the next preview re-stages the new bytes.
+
 ## Workspace layout
 
 ```
@@ -165,6 +185,7 @@ Stable codes consumed by the desktop surface:
 | `design_exists` | create, duplicate, or rename target already exists |
 | `design_in_use` | rename or delete while a workspace book names the design |
 | `missing_artwork` | none of `cover-art.jpg`, `cover.jpg`, or `cover-wrap.jpg` exists; refused before DesignCraft runs |
+| `invalid_artwork` | a chosen picture cannot be decoded or converted to JPEG; the previous picture, if any, survives |
 | `missing_executable` | DesignCraft is unavailable, for association or rendering |
 
 `invalid_design` replaces `unreadable_template`; `no_design` replaces
@@ -181,8 +202,13 @@ design.
 
 ```text
 design: { name, sha256, current_sha256, stale, present, problem }
+artwork: { front: { path, file_name, width_px, height_px, byte_size, fallback } | null,
+           wrap:  { path, file_name, width_px, height_px, byte_size, fallback } | null }
 preview_stale: bool
 ```
+
+`fallback` is true only for a front served by `cover.jpg`. Zero dimensions mean
+the file exists but its header could not be read.
 
 `stale` means the associated design's digest differs from the digest recorded
 in the book. `preview_stale` is the same comparison applied to the stored front

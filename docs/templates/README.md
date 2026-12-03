@@ -80,8 +80,11 @@ The volume line uses **VolumeDisplay**: set it in `cover.yaml` (for example
 `VolumeDisplay: Cartea I`) or let it fall back to the raw **Volume**. Use mixed
 case so Cinzel's small caps give the line its larger initial letter.
 
-1. Put `cover-art.jpg` beside the manuscript. For a paperback wrap, add
-   `cover-wrap.jpg` too. The design crops both to fill its slots.
+1. In the book’s Cover tab, use **Choose…** under **Front artwork** to pick the
+   front picture; use **Choose…** under **Wrap artwork** for a paperback wrap.
+   IrieBook copies each choice into the book as `cover-art.jpg` and
+   `cover-wrap.jpg`; the design crops both to fill its slots. **Remove** clears
+   a raw picture without touching the adopted `cover.jpg`.
 2. In the **Cover designs** tab, create a design from the starter or import one,
    then select it in the book’s Cover panel. **Open design** edits the shared
    file in DesignCraft; save there and the next preview uses the change.

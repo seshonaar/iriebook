@@ -218,10 +218,14 @@ compare individual fields.
 ## Relationship to existing cover files
 
 - `cover-art.jpg` at the book root is the raw front artwork for the EPUB and
-  the front panel.
+  the front panel. The Cover tab’s **Choose…** action decodes the selected file,
+  applies EXIF orientation, flattens transparency onto white, and re-encodes it
+  as JPEG at quality 92, so the name always matches the bytes.
 - `cover.jpg` at the book root is the effective ebook cover, and the raw front
-  fallback for books without `cover-art.jpg`. Adoption writes only this file.
+  fallback for books without `cover-art.jpg`. Adoption writes only this file;
+  choosing or removing raw artwork never touches it.
 - `cover-wrap.jpg` at the book root is the full raw artwork with no spine trace.
+  It is installed by the same choose action under the wrap row.
 - A PDF profile's `cover.jpg` / `printcover.jpg` remain that profile's artwork.
 - `.iriebook/covers/exports/wrap.pdf` is a separate paperback wrap artifact.
 - `PrintCoverProfile` is deprecated, scheduled for removal, and has no role in
