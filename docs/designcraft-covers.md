@@ -38,16 +38,21 @@ origin instead of re-deriving fallback from a filename.
 
 Commits: `be3dd40` core install/clear, `a83b8e4` panel and commands, `ef848ef`
 docs, `0182057` in-app design-name dialogs, `d84f0ba` shared atomic writer and
-artwork origin. E2E accepted the flow at `ef848ef` plus test-only `ae44d0c`
-(`cover_artwork_acceptance` 8/8, panel 21/21, design 25/25), then re-pinned the
-scoped seal at `d84f0ba` and verified it at `ed567e7` (docs-only delta):
-8/8, 25/25, 21/21. The decomposition reviewer closed both findings and granted
-unconditional scoped approval for `ef848ef..d84f0ba`; review record:
+artwork origin, `7b78928` asset-protocol preview fix. E2E accepted the flow at
+`ef848ef` plus test-only `ae44d0c` (`cover_artwork_acceptance` 8/8, panel 21/21,
+design 25/25), then re-pinned the scoped seal at `d84f0ba` and verified it at
+`ed567e7` (docs-only delta): 8/8, 25/25, 21/21. The decomposition reviewer
+closed both findings and granted unconditional scoped approval for
+`ef848ef..d84f0ba`; review record:
 `../devlogs/2026-12-03-designcraft-covers-artwork-install-review.md`.
 
-Verification at `d84f0ba`: core 1137, ui-common 207, frontend 328, workspace
-tests and Clippy green, `cover_artwork_acceptance` 8/8. Both scoped seals cover
-the refactor; no push or merge.
+The native preview fix corrected Tauri's Unix asset scope, which refused the
+dot-directory `.iriebook` and left a broken-image placeholder. E2E re-pinned the
+scoped acceptance at `7b78928`: 8/8, 25/25, 21/21, config test 1/1, accepting
+the running-dev-app screenshot as supplementary native evidence (replay stays
+waived). Verification at `d84f0ba`: core 1137, ui-common 207, frontend 328,
+workspace tests and Clippy green. Both scoped seals cover the refactor; no push
+or merge.
 
 ## Output-first cover flow (post-milestone slice)
 

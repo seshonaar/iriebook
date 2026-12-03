@@ -3,8 +3,8 @@
 Status: implemented. Decomposition approved at `71438c9`; the storage,
 association, slot, artwork, import, and tab slices are committed. The
 raw-picture browsing follow-on is approved unconditionally for
-`ef848ef..d84f0ba`; E2E approved at `d84f0ba` and verified at `ed567e7`.
-Supersedes
+`ef848ef..d84f0ba`; E2E accepted at `d84f0ba` and re-pinned at `7b78928`
+(the asset-protocol preview fix). Supersedes
 the book-local template flow in `designcraft-covers.md`.
 
 ## Why
