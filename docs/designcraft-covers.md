@@ -26,6 +26,27 @@ React widget suite 322/322, and core/ui-common 1126/201. The maintainer sealed
 with the committed evidence plus these integrated runs; a fresh E2E statement
 was waived because that session kept replaying stale revisions.
 
+### Raw-picture browsing follow-on (2026-12-03)
+
+The Cover tab now owns both raw pictures. **Front artwork** and **Wrap artwork**
+rows offer Choose/Replace/Remove; a chosen file is decoded, EXIF-oriented,
+flattened onto white, re-encoded as JPEG quality 92, and installed atomically as
+`cover-art.jpg` or `cover-wrap.jpg`. Adoption still writes only `cover.jpg`, and
+removing a raw picture never deletes it. The resolver returns
+`ArtworkRef { path, origin: Raw | EffectiveFallback }`, so the panel maps the
+origin instead of re-deriving fallback from a filename.
+
+Commits: `be3dd40` core install/clear, `a83b8e4` panel and commands, `ef848ef`
+docs, `0182057` in-app design-name dialogs, `d84f0ba` shared atomic writer and
+artwork origin. E2E accepted the flow at `ef848ef` plus test-only `ae44d0c`
+(`cover_artwork_acceptance` 8/8, panel 21/21, design 25/25). The decomposition
+reviewer closed both findings and granted unconditional scoped approval for
+`ef848ef..d84f0ba`; review record:
+`../devlogs/2026-12-03-designcraft-covers-artwork-install-review.md`.
+
+Verification at `d84f0ba`: core 1137, ui-common 207, frontend 328, workspace
+tests and Clippy green, `cover_artwork_acceptance` 8/8. No push or merge.
+
 ## Output-first cover flow (post-milestone slice)
 
 - The Cover panel opens on EPUB: create or import a book-local template,

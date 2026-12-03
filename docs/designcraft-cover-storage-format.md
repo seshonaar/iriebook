@@ -154,7 +154,10 @@ never stores GSM or infers thickness from paper weight.
   workspace library, not to a book. Generated artifacts remain transient and are
   not serialized by this lock.
 - Writes are atomic: write a temporary sibling, sync it, rename, and sync the
-  parent folder on Unix. A failed write never replaces a valid config or export.
+  parent folder on Unix. Config, design, and raw-picture writes share
+  `resource_access::atomic_write`; book-root containment
+  (`ensure_safe_under_book`) is passed as its guard. A failed write never
+  replaces a valid config, design, or picture.
 - A successful wrap export replaces the last good export only after PDF
   validation and an expected-config check under the writer lock. If the config
   changed while the render was running, the export is refused before publication
