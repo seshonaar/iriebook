@@ -345,3 +345,7 @@ fn export_typescript_bindings(builder: &tauri_specta::Builder<tauri::Wry>) {
 #[cfg(test)]
 #[path = "bindings_tests.rs"]
 mod bindings_tests;
+
+#[cfg(test)]
+#[path = "config_tests.rs"]
+mod config_tests;

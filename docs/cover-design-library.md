@@ -287,6 +287,12 @@ by default, Draft2Digital or Bookbite for print setup and wrap export. It
 offers the library's names and a stale marker when the design changed since the
 preview or export.
 
+Previews and design thumbnails live under `.iriebook`. The asset protocol scope
+must set `requireLiteralLeadingDot: false`: Tauri defaults it to true on Unix,
+which makes `**` refuse every dot-directory and leaves the webview with a
+broken-image placeholder. A config test pins the object-form scope and the
+`["**"]` allow list.
+
 ## Volatility placement
 
 | Volatility | Layer | Component | Reason for change |
