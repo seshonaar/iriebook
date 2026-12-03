@@ -8,6 +8,7 @@ use crate::managers::BookUIManager;
 use iriebook::engines::print_cover::resolve_spine_width;
 use iriebook::managers::cover_workflow::{CoverWorkflow, CoverWorkflowError};
 use iriebook::resource_access::cover_artifacts;
+use iriebook::resource_access::cover_artwork::{self, ArtworkSlot};
 use iriebook::resource_access::cover_store::{
     self, cover_root, load_cover_config, save_cover_config,
 };
@@ -103,9 +104,44 @@ pub struct CoverLastExportView {
     pub metadata_author: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverArtworkFileView {
+    pub path: String,
+    pub file_name: String,
+    pub width_px: u32,
+    pub height_px: u32,
+    pub byte_size: u32,
+    /// True when `cover.jpg` is standing in for an absent raw front.
+    pub fallback: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverArtworkView {
+    pub front: Option<CoverArtworkFileView>,
+    pub wrap: Option<CoverArtworkFileView>,
+}
+
+/// The two pictures a book owns; distinct from the effective `cover.jpg`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverArtworkSlot {
+    Front,
+    Wrap,
+}
+
+impl From<CoverArtworkSlot> for ArtworkSlot {
+    fn from(slot: CoverArtworkSlot) -> Self {
+        match slot {
+            CoverArtworkSlot::Front => ArtworkSlot::Front,
+            CoverArtworkSlot::Wrap => ArtworkSlot::Wrap,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct CoverPanelState {
     pub design: Option<CoverDesignView>,
+    pub artwork: CoverArtworkView,
     pub setup: Option<CoverSetupView>,
     pub export_state: String,
     pub last_export: Option<CoverLastExportView>,
@@ -172,6 +208,34 @@ pub fn profile_panel_state(
     panel_state_for(book_path, workspace, Some(profile))
 }
 
+fn artwork_view(book_path: &Path) -> CoverArtworkView {
+    let resolved = cover_artwork::resolve(book_path);
+    let view = |path: &Option<std::path::PathBuf>, fallback: bool| {
+        let path = path.as_ref()?;
+        let file = cover_artwork::describe(path)?;
+        Some(CoverArtworkFileView {
+            path: path_string(path),
+            file_name: path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            width_px: file.width_px,
+            height_px: file.height_px,
+            byte_size: file.byte_size.min(u32::MAX as u64) as u32,
+            fallback,
+        })
+    };
+    let front_fallback = resolved
+        .front
+        .as_ref()
+        .and_then(|path| path.file_name())
+        .is_some_and(|name| name == "cover.jpg");
+    CoverArtworkView {
+        front: view(&resolved.front, front_fallback),
+        wrap: view(&resolved.wrap, false),
+    }
+}
+
 fn panel_state_for(
     book_path: &Path,
     workspace: &Path,
@@ -227,6 +291,7 @@ fn panel_state_for(
 
     Ok(CoverPanelState {
         design,
+        artwork: artwork_view(book_path),
         setup,
         export_state: export_state.as_str().to_string(),
         last_export,
@@ -248,6 +313,35 @@ pub fn associate_design(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     workflow.associate_design(book_path, name)?;
     panel_state(book_path, workflow.workspace())
+}
+
+/// Install a chosen picture as the book's raw front or wrap and return the
+/// refreshed panel. The effective `cover.jpg` is never written here.
+pub fn set_artwork(
+    book_path: &Path,
+    workspace: &Path,
+    slot: CoverArtworkSlot,
+    source: &Path,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    cover_artwork::install(book_path, slot.into(), source).map_err(artwork_failure)?;
+    panel_state(book_path, workspace)
+}
+
+/// Remove the book's raw picture for `slot`; `cover.jpg` is left alone.
+pub fn clear_artwork(
+    book_path: &Path,
+    workspace: &Path,
+    slot: CoverArtworkSlot,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    cover_artwork::clear(book_path, slot.into()).map_err(resource_failure)?;
+    panel_state(book_path, workspace)
+}
+
+fn artwork_failure(error: IrieBookError) -> CoverPanelFailure {
+    match error {
+        IrieBookError::CoverArtwork(message) => CoverPanelFailure::new("invalid_artwork", message),
+        other => resource_failure(other),
+    }
 }
 
 pub fn save_setup(

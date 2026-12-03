@@ -1,5 +1,5 @@
 use super::*;
-use image::{Rgba, RgbaImage};
+use image::{Rgb, RgbImage, Rgba, RgbaImage};
 use iriebook::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftInspection, DesignCraftInspector, DesignCraftMergeSummary,
     DesignCraftPdfValidation, DesignCraftPngRender, DesignCraftPreflight,
@@ -677,4 +677,118 @@ fn export_freshness_tracks_cover_yaml_and_blurb() {
         panel_state(&book, directory.path()).unwrap().export_state,
         "out_of_date"
     );
+}
+
+#[test]
+fn choosing_a_front_picture_installs_it_and_reports_it() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let source = directory.path().join("chosen.png");
+    RgbaImage::from_pixel(24, 32, Rgba([10, 20, 30, 255]))
+        .save(&source)
+        .unwrap();
+
+    let state = set_artwork(&book, directory.path(), CoverArtworkSlot::Front, &source).unwrap();
+
+    let front = state.artwork.front.unwrap();
+    assert_eq!(front.file_name, "cover-art.jpg");
+    assert!(!front.fallback);
+    assert_eq!((front.width_px, front.height_px), (24, 32));
+    assert!(state.artwork.wrap.is_none());
+    assert!(std::path::Path::new(&front.path).is_file());
+}
+
+#[test]
+fn choosing_a_wrap_picture_is_reported_separately_from_the_front() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let source = directory.path().join("wrap.png");
+    RgbaImage::from_pixel(64, 20, Rgba([200, 120, 60, 255]))
+        .save(&source)
+        .unwrap();
+
+    let state = set_artwork(&book, directory.path(), CoverArtworkSlot::Wrap, &source).unwrap();
+
+    assert!(state.artwork.front.is_none());
+    assert_eq!(state.artwork.wrap.unwrap().file_name, "cover-wrap.jpg");
+}
+
+#[test]
+fn an_effective_cover_is_reported_as_the_fallback_front() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    RgbImage::from_pixel(12, 16, Rgb([1, 2, 3]))
+        .save(directory.path().join("cover.jpg"))
+        .unwrap();
+
+    let state = panel_state(&book, directory.path()).unwrap();
+
+    let front = state.artwork.front.unwrap();
+    assert_eq!(front.file_name, "cover.jpg");
+    assert!(front.fallback);
+}
+
+#[test]
+fn clearing_the_front_falls_back_to_the_effective_cover() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let source = directory.path().join("front.png");
+    RgbaImage::from_pixel(12, 16, Rgba([1, 2, 3, 255]))
+        .save(&source)
+        .unwrap();
+    RgbImage::from_pixel(20, 30, Rgb([9, 9, 9]))
+        .save(directory.path().join("cover.jpg"))
+        .unwrap();
+    set_artwork(&book, directory.path(), CoverArtworkSlot::Front, &source).unwrap();
+
+    let state = clear_artwork(&book, directory.path(), CoverArtworkSlot::Front).unwrap();
+
+    let front = state.artwork.front.unwrap();
+    assert_eq!(front.file_name, "cover.jpg");
+    assert!(front.fallback);
+    assert!(directory.path().join("cover.jpg").is_file());
+}
+
+#[test]
+fn an_unreadable_picture_is_an_invalid_artwork_failure() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let source = directory.path().join("notes.png");
+    std::fs::write(&source, b"not a picture").unwrap();
+
+    let failure =
+        set_artwork(&book, directory.path(), CoverArtworkSlot::Front, &source).unwrap_err();
+
+    assert_eq!(failure.code, "invalid_artwork");
+    assert!(!directory.path().join("cover-art.jpg").exists());
+}
+
+#[test]
+fn replacing_the_front_picture_stales_the_stored_preview() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let first = directory.path().join("first.png");
+    let second = directory.path().join("second.png");
+    RgbaImage::from_pixel(20, 30, Rgba([1, 2, 3, 255]))
+        .save(&first)
+        .unwrap();
+    RgbaImage::from_pixel(20, 30, Rgba([90, 80, 70, 255]))
+        .save(&second)
+        .unwrap();
+    set_artwork(&book, directory.path(), CoverArtworkSlot::Front, &first).unwrap();
+
+    let previews = cover_artifacts::preview_dir(&book).unwrap();
+    std::fs::create_dir_all(&previews).unwrap();
+    std::fs::write(previews.join("front.png"), b"preview").unwrap();
+    let design = CoverDesignLibrary::new(directory.path())
+        .digest("canonical")
+        .unwrap();
+    let (artwork, _) = cover_artwork::digests(&book);
+    cover_artifacts::write_preview_record(&book, &design, &artwork).unwrap();
+    assert!(!panel_state(&book, directory.path()).unwrap().preview_stale);
+
+    let state = set_artwork(&book, directory.path(), CoverArtworkSlot::Front, &second).unwrap();
+
+    assert!(state.preview_stale);
 }

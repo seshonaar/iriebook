@@ -11,8 +11,28 @@ use crate::utilities::cover_storage::{
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
+use image::codecs::jpeg::JpegEncoder;
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageReader, Rgb, RgbImage};
 use std::fs;
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
+
+/// The two pictures a book owns and the canonical file each one occupies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtworkSlot {
+    Front,
+    Wrap,
+}
+
+impl ArtworkSlot {
+    pub const fn file_name(self) -> &'static str {
+        match self {
+            Self::Front => COVER_FRONT_ARTWORK_PATH,
+            Self::Wrap => COVER_WRAP_ARTWORK_PATH,
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct CoverArtwork {
@@ -57,6 +77,122 @@ pub fn digests(book_path: &Path) -> (String, String) {
     };
     let artwork = resolve(book_path);
     (hash(&artwork.front), hash(&artwork.wrap))
+}
+
+/// Header facts about a picture, without decoding its pixels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtworkFile {
+    pub width_px: u32,
+    pub height_px: u32,
+    pub byte_size: u64,
+}
+
+pub fn describe(path: &Path) -> Option<ArtworkFile> {
+    let byte_size = fs::metadata(path).ok()?.len();
+    // A file whose header cannot be read is still present; report zero
+    // dimensions so the panel can offer to replace it.
+    let (width_px, height_px) = image::image_dimensions(path).unwrap_or((0, 0));
+    Some(ArtworkFile {
+        width_px,
+        height_px,
+        byte_size,
+    })
+}
+
+/// Install a chosen picture as the book's raw front or wrap.
+///
+/// The picture is decoded and re-encoded as JPEG so the canonical `.jpg` name
+/// always matches the bytes. The caller's file is left untouched.
+pub fn install(book_path: &Path, slot: ArtworkSlot, source: &Path) -> Result<(), IrieBookError> {
+    let bytes = jpeg_bytes(source)?;
+    let root = file::get_book_folder(book_path);
+    write_atomically(&root, &root.join(slot.file_name()), &bytes)
+}
+
+/// Remove the book's raw picture for `slot`. The effective `cover.jpg` is never
+/// touched, even when it is serving as the front fallback.
+pub fn clear(book_path: &Path, slot: ArtworkSlot) -> Result<bool, IrieBookError> {
+    let path = file::get_book_folder(book_path).join(slot.file_name());
+    match fs::remove_file(&path) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(source) => Err(IrieBookError::FileWrite {
+            path: path.display().to_string(),
+            source,
+        }),
+    }
+}
+
+fn jpeg_bytes(source: &Path) -> Result<Vec<u8>, IrieBookError> {
+    let artwork_error = |message: String| IrieBookError::CoverArtwork(message);
+    let reader = ImageReader::open(source)
+        .map_err(|error| artwork_error(format!("cannot read {}: {error}", source.display())))?;
+    let reader = reader
+        .with_guessed_format()
+        .map_err(|error| artwork_error(format!("cannot read {}: {error}", source.display())))?;
+    let mut decoder = reader.into_decoder().map_err(|error| {
+        artwork_error(format!(
+            "{} is not a supported picture: {error}",
+            source.display()
+        ))
+    })?;
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|error| {
+        artwork_error(format!(
+            "{} is not a supported picture: {error}",
+            source.display()
+        ))
+    })?;
+    image.apply_orientation(orientation);
+
+    let rgb = flatten_on_white(&image);
+    let mut cursor = Cursor::new(Vec::new());
+    JpegEncoder::new_with_quality(&mut cursor, 92)
+        .encode_image(&rgb)
+        .map_err(|error| {
+            artwork_error(format!(
+                "cannot convert {} to JPEG: {error}",
+                source.display()
+            ))
+        })?;
+    Ok(cursor.into_inner())
+}
+
+fn flatten_on_white(image: &DynamicImage) -> RgbImage {
+    let rgba = image.to_rgba8();
+    let mut rgb = RgbImage::new(rgba.width(), rgba.height());
+    for (x, y, pixel) in rgba.enumerate_pixels() {
+        let alpha = pixel[3] as u32;
+        let blend = |channel: u8| ((channel as u32 * alpha + 255 * (255 - alpha)) / 255) as u8;
+        rgb.put_pixel(
+            x,
+            y,
+            Rgb([blend(pixel[0]), blend(pixel[1]), blend(pixel[2])]),
+        );
+    }
+    rgb
+}
+
+fn write_atomically(root: &Path, destination: &Path, bytes: &[u8]) -> Result<(), IrieBookError> {
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(root).map_err(|source| IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source,
+        })?;
+    temporary
+        .write_all(bytes)
+        .and_then(|_| temporary.as_file().sync_all())
+        .map_err(|source| IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source,
+        })?;
+    temporary
+        .persist(destination)
+        .map_err(|error| IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source: error.error,
+        })?;
+    Ok(())
 }
 
 /// Copy the raw pictures into `directory` and hash those same bytes.
