@@ -6,8 +6,9 @@ The book-local template flow below is superseded before release. A cover design
 is a workspace resource associated by name; the book owns only its raw pictures
 (`cover.jpg`, `cover-wrap.jpg`). Editing a shared design intentionally reaches
 every book that names it. DesignCraft image merge fields supply the artwork:
-`FrontArtwork` and `WrapArtwork`, both bound in the design and both sent on
-every render.
+`FrontArtwork` and `WrapArtwork`, both bound in the design. The wrap sends the
+front only when `use_front_artwork_on_wrap` is set; a full wrap prints alone by
+default.
 
 Contract and volatility placement: `cover-design-library.md`. The output-first
 ordering, the two PDF profiles, per-profile freshness, and the wrap geometry
@@ -776,3 +777,22 @@ owed. No native run starts before that handoff.
 - Storage contract: `docs/designcraft-cover-storage-format.md` is the versioned
   book-local format for template identity, print settings, export freshness, and
   the generated wrap/preview artifacts.
+
+## Full-wrap composition and readier wrap links (2026-12-04)
+
+A book with both `cover-art.jpg` and `cover-wrap.jpg` used to send both pictures
+to every wrap render, so the front printed on top of the full wrap. That dual
+composition is now opt-in. `CoverPrintSetup::use_front_artwork_on_wrap` defaults
+to false, and `cover_artwork::wrap_pictures` is the one rule both the workflow
+and freshness use: the full wrap prints alone; the front joins it only when the
+flag is set, or when no wrap picture exists. The unused front digest is recorded
+empty, so changing it does not mark a full-only export out of date.
+`COVER_RENDER_CONTRACT_VERSION` moves to 2, so exports composed with both
+pictures report out of date.
+
+The Cover tab exposes the choice in print setup as **Also place the front cover
+on the full wrap**, with the full-wrap-only default saved through the existing
+setup path. The wrap preview link and the exported-wrap link now use the same
+lighter `text-sky-300` treatment as the EPUB/book output links instead of the
+darker primary link color. The React widget suite pins the checkbox transport
+and the link class.

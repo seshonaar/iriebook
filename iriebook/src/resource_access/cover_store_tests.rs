@@ -20,6 +20,7 @@ fn print_setup() -> CoverPrintSetup {
         fold_safety_mm: 3.0,
         minimum_spine_lettering_mm: 6.35,
         spine: SpineWidth::Direct { width_mm: 12.7 },
+        use_front_artwork_on_wrap: false,
     }
 }
 

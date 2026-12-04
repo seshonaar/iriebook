@@ -124,6 +124,7 @@ fn base_input(page_count: &str) -> CoverSetupInput {
         leaf_caliper_mm: String::new(),
         allowance_mm: String::new(),
         page_count: Some(page_count.into()),
+        use_front_artwork_on_wrap: false,
     }
 }
 

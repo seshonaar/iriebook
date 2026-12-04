@@ -447,9 +447,23 @@ impl CoverWorkflow {
             return Err(CoverWorkflowError::SpineSafety(messages));
         }
 
+        let (front_artwork, wrap_artwork) = cover_artwork::wrap_pictures(
+            print_setup.use_front_artwork_on_wrap,
+            loaded.artwork.front.as_ref(),
+            loaded.artwork.wrap.as_ref(),
+        );
+        let (front_artwork, wrap_artwork) = (front_artwork.cloned(), wrap_artwork.cloned());
+        let front_artwork_sha256 = front_artwork
+            .as_ref()
+            .map(|_| loaded.artwork.front_sha256.clone())
+            .unwrap_or_default();
+        let wrap_artwork_sha256 = wrap_artwork
+            .as_ref()
+            .map(|_| loaded.artwork.wrap_sha256.clone())
+            .unwrap_or_default();
         let mut merge = merge.clone();
-        merge.front_artwork = loaded.artwork.front.clone();
-        merge.wrap_artwork = loaded.artwork.wrap.clone();
+        merge.front_artwork = front_artwork;
+        merge.wrap_artwork = wrap_artwork;
         let temporary =
             cover_artifacts::temporary_sibling(book_path, destination).map_err(resource_error)?;
         let render = match self.wrap.render_wrap_pdf(
@@ -517,8 +531,8 @@ impl CoverWorkflow {
             interior,
             temporary,
             loaded.staged.sha256,
-            loaded.artwork.front_sha256,
-            loaded.artwork.wrap_sha256,
+            front_artwork_sha256,
+            wrap_artwork_sha256,
         ))
     }
 

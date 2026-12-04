@@ -177,3 +177,38 @@ fn transparent_pixels_are_flattened_onto_white() {
         "expected white, got {pixel:?}"
     );
 }
+
+#[test]
+fn a_wrap_picture_prints_alone_unless_the_front_is_opted_in() {
+    let front = PathBuf::from("front.jpg");
+    let wrap = PathBuf::from("wrap.jpg");
+
+    assert_eq!(
+        wrap_pictures(false, Some(&front), Some(&wrap)),
+        (None, Some(&wrap))
+    );
+    assert_eq!(
+        wrap_pictures(true, Some(&front), Some(&wrap)),
+        (Some(&front), Some(&wrap))
+    );
+    assert_eq!(
+        wrap_pictures(false, Some(&front), None),
+        (Some(&front), None)
+    );
+}
+
+#[test]
+fn an_unused_front_picture_does_not_enter_wrap_freshness() {
+    let root = TempDir::new().unwrap();
+    let book = book(&root);
+    fs::write(root.path().join("cover.jpg"), b"front").unwrap();
+    fs::write(root.path().join("cover-wrap.jpg"), b"wrap").unwrap();
+
+    let (front, wrap) = wrap_digests(&book, false);
+    assert!(front.is_empty());
+    assert_eq!(wrap, crate::utilities::hash::sha256_hex_bytes(b"wrap"));
+
+    let (front, wrap) = wrap_digests(&book, true);
+    assert_eq!(front, crate::utilities::hash::sha256_hex_bytes(b"front"));
+    assert_eq!(wrap, crate::utilities::hash::sha256_hex_bytes(b"wrap"));
+}

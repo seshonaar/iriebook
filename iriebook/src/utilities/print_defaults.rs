@@ -53,6 +53,7 @@ pub fn for_profile(profile: PdfPageProfile, page_count: Option<u32>) -> CoverPri
             leaf_caliper_mm,
             allowance_mm,
         },
+        use_front_artwork_on_wrap: false,
     }
 }
 

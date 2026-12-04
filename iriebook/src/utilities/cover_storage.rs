@@ -13,9 +13,11 @@ pub const COVER_FORMAT: &str = "iriebook-designcraft-cover";
 pub const COVER_VERSION: u64 = 2;
 pub const COVER_GEOMETRY_VERSION: u32 = 1;
 /// Bumped when renderer behaviour changes that the typed setup and the recorded
-/// PDF standard cannot express. Output-standard changes are tracked by
+/// PDF standard cannot express. Version 2 made a full wrap print alone unless
+/// `use_front_artwork_on_wrap` opts back into the dual picture; older exports
+/// were composed with both pictures. Output-standard changes are tracked by
 /// `pdf_standard` instead, so this version stays put when only the standard moves.
-pub const COVER_RENDER_CONTRACT_VERSION: u32 = 1;
+pub const COVER_RENDER_CONTRACT_VERSION: u32 = 2;
 pub const COVER_CONFIG_PATH: &str = ".iriebook/covers/config.json";
 /// Raw front artwork; falls back to the effective `cover.jpg` when absent.
 pub const COVER_FRONT_ARTWORK_PATH: &str = "cover-art.jpg";
@@ -48,6 +50,11 @@ pub struct CoverPrintSetup {
     pub fold_safety_mm: f64,
     pub minimum_spine_lettering_mm: f64,
     pub spine: SpineWidth,
+    /// Also place the front picture in the front panel when a full wrap picture
+    /// exists. Off by default, so the full wrap prints alone. Without a wrap
+    /// picture the front still supplies the front panel either way.
+    #[serde(default)]
+    pub use_front_artwork_on_wrap: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,6 +141,7 @@ impl CoverPrintSetup {
             spine: SpineWidth::Direct {
                 width_mm: spine_width_mm,
             },
+            use_front_artwork_on_wrap: false,
         }
     }
 

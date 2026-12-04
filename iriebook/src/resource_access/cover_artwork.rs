@@ -95,16 +95,49 @@ pub fn resolve(book_path: &Path) -> CoverArtwork {
 
 /// Digests of the raw pictures as they are now, without staging.
 pub fn digests(book_path: &Path) -> (String, String) {
-    let hash = |path: Option<&Path>| {
-        path.and_then(|path| fs::read(path).ok())
-            .map(|bytes| sha256_hex_bytes(&bytes))
-            .unwrap_or_default()
-    };
     let artwork = resolve(book_path);
     (
-        hash(artwork.front.as_ref().map(|front| front.path.as_path())),
-        hash(artwork.wrap.as_deref()),
+        hash_optional(artwork.front.as_ref().map(|front| front.path.as_path())),
+        hash_optional(artwork.wrap.as_deref()),
     )
+}
+
+/// The picture paths a wrap render receives. A full wrap picture is complete on
+/// its own; the front picture joins it only when the operator opts in. A book
+/// without a wrap picture still uses its front picture for the front panel.
+pub fn wrap_pictures<'a>(
+    use_front_artwork_on_wrap: bool,
+    front: Option<&'a PathBuf>,
+    wrap: Option<&'a PathBuf>,
+) -> (Option<&'a PathBuf>, Option<&'a PathBuf>) {
+    let front = if use_front_artwork_on_wrap || wrap.is_none() {
+        front
+    } else {
+        None
+    };
+    (front, wrap)
+}
+
+/// Digests of the pictures the wrap render will actually read. An unused front
+/// picture has an empty digest, so editing it does not mark a full-only wrap
+/// out of date.
+pub fn wrap_digests(book_path: &Path, use_front_artwork_on_wrap: bool) -> (String, String) {
+    let artwork = resolve(book_path);
+    let (front, wrap) = wrap_pictures(
+        use_front_artwork_on_wrap,
+        artwork.front.as_ref().map(|front| &front.path),
+        artwork.wrap.as_ref(),
+    );
+    (
+        hash_optional(front.map(PathBuf::as_path)),
+        hash_optional(wrap.map(PathBuf::as_path)),
+    )
+}
+
+fn hash_optional(path: Option<&Path>) -> String {
+    path.and_then(|path| fs::read(path).ok())
+        .map(|bytes| sha256_hex_bytes(&bytes))
+        .unwrap_or_default()
 }
 
 /// Header facts about a picture, without decoding its pixels.

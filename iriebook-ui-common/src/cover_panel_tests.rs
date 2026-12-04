@@ -220,6 +220,7 @@ fn setup_input() -> CoverSetupInput {
         leaf_caliper_mm: String::new(),
         allowance_mm: String::new(),
         page_count: Some("320".into()),
+        use_front_artwork_on_wrap: false,
     }
 }
 
@@ -872,4 +873,31 @@ fn the_generated_profile_pdf_supplies_the_page_count() {
     assert_eq!(setup.page_count, Some(17));
     assert_eq!(setup.spine_mode, "leaf_caliper");
     assert_eq!(setup.leaf_caliper_mm, Some(0.1334));
+}
+
+#[test]
+fn a_full_wrap_export_is_current_without_using_the_front_picture() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    std::fs::write(directory.path().join("cover-wrap.jpg"), b"wrap").unwrap();
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+
+    let exported = export_wrap(&workflow, &book, 320).unwrap();
+    assert_eq!(exported.export_state, "current");
+
+    let snapshot = load_cover_config(&book)
+        .unwrap()
+        .unwrap()
+        .last_export
+        .unwrap()
+        .snapshot;
+    assert!(
+        snapshot.front_artwork_sha256.is_empty(),
+        "the full-only wrap must not record the front digest"
+    );
+    assert_eq!(
+        snapshot.wrap_artwork_sha256,
+        iriebook::utilities::hash::sha256_hex_bytes(b"wrap")
+    );
 }

@@ -67,3 +67,11 @@ fn bookbite_spine_matches_the_publisher_cover_pdfs() {
         );
     }
 }
+
+#[test]
+fn a_profile_starts_with_the_full_wrap_alone() {
+    for profile in [PdfPageProfile::Draft2Digital, PdfPageProfile::Bookbite] {
+        let setup = for_profile(profile, Some(320));
+        assert!(!setup.use_front_artwork_on_wrap);
+    }
+}

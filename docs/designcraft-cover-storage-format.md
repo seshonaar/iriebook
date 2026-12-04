@@ -77,7 +77,8 @@ single top-level design reference.
     "bleed_mm": { "top": 3.175, "right": 3.175, "bottom": 3.175, "left": 3.175 },
     "fold_safety_mm": 3.0,
     "minimum_spine_lettering_mm": 6.35,
-    "spine": { "kind": "given", "width_mm": 12.7 }
+    "spine": { "kind": "given", "width_mm": 12.7 },
+    "use_front_artwork_on_wrap": false
   },
   "interior_page_count": 320,
   "last_export": {
@@ -88,7 +89,7 @@ single top-level design reference.
       "binding": "perfect_bound",
       "pdf_standard": "pdf_x_1a",
       "geometry_version": 1,
-      "render_contract_version": 1,
+      "render_contract_version": 2,
       "printer": "the printer named by the operator; a label, not a preset",
       "interior_paper": "paper stock label",
       "cover_stock": "cover stock label",
@@ -98,6 +99,7 @@ single top-level design reference.
       "fold_safety_mm": 3.0,
       "minimum_spine_lettering_mm": 6.35,
       "spine": { "kind": "given", "width_mm": 12.7 },
+      "use_front_artwork_on_wrap": false,
       "design_sha256": "64 lowercase hex characters",
       "front_artwork_sha256": "64 lowercase hex characters, or empty",
       "wrap_artwork_sha256": "64 lowercase hex characters, or empty",
@@ -185,6 +187,13 @@ never stores GSM or infers thickness from paper weight.
   export's snapshot count. When the profile's generated PDF exists under
   `yard/<profile>/`, the panel reads its page count with `lopdf` and prefers it
   over the stored value in the form; saving records the detected count.
+- `use_front_artwork_on_wrap` is false by default. A book with both
+  `cover-art.jpg` and `cover-wrap.jpg` therefore prints the full wrap picture
+  alone; setting it true also places the front picture in the front panel over
+  the wrap. A book without a wrap picture still uses its front picture for that
+  panel. The unused front digest is stored empty, so editing it does not stale a
+  full-only export. Version 2 of `COVER_RENDER_CONTRACT_VERSION` invalidates
+  exports composed before this default existed.
 - The print-wrap standard is `pdf_x_1a` (PDF/X-1a, CMYK with a FOGRA39 output
 intent). One neutral token owns it: `WrapPdfStandard::CURRENT` supplies the
 adapter's CLI token (`x1a`) and this snapshot key (`pdf_x_1a`), and the

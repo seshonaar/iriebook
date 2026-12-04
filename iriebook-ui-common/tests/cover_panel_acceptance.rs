@@ -163,6 +163,7 @@ fn input(spine_width_mm: &str, fold_safety_mm: &str) -> CoverSetupInput {
         leaf_caliper_mm: String::new(),
         allowance_mm: String::new(),
         page_count: Some("320".into()),
+        use_front_artwork_on_wrap: false,
     }
 }
 

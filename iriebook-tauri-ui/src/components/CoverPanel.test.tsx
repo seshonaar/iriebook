@@ -33,6 +33,7 @@ const panelState: CoverPanelState = {
     leaf_caliper_mm: null,
     allowance_mm: null,
     page_count: 320,
+    use_front_artwork_on_wrap: false,
   },
   artwork: { front: null, wrap: null },
   export_state: "never_exported",
@@ -277,6 +278,7 @@ describe("CoverPanel", () => {
       "cover-leaf-caliper",
       "cover-spine-allowance",
       "cover-page-count",
+      "cover-use-front-artwork-on-wrap",
       "cover-wrap-preview",
       "cover-wrap-export",
       "cover-export-facts",
@@ -399,6 +401,7 @@ describe("CoverPanel", () => {
       "data-path",
       "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf"
     );
+    expect(screen.getByTestId("cover-open-wrap-preview")).toHaveClass("text-sky-300");
     expect(mockedCommands.openFile).not.toHaveBeenCalled();
     await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "bookbite");
     expect(screen.queryByTestId("cover-wrap-preview-result")).not.toBeInTheDocument();
@@ -433,6 +436,7 @@ describe("CoverPanel", () => {
     expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
     await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "bookbite");
     await waitFor(() => expect(screen.getByTestId("cover-save-setup")).toBeEnabled());
+    await user.click(screen.getByTestId("cover-use-front-artwork-on-wrap"));
     await user.click(screen.getByTestId("cover-save-setup"));
 
     await waitFor(() =>
@@ -441,6 +445,7 @@ describe("CoverPanel", () => {
         expect.objectContaining({
           spine_mode: "given",
           page_count: "320",
+          use_front_artwork_on_wrap: true,
         }),
         "bookbite"
       )

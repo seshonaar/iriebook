@@ -84,6 +84,7 @@ pub struct CoverSetupView {
     pub leaf_caliper_mm: Option<f64>,
     pub allowance_mm: Option<f64>,
     pub page_count: Option<u32>,
+    pub use_front_artwork_on_wrap: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -173,6 +174,7 @@ pub struct CoverSetupInput {
     pub leaf_caliper_mm: String,
     pub allowance_mm: String,
     pub page_count: Option<String>,
+    pub use_front_artwork_on_wrap: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -541,6 +543,7 @@ fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFai
         fold_safety_mm,
         minimum_spine_lettering_mm,
         spine,
+        use_front_artwork_on_wrap: input.use_front_artwork_on_wrap,
     };
     setup.validate().map_err(invalid_setup)?;
     Ok(setup)
@@ -635,7 +638,10 @@ fn export_state(
         .digest(&config.design.name)
         .unwrap_or_default();
     let (front_artwork_sha256, wrap_artwork_sha256) =
-        iriebook::resource_access::cover_artwork::digests(book_path);
+        iriebook::resource_access::cover_artwork::wrap_digests(
+            book_path,
+            config.print_setup.use_front_artwork_on_wrap,
+        );
     let current = CoverExportSnapshot::from_inputs(
         &config.print_setup,
         &current_sha256,
@@ -729,6 +735,7 @@ fn setup_view(setup: &CoverPrintSetup, page_count: Option<u32>) -> CoverSetupVie
         leaf_caliper_mm,
         allowance_mm,
         page_count,
+        use_front_artwork_on_wrap: setup.use_front_artwork_on_wrap,
     }
 }
 

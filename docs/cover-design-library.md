@@ -142,8 +142,11 @@ template vocabulary.
 - Both keys are always sent; an absent picture is the empty string, which
   blanks the slot. An omitted key is not equivalent: DesignCraft leaves the
   design-time placeholder in place, and unknown keys are ignored silently.
-- No precedence rules between the two pictures: what the book has is what shows.
-  A front covers the front panel; a full picture shows through behind it.
+- A full wrap picture prints alone by default. Set a profile's
+  `use_front_artwork_on_wrap` to also place the front picture in the front panel
+  over the wrap. Without a wrap picture, the front picture still fills its panel.
+  The unused front's digest is not recorded, so editing it does not stale a
+  full-only wrap.
 - No picture at all is refused before DesignCraft runs.
 - Paths are absolute; the merge does not need `linkImages`, and absolute paths
   containing spaces work. `missingImages` reports entries as

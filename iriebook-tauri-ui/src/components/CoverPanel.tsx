@@ -26,6 +26,7 @@ interface CoverFormState {
   leafCaliper: string;
   allowance: string;
   pageCount: string;
+  useFrontArtworkOnWrap: boolean;
 }
 
 const emptyForm: CoverFormState = {
@@ -43,6 +44,7 @@ const emptyForm: CoverFormState = {
   leafCaliper: "",
   allowance: "",
   pageCount: "",
+  useFrontArtworkOnWrap: false,
 };
 
 function formFromSetup(setup: CoverSetupView | null): CoverFormState {
@@ -62,6 +64,7 @@ function formFromSetup(setup: CoverSetupView | null): CoverFormState {
     leafCaliper: setup.leaf_caliper_mm?.toString() ?? "",
     allowance: setup.allowance_mm?.toString() ?? "",
     pageCount: setup.page_count?.toString() ?? "",
+    useFrontArtworkOnWrap: setup.use_front_artwork_on_wrap,
   };
 }
 
@@ -215,7 +218,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     });
   }, [fail]);
 
-  const update = (field: keyof CoverFormState, value: string) => {
+  const update = <K extends keyof CoverFormState>(field: K, value: CoverFormState[K]) => {
     setForm((previous) => ({ ...previous, [field]: value }));
     setSetupDirty(true);
     setWrapPreview(null);
@@ -316,6 +319,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       leaf_caliper_mm: form.leafCaliper,
       allowance_mm: form.allowance,
       page_count: form.pageCount.trim() === "" ? null : form.pageCount.trim(),
+      use_front_artwork_on_wrap: form.useFrontArtworkOnWrap,
     }, profile);
     setBusy(null);
     if (result.status === "error") {
@@ -648,6 +652,21 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             />
           </label>
         </div>
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-1"
+            data-testid="cover-use-front-artwork-on-wrap"
+            checked={form.useFrontArtworkOnWrap}
+            onChange={(event) => update("useFrontArtworkOnWrap", event.target.checked)}
+          />
+          <span>
+            <span className="block">{t("cover.setup.useFrontArtworkOnWrap")}</span>
+            <span className="block text-xs text-muted-foreground">
+              {t("cover.setup.useFrontArtworkOnWrapHint")}
+            </span>
+          </span>
+        </label>
         <Button
           type="button"
           size="sm"
@@ -761,6 +780,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
               type="button"
               variant="link"
               size="sm"
+              className="h-auto px-0 text-sky-300 hover:text-sky-200"
               data-testid="cover-open-wrap-preview"
               onClick={() => void commands.openFile(wrapPreview.path)}
             >
@@ -802,7 +822,13 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           )}
         </div>
         {lastExport && panel?.export_state !== "missing" && (
-          <Button type="button" variant="link" size="sm" onClick={() => void commands.openFile(lastExport.path)}>
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto px-0 text-sky-300 hover:text-sky-200"
+            onClick={() => void commands.openFile(lastExport.path)}
+          >
             {t("cover.output.openExport")}
           </Button>
         )}

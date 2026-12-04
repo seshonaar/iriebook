@@ -16,7 +16,7 @@ use crate::utilities::cover_template::{
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{Bleed, InteriorFacts, PanelRole, PaperTrim};
 use image::{Rgba, RgbaImage};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
 
 fn inspection() -> DesignCraftInspection {
@@ -163,16 +163,19 @@ struct FakeWrap {
     valid: bool,
     overset_stories: u32,
     overset_details: Vec<String>,
+    captured: Arc<Mutex<Option<(Option<std::path::PathBuf>, Option<std::path::PathBuf>)>>>,
 }
 impl DesignCraftWrapRenderer for FakeWrap {
     fn render_wrap_pdf(
         &self,
         _template: &Path,
         output: &Path,
-        _merge: &CoverMergeFields,
+        merge: &CoverMergeFields,
         _inspection: &DesignCraftInspection,
         _plan: &crate::utilities::print_cover::WrapTransformPlan,
     ) -> Result<DesignCraftWrapRender, IrieBookError> {
+        *self.captured.lock().unwrap() =
+            Some((merge.front_artwork.clone(), merge.wrap_artwork.clone()));
         std::fs::write(output, b"%PDF-1.4\n").unwrap();
         Ok(DesignCraftWrapRender {
             path: output.to_path_buf(),
@@ -284,6 +287,7 @@ fn setup(directory: &TempDir) -> (std::path::PathBuf, std::path::PathBuf) {
         fold_safety_mm: 5.0,
         minimum_spine_lettering_mm: 6.35,
         spine: SpineWidth::Direct { width_mm: 19.05 },
+        use_front_artwork_on_wrap: false,
     };
     save_cover_config(&book, &CoverConfig::new(design, setup)).unwrap();
     (book, directory.path().join("work"))
@@ -675,6 +679,7 @@ fn importing_a_design_validates_then_writes_it_to_the_workspace() {
             valid: true,
             overset_stories: 0,
             overset_details: vec![],
+            ..Default::default()
         },
     );
     let source = directory.path().join("existing.designcraft");
@@ -701,10 +706,70 @@ fn importing_a_missing_file_is_an_invalid_design() {
             valid: true,
             overset_stories: 0,
             overset_details: vec![],
+            ..Default::default()
         },
     );
     let error = workflow
         .import_design(&directory.path().join("absent.designcraft"), "absent")
         .unwrap_err();
     assert_eq!(error.code(), "invalid_design");
+}
+
+#[test]
+fn a_full_wrap_prints_alone_unless_the_front_is_opted_in() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    std::fs::write(directory.path().join("cover-wrap.jpg"), b"wrap").unwrap();
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let captured = Arc::new(Mutex::new(None));
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            valid: true,
+            captured: captured.clone(),
+            ..Default::default()
+        },
+    );
+
+    workflow.export_wrap(&book, &merge, Some(320)).unwrap();
+    let snapshot = load_cover_config(&book)
+        .unwrap()
+        .unwrap()
+        .last_export
+        .unwrap()
+        .snapshot;
+    assert!(
+        snapshot.front_artwork_sha256.is_empty(),
+        "the unused front must not enter wrap freshness"
+    );
+    assert_eq!(
+        snapshot.wrap_artwork_sha256,
+        crate::utilities::hash::sha256_hex_bytes(b"wrap")
+    );
+    let (front, wrap) = captured.lock().unwrap().clone().expect("captured merge");
+    assert!(front.is_none(), "the full wrap must print alone by default");
+    assert_eq!(wrap.unwrap().file_name().unwrap(), "wrap.jpg");
+
+    let mut config = load_cover_config(&book).unwrap().unwrap();
+    config.print_setup.use_front_artwork_on_wrap = true;
+    save_cover_config(&book, &config).unwrap();
+
+    workflow.export_wrap(&book, &merge, Some(320)).unwrap();
+    let (front, wrap) = captured.lock().unwrap().clone().expect("captured merge");
+    assert_eq!(front.unwrap().file_name().unwrap(), "front.jpg");
+    assert_eq!(wrap.unwrap().file_name().unwrap(), "wrap.jpg");
+    let snapshot = load_cover_config(&book)
+        .unwrap()
+        .unwrap()
+        .last_export
+        .unwrap()
+        .snapshot;
+    assert_eq!(
+        snapshot.front_artwork_sha256,
+        crate::utilities::hash::sha256_hex_bytes(b"front")
+    );
+    assert_eq!(
+        snapshot.wrap_artwork_sha256,
+        crate::utilities::hash::sha256_hex_bytes(b"wrap")
+    );
 }

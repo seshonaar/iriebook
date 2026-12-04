@@ -21,6 +21,7 @@ fn config() -> CoverConfig {
             fold_safety_mm: 3.0,
             minimum_spine_lettering_mm: 6.35,
             spine: SpineWidth::Direct { width_mm: 12.7 },
+            use_front_artwork_on_wrap: false,
         },
     )
 }
@@ -185,6 +186,12 @@ fn any_snapshot_change_is_out_of_date() {
         CoverExportState::OutOfDate
     );
     let mut changed = snapshot();
+    changed.setup.use_front_artwork_on_wrap = true;
+    assert_eq!(
+        cover_export_state(&config, &changed, true),
+        CoverExportState::OutOfDate
+    );
+    let mut changed = snapshot();
     changed.pdf_standard = "pdf_x_4".to_string();
     assert_eq!(
         cover_export_state(&config, &changed, true),
@@ -229,4 +236,17 @@ fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
     )
     .unwrap();
     assert!(legacy.extras.is_empty());
+}
+
+#[test]
+fn a_config_without_the_wrap_composition_flag_prints_the_full_wrap_alone() {
+    let mut value = serde_json::to_value(config()).unwrap();
+    value["print_setup"]
+        .as_object_mut()
+        .unwrap()
+        .remove("use_front_artwork_on_wrap");
+
+    let parsed: CoverConfig = serde_json::from_value(value).unwrap();
+
+    assert!(!parsed.print_setup.use_front_artwork_on_wrap);
 }

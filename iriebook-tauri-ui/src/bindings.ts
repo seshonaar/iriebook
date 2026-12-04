@@ -1686,8 +1686,8 @@ export type CoverPreviewView = { path: string; width_px: number; height_px: numb
  * The UI should query cover status after receiving this event
  */
 export type CoverReloadEvent = { book_path: string }
-export type CoverSetupInput = { binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: string; trim_height_mm: string; bleed_mm: string; fold_safety_mm: string; minimum_spine_lettering_mm: string; spine_mode: string; spine_width_mm: string; thickness_per_page_mm: string; leaf_caliper_mm: string; allowance_mm: string; page_count: string | null }
-export type CoverSetupView = { binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; bleed_mm: number; bleed_uniform: boolean; fold_safety_mm: number; minimum_spine_lettering_mm: number; spine_mode: string; spine_width_mm: number | null; thickness_per_page_mm: number | null; leaf_caliper_mm: number | null; allowance_mm: number | null; page_count: number | null }
+export type CoverSetupInput = { binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: string; trim_height_mm: string; bleed_mm: string; fold_safety_mm: string; minimum_spine_lettering_mm: string; spine_mode: string; spine_width_mm: string; thickness_per_page_mm: string; leaf_caliper_mm: string; allowance_mm: string; page_count: string | null; use_front_artwork_on_wrap: boolean }
+export type CoverSetupView = { binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; bleed_mm: number; bleed_uniform: boolean; fold_safety_mm: number; minimum_spine_lettering_mm: number; spine_mode: string; spine_width_mm: number | null; thickness_per_page_mm: number | null; leaf_caliper_mm: number | null; allowance_mm: number | null; page_count: number | null; use_front_artwork_on_wrap: boolean }
 /**
  * Status of cover loading operation
  */
