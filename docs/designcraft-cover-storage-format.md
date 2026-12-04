@@ -188,7 +188,8 @@ never stores GSM or infers thickness from paper weight.
   `yard/<profile>/`, the panel reads its page count with `lopdf` and prefers it
   over the stored value in the form. The field is read-only while that count is
   detected; preview/export resolve it themselves, preview returns the effective
-  count, and Refresh re-reads it for display. No print-setup save is required.
+  count plus the detected marker, and Refresh re-reads it for display. Only a
+  detected count makes the field read-only. No print-setup save is required.
   A successful export records the detected count in `interior_page_count` and
   the snapshot. Export freshness also uses the detected count, so regenerating
   the PDF marks the previous export out of date; without a readable PDF the

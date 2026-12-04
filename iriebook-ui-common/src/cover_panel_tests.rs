@@ -948,6 +948,7 @@ fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
 
     let preview = preview_wrap_for(&workflow, &book, 320, Some(Bookbite)).unwrap();
     assert_eq!(preview.page_count, 17);
+    assert_eq!(preview.detected_page_count, Some(17));
 
     let exported = export_profile_wrap(&workflow, &book, Bookbite, 320).unwrap();
     let config = load_cover_config(&book).unwrap().unwrap();
@@ -960,6 +961,25 @@ fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
 
     assert_eq!(snapshot.page_count, 17);
     assert_eq!(exported.setup.unwrap().page_count, Some(17));
+}
+
+#[test]
+fn a_profile_preview_without_a_pdf_reports_the_requested_fallback() {
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    save_profile_setup(&book, directory.path(), Bookbite, &setup_input()).unwrap();
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+
+    let preview = preview_wrap_for(&workflow, &book, 320, Some(Bookbite)).unwrap();
+
+    assert_eq!(preview.page_count, 320);
+    assert_eq!(
+        preview.detected_page_count, None,
+        "a fallback count must not be labelled as read from the PDF"
+    );
 }
 
 #[test]
