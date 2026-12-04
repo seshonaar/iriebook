@@ -846,3 +846,26 @@ detected 23 pair for a stale request. E2E re-pinned at `8e2c09d` (test commit
 `ea7aa6f`): panel 24/24, design 25/25, artwork 8/8. Decomposition approval
 extends to `acaf294..ea7aa6f` with no findings; review:
 `../devlogs/2026-12-04-designcraft-covers-page-count-review.md`.
+
+## Volume line follows the title (2026-12-04)
+
+The live EPUB preview showed the volume number apparently inside the outline
+title's `I`. The number was not part of the font: the front title frame was
+bottom-justified, so a two-word title wrapped to two lines and grew upward into
+the fixed volume frame behind it. The hollow `I` let the volume's gold body and
+dark counter show through.
+
+The starter's front title story now carries the volume line above the title:
+two `VolumeDisplay` paragraphs (`Volume Shadow` then `Volume`) followed by the
+`Title` paragraph. The `Volume` paragraph's leading is 0 so the shadow and gold
+line share a baseline; the title frame is 50 pt taller at 150 pt. A wrapped
+title therefore pushes the volume line up automatically, and the line stays
+above the title for one or two lines. The separate front volume frames and their
+stories are removed. Field-use counts are unchanged: `VolumeDisplay` 2,
+`Title` 2, `Series` 1, `Author` 3, `Blurb` 1, plus the two artwork fields.
+
+Commit `9a42929` updates the bundled starter; the active workspace design was
+updated the same way for the live preview. Verification: the starter
+conformance test passed with the unchanged field counts, the starter rendered
+both PDF profile trims, the cover design library tests passed (7/7), and the
+workspace Rust suite stayed green with the usual `real_git_clone` skip.
