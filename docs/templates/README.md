@@ -98,8 +98,8 @@ case so Cinzel's small caps give the line its larger initial letter.
 2. In the **Cover designs** tab, create a design from the starter or import one,
    then select it in the book’s Cover panel. **Open design** edits the shared
    file in DesignCraft; save there and the next preview uses the change.
-3. Click **Preview ebook front**. IrieBook needs `designcraft-cli` 0.22.0 or
-   newer. The last front preview is restored when the Cover tab opens, so an
+3. Click **Preview ebook front**. A spinner and status line show while the
+   renderer works. IrieBook needs `designcraft-cli` 0.22.0 or newer. The last front preview is restored when the Cover tab opens, so an
    earlier preview can be viewed again without rendering it; a preview older
    than the design, artwork, or custom variables is marked stale and cannot be
    adopted until it is previewed again. When it looks right, click **Use as ebook cover** and regenerate the

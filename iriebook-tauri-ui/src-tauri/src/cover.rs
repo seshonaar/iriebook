@@ -106,12 +106,19 @@ pub fn cover_save_setup(
 
 #[tauri::command]
 #[specta::specta]
-pub fn cover_preview_front(
-    app_state_holder: State<AppStateHolder>,
+pub async fn cover_preview_front(
+    app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<CoverPreviewView, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
-    cover_panel::preview_front(&state.cover_workflow(), Path::new(&book_path))
+    tauri::async_runtime::spawn_blocking(move || {
+        cover_panel::preview_front(&state.cover_workflow(), Path::new(&book_path))
+    })
+    .await
+    .map_err(|error| CoverPanelFailure {
+        code: "resource_failure".to_string(),
+        message: format!("cover preview worker failed: {error}"),
+    })?
 }
 
 #[tauri::command]
@@ -141,19 +148,26 @@ pub fn cover_profile_page_count(
 
 #[tauri::command]
 #[specta::specta]
-pub fn cover_preview_wrap(
-    app_state_holder: State<AppStateHolder>,
+pub async fn cover_preview_wrap(
+    app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
     page_count: u32,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
-    cover_panel::preview_wrap_for(
-        &state.cover_workflow(),
-        Path::new(&book_path),
-        page_count,
-        profile,
-    )
+    tauri::async_runtime::spawn_blocking(move || {
+        cover_panel::preview_wrap_for(
+            &state.cover_workflow(),
+            Path::new(&book_path),
+            page_count,
+            profile,
+        )
+    })
+    .await
+    .map_err(|error| CoverPanelFailure {
+        code: "resource_failure".to_string(),
+        message: format!("cover preview worker failed: {error}"),
+    })?
 }
 
 #[tauri::command]

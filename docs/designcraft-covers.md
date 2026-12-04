@@ -947,3 +947,20 @@ staleness; the CoverPanel widget suite covers rendering existing rows, adding
 and saving a multiline value, dirty state, and the invalid-file escape hatch.
 The workspace Rust suite, frontend suite, Clippy, and the starter checks are
 green.
+
+## Preview progress and responsive rendering (2026-12-04)
+
+Front and wrap previews invoke `designcraft-cli` and image processing, so the
+renderer can take several seconds. The Tauri preview commands are now async and
+run the blocking work through `tauri::async_runtime::spawn_blocking`; the webview
+keeps painting instead of freezing the window while the renderer runs.
+
+The **Preview ebook front** and **Preview wrap** buttons show a spinning
+`LoaderCircle` and their label changes to “Rendering cover preview…” or
+“Rendering wrap preview…”. An `aria-live` status line below the controls says
+the renderer can take a moment, and both buttons expose `aria-busy` while the
+command is pending. Reduced-motion users get the same status without the spin.
+
+Tests use a deferred preview promise so the loading state is observed, then
+assert the spinner, `aria-busy`, and status text disappear when the render
+resolves. The async transport adds no TypeScript binding change.

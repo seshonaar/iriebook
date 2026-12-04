@@ -7,6 +7,11 @@
   },
   "open": "Cover",
   "retry": "Retry",
+  "preview": {
+    "renderingFront": "Rendering cover preview…",
+    "renderingWrap": "Rendering wrap preview…",
+    "wait": "The renderer is working — this can take a moment."
+  },
   "setup": {
     "title": "Print setup",
     "defaultsHint": "Industry-standard starting values. The page count is read from the generated profile PDF when one exists; adjust anything your printer specifies.",

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CoverPanel } from "./CoverPanel";
 import { commands, type CoverPanelState } from "../bindings";
@@ -445,6 +445,95 @@ describe("CoverPanel", () => {
     expect(await screen.findByTestId("cover-ebook-preview-image")).toBeInTheDocument();
     expect(screen.getByTestId("cover-preview-stale")).toBeInTheDocument();
     expect(screen.getByTestId("cover-use-as-ebook")).toBeDisabled();
+  });
+
+  it("shows a loading animation while the cover preview renders", async () => {
+    let resolvePreview!: (value: Awaited<ReturnType<typeof commands.coverPreviewFront>>) => void;
+    mockedCommands.coverPreviewFront.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePreview = resolve;
+      })
+    );
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId("cover-ebook-preview"));
+
+    expect(await screen.findByTestId("cover-ebook-preview-loading")).toHaveTextContent(
+      "cover.preview.wait"
+    );
+    expect(screen.getByTestId("cover-ebook-preview")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByTestId("cover-ebook-preview")).toHaveTextContent(
+      "cover.preview.renderingFront"
+    );
+    expect(screen.getByTestId("cover-ebook-preview-spinner")).toHaveClass(
+      "motion-safe:animate-spin"
+    );
+
+    await act(async () => {
+      resolvePreview({
+        status: "ok",
+        data: {
+          path: "/tmp/book/.iriebook/covers/previews/front.png",
+          width_px: 864,
+          height_px: 1296,
+          design_sha256: "a".repeat(64),
+          content_sha256: "b".repeat(64),
+          revision: "42",
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("cover-ebook-preview-loading")).not.toBeInTheDocument()
+    );
+    expect(screen.getByTestId("cover-ebook-preview")).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("shows a loading animation while the wrap preview renders", async () => {
+    let resolvePreview!: (value: Awaited<ReturnType<typeof commands.coverPreviewWrap>>) => void;
+    mockedCommands.coverPreviewWrap.mockReturnValue(
+      new Promise((resolve) => {
+        resolvePreview = resolve;
+      })
+    );
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "cover.output.label" }),
+      "draft_2_digital"
+    );
+    await user.click(await screen.findByTestId("cover-wrap-preview"));
+
+    expect(await screen.findByTestId("cover-wrap-preview-loading")).toHaveTextContent(
+      "cover.preview.wait"
+    );
+    expect(screen.getByTestId("cover-wrap-preview")).toHaveAttribute("aria-busy", "true");
+    expect(screen.getByTestId("cover-wrap-preview")).toHaveTextContent(
+      "cover.preview.renderingWrap"
+    );
+    expect(screen.getByTestId("cover-wrap-preview-spinner")).toHaveClass(
+      "motion-safe:animate-spin"
+    );
+
+    await act(async () => {
+      resolvePreview({
+        status: "ok",
+        data: {
+          path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
+          revision: "9",
+          page_count: 320,
+          detected_page_count: 320,
+        },
+      });
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("cover-wrap-preview-loading")).not.toBeInTheDocument()
+    );
+    expect(screen.getByTestId("cover-wrap-preview")).toHaveAttribute("aria-busy", "false");
   });
 
   it("previews, adopts, and reports the adopted state", async () => {

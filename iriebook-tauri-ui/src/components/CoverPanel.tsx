@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
+import { LoaderCircle } from "lucide-react";
 import { toast } from "sonner";
 import { commands, type CoverArtworkFileView, type CoverArtworkSlot, type CoverDesignRow, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
 import { Button } from "./ui/button";
@@ -813,10 +814,20 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             variant="outline"
             size="sm"
             data-testid="cover-ebook-preview"
+            aria-busy={busy === "preview"}
             onClick={previewFront}
             disabled={busy !== null || variablesDirty}
           >
-            {t("cover.ebook.preview")}
+            {busy === "preview" && (
+              <LoaderCircle
+                aria-hidden="true"
+                data-testid="cover-ebook-preview-spinner"
+                className="size-4 motion-safe:animate-spin"
+              />
+            )}
+            {busy === "preview"
+              ? t("cover.preview.renderingFront")
+              : t("cover.ebook.preview")}
           </Button>
           <Button
             type="button"
@@ -829,6 +840,17 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             Use as ebook cover
           </Button>
         </div>
+        {busy === "preview" && (
+          <p
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+            data-testid="cover-ebook-preview-loading"
+            role="status"
+            aria-live="polite"
+          >
+            <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+            <span>{t("cover.preview.wait")}</span>
+          </p>
+        )}
         {previewSrc && (
           <>
             <button
@@ -881,10 +903,20 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             variant="outline"
             size="sm"
             data-testid="cover-wrap-preview"
+            aria-busy={busy === "preview-wrap"}
             onClick={previewWrap}
             disabled={busy !== null || !panel?.setup || setupDirty || variablesDirty}
           >
-            {t("cover.wrap.preview")}
+            {busy === "preview-wrap" && (
+              <LoaderCircle
+                aria-hidden="true"
+                data-testid="cover-wrap-preview-spinner"
+                className="size-4 motion-safe:animate-spin"
+              />
+            )}
+            {busy === "preview-wrap"
+              ? t("cover.preview.renderingWrap")
+              : t("cover.wrap.preview")}
           </Button>
           <Button
             type="button"
@@ -896,6 +928,17 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             {t("cover.wrap.export")}
           </Button>
         </div>}
+        {profile && busy === "preview-wrap" && (
+          <p
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+            data-testid="cover-wrap-preview-loading"
+            role="status"
+            aria-live="polite"
+          >
+            <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+            <span>{t("cover.preview.wait")}</span>
+          </p>
+        )}
         {wrapPreview && (
           <div
             className="flex flex-wrap items-center gap-2 text-sm"
