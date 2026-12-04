@@ -181,6 +181,27 @@ pub fn get_output_file_name(input_path: &Path) -> Result<PathBuf, anyhow::Error>
     Ok(output_path)
 }
 
+/// Path to the generated interior PDF for a print profile.
+///
+/// The publication flow writes `<yard>/<profile>/<epub stem>.pdf`; this helper
+/// gives cover settings and output discovery the same answer.
+pub fn get_profile_pdf_path(
+    input_path: &Path,
+    profile: PdfPageProfile,
+) -> Result<PathBuf, anyhow::Error> {
+    let epub = get_output_file_name(input_path)?;
+    let parent = epub
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Missing output folder for {}", epub.display()))?;
+    let name = epub
+        .file_name()
+        .ok_or_else(|| anyhow::anyhow!("Missing output file name: {}", epub.display()))?;
+    Ok(parent
+        .join(pdf_profile_folder_name(profile))
+        .join(name)
+        .with_extension("pdf"))
+}
+
 pub fn get_book_folder_file(input_path: &Path, file: &str) -> Result<PathBuf, anyhow::Error> {
     Ok(get_book_folder(input_path).join(file))
 }

@@ -50,6 +50,7 @@ pub mod google_auth;
 pub mod google_docs;
 pub mod knowledge_revision_store;
 pub mod pandoc;
+pub mod pdf_pages;
 pub mod pandoc_epub;
 pub mod publication_attempt_store;
 pub mod publication_context;

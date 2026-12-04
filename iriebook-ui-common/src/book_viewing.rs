@@ -50,13 +50,9 @@ pub fn get_available_book_outputs(book_path: &Path) -> Result<Vec<BookOutputLink
     }
 
     for profile in PdfPageProfile::ALL {
-        let profile_name = file::pdf_profile_folder_name(profile);
-        let profile_pdf_path = epub_path
-            .parent()
-            .unwrap_or_else(|| Path::new(""))
-            .join(profile_name)
-            .join(epub_path.file_name().unwrap_or_default())
-            .with_extension("pdf");
+        let Ok(profile_pdf_path) = file::get_profile_pdf_path(book_path, profile) else {
+            continue;
+        };
 
         if profile_pdf_path.exists() {
             outputs.push(BookOutputLink {

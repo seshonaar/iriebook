@@ -517,6 +517,9 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
 
       {profile && <section className="space-y-3" data-testid="cover-print-setup">
         <h3 className="text-sm font-semibold">{t("cover.setup.title")}</h3>
+        <p className="text-sm text-muted-foreground" data-testid="cover-setup-defaults-hint">
+          {t("cover.setup.defaultsHint")}
+        </p>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           <label className="space-y-1 text-sm">
             <span>{t("cover.setup.printer")}</span>

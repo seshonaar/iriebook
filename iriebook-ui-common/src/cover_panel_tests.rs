@@ -463,12 +463,13 @@ fn pdf_profiles_save_and_export_independently() {
     input.printer = "First printer".into();
     let draft = save_profile_setup(&book, directory.path(), Draft2Digital, &input).unwrap();
     assert_eq!(draft.setup.unwrap().trim_width_mm, 139.7);
-    assert!(
-        profile_panel_state(&book, directory.path(), Bookbite)
-            .unwrap()
-            .setup
-            .is_none()
-    );
+    let defaults = profile_panel_state(&book, directory.path(), Bookbite)
+        .unwrap()
+        .setup
+        .unwrap();
+    assert_eq!(defaults.printer, "Bookbite");
+    assert_eq!(defaults.bleed_mm, 3.0);
+    assert_eq!(defaults.page_count, None);
     let draft = export_profile_wrap(&workflow, &book, Draft2Digital, 320).unwrap();
     input.printer = "Second printer".into();
     let bookbite = save_profile_setup(&book, directory.path(), Bookbite, &input).unwrap();
@@ -791,4 +792,84 @@ fn replacing_the_front_picture_stales_the_stored_preview() {
     let state = set_artwork(&book, directory.path(), CoverArtworkSlot::Front, &second).unwrap();
 
     assert!(state.preview_stale);
+}
+
+fn write_pdf(path: &std::path::Path, pages: usize) {
+    use lopdf::{Document, Object, dictionary};
+
+    let mut document = Document::with_version("1.5");
+    let pages_id = document.new_object_id();
+    let mut kids = Vec::new();
+    for _ in 0..pages {
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+        });
+        kids.push(Object::Reference(page_id));
+    }
+    document.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => kids,
+            "Count" => pages as i64,
+        }),
+    );
+    let catalog_id = document.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    });
+    document.trailer.set("Root", catalog_id);
+    document.save(path).unwrap();
+}
+
+#[test]
+fn an_unconfigured_profile_starts_from_industry_defaults() {
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+
+    let setup = profile_panel_state(&book, directory.path(), Bookbite)
+        .unwrap()
+        .setup
+        .unwrap();
+
+    assert_eq!(setup.printer, "Bookbite");
+    assert_eq!(setup.binding, "perfect_bound");
+    assert_eq!(setup.interior_paper, "70g normal");
+    assert_eq!(setup.cover_stock, "300g matte");
+    assert_eq!(setup.cover_finish, "Matte");
+    assert_eq!(setup.trim_width_mm, 148.0);
+    assert_eq!(setup.trim_height_mm, 210.0);
+    assert_eq!(setup.bleed_mm, 3.0);
+    assert_eq!(setup.fold_safety_mm, 5.0);
+    assert_eq!(setup.minimum_spine_lettering_mm, 6.0);
+    assert_eq!(setup.spine_mode, "leaf_caliper");
+    assert_eq!(setup.leaf_caliper_mm, Some(0.1));
+    assert_eq!(setup.allowance_mm, Some(0.5));
+    assert_eq!(setup.page_count, None);
+}
+
+#[test]
+fn the_generated_profile_pdf_supplies_the_page_count() {
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let path = iriebook::resource_access::file::get_profile_pdf_path(&book, Bookbite).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_pdf(&path, 17);
+
+    let setup = profile_panel_state(&book, directory.path(), Bookbite)
+        .unwrap()
+        .setup
+        .unwrap();
+
+    assert_eq!(setup.page_count, Some(17));
+    assert_eq!(setup.spine_mode, "leaf_caliper");
+    assert_eq!(setup.leaf_caliper_mm, Some(0.1));
 }

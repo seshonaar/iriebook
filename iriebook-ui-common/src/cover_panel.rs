@@ -12,6 +12,7 @@ use iriebook::resource_access::cover_artwork::{self, ArtworkOrigin, ArtworkSlot}
 use iriebook::resource_access::cover_store::{
     self, cover_root, load_cover_config, save_cover_config,
 };
+use iriebook::resource_access::pdf_pages;
 use iriebook::resource_access::design_library::CoverDesignLibrary;
 use iriebook::resource_access::file;
 use iriebook::utilities::cover_effective::{
@@ -19,6 +20,7 @@ use iriebook::utilities::cover_effective::{
     project_effective_cover,
 };
 use iriebook::utilities::cover_metadata::CoverMergeFields;
+use iriebook::utilities::print_defaults;
 use iriebook::utilities::cover_storage::{
     CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
     CoverPrintSetup, cover_export_state,
@@ -235,11 +237,18 @@ fn artwork_view(book_path: &Path) -> CoverArtworkView {
     }
 }
 
+fn profile_pdf_page_count(book_path: &Path, profile: PdfPageProfile) -> Option<u32> {
+    let path = file::get_profile_pdf_path(book_path, profile).ok()?;
+    pdf_pages::page_count(&path)
+}
+
 fn panel_state_for(
     book_path: &Path,
     workspace: &Path,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
+    let detected_page_count =
+        profile.and_then(|profile| profile_pdf_page_count(book_path, profile));
     let mut config = load_cover_config(book_path).map_err(config_failure)?;
     let design = config.as_ref().map(|config| design_view(workspace, config));
     if let Some(profile) = profile {
@@ -251,18 +260,26 @@ fn panel_state_for(
             Some(config)
         });
     }
-    let setup = config.as_ref().map(|config| {
-        let page_count = config
-            .interior_page_count
-            .or_else(|| {
-                config
-                    .last_export
-                    .as_ref()
-                    .map(|last| last.snapshot.page_count)
+    let setup = config
+        .as_ref()
+        .map(|config| {
+            let page_count = detected_page_count
+                .or(config.interior_page_count)
+                .or_else(|| {
+                    config
+                        .last_export
+                        .as_ref()
+                        .map(|last| last.snapshot.page_count)
+                })
+                .or_else(|| stored_page_count(&config.print_setup.spine));
+            setup_view(&config.print_setup, page_count)
+        })
+        .or_else(|| {
+            profile.map(|profile| {
+                let setup = print_defaults::for_profile(profile, detected_page_count);
+                setup_view(&setup, detected_page_count)
             })
-            .or_else(|| stored_page_count(&config.print_setup.spine));
-        setup_view(&config.print_setup, page_count)
-    });
+        });
     let last_export = config
         .as_ref()
         .and_then(|config| config.last_export.as_ref())
@@ -711,7 +728,7 @@ fn setup_view(setup: &CoverPrintSetup, page_count: Option<u32>) -> CoverSetupVie
         thickness_per_page_mm,
         leaf_caliper_mm,
         allowance_mm,
-        page_count: stored_page_count(&setup.spine).or(page_count),
+        page_count,
     }
 }
 

@@ -39,3 +39,4 @@ tempfile = "3.14"     # For tests in book_scanner, session, image_loading
 tokio = { workspace = true }  # For async tests in batch_processing
 async-trait = "0.1"   # For mocking async traits in tests
 iriebook-test-support = { path = "../iriebook-test-support" }
+lopdf = { version = "0.48", default-features = false }

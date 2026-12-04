@@ -9,6 +9,7 @@
   "retry": "Retry",
   "setup": {
     "title": "Print setup",
+    "defaultsHint": "Industry-standard starting values. The page count is read from the generated profile PDF when one exists; adjust anything your printer specifies.",
     "printer": "Printer",
     "binding": "Binding",
     "interiorPaper": "Interior paper",

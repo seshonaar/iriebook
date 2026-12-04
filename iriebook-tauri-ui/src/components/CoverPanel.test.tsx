@@ -264,6 +264,7 @@ describe("CoverPanel", () => {
     await screen.findByRole("option", { name: /Draft2Digital/ });
     await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
     expect(await screen.findByTestId("cover-print-setup")).toBeInTheDocument();
+    expect(screen.getByTestId("cover-setup-defaults-hint")).toBeInTheDocument();
     for (const testId of [
       "cover-printer",
       "cover-binding",
