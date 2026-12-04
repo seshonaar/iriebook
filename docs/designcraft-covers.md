@@ -1065,3 +1065,21 @@ the artifact as hand-maintained.
 
 E2E/acceptance approval for the rich blurb and the back-panel border is still
 pending.
+
+### E2E acceptance (2026-12-04)
+
+The E2E session accepted the rich blurb and fixed starter border at production
+revisions `e2c1252` + `5d97a1c`, with test commit `4eef1f0`. Its ignored real
+CLI suite `iriebook-ui-common/tests/cover_rich_blurb_acceptance.rs` passed 4/4:
+mixed paragraph alignment and emphasis, long justified wrapping and preview
+staleness with an unchanged front crop, malformed-marker failures that publish
+no wrap, and a fresh starter wrap with no back-cover hairline. Fresh counts were
+rich 4/4, panel 24/24, design 25/25, artwork 8/8. Evidence:
+`../devlogs/2026-12-04-cover-rich-blurb-native-acceptance.md`.
+
+This is a scoped acceptance of that pair, not a milestone seal. It does not
+cover the later default-blurb-style delta `fad661c` or the later test-only
+revision `ce47830`. The live designs `default`/`default3` still carry the old
+back-panel stroke; their **blurb style** was patched separately for the new
+default, which is outside this acceptance. The active Romanian design `design4`
+was left untouched.
