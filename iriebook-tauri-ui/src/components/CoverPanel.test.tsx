@@ -38,6 +38,7 @@ const panelState: CoverPanelState = {
   artwork: { front: null, wrap: null },
   export_state: "never_exported",
   last_export: null,
+  detected_page_count: 320,
   effective_cover: "book_root",
   legacy_profile_artwork: "absent",
   effective_cover_path: "/tmp/book/cover.jpg",
@@ -52,6 +53,10 @@ describe("CoverPanel", () => {
     mockedCommands.coverPanelState.mockResolvedValue({
       status: "ok",
       data: panelState,
+    });
+    mockedCommands.coverProfilePageCount.mockResolvedValue({
+      status: "ok",
+      data: 320,
     });
     mockedCommands.coverDesignsState.mockResolvedValue({
       status: "ok",
@@ -406,6 +411,44 @@ describe("CoverPanel", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "bookbite");
     expect(screen.queryByTestId("cover-wrap-preview-result")).not.toBeInTheDocument();
     expect(mockedCommands.coverPanelState).toHaveBeenLastCalledWith("/tmp/book.md", "bookbite");
+  });
+
+  it("re-reads the generated profile page count before previewing without saving setup", async () => {
+    mockedCommands.coverProfilePageCount.mockResolvedValue({
+      status: "ok",
+      data: 342,
+    });
+    mockedCommands.coverPreviewWrap.mockResolvedValue({
+      status: "ok",
+      data: {
+        path: "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf",
+        revision: "9",
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
+
+    const input = screen.getByTestId("cover-page-count");
+    await waitFor(() => expect(input).toHaveValue(320));
+    await user.click(screen.getByTestId("cover-refresh-page-count"));
+
+    await waitFor(() => expect(input).toHaveValue(342));
+    expect(input).toHaveAttribute("readonly");
+    expect(screen.getByTestId("cover-page-count-detected")).toBeInTheDocument();
+    expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
+
+    await user.click(screen.getByTestId("cover-wrap-preview"));
+    await waitFor(() =>
+      expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith(
+        "/tmp/book.md",
+        342,
+        "draft_2_digital"
+      )
+    );
+    expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
   });
 
   it("surfaces typed error codes from the workflow", async () => {

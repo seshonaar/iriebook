@@ -148,6 +148,9 @@ pub struct CoverPanelState {
     pub setup: Option<CoverSetupView>,
     pub export_state: String,
     pub last_export: Option<CoverLastExportView>,
+    /// Current page count read from the selected profile's generated interior
+    /// PDF. `None` when no profile is selected or the PDF is absent/unreadable.
+    pub detected_page_count: Option<u32>,
     pub effective_cover: EffectiveEbookCover,
     pub legacy_profile_artwork: LegacyProfileArtwork,
     pub effective_cover_path: Option<String>,
@@ -244,6 +247,28 @@ fn profile_pdf_page_count(book_path: &Path, profile: PdfPageProfile) -> Option<u
     pdf_pages::page_count(&path)
 }
 
+/// Re-read the selected profile's generated interior PDF. The count is not
+/// saved and does not mark the print setup dirty; preview and export use it
+/// directly, and a successful export records it in the snapshot.
+pub fn read_profile_page_count(
+    book_path: &Path,
+    profile: PdfPageProfile,
+) -> Result<Option<u32>, CoverPanelFailure> {
+    Ok(profile_pdf_page_count(book_path, profile))
+}
+
+/// The generated PDF is the environment truth for a profile render. The
+/// operator's typed value remains the fallback when no readable PDF exists.
+fn page_count_for_render(
+    book_path: &Path,
+    profile: Option<PdfPageProfile>,
+    requested: u32,
+) -> u32 {
+    profile
+        .and_then(|profile| profile_pdf_page_count(book_path, profile))
+        .unwrap_or(requested)
+}
+
 fn panel_state_for(
     book_path: &Path,
     workspace: &Path,
@@ -313,6 +338,7 @@ fn panel_state_for(
         setup,
         export_state: export_state.as_str().to_string(),
         last_export,
+        detected_page_count,
         effective_cover: projection.effective_cover,
         legacy_profile_artwork: projection.legacy_profile_artwork,
         effective_cover_path: (projection.effective_cover == EffectiveEbookCover::BookRoot)
@@ -465,6 +491,7 @@ pub fn preview_wrap_for(
     page_count: u32,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
+    let page_count = page_count_for_render(book_path, profile, page_count);
     let merge = merge_fields(book_path)?;
     let preview = workflow.preview_wrap_for(book_path, &merge, Some(page_count), profile)?;
     Ok(CoverWrapPreviewView {
@@ -489,6 +516,7 @@ pub fn export_profile_wrap(
     profile: PdfPageProfile,
     page_count: u32,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
+    let page_count = page_count_for_render(book_path, Some(profile), page_count);
     let merge = merge_fields(book_path)?;
     workflow.export_wrap_for(book_path, &merge, Some(page_count), Some(profile))?;
     profile_panel_state(book_path, workflow.workspace(), profile)

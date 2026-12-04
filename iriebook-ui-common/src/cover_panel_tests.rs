@@ -901,3 +901,60 @@ fn a_full_wrap_export_is_current_without_using_the_front_picture() {
         iriebook::utilities::hash::sha256_hex_bytes(b"wrap")
     );
 }
+
+#[test]
+fn the_profile_page_count_refreshes_without_saving_the_print_setup() {
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let path = iriebook::resource_access::file::get_profile_pdf_path(&book, Bookbite).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_pdf(&path, 17);
+
+    let first = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(first.detected_page_count, Some(17));
+    assert_eq!(first.setup.unwrap().page_count, Some(17));
+
+    write_pdf(&path, 23);
+    assert_eq!(
+        read_profile_page_count(&book, Bookbite).unwrap(),
+        Some(23)
+    );
+
+    let refreshed = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(refreshed.detected_page_count, Some(23));
+    assert_eq!(refreshed.setup.unwrap().page_count, Some(23));
+    assert_eq!(
+        load_cover_config(&book).unwrap().unwrap().interior_page_count,
+        Some(320),
+        "refreshing the environment value must not save the print setup"
+    );
+}
+
+#[test]
+fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    save_profile_setup(&book, directory.path(), Bookbite, &setup_input()).unwrap();
+    let path = iriebook::resource_access::file::get_profile_pdf_path(&book, Bookbite).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_pdf(&path, 17);
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+
+    let exported = export_profile_wrap(&workflow, &book, Bookbite, 320).unwrap();
+    let config = load_cover_config(&book).unwrap().unwrap();
+    let snapshot = config.pdf_profiles[&Bookbite]
+        .last_export
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .clone();
+
+    assert_eq!(snapshot.page_count, 17);
+    assert_eq!(exported.setup.unwrap().page_count, Some(17));
+}

@@ -285,6 +285,14 @@ async coverSaveSetup(bookPath: string, input: CoverSetupInput, profile: PdfPageP
     else return { status: "error", error: e  as any };
 }
 },
+async coverProfilePageCount(bookPath: string, profile: PdfPageProfile) : Promise<Result<number | null, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_profile_page_count", { bookPath, profile }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async coverPreviewFront(bookPath: string) : Promise<Result<CoverPreviewView, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_preview_front", { bookPath }) };
@@ -1679,7 +1687,12 @@ current_sha256: string; stale: boolean; present: boolean; problem: string | null
 export type CoverDesignsState = { designs: CoverDesignRow[] }
 export type CoverLastExportView = { path: string; exported_at: string; pdf_standard: string; page_count: number; binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; spine_mode: string; spine_width_mm: number | null; design_sha256: string; metadata_title: string; metadata_author: string }
 export type CoverPanelFailure = { code: string; message: string }
-export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverArtworkView; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null; preview_stale: boolean }
+export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverArtworkView; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null;
+/**
+ * Current page count read from the selected profile's generated interior
+ * PDF. `None` when no profile is selected or the PDF is absent/unreadable.
+ */
+detected_page_count: number | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null; preview_stale: boolean }
 export type CoverPreviewView = { path: string; width_px: number; height_px: number; design_sha256: string; content_sha256: string; revision: string }
 /**
  * Event emitted when a cover should be reloaded

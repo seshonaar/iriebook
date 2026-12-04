@@ -26,6 +26,9 @@
     "leafCaliper": "Leaf caliper (mm)",
     "allowance": "Spine allowance (mm)",
     "pageCount": "Final interior page count",
+    "refreshPageCount": "Refresh",
+    "pageCountDetected": "Read from the generated profile PDF.",
+    "pageCountMissing": "No generated profile PDF found; enter the page count manually.",
     "useFrontArtworkOnWrap": "Also place the front cover on the full wrap",
     "useFrontArtworkOnWrapHint": "Off, a full wrap picture prints alone. On, the front picture is placed in the front panel over the wrap.",
     "save": "Save print setup"

@@ -121,6 +121,15 @@ pub fn cover_adopt_front(
 
 #[tauri::command]
 #[specta::specta]
+pub fn cover_profile_page_count(
+    book_path: String,
+    profile: PdfPageProfile,
+) -> Result<Option<u32>, CoverPanelFailure> {
+    cover_panel::read_profile_page_count(Path::new(&book_path), profile)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn cover_preview_wrap(
     app_state_holder: State<AppStateHolder>,
     book_path: String,

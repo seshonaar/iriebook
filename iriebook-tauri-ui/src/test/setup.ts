@@ -132,6 +132,7 @@ vi.mock("../bindings", () => ({
     coverSetArtwork: vi.fn(),
     coverClearArtwork: vi.fn(),
     coverSaveSetup: vi.fn(),
+    coverProfilePageCount: vi.fn(),
     coverDesignsState: vi.fn(),
     coverDesignCreate: vi.fn(),
     coverDesignDuplicate: vi.fn(),

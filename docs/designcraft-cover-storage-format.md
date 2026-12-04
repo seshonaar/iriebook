@@ -186,7 +186,10 @@ never stores GSM or infers thickness from paper weight.
   optional in version 1: older configs parse as `null` and fall back to the last
   export's snapshot count. When the profile's generated PDF exists under
   `yard/<profile>/`, the panel reads its page count with `lopdf` and prefers it
-  over the stored value in the form; saving records the detected count.
+  over the stored value in the form. The field is read-only while that count is
+  detected, and the panel re-reads it before preview/export and from Refresh;
+  no print-setup save is required. A successful export records the detected
+  count in `interior_page_count` and the snapshot.
 - `use_front_artwork_on_wrap` is false by default. A book with both
   `cover-art.jpg` and `cover-wrap.jpg` therefore prints the full wrap picture
   alone; setting it true also places the front picture in the front panel over

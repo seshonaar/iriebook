@@ -71,8 +71,10 @@ unconfigured profile therefore shows a usable form instead of
 blanks. Paper, cover stock, and finish are not asked: they are provenance-only
 strings and do not drive geometry. The final page count is
 read from the profile's generated interior PDF under `yard/<profile>/` with a
-best-effort `lopdf` read; a detected count overrides the stored form value until
-saved. The operator-editable defaults live in `utilities/print_defaults.rs`; the
+best-effort `lopdf` read; a detected count overrides the stored form value,
+shows read-only, and is re-read before every wrap preview/export and from the
+**Refresh** action. A detected count needs no print-setup save; a successful
+export records it in the snapshot. The operator-editable defaults live in `utilities/print_defaults.rs`; the
 profile owns its trim and bleed (`PdfPageProfile::default_bleed_mm`). The PDF
 probe is `resource_access/pdf_pages.rs`, and the panel projection is
 `cover_panel.rs`.
@@ -807,3 +809,26 @@ the magenta front over it. Panel 21/21, design 25/25, artwork 8/8. Evidence:
 snapshot, and render contract 2 marks every older dual-composed snapshot. The
 link class is presentation-only. Review:
 `../devlogs/2026-12-04-designcraft-covers-wrap-composition-review.md`.
+
+## Environment page count refresh (2026-12-04)
+
+The profile page count used to be read only when the panel loaded. A regenerated
+interior PDF under `yard/<profile>/` left an already-open Cover tab showing the
+old count, and preview/export sent that stale form value; saving the print setup
+was the only thing that visibly re-read it. The count is now treated as an
+environment input:
+
+- `CoverPanelState.detected_page_count` exposes the current PDF count and marks
+  the form field read-only while it is detected.
+- `read_profile_page_count` is the UI-common read path, surfaced by the thin
+  `coverProfilePageCount` command.
+- The panel re-reads the PDF before every wrap preview/export and on **Refresh**.
+  The detected value updates the form without marking the setup dirty or saving.
+- `preview_wrap_for` and `export_profile_wrap` prefer the detected count over the
+  request value, so a stale UI cannot render the wrong spine. Without a readable
+  PDF the operator's typed count remains the fallback.
+- A successful export already records the count in `interior_page_count` and the
+  snapshot; no separate print-setup save is required for a new page count.
+
+The panel continues to show the detected count read-only. `Refresh` explains the
+manual fallback when no generated PDF exists.

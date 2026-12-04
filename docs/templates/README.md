@@ -96,8 +96,10 @@ case so Cinzel's small caps give the line its larger initial letter.
 4. For paperback, select **Draft2Digital** or **Bookbite**. The print setup
    starts from industry-standard values (profile trim, profile bleed, 2.5 mm
    fold safety), and the final page count is read from that profile’s generated
-   PDF when one exists. Adjust anything the printer specifies, save, then
-   preview and export the profile’s own PDF/X-1a (CMYK) wrap.
+   PDF when one exists. The count is an environment value: it refreshes from
+   the PDF before preview/export and via **Refresh**, so a new count needs no
+   print-setup save. Adjust anything the printer specifies, save, then preview
+   and export the profile’s own PDF/X-1a (CMYK) wrap.
 
 The starter produces a **864 × 1296 px** portrait cover (2:3). Its 6 × 9 in
 front panel is a DesignCraft layout dimension; the ebook uses the pixel

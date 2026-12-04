@@ -178,11 +178,13 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   );
   const [error, setError] = useState<CoverPanelFailure | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [detectedPageCount, setDetectedPageCount] = useState<number | null>(null);
   const [designs, setDesigns] = useState<CoverDesignRow[]>([]);
 
   const applyPanel = useCallback((state: CoverPanelState) => {
     setPanel(state);
     setForm(formFromSetup(state.setup));
+    setDetectedPageCount(state.detected_page_count);
     setSetupDirty(false);
   }, []);
 
@@ -366,10 +368,57 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     toast.success(t("cover.toasts.adopted"));
   };
 
+  // The workflow rejects zero or malformed counts; the panel only normalizes
+  // the typed field into the command's integer transport shape.
+  const pageCountValue = (): number => Number.parseInt(form.pageCount, 10) || 0;
+
+  // The generated profile PDF is an environment input: re-read it before a
+  // wrap render and show the detected value without saving the print setup.
+  const syncPageCount = async (): Promise<number | null> => {
+    if (!profile) return pageCountValue();
+    const result = await commands.coverProfilePageCount(bookPath, profile);
+    if (result.status === "error") {
+      fail(result.error);
+      return null;
+    }
+    setDetectedPageCount(result.data);
+    if (result.data != null) {
+      if (String(result.data) !== form.pageCount) {
+        setForm((previous) => ({ ...previous, pageCount: String(result.data) }));
+        setWrapPreview(null);
+      }
+      return result.data;
+    }
+    return pageCountValue();
+  };
+
+  const refreshPageCount = async () => {
+    if (!profile) return;
+    setError(null);
+    setBusy("page-count");
+    const result = await commands.coverProfilePageCount(bookPath, profile);
+    setBusy(null);
+    if (result.status === "error") {
+      fail(result.error);
+      return;
+    }
+    setDetectedPageCount(result.data);
+    if (result.data != null) {
+      setForm((previous) => ({ ...previous, pageCount: String(result.data) }));
+      setWrapPreview(null);
+    } else {
+      toast.info(t("cover.setup.pageCountMissing"));
+    }
+  };
+
   const previewWrap = async () => {
-    const pageCount = pageCountValue();
     setError(null);
     setBusy("preview-wrap");
+    const pageCount = await syncPageCount();
+    if (pageCount === null) {
+      setBusy(null);
+      return;
+    }
     const result = await commands.coverPreviewWrap(bookPath, pageCount, profile);
     setBusy(null);
     if (result.status === "error") {
@@ -380,9 +429,13 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   };
 
   const exportWrap = async () => {
-    const pageCount = pageCountValue();
     setError(null);
     setBusy("export");
+    const pageCount = await syncPageCount();
+    if (pageCount === null) {
+      setBusy(null);
+      return;
+    }
     const result = await commands.coverExportWrap(bookPath, pageCount, profile);
     setBusy(null);
     if (result.status === "error") {
@@ -392,10 +445,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     applyPanel(result.data);
     toast.success(t("cover.toasts.exported"));
   };
-
-  // The workflow rejects zero or malformed counts; the panel only normalizes
-  // the typed field into the command's integer transport shape.
-  const pageCountValue = (): number => Number.parseInt(form.pageCount, 10) || 0;
 
   if (!panel && error) {
     return (
@@ -507,6 +556,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             setWrapPreview(null);
             setError(null);
             setForm(emptyForm);
+            setDetectedPageCount(null);
             setSetupDirty(false);
             setPanel(null);
             setProfile(selected?.profile ?? null);
@@ -639,18 +689,41 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
               onChange={(event) => update("allowance", event.target.value)}
             />
           </label>
-          <label className="space-y-1 text-sm">
-            <span>{t("cover.setup.pageCount")}</span>
+          <div className="space-y-1 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="cover-page-count">{t("cover.setup.pageCount")}</label>
+              <button
+                type="button"
+                className="text-xs text-sky-300 hover:text-sky-200 disabled:opacity-50"
+                data-testid="cover-refresh-page-count"
+                disabled={busy !== null}
+                onClick={() => void refreshPageCount()}
+              >
+                {t("cover.setup.refreshPageCount")}
+              </button>
+            </div>
             <input
+              id="cover-page-count"
               type="number"
               min="1"
               step="1"
-              className="w-full rounded-md border bg-background px-2 py-1"
+              className={`w-full rounded-md border px-2 py-1 ${
+                detectedPageCount !== null ? "bg-muted" : "bg-background"
+              }`}
               data-testid="cover-page-count"
               value={form.pageCount}
+              readOnly={detectedPageCount !== null}
               onChange={(event) => update("pageCount", event.target.value)}
             />
-          </label>
+            {detectedPageCount !== null && (
+              <span
+                className="block text-xs text-muted-foreground"
+                data-testid="cover-page-count-detected"
+              >
+                {t("cover.setup.pageCountDetected")}
+              </span>
+            )}
+          </div>
         </div>
         <label className="flex items-start gap-2 text-sm">
           <input
