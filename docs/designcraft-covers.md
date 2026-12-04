@@ -1099,6 +1099,15 @@ Fresh runs at `fad661c` + `6b8d211`: rich 7/7 (including the external proof
 PDF), panel 24/24, design 25/25, artwork 8/8. The live Romanian book and
 `design4` remain untouched.
 
+The gold-blurb delta `f56a4fa` is covered by test commit `e579eb7`: regular,
+bold, and italic runs all report the **Bright Gold** `#fbc83c` (never the old
+Ivory `#ded4bb`), the emphasis tags survive, and the justified paragraph keeps
+its right edge and short last line. The Title's color-managed outline reports
+`#f7c437`, so the row pins the swatch rather than comparing the two renderings.
+Fresh runs at `f56a4fa` + `e579eb7`: rich 8/8 (including the external proof
+PDF), panel 24/24, design 25/25, artwork 8/8. Live designs and `default5`
+remain untouched.
+
 The gold blurb delta `f56a4fa` is covered by test commit `e579eb7`. The new row
 `the_blurb_wears_the_title_gold_in_regular_bold_and_italic_runs` renders a fresh
 starter copy and probes the PDF font specs: `LEFTSTART`, `RIGHTSTART`,
