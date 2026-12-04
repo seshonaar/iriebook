@@ -111,7 +111,9 @@ adapter's CLI argument and the snapshot key (`pdf_x_1a`), and a validation
 label other than PDF/X-1a:2003 is refused. Older `pdf_x_4` exports correctly
 report out of date. The ebook front is unchanged. Probe of
 the 300-page Bookbite edition: PDF/X-1a:2003, DeviceN 4/CMYK images, valid,
-900 × 612.283 pt, about 23 MB.
+900 × 612.283 pt, about 23 MB. E2E accepted the CMYK contract at `d972bbd`;
+the token refactor was rechecked at `614518c`: panel 21/21, design 25/25,
+artwork 8/8. Evidence: `../devlogs/2026-12-04-cmyk-x1a-acceptance.md`.
 
 E2E aligned the unconfigured-profile row at `5ec312d` (test-only): the per-
 profile `setup` is now asserted to carry the industry defaults and `None` page
