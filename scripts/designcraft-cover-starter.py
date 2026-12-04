@@ -222,8 +222,8 @@ def build(out: Path, art: Path):
         blurb = add_text(
             doc, name="Back Blurb", rect=[45, 40, 387, 600], field="Blurb",
             font="Noto Serif", style="Regular", size=13, tracking=0,
-            leading=16, stroke=0, fill="Ivory", align="left", vertical="top",
-            caps=False, space_after=4, hyphenate=False,
+            leading=16, stroke=0, fill="Ivory", align="leftJustified", vertical="top",
+            caps=False, space_after=8, hyphenate=False,
         )
 
         picture = doc.apply([command(

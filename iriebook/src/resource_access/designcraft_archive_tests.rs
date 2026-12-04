@@ -76,8 +76,7 @@ fn the_bundled_starter_binds_both_image_slots_over_the_contract_areas() {
     );
 }
 
-#[test]
-fn the_bundled_starter_does_not_stroke_the_back_panel() {
+fn bundled_starter_document() -> Value {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/cover-starter.designcraft");
     let file = File::open(&path).unwrap();
     let mut archive = ZipArchive::new(file).unwrap();
@@ -87,7 +86,12 @@ fn the_bundled_starter_does_not_stroke_the_back_panel() {
         .unwrap()
         .read_to_string(&mut text)
         .unwrap();
-    let document: Value = serde_json::from_str(&text).unwrap();
+    serde_json::from_str(&text).unwrap()
+}
+
+#[test]
+fn the_bundled_starter_does_not_stroke_the_back_panel() {
+    let document = bundled_starter_document();
     let items = document["spreads"][0]["items"].as_array().unwrap();
     let back = items.iter().find(|item| item["name"] == "back").unwrap();
     let panel = back["content"]["items"]
@@ -101,4 +105,18 @@ fn the_bundled_starter_does_not_stroke_the_back_panel() {
         panel["stroke"]["swatch"], "[None]",
         "Back panel must not draw a border around the back cover"
     );
+}
+
+#[test]
+fn the_bundled_starter_justifies_the_blurb_with_paragraph_spacing() {
+    let document = bundled_starter_document();
+    let style = document["styles"]["paragraph"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|style| style["name"] == "Back Blurb")
+        .unwrap();
+
+    assert_eq!(style["para"]["align"], "leftJustified");
+    assert_eq!(style["para"]["spaceAfter"], 8.0);
 }
