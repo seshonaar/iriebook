@@ -827,6 +827,9 @@ environment input:
 - `preview_wrap_for` and `export_profile_wrap` prefer the detected count over the
   request value, so a stale UI cannot render the wrong spine. Without a readable
   PDF the operator's typed count remains the fallback.
+- Export freshness builds its current snapshot from the detected count when
+  present. Regenerating the profile PDF therefore reports `out_of_date` without
+  a setup save; removing the PDF falls back to the recorded count.
 - A successful export already records the count in `interior_page_count` and the
   snapshot; no separate print-setup save is required for a new page count.
 

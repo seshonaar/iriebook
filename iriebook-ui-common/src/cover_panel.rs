@@ -311,7 +311,7 @@ fn panel_state_for(
         .as_ref()
         .and_then(|config| config.last_export.as_ref())
         .map(|last| last_export_view(book_path, last));
-    let export_state = export_state(book_path, workspace, config.as_ref())?;
+    let export_state = export_state(book_path, workspace, config.as_ref(), detected_page_count)?;
     let projection = effective_cover(book_path)?;
     let preview = cover_root(book_path).join("previews").join("front.png");
     let preview_path = preview.is_file().then(|| path_string(&preview));
@@ -651,6 +651,7 @@ fn export_state(
     book_path: &Path,
     workspace: &Path,
     config: Option<&CoverConfig>,
+    detected_page_count: Option<u32>,
 ) -> Result<CoverExportState, CoverPanelFailure> {
     let Some(config) = config else {
         return Ok(CoverExportState::NeverExported);
@@ -675,9 +676,8 @@ fn export_state(
         &current_sha256,
         &front_artwork_sha256,
         &wrap_artwork_sha256,
-        config
-            .interior_page_count
-            .unwrap_or(last.snapshot.page_count),
+        detected_page_count
+            .unwrap_or_else(|| config.interior_page_count.unwrap_or(last.snapshot.page_count)),
         metadata,
     );
     Ok(cover_export_state(config, &current, path.is_file()))

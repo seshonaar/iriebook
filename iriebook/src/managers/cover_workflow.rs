@@ -56,9 +56,11 @@ pub struct CoverExportResult {
     pub path: PathBuf,
 }
 
-/// First implementation of the interior-facts port: the operator supplies the
-/// final page count; a PDF reader can replace this source without touching
-/// orchestration.
+/// First implementation of the interior-facts port: the caller resolves the
+/// final page count (the panel prefers the profile's generated PDF), and this
+/// source validates it into the trim/page pair the engine consumes. A PDF
+/// reader inside the port would first need book and profile context in the
+/// signature.
 pub trait InteriorFactsSource: Send + Sync {
     fn facts(&self, trim: PaperTrim, page_count: Option<u32>) -> Result<InteriorFacts, String>;
 }

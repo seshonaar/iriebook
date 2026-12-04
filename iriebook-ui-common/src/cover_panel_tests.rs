@@ -958,3 +958,34 @@ fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
     assert_eq!(snapshot.page_count, 17);
     assert_eq!(exported.setup.unwrap().page_count, Some(17));
 }
+
+#[test]
+fn a_regenerated_profile_pdf_makes_the_export_out_of_date_without_saving() {
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    save_profile_setup(&book, directory.path(), Bookbite, &setup_input()).unwrap();
+    let path = iriebook::resource_access::file::get_profile_pdf_path(&book, Bookbite).unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    write_pdf(&path, 17);
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+    let exported = export_profile_wrap(&workflow, &book, Bookbite, 17).unwrap();
+    assert_eq!(exported.export_state, "current");
+
+    write_pdf(&path, 23);
+    let refreshed = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(refreshed.detected_page_count, Some(23));
+    assert_eq!(
+        load_cover_config(&book).unwrap().unwrap().pdf_profiles[&Bookbite].interior_page_count,
+        Some(17),
+        "freshness must notice the PDF change without a setup save"
+    );
+    assert_eq!(refreshed.export_state, "out_of_date");
+
+    std::fs::remove_file(&path).unwrap();
+    let fallback = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(fallback.detected_page_count, None);
+    assert_eq!(fallback.export_state, "current");
+}

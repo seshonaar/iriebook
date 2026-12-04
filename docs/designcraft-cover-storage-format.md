@@ -189,7 +189,9 @@ never stores GSM or infers thickness from paper weight.
   over the stored value in the form. The field is read-only while that count is
   detected, and the panel re-reads it before preview/export and from Refresh;
   no print-setup save is required. A successful export records the detected
-  count in `interior_page_count` and the snapshot.
+  count in `interior_page_count` and the snapshot. Export freshness also uses
+  the detected count, so regenerating the PDF marks the previous export out of
+  date; without a readable PDF the recorded count remains the fallback.
 - `use_front_artwork_on_wrap` is false by default. A book with both
   `cover-art.jpg` and `cover-wrap.jpg` therefore prints the full wrap picture
   alone; setting it true also places the front picture in the front panel over
