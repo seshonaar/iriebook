@@ -1135,3 +1135,15 @@ Non-blocking observations:
 
 This is a slice approval, not a milestone seal. E2E acceptance for `06cd31f`
 remains pending; the milestone decomposition seal remains `0aca2a5`.
+
+E2E accepted `06cd31f` with test commit `16a8354`. The new
+`BookCoverTab.acceptance.test.tsx` rows cover the mounted lifecycle and the
+remount reset: the tab starts on **Design here**, keeps the chosen source while
+mounted, and returns to **Design here** when the Cover tab remounts. The
+existing Cover panel suite stayed green, both replace affordances still route to
+the unchanged `BookViewer` callback, and the header duplicate is gone. Fresh
+counts: 3 targeted files 6/6, full frontend 346/346 across 62 files. Native
+replay was not required because the delta is presentation-only and the backend
+path is unchanged. Evidence: `../devlogs/2026-12-04-cover-source-toggle-acceptance.md`.
+This is a scoped acceptance, not a milestone seal; the milestone decomposition
+seal remains `0aca2a5`.
