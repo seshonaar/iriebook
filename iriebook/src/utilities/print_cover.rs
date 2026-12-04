@@ -258,6 +258,12 @@ pub struct FrontArtworkFit {
 }
 
 /// Neutral target plan for the adapter to apply through named roles.
+///
+/// Application order is part of the contract: `shifts` first, then the
+/// front-artwork resize carried by `front_artwork`, then `fits`, then the
+/// background resize and `guide_shifts`. The renderer follows this order; the
+/// safety check re-encodes it for the rectangles it inspects. The trim-change
+/// branch clears shifts, so a shift and a fit never coexist today.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WrapTransformPlan {
     pub page_width_pt: f64,

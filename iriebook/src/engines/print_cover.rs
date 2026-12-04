@@ -382,7 +382,8 @@ pub fn spine_frames_from_facts(facts: &TemplateFacts) -> Vec<SpineFrame> {
 pub fn fit_spine_frames(frames: &mut [SpineFrame], plan: &WrapTransformPlan) {
     // A spine-width change with an unchanged trim is a pure shift; a trim
     // change clears the shifts and supplies a fit instead. Apply both in the
-    // order the renderer does so the safety check sees the same rectangles.
+    // order documented on WrapTransformPlan so the safety check sees the same
+    // rectangles the renderer produces.
     if let Some(shift) = plan
         .shifts
         .iter()
