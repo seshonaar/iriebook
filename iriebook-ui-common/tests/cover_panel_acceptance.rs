@@ -1221,9 +1221,10 @@ fn fresh_book_starts_without_a_design_and_shares_one_workspace_design() {
         };
         assert_eq!(setup.bleed_mm, expected_bleed);
         assert_eq!(setup.binding, "perfect_bound");
-        assert_eq!(setup.interior_paper, "70g normal");
-        assert_eq!(setup.cover_stock, "300g matte");
-        assert_eq!(setup.cover_finish, "Matte");
+        // Paper, stock, and finish are provenance-only and no longer asked for.
+        assert_eq!(setup.interior_paper, "");
+        assert_eq!(setup.cover_stock, "");
+        assert_eq!(setup.cover_finish, "");
         assert_eq!(setup.fold_safety_mm, 2.5);
         assert_eq!(setup.minimum_spine_lettering_mm, 6.0);
         assert_eq!(setup.spine_mode, "leaf_caliper");
