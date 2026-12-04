@@ -90,7 +90,7 @@ Romanian edition: 15.5 mm spine, PDF/X-4 900 × 612.283 pt (317.5 × 216 mm),
 valid; the same setup at 5 mm fold safety is refused with the frame overflow
 shown in the error. E2E accepted the 2.5 mm default at `3ba16f0`: panel 21/21,
 design 25/25, artwork 8/8, and the acceptance was rechecked at `ebb18fa`
-(docs-only delta). Evidence:
+(comment-only delta). Evidence:
 `../devlogs/2026-12-04-narrow-spine-acceptance.md`. Decomposition approved
 `184045b..ebb18fa` with no open findings; the transform-order note closed when
 `WrapTransformPlan` documented the application order as part of the neutral
