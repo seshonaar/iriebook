@@ -169,7 +169,7 @@ fn design_row<'a>(
 
 fn validate_pdf(path: &Path) {
     let output = Command::new("designcraft-cli")
-        .args(["validate-pdf", &path.to_string_lossy(), "--standard", "x4"])
+        .args(["validate-pdf", &path.to_string_lossy(), "--standard", "x1a"])
         .output()
         .expect("designcraft-cli must run");
     assert!(
@@ -181,7 +181,7 @@ fn validate_pdf(path: &Path) {
     let start = stdout.find('{').expect("validate-pdf JSON");
     let end = stdout.rfind('}').expect("validate-pdf JSON");
     let value: serde_json::Value = serde_json::from_str(&stdout[start..=end]).unwrap();
-    assert_eq!(value["valid"], true, "PDF/X-4 validation failed: {value}");
+    assert_eq!(value["valid"], true, "PDF/X-1a validation failed: {value}");
 }
 
 fn pdf_media_size(path: &Path) -> (f64, f64) {
@@ -711,7 +711,7 @@ fn f3_re_rendering_refreshes_each_output_independently() {
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
-fn f4_profile_isolation_and_pdfx4_carry_forward() {
+fn f4_profile_isolation_and_pdfx1a_carry_forward() {
     let (_root, workspace, _name, folder) = associated_workspace();
     let workspace = workspace.as_path();
     let workflow = workflow_for(workspace);

@@ -184,7 +184,7 @@ fn sentinel_bytes(book_path: &Path) -> Vec<u8> {
 
 fn validate_pdf(path: &Path) {
     let output = std::process::Command::new("designcraft-cli")
-        .args(["validate-pdf", &path.to_string_lossy(), "--standard", "x4"])
+        .args(["validate-pdf", &path.to_string_lossy(), "--standard", "x1a"])
         .output()
         .expect("designcraft-cli must run");
     assert!(
@@ -196,7 +196,7 @@ fn validate_pdf(path: &Path) {
     let start = stdout.find('{').expect("validate-pdf must print JSON");
     let end = stdout.rfind('}').expect("validate-pdf must print JSON");
     let value: serde_json::Value = serde_json::from_str(&stdout[start..=end]).unwrap();
-    assert_eq!(value["valid"], true, "PDF/X-4 validation failed: {value}");
+    assert_eq!(value["valid"], true, "PDF/X-1a validation failed: {value}");
 }
 
 #[test]
@@ -705,6 +705,10 @@ fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
             "the snapshot must carry {present}"
         );
     }
+    assert_eq!(
+        last["snapshot"]["pdf_standard"], "pdf_x_1a",
+        "a new wrap export must record the CMYK X-1a standard"
+    );
 
     // An older seeded config that repeats those fields at last_export still parses.
     let mut legacy = value.clone();
@@ -1255,7 +1259,7 @@ fn fresh_book_starts_without_a_design_and_shares_one_workspace_design() {
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
-fn draft2digital_and_bookbite_export_independent_pdfx4_wraps() {
+fn draft2digital_and_bookbite_export_independent_pdfx1a_wraps() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "output-two-profiles");
     let workflow = associate(&book_path);
