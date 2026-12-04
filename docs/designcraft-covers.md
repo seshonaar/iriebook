@@ -83,8 +83,11 @@ E2E aligned the unconfigured-profile row at `5ec312d` (test-only): the per-
 profile `setup` is now asserted to carry the industry defaults and `None` page
 count when no profile PDF exists. At `5ad42ba` + `5ec312d`: panel acceptance
 21/21, design 25/25, artwork 8/8. Evidence:
-`../devlogs/2026-12-04-print-defaults-acceptance.md`. Decomposition approved
-unconditionally for `9b8dce0..bf8eceb`; the reviewer's bleed note closed when
+`../devlogs/2026-12-04-print-defaults-acceptance.md`. E2E re-pinned the scoped
+acceptance at `bf8eceb` and verified it at `57479cd` (docs-only delta): panel
+21/21 and `print_defaults` 5/5; native replay was not needed for the
+behavior-preserving move. Decomposition approved unconditionally for
+`9b8dce0..bf8eceb`; the reviewer's bleed note closed when
 `PdfPageProfile::default_bleed_mm` took the per-profile facts and
 `print_defaults` kept only operator-editable values. No push or merge.
 
