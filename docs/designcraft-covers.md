@@ -99,6 +99,16 @@ design 25/25, artwork 8/8, and the acceptance was rechecked at `ebb18fa`
 `WrapTransformPlan` documented the application order as part of the neutral
 contract and `fit_spine_frames` pointed at it. No push or merge.
 
+### CMYK print wraps (2026-12-04)
+
+The publisher's cover PDFs are DeviceCMYK, PDF 1.4, A5 with 3 mm bleed. Print
+wrap export now asks DesignCraft for `standard: x1a`: it flattens transparency
+at 300 ppi and converts to CMYK with a FOGRA39 output intent, and validation
+calls `--standard x1a`. `pdf_standard` becomes `pdf_x_1a`; older `pdf_x_4`
+exports correctly report out of date. The ebook front is unchanged. Probe of
+the 300-page Bookbite edition: PDF/X-1a:2003, DeviceN 4/CMYK images, valid,
+900 × 612.283 pt, about 23 MB.
+
 E2E aligned the unconfigured-profile row at `5ec312d` (test-only): the per-
 profile `setup` is now asserted to carry the industry defaults and `None` page
 count when no profile PDF exists. At `5ad42ba` + `5ec312d`: panel acceptance
@@ -118,7 +128,8 @@ behavior-preserving move. Decomposition approved unconditionally for
 - The same template feeds the existing Draft2Digital and Bookbite PDF
   profiles. Selecting a profile reveals its print setup. The profile fixes
   the target trim; the operator supplies the page count of that profile’s
-  interior. Each profile saves its own proof, last good PDF/X-4 and freshness.
+  interior. Each profile saves its own proof, last good PDF/X-1a (CMYK) and
+  freshness.
 - For a different print trim, the engine fits each panel proportionally and
   centers it; the starter's marked front artwork fills the panel and bleed.
   The adapter applies the plan and checks merged stories after transformation.

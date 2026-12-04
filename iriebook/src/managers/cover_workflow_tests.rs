@@ -181,7 +181,7 @@ impl DesignCraftWrapRenderer for FakeWrap {
             overset_details: self.overset_details.clone(),
             warnings: self.warnings.clone(),
             validation: DesignCraftPdfValidation {
-                standard: "PDF/X-4".into(),
+                standard: "PDF/X-1a:2003".into(),
                 valid: self.valid,
                 issues: if self.valid {
                     vec![]
@@ -605,7 +605,7 @@ impl DesignCraftWrapRenderer for ConflictWrap {
             overset_details: vec![],
             warnings: vec![],
             validation: DesignCraftPdfValidation {
-                standard: "PDF/X-4".into(),
+                standard: "PDF/X-1a:2003".into(),
                 valid: true,
                 issues: vec![],
                 warnings: vec![],

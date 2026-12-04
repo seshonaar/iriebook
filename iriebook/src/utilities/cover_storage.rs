@@ -195,7 +195,7 @@ impl CoverExportSnapshot {
                 spine: setup.spine_for_page_count(page_count),
                 ..setup.clone()
             },
-            pdf_standard: "pdf_x_4".to_string(),
+            pdf_standard: "pdf_x_1a".to_string(),
             geometry_version: COVER_GEOMETRY_VERSION,
             render_contract_version: COVER_RENDER_CONTRACT_VERSION,
             design_sha256: design_sha256.to_string(),

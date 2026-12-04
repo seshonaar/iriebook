@@ -21,7 +21,7 @@ The book owns only its pictures:
 To make a paperback wrap, select **Draft2Digital** or **Bookbite** under
 **Cover output**. The selected profile supplies the trim. Save its printer
 settings and enter the final page count from that profile’s interior PDF,
-then preview and export its separate PDF/X-4 wrap. Switching profiles keeps
+then preview and export its separate PDF/X-1a (CMYK) wrap. Switching profiles keeps
 each profile’s settings and export. Any wrap saved before profiles were
 introduced remains available under **Previously exported print wrap**.
 
@@ -95,7 +95,7 @@ case so Cinzel's small caps give the line its larger initial letter.
    starts from industry-standard values (profile trim, profile bleed, 2.5 mm
    fold safety), and the final page count is read from that profile’s generated
    PDF when one exists. Adjust anything the printer specifies, save, then
-   preview and export the profile’s own PDF/X-4 wrap.
+   preview and export the profile’s own PDF/X-1a (CMYK) wrap.
 
 The starter produces a **864 × 1296 px** portrait cover (2:3). Its 6 × 9 in
 front panel is a DesignCraft layout dimension; the ebook uses the pixel

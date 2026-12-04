@@ -86,7 +86,7 @@ single top-level design reference.
     "snapshot": {
       "page_count": 320,
       "binding": "perfect_bound",
-      "pdf_standard": "pdf_x_4",
+      "pdf_standard": "pdf_x_1a",
       "geometry_version": 1,
       "render_contract_version": 1,
       "printer": "the printer named by the operator; a label, not a preset",
@@ -185,7 +185,10 @@ never stores GSM or infers thickness from paper weight.
   export's snapshot count. When the profile's generated PDF exists under
   `yard/<profile>/`, the panel reads its page count with `lopdf` and prefers it
   over the stored value in the form; saving records the detected count.
-- The snapshot compares the entire typed print setup, PDF standard,
+- The print-wrap standard is `pdf_x_1a` (PDF/X-1a, CMYK with a FOGRA39 output
+intent). A legacy `pdf_x_4` snapshot is valid data but reports the export out
+of date against the current renderer. The snapshot compares the entire typed
+print setup, PDF standard,
   geometry/render-contract versions, design digest, and merged metadata. The setup
   is flattened into the version-1 JSON shape, so adding a setup field participates
   structurally in freshness without a schema change. Freshness is derived

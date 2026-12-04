@@ -465,7 +465,7 @@ impl DesignCraftCli {
             .arg("validate-pdf")
             .arg(path)
             .arg("--standard")
-            .arg("x4")
+            .arg("x1a")
             .stdin(Stdio::null())
             .output()
             .map_err(|error| {
@@ -882,7 +882,7 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
                 "path": output.to_string_lossy(),
                 "pages": [1],
                 "bleed": true,
-                "standard": "x4",
+                "standard": "x1a",
                 "title": merge.title,
                 "author": merge.author
             })

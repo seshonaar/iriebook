@@ -29,7 +29,7 @@ fn snapshot() -> CoverExportSnapshot {
     CoverExportSnapshot {
         page_count: 320,
         setup: config().print_setup,
-        pdf_standard: "pdf_x_4".to_string(),
+        pdf_standard: "pdf_x_1a".to_string(),
         geometry_version: COVER_GEOMETRY_VERSION,
         render_contract_version: COVER_RENDER_CONTRACT_VERSION,
         design_sha256: "0".repeat(64),
@@ -124,10 +124,10 @@ fn last_export_keeps_version_facts_only_in_its_snapshot() {
     });
     let mut value = serde_json::to_value(&config).unwrap();
     assert!(value["last_export"].get("pdf_standard").is_none());
-    assert_eq!(value["last_export"]["snapshot"]["pdf_standard"], "pdf_x_4");
+    assert_eq!(value["last_export"]["snapshot"]["pdf_standard"], "pdf_x_1a");
 
     // Version-1 files written before the duplicate removal still parse.
-    value["last_export"]["pdf_standard"] = serde_json::json!("pdf_x_4");
+    value["last_export"]["pdf_standard"] = serde_json::json!("pdf_x_1a");
     value["last_export"]["geometry_version"] = serde_json::json!(COVER_GEOMETRY_VERSION);
     value["last_export"]["render_contract_version"] =
         serde_json::json!(COVER_RENDER_CONTRACT_VERSION);
@@ -185,7 +185,7 @@ fn any_snapshot_change_is_out_of_date() {
         CoverExportState::OutOfDate
     );
     let mut changed = snapshot();
-    changed.pdf_standard = "pdf_x_1a".to_string();
+    changed.pdf_standard = "pdf_x_4".to_string();
     assert_eq!(
         cover_export_state(&config, &changed, true),
         CoverExportState::OutOfDate

@@ -128,17 +128,19 @@ designcraft-cli run --in <staging>/staged.designcraft \
   it does not fail the ebook front by itself.
 - The PNG is validated by signature/IHDR and its dimensions are returned.
 
-## Capability: paperback wrap export (planned)
+## Capability: paperback wrap export
 
-Not implemented yet. It will use the same staging and inline-merge contract,
-apply the engine's rectangle targets through the template's named roles, and
-export a PDF. PDF/X-4 validation will call:
+The wrap uses the same staging and inline-merge contract, applies the engine's
+rectangle targets through the template's named roles, and exports a CMYK
+PDF/X-1a wrap. Validation calls:
 
 ```text
-designcraft-cli validate-pdf <file.pdf> --standard x4
+designcraft-cli validate-pdf <file.pdf> --standard x1a
 ```
 
-Do not treat this planned capability as available until the readiness handoff.
+The X-1a export flattens transparency at 300 ppi and converts to CMYK with a
+FOGRA39 output intent. It replaces the earlier X-4 export, which kept RGB
+images and did not match the publisher's CMYK artwork.
 
 ## Error mapping
 

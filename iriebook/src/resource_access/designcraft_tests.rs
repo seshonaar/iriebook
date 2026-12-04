@@ -679,7 +679,7 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
     let template = valid_template(&directory);
     let log = directory.path().join("calls.log");
     let script = format!(
-        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in\n  validate-pdf*) echo '{{\"standard\":\"PDF/X-4\",\"valid\":true,\"issues\":[],\"warnings\":[]}}' ;;\n  *file.saveACopy*)\n    staged=$(printf '%s' \"$*\" | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')\n    : > \"$staged\"\n    printf '{{}}\\n{{\"bytes\":1,\"path\":\"staged.designcraft\",\"warnings\":[]}}\\n' ;;\n  *data.merge*)\n    printf '{{\"missingImages\":[],\"oversetStories\":0,\"pages\":1,\"records\":1,\"warnings\":[]}}\\n{{\"width\":918}}\\n{{\"moved\":2}}\\n{{\"moved\":2}}\\n{{\"resized\":1}}\\nnull\\n{{\"path\":\"wrap.pdf\",\"bytes\":1,\"pages\":1,\"warnings\":[]}}\\n' ;;\n  *) echo 'unexpected' >&2; exit 9 ;;\nesac\n",
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in\n  validate-pdf*) echo '{{\"standard\":\"PDF/X-1a:2003\",\"valid\":true,\"issues\":[],\"warnings\":[]}}' ;;\n  *file.saveACopy*)\n    staged=$(printf '%s' \"$*\" | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')\n    : > \"$staged\"\n    printf '{{}}\\n{{\"bytes\":1,\"path\":\"staged.designcraft\",\"warnings\":[]}}\\n' ;;\n  *data.merge*)\n    printf '{{\"missingImages\":[],\"oversetStories\":0,\"pages\":1,\"records\":1,\"warnings\":[]}}\\n{{\"width\":918}}\\n{{\"moved\":2}}\\n{{\"moved\":2}}\\n{{\"resized\":1}}\\nnull\\n{{\"path\":\"wrap.pdf\",\"bytes\":1,\"pages\":1,\"warnings\":[]}}\\n' ;;\n  *) echo 'unexpected' >&2; exit 9 ;;\nesac\n",
         log.display()
     );
     let cli = DesignCraftCli::new(fake_cli(&directory, &script));
@@ -819,7 +819,8 @@ fn wrap_render_applies_the_neutral_plan_and_validates_pdf() {
     assert!(calls.contains("\"position\":486"), "{calls}");
     assert!(calls.contains("file.exportPdf"));
     assert!(calls.contains("validate-pdf"));
-    assert!(calls.contains("--standard x4"));
+    assert!(calls.contains("--standard x1a"));
+    assert!(calls.contains("\"standard\":\"x1a\""), "{calls}");
 }
 
 #[test]
