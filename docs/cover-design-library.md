@@ -295,7 +295,7 @@ fold safety is 2.5 mm, minimum spine lettering 6 mm, and the spine starts at a
 because the starter's spine frames already carry their own margins and a fixed
 5 mm guard made narrow spines fail. Paper, cover stock, and finish are
 provenance-only strings; they do not affect the wrap, so the form no longer
-asks for them. Every field stays editable. The page count is read from the
+asks for them. Every field the form asks for stays editable. The page count is read from the
 profile's generated PDF under `yard/<profile>/` when it exists, using a
 best-effort `lopdf` read; the detected count wins in the form until the operator
 saves a new setup.
