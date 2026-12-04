@@ -41,8 +41,10 @@ and the book's `cover.yaml`:
   raw **Volume** when no override is present.
 
 **Series** sits at the top of the front; **VolumeDisplay** sits above the title.
-**Blurb** fills the back panel. Missing optional values merge as empty; the
-template leaves their space blank rather than inventing text.
+The volume line is part of the title story, so a title that wraps to two lines
+pushes it up automatically instead of overlapping it. **Blurb** fills the back
+panel. Missing optional values merge as empty; the template leaves their space
+blank rather than inventing text.
 
 ### Extra cover fields
 
