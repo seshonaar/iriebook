@@ -92,9 +92,9 @@ shown in the error. E2E accepted the 2.5 mm default at `3ba16f0`: panel 21/21,
 design 25/25, artwork 8/8, and the acceptance was rechecked at `ebb18fa`
 (docs-only delta). Evidence:
 `../devlogs/2026-12-04-narrow-spine-acceptance.md`. Decomposition approved
-`184045b..5d26d8e`; its
-transform-order note closed at `ebb18fa` when `WrapTransformPlan` documented
-the application order as part of the neutral contract. No push or merge.
+`184045b..ebb18fa` with no open findings; the transform-order note closed when
+`WrapTransformPlan` documented the application order as part of the neutral
+contract and `fit_spine_frames` pointed at it. No push or merge.
 
 E2E aligned the unconfigured-profile row at `5ec312d` (test-only): the per-
 profile `setup` is now asserted to carry the industry defaults and `None` page
