@@ -37,8 +37,9 @@ and the book's `cover.yaml`:
 - **Title**, **Series**, and **Volume** come from the edition metadata.
 - **Author** comes from the edition metadata.
 - **Blurb** comes from `blurb.md` beside the manuscript. The starter's blurb
-  style is justified by default and leaves 8 pt after each paragraph, so no
-  marker is needed for ordinary prose. It is the only field with rich-text
+  style is justified by default, leaves 8 pt after each paragraph, and paints
+  the text in the same **Bright Gold** as the title stroke, so no marker is
+  needed for ordinary prose. It is the only field with rich-text
   markup today: start a paragraph with `[left]`, `[center]`, `[right]`, or
   `[justify]` to override the default, and use `**bold**` or `*italic*` inside
   it. Pressing Enter starts a new paragraph, which is also the alignment unit;

@@ -120,3 +120,23 @@ fn the_bundled_starter_justifies_the_blurb_with_paragraph_spacing() {
     assert_eq!(style["para"]["align"], "leftJustified");
     assert_eq!(style["para"]["spaceAfter"], 8.0);
 }
+
+#[test]
+fn the_bundled_starter_paints_the_blurb_in_the_title_gold() {
+    let document = bundled_starter_document();
+    let styles = document["styles"]["paragraph"].as_array().unwrap();
+    let style = |name: &str| {
+        styles
+            .iter()
+            .find(|style| style["name"] == name)
+            .unwrap_or_else(|| panic!("missing paragraph style {name}"))
+    };
+    let title_gold = &style("Title")["chars"]["stroke"];
+    let blurb = style("Back Blurb");
+
+    assert_ne!(title_gold, "[None]", "the title must keep its gold stroke");
+    assert_eq!(
+        blurb["chars"]["fill"], *title_gold,
+        "the blurb must use the same gold as the title stroke"
+    );
+}

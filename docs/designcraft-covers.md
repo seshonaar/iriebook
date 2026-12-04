@@ -1029,9 +1029,11 @@ The bundled starter's **Back Blurb** paragraph style now defaults to
 `leftJustified` and leaves 8 pt after each paragraph. A blurb with no alignment
 marker therefore reads as justified prose with a visible gap between
 paragraphs; `[left]`, `[center]`, or `[right]` still override the default, and
-`[justify]` remains available for an explicit choice. The starter generator and
-the bundled artifact were both updated, and the archive test asserts the style's
-alignment and spacing.
+`[justify]` remains available for an explicit choice. Blurb text is filled with
+**Bright Gold**, the same swatch as the **Title** stroke; bold and italic runs
+keep that colour. The starter generator and the bundled artifact were both
+updated, and the archive test asserts the style's alignment, spacing, and gold
+fill.
 
 Designs created before this change keep their old style. Set their **Back
 Blurb** paragraph style to justified with 8 pt space after, or create a new
