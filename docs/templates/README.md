@@ -92,8 +92,8 @@ case so Cinzel's small caps give the line its larger initial letter.
    newer. When it looks right, click **Use as ebook cover** and regenerate the
    EPUB to include the new `cover.jpg`.
 4. For paperback, select **Draft2Digital** or **Bookbite**. The print setup
-   starts from industry-standard values (70g normal paper, 300g matte cover,
-   profile bleed), and the final page count is read from that profile’s generated
+   starts from industry-standard values (profile trim, profile bleed, 2.5 mm
+   fold safety), and the final page count is read from that profile’s generated
    PDF when one exists. Adjust anything the printer specifies, save, then
    preview and export the profile’s own PDF/X-4 wrap.
 

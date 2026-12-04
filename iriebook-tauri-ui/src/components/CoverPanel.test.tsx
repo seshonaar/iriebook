@@ -268,9 +268,6 @@ describe("CoverPanel", () => {
     for (const testId of [
       "cover-printer",
       "cover-binding",
-      "cover-interior-paper",
-      "cover-cover-stock",
-      "cover-cover-finish",
       "cover-bleed",
       "cover-fold-safety",
       "cover-min-spine-lettering",

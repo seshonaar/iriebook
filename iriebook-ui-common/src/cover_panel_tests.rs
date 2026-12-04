@@ -839,9 +839,9 @@ fn an_unconfigured_profile_starts_from_industry_defaults() {
 
     assert_eq!(setup.printer, "Bookbite");
     assert_eq!(setup.binding, "perfect_bound");
-    assert_eq!(setup.interior_paper, "70g normal");
-    assert_eq!(setup.cover_stock, "300g matte");
-    assert_eq!(setup.cover_finish, "Matte");
+    assert!(setup.interior_paper.is_empty());
+    assert!(setup.cover_stock.is_empty());
+    assert!(setup.cover_finish.is_empty());
     assert_eq!(setup.trim_width_mm, 148.0);
     assert_eq!(setup.trim_height_mm, 210.0);
     assert_eq!(setup.bleed_mm, 3.0);

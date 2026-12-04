@@ -60,10 +60,11 @@ zoom row, full frontend 329/329. No new acceptance row or contract re-pin; the
 picture-flow acceptance stays anchored at `7b78928`.
 
 Print setup now starts from industry values (`9b8dce0`): profile trim and
-printer label, Draft2Digital 3.175 mm or Bookbite 3 mm bleed, **70g normal**
-paper, **300g matte** cover with Matte finish, 2.5 mm fold safety, 6 mm minimum
-spine lettering, and a 0.1 mm leaf caliper with 0.5 mm allowance. An unconfigured
-profile therefore shows a usable form instead of blanks. The final page count is
+printer label, Draft2Digital 3.175 mm or Bookbite 3 mm bleed, 2.5 mm fold
+safety, 6 mm minimum spine lettering, and a 0.1 mm leaf caliper with 0.5 mm
+allowance. An unconfigured profile therefore shows a usable form instead of
+blanks. Paper, cover stock, and finish are not asked: they are provenance-only
+strings and do not drive geometry. The final page count is
 read from the profile's generated interior PDF under `yard/<profile>/` with a
 best-effort `lopdf` read; a detected count overrides the stored form value until
 saved. The operator-editable defaults live in `utilities/print_defaults.rs`; the

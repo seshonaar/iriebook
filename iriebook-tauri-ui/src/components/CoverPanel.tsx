@@ -542,33 +542,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             </select>
           </label>
           <label className="space-y-1 text-sm">
-            <span>{t("cover.setup.interiorPaper")}</span>
-            <input
-              className="w-full rounded-md border bg-background px-2 py-1"
-              data-testid="cover-interior-paper"
-              value={form.interiorPaper}
-              onChange={(event) => update("interiorPaper", event.target.value)}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span>{t("cover.setup.coverStock")}</span>
-            <input
-              className="w-full rounded-md border bg-background px-2 py-1"
-              data-testid="cover-cover-stock"
-              value={form.coverStock}
-              onChange={(event) => update("coverStock", event.target.value)}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
-            <span>{t("cover.setup.coverFinish")}</span>
-            <input
-              className="w-full rounded-md border bg-background px-2 py-1"
-              data-testid="cover-cover-finish"
-              value={form.coverFinish}
-              onChange={(event) => update("coverFinish", event.target.value)}
-            />
-          </label>
-          <label className="space-y-1 text-sm">
             <span>{t("cover.setup.bleed")}</span>
             <input
               type="number"

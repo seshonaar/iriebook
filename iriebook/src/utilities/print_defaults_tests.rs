@@ -10,9 +10,9 @@ fn draft2digital_uses_its_own_bleed_and_trim() {
     assert_eq!(setup.trim_mm.width_mm, 139.7);
     assert_eq!(setup.trim_mm.height_mm, 215.9);
     assert_eq!(setup.bleed_mm, Bleed::all(3.175));
-    assert_eq!(setup.interior_paper, "70g normal");
-    assert_eq!(setup.cover_stock, "300g matte");
-    assert_eq!(setup.cover_finish, "Matte");
+    assert!(setup.interior_paper.is_empty());
+    assert!(setup.cover_stock.is_empty());
+    assert!(setup.cover_finish.is_empty());
     assert_eq!(setup.fold_safety_mm, 2.5);
     assert_eq!(setup.minimum_spine_lettering_mm, 6.0);
 }

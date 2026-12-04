@@ -9,9 +9,8 @@ use crate::utilities::cover_storage::CoverPrintSetup;
 use crate::utilities::print_cover::{Bleed, PaperbackBinding, SpineWidth};
 use crate::utilities::types::PdfPageProfile;
 
-pub const INTERIOR_PAPER: &str = "70g normal";
-pub const COVER_STOCK: &str = "300g matte";
-pub const COVER_FINISH: &str = "Matte";
+// Paper, cover stock, and finish are provenance-only strings. They do not
+// drive geometry, so the form no longer asks for them and defaults stay empty.
 pub const FOLD_SAFETY_MM: f64 = 2.5;
 pub const MINIMUM_SPINE_LETTERING_MM: f64 = 6.0;
 /// A 70 gsm leaf is about 0.1 mm before compression.
@@ -27,9 +26,9 @@ pub fn for_profile(profile: PdfPageProfile, page_count: Option<u32>) -> CoverPri
     CoverPrintSetup {
         binding: PaperbackBinding::PerfectBound,
         printer: profile.label().to_string(),
-        interior_paper: INTERIOR_PAPER.to_string(),
-        cover_stock: COVER_STOCK.to_string(),
-        cover_finish: COVER_FINISH.to_string(),
+        interior_paper: String::new(),
+        cover_stock: String::new(),
+        cover_finish: String::new(),
         trim_mm: profile.trim_mm(),
         bleed_mm: Bleed::all(profile.default_bleed_mm()),
         fold_safety_mm: FOLD_SAFETY_MM,
