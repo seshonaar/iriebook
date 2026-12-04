@@ -24,7 +24,7 @@ import { MoreVertical, FileText, GitCompareArrows, FolderOpen, ChevronDown } fro
 import { useAppContext } from "../contexts/AppContext";
 import { openDiffTab, setCoverStatus } from "../contexts/actions";
 import { CoverImage } from "./CoverImage";
-import { CoverPanel } from "./CoverPanel";
+import { BookCoverTab } from "./BookCoverTab";
 
 interface MetadataDisplayProps {
   bookPath: string;
@@ -299,9 +299,6 @@ export function MetadataDisplay({
   return (
     <div className="space-y-4">
       <div className="flex w-full flex-wrap items-center gap-2 mb-4">
-        <Button onClick={onReplaceCover} variant="outline" size="sm">
-          {t('books.viewer.replaceCoverButton')}
-        </Button>
         <Button onClick={handleOpenFolder} variant="outline" size="sm">
           <FolderOpen className="h-4 w-4 mr-1" />
           {t('common.actions.openFolder')}
@@ -412,7 +409,13 @@ export function MetadataDisplay({
         </TabsContent>
 
         <TabsContent value="cover">
-          <CoverPanel key={bookPath} bookPath={bookPath} onAdopted={handleCoverAdopted} />
+          <BookCoverTab
+            key={bookPath}
+            bookPath={bookPath}
+            coverImagePath={coverImagePath}
+            onReplaceCover={onReplaceCover}
+            onAdopted={handleCoverAdopted}
+          />
         </TabsContent>
 
         <TabsContent value="pdf-profile">

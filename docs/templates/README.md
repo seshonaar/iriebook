@@ -1,8 +1,12 @@
 # DesignCraft cover starter
 
-The Cover panel starts on **EPUB cover**. Choose a **cover design** from the
-workspace library, preview the authored front, and adopt it. EPUB uses the
-design’s authored trim and does not ask for print setup.
+The book’s Cover tab offers two sources, chosen with the **Design here** /
+**I already have one** toggle. **Design here** composes a cover from a
+workspace design: choose a **cover design**, preview the authored front, and
+adopt it. EPUB uses the design’s authored trim and does not ask for print
+setup. **I already have one** is the legacy path for a finished image you
+supply: it shows the current ebook cover and a **Change cover** button that
+replaces `cover.jpg`. Print and design tools stay under **Design here**.
 
 Designs live once per workspace under `<workspace>/designs/`. The **Cover
 designs** tab, between Books and Translations, creates a design from the bundled
@@ -96,8 +100,9 @@ The volume line uses **VolumeDisplay**: set it in `cover.yaml` (for example
 `VolumeDisplay: Cartea I`) or let it fall back to the raw **Volume**. Use mixed
 case so Cinzel's small caps give the line its larger initial letter.
 
-1. In the book’s Cover tab, use **Choose…** under **Front artwork** to pick the
-   front picture; use **Choose…** under **Wrap artwork** for a paperback wrap.
+1. With **Design here** selected in the book’s Cover tab, use **Choose…** under
+   **Front artwork** to pick the front picture; use **Choose…** under **Wrap
+   artwork** for a paperback wrap.
    IrieBook copies each choice into the book as `cover-art.jpg` and
    `cover-wrap.jpg`; the design crops both to fill its slots. **Remove** clears
    a raw picture without touching the adopted `cover.jpg`. A full wrap prints
@@ -138,8 +143,9 @@ file; the two built-in profiles fix the target trim by their printer.
 
 The template is a source for both outputs, but each output is optional:
 
-- **EPUB:** **Use as ebook cover** adopts the front only. Use **Change cover**
-  to keep different artwork for the ebook.
+- **EPUB:** **Use as ebook cover** adopts the front only. To keep different
+  artwork for the ebook, switch the Cover tab to **I already have one** and use
+  **Change cover**.
 - **PDF profiles** (such as Bookbite): retain their own profile artwork,
   separate from the ebook cover and from the printer wrap.
 - **Printer wrap:** **Export wrap** writes a separate PDF/X‑4 with the back,

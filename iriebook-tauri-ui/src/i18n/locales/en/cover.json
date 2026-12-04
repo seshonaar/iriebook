@@ -6,6 +6,19 @@
     "openExport": "Open exported wrap"
   },
   "open": "Cover",
+  "source": {
+    "label": "Cover source",
+    "design": "Design here",
+    "existing": "I already have one"
+  },
+  "existing": {
+    "title": "Use an existing cover",
+    "hint": "Choose a finished front cover image. IrieBook uses it as the EPUB cover; design and print-wrap tools stay under Design here.",
+    "change": "Change cover",
+    "replacing": "Replacing cover…",
+    "selected": "This image is the book's current EPUB cover.",
+    "none": "No cover image is set for this book yet. Choose an image to start."
+  },
   "retry": "Retry",
   "preview": {
     "renderingFront": "Rendering cover preview…",
