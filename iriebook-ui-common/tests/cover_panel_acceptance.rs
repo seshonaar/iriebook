@@ -1228,8 +1228,12 @@ fn fresh_book_starts_without_a_design_and_shares_one_workspace_design() {
         assert_eq!(setup.fold_safety_mm, 2.5);
         assert_eq!(setup.minimum_spine_lettering_mm, 6.0);
         assert_eq!(setup.spine_mode, "leaf_caliper");
-        assert_eq!(setup.leaf_caliper_mm, Some(0.1));
-        assert_eq!(setup.allowance_mm, Some(0.5));
+        let (expected_caliper, expected_allowance) = match profile {
+            PdfPageProfile::Bookbite => (0.1334, 1.0),
+            PdfPageProfile::Draft2Digital => (0.1, 0.5),
+        };
+        assert_eq!(setup.leaf_caliper_mm, Some(expected_caliper));
+        assert_eq!(setup.allowance_mm, Some(expected_allowance));
         assert_eq!(
             setup.page_count, None,
             "with no profile PDF there is no detected page count"
