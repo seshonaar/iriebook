@@ -51,7 +51,8 @@ older version-1 files that repeated them on the last-export record still parse.
 The optional `pdf_profiles` map uses the existing profile IDs `draft_2_digital`
 and `bookbite`. Each entry has its own `print_setup`, `interior_page_count`,
 and `last_export`, using the corresponding shapes below. The profile supplies
-the trim. An absent entry means its print setup has not been saved. The
+the trim. An absent entry means its print setup has not been saved; the panel
+shows industry defaults without writing an entry until the operator saves. The
 top-level print fields remain for compatibility with unscoped exports; they
 are not used by the EPUB crop or by either profile. All outputs share the
 single top-level design reference.
@@ -181,7 +182,9 @@ never stores GSM or infers thickness from paper weight.
 - `interior_page_count` persists the operator's final count for direct spine
   sources too, so changing it alone makes the previous export out of date. It is
   optional in version 1: older configs parse as `null` and fall back to the last
-  export's snapshot count.
+  export's snapshot count. When the profile's generated PDF exists under
+  `yard/<profile>/`, the panel reads its page count with `lopdf` and prefers it
+  over the stored value in the form; saving records the detected count.
 - The snapshot compares the entire typed print setup, PDF standard,
   geometry/render-contract versions, design digest, and merged metadata. The setup
   is flattened into the version-1 JSON shape, so adding a setup field participates

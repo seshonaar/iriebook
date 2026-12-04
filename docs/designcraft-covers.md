@@ -59,6 +59,26 @@ presentation-only). E2E verified it at `de718de`: CoverPanel 13/13 including the
 zoom row, full frontend 329/329. No new acceptance row or contract re-pin; the
 picture-flow acceptance stays anchored at `7b78928`.
 
+Print setup now starts from industry values (`9b8dce0`): profile trim and
+printer label, Draft2Digital 3.175 mm or Bookbite 3 mm bleed, **70g normal**
+paper, **300g matte** cover with Matte finish, 5 mm fold safety, 6 mm minimum
+spine lettering, and a 0.1 mm leaf caliper with 0.5 mm allowance. An unconfigured
+profile therefore shows a usable form instead of blanks. The final page count is
+read from the profile's generated interior PDF under `yard/<profile>/` with a
+best-effort `lopdf` read; a detected count overrides the stored form value until
+saved. The defaults live in `utilities/print_defaults.rs`, the PDF probe in
+`resource_access/pdf_pages.rs`, and the panel projection in
+`cover_panel.rs`.
+
+Real-book probe on `Example Book - Example Book` (Bookbite,
+409-page profile PDF): the panel auto-filled 409 pages and the industry setup,
+the full cover was installed through the app's artwork path, and the exported
+wrap validated as PDF/X-4 at 915.449 × 612.283 pt with a 20.95 mm spine. The
+supplied full image was installed via `cover_artwork::install`; its original
+small JPEG profile is stripped by that path, which also avoids a DesignCraft
+X-4 rejection. Probe artifacts are outside the repository. No push or merge;
+decomposition and E2E review are the next handoffs.
+
 ## Output-first cover flow (post-milestone slice)
 
 - The Cover panel opens on EPUB: create or import a book-local template,

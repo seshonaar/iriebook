@@ -288,6 +288,15 @@ offers the library's names and a stale marker when the design changed since the
 preview or export. The generated front preview opens in the same zoom/pan
 viewer as the book cover.
 
+Selecting a print profile starts from industry values: the profile supplies the
+trim, printer label, and its own bleed (Draft2Digital 3.175 mm, Bookbite 3 mm);
+paper starts at **70g normal**, cover at **300g matte / Matte**, fold safety
+5 mm, minimum spine lettering 6 mm, and a 0.1 mm leaf caliper with 0.5 mm
+allowance. Every field stays editable. The page count is read from the
+profile's generated PDF under `yard/<profile>/` when it exists, using a
+best-effort `lopdf` read; the detected count wins in the form until the operator
+saves a new setup.
+
 Previews and design thumbnails live under `.iriebook`. The asset protocol scope
 must set `requireLiteralLeadingDot: false`: Tauri defaults it to true on Unix,
 which makes `**` refuse every dot-directory and leaves the webview with a
