@@ -1133,8 +1133,8 @@ Non-blocking observations:
 - The mode is not persisted. If persistence is wanted later, it belongs in
   ui-common/session state, not the component.
 
-This is a slice approval, not a milestone seal. E2E acceptance for `06cd31f`
-remains pending; the milestone decomposition seal remains `0aca2a5`.
+This is a slice approval, not a milestone seal; E2E acceptance is recorded
+below.
 
 E2E accepted `06cd31f` with test commit `16a8354`. The new
 `BookCoverTab.acceptance.test.tsx` rows cover the mounted lifecycle and the
