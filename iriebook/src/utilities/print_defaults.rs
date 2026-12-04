@@ -12,7 +12,7 @@ use crate::utilities::types::PdfPageProfile;
 pub const INTERIOR_PAPER: &str = "70g normal";
 pub const COVER_STOCK: &str = "300g matte";
 pub const COVER_FINISH: &str = "Matte";
-pub const FOLD_SAFETY_MM: f64 = 5.0;
+pub const FOLD_SAFETY_MM: f64 = 2.5;
 pub const MINIMUM_SPINE_LETTERING_MM: f64 = 6.0;
 /// A 70 gsm leaf is about 0.1 mm before compression.
 pub const LEAF_CALIPER_MM: f64 = 0.1;

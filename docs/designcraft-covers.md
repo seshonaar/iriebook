@@ -61,7 +61,7 @@ picture-flow acceptance stays anchored at `7b78928`.
 
 Print setup now starts from industry values (`9b8dce0`): profile trim and
 printer label, Draft2Digital 3.175 mm or Bookbite 3 mm bleed, **70g normal**
-paper, **300g matte** cover with Matte finish, 5 mm fold safety, 6 mm minimum
+paper, **300g matte** cover with Matte finish, 2.5 mm fold safety, 6 mm minimum
 spine lettering, and a 0.1 mm leaf caliper with 0.5 mm allowance. An unconfigured
 profile therefore shows a usable form instead of blanks. The final page count is
 read from the profile's generated interior PDF under `yard/<profile>/` with a
@@ -78,6 +78,17 @@ wrap validated as PDF/X-4 at 915.449 × 612.283 pt with a 20.95 mm spine. The
 supplied full image was installed via `cover_artwork::install`; its original
 small JPEG profile is stripped by that path, which also avoids a DesignCraft
 X-4 rejection. Probe artifacts are outside the repository.
+
+Narrow spines exposed two engine mistakes (`184045b`): when the trim changed,
+the spine fit used the authored spine scaled by the trim ratio instead of the
+requested spine width; and a pure spine-width change shifted the rendered
+frames without shifting the frames the safety check inspected. The fit now
+targets `fold_guides` directly and `fit_spine_frames` applies the spine shift
+before its fit, in renderer order. The default fold safety is 2.5 mm because
+the starter's frames already carry their own margins. Re-probe of the 300-page
+Romanian edition: 15.5 mm spine, PDF/X-4 900 × 612.283 pt (317.5 × 216 mm),
+valid; the same setup at 5 mm fold safety is refused with the frame overflow
+shown in the error.
 
 E2E aligned the unconfigured-profile row at `5ec312d` (test-only): the per-
 profile `setup` is now asserted to carry the industry defaults and `None` page
