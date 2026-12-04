@@ -1022,3 +1022,32 @@ blank paragraphs, and malformed marker errors. The adapter tests cover stripping
 Blurb markers while leaving `Tagline`/`Title` literal, invalid-markup
 propagation, command offsets against a non-zero placeholder anchor, duplicate
 placeholder targets, and the front render command order.
+
+### Review and seal status (2026-12-04)
+
+The volatility-based decomposition reviewer approved `e2c1252` at HEAD
+`e2c1252` with a clean tree. The seal is scoped to this slice, not a milestone
+seal; the milestone decomposition seal remains `0aca2a5`. The reviewer also
+confirmed that `5d97a1c` made no layer change.
+
+Non-blocking observations recorded for later:
+
+- The rich-field enablement list and its currently unused predicate live in the
+  grammar module. If a second consumer appears, move the policy to cover-field
+  metadata and keep the parser field-blind.
+- The parser stays in `utilities` while it is one small pure dialect. If it
+  grows another algorithm family or a second renderer, move it to
+  `engines/text_processing`.
+- `prepare_merge` currently reports malformed authoring input as
+  `DesignCraftMerge`. If the UI needs a distinct input error, parse in the
+  manager or add a dedicated variant.
+
+The reviewer also noted a pre-existing reproducibility gap: the starter
+generator does not recreate the shipped starter's combined `VolumeDisplay` /
+`Title` story and extra Author placeholders. `5d97a1c` patched the artifact and
+the generator's stroke behavior, but the artifact and generator remain two
+owners. A future choice is to teach the generator the shipped layout or document
+the artifact as hand-maintained.
+
+E2E/acceptance approval for the rich blurb and the back-panel border is still
+pending.
