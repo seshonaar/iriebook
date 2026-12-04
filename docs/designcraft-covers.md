@@ -106,8 +106,10 @@ contract and `fit_spine_frames` pointed at it. No push or merge.
 The publisher's cover PDFs are DeviceCMYK, PDF 1.4, A5 with 3 mm bleed. Print
 wrap export now asks DesignCraft for `standard: x1a`: it flattens transparency
 at 300 ppi and converts to CMYK with a FOGRA39 output intent, and validation
-calls `--standard x1a`. `pdf_standard` becomes `pdf_x_1a`; older `pdf_x_4`
-exports correctly report out of date. The ebook front is unchanged. Probe of
+calls `--standard x1a`. `WrapPdfStandard` is the one token supplier for the
+adapter's CLI argument and the snapshot key (`pdf_x_1a`), and a validation
+label other than PDF/X-1a:2003 is refused. Older `pdf_x_4` exports correctly
+report out of date. The ebook front is unchanged. Probe of
 the 300-page Bookbite edition: PDF/X-1a:2003, DeviceN 4/CMYK images, valid,
 900 × 612.283 pt, about 23 MB.
 

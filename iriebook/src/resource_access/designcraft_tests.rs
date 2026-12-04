@@ -926,3 +926,20 @@ fn merge_payload_keeps_edition_fields_above_colliding_extras() {
     assert_eq!(row["VolumeDisplay"], "CARTEA I");
     assert_eq!(row["Tagline"], "Night");
 }
+
+#[cfg(unix)]
+#[test]
+fn validate_pdf_refuses_a_standard_other_than_the_wrap_contract() {
+    let directory = TempDir::new().unwrap();
+    let script = "#!/bin/sh\necho '{\"standard\":\"PDF/X-4\",\"valid\":true,\"issues\":[],\"warnings\":[]}'\n";
+    let cli = DesignCraftCli::new(fake_cli(&directory, script));
+    let path = directory.path().join("wrap.pdf");
+    std::fs::write(&path, b"%PDF-1.4\n").unwrap();
+
+    let error = cli.validate_pdf(&path).unwrap_err();
+
+    assert!(
+        error.to_string().contains("PDF/X-4"),
+        "unexpected error: {error}"
+    );
+}

@@ -186,8 +186,11 @@ never stores GSM or infers thickness from paper weight.
   `yard/<profile>/`, the panel reads its page count with `lopdf` and prefers it
   over the stored value in the form; saving records the detected count.
 - The print-wrap standard is `pdf_x_1a` (PDF/X-1a, CMYK with a FOGRA39 output
-intent). A legacy `pdf_x_4` snapshot is valid data but reports the export out
-of date against the current renderer. The snapshot compares the entire typed
+intent). One neutral token owns it: `WrapPdfStandard::CURRENT` supplies the
+adapter's CLI token (`x1a`) and this snapshot key (`pdf_x_1a`), and the
+adapter refuses an artifact whose reported label is not PDF/X-1a:2003. A legacy
+`pdf_x_4` snapshot is valid data but reports the export out of date against the
+current renderer. The snapshot compares the entire typed
 print setup, PDF standard,
   geometry/render-contract versions, design digest, and merged metadata. The setup
   is flattened into the version-1 JSON shape, so adding a setup field participates

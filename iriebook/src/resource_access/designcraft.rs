@@ -16,6 +16,7 @@ use crate::utilities::cover_template::{
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{PanelRole, WrapTransformPlan};
+use crate::utilities::wrap_pdf_standard::WrapPdfStandard;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -465,7 +466,7 @@ impl DesignCraftCli {
             .arg("validate-pdf")
             .arg(path)
             .arg("--standard")
-            .arg("x1a")
+            .arg(WrapPdfStandard::CURRENT.cli_token())
             .stdin(Stdio::null())
             .output()
             .map_err(|error| {
@@ -490,6 +491,14 @@ impl DesignCraftCli {
             ))
         })?;
         let validation: RawPdfExportValidation = from_value(&parsed, "validate-pdf")?;
+        if !WrapPdfStandard::CURRENT.matches_reported(&validation.standard) {
+            return Err(IrieBookError::DesignCraftCommand(format!(
+                "{} validated as {} instead of {}",
+                path.display(),
+                validation.standard,
+                WrapPdfStandard::CURRENT.reported_label()
+            )));
+        }
         Ok(DesignCraftPdfValidation {
             standard: validation.standard,
             valid: validation.valid,
@@ -882,7 +891,7 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
                 "path": output.to_string_lossy(),
                 "pages": [1],
                 "bleed": true,
-                "standard": "x1a",
+                "standard": WrapPdfStandard::CURRENT.cli_token(),
                 "title": merge.title,
                 "author": merge.author
             })

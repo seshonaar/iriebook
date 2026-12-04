@@ -5,12 +5,16 @@
 
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
+use crate::utilities::wrap_pdf_standard::WrapPdfStandard;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const COVER_FORMAT: &str = "iriebook-designcraft-cover";
 pub const COVER_VERSION: u64 = 2;
 pub const COVER_GEOMETRY_VERSION: u32 = 1;
+/// Bumped when renderer behaviour changes that the typed setup and the recorded
+/// PDF standard cannot express. Output-standard changes are tracked by
+/// `pdf_standard` instead, so this version stays put when only the standard moves.
 pub const COVER_RENDER_CONTRACT_VERSION: u32 = 1;
 pub const COVER_CONFIG_PATH: &str = ".iriebook/covers/config.json";
 /// Raw front artwork; falls back to the effective `cover.jpg` when absent.
@@ -195,7 +199,7 @@ impl CoverExportSnapshot {
                 spine: setup.spine_for_page_count(page_count),
                 ..setup.clone()
             },
-            pdf_standard: "pdf_x_1a".to_string(),
+            pdf_standard: WrapPdfStandard::CURRENT.snapshot_key().to_string(),
             geometry_version: COVER_GEOMETRY_VERSION,
             render_contract_version: COVER_RENDER_CONTRACT_VERSION,
             design_sha256: design_sha256.to_string(),
