@@ -160,6 +160,9 @@ pub struct CoverPanelState {
     /// operator sees when the preview was rendered in an earlier session.
     pub preview_content_sha256: Option<String>,
     pub preview_stale: bool,
+    /// Last wrap preview PDF for the selected profile, when present on disk.
+    pub wrap_preview_path: Option<String>,
+    pub wrap_preview_revision: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -341,6 +344,19 @@ fn panel_state_for(
         }
         (true, None) => true,
     };
+    let wrap_preview = match profile {
+        Some(profile) => cover_root(book_path)
+            .join("previews")
+            .join(profile.path_key())
+            .join("wrap-preview.pdf"),
+        None => cover_root(book_path)
+            .join("previews")
+            .join("wrap-preview.pdf"),
+    };
+    let wrap_preview_path = wrap_preview.is_file().then(|| path_string(&wrap_preview));
+    let wrap_preview_revision = wrap_preview_path.as_ref().map(|_| {
+        cover_artifacts::preview_revision(&wrap_preview).unwrap_or_else(|_| "0".to_string())
+    });
 
     Ok(CoverPanelState {
         design,
@@ -357,6 +373,8 @@ fn panel_state_for(
         preview_revision,
         preview_content_sha256,
         preview_stale,
+        wrap_preview_path,
+        wrap_preview_revision,
     })
 }
 

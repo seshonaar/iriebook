@@ -796,6 +796,40 @@ fn replacing_the_front_picture_stales_the_stored_preview() {
 }
 
 #[test]
+fn a_stored_wrap_preview_is_matched_to_its_profile() {
+    use iriebook::utilities::types::PdfPageProfile::{Bookbite, Draft2Digital};
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let profile_dir =
+        cover_artifacts::profile_wrap_dir(&book, Draft2Digital, true).unwrap();
+    let path = profile_dir.join("wrap-preview.pdf");
+    std::fs::write(&path, b"pdf").unwrap();
+
+    let matching = profile_panel_state(&book, directory.path(), Draft2Digital).unwrap();
+    assert_eq!(
+        matching.wrap_preview_path.as_deref(),
+        Some(path.to_str().unwrap())
+    );
+    assert!(matching.wrap_preview_revision.is_some());
+    let other = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(other.wrap_preview_path, None);
+
+    let legacy_path = cover_artifacts::preview_dir(&book)
+        .unwrap()
+        .join("wrap-preview.pdf");
+    std::fs::write(&legacy_path, b"legacy").unwrap();
+    let legacy = panel_state(&book, directory.path()).unwrap();
+    assert_eq!(
+        legacy.wrap_preview_path.as_deref(),
+        Some(legacy_path.to_str().unwrap())
+    );
+    let profile_legacy = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(profile_legacy.wrap_preview_path, None);
+}
+
+#[test]
 fn a_stored_front_preview_reports_its_content_identity() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);

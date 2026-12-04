@@ -104,7 +104,9 @@ case so Cinzel's small caps give the line its larger initial letter.
    PDF when one exists. The count is an environment value: it refreshes from
    the PDF before preview/export and via **Refresh**, so a new count needs no
    print-setup save. Adjust anything the printer specifies, save, then preview
-   and export the profile’s own PDF/X-1a (CMYK) wrap.
+   and export the profile’s own PDF/X-1a (CMYK) wrap. The last wrap preview link
+   for the selected profile is restored when the Cover tab opens; switching to
+   a profile with no stored preview hides it again.
 
 The starter produces a **864 × 1296 px** portrait cover (2:3). Its 6 × 9 in
 front panel is a DesignCraft layout dimension; the ebook uses the pixel

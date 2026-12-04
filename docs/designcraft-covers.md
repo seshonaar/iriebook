@@ -875,7 +875,7 @@ design library tests passed (7/7), the live design rendered with a clear author
 gap, and the workspace Rust suite stayed green with the usual `real_git_clone`
 skip.
 
-## Stored front preview on panel open (2026-12-04)
+## Stored front and wrap previews on panel open (2026-12-04)
 
 The Cover tab used to show a front preview only after clicking **Preview ebook
 front**. The preview is already persisted under the book's `.iriebook/covers/`
@@ -890,7 +890,15 @@ warning and **Use as ebook cover** stays disabled until a fresh preview is
 rendered. Adopting still verifies the SHA-256, so the bytes the operator sees
 are the bytes written.
 
-Tests: a ui-common case asserts the stored preview's content identity, and the
-CoverPanel widget suite loads the stored image without calling the preview
-command and keeps a stale stored preview visible but not adoptable. The
-workspace Rust suite, frontend suite, Clippy, and the starter checks are green.
+The wrap section restores the last preview for the selected profile from
+`previews/<profile>/wrap-preview.pdf`; the open link is available without
+rerendering. The profile directory is the identity, so switching to a profile
+with no stored preview hides the link again. The legacy no-profile
+`previews/wrap-preview.pdf` remains available in the legacy export section.
+
+Tests: a ui-common case asserts the stored preview's content identity, a
+profile case keeps the wrap preview under its own profile, and the CoverPanel
+widget suite loads the stored image without calling the preview command, keeps
+a stale stored front visible but not adoptable, and opens the stored wrap link.
+The workspace Rust suite, frontend suite, Clippy, and the starter checks are
+green.

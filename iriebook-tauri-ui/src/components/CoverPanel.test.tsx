@@ -46,6 +46,8 @@ const panelState: CoverPanelState = {
   preview_revision: null,
   preview_content_sha256: null,
   preview_stale: false,
+  wrap_preview_path: null,
+  wrap_preview_revision: null,
 };
 
 describe("CoverPanel", () => {
@@ -425,11 +427,65 @@ describe("CoverPanel", () => {
     ).toBeInTheDocument();
   });
 
+  it("loads a stored wrap preview for the selected profile", async () => {
+    mockedCommands.coverPanelState.mockResolvedValue({
+      status: "ok",
+      data: {
+        ...panelState,
+        wrap_preview_path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
+        wrap_preview_revision: "7",
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "cover.output.label" }),
+      "draft_2_digital"
+    );
+
+    const link = await screen.findByTestId("cover-wrap-preview-result");
+    expect(link).toHaveAttribute(
+      "data-path",
+      "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf"
+    );
+    expect(screen.getByTestId("cover-open-wrap-preview")).toHaveClass("text-sky-300");
+    expect(mockedCommands.coverPreviewWrap).not.toHaveBeenCalled();
+  });
+
+  it("keeps a stored wrap preview link usable", async () => {
+    mockedCommands.coverPanelState.mockResolvedValue({
+      status: "ok",
+      data: {
+        ...panelState,
+        wrap_preview_path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
+        wrap_preview_revision: "7",
+      },
+    });
+    mockedCommands.openFile.mockResolvedValue({ status: "ok", data: null });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "cover.output.label" }),
+      "draft_2_digital"
+    );
+    await user.click(await screen.findByTestId("cover-open-wrap-preview"));
+
+    await waitFor(() =>
+      expect(mockedCommands.openFile).toHaveBeenCalledWith(
+        "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf"
+      )
+    );
+  });
+
   it("renders a wrap preview without opening an external viewer", async () => {
     mockedCommands.coverPreviewWrap.mockResolvedValue({
       status: "ok",
       data: {
-        path: "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf",
+        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
         revision: "7",
         page_count: 320,
         detected_page_count: 320,
@@ -448,7 +504,7 @@ describe("CoverPanel", () => {
     );
     expect(await screen.findByTestId("cover-wrap-preview-result")).toHaveAttribute(
       "data-path",
-      "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf"
+      "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf"
     );
     expect(screen.getByTestId("cover-open-wrap-preview")).toHaveClass("text-sky-300");
     expect(mockedCommands.openFile).not.toHaveBeenCalled();
@@ -461,7 +517,7 @@ describe("CoverPanel", () => {
     mockedCommands.coverPreviewWrap.mockResolvedValue({
       status: "ok",
       data: {
-        path: "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf",
+        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
         revision: "9",
         page_count: 342,
         detected_page_count: 342,
@@ -510,7 +566,7 @@ describe("CoverPanel", () => {
     mockedCommands.coverPreviewWrap.mockResolvedValue({
       status: "ok",
       data: {
-        path: "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf",
+        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
         revision: "10",
         page_count: 320,
         detected_page_count: null,

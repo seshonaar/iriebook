@@ -62,6 +62,18 @@ function storedPreview(state: CoverPanelState): {
   };
 }
 
+function storedWrapPreview(state: CoverPanelState): {
+  path: string;
+  revision: string;
+} | null {
+  if (!state.wrap_preview_path) {
+    return null;
+  }
+  return {
+    path: state.wrap_preview_path,
+    revision: state.wrap_preview_revision ?? "0",
+  };
+}
 
 function formFromSetup(setup: CoverSetupView | null): CoverFormState {
   if (!setup) return emptyForm;
@@ -218,6 +230,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     }
     applyPanel(result.data);
     setPreview(storedPreview(result.data));
+    setWrapPreview(storedWrapPreview(result.data));
   }, [applyPanel, bookPath, fail, profile]);
 
   useEffect(() => {

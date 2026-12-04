@@ -1697,7 +1697,11 @@ detected_page_count: number | null; effective_cover: EffectiveEbookCover; legacy
  * SHA-256 of the stored front preview, used to adopt exactly what the
  * operator sees when the preview was rendered in an earlier session.
  */
-preview_content_sha256: string | null; preview_stale: boolean }
+preview_content_sha256: string | null; preview_stale: boolean;
+/**
+ * Last wrap preview PDF for the selected profile, when present on disk.
+ */
+wrap_preview_path: string | null; wrap_preview_revision: string | null }
 export type CoverPreviewView = { path: string; width_px: number; height_px: number; design_sha256: string; content_sha256: string; revision: string }
 /**
  * Event emitted when a cover should be reloaded
