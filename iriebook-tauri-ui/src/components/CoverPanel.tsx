@@ -368,29 +368,9 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     toast.success(t("cover.toasts.adopted"));
   };
 
-  // The workflow rejects zero or malformed counts; the panel only normalizes
-  // the typed field into the command's integer transport shape.
+  // Transport value only: the profile command resolves the generated PDF
+  // count and returns the effective count it rendered with.
   const pageCountValue = (): number => Number.parseInt(form.pageCount, 10) || 0;
-
-  // The generated profile PDF is an environment input: re-read it before a
-  // wrap render and show the detected value without saving the print setup.
-  const syncPageCount = async (): Promise<number | null> => {
-    if (!profile) return pageCountValue();
-    const result = await commands.coverProfilePageCount(bookPath, profile);
-    if (result.status === "error") {
-      fail(result.error);
-      return null;
-    }
-    setDetectedPageCount(result.data);
-    if (result.data != null) {
-      if (String(result.data) !== form.pageCount) {
-        setForm((previous) => ({ ...previous, pageCount: String(result.data) }));
-        setWrapPreview(null);
-      }
-      return result.data;
-    }
-    return pageCountValue();
-  };
 
   const refreshPageCount = async () => {
     if (!profile) return;
@@ -414,29 +394,24 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   const previewWrap = async () => {
     setError(null);
     setBusy("preview-wrap");
-    const pageCount = await syncPageCount();
-    if (pageCount === null) {
-      setBusy(null);
-      return;
-    }
-    const result = await commands.coverPreviewWrap(bookPath, pageCount, profile);
+    const result = await commands.coverPreviewWrap(bookPath, pageCountValue(), profile);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);
       return;
     }
+    setDetectedPageCount(result.data.detected_page_count);
+    setForm((previous) => ({
+      ...previous,
+      pageCount: String(result.data.page_count),
+    }));
     setWrapPreview({ path: result.data.path, revision: result.data.revision });
   };
 
   const exportWrap = async () => {
     setError(null);
     setBusy("export");
-    const pageCount = await syncPageCount();
-    if (pageCount === null) {
-      setBusy(null);
-      return;
-    }
-    const result = await commands.coverExportWrap(bookPath, pageCount, profile);
+    const result = await commands.coverExportWrap(bookPath, pageCountValue(), profile);
     setBusy(null);
     if (result.status === "error") {
       fail(result.error);

@@ -946,6 +946,9 @@ fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
     write_pdf(&path, 17);
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
+    let preview = preview_wrap_for(&workflow, &book, 320, Some(Bookbite)).unwrap();
+    assert_eq!(preview.page_count, 17);
+
     let exported = export_profile_wrap(&workflow, &book, Bookbite, 320).unwrap();
     let config = load_cover_config(&book).unwrap().unwrap();
     let snapshot = config.pdf_profiles[&Bookbite]

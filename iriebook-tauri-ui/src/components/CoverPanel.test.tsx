@@ -389,6 +389,8 @@ describe("CoverPanel", () => {
       data: {
         path: "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf",
         revision: "7",
+        page_count: 320,
+        detected_page_count: 320,
       },
     });
 
@@ -413,17 +415,19 @@ describe("CoverPanel", () => {
     expect(mockedCommands.coverPanelState).toHaveBeenLastCalledWith("/tmp/book.md", "bookbite");
   });
 
-  it("re-reads the generated profile page count before previewing without saving setup", async () => {
-    mockedCommands.coverProfilePageCount.mockResolvedValue({
-      status: "ok",
-      data: 342,
-    });
+  it("shows the effective page count returned by the wrap preview without saving setup", async () => {
     mockedCommands.coverPreviewWrap.mockResolvedValue({
       status: "ok",
       data: {
         path: "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf",
         revision: "9",
+        page_count: 342,
+        detected_page_count: 342,
       },
+    });
+    mockedCommands.coverProfilePageCount.mockResolvedValue({
+      status: "ok",
+      data: 360,
     });
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
@@ -433,22 +437,66 @@ describe("CoverPanel", () => {
 
     const input = screen.getByTestId("cover-page-count");
     await waitFor(() => expect(input).toHaveValue(320));
-    await user.click(screen.getByTestId("cover-refresh-page-count"));
+    await user.click(screen.getByTestId("cover-wrap-preview"));
 
+    await waitFor(() =>
+      expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith(
+        "/tmp/book.md",
+        320,
+        "draft_2_digital"
+      )
+    );
     await waitFor(() => expect(input).toHaveValue(342));
     expect(input).toHaveAttribute("readonly");
     expect(screen.getByTestId("cover-page-count-detected")).toBeInTheDocument();
     expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
 
+    await user.click(screen.getByTestId("cover-refresh-page-count"));
+    await waitFor(() => expect(input).toHaveValue(360));
+    expect(mockedCommands.coverProfilePageCount).toHaveBeenCalledWith(
+      "/tmp/book.md",
+      "draft_2_digital"
+    );
+    expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
+  });
+
+  it("keeps the typed page count editable when the preview used the fallback", async () => {
+    mockedCommands.coverPanelState.mockResolvedValue({
+      status: "ok",
+      data: { ...panelState, detected_page_count: null },
+    });
+    mockedCommands.coverPreviewWrap.mockResolvedValue({
+      status: "ok",
+      data: {
+        path: "/tmp/book/.iriebook/covers/previews/wrap-preview.pdf",
+        revision: "10",
+        page_count: 320,
+        detected_page_count: null,
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
+
+    const input = screen.getByTestId("cover-page-count");
     await user.click(screen.getByTestId("cover-wrap-preview"));
+
     await waitFor(() =>
       expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith(
         "/tmp/book.md",
-        342,
+        320,
         "draft_2_digital"
       )
     );
-    expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
+    expect(input).toHaveValue(320);
+    expect(input).not.toHaveAttribute("readonly");
+    expect(screen.queryByTestId("cover-page-count-detected")).not.toBeInTheDocument();
+
+    await user.clear(input);
+    await user.type(input, "321");
+    expect(input).toHaveValue(321);
   });
 
   it("surfaces typed error codes from the workflow", async () => {

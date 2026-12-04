@@ -1721,7 +1721,16 @@ export type CoverStatus =
  * Error during loading
  */
 { type: "error"; message: string }
-export type CoverWrapPreviewView = { path: string; revision: string }
+export type CoverWrapPreviewView = { path: string; revision: string;
+/**
+ * Effective count the preview was rendered with (the profile PDF wins).
+ */
+page_count: number;
+/**
+ * Count read from the profile PDF; `None` when the typed fallback was used.
+ * This is the marker the panel uses for the read-only "detected" state.
+ */
+detected_page_count: number | null }
 /**
  * GitHub Device Flow information for UI display
  */

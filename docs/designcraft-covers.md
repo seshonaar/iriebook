@@ -822,7 +822,9 @@ environment input:
   the form field read-only while it is detected.
 - `read_profile_page_count` is the UI-common read path, surfaced by the thin
   `coverProfilePageCount` command.
-- The panel re-reads the PDF before every wrap preview/export and on **Refresh**.
+- The preview/export commands resolve the PDF count themselves. Preview returns
+  the effective count with the result so the field can display it; export returns
+  the updated panel state. **Refresh** re-reads for display without rendering.
   The detected value updates the form without marking the setup dirty or saving.
 - `preview_wrap_for` and `export_profile_wrap` prefer the detected count over the
   request value, so a stale UI cannot render the wrong spine. Without a readable

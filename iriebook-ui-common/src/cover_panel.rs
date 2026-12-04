@@ -194,6 +194,11 @@ pub struct CoverPreviewView {
 pub struct CoverWrapPreviewView {
     pub path: String,
     pub revision: String,
+    /// Effective count the preview was rendered with (the profile PDF wins).
+    pub page_count: u32,
+    /// Count read from the profile PDF; `None` when the typed fallback was used.
+    /// This is the marker the panel uses for the read-only "detected" state.
+    pub detected_page_count: Option<u32>,
 }
 
 pub use crate::cover_composition::production_workflow;
@@ -263,10 +268,9 @@ fn page_count_for_render(
     book_path: &Path,
     profile: Option<PdfPageProfile>,
     requested: u32,
-) -> u32 {
-    profile
-        .and_then(|profile| profile_pdf_page_count(book_path, profile))
-        .unwrap_or(requested)
+) -> (u32, Option<u32>) {
+    let detected = profile.and_then(|profile| profile_pdf_page_count(book_path, profile));
+    (detected.unwrap_or(requested), detected)
 }
 
 fn panel_state_for(
@@ -491,12 +495,14 @@ pub fn preview_wrap_for(
     page_count: u32,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
-    let page_count = page_count_for_render(book_path, profile, page_count);
+    let (page_count, detected_page_count) = page_count_for_render(book_path, profile, page_count);
     let merge = merge_fields(book_path)?;
     let preview = workflow.preview_wrap_for(book_path, &merge, Some(page_count), profile)?;
     Ok(CoverWrapPreviewView {
         revision: cover_artifacts::preview_revision(&preview.path).map_err(resource_failure)?,
         path: path_string(&preview.path),
+        page_count,
+        detected_page_count,
     })
 }
 
@@ -516,7 +522,7 @@ pub fn export_profile_wrap(
     profile: PdfPageProfile,
     page_count: u32,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
-    let page_count = page_count_for_render(book_path, Some(profile), page_count);
+    let (page_count, _) = page_count_for_render(book_path, Some(profile), page_count);
     let merge = merge_fields(book_path)?;
     workflow.export_wrap_for(book_path, &merge, Some(page_count), Some(profile))?;
     profile_panel_state(book_path, workflow.workspace(), profile)
