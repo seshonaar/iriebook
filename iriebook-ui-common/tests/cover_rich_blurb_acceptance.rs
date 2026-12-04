@@ -27,6 +27,7 @@ use iriebook_ui_common::cover_panel::{
     CoverPanelFailure, CoverPanelState, CoverSetupInput, associate_design, panel_state,
     preview_front, preview_wrap, save_setup,
 };
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -420,6 +421,170 @@ fn mixed_blurb_aligns_paragraphs_and_keeps_emphasis_in_the_wrap() {
     assert!(
         fonts.contains("Italic"),
         "the wrap must embed an italic face: {fonts}"
+    );
+}
+
+#[derive(Debug, Clone)]
+struct TextRun {
+    text: String,
+    color: String,
+    bold: bool,
+    italic: bool,
+}
+
+/// Text runs with the colour `pdftohtml` reports for their fontspec. The image
+/// conversion is disabled so the probe writes nothing beside the PDF.
+fn pdf_text_runs(pdf: &Path) -> Vec<TextRun> {
+    let output = Command::new("pdftohtml")
+        .args(["-i", "-xml", "-stdout"])
+        .arg(pdf)
+        .output()
+        .expect("pdftohtml must run");
+    assert!(
+        output.status.success(),
+        "pdftohtml failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let xml = String::from_utf8_lossy(&output.stdout).into_owned();
+
+    let mut font_colors: BTreeMap<String, String> = BTreeMap::new();
+    for line in xml.lines() {
+        let line = line.trim();
+        if line.starts_with("<fontspec") {
+            if let (Some(id), Some(color)) = (xml_attr(line, "id"), xml_attr(line, "color")) {
+                font_colors.insert(id, color);
+            }
+        }
+    }
+
+    let mut runs = Vec::new();
+    let mut rest = xml.as_str();
+    while let Some(start) = rest.find("<text ") {
+        rest = &rest[start + 6..];
+        let Some(end) = rest.find("</text>") else {
+            break;
+        };
+        let block = &rest[..end];
+        let (tag, content) = block.split_once('>').expect("text tag closes");
+        let font = xml_attr(tag, "font").expect("text tag names a font");
+        let color = font_colors
+            .get(&font)
+            .unwrap_or_else(|| panic!("missing fontspec {font}: {tag}"))
+            .clone();
+        runs.push(TextRun {
+            text: strip_tags(content),
+            color,
+            bold: content.contains("<b>"),
+            italic: content.contains("<i>"),
+        });
+        rest = &rest[end + 7..];
+    }
+    assert!(!runs.is_empty(), "pdftohtml found no text in {pdf:?}");
+    runs
+}
+
+fn xml_attr(tag: &str, name: &str) -> Option<String> {
+    let needle = format!("{name}=\"");
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')? + start;
+    Some(tag[start..end].to_string())
+}
+
+fn strip_tags(value: &str) -> String {
+    let mut text = String::with_capacity(value.len());
+    let mut inside = false;
+    for character in value.chars() {
+        match character {
+            '<' => inside = true,
+            '>' => inside = false,
+            _ if !inside => text.push(character),
+            _ => {}
+        }
+    }
+    text
+}
+
+fn blurb_run<'a>(runs: &'a [TextRun], needle: &str) -> &'a TextRun {
+    runs.iter()
+        .find(|run| run.text.contains(needle))
+        .unwrap_or_else(|| panic!("no rendered run contains {needle}"))
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn the_blurb_wears_the_title_gold_in_regular_bold_and_italic_runs() {
+    // Bright Gold is the starter's Title stroke swatch; the shipped starter
+    // paints the Back Blurb with the same swatch. Poppler reports it as
+    // #fbc83c after colour management (the outlined Title itself renders as a
+    // lighter outline tone, so the swatch value is the contract here).
+    const GOLD: &str = "#fbc83c";
+    const OLD_IVORY: &str = "#ded4bb";
+
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    let (folder, workflow) = prepared_book(workspace);
+    with_blurb(
+        &folder,
+        "[left] LEFTSTART the north wind carried a quiet promise across the valley\n\
+         [right] RIGHTSTART the southern road bent toward the harbour where lanterns gathered\n\
+         [justify] JUSTSTART the river speaks in **boldcurrent** and *italiccurrent* while the ferryman measures the returning season",
+    );
+    saved_setup(&folder, workspace);
+
+    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    keep_evidence(Path::new(&wrap.path), "gold-blurb-wrap.pdf");
+    let runs = pdf_text_runs(Path::new(&wrap.path));
+
+    for needle in [
+        "LEFTSTART",
+        "RIGHTSTART",
+        "JUSTSTART",
+        "boldcurrent",
+        "italiccurrent",
+    ] {
+        let run = blurb_run(&runs, needle);
+        assert_eq!(
+            run.color, GOLD,
+            "the blurb run {needle} must keep the Bright Gold fill: {run:?}"
+        );
+        assert_ne!(
+            run.color, OLD_IVORY,
+            "the blurb must no longer render in the old ivory"
+        );
+    }
+    assert!(
+        blurb_run(&runs, "boldcurrent").bold,
+        "boldcurrent must be a bold run"
+    );
+    assert!(
+        blurb_run(&runs, "italiccurrent").italic,
+        "italiccurrent must be an italic run"
+    );
+
+    // Markers are still stripped and the justified paragraph still justifies.
+    for run in &runs {
+        if ["LEFTSTART", "RIGHTSTART", "JUSTSTART"]
+            .iter()
+            .any(|token| run.text.contains(token))
+        {
+            assert!(
+                !run.text.contains('[') && !run.text.contains(']') && !run.text.contains('*'),
+                "markers survive in {run:?}"
+            );
+        }
+    }
+    let words = pdf_words(Path::new(&wrap.path));
+    let back = back_words(&words);
+    let justified = paragraph_between(&back, "JUSTSTART", &[]);
+    let lines = lines_of(&justified);
+    let frame_right = lines.iter().map(|line| line.x1).fold(f64::MIN, f64::max);
+    assert!(
+        lines.first().unwrap().x1 > frame_right - 2.0,
+        "the justified paragraph still reaches the right edge: {lines:?}"
+    );
+    assert!(
+        lines.last().unwrap().x1 < frame_right - 12.0,
+        "the justified last line is still short: {lines:?}"
     );
 }
 
