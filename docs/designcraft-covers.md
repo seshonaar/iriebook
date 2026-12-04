@@ -1042,7 +1042,8 @@ design from the starter.
 The volatility-based decomposition reviewer approved `e2c1252` at HEAD
 `e2c1252` with a clean tree. The seal is scoped to this slice, not a milestone
 seal; the milestone decomposition seal remains `0aca2a5`. The reviewer also
-confirmed that `5d97a1c` made no layer change.
+confirmed that `5d97a1c` made no layer change, and that `fad661c` stays inside
+the same scope (starter asset + generator + test/docs) with no new seal.
 
 Non-blocking observations recorded for later:
 
@@ -1063,9 +1064,6 @@ the generator's stroke behavior, but the artifact and generator remain two
 owners. A future choice is to teach the generator the shipped layout or document
 the artifact as hand-maintained.
 
-E2E/acceptance approval for the rich blurb and the back-panel border is still
-pending.
-
 ### E2E acceptance (2026-12-04)
 
 The E2E session accepted the rich blurb and fixed starter border at production
@@ -1077,15 +1075,21 @@ no wrap, and a fresh starter wrap with no back-cover hairline. Fresh counts were
 rich 4/4, panel 24/24, design 25/25, artwork 8/8. Evidence:
 `../devlogs/2026-12-04-cover-rich-blurb-native-acceptance.md`.
 
-This is a scoped acceptance of that pair, not a milestone seal. It does not
-cover the later default-blurb-style delta `fad661c`. The live designs
+This is a scoped acceptance, not a milestone seal. The live designs
 `default`/`default3` still carry the old back-panel stroke; their **blurb
-style** was patched separately for the new default, which is outside this
-acceptance. The active Romanian design `design4` was left untouched.
+style** was patched separately for the new default. The active Romanian design
+`design4` was left untouched.
 
 A later test-only revision, `ce47830`, fixed baseline ordering in the
 acceptance grouping (JUSTSTART at y=161.00001 versus the bold run at
 y=161.00000). The renderer was correct; the test now clusters words within 2 pt
 of a baseline before ordering by x. Fresh runs were 6/6 with the external proof
-artifact, including the previously reported mixed-alignment PDF. `fad661c`
-default-style acceptance still needs its own explicit no-marker check.
+artifact, including the previously reported mixed-alignment PDF.
+
+The default-blurb-style delta `fad661c` is covered by test commit `6b8d211`,
+which renders a fresh temp copy of the bundled starter: three unmarked
+paragraphs justify with 16 pt leading and a 24 pt paragraph gap, and explicit
+`[left]`/`[center]`/`[right]` markers override the default on the same design.
+Fresh runs at `fad661c` + `6b8d211`: rich 7/7 (including the external proof
+PDF), panel 24/24, design 25/25, artwork 8/8. The live Romanian book and
+`design4` remain untouched.
