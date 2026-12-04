@@ -47,6 +47,25 @@ fn valid_template(directory: &TempDir) -> PathBuf {
     path
 }
 
+fn template_with_blurb_placeholder(directory: &TempDir) -> PathBuf {
+    let path = directory.path().join("rich.designcraft");
+    write_template(
+        &path,
+        DESIGNCRAFT_MIMETYPE,
+        json!({"format":"designcraft","generator":"DesignCraft test","version":2}),
+        json!({
+            "settings": {"facingPages": false},
+            "spreads": [],
+            "dataMerge": {"placeholders": [{
+                "field": "Blurb",
+                "role": "text",
+                "anchor": {"kind": "text", "story": 12, "start": 0, "end": 9}
+            }]}
+        }),
+    );
+    path
+}
+
 #[allow(clippy::too_many_arguments)]
 fn inspection_results(
     page_count: u32,
@@ -556,7 +575,8 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
     let inspection = cli.inspect_template(&template).unwrap();
     let baseline =
         crate::engines::print_cover::authored_template_baseline(&inspection.facts()).unwrap();
-    let merge = CoverMergeFields::new("A Book", "An Author");
+    let merge = CoverMergeFields::new("A Book", "An Author")
+        .with_blurb("[justify] A short **bold** blurb.\n[right] The end.");
     for profile in PdfPageProfile::ALL {
         let geometry = calculate_paperback_wrap(&PaperbackWrapSpec::perfect_bound(
             profile.trim_mm(),
@@ -618,6 +638,21 @@ fn stages_merges_and_exports_a_bleed_png() {
     assert!(calls.contains("\"VolumeDisplay\":\"\""));
     assert!(calls.contains("\"Tagline\":\"A cover line.\""));
     assert!(calls.contains("\"Blurb\":\"Line one.\\nLine two.\""));
+}
+
+#[test]
+fn front_render_rejects_invalid_blurb_markup_before_launching_the_cli() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let output = directory.path().join("front.png");
+    let cli = DesignCraftCli::new(directory.path().join("missing-designcraft-cli"));
+    let merge = CoverMergeFields::new("Title", "Author").with_blurb("**open");
+
+    let error = cli
+        .render_front_png(&template, &output, &merge, 2)
+        .unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftMerge(_)));
+    assert!(error.to_string().contains("Blurb formatting"), "{error}");
 }
 
 #[cfg(unix)]
@@ -891,14 +926,14 @@ fn merge_payload_passes_cover_fields_verbatim_and_falls_back_for_volume_display(
     let merge = CoverMergeFields::new("Title", "Author")
         .with_volume("3")
         .with_extra("Tagline", "Night");
-    let payload = merge_payload(&merge);
+    let payload = prepare_merge(&merge).unwrap().row;
     assert_eq!(payload["rows"][0]["VolumeDisplay"], "3");
     assert_eq!(payload["rows"][0]["Volume"], "3");
     assert_eq!(payload["rows"][0]["Tagline"], "Night");
 
     let explicit = merge.with_extra("VolumeDisplay", "CARTEA I");
     assert_eq!(
-        merge_payload(&explicit)["rows"][0]["VolumeDisplay"],
+        prepare_merge(&explicit).unwrap().row["rows"][0]["VolumeDisplay"],
         "CARTEA I"
     );
 }
@@ -916,7 +951,7 @@ fn merge_payload_keeps_edition_fields_above_colliding_extras() {
         .with_extra("Blurb", "Extra Blurb")
         .with_extra("Tagline", "Night")
         .with_extra("VolumeDisplay", "CARTEA I");
-    let payload = merge_payload(&merge);
+    let payload = prepare_merge(&merge).unwrap().row;
     let row = &payload["rows"][0];
     assert_eq!(row["Title"], "Edition Title");
     assert_eq!(row["Series"], "Edition Series");
@@ -925,6 +960,139 @@ fn merge_payload_keeps_edition_fields_above_colliding_extras() {
     assert_eq!(row["Blurb"], "Edition Blurb");
     assert_eq!(row["VolumeDisplay"], "CARTEA I");
     assert_eq!(row["Tagline"], "Night");
+}
+
+#[test]
+fn prepare_merge_strips_blurb_markup_and_keeps_other_fields_literal() {
+    let merge = CoverMergeFields::new("Title", "Author")
+        .with_blurb("[justify] **Bold** blurb\n[right] End")
+        .with_extra("Tagline", "[right] **Tag**");
+    let prepared = prepare_merge(&merge).unwrap();
+    let row = &prepared.row["rows"][0];
+
+    assert_eq!(row["Blurb"], "Bold blurb\nEnd");
+    assert_eq!(row["Tagline"], "[right] **Tag**");
+    assert!(!prepared.rich_text.contains_key("Tagline"));
+    let rich = prepared.rich_text.get("Blurb").unwrap();
+    assert_eq!(
+        rich.paragraphs[0].alignment,
+        Some(ParagraphAlignment::Justify)
+    );
+    assert_eq!(
+        rich.paragraphs[1].alignment,
+        Some(ParagraphAlignment::Right)
+    );
+    assert!(rich.spans.iter().any(|span| span.bold));
+}
+
+#[test]
+fn prepare_merge_reports_invalid_blurb_markup() {
+    let merge = CoverMergeFields::new("Title", "Author").with_blurb("**open");
+    let error = prepare_merge(&merge).unwrap_err();
+    assert!(matches!(error, IrieBookError::DesignCraftMerge(_)));
+    assert!(
+        error.to_string().contains("Blurb formatting: paragraph 1"),
+        "{error}"
+    );
+}
+
+#[test]
+fn rich_text_commands_target_the_blurb_story_with_byte_offsets() {
+    let rich = parse_rich_text("[justify] **Bold** blurb\n[right] End").unwrap();
+    let placeholders = [TemplatePlaceholderFact {
+        field: "Blurb".to_string(),
+        role: TemplatePlaceholderRole::Text,
+        anchor: TemplatePlaceholderAnchor::Text {
+            story: 12,
+            start: 10,
+            end: 19,
+        },
+    }];
+    let commands = rich_text_commands(
+        &placeholders,
+        &BTreeMap::from([("Blurb".to_string(), rich)]),
+    );
+
+    assert!(
+        commands
+            .iter()
+            .any(|command| command == "type.align={\"align\":\"leftJustified\"}")
+    );
+    assert!(
+        commands
+            .iter()
+            .any(|command| command == "type.align={\"align\":\"right\"}")
+    );
+    assert!(
+        commands
+            .iter()
+            .any(|command| command == "type.bold={\"on\":true}")
+    );
+    for (anchor, focus) in [(10, 10), (10, 14), (21, 21)] {
+        assert!(
+            commands.iter().any(|command| {
+                command
+                    .strip_prefix("text.select=")
+                    .and_then(|json| serde_json::from_str::<Value>(json).ok())
+                    .is_some_and(|value| {
+                        value["story"] == 12 && value["anchor"] == anchor && value["focus"] == focus
+                    })
+            }),
+            "missing text selection {anchor}..{focus}: {commands:?}"
+        );
+    }
+}
+
+#[test]
+fn rich_text_commands_do_not_duplicate_the_same_placeholder_target() {
+    let rich = parse_rich_text("[right] End").unwrap();
+    let placeholder = TemplatePlaceholderFact {
+        field: "Blurb".to_string(),
+        role: TemplatePlaceholderRole::Text,
+        anchor: TemplatePlaceholderAnchor::Text {
+            story: 12,
+            start: 0,
+            end: 9,
+        },
+    };
+    let commands = rich_text_commands(
+        &[placeholder.clone(), placeholder],
+        &BTreeMap::from([("Blurb".to_string(), rich)]),
+    );
+    assert_eq!(
+        commands
+            .iter()
+            .filter(|command| command.starts_with("type.align="))
+            .count(),
+        1
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn front_render_sends_blurb_formatting_commands_after_the_merge() {
+    let directory = TempDir::new().unwrap();
+    let template = template_with_blurb_placeholder(&directory);
+    let log = directory.path().join("calls.log");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then\n  echo 'designcraft-cli 0.22.0'\n  exit 0\nfi\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$*\" in\n  *file.saveACopy*)\n    staged=$(printf '%s' \"$*\" | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')\n    : > \"$staged\"\n    printf '{{}}\\n{{\"bytes\":1,\"path\":\"staged.designcraft\",\"warnings\":[]}}\\n' ;;\n  *data.merge*)\n    printf '{{\"missingImages\":[],\"oversetStories\":0,\"pages\":1,\"records\":1,\"warnings\":[]}}\\n{{\"changed\":1}}\\n{{\"changed\":1}}\\n{{\"changed\":1}}\\n{{\"changed\":1}}\\n' ;;\n  *) echo 'unexpected invocation' >&2; exit 9 ;;\nesac\n",
+        log.display()
+    );
+    let output = directory.path().join("front.png");
+    let image = image::RgbaImage::from_pixel(1, 1, image::Rgba([0, 0, 0, 255]));
+    image.save(&output).unwrap();
+    let cli = DesignCraftCli::new(fake_cli(&directory, &script));
+    let merge = CoverMergeFields::new("Title", "Author").with_blurb("[right] **Bold** blurb");
+
+    let render = cli.render_front_png(&template, &output, &merge, 2).unwrap();
+    assert_eq!(render.merge.records, 1);
+
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(calls.contains("\"Blurb\":\"Bold blurb\""), "{calls}");
+    assert!(calls.contains("type.align"), "{calls}");
+    assert!(calls.contains("\"align\":\"right\""), "{calls}");
+    assert!(calls.contains("type.bold"), "{calls}");
+    assert!(calls.contains("text.select"), "{calls}");
 }
 
 #[cfg(unix)]

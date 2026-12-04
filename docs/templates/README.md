@@ -36,7 +36,13 @@ and the book's `cover.yaml`:
 
 - **Title**, **Series**, and **Volume** come from the edition metadata.
 - **Author** comes from the edition metadata.
-- **Blurb** comes from `blurb.md` beside the manuscript.
+- **Blurb** comes from `blurb.md` beside the manuscript. It is the only
+  field with rich-text markup today: start a paragraph with `[left]`,
+  `[center]`, `[right]`, or `[justify]`, and use `**bold**` or `*italic*`
+  inside it. Pressing Enter starts a new paragraph, which is also the
+  alignment unit; let a justified paragraph wrap naturally instead of
+  inserting hard line breaks. Escape literal markers as `\[right]` or
+  `\*`.
 - **VolumeDisplay** is the volume line the starter shows. It falls back to the
   raw **Volume** when no override is present.
 

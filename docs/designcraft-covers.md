@@ -981,3 +981,44 @@ Back panel stroke is `[None]`. Designs created before this fix still carry the
 old stroke; select the **Back panel** frame in DesignCraft and clear its stroke
 (or run `object.stroke` with `swatch: "[None]"` on its item id) before
 re-previewing.
+
+## Rich blurb formatting (2026-12-04)
+
+`blurb.md` accepts a deliberately small rich-text dialect. It is enabled for
+**Blurb** only for now; every other merge field stays literal. The parser itself
+is field-agnostic, so a future slice can add another field to
+`utilities::cover_rich_text::RICH_TEXT_FIELDS` once its design targets are
+understood.
+
+Every newline starts a paragraph. A paragraph may begin with one of these
+alignment markers:
+
+- `[left]`
+- `[center]`
+- `[right]`
+- `[justify]`
+
+The marker is stripped before the merge. A paragraph without a marker follows
+the design's paragraph style. `[justify]` maps to DesignCraft's
+`leftJustified`: every line except the last is stretched, and the last line
+stays natural. A one-line paragraph therefore cannot show visible justification.
+
+Inside a paragraph, `**bold**`, `*italic*`, and `***bold italic***` are
+supported. A literal marker can be escaped: `\[right]` and `\*` stay text.
+An unknown line-start marker, or an unmatched emphasis marker, fails the render
+with a paragraph number instead of silently producing the wrong cover.
+
+The merge receives plain text. After `data.merge`, the adapter uses
+DesignCraft's own `text.select` with UTF-8 byte offsets, then `type.align`,
+`type.bold`, and `type.italic`. The design still owns fonts, sizes, leading,
+margins, and spacing; the text owns only alignment and emphasis. The same
+commands run for the front PNG and the wrap PDF, so preview and export cannot
+diverge. Because `CoverMetadataSnapshot` hashes the raw blurb, changing a marker
+stales a stored preview just like changing the words.
+
+The parser tests cover all four alignments, per-paragraph defaults, bold,
+italic, bold-italic, escapes, Romanian diacritics and byte offsets, CRLF input,
+blank paragraphs, and malformed marker errors. The adapter tests cover stripping
+Blurb markers while leaving `Tagline`/`Title` literal, invalid-markup
+propagation, command offsets against a non-zero placeholder anchor, duplicate
+placeholder targets, and the front render command order.

@@ -10,15 +10,19 @@
 
 use crate::resource_access::command;
 use crate::utilities::cover_metadata::{CoverMergeFields, VOLUME_DISPLAY_FIELD};
+use crate::utilities::cover_rich_text::{
+    ParagraphAlignment, RICH_TEXT_FIELDS, RichText, parse as parse_rich_text,
+};
 use crate::utilities::cover_template::{
-    FRONT_ARTWORK_FIELD, TemplateFacts, TemplateField, TemplatePanelFact, TemplatePlaceholderFact,
-    WRAP_ARTWORK_FIELD, panel_role_from_name,
+    FRONT_ARTWORK_FIELD, TemplateFacts, TemplateField, TemplatePanelFact,
+    TemplatePlaceholderAnchor, TemplatePlaceholderFact, WRAP_ARTWORK_FIELD, panel_role_from_name,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{PanelRole, WrapTransformPlan};
 use crate::utilities::wrap_pdf_standard::WrapPdfStandard;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -266,7 +270,13 @@ fn status_is(status: Option<&str>, expected: &str) -> bool {
     status.is_some_and(|value| value.eq_ignore_ascii_case(expected))
 }
 
-fn merge_payload(merge: &CoverMergeFields) -> Value {
+#[derive(Debug)]
+struct PreparedMerge {
+    row: Value,
+    rich_text: BTreeMap<String, RichText>,
+}
+
+fn prepare_merge(merge: &CoverMergeFields) -> Result<PreparedMerge, IrieBookError> {
     let mut row = serde_json::Map::new();
     // Extras go in first so a caller-supplied colliding key can never replace
     // edition metadata. The parser refuses reserved keys; this ordering is the
@@ -316,7 +326,98 @@ fn merge_payload(merge: &CoverMergeFields) -> Value {
                 .unwrap_or_default()
         ),
     );
-    json!({ "rows": [Value::Object(row)] })
+
+    let mut rich_text = BTreeMap::new();
+    for field in RICH_TEXT_FIELDS {
+        let Some(value) = row
+            .get(*field)
+            .and_then(Value::as_str)
+            .map(ToOwned::to_owned)
+        else {
+            continue;
+        };
+        let parsed = parse_rich_text(&value).map_err(|error| {
+            IrieBookError::DesignCraftMerge(format!("{field} formatting: {error}"))
+        })?;
+        row.insert((*field).to_string(), json!(parsed.plain_text));
+        if parsed.has_formatting() {
+            rich_text.insert((*field).to_string(), parsed);
+        }
+    }
+
+    Ok(PreparedMerge {
+        row: json!({ "rows": [Value::Object(row)] }),
+        rich_text,
+    })
+}
+
+/// Turn parsed field ranges into DesignCraft selection and formatting commands.
+///
+/// The placeholder's `start` is the field's base offset in its template story.
+/// Today only `Blurb` is rich and each story has one Blurb placeholder. A future
+/// field used twice in one story will need its post-merge base offsets resolved;
+/// keeping the base offset explicit here avoids baking Blurb into the formatter.
+fn rich_text_commands(
+    placeholders: &[TemplatePlaceholderFact],
+    rich_text: &BTreeMap<String, RichText>,
+) -> Vec<String> {
+    let mut commands = Vec::new();
+    for (field, rich) in rich_text {
+        let mut targets: Vec<(u64, usize)> = Vec::new();
+        for placeholder in placeholders {
+            if placeholder.field != *field {
+                continue;
+            }
+            if let TemplatePlaceholderAnchor::Text { story, start, .. } = placeholder.anchor
+                && !targets.contains(&(story, start))
+            {
+                targets.push((story, start));
+            }
+        }
+        for (story, base_offset) in targets {
+            for paragraph in &rich.paragraphs {
+                let Some(alignment) = paragraph.alignment else {
+                    continue;
+                };
+                if paragraph.start_byte == paragraph.end_byte {
+                    continue;
+                }
+                let anchor = base_offset + paragraph.start_byte;
+                commands.push(format!(
+                    "text.select={}",
+                    json!({"story": story, "anchor": anchor, "focus": anchor})
+                ));
+                commands.push(format!(
+                    "type.align={}",
+                    json!({"align": alignment_token(alignment)})
+                ));
+            }
+            for span in &rich.spans {
+                let anchor = base_offset + span.start_byte;
+                let focus = base_offset + span.end_byte;
+                commands.push(format!(
+                    "text.select={}",
+                    json!({"story": story, "anchor": anchor, "focus": focus})
+                ));
+                if span.bold {
+                    commands.push(format!("type.bold={}", json!({"on": true})));
+                }
+                if span.italic {
+                    commands.push(format!("type.italic={}", json!({"on": true})));
+                }
+            }
+        }
+    }
+    commands
+}
+
+fn alignment_token(alignment: ParagraphAlignment) -> &'static str {
+    match alignment {
+        ParagraphAlignment::Left => "left",
+        ParagraphAlignment::Center => "center",
+        ParagraphAlignment::Right => "right",
+        ParagraphAlignment::Justify => "leftJustified",
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -770,21 +871,26 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
                 "render scale must be greater than zero".to_string(),
             ));
         }
-        validate_template_archive(template)?;
+        let prepared = prepare_merge(merge)?;
+        let archive = validate_template_archive(template)?;
         self.ensure_supported()?;
 
         let (_staging, staged, staging_warnings) = self.stage_template(template)?;
 
-        let merge_command = format!(
+        let mut commands = vec![format!(
             "data.merge={}",
-            serde_json::to_string(&merge_payload(merge)).map_err(|error| {
+            serde_json::to_string(&prepared.row).map_err(|error| {
                 IrieBookError::DesignCraftMerge(format!("could not serialize merge data: {error}"))
             })?
-        );
-        let merge_results =
-            self.run_commands_with_export(&staged, &[&merge_command], scale, output)?;
+        )];
+        commands.extend(rich_text_commands(
+            &archive.placeholders,
+            &prepared.rich_text,
+        ));
+        let command_refs: Vec<&str> = commands.iter().map(String::as_str).collect();
+        let merge_results = self.run_commands_with_export(&staged, &command_refs, scale, output)?;
         let raw: RawMergeResult = from_value(
-            merge_results.last().ok_or_else(|| {
+            merge_results.first().ok_or_else(|| {
                 IrieBookError::DesignCraftCommand("data.merge returned no result".to_string())
             })?,
             "data.merge",
@@ -828,16 +934,21 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         plan: &WrapTransformPlan,
     ) -> Result<DesignCraftWrapRender, IrieBookError> {
         merge.validate().map_err(IrieBookError::DesignCraftMerge)?;
+        let prepared = prepare_merge(merge)?;
         validate_template_archive(template)?;
         self.ensure_supported()?;
         let (_staging, staged, staging_warnings) = self.stage_template(template)?;
 
         let mut commands = vec![format!(
             "data.merge={}",
-            serde_json::to_string(&merge_payload(merge)).map_err(|error| {
+            serde_json::to_string(&prepared.row).map_err(|error| {
                 IrieBookError::DesignCraftMerge(format!("could not serialize merge data: {error}"))
             })?
         )];
+        commands.extend(rich_text_commands(
+            &inspection.placeholders,
+            &prepared.rich_text,
+        ));
         commands.push(format!(
             "layout.documentSetup={}",
             json!({
