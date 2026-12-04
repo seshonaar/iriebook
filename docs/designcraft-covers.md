@@ -1078,8 +1078,14 @@ rich 4/4, panel 24/24, design 25/25, artwork 8/8. Evidence:
 `../devlogs/2026-12-04-cover-rich-blurb-native-acceptance.md`.
 
 This is a scoped acceptance of that pair, not a milestone seal. It does not
-cover the later default-blurb-style delta `fad661c` or the later test-only
-revision `ce47830`. The live designs `default`/`default3` still carry the old
-back-panel stroke; their **blurb style** was patched separately for the new
-default, which is outside this acceptance. The active Romanian design `design4`
-was left untouched.
+cover the later default-blurb-style delta `fad661c`. The live designs
+`default`/`default3` still carry the old back-panel stroke; their **blurb
+style** was patched separately for the new default, which is outside this
+acceptance. The active Romanian design `design4` was left untouched.
+
+A later test-only revision, `ce47830`, fixed baseline ordering in the
+acceptance grouping (JUSTSTART at y=161.00001 versus the bold run at
+y=161.00000). The renderer was correct; the test now clusters words within 2 pt
+of a baseline before ordering by x. Fresh runs were 6/6 with the external proof
+artifact, including the previously reported mixed-alignment PDF. `fad661c`
+default-style acceptance still needs its own explicit no-marker check.
