@@ -35,11 +35,11 @@ fn the_generated_page_count_drives_a_leaf_caliper_spine() {
         setup.spine,
         SpineWidth::LeafCaliper {
             page_count: 320,
-            leaf_caliper_mm: 0.1,
-            allowance_mm: 0.5,
+            leaf_caliper_mm: 0.1334,
+            allowance_mm: 1.0,
         }
     );
-    assert_eq!(resolve_spine_width(&setup.spine).unwrap(), 16.5);
+    assert!((resolve_spine_width(&setup.spine).unwrap() - 22.344).abs() < 1e-9);
 }
 
 #[test]
@@ -50,8 +50,20 @@ fn without_a_pdf_the_spine_waits_for_an_operator_page_count() {
         setup.spine,
         SpineWidth::LeafCaliper {
             page_count: 1,
-            leaf_caliper_mm: 0.1,
-            allowance_mm: 0.5,
+            leaf_caliper_mm: 0.1334,
+            allowance_mm: 1.0,
         }
     );
+}
+
+#[test]
+fn bookbite_spine_matches_the_publisher_cover_pdfs() {
+    for (pages, expected_mm) in [(343, 23.9), (447, 30.8)] {
+        let setup = for_profile(PdfPageProfile::Bookbite, Some(pages));
+        let width = resolve_spine_width(&setup.spine).unwrap();
+        assert!(
+            (width - expected_mm).abs() < 0.05,
+            "{pages} pages: expected {expected_mm} mm, got {width}"
+        );
+    }
 }

@@ -290,8 +290,10 @@ viewer as the book cover.
 
 Selecting a print profile starts from industry values: the profile supplies the
 trim, printer label, and its own bleed (Draft2Digital 3.175 mm, Bookbite 3 mm);
-fold safety is 2.5 mm, minimum spine lettering 6 mm, and the spine starts at a
-0.1 mm leaf caliper with 0.5 mm allowance. The fold safety is deliberately small
+fold safety is 2.5 mm and minimum spine lettering is 6 mm. Bookbite's spine
+starts at a 0.1334 mm leaf caliper with a 1 mm allowance, fitted to the
+publisher's 343-page (23.9 mm) and 447-page (30.8 mm) cover PDFs;
+Draft2Digital keeps 0.1/0.5 until its own sample exists. The fold safety is deliberately small
 because the starter's spine frames already carry their own margins and a fixed
 5 mm guard made narrow spines fail. Paper, cover stock, and finish are
 provenance-only strings; they do not affect the wrap, so the form no longer

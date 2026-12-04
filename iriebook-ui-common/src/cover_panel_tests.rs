@@ -848,8 +848,8 @@ fn an_unconfigured_profile_starts_from_industry_defaults() {
     assert_eq!(setup.fold_safety_mm, 2.5);
     assert_eq!(setup.minimum_spine_lettering_mm, 6.0);
     assert_eq!(setup.spine_mode, "leaf_caliper");
-    assert_eq!(setup.leaf_caliper_mm, Some(0.1));
-    assert_eq!(setup.allowance_mm, Some(0.5));
+    assert_eq!(setup.leaf_caliper_mm, Some(0.1334));
+    assert_eq!(setup.allowance_mm, Some(1.0));
     assert_eq!(setup.page_count, None);
 }
 
@@ -871,5 +871,5 @@ fn the_generated_profile_pdf_supplies_the_page_count() {
 
     assert_eq!(setup.page_count, Some(17));
     assert_eq!(setup.spine_mode, "leaf_caliper");
-    assert_eq!(setup.leaf_caliper_mm, Some(0.1));
+    assert_eq!(setup.leaf_caliper_mm, Some(0.1334));
 }
