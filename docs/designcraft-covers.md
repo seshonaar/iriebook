@@ -64,7 +64,9 @@ printer label, Draft2Digital 3.175 mm or Bookbite 3 mm bleed, 2.5 mm fold
 safety and 6 mm minimum spine lettering. Bookbite's spine starts at a
 0.1334 mm leaf caliper with a 1 mm allowance, fitted to the publisher's
 343-page (23.9 mm) and 447-page (30.8 mm) cover PDFs; Draft2Digital keeps
-0.1/0.5 until its own sample exists. An unconfigured profile therefore shows a usable form instead of
+0.1/0.5 until its own sample exists. E2E aligned the per-profile values at
+`4850d41`: panel 21/21, `print_defaults` 6/6, design 25/25, artwork 8/8. An
+unconfigured profile therefore shows a usable form instead of
 blanks. Paper, cover stock, and finish are not asked: they are provenance-only
 strings and do not drive geometry. The final page count is
 read from the profile's generated interior PDF under `yard/<profile>/` with a
