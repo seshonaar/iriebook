@@ -858,14 +858,19 @@ dark counter show through.
 The starter's front title story now carries the volume line above the title:
 two `VolumeDisplay` paragraphs (`Volume Shadow` then `Volume`) followed by the
 `Title` paragraph. The `Volume` paragraph's leading is 0 so the shadow and gold
-line share a baseline; the title frame is 50 pt taller at 150 pt. A wrapped
-title therefore pushes the volume line up automatically, and the line stays
-above the title for one or two lines. The separate front volume frames and their
-stories are removed. Field-use counts are unchanged: `VolumeDisplay` 2,
-`Title` 2, `Series` 1, `Author` 3, `Blurb` 1, plus the two artwork fields.
+line share a baseline; the title frame expands 50 pt **upward**, keeping its
+bottom at the original title baseline. A wrapped title therefore pushes the
+volume line up automatically without moving the title or the author frame; the
+author gap is unchanged. The line stays above the title for one or two lines.
+The separate front volume frames and their stories are removed. Field-use counts
+are unchanged: `VolumeDisplay` 2, `Title` 2, `Series` 1, `Author` 3, `Blurb` 1,
+plus the two artwork fields.
 
-Commit `9a42929` updates the bundled starter; the active workspace design was
-updated the same way for the live preview. Verification: the starter
-conformance test passed with the unchanged field counts, the starter rendered
-both PDF profile trims, the cover design library tests passed (7/7), and the
-workspace Rust suite stayed green with the usual `real_git_clone` skip.
+Commit `9a42929` updated the bundled starter; the active workspace design was
+updated the same way for the live preview. The first asset commit expanded the
+wrong edge and let the title touch the author; `1dece6f` corrects the frame to
+grow upward only. Verification: the starter conformance test passed with the
+unchanged field counts, the starter rendered both PDF profile trims, the cover
+design library tests passed (7/7), the live design rendered with a clear author
+gap, and the workspace Rust suite stayed green with the usual `real_git_clone`
+skip.
