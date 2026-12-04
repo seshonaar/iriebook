@@ -1692,7 +1692,12 @@ export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverAr
  * Current page count read from the selected profile's generated interior
  * PDF. `None` when no profile is selected or the PDF is absent/unreadable.
  */
-detected_page_count: number | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null; preview_stale: boolean }
+detected_page_count: number | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null;
+/**
+ * SHA-256 of the stored front preview, used to adopt exactly what the
+ * operator sees when the preview was rendered in an earlier session.
+ */
+preview_content_sha256: string | null; preview_stale: boolean }
 export type CoverPreviewView = { path: string; width_px: number; height_px: number; design_sha256: string; content_sha256: string; revision: string }
 /**
  * Event emitted when a cover should be reloaded

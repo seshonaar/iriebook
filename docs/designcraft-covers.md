@@ -874,3 +874,23 @@ unchanged field counts, the starter rendered both PDF profile trims, the cover
 design library tests passed (7/7), the live design rendered with a clear author
 gap, and the workspace Rust suite stayed green with the usual `real_git_clone`
 skip.
+
+## Stored front preview on panel open (2026-12-04)
+
+The Cover tab used to show a front preview only after clicking **Preview ebook
+front**. The preview is already persisted under the book's `.iriebook/covers/`
+previews, so the panel now restores it when it opens. `CoverPanelState` carries
+the preview path and revision plus the stored PNG's SHA-256; React builds the
+same preview state used by the Preview action, and the image uses the same
+asset URL.
+
+A current stored preview is directly adoptable. If the design or front artwork
+has changed since it was rendered, the preview is shown with the existing stale
+warning and **Use as ebook cover** stays disabled until a fresh preview is
+rendered. Adopting still verifies the SHA-256, so the bytes the operator sees
+are the bytes written.
+
+Tests: a ui-common case asserts the stored preview's content identity, and the
+CoverPanel widget suite loads the stored image without calling the preview
+command and keeps a stale stored preview visible but not adoptable. The
+workspace Rust suite, frontend suite, Clippy, and the starter checks are green.

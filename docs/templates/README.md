@@ -93,7 +93,10 @@ case so Cinzel's small caps give the line its larger initial letter.
    then select it in the book’s Cover panel. **Open design** edits the shared
    file in DesignCraft; save there and the next preview uses the change.
 3. Click **Preview ebook front**. IrieBook needs `designcraft-cli` 0.22.0 or
-   newer. When it looks right, click **Use as ebook cover** and regenerate the
+   newer. The last front preview is restored when the Cover tab opens, so an
+   earlier preview can be viewed again without rendering it; a preview older
+   than the design or artwork is marked stale and cannot be adopted until it is
+   previewed again. When it looks right, click **Use as ebook cover** and regenerate the
    EPUB to include the new `cover.jpg`.
 4. For paperback, select **Draft2Digital** or **Bookbite**. The print setup
    starts from industry-standard values (profile trim, profile bleed, 2.5 mm

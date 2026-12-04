@@ -47,6 +47,22 @@ const emptyForm: CoverFormState = {
   useFrontArtworkOnWrap: false,
 };
 
+function storedPreview(state: CoverPanelState): {
+  path: string;
+  revision: string;
+  contentSha256: string;
+} | null {
+  if (!state.preview_path || !state.preview_content_sha256) {
+    return null;
+  }
+  return {
+    path: state.preview_path,
+    revision: state.preview_revision ?? "0",
+    contentSha256: state.preview_content_sha256,
+  };
+}
+
+
 function formFromSetup(setup: CoverSetupView | null): CoverFormState {
   if (!setup) return emptyForm;
   return {
@@ -201,6 +217,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       return;
     }
     applyPanel(result.data);
+    setPreview(storedPreview(result.data));
   }, [applyPanel, bookPath, fail, profile]);
 
   useEffect(() => {
@@ -346,6 +363,17 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       revision: result.data.revision,
       contentSha256: result.data.content_sha256,
     });
+    setPanel((previous) =>
+      previous
+        ? {
+            ...previous,
+            preview_path: result.data.path,
+            preview_revision: result.data.revision,
+            preview_content_sha256: result.data.content_sha256,
+            preview_stale: false,
+          }
+        : previous
+    );
     setAdoption("preview");
   };
 
@@ -745,7 +773,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             data-testid="cover-use-as-ebook"
             aria-label="Use as ebook cover"
             onClick={adoptFront}
-            disabled={busy !== null || !preview}
+            disabled={busy !== null || !preview || panel?.preview_stale}
           >
             Use as ebook cover
           </Button>

@@ -795,6 +795,28 @@ fn replacing_the_front_picture_stales_the_stored_preview() {
     assert!(state.preview_stale);
 }
 
+#[test]
+fn a_stored_front_preview_reports_its_content_identity() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let previews = cover_artifacts::preview_dir(&book).unwrap();
+    std::fs::create_dir_all(&previews).unwrap();
+    let path = previews.join("front.png");
+    RgbaImage::from_pixel(20, 30, Rgba([1, 2, 3, 255]))
+        .save(&path)
+        .unwrap();
+
+    let state = panel_state(&book, directory.path()).unwrap();
+
+    assert_eq!(state.preview_path.as_deref(), Some(path.to_str().unwrap()));
+    assert!(state.preview_revision.is_some());
+    assert_eq!(
+        state.preview_content_sha256,
+        Some(cover_artifacts::preview_content_sha256(&path).unwrap())
+    );
+}
+
 fn write_pdf(path: &std::path::Path, pages: usize) {
     use lopdf::{Document, Object, dictionary};
 

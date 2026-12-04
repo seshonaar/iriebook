@@ -156,6 +156,9 @@ pub struct CoverPanelState {
     pub effective_cover_path: Option<String>,
     pub preview_path: Option<String>,
     pub preview_revision: Option<String>,
+    /// SHA-256 of the stored front preview, used to adopt exactly what the
+    /// operator sees when the preview was rendered in an earlier session.
+    pub preview_content_sha256: Option<String>,
     pub preview_stale: bool,
 }
 
@@ -322,6 +325,9 @@ fn panel_state_for(
     let preview_revision = preview_path
         .as_ref()
         .map(|_| cover_artifacts::preview_revision(&preview).unwrap_or_else(|_| "0".to_string()));
+    let preview_content_sha256 = preview_path.as_ref().and_then(|_| {
+        cover_artifacts::preview_content_sha256(&preview).ok()
+    });
     let preview_stale = match (preview_path.is_some(), config.as_ref()) {
         (false, _) => false,
         (true, Some(config)) => {
@@ -349,6 +355,7 @@ fn panel_state_for(
             .then(|| path_string(&file::get_book_folder(book_path).join("cover.jpg"))),
         preview_path,
         preview_revision,
+        preview_content_sha256,
         preview_stale,
     })
 }

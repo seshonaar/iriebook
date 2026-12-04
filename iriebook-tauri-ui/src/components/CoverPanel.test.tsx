@@ -44,6 +44,7 @@ const panelState: CoverPanelState = {
   effective_cover_path: "/tmp/book/cover.jpg",
   preview_path: null,
   preview_revision: null,
+  preview_content_sha256: null,
   preview_stale: false,
 };
 
@@ -310,6 +311,47 @@ describe("CoverPanel", () => {
     expect(error).toHaveAttribute("data-error-code", "invalid_design");
     expect(screen.queryByTestId("cover-print-setup")).not.toBeInTheDocument();
     expect(screen.getByTestId("cover-retry")).toBeInTheDocument();
+  });
+
+  it("loads a stored front preview when the panel opens", async () => {
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        ...panelState,
+        preview_path: "/tmp/book/.iriebook/covers/previews/front.png",
+        preview_revision: "42",
+        preview_content_sha256: "c".repeat(64),
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    const image = await screen.findByTestId("cover-ebook-preview-image");
+    expect(image).toHaveAttribute(
+      "src",
+      "file:///tmp/book/.iriebook/covers/previews/front.png?v=42"
+    );
+    expect(screen.getByTestId("cover-use-as-ebook")).toBeEnabled();
+    expect(mockedCommands.coverPreviewFront).not.toHaveBeenCalled();
+  });
+
+  it("shows a stale stored preview but does not offer adoption", async () => {
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        ...panelState,
+        preview_path: "/tmp/book/.iriebook/covers/previews/front.png",
+        preview_revision: "42",
+        preview_content_sha256: "c".repeat(64),
+        preview_stale: true,
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    expect(await screen.findByTestId("cover-ebook-preview-image")).toBeInTheDocument();
+    expect(screen.getByTestId("cover-preview-stale")).toBeInTheDocument();
+    expect(screen.getByTestId("cover-use-as-ebook")).toBeDisabled();
   });
 
   it("previews, adopts, and reports the adopted state", async () => {
