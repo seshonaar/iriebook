@@ -1048,17 +1048,40 @@ fn s2_both_slots_substitute_absolute_book_paths() {
         "the book front picture must replace the design sentinel: {front:?}"
     );
 
+    // Default full-only wrap: the wrap picture fills both halves, so its own
+    // green front region shows and the book front artwork is not sent.
     let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    let raster = rasterize(Path::new(&wrap.path), &root.path().join("wrap-s2"));
+    let raster = rasterize(Path::new(&wrap.path), &root.path().join("wrap-s2-full"));
+    let back = sample_rgb(&raster, 100, 300);
+    let full_only_front = sample_rgb(&raster, 800, 300);
+    assert!(
+        approx(back, (220, 30, 30), 30),
+        "back picture marker missing: {back:?}"
+    );
+    assert!(
+        closer_to(full_only_front, (30, 190, 60), (255, 0, 255)),
+        "a full-only wrap must show its own green front, saw {full_only_front:?}"
+    );
+    assert!(
+        !region_has(&raster, 50, 100, 400, 600, (0, 255, 255), 30),
+        "the cyan design wrap sentinel must be replaced"
+    );
+
+    // Opting back in composes the book front over the wrap's front half.
+    let mut dual = base_input("320");
+    dual.use_front_artwork_on_wrap = true;
+    save_setup(&manuscript(&folder), workspace, &dual).unwrap();
+    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    let raster = rasterize(Path::new(&wrap.path), &root.path().join("wrap-s2-dual"));
     let magenta = sample_rgb(&raster, 800, 300);
     let red = sample_rgb(&raster, 100, 300);
     assert!(
         approx(red, (220, 30, 30), 30),
-        "back picture marker missing: {red:?}"
+        "back picture marker missing with the opt-in: {red:?}"
     );
     assert!(
-        closer_to(magenta, (255, 0, 255), (220, 30, 30)),
-        "front picture marker missing: {magenta:?}"
+        closer_to(magenta, (255, 0, 255), (30, 190, 60)),
+        "the opt-in front overlay is missing: {magenta:?}"
     );
     assert!(
         !region_has(&raster, 50, 100, 400, 600, (0, 255, 255), 30),
