@@ -48,9 +48,11 @@ blank rather than inventing text.
 
 ### Extra cover fields
 
-Add a `cover.yaml` beside `metadata.yaml` for any additional cover values. Keys
-are the exact DesignCraft merge-field names, and IrieBook passes every pair
-through unchanged:
+Use **Custom variables** in the book's Cover tab for any additional cover
+values. Each row has a single-line **Variable name** and a **Value** that can
+span several lines. Saving writes `cover.yaml` beside `metadata.yaml`; keys are
+the exact DesignCraft merge-field names and IrieBook passes every pair through
+unchanged:
 
 ```yaml
 VolumeDisplay: Cartea I
@@ -59,9 +61,13 @@ Imprint: Editura Exemplu
 ```
 
 Then add `<<Tagline>>` or `<<Imprint>>` to your template wherever you want
-them. Values must be scalars (strings, numbers, or booleans); nested values are
-refused. `Title`, `Series`, `Volume`, `Author`, and `Blurb` are reserved for
-edition metadata and cannot be set in `cover.yaml`.
+them. Names must start with a letter and may use letters, digits, `_` and `-`;
+reserved edition names (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and the
+two artwork names cannot be used. The editor saves every value as text, so a
+number-looking tagline stays text. If you hand-edit the file, scalar numbers and
+booleans are accepted and coerced, and nested values are refused. A hand-edited
+file can still be used, but saving from the Cover tab replaces it and does not
+preserve comments.
 
 The starter uses **Cinzel** for the series, volume, and title and **Playfair
 Display SC** for the author; the back blurb uses **Noto Serif**. The title and
@@ -95,8 +101,8 @@ case so Cinzel's small caps give the line its larger initial letter.
 3. Click **Preview ebook front**. IrieBook needs `designcraft-cli` 0.22.0 or
    newer. The last front preview is restored when the Cover tab opens, so an
    earlier preview can be viewed again without rendering it; a preview older
-   than the design or artwork is marked stale and cannot be adopted until it is
-   previewed again. When it looks right, click **Use as ebook cover** and regenerate the
+   than the design, artwork, or custom variables is marked stale and cannot be
+   adopted until it is previewed again. When it looks right, click **Use as ebook cover** and regenerate the
    EPUB to include the new `cover.jpg`.
 4. For paperback, select **Draft2Digital** or **Bookbite**. The print setup
    starts from industry-standard values (profile trim, profile bleed, 2.5 mm

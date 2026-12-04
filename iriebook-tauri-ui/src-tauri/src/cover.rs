@@ -6,7 +6,7 @@ use iriebook_ui_common::AppState;
 use iriebook_ui_common::cover_designs_panel::{self, CoverDesignsState};
 use iriebook_ui_common::cover_panel::{
     self, CoverArtworkSlot, CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput,
-    CoverWrapPreviewView,
+    CoverVariableView, CoverWrapPreviewView,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -73,6 +73,17 @@ pub fn cover_clear_artwork(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
     cover_panel::clear_artwork(Path::new(&book_path), state.workspace_path(), slot)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_save_custom_variables(
+    app_state_holder: State<AppStateHolder>,
+    book_path: String,
+    variables: Vec<CoverVariableView>,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_panel::save_custom_variables(Path::new(&book_path), state.workspace_path(), &variables)
 }
 
 #[tauri::command]

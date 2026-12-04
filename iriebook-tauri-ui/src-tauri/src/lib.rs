@@ -131,6 +131,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             cover::cover_associate_design,
             cover::cover_set_artwork,
             cover::cover_clear_artwork,
+            cover::cover_save_custom_variables,
             cover::cover_save_setup,
             cover::cover_profile_page_count,
             cover::cover_preview_front,

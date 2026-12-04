@@ -231,6 +231,15 @@ fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
     let decoded: CoverMetadataSnapshot = serde_json::from_str(&encoded).unwrap();
     assert_eq!(decoded, snapshot);
 
+    let digest = snapshot.digest();
+    let changed = CoverMetadataSnapshot::from(
+        &crate::utilities::cover_metadata::CoverMergeFields::new("Title", "Author")
+            .with_extra("VolumeDisplay", "CARTEA II")
+            .with_extra("Tagline", "Night"),
+    );
+    assert_ne!(digest, changed.digest());
+    assert_eq!(digest, snapshot.digest(), "the digest must be stable");
+
     let legacy: CoverMetadataSnapshot = serde_json::from_str(
         r#"{"title":"Title","series":"","volume":"","author":"Author","blurb":""}"#,
     )

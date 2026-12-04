@@ -708,9 +708,11 @@ owed. No native run starts before that handoff.
   `VolumeDisplay` is the one well-known optional field and falls back to the raw
   `Volume`; the starter's volume frame uses it. Reserved metadata fields
   (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and nested values are refused
-  with an actionable error. IrieBook never rewrites `cover.yaml`. At the merge
-  payload, extras are inserted before the edition fields, so a colliding key
-  cannot replace edition metadata even if a caller bypasses the parser. The
+  with an actionable error. The Cover tab now owns the editor and saves this
+  file; a hand-edited file is still read, but a UI save replaces it and does not
+  preserve comments. At the merge payload, extras are inserted before the
+  edition fields, so a colliding key cannot replace edition metadata even if a
+  caller bypasses the parser. The
   last-export metadata snapshot carries the same `extras` (serde-defaulted for
   older configs) and the blurb, so editing either marks the wrap out of date.
   Tests cover the parser, payload precedence, panel merge, freshness, and
@@ -884,10 +886,10 @@ the preview path and revision plus the stored PNG's SHA-256; React builds the
 same preview state used by the Preview action, and the image uses the same
 asset URL.
 
-A current stored preview is directly adoptable. If the design or front artwork
-has changed since it was rendered, the preview is shown with the existing stale
-warning and **Use as ebook cover** stays disabled until a fresh preview is
-rendered. Adopting still verifies the SHA-256, so the bytes the operator sees
+A current stored preview is directly adoptable. If the design, front artwork,
+or merge details have changed since it was rendered, the preview is shown with
+the existing stale warning and **Use as ebook cover** stays disabled until a
+fresh preview is rendered. Adopting still verifies the SHA-256, so the bytes the operator sees
 are the bytes written.
 
 The wrap section restores the last preview for the selected profile from
@@ -900,5 +902,48 @@ Tests: a ui-common case asserts the stored preview's content identity, a
 profile case keeps the wrap preview under its own profile, and the CoverPanel
 widget suite loads the stored image without calling the preview command, keeps
 a stale stored front visible but not adoptable, and opens the stored wrap link.
+The workspace Rust suite, frontend suite, Clippy, and the starter checks are
+green.
+
+## Custom variables editor (2026-12-04)
+
+The Cover tab now edits the book's `cover.yaml` field bag directly. Each row has
+a single-line **Variable name** and a multiline **Value**; **Add variable**
+appends a row, **Save variables** replaces the file, and blank rows are ignored
+so an unused row does not block a save. The section is profile-independent
+because the same merge values feed the ebook and print paths.
+
+Storage and policy are split:
+
+- `utilities::cover_metadata` owns name validation and the YAML
+  parser/serializer. `format_cover_extras` serializes string values and reparses
+  the result before returning, so a value the editor can save is always a value
+  the render path can read. Multiline values use YAML block scalars.
+- `resource_access::cover_fields` owns loading and atomically replacing
+  `cover.yaml`. A missing file is an empty bag, a symlink is refused, and a
+  failed save never truncates the existing file. The previous generic loader in
+  `file.rs` was removed, applying the reviewer's note that the next
+  cover-specific loader gets its own module.
+- `cover_panel` validates the editor rows at the command boundary: duplicate
+  names and names the parser would refuse fail with `invalid_cover_fields`
+  before any write. Saving returns the refreshed panel, and the existing export
+  freshness snapshot marks a wrap out of date.
+- An unreadable file no longer hides the panel. `CoverPanelState` carries
+  `custom_variables_error` and `custom_variables_path`; the editor disables
+  editing and offers **Open cover.yaml** and **Reload** so the operator can
+  repair the file without hunting for it.
+
+Editing a merge value also stales the stored front preview. The preview record
+now carries a SHA-256 of `CoverMetadataSnapshot` (title, series, volume, author,
+blurb, and extras), and the panel compares it with the current merge before
+allowing **Use as ebook cover**. Records written before this field existed are
+treated as stale, so an old preview cannot be adopted with new variables. The
+stale banner describes a preview older than the design, artwork, or details.
+
+Tests: core cases cover YAML round-tripping with multiline and scalar-looking
+values, invalid and symlinked files; ui-common cases cover panel loading,
+duplicate/reserved refusals with no write, multiline saving, and preview
+staleness; the CoverPanel widget suite covers rendering existing rows, adding
+and saving a multiline value, dirty state, and the invalid-file escape hatch.
 The workspace Rust suite, frontend suite, Clippy, and the starter checks are
 green.

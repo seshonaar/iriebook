@@ -220,6 +220,7 @@ impl CoverWorkflow {
             book_path,
             &loaded.staged.sha256,
             &loaded.artwork.front_sha256,
+            &CoverMetadataSnapshot::from(&merge).digest(),
         )
         .map_err(resource_error)?;
 

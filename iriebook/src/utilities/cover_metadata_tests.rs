@@ -77,6 +77,62 @@ fn rejects_reserved_invalid_and_nested_cover_fields() {
 }
 
 #[test]
+fn formats_cover_fields_as_reloadable_yaml_and_keeps_multiline_values() {
+    let fields = std::collections::BTreeMap::from([
+        (
+            "Tagline".to_string(),
+            "A novel of the night\nwith a second line".to_string(),
+        ),
+        ("Count".to_string(), "3".to_string()),
+        ("Draft".to_string(), "true".to_string()),
+    ]);
+
+    let text = super::format_cover_extras(&fields).unwrap();
+    let reparsed = super::parse_cover_extras(&text).unwrap();
+
+    assert_eq!(reparsed, fields);
+    assert!(text.starts_with("# Custom cover variables"));
+    assert!(
+        text.contains("|-") || text.contains('"'),
+        "multiline values must use valid YAML block or quoted syntax: {text}"
+    );
+}
+
+#[test]
+fn formatting_round_trips_awkward_but_valid_values() {
+    for value in [
+        "",
+        "line one\n\nline three",
+        "  leading and trailing  ",
+        "yes",
+        "null",
+        "- looks like a list",
+        "key: value",
+        "quotes \" and '",
+        "Zoë — noaptea",
+    ] {
+        let fields = std::collections::BTreeMap::from([("Tagline".to_string(), value.to_string())]);
+        let text = super::format_cover_extras(&fields).unwrap();
+        assert_eq!(
+            super::parse_cover_extras(&text).unwrap(),
+            fields,
+            "value {value:?} did not round-trip through {text:?}"
+        );
+    }
+}
+
+#[test]
+fn formatting_refuses_a_reserved_or_invalid_name() {
+    for key in ["Title", "1Tag", "Bad Key"] {
+        let fields = std::collections::BTreeMap::from([(key.to_string(), "value".to_string())]);
+        assert!(
+            super::format_cover_extras(&fields).is_err(),
+            "{key} must be refused"
+        );
+    }
+}
+
+#[test]
 fn volume_display_prefers_cover_yaml_then_falls_back_to_the_number() {
     let fields = CoverMergeFields::new("Title", "Author").with_volume("3");
     assert_eq!(fields.volume_display(), "3");

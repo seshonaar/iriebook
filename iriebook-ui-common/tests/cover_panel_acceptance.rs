@@ -986,7 +986,7 @@ fn cover_yaml_volume_display_and_scalars_reach_the_merge() {
     )
     .unwrap();
 
-    let extras = iriebook::resource_access::file::load_cover_extras(&book_path).unwrap();
+    let extras = iriebook::resource_access::cover_fields::load(&book_path).unwrap();
     assert_eq!(
         extras.get("VolumeDisplay").map(String::as_str),
         Some("CARTEA I")
@@ -1032,7 +1032,7 @@ fn cover_yaml_absent_falls_back_to_the_raw_volume() {
     )
     .unwrap();
 
-    let extras = iriebook::resource_access::file::load_cover_extras(&book_path).unwrap();
+    let extras = iriebook::resource_access::cover_fields::load(&book_path).unwrap();
     assert!(extras.is_empty(), "no cover.yaml means no extras");
     let metadata = iriebook::resource_access::file::load_metadata(&book_path)
         .unwrap()
@@ -1063,7 +1063,7 @@ fn cover_yaml_reserved_nested_and_invalid_keys_refuse_without_writes() {
         fs::write(&fields, yaml).unwrap();
         let before = fs::read(&fields).unwrap();
 
-        let error = iriebook::resource_access::file::load_cover_extras(&book_path)
+        let error = iriebook::resource_access::cover_fields::load(&book_path)
             .expect_err("an invalid cover.yaml must be refused");
         assert!(error.to_string().contains(needle), "{needle}: {error}");
         assert_eq!(

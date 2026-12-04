@@ -9,6 +9,7 @@ use iriebook::engines::print_cover::resolve_spine_width;
 use iriebook::managers::cover_workflow::{CoverWorkflow, CoverWorkflowError};
 use iriebook::resource_access::cover_artifacts;
 use iriebook::resource_access::cover_artwork::{self, ArtworkOrigin, ArtworkSlot};
+use iriebook::resource_access::cover_fields;
 use iriebook::resource_access::cover_store::{
     self, cover_root, load_cover_config, save_cover_config,
 };
@@ -29,6 +30,7 @@ use iriebook::utilities::error::IrieBookError;
 use iriebook::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use serde::{Deserialize, Serialize};
 use specta::Type;
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -141,6 +143,12 @@ impl From<CoverArtworkSlot> for ArtworkSlot {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverVariableView {
+    pub name: String,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct CoverPanelState {
     pub design: Option<CoverDesignView>,
@@ -148,6 +156,13 @@ pub struct CoverPanelState {
     pub setup: Option<CoverSetupView>,
     pub export_state: String,
     pub last_export: Option<CoverLastExportView>,
+    /// Book-local `cover.yaml` variables in name order.
+    pub custom_variables: Vec<CoverVariableView>,
+    /// Parser or filesystem failure for the file backing the editor. Empty when
+    /// the variables loaded cleanly.
+    pub custom_variables_error: Option<String>,
+    /// Absolute path of `cover.yaml`, used as a repair escape hatch.
+    pub custom_variables_path: String,
     /// Current page count read from the selected profile's generated interior
     /// PDF. `None` when no profile is selected or the PDF is absent/unreadable.
     pub detected_page_count: Option<u32>,
@@ -286,6 +301,17 @@ fn panel_state_for(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let detected_page_count =
         profile.and_then(|profile| profile_pdf_page_count(book_path, profile));
+    let custom_variables_path = cover_fields::path(book_path);
+    let (custom_variables, custom_variables_error) = match cover_fields::load(book_path) {
+        Ok(fields) => (
+            fields
+                .into_iter()
+                .map(|(name, value)| CoverVariableView { name, value })
+                .collect(),
+            None,
+        ),
+        Err(error) => (Vec::new(), Some(error.to_string())),
+    };
     let mut config = load_cover_config(book_path).map_err(config_failure)?;
     let design = config.as_ref().map(|config| design_view(workspace, config));
     if let Some(profile) = profile {
@@ -338,8 +364,16 @@ fn panel_state_for(
                 .digest(&config.design.name)
                 .unwrap_or_default();
             let (front_artwork, _) = iriebook::resource_access::cover_artwork::digests(book_path);
+            let current_metadata = current_merge(book_path)
+                .ok()
+                .flatten()
+                .map(|merge| CoverMetadataSnapshot::from(&merge).digest());
             cover_artifacts::preview_record(book_path)
-                .map(|(design, artwork)| design != current || artwork != front_artwork)
+                .map(|(design, artwork, metadata)| {
+                    design != current
+                        || artwork != front_artwork
+                        || metadata.as_deref() != current_metadata.as_deref()
+                })
                 .unwrap_or(true)
         }
         (true, None) => true,
@@ -364,6 +398,9 @@ fn panel_state_for(
         setup,
         export_state: export_state.as_str().to_string(),
         last_export,
+        custom_variables,
+        custom_variables_error,
+        custom_variables_path: path_string(&custom_variables_path),
         detected_page_count,
         effective_cover: projection.effective_cover,
         legacy_profile_artwork: projection.legacy_profile_artwork,
@@ -413,6 +450,49 @@ pub fn clear_artwork(
 fn artwork_failure(error: IrieBookError) -> CoverPanelFailure {
     match error {
         IrieBookError::CoverArtwork(message) => CoverPanelFailure::new("invalid_artwork", message),
+        other => resource_failure(other),
+    }
+}
+
+/// Replace the book's custom cover variables after validating names and
+/// duplicates. Completely blank rows are ignored so an "Add variable" row can
+/// stay open while other values are saved.
+pub fn save_custom_variables(
+    book_path: &Path,
+    workspace: &Path,
+    variables: &[CoverVariableView],
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let mut fields = BTreeMap::new();
+    for variable in variables {
+        let name = variable.name.trim();
+        if name.is_empty() && variable.value.trim().is_empty() {
+            continue;
+        }
+        if name.is_empty() {
+            return Err(CoverPanelFailure::new(
+                "invalid_cover_fields",
+                "Every custom variable needs a name.",
+            ));
+        }
+        if fields
+            .insert(name.to_string(), variable.value.clone())
+            .is_some()
+        {
+            return Err(CoverPanelFailure::new(
+                "invalid_cover_fields",
+                format!("The custom variable {name:?} is listed more than once."),
+            ));
+        }
+    }
+    cover_fields::save(book_path, &fields).map_err(cover_fields_failure)?;
+    panel_state(book_path, workspace)
+}
+
+fn cover_fields_failure(error: IrieBookError) -> CoverPanelFailure {
+    match error {
+        IrieBookError::CoverStorage(message) => {
+            CoverPanelFailure::new("invalid_cover_fields", message)
+        }
         other => resource_failure(other),
     }
 }
@@ -660,7 +740,7 @@ fn current_merge(book_path: &Path) -> Result<Option<CoverMergeFields>, CoverPane
         return Ok(None);
     };
     let blurb = file::load_blurb(book_path).map_err(resource_failure)?;
-    let extras = file::load_cover_extras(book_path).map_err(resource_failure)?;
+    let extras = cover_fields::load(book_path).map_err(resource_failure)?;
     Ok(Some(
         CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras),
     ))

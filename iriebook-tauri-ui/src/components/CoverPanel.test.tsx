@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CoverPanel } from "./CoverPanel";
 import { commands, type CoverPanelState } from "../bindings";
@@ -38,6 +38,9 @@ const panelState: CoverPanelState = {
   artwork: { front: null, wrap: null },
   export_state: "never_exported",
   last_export: null,
+  custom_variables: [],
+  custom_variables_error: null,
+  custom_variables_path: "/tmp/book/cover.yaml",
   detected_page_count: 320,
   effective_cover: "book_root",
   legacy_profile_artwork: "absent",
@@ -242,6 +245,94 @@ describe("CoverPanel", () => {
       "data-error-code",
       "invalid_artwork"
     );
+  });
+
+  it("shows stored custom variables with multiline values", async () => {
+    mockedCommands.coverPanelState.mockResolvedValue({
+      status: "ok",
+      data: {
+        ...panelState,
+        custom_variables: [
+          { name: "Tagline", value: "A night that does not end\nand a morning that never comes" },
+          { name: "VolumeDisplay", value: "Cartea I" },
+        ],
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    expect(await screen.findByTestId("cover-variable-name-1")).toHaveValue("Tagline");
+    expect(screen.getByTestId("cover-variable-name-1").tagName).toBe("INPUT");
+    expect(screen.getByTestId("cover-variable-value-1").tagName).toBe("TEXTAREA");
+    expect(screen.getByTestId("cover-variable-value-1")).toHaveValue(
+      "A night that does not end\nand a morning that never comes"
+    );
+    expect(screen.getByTestId("cover-variable-name-2")).toHaveValue("VolumeDisplay");
+    expect(screen.getByTestId("cover-variable-value-2")).toHaveValue("Cartea I");
+    expect(screen.getByTestId("cover-save-variables")).toBeDisabled();
+  });
+
+  it("adds and saves a custom variable with a multiline value", async () => {
+    mockedCommands.coverSaveCustomVariables.mockResolvedValue({
+      status: "ok",
+      data: {
+        ...panelState,
+        custom_variables: [
+          { name: "Tagline", value: "A night that does not end\nand a morning that never comes" },
+        ],
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByTestId("cover-add-variable"));
+    await user.type(screen.getByTestId("cover-variable-name-1"), "Tagline");
+    fireEvent.change(screen.getByTestId("cover-variable-value-1"), {
+      target: { value: "A night that does not end\nand a morning that never comes" },
+    });
+
+    expect(screen.getByTestId("cover-variables-dirty")).toBeInTheDocument();
+    expect(screen.getByTestId("cover-ebook-preview")).toBeDisabled();
+    await user.click(screen.getByTestId("cover-save-variables"));
+
+    await waitFor(() =>
+      expect(mockedCommands.coverSaveCustomVariables).toHaveBeenCalledWith(
+        "/tmp/book.md",
+        [
+          {
+            name: "Tagline",
+            value: "A night that does not end\nand a morning that never comes",
+          },
+        ]
+      )
+    );
+    expect(screen.queryByTestId("cover-variables-dirty")).not.toBeInTheDocument();
+    expect(screen.getByTestId("cover-ebook-preview")).toBeEnabled();
+    expect(screen.getByTestId("cover-variable-name-1")).toHaveValue("Tagline");
+  });
+
+  it("keeps the custom variable editor recoverable when cover.yaml is invalid", async () => {
+    mockedCommands.coverPanelState.mockResolvedValue({
+      status: "ok",
+      data: {
+        ...panelState,
+        custom_variables: [],
+        custom_variables_error: "cover.yaml field \"Title\" is reserved for edition metadata",
+      },
+    });
+    mockedCommands.openFile.mockResolvedValue({ status: "ok", data: null });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+
+    const problem = await screen.findByTestId("cover-variables-error");
+    expect(problem).toHaveTextContent("reserved");
+    expect(screen.getByTestId("cover-add-variable")).toBeDisabled();
+    expect(screen.getByTestId("cover-save-variables")).toBeDisabled();
+
+    await user.click(screen.getByTestId("cover-variables-open"));
+    expect(mockedCommands.openFile).toHaveBeenCalledWith("/tmp/book/cover.yaml");
   });
 
   it("marks a design and preview that changed since the last render", async () => {

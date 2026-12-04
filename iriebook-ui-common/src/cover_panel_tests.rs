@@ -630,6 +630,137 @@ fn invalid_cover_yaml_is_an_actionable_failure() {
     let failure = merge_fields(&book).unwrap_err();
     assert_eq!(failure.code, "resource_failure");
     assert!(failure.message.contains("reserved"), "{}", failure.message);
+
+    let state = panel_state(&book, directory.path()).unwrap();
+    assert!(state.custom_variables.is_empty());
+    let problem = state.custom_variables_error.unwrap();
+    assert!(problem.contains("reserved"), "{problem}");
+    assert!(state.custom_variables_path.ends_with("cover.yaml"));
+}
+
+#[test]
+fn panel_state_exposes_custom_variables_in_name_order() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    std::fs::write(
+        directory.path().join("cover.yaml"),
+        "VolumeDisplay: Cartea I\nTagline: |\n  A night that does not end\n  and a morning that never comes\n",
+    )
+    .unwrap();
+
+    let state = panel_state(&book, directory.path()).unwrap();
+
+    assert_eq!(
+        state.custom_variables,
+        vec![
+            CoverVariableView {
+                name: "Tagline".into(),
+                value: "A night that does not end\nand a morning that never comes\n".into(),
+            },
+            CoverVariableView {
+                name: "VolumeDisplay".into(),
+                value: "Cartea I".into(),
+            },
+        ]
+    );
+    assert!(state.custom_variables_error.is_none());
+}
+
+#[test]
+fn saving_custom_variables_writes_yaml_and_stales_the_stored_preview() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let previews = cover_artifacts::preview_dir(&book).unwrap();
+    std::fs::write(previews.join("front.png"), b"preview").unwrap();
+    let design = CoverDesignLibrary::new(directory.path())
+        .digest("canonical")
+        .unwrap();
+    let (artwork, _) = cover_artwork::digests(&book);
+    let merge = merge_fields(&book).unwrap();
+    cover_artifacts::write_preview_record(
+        &book,
+        &design,
+        &artwork,
+        &CoverMetadataSnapshot::from(&merge).digest(),
+    )
+    .unwrap();
+    assert!(!panel_state(&book, directory.path()).unwrap().preview_stale);
+
+    let state = save_custom_variables(
+        &book,
+        directory.path(),
+        &[
+            CoverVariableView {
+                name: " Tagline ".into(),
+                value: "A night that does not end\nand a morning that never comes".into(),
+            },
+            CoverVariableView {
+                name: String::new(),
+                value: String::new(),
+            },
+        ],
+    )
+    .unwrap();
+
+    let stored = cover_fields::load(&book).unwrap();
+    assert_eq!(
+        stored.get("Tagline").map(String::as_str),
+        Some("A night that does not end\nand a morning that never comes")
+    );
+    assert_eq!(
+        state
+            .custom_variables
+            .iter()
+            .find(|variable| variable.name == "Tagline")
+            .map(|variable| variable.value.as_str()),
+        Some("A night that does not end\nand a morning that never comes")
+    );
+    assert!(
+        state.preview_stale,
+        "changing a merge value must stale the stored front preview"
+    );
+}
+
+#[test]
+fn saving_custom_variables_refuses_duplicates_and_reserved_names_without_writing() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let path = directory.path().join("cover.yaml");
+    std::fs::write(&path, "Tagline: Night\n").unwrap();
+
+    let duplicate = save_custom_variables(
+        &book,
+        directory.path(),
+        &[
+            CoverVariableView {
+                name: "Tagline".into(),
+                value: "Dusk".into(),
+            },
+            CoverVariableView {
+                name: " Tagline ".into(),
+                value: "Dawn".into(),
+            },
+        ],
+    )
+    .unwrap_err();
+    assert_eq!(duplicate.code, "invalid_cover_fields");
+    assert!(duplicate.message.contains("more than once"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "Tagline: Night\n");
+
+    let reserved = save_custom_variables(
+        &book,
+        directory.path(),
+        &[CoverVariableView {
+            name: "Title".into(),
+            value: "Override".into(),
+        }],
+    )
+    .unwrap_err();
+    assert_eq!(reserved.code, "invalid_cover_fields");
+    assert!(reserved.message.contains("reserved"));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "Tagline: Night\n");
 }
 
 #[test]
@@ -787,12 +918,46 @@ fn replacing_the_front_picture_stales_the_stored_preview() {
         .digest("canonical")
         .unwrap();
     let (artwork, _) = cover_artwork::digests(&book);
-    cover_artifacts::write_preview_record(&book, &design, &artwork).unwrap();
+    let merge = merge_fields(&book).unwrap();
+    cover_artifacts::write_preview_record(
+        &book,
+        &design,
+        &artwork,
+        &CoverMetadataSnapshot::from(&merge).digest(),
+    )
+    .unwrap();
     assert!(!panel_state(&book, directory.path()).unwrap().preview_stale);
 
     let state = set_artwork(&book, directory.path(), CoverArtworkSlot::Front, &second).unwrap();
 
     assert!(state.preview_stale);
+}
+
+#[test]
+fn a_preview_record_without_metadata_identity_is_stale() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let previews = cover_artifacts::preview_dir(&book).unwrap();
+    std::fs::write(previews.join("front.png"), b"preview").unwrap();
+    let design = CoverDesignLibrary::new(directory.path())
+        .digest("canonical")
+        .unwrap();
+    let (artwork, _) = cover_artwork::digests(&book);
+    std::fs::write(
+        previews.join("front.json"),
+        serde_json::json!({
+            "design_sha256": design,
+            "front_artwork_sha256": artwork,
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    assert!(
+        panel_state(&book, directory.path()).unwrap().preview_stale,
+        "a record from before metadata identity existed cannot be adopted blindly"
+    );
 }
 
 #[test]

@@ -127,6 +127,18 @@ strings until a preset catalog exists; they are recorded and snapshot-compared
 but never passed into geometry. Geometry consumes only the typed numeric rules
 (binding, trim, bleed, fold safety, spine source, page count).
 
+### Custom variables
+
+The Cover tab's **Custom variables** editor writes the same `cover.yaml` through
+`resource_access::cover_fields`. The file is a flat mapping of merge-field names
+to text; the editor shows one single-line name and one multiline value per row.
+Names are validated by the parser's shared rule, duplicate rows are refused
+before writing, and blank rows are ignored. Values are serialized as YAML
+strings, reparsed, and only then atomically written, so a saved value is always
+one the render path can read. A missing file is an empty bag; a symlink or a
+non-regular file is refused. Saving from the UI replaces the file and does not
+preserve comments from hand edits.
+
 ### Typed spine source
 
 One of:
@@ -218,7 +230,9 @@ print setup, PDF standard,
 - The config never stores the DesignCraft executable path. That is app
   configuration, not book data.
 - The config never stores merge CSVs or preview PNG paths. Previews are
-  regenerable.
+  regenerable. `previews/front.json` records the design, front-artwork, and
+  `CoverMetadataSnapshot` SHA-256 used for the stored front; a missing metadata
+  digest, as in records written before the variable editor, is treated as stale.
 - `PrintCoverProfile` is deprecated and scheduled for removal in a dedicated
   cleanup; it has no milestone role and never becomes a second print-cover
   source here.

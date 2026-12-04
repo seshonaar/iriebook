@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { commands, type CoverArtworkFileView, type CoverArtworkSlot, type CoverDesignRow, type CoverPanelFailure, type CoverPanelState, type CoverSetupView, type PdfPageProfile, type PdfPageProfileInfo } from "../bindings";
 import { Button } from "./ui/button";
 import { ImagePreviewDialog } from "./ImagePreviewDialog";
+import { CoverVariablesSection } from "./CoverVariablesSection";
+import { useCoverVariables } from "../hooks/useCoverVariables";
 
 interface CoverPanelProps {
   bookPath: string;
@@ -220,6 +222,17 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     setError(failure);
   }, []);
 
+  const {
+    variables,
+    dirty: variablesDirty,
+    saving: variablesSaving,
+    sync: syncVariables,
+    add: addVariable,
+    update: updateVariable,
+    remove: removeVariable,
+    save: saveVariables,
+  } = useCoverVariables({ bookPath, onFailure: fail, onSaved: setPanel });
+
   const load = useCallback(async () => {
     setBusy("load");
     const result = await commands.coverPanelState(bookPath, profile);
@@ -229,9 +242,10 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       return;
     }
     applyPanel(result.data);
+    syncVariables(result.data);
     setPreview(storedPreview(result.data));
     setWrapPreview(storedWrapPreview(result.data));
-  }, [applyPanel, bookPath, fail, profile]);
+  }, [applyPanel, bookPath, fail, profile, syncVariables]);
 
   useEffect(() => {
     void load();
@@ -254,6 +268,14 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     setForm((previous) => ({ ...previous, [field]: value }));
     setSetupDirty(true);
     setWrapPreview(null);
+  };
+
+  const openVariablesFile = async () => {
+    if (!panel?.custom_variables_path) return;
+    const result = await commands.openFile(panel.custom_variables_path);
+    if (result.status === "error") {
+      fail({ code: "resource_failure", message: result.error });
+    }
   };
 
   const associateDesign = async (name: string) => {
@@ -561,6 +583,22 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
         />
       </section>
 
+      <CoverVariablesSection
+        variables={variables}
+        dirty={variablesDirty}
+        busy={busy !== null || variablesSaving}
+        error={panel?.custom_variables_error ?? null}
+        onAdd={addVariable}
+        onSave={() => {
+          setError(null);
+          void saveVariables();
+        }}
+        onUpdate={updateVariable}
+        onRemove={removeVariable}
+        onOpenFile={() => void openVariablesFile()}
+        onReload={() => void load()}
+      />
+
       <label className="block space-y-1 text-sm">
         <span>{t("cover.output.label")}</span>
         <select
@@ -776,7 +814,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             size="sm"
             data-testid="cover-ebook-preview"
             onClick={previewFront}
-            disabled={busy !== null}
+            disabled={busy !== null || variablesDirty}
           >
             {t("cover.ebook.preview")}
           </Button>
@@ -844,7 +882,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             size="sm"
             data-testid="cover-wrap-preview"
             onClick={previewWrap}
-            disabled={busy !== null || !panel?.setup || setupDirty}
+            disabled={busy !== null || !panel?.setup || setupDirty || variablesDirty}
           >
             {t("cover.wrap.preview")}
           </Button>
@@ -853,7 +891,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             size="sm"
             data-testid="cover-wrap-export"
             onClick={exportWrap}
-            disabled={busy !== null || !panel?.setup || setupDirty}
+            disabled={busy !== null || !panel?.setup || setupDirty || variablesDirty}
           >
             {t("cover.wrap.export")}
           </Button>

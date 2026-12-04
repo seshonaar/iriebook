@@ -145,17 +145,19 @@ pub fn verified_front_preview_bytes(
     Ok(bytes)
 }
 
-/// Record which design and artwork digests produced the stored front preview.
+/// Record which design, artwork, and metadata produced the stored front preview.
 pub fn write_preview_record(
     book_path: &Path,
     design_sha256: &str,
     front_artwork_sha256: &str,
+    metadata_sha256: &str,
 ) -> Result<(), IrieBookError> {
     let directory = preview_dir(book_path)?;
     let path = directory.join("front.json");
     let body = serde_json::json!({
         "design_sha256": design_sha256,
         "front_artwork_sha256": front_artwork_sha256,
+        "metadata_sha256": metadata_sha256,
     })
     .to_string();
     fs::write(&path, body).map_err(|source| IrieBookError::FileWrite {
@@ -164,8 +166,10 @@ pub fn write_preview_record(
     })
 }
 
-/// The design and artwork digests recorded for the stored front preview.
-pub fn preview_record(book_path: &Path) -> Option<(String, String)> {
+/// The design, artwork, and metadata digests recorded for the stored front
+/// preview. `metadata_sha256` is absent in records written before the Cover tab
+/// could edit custom variables; those previews are treated as stale.
+pub fn preview_record(book_path: &Path) -> Option<(String, String, Option<String>)> {
     let path = cover_root(book_path).join("previews/front.json");
     let body = fs::read_to_string(path).ok()?;
     let value: serde_json::Value = serde_json::from_str(&body).ok()?;
@@ -175,7 +179,11 @@ pub fn preview_record(book_path: &Path) -> Option<(String, String)> {
         .and_then(|value| value.as_str())
         .unwrap_or_default()
         .to_string();
-    Some((design, artwork))
+    let metadata = value
+        .get("metadata_sha256")
+        .and_then(|value| value.as_str())
+        .map(str::to_string);
+    Some((design, artwork, metadata))
 }
 
 /// Millisecond revision of a preview artifact.

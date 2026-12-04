@@ -104,6 +104,62 @@ impl CoverMergeFields {
     }
 }
 
+/// Validate one DesignCraft merge-field name supplied by a book.
+///
+/// The parser and the Cover tab editor share this so a name that can be read
+/// cannot become unwritable, or the reverse.
+pub fn validate_cover_field_name(key: &str) -> Result<(), String> {
+    if key.is_empty() || key.len() > 64 {
+        return Err(format!(
+            "{COVER_FIELDS_FILE} field names must be 1 to 64 characters"
+        ));
+    }
+    if !key
+        .chars()
+        .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
+    {
+        return Err(format!(
+            "{COVER_FIELDS_FILE} field {key:?} may only use letters, digits, '_' and '-'"
+        ));
+    }
+    if !key
+        .chars()
+        .next()
+        .is_some_and(|first| first.is_ascii_alphabetic())
+    {
+        return Err(format!(
+            "{COVER_FIELDS_FILE} field {key:?} must start with a letter"
+        ));
+    }
+    if RESERVED_FIELDS.contains(&key) {
+        return Err(format!(
+            "{COVER_FIELDS_FILE} field {key:?} is reserved for edition metadata"
+        ));
+    }
+    Ok(())
+}
+
+/// Serialize the editor's field map back to `cover.yaml`.
+///
+/// Values are written as strings, so a number-looking tagline stays text. The
+/// generated document is parsed again before it is returned: a value the UI can
+/// save is always a value the render path can read.
+pub fn format_cover_extras(fields: &BTreeMap<String, String>) -> Result<String, String> {
+    for key in fields.keys() {
+        validate_cover_field_name(key)?;
+    }
+    let body = serde_yaml::to_string(fields)
+        .map_err(|error| format!("{COVER_FIELDS_FILE} could not be written: {error}"))?;
+    let text = format!("# Custom cover variables for this book.\n{body}");
+    let reparsed = parse_cover_extras(&text)?;
+    if reparsed != *fields {
+        return Err(format!(
+            "{COVER_FIELDS_FILE} could not round-trip through YAML; edit the value to remove unsupported characters"
+        ));
+    }
+    Ok(text)
+}
+
 /// Parse the optional book-local `cover.yaml` bag. Keys are used verbatim as
 /// DesignCraft merge-field names; values must be scalars.
 pub fn parse_cover_extras(yaml: &str) -> Result<BTreeMap<String, String>, String> {
@@ -121,33 +177,7 @@ pub fn parse_cover_extras(yaml: &str) -> Result<BTreeMap<String, String>, String
         let key = key
             .as_str()
             .ok_or_else(|| format!("{COVER_FIELDS_FILE} keys must be strings (found {key:?})"))?;
-        if key.is_empty() || key.len() > 64 {
-            return Err(format!(
-                "{COVER_FIELDS_FILE} field names must be 1 to 64 characters"
-            ));
-        }
-        if !key
-            .chars()
-            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-'))
-        {
-            return Err(format!(
-                "{COVER_FIELDS_FILE} field {key:?} may only use letters, digits, '_' and '-'"
-            ));
-        }
-        if !key
-            .chars()
-            .next()
-            .is_some_and(|first| first.is_ascii_alphabetic())
-        {
-            return Err(format!(
-                "{COVER_FIELDS_FILE} field {key:?} must start with a letter"
-            ));
-        }
-        if RESERVED_FIELDS.contains(&key) {
-            return Err(format!(
-                "{COVER_FIELDS_FILE} field {key:?} is reserved for edition metadata"
-            ));
-        }
+        validate_cover_field_name(key)?;
         let text = match value {
             serde_yaml::Value::String(text) => text.clone(),
             serde_yaml::Value::Number(number) => number.to_string(),

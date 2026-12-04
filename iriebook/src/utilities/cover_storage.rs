@@ -4,6 +4,7 @@
 //! the executable path is intentionally absent.
 
 use crate::utilities::cover_metadata::CoverMergeFields;
+use crate::utilities::hash::sha256_hex_bytes;
 use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use crate::utilities::wrap_pdf_standard::WrapPdfStandard;
 use serde::{Deserialize, Serialize};
@@ -67,6 +68,16 @@ pub struct CoverMetadataSnapshot {
     /// Scalars from the book's `cover.yaml`, keyed by merge-field name.
     #[serde(default)]
     pub extras: BTreeMap<String, String>,
+}
+
+impl CoverMetadataSnapshot {
+    /// Stable digest of every text value that reaches a design merge. Artwork
+    /// paths are tracked separately by the preview record.
+    pub fn digest(&self) -> String {
+        let bytes = serde_json::to_vec(self)
+            .expect("cover metadata snapshot contains only strings and string maps");
+        sha256_hex_bytes(&bytes)
+    }
 }
 
 impl From<&CoverMergeFields> for CoverMetadataSnapshot {

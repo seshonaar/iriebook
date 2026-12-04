@@ -76,7 +76,7 @@ pub use collection_management::{
 };
 pub use cover_panel::{
     CoverDesignView, CoverLastExportView, CoverPanelFailure, CoverPanelState, CoverPreviewView,
-    CoverSetupInput, CoverSetupView, CoverWrapPreviewView,
+    CoverSetupInput, CoverSetupView, CoverVariableView, CoverWrapPreviewView,
 };
 pub use default_paths::get_default_library_path;
 pub use diff_commands::{

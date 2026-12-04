@@ -315,13 +315,14 @@ broken-image placeholder. A config test pins the object-form scope and the
 
 | Volatility | Layer | Component | Reason for change |
 | --- | --- | --- | --- |
-| High | Client | `CoverDesignsTab.tsx`, `CoverPanel.tsx`, thin Tauri commands | layout, wording, panel flows |
+| High | Client | `CoverDesignsTab.tsx`, `CoverPanel.tsx`, `CoverVariablesSection.tsx`, `hooks/useCoverVariables.ts`, thin Tauri commands | layout, wording, panel flows |
 | Medium | Manager | `managers/cover_design_library.rs` (new) | library lifecycle rules and guards; no renderer |
 | Low | Manager | `managers/cover_design_thumbnails.rs` (new) | thumbnail policy and workspace cache; renderer only here |
 | Medium | Manager | `managers/cover_workflow.rs` | which design and pictures an output uses; association |
 | Medium | Resource Access | `resource_access/designcraft.rs` | DesignCraft CLI/format changes, placeholder facts, merge rows |
 | Low | Resource Access | `resource_access/design_library.rs` (new) | workspace folder layout, naming, atomic writes, digests; no book schema |
 | Low | Resource Access | `resource_access/cover_design_usage.rs` (new) | which books name a design; uses `workspace_walk` and `cover_store` |
+| Low | Resource Access | `resource_access/cover_fields.rs` (new) | `cover.yaml` read/write, validation boundary, atomic replacement; no merge policy |
 | Low | Resource Access | `resource_access/cover_store.rs` | book config, artifacts, commit recovery |
 | Very low | Engine | `engines/print_cover.rs` | print geometry, spine safety, crop targets, slot placement |
 | Very low | Utility | `utilities/cover_template.rs` | neutral roles, reserved fields, placeholder and slot facts |

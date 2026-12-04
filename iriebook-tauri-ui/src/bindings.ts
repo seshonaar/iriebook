@@ -277,6 +277,14 @@ async coverClearArtwork(bookPath: string, slot: CoverArtworkSlot) : Promise<Resu
     else return { status: "error", error: e  as any };
 }
 },
+async coverSaveCustomVariables(bookPath: string, variables: CoverVariableView[]) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_save_custom_variables", { bookPath, variables }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async coverSaveSetup(bookPath: string, input: CoverSetupInput, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_save_setup", { bookPath, input, profile }) };
@@ -1689,6 +1697,19 @@ export type CoverLastExportView = { path: string; exported_at: string; pdf_stand
 export type CoverPanelFailure = { code: string; message: string }
 export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverArtworkView; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null;
 /**
+ * Book-local `cover.yaml` variables in name order.
+ */
+custom_variables: CoverVariableView[];
+/**
+ * Parser or filesystem failure for the file backing the editor. Empty when
+ * the variables loaded cleanly.
+ */
+custom_variables_error: string | null;
+/**
+ * Absolute path of `cover.yaml`, used as a repair escape hatch.
+ */
+custom_variables_path: string;
+/**
  * Current page count read from the selected profile's generated interior
  * PDF. `None` when no profile is selected or the PDF is absent/unreadable.
  */
@@ -1730,6 +1751,7 @@ export type CoverStatus =
  * Error during loading
  */
 { type: "error"; message: string }
+export type CoverVariableView = { name: string; value: string }
 export type CoverWrapPreviewView = { path: string; revision: string;
 /**
  * Effective count the preview was rendered with (the profile PDF wins).

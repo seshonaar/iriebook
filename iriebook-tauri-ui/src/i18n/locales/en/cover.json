@@ -90,7 +90,7 @@
     "open": "Open design",
     "missing": "The chosen design is missing from the workspace",
     "stale": "The design changed since the last preview or export",
-    "previewStale": "The cover preview is older than the design or artwork"
+    "previewStale": "The cover preview is older than the design, artwork, or details"
   },
   "artwork": {
     "title": "Cover pictures",
@@ -111,6 +111,23 @@
     "removed": "Artwork removed.",
     "removeFrontConfirm": "Remove the front artwork? cover.jpg stays as the fallback.",
     "removeWrapConfirm": "Remove the wrap artwork?"
+  },
+  "variables": {
+    "title": "Custom variables",
+    "hint": "Extra values for the design's merge fields. Use the exact field name, for example VolumeDisplay; a value can span several lines. Save before previewing.",
+    "name": "Variable name",
+    "value": "Value",
+    "namePlaceholder": "VolumeDisplay",
+    "valuePlaceholder": "Value shown by the design",
+    "add": "Add variable",
+    "save": "Save variables",
+    "remove": "Remove",
+    "empty": "No custom variables yet.",
+    "dirty": "Unsaved changes",
+    "saved": "Custom variables saved.",
+    "problem": "The custom variables file could not be read. Repair it, then reload.",
+    "openFile": "Open cover.yaml",
+    "reload": "Reload"
   },
   "designs": {
     "tab": "Cover designs",
