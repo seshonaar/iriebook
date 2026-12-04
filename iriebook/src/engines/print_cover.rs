@@ -183,7 +183,14 @@ pub fn wrap_transform_plan(
         }
         for (role, from, to) in fit_targets {
             let target_ids = transform_move_ids(panels, role)?;
-            let half_width = (from[1] - from[0]) * scale / 2.0;
+            // Front and back follow the trim scale. A spine's width follows
+            // the page count, not the trim; scaling it with the trim leaves a
+            // narrow book's spine group wider than its safe area.
+            let half_width = if role == PanelRole::Spine {
+                (to[1] - to[0]) / 2.0
+            } else {
+                (from[1] - from[0]) * scale / 2.0
+            };
             let center = (to[0] + to[1]) / 2.0;
             plan.fits.push(crate::utilities::print_cover::PanelFit {
                 role,
@@ -373,6 +380,20 @@ pub fn spine_frames_from_facts(facts: &TemplateFacts) -> Vec<SpineFrame> {
 }
 
 pub fn fit_spine_frames(frames: &mut [SpineFrame], plan: &WrapTransformPlan) {
+    // A spine-width change with an unchanged trim is a pure shift; a trim
+    // change clears the shifts and supplies a fit instead. Apply both in the
+    // order the renderer does so the safety check sees the same rectangles.
+    if let Some(shift) = plan
+        .shifts
+        .iter()
+        .find(|shift| shift.role == PanelRole::Spine)
+    {
+        let dx_mm = points_to_mm(shift.dx_pt);
+        for frame in frames.iter_mut() {
+            frame.rect.left += dx_mm;
+            frame.rect.right += dx_mm;
+        }
+    }
     let Some(fit) = plan.fits.iter().find(|fit| fit.role == PanelRole::Spine) else {
         return;
     };

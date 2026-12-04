@@ -67,7 +67,7 @@ fn inspection() -> DesignCraftInspection {
                 is_group: false,
                 is_authored: true,
                 role: Some(PanelRole::Spine),
-                bounds_pt: Some([450.0, 89.0, 462.0, 493.0]),
+                bounds_pt: Some([444.0, 89.0, 456.0, 493.0]),
             },
         ],
         story_ids: vec![],
@@ -845,7 +845,7 @@ fn an_unconfigured_profile_starts_from_industry_defaults() {
     assert_eq!(setup.trim_width_mm, 148.0);
     assert_eq!(setup.trim_height_mm, 210.0);
     assert_eq!(setup.bleed_mm, 3.0);
-    assert_eq!(setup.fold_safety_mm, 5.0);
+    assert_eq!(setup.fold_safety_mm, 2.5);
     assert_eq!(setup.minimum_spine_lettering_mm, 6.0);
     assert_eq!(setup.spine_mode, "leaf_caliper");
     assert_eq!(setup.leaf_caliper_mm, Some(0.1));

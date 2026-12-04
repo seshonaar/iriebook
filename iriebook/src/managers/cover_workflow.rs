@@ -432,9 +432,15 @@ impl CoverWorkflow {
                         "{}: spine width {spine_width_mm:.2} mm is below the {minimum_mm:.2} mm lettering minimum",
                         problem.frame
                     ),
-                    SpineFrameProblemKind::OutsideSafeArea { .. } => {
-                        format!("{}: outside the spine safe area", problem.frame)
-                    }
+                    SpineFrameProblemKind::OutsideSafeArea { overflow } => format!(
+                        "{}: outside the spine safe area (spine {:.2} mm, overflow {:.2}/{:.2}/{:.2}/{:.2} mm)",
+                        problem.frame,
+                        geometry.spine_width_mm,
+                        overflow.left_mm,
+                        overflow.top_mm,
+                        overflow.right_mm,
+                        overflow.bottom_mm,
+                    ),
                 })
                 .collect::<Vec<_>>()
                 .join("; ");
