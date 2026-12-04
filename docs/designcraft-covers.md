@@ -1044,8 +1044,11 @@ design from the starter.
 The volatility-based decomposition reviewer approved `e2c1252` at HEAD
 `e2c1252` with a clean tree. The seal is scoped to this slice, not a milestone
 seal; the milestone decomposition seal remains `0aca2a5`. The reviewer also
-confirmed that `5d97a1c` made no layer change, and that `fad661c` stays inside
-the same scope (starter asset + generator + test/docs) with no new seal.
+confirmed that `5d97a1c` made no layer change, and that `fad661c` and `f56a4fa`
+stay inside the same scope (starter asset + generator + test/docs) with no new
+seal. For `f56a4fa`, the only document change was the Back Blurb fill from
+`Ivory` to `Bright Gold`; colour remains design-owned because the adapter emits
+no colour command.
 
 Non-blocking observations recorded for later:
 
