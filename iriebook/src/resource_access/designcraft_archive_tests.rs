@@ -2,8 +2,11 @@ use super::*;
 use crate::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, TemplatePlaceholderAnchor, TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
 };
-use serde_json::json;
+use serde_json::{Value, json};
+use std::fs::File;
+use std::io::Read;
 use std::path::Path;
+use zip::ZipArchive;
 
 #[test]
 fn placeholders_read_item_bounds_from_the_frame_path() {
@@ -70,5 +73,32 @@ fn the_bundled_starter_binds_both_image_slots_over_the_contract_areas() {
     assert_eq!(
         slot(WRAP_ARTWORK_FIELD).role,
         TemplatePlaceholderRole::Image
+    );
+}
+
+#[test]
+fn the_bundled_starter_does_not_stroke_the_back_panel() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/cover-starter.designcraft");
+    let file = File::open(&path).unwrap();
+    let mut archive = ZipArchive::new(file).unwrap();
+    let mut text = String::new();
+    archive
+        .by_name("document.json")
+        .unwrap()
+        .read_to_string(&mut text)
+        .unwrap();
+    let document: Value = serde_json::from_str(&text).unwrap();
+    let items = document["spreads"][0]["items"].as_array().unwrap();
+    let back = items.iter().find(|item| item["name"] == "back").unwrap();
+    let panel = back["content"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["name"] == "Back panel")
+        .unwrap();
+
+    assert_eq!(
+        panel["stroke"]["swatch"], "[None]",
+        "Back panel must not draw a border around the back cover"
     );
 }

@@ -964,3 +964,20 @@ command is pending. Reduced-motion users get the same status without the spin.
 Tests use a deferred preview promise so the loading state is observed, then
 assert the spinner, `aria-busy`, and status text disappear when the render
 resolves. The async transport adds no TypeScript binding change.
+
+## Back-panel frame border (2026-12-04)
+
+The faint rectangle on the back cover was not a blurb frame or a renderer guide.
+It was the **Back panel** role frame's own 1 pt `[Black]` stroke. New DesignCraft
+documents default an unassigned frame to a black stroke, and the starter created
+the back panel without clearing it. The wrap transform scaled that frame to the
+trim, so the border appeared just inside the trim edge around the whole back
+panel; at small crops it can look like a box around the blurb.
+
+The bundled starter and the starter generator now set the background, back
+panel, wrap-artwork, and front-artwork frames to `[None]` stroke explicitly. A
+regression test reads `resources/cover-starter.designcraft` and asserts the
+Back panel stroke is `[None]`. Designs created before this fix still carry the
+old stroke; select the **Back panel** frame in DesignCraft and clear its stroke
+(or run `object.stroke` with `swatch: "[None]"` on its item id) before
+re-previewing.

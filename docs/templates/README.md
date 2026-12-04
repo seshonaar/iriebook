@@ -114,6 +114,10 @@ case so Cinzel's small caps give the line its larger initial letter.
    for the selected profile is restored when the Cover tab opens; switching to
    a profile with no stored preview hides it again.
 
+If a faint rectangle appears just inside the back cover trim, the design's
+**Back panel** frame has a stroke. The bundled starter clears it; older
+designs need that frame's stroke cleared in DesignCraft and re-previewed.
+
 The starter produces a **864 × 1296 px** portrait cover (2:3). Its 6 × 9 in
 front panel is a DesignCraft layout dimension; the ebook uses the pixel
 dimensions. The preview crops out the back, spine, and bleed, and it follows

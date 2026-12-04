@@ -120,6 +120,11 @@ The spine group is optional. Background, back, front, and the two folds define
 the wrap; a design without a spine group simply has no spine text or lines, and
 no spine safety check.
 
+The `back` role's panel frame must not carry a stroke. A stroked panel is a
+1 pt border at the trim edge around the whole back cover; it is not a blurb
+frame line. The bundled starter clears the stroke on its panel and artwork
+frames.
+
 Authoring needs a data source to declare the fields; the placeholder then
 survives `data.source.remove` and a save, so a design carries no CSV dependency.
 The shipped starter declares all fields in its source, including the two

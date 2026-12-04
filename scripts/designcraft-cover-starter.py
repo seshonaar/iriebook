@@ -198,6 +198,7 @@ def build(out: Path, art: Path):
         )])[0]["id"]
         doc.apply([
             command("object.fill", ids=[background], swatch="Ink"),
+            command("object.stroke", ids=[background], swatch="[None]"),
             command("object.rename", id=background, name="background"),
         ])
 
@@ -206,12 +207,18 @@ def build(out: Path, art: Path):
             rect=[-BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED],
             content="graphic",
         )])[0]["id"]
-        doc.apply([command("object.rename", id=wrap_art, name="Wrap artwork")])
+        doc.apply([
+            command("object.stroke", ids=[wrap_art], swatch="[None]"),
+            command("object.rename", id=wrap_art, name="Wrap artwork"),
+        ])
 
         back_panel = doc.apply([command(
             "frame.create", rect=[0, 0, BACK_W, TRIM_H], content="unassigned"
         )])[0]["id"]
-        doc.apply([command("object.rename", id=back_panel, name="Back panel")])
+        doc.apply([
+            command("object.stroke", ids=[back_panel], swatch="[None]"),
+            command("object.rename", id=back_panel, name="Back panel"),
+        ])
         blurb = add_text(
             doc, name="Back Blurb", rect=[45, 40, 387, 600], field="Blurb",
             font="Noto Serif", style="Regular", size=13, tracking=0,
@@ -232,6 +239,7 @@ def build(out: Path, art: Path):
             place = command("file.place", path=str(art.resolve()),
                             name=art.name, frame=picture, embed=True)
         doc.apply([
+            command("object.stroke", ids=[picture], swatch="[None]"),
             command("object.rename", id=picture, name="Replace this picture"),
             command("data.placeholder.add", field="FrontArtwork", role="image",
                     item=picture),
