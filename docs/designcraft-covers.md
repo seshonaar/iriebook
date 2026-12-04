@@ -1112,3 +1112,26 @@ outline (`#f7c437`). Fresh counts at `f56a4fa` + `e579eb7`: rich
 `../devlogs/2026-12-04-cover-rich-blurb-native-acceptance.md` and
 `/tmp/opencode/cover-rich-blurb-evidence/`. This is a scoped acceptance, not a
 milestone seal; the milestone decomposition seal remains `0aca2a5`.
+
+### Cover source toggle review (2026-12-04)
+
+The volatility-based decomposition reviewer gave a scoped approval for
+`06cd31f`, the Cover tab's **Design here** / **I already have one** split. It is
+a thin presentation change: `BookCoverTab` owns the toggle and composes the two
+views, while `ExistingCover` only renders the current image and routes the
+replace action to the existing `BookViewer` callback. The multi-step replace
+flow keeps its owner; no backend, command, manager, or DesignCraft code moved.
+
+Non-blocking observations:
+
+- The default **Design here** is a product constant today. If it should ever
+  depend on book state, compute it in the ui-common panel projection and pass
+  it in rather than adding a rule to the component.
+- `ExistingCover`'s in-flight flag and `BookViewer`'s loading toast are two
+  presentation busy signals on one flow. Align them only if they can disagree
+  about completion.
+- The mode is not persisted. If persistence is wanted later, it belongs in
+  ui-common/session state, not the component.
+
+This is a slice approval, not a milestone seal. E2E acceptance for `06cd31f`
+remains pending; the milestone decomposition seal remains `0aca2a5`.
