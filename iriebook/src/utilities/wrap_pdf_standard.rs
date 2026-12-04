@@ -34,15 +34,12 @@ impl WrapPdfStandard {
         }
     }
 
-    /// True when `reported` names this standard. Accepts the variants the CLI
-    /// and PDF readers use for PDF/X-1a:2003.
+    /// True when `reported` names this standard. Only the X-1a labels count:
+    /// base PDF/X-1 does not carry the CMYK/spot-only restriction.
     pub fn matches_reported(self, reported: &str) -> bool {
         let reported = reported.trim();
         match self {
-            Self::PdfX1a => matches!(
-                reported,
-                "PDF/X-1a:2003" | "PDF/X-1a" | "PDF/X-1:2003" | "PDF/X-1"
-            ),
+            Self::PdfX1a => matches!(reported, "PDF/X-1a:2003" | "PDF/X-1a"),
         }
     }
 }
@@ -64,7 +61,9 @@ mod tests {
     #[test]
     fn only_the_pdfx1a_labels_match() {
         assert!(WrapPdfStandard::CURRENT.matches_reported("PDF/X-1a:2003"));
-        assert!(WrapPdfStandard::CURRENT.matches_reported("PDF/X-1:2003"));
+        assert!(WrapPdfStandard::CURRENT.matches_reported("PDF/X-1a"));
+        assert!(!WrapPdfStandard::CURRENT.matches_reported("PDF/X-1:2003"));
+        assert!(!WrapPdfStandard::CURRENT.matches_reported("PDF/X-1"));
         assert!(!WrapPdfStandard::CURRENT.matches_reported("PDF/X-4"));
         assert!(!WrapPdfStandard::CURRENT.matches_reported("PDF/X-1a:2001"));
     }
