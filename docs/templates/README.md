@@ -84,7 +84,9 @@ case so Cinzel's small caps give the line its larger initial letter.
    front picture; use **Choose…** under **Wrap artwork** for a paperback wrap.
    IrieBook copies each choice into the book as `cover-art.jpg` and
    `cover-wrap.jpg`; the design crops both to fill its slots. **Remove** clears
-   a raw picture without touching the adopted `cover.jpg`.
+   a raw picture without touching the adopted `cover.jpg`. A full wrap prints
+   alone by default; tick **Also place the front cover on the full wrap** in
+   print setup to place the front picture over it.
 2. In the **Cover designs** tab, create a design from the starter or import one,
    then select it in the book’s Cover panel. **Open design** edits the shared
    file in DesignCraft; save there and the next preview uses the change.
