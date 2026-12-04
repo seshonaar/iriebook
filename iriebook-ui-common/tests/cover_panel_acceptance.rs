@@ -35,7 +35,8 @@ use iriebook::utilities::print_cover::{
 use iriebook_ui_common::cover_panel::{
     CoverPanelFailure, CoverPanelState, CoverSetupInput, adopt_approved_front, adopt_front,
     associate_design, export_profile_wrap, export_wrap, panel_state, preview_front, preview_wrap,
-    preview_wrap_for, profile_panel_state, production_workflow, save_profile_setup, save_setup,
+    preview_wrap_for, profile_panel_state, production_workflow, read_profile_page_count,
+    save_profile_setup, save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
 
@@ -1143,6 +1144,72 @@ fn profile_wrap_pdf(book_path: &Path, profile: PdfPageProfile) -> PathBuf {
         .join("wrap.pdf")
 }
 
+/// A minimal multi-page PDF that lopdf can count, at the profile's yard path.
+fn write_profile_pdf(book_path: &Path, profile: PdfPageProfile, pages: usize) -> PathBuf {
+    use lopdf::{Document, Object, dictionary};
+
+    let path =
+        iriebook::resource_access::file::get_profile_pdf_path(book_path, profile).unwrap();
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let mut document = Document::with_version("1.5");
+    let pages_id = document.new_object_id();
+    let mut kids = Vec::new();
+    for _ in 0..pages {
+        let page_id = document.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => pages_id,
+            "MediaBox" => vec![0.into(), 0.into(), 100.into(), 100.into()],
+        });
+        kids.push(Object::Reference(page_id));
+    }
+    document.objects.insert(
+        pages_id,
+        Object::Dictionary(dictionary! {
+            "Type" => "Pages",
+            "Kids" => kids,
+            "Count" => pages as i64,
+        }),
+    );
+    let catalog_id = document.add_object(dictionary! {
+        "Type" => "Catalog",
+        "Pages" => pages_id,
+    });
+    document.trailer.set("Root", catalog_id);
+    document.save(&path).unwrap();
+    path
+}
+
+fn saved_profile_page_count(book_path: &Path, profile: PdfPageProfile) -> Option<u32> {
+    load_cover_config(book_path)
+        .unwrap()
+        .unwrap()
+        .pdf_profiles
+        .get(&profile)
+        .and_then(|wrap| wrap.interior_page_count)
+}
+
+fn expected_media_for_spine(
+    profile: PdfPageProfile,
+    bleed_mm: f64,
+    spine_width_mm: f64,
+) -> (f64, f64) {
+    let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
+        trim: profile.trim_mm(),
+        bleed: Bleed::all(bleed_mm),
+        fold_safety_mm: 0.0,
+        minimum_spine_lettering_mm: 0.0,
+        binding: PaperbackBinding::PerfectBound,
+        spine: SpineWidth::Direct {
+            width_mm: spine_width_mm,
+        },
+    })
+    .unwrap();
+    (
+        iriebook::utilities::print_cover::mm_to_points(geometry.media_width_mm),
+        iriebook::utilities::print_cover::mm_to_points(geometry.media_height_mm),
+    )
+}
+
 fn pdf_media_size(path: &Path) -> (f64, f64) {
     let output = std::process::Command::new("pdfinfo")
         .arg("-box")
@@ -1256,6 +1323,113 @@ fn fresh_book_starts_without_a_design_and_shares_one_workspace_design() {
     assert_eq!(adopted.effective_cover, EffectiveEbookCover::BookRoot);
     assert_ne!(cover_bytes(&book_path), legacy, "adoption must change cover.jpg");
     assert_eq!(sentinel_bytes(&book_path), sentinel, "profile artwork is untouched");
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn a_generated_profile_pdf_supplies_the_page_count_without_saving() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "profile-page-count");
+    associate(&book_path);
+    let profile = PdfPageProfile::Bookbite;
+
+    // The operator's typed count is saved once and stays the stored value.
+    let saved = save_profile(
+        &book_path,
+        profile,
+        &profile_input("320", "3.0", "2.5", "22.0"),
+    )
+    .unwrap();
+    assert_eq!(saved.setup.unwrap().page_count, Some(320));
+    assert_eq!(saved_profile_page_count(&book_path, profile), Some(320));
+
+    let pdf = write_profile_pdf(&book_path, profile, 17);
+
+    assert_eq!(
+        read_profile_page_count(&book_path, profile).unwrap(),
+        Some(17),
+        "the read path must see the generated interior PDF"
+    );
+    let detected = profile_state(&book_path, profile).unwrap();
+    assert_eq!(detected.detected_page_count, Some(17));
+    assert_eq!(
+        detected.setup.unwrap().page_count,
+        Some(17),
+        "the panel must show the detected count"
+    );
+    assert_eq!(
+        saved_profile_page_count(&book_path, profile),
+        Some(320),
+        "reading the environment must not save a new count"
+    );
+
+    // Rewriting the PDF refreshes the environment with no print-setup save.
+    write_profile_pdf(&book_path, profile, 23);
+    assert_eq!(
+        read_profile_page_count(&book_path, profile).unwrap(),
+        Some(23)
+    );
+    let refreshed = profile_state(&book_path, profile).unwrap();
+    assert_eq!(refreshed.detected_page_count, Some(23));
+    assert_eq!(refreshed.setup.unwrap().page_count, Some(23));
+    assert_eq!(
+        saved_profile_page_count(&book_path, profile),
+        Some(320),
+        "a refresh must leave the saved interior_page_count untouched"
+    );
+    assert!(
+        pdf.is_file(),
+        "the environment PDF is read in place, not moved"
+    );
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn a_stale_requested_page_count_does_not_override_the_generated_pdf() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "profile-page-count-render");
+    let workflow = associate(&book_path);
+    let profile = PdfPageProfile::Bookbite;
+
+    // A spine that tracks the page count makes the render prove the override.
+    let mut setup = profile_input("320", "3.0", "0.0", "");
+    setup.spine_mode = "leaf_caliper".into();
+    setup.leaf_caliper_mm = "0.1".into();
+    setup.allowance_mm = "0.5".into();
+    setup.minimum_spine_lettering_mm = "0.0".into();
+    save_profile(&book_path, profile, &setup).unwrap();
+    write_profile_pdf(&book_path, profile, 23);
+
+    // The caller still passes the stale typed 320; the PDF's 23 must win.
+    let preview = preview_wrap_for(&workflow, &book_path, 320, Some(profile)).unwrap();
+    let (width_pt, _) = pdf_media_size(Path::new(&preview.path));
+    let fresh_spine_mm = (0.1 / 2.0) * 23.0 + 0.5;
+    let stale_spine_mm = (0.1 / 2.0) * 320.0 + 0.5;
+    let fresh = expected_media_for_spine(profile, 3.0, fresh_spine_mm);
+    let stale = expected_media_for_spine(profile, 3.0, stale_spine_mm);
+    assert!(
+        (width_pt - fresh.0).abs() < 0.5,
+        "the preview media must follow the 23-page PDF: {width_pt} pt vs {} pt",
+        fresh.0
+    );
+    assert!(
+        (width_pt - stale.0).abs() > 10.0,
+        "the preview must not keep the stale 320-page spine: {width_pt} pt vs {} pt",
+        stale.0
+    );
+
+    // Exporting with the same stale request records the PDF count.
+    let exported = export_profile_wrap(&workflow, &book_path, profile, 320).unwrap();
+    assert_eq!(exported.detected_page_count, Some(23));
+    assert_eq!(exported.setup.unwrap().page_count, Some(23));
+    assert_eq!(saved_profile_page_count(&book_path, profile), Some(23));
+    let config = load_cover_config(&book_path).unwrap().unwrap();
+    let last = config
+        .pdf_profiles
+        .get(&profile)
+        .and_then(|wrap| wrap.last_export.as_ref())
+        .expect("the export records a snapshot");
+    assert_eq!(last.snapshot.page_count, 23);
 }
 
 #[test]
