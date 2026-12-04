@@ -801,4 +801,9 @@ E2E accepted the behavior at `74c38a6` + `d412df1` with real-CLI renders. The
 default wrap showed the wrap picture's own green front region and no magenta
 front overlay; saving `use_front_artwork_on_wrap: true` and re-rendering put
 the magenta front over it. Panel 21/21, design 25/25, artwork 8/8. Evidence:
-`../devlogs/2026-12-04-full-only-wrap-acceptance.md`.
+`../devlogs/2026-12-04-full-only-wrap-acceptance.md`. Decomposition approved
+`74c38a6` with no findings: `wrap_pictures` is the one composition owner,
+`wrap_digests` shares it for freshness, the flag is flattened into the export
+snapshot, and render contract 2 marks every older dual-composed snapshot. The
+link class is presentation-only. Review:
+`../devlogs/2026-12-04-designcraft-covers-wrap-composition-review.md`.
