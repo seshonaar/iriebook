@@ -1224,7 +1224,7 @@ fn fresh_book_starts_without_a_design_and_shares_one_workspace_design() {
         assert_eq!(setup.interior_paper, "70g normal");
         assert_eq!(setup.cover_stock, "300g matte");
         assert_eq!(setup.cover_finish, "Matte");
-        assert_eq!(setup.fold_safety_mm, 5.0);
+        assert_eq!(setup.fold_safety_mm, 2.5);
         assert_eq!(setup.minimum_spine_lettering_mm, 6.0);
         assert_eq!(setup.spine_mode, "leaf_caliper");
         assert_eq!(setup.leaf_caliper_mm, Some(0.1));
