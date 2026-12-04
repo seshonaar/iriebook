@@ -838,3 +838,11 @@ environment input:
 
 The panel continues to show the detected count read-only. `Refresh` explains the
 manual fallback when no generated PDF exists.
+
+Commits `acaf294`/`daf0739` added the environment read and freshness. `8e2c09d`
+makes the preview report the effective count plus the detected marker, `a0029ef`
+pins the no-PDF fallback as unmarked, and `ea7aa6f` asserts the effective 23 /
+detected 23 pair for a stale request. E2E re-pinned at `8e2c09d` (test commit
+`ea7aa6f`): panel 24/24, design 25/25, artwork 8/8. Decomposition approval
+extends to `acaf294..ea7aa6f` with no findings; review:
+`../devlogs/2026-12-04-designcraft-covers-page-count-review.md`.
