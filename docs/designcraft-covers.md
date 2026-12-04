@@ -796,3 +796,9 @@ setup path. The wrap preview link and the exported-wrap link now use the same
 lighter `text-sky-300` treatment as the EPUB/book output links instead of the
 darker primary link color. The React widget suite pins the checkbox transport
 and the link class.
+
+E2E accepted the behavior at `74c38a6` + `d412df1` with real-CLI renders. The
+default wrap showed the wrap picture's own green front region and no magenta
+front overlay; saving `use_front_artwork_on_wrap: true` and re-rendering put
+the magenta front over it. Panel 21/21, design 25/25, artwork 8/8. Evidence:
+`../devlogs/2026-12-04-full-only-wrap-acceptance.md`.
