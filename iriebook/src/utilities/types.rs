@@ -254,6 +254,18 @@ impl PdfPageProfile {
         }
     }
 
+    /// Starting bleed for the profile's own print standard.
+    ///
+    /// Draft2Digital's template uses 0.125 in; Bookbite follows the common
+    /// European 3 mm. This is a profile fact, not an operator preference: the
+    /// print setup starts from it and stays editable.
+    pub fn default_bleed_mm(self) -> f64 {
+        match self {
+            Self::Draft2Digital => 3.175,
+            Self::Bookbite => 3.0,
+        }
+    }
+
     pub fn output_profile(self) -> PdfOutputProfile {
         match self {
             Self::Draft2Digital => PdfOutputProfile {

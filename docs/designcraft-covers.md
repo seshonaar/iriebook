@@ -66,8 +66,9 @@ spine lettering, and a 0.1 mm leaf caliper with 0.5 mm allowance. An unconfigure
 profile therefore shows a usable form instead of blanks. The final page count is
 read from the profile's generated interior PDF under `yard/<profile>/` with a
 best-effort `lopdf` read; a detected count overrides the stored form value until
-saved. The defaults live in `utilities/print_defaults.rs`, the PDF probe in
-`resource_access/pdf_pages.rs`, and the panel projection in
+saved. The operator-editable defaults live in `utilities/print_defaults.rs`; the
+profile owns its trim and bleed (`PdfPageProfile::default_bleed_mm`). The PDF
+probe is `resource_access/pdf_pages.rs`, and the panel projection is
 `cover_panel.rs`.
 
 Real-book probe on `Example Book - Example Book` (Bookbite,

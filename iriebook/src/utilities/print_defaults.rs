@@ -18,14 +18,6 @@ pub const MINIMUM_SPINE_LETTERING_MM: f64 = 6.0;
 pub const LEAF_CALIPER_MM: f64 = 0.1;
 pub const SPINE_ALLOWANCE_MM: f64 = 0.5;
 
-/// Default bleed for the profile's own specification.
-pub fn bleed_mm(profile: PdfPageProfile) -> f64 {
-    match profile {
-        PdfPageProfile::Draft2Digital => 3.175,
-        PdfPageProfile::Bookbite => 3.0,
-    }
-}
-
 /// Build the starting setup for a print profile.
 ///
 /// `page_count` comes from the profile's generated interior PDF when it
@@ -39,7 +31,7 @@ pub fn for_profile(profile: PdfPageProfile, page_count: Option<u32>) -> CoverPri
         cover_stock: COVER_STOCK.to_string(),
         cover_finish: COVER_FINISH.to_string(),
         trim_mm: profile.trim_mm(),
-        bleed_mm: Bleed::all(bleed_mm(profile)),
+        bleed_mm: Bleed::all(profile.default_bleed_mm()),
         fold_safety_mm: FOLD_SAFETY_MM,
         minimum_spine_lettering_mm: MINIMUM_SPINE_LETTERING_MM,
         spine: SpineWidth::LeafCaliper {
