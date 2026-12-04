@@ -1434,6 +1434,57 @@ fn a_stale_requested_page_count_does_not_override_the_generated_pdf() {
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn a_regenerated_profile_pdf_marks_the_export_out_of_date() {
+    let root = tempfile::tempdir().unwrap();
+    let book_path = book(root.path(), "profile-page-count-freshness");
+    let workflow = associate(&book_path);
+    let profile = PdfPageProfile::Bookbite;
+
+    save_profile(
+        &book_path,
+        profile,
+        &profile_input("17", "3.0", "2.0", "12.0"),
+    )
+    .unwrap();
+    let pdf = write_profile_pdf(&book_path, profile, 17);
+    let exported = export_profile_wrap(&workflow, &book_path, profile, 17).unwrap();
+    assert_eq!(exported.export_state, "current");
+    assert_eq!(exported.detected_page_count, Some(17));
+    assert_eq!(saved_profile_page_count(&book_path, profile), Some(17));
+
+    // Regenerating the PDF changes the environment; freshness must notice it
+    // even though no print setup was saved again.
+    write_profile_pdf(&book_path, profile, 23);
+    let refreshed = profile_state(&book_path, profile).unwrap();
+    assert_eq!(refreshed.detected_page_count, Some(23));
+    assert_eq!(
+        refreshed.setup.unwrap().page_count,
+        Some(23),
+        "the panel shows the regenerated count"
+    );
+    assert_eq!(
+        refreshed.export_state, "out_of_date",
+        "a regenerated PDF must stale an export recorded at the old count"
+    );
+    assert_eq!(
+        saved_profile_page_count(&book_path, profile),
+        Some(17),
+        "freshness must not rewrite the saved count"
+    );
+
+    // Without a readable PDF the stored count is the fallback again.
+    fs::remove_file(&pdf).unwrap();
+    let without_pdf = profile_state(&book_path, profile).unwrap();
+    assert_eq!(without_pdf.detected_page_count, None);
+    assert_eq!(without_pdf.setup.unwrap().page_count, Some(17));
+    assert_eq!(
+        without_pdf.export_state, "current",
+        "the stored count matches the snapshot once the PDF is gone"
+    );
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn draft2digital_and_bookbite_export_independent_pdfx1a_wraps() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "output-two-profiles");
