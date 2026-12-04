@@ -1402,6 +1402,12 @@ fn a_stale_requested_page_count_does_not_override_the_generated_pdf() {
 
     // The caller still passes the stale typed 320; the PDF's 23 must win.
     let preview = preview_wrap_for(&workflow, &book_path, 320, Some(profile)).unwrap();
+    assert_eq!(preview.page_count, 23, "the preview reports its effective count");
+    assert_eq!(
+        preview.detected_page_count,
+        Some(23),
+        "the preview marks the count as read from the profile PDF"
+    );
     let (width_pt, _) = pdf_media_size(Path::new(&preview.path));
     let fresh_spine_mm = (0.1 / 2.0) * 23.0 + 0.5;
     let stale_spine_mm = (0.1 / 2.0) * 320.0 + 0.5;
