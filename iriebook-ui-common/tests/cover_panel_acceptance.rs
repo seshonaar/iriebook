@@ -1204,9 +1204,34 @@ fn fresh_book_starts_without_a_design_and_shares_one_workspace_design() {
             Some("BOTH_SLOTS"),
             "every output must share the one workspace design"
         );
-        assert!(
-            state.setup.is_none(),
-            "a profile with no saved wrap must not invent a print setup"
+        let setup = state
+            .setup
+            .as_ref()
+            .unwrap_or_else(|| panic!("{} must start from printable defaults", profile.label()));
+        assert_eq!(setup.printer, profile.label());
+        assert_eq!(
+            (setup.trim_width_mm, setup.trim_height_mm),
+            (profile.trim_mm().width_mm, profile.trim_mm().height_mm),
+            "{} must start from its own trim",
+            profile.label()
+        );
+        let expected_bleed = match profile {
+            PdfPageProfile::Bookbite => 3.0,
+            PdfPageProfile::Draft2Digital => 3.175,
+        };
+        assert_eq!(setup.bleed_mm, expected_bleed);
+        assert_eq!(setup.binding, "perfect_bound");
+        assert_eq!(setup.interior_paper, "70g normal");
+        assert_eq!(setup.cover_stock, "300g matte");
+        assert_eq!(setup.cover_finish, "Matte");
+        assert_eq!(setup.fold_safety_mm, 5.0);
+        assert_eq!(setup.minimum_spine_lettering_mm, 6.0);
+        assert_eq!(setup.spine_mode, "leaf_caliper");
+        assert_eq!(setup.leaf_caliper_mm, Some(0.1));
+        assert_eq!(setup.allowance_mm, Some(0.5));
+        assert_eq!(
+            setup.page_count, None,
+            "with no profile PDF there is no detected page count"
         );
         assert!(!profile_wrap_pdf(&book_path, profile).exists());
     }
