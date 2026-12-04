@@ -150,7 +150,6 @@ struct Word {
 
 #[derive(Debug, Clone)]
 struct Line {
-    y0: f64,
     x0: f64,
     x1: f64,
     text: String,
@@ -201,14 +200,79 @@ fn pdf_words(pdf: &Path) -> Vec<Word> {
 
 /// Keep only back-panel words in reading order. The starter's blurb frame ends
 /// at x 387 pt plus the 9 pt bleed; the front panel starts beyond x 450.
+///
+/// A styled run can share a visual line while reporting a baseline a hair
+/// different from the paragraph start (for example y=161.0 vs y=161.00001).
+/// Cluster by baseline within a small tolerance first, then order each cluster
+/// by x, so the paragraph start stays ahead of its own bold/italic run.
 fn back_words(words: &[Word]) -> Vec<&Word> {
     let mut back: Vec<&Word> = words.iter().filter(|word| word.x1 < 420.0).collect();
-    back.sort_by(|a, b| {
-        a.y0.partial_cmp(&b.y0)
-            .unwrap()
-            .then(a.x0.partial_cmp(&b.x0).unwrap())
-    });
-    back
+    back.sort_by(|a, b| a.y0.partial_cmp(&b.y0).unwrap());
+    let mut ordered = Vec::with_capacity(back.len());
+    let mut index = 0;
+    while index < back.len() {
+        let baseline = back[index].y0;
+        let mut end = index + 1;
+        while end < back.len() && (back[end].y0 - baseline).abs() <= 2.0 {
+            end += 1;
+        }
+        let mut line = back[index..end].to_vec();
+        line.sort_by(|a, b| a.x0.partial_cmp(&b.x0).unwrap());
+        ordered.extend(line);
+        index = end;
+    }
+    ordered
+}
+
+#[test]
+fn a_styled_run_with_a_slightly_different_baseline_stays_on_its_paragraph_line() {
+    // Mirrors the real PDF where JUSTSTART sits at y=161.00001 and its bold run
+    // at y=161.00000; a plain y-then-x sort would put the run before the start.
+    let words = vec![
+        Word {
+            text: "JUSTSTART".into(),
+            x0: 54.0,
+            y0: 161.000_01,
+            x1: 122.15,
+        },
+        Word {
+            text: "boldcurrent".into(),
+            x0: 281.48,
+            y0: 161.0,
+            x1: 361.41,
+        },
+        Word {
+            text: "and".into(),
+            x0: 372.31,
+            y0: 161.0,
+            x1: 396.0,
+        },
+    ];
+
+    let back = back_words(&words);
+    let paragraph = paragraph_between(&back, "JUSTSTART", &[]);
+    let lines = lines_of(&paragraph);
+
+    assert_eq!(lines.len(), 1, "one visual line: {lines:?}");
+    assert!(lines[0].text.starts_with("JUSTSTART"), "{lines:?}");
+    assert!(lines[0].text.contains("boldcurrent"), "{lines:?}");
+    assert!(lines[0].text.contains("and"), "{lines:?}");
+}
+
+#[test]
+#[ignore = "set COVER_RICH_BLURB_PROOF_PDF to an external mixed-alignment wrap"]
+fn an_external_proof_pdf_keeps_a_bold_run_on_its_paragraph_line() {
+    let pdf = PathBuf::from(
+        std::env::var("COVER_RICH_BLURB_PROOF_PDF").expect("COVER_RICH_BLURB_PROOF_PDF"),
+    );
+    let words = pdf_words(&pdf);
+    let back = back_words(&words);
+    let paragraph = paragraph_between(&back, "JUSTSTART", &[]);
+    let lines = lines_of(&paragraph);
+    assert_eq!(lines.len(), 3, "the justified paragraph wraps: {lines:?}");
+    assert!(lines[0].text.contains("JUSTSTART"), "{lines:?}");
+    assert!(lines[0].text.contains("boldcurrent"), "{lines:?}");
+    assert!(lines[0].text.contains("and"), "{lines:?}");
 }
 
 fn paragraph_between<'a>(words: &[&'a Word], start: &str, next: &[&str]) -> Vec<&'a Word> {
@@ -230,27 +294,30 @@ fn paragraph_between<'a>(words: &[&'a Word], start: &str, next: &[&str]) -> Vec<
 
 fn lines_of(words: &[&Word]) -> Vec<Line> {
     let mut sorted = words.to_vec();
-    sorted.sort_by(|a, b| {
-        a.y0.partial_cmp(&b.y0)
-            .unwrap()
-            .then(a.x0.partial_cmp(&b.x0).unwrap())
-    });
-    let mut lines: Vec<Line> = Vec::new();
-    for word in sorted {
-        match lines.last_mut() {
-            Some(line) if (word.y0 - line.y0).abs() < 2.0 => {
-                line.x0 = line.x0.min(word.x0);
-                line.x1 = line.x1.max(word.x1);
-                line.text.push(' ');
-                line.text.push_str(&word.text);
-            }
-            _ => lines.push(Line {
-                y0: word.y0,
-                x0: word.x0,
-                x1: word.x1,
-                text: word.text.clone(),
-            }),
+    sorted.sort_by(|a, b| a.y0.partial_cmp(&b.y0).unwrap());
+    let mut lines = Vec::new();
+    let mut index = 0;
+    while index < sorted.len() {
+        let baseline = sorted[index].y0;
+        let mut end = index + 1;
+        while end < sorted.len() && (sorted[end].y0 - baseline).abs() <= 2.0 {
+            end += 1;
         }
+        let mut line_words = sorted[index..end].to_vec();
+        line_words.sort_by(|a, b| a.x0.partial_cmp(&b.x0).unwrap());
+        lines.push(Line {
+            x0: line_words.first().unwrap().x0,
+            x1: line_words
+                .iter()
+                .map(|word| word.x1)
+                .fold(f64::MIN, f64::max),
+            text: line_words
+                .iter()
+                .map(|word| word.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+        });
+        index = end;
     }
     lines
 }
