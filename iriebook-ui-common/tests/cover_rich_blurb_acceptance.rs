@@ -150,6 +150,7 @@ struct Word {
 
 #[derive(Debug, Clone)]
 struct Line {
+    y0: f64,
     x0: f64,
     x1: f64,
     text: String,
@@ -306,6 +307,7 @@ fn lines_of(words: &[&Word]) -> Vec<Line> {
         let mut line_words = sorted[index..end].to_vec();
         line_words.sort_by(|a, b| a.x0.partial_cmp(&b.x0).unwrap());
         lines.push(Line {
+            y0: baseline,
             x0: line_words.first().unwrap().x0,
             x1: line_words
                 .iter()
@@ -483,6 +485,126 @@ fn a_long_justified_paragraph_wraps_and_a_marker_change_stales_the_front_preview
     assert_eq!(
         after.content_sha256, before.content_sha256,
         "back-blurb formatting must not change the EPUB front crop"
+    );
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn an_unmarked_blurb_uses_the_starter_justify_and_paragraph_gap() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    let (folder, workflow) = prepared_book(workspace);
+
+    // No markers: the starter's Back Blurb style (leftJustified, spaceAfter 8)
+    // must justify every paragraph and open a visible gap between them.
+    with_blurb(
+        &folder,
+        "DEFAULTONE the harbour ledger remembers every vessel that waited for the morning tide while the clerk wrote each name in a careful hand\n\
+         DEFAULTTWO the pages keep their patient order through every season and the lamps burn low above the quiet desk while the rain begins\n\
+         DEFAULTTHREE the last ferry leaves the pier and the clerk closes the ledger for the night",
+    );
+    saved_setup(&folder, workspace);
+
+    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    keep_evidence(Path::new(&wrap.path), "default-justify-wrap.pdf");
+    let words = pdf_words(Path::new(&wrap.path));
+    let back = back_words(&words);
+    assert_markers_stripped(&back);
+
+    let p1 = paragraph_between(&back, "DEFAULTONE", &["DEFAULTTWO", "DEFAULTTHREE"]);
+    let p2 = paragraph_between(&back, "DEFAULTTWO", &["DEFAULTTHREE"]);
+    let p3 = paragraph_between(&back, "DEFAULTTHREE", &[]);
+    let lines1 = lines_of(&p1);
+    let lines2 = lines_of(&p2);
+    let lines3 = lines_of(&p3);
+    assert!(lines1.len() >= 2, "P1 should wrap: {lines1:?}");
+    assert!(lines2.len() >= 2, "P2 should wrap: {lines2:?}");
+    assert!(lines3.len() >= 2, "P3 should wrap: {lines3:?}");
+
+    let frame_left = lines1
+        .iter()
+        .chain(lines2.iter())
+        .chain(lines3.iter())
+        .map(|line| line.x0)
+        .fold(f64::MAX, f64::min);
+    let frame_right = lines1
+        .iter()
+        .chain(lines2.iter())
+        .chain(lines3.iter())
+        .map(|line| line.x1)
+        .fold(f64::MIN, f64::max);
+    for lines in [&lines1, &lines2, &lines3] {
+        let (justified, last) = lines.split_at(lines.len() - 1);
+        for line in justified {
+            assert!(
+                (line.x0 - frame_left).abs() <= 2.0 && (line.x1 - frame_right).abs() <= 2.0,
+                "an unmarked paragraph must be justified: {line:?}"
+            );
+        }
+        assert!(
+            last[0].x1 < frame_right - 12.0,
+            "the justified last line stays short: {last:?}"
+        );
+    }
+
+    // Leading inside a paragraph is 16 pt; the style adds an 8 pt gap.
+    let within = lines1[1].y0 - lines1[0].y0;
+    let gap = lines2[0].y0 - lines1.last().unwrap().y0;
+    assert!(within > 0.0, "lines advance: {lines1:?}");
+    assert!(
+        gap >= within + 4.0,
+        "the paragraph gap ({gap} pt) must exceed normal leading ({within} pt)"
+    );
+
+    // Explicit markers still override the style's default justification.
+    with_blurb(
+        &folder,
+        "[left] OVERRIDEONE the north wind carried a quiet promise across the valley while the old bell counted every breath\n\
+         [center] OVERRIDETWO the southern road bent toward the harbour where lanterns gathered the last light of the day\n\
+         [right] OVERRIDETHREE the river speaks in a steady voice while the ferryman measures the returning season",
+    );
+    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    keep_evidence(Path::new(&wrap.path), "explicit-overrides-wrap.pdf");
+    let words = pdf_words(Path::new(&wrap.path));
+    let back = back_words(&words);
+    let p1 = paragraph_between(&back, "OVERRIDEONE", &["OVERRIDETWO", "OVERRIDETHREE"]);
+    let p2 = paragraph_between(&back, "OVERRIDETWO", &["OVERRIDETHREE"]);
+    let p3 = paragraph_between(&back, "OVERRIDETHREE", &[]);
+    let lines1 = lines_of(&p1);
+    let lines2 = lines_of(&p2);
+    let lines3 = lines_of(&p3);
+    let frame_left = lines1.iter().map(|line| line.x0).fold(f64::MAX, f64::min);
+    let frame_right = lines3.iter().map(|line| line.x1).fold(f64::MIN, f64::max);
+
+    for line in &lines1 {
+        assert!(
+            (line.x0 - frame_left).abs() <= 2.0,
+            "[left] must keep a straight left edge: {line:?}"
+        );
+    }
+    assert!(
+        lines1.iter().any(|line| line.x1 < frame_right - 12.0),
+        "[left] overrides the default justification and stays ragged right: {lines1:?}"
+    );
+
+    let centre = (frame_left + frame_right) / 2.0;
+    for line in &lines2 {
+        let line_centre = (line.x0 + line.x1) / 2.0;
+        assert!(
+            (line_centre - centre).abs() <= 3.0,
+            "[center] overrides the default justification: {line:?}"
+        );
+    }
+
+    for line in &lines3 {
+        assert!(
+            (line.x1 - frame_right).abs() <= 2.0,
+            "[right] must keep a straight right edge: {line:?}"
+        );
+    }
+    assert!(
+        lines3.iter().any(|line| line.x0 > frame_left + 12.0),
+        "[right] overrides the default justification and is ragged left: {lines3:?}"
     );
 }
 
