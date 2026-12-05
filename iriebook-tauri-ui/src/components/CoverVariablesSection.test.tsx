@@ -44,6 +44,14 @@ describe("CoverVariablesSection", () => {
     const remove = screen.getByTestId("cover-variable-remove-1");
 
     expect(within(row).getByLabelText("cover.variables.value")).toBe(value);
+    expect(within(row).getByText("cover.variables.name")).toHaveClass(
+      "text-sm",
+      "font-medium"
+    );
+    expect(within(row).getByText("cover.variables.value")).toHaveClass(
+      "text-sm",
+      "font-medium"
+    );
     expect(value.parentElement).toContainElement(remove);
     expect(remove).toHaveClass(
       "absolute",

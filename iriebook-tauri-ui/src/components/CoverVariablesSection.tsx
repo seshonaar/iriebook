@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 import { Trash2 } from "lucide-react";
 import { Button } from "./ui/button";
+import { Label } from "./ui/label";
 
 export interface CoverVariableRow {
   id: number;
@@ -106,9 +107,15 @@ export function CoverVariablesSection({
           className="grid gap-2 rounded border bg-background/40 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
           data-testid={`cover-variable-row-${variable.id}`}
         >
-          <label className="space-y-1 text-sm">
-            <span className="text-xs text-muted-foreground">{t("cover.variables.name")}</span>
+          <div className="space-y-1 text-sm">
+            <Label
+              htmlFor={`cover-variable-name-${variable.id}`}
+              className="text-muted-foreground"
+            >
+              {t("cover.variables.name")}
+            </Label>
             <input
+              id={`cover-variable-name-${variable.id}`}
               className="w-full rounded-md border bg-background px-2 py-1 font-mono text-sm"
               data-testid={`cover-variable-name-${variable.id}`}
               value={variable.name}
@@ -116,14 +123,14 @@ export function CoverVariablesSection({
               disabled={busy}
               onChange={(event) => onUpdate(variable.id, "name", event.target.value)}
             />
-          </label>
+          </div>
           <div className="space-y-1 text-sm">
-            <label
+            <Label
               htmlFor={`cover-variable-value-${variable.id}`}
-              className="text-xs text-muted-foreground"
+              className="text-muted-foreground"
             >
               {t("cover.variables.value")}
-            </label>
+            </Label>
             <div className="group relative">
               <textarea
                 id={`cover-variable-value-${variable.id}`}
