@@ -139,7 +139,7 @@ export function CoverVariablesSection({
                 type="button"
                 variant="ghost"
                 size="icon"
-                className="absolute right-1 top-1 h-7 w-7 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 max-sm:opacity-100"
+                className="pointer-events-none absolute right-1 top-1 h-7 w-7 text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 max-sm:pointer-events-auto max-sm:opacity-100"
                 data-testid={`cover-variable-remove-${variable.id}`}
                 aria-label={t("cover.variables.remove")}
                 title={t("cover.variables.remove")}

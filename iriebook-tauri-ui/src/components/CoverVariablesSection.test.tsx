@@ -45,7 +45,13 @@ describe("CoverVariablesSection", () => {
 
     expect(within(row).getByLabelText("cover.variables.value")).toBe(value);
     expect(value.parentElement).toContainElement(remove);
-    expect(remove).toHaveClass("absolute", "opacity-0", "group-hover:opacity-100");
+    expect(remove).toHaveClass(
+      "absolute",
+      "pointer-events-none",
+      "opacity-0",
+      "group-hover:pointer-events-auto",
+      "group-hover:opacity-100"
+    );
     expect(remove).toHaveAccessibleName("cover.variables.remove");
     expect(remove.querySelector("svg")).not.toBeNull();
 
