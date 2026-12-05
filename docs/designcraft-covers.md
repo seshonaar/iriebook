@@ -1086,9 +1086,11 @@ long blurbs, and leaves the text extractable with its bold and italic fonts.
 Counts: rich-blurb 9/9 (external proof included), panel 24/24, design library
 25/25, artwork 8/8, archive 1/1, both PDF profile trims 1/1. Evidence is in
 `/tmp/opencode/cover-rich-blurb-evidence/support-{short,long}-{on,off}.pdf` and
-`../devlogs/2026-12-05-blurb-support-panel-acceptance.md`. This is scoped E2E
-acceptance, not a milestone seal; the milestone decomposition seal remains
-`0aca2a5`.
+`../devlogs/2026-12-05-blurb-support-panel-acceptance.md`. Decomposition closed
+both findings and approved the net `deea7b9..7503410`: `support_bounds_for` moved
+to `utilities`, keeping resource access off the engine, and the fit stage is
+documented. This is scoped E2E acceptance, not a milestone seal; the milestone
+decomposition seal remains `0aca2a5`.
 
 ### Review and seal status (2026-12-04)
 
