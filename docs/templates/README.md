@@ -45,6 +45,8 @@ and the book's `cover.yaml`:
   the text in the same **Bright Gold** as the title stroke, with a soft **Dark
   Gold** outer glow (80 pt size, 40% spread) so it holds against busy artwork.
   The glow sits outside the glyphs; the fill and letter shapes are untouched.
+  The print PDF carries the blurb as a 300 ppi image to preserve the glow; the
+  rest of the cover stays vector.
   No marker is needed for ordinary prose. It is the only field with rich-text
   markup today: start a paragraph with `[left]`, `[center]`, `[right]`, or
   `[justify]` to override the default, and use `**bold**` or `*italic*` inside

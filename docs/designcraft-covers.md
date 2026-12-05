@@ -1077,9 +1077,18 @@ was reverted because it ate into the gold fill.
 The archive test pins the swatch, size, spread, opacity, and the unchanged
 Bright Gold fill. Lab renders on the actual Romanian wrap art are under
 `../devlogs/2026-12-05-blurb-glow-lab/`; `final-glow-compare.png` is the chosen
-80/40 glow against the baseline. E2E acceptance for the asset change is pending.
-This is a scoped style change, not a milestone seal; the milestone decomposition
-seal remains `0aca2a5`.
+80/40 glow against the baseline.
+
+**PDF tradeoff.** DesignCraft 0.22 ignores soft effects on grouped items and
+has no PDF-native outer glow for text. The blurb frame therefore sits at the
+spread level, outside the old `back` group, and the **print PDF rasterizes the
+blurb at 300 ppi** to preserve the glow. The rest of the cover stays vector.
+`Back panel` and `Back Blurb` are both top-level Back-role objects, so profile
+transforms move them together. Formatting acceptance runs on a glow-off variant
+where the text stays extractable; the glow-on variant is checked visually.
+
+E2E acceptance for the asset change is pending. This is a scoped style change,
+not a milestone seal; the milestone decomposition seal remains `0aca2a5`.
 
 ### Review and seal status (2026-12-04)
 

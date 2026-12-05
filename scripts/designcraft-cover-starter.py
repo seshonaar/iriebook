@@ -238,7 +238,7 @@ def build(out: Path, art: Path):
                 "spread": 40.0,
                 "mode": "Normal",
             }},
-        )])
+        ), command("object.rename", id=blurb, name="Back Blurb")])
 
         picture = doc.apply([command(
             "frame.create",
@@ -299,7 +299,6 @@ def build(out: Path, art: Path):
         ])
 
         for role, ids in [
-            ("back", [back_panel, blurb]),
             ("front", [picture, series, volume_shadow, volume, title,
                        author_shadow, author]),
             ("spine", [spine_title, spine_author]),

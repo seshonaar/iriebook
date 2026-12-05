@@ -89,27 +89,10 @@ fn bundled_starter_document() -> Value {
     serde_json::from_str(&text).unwrap()
 }
 
-fn text_frame_for_story<'a>(items: &'a [Value], story: u64) -> Option<&'a Value> {
-    for item in items {
-        let content = &item["content"];
-        if content["type"] == "text" && content["story"].as_u64() == Some(story) {
-            return Some(item);
-        }
-        if let Some(nested) = content["items"].as_array() {
-            if let Some(found) = text_frame_for_story(nested, story) {
-                return Some(found);
-            }
-        }
-    }
-    None
-}
-
 #[test]
 fn the_bundled_starter_does_not_stroke_the_back_panel() {
     let document = bundled_starter_document();
-    let items = document["spreads"][0]["items"].as_array().unwrap();
-    let back = items.iter().find(|item| item["name"] == "back").unwrap();
-    let panel = back["content"]["items"]
+    let panel = document["spreads"][0]["items"]
         .as_array()
         .unwrap()
         .iter()
@@ -159,15 +142,12 @@ fn the_bundled_starter_paints_the_blurb_in_the_title_gold() {
 #[test]
 fn the_bundled_starter_gives_the_blurb_a_dark_gold_outer_glow() {
     let document = bundled_starter_document();
-    let placeholder = document["dataMerge"]["placeholders"]
+    let frame = document["spreads"][0]["items"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|placeholder| placeholder["field"] == "Blurb")
-        .expect("Blurb placeholder");
-    let story = placeholder["anchor"]["story"].as_u64().unwrap();
-    let frame = text_frame_for_story(document["spreads"][0]["items"].as_array().unwrap(), story)
-        .expect("Blurb text frame");
+        .find(|item| item["name"] == "Back Blurb")
+        .expect("top-level Back Blurb frame");
     let glow = &frame["effects"]["outerGlow"];
 
     assert_eq!(glow["on"], true);
