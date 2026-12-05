@@ -45,7 +45,14 @@ presentation-level visibility change; the recovery workflow stayed put. E2E
 accepted them with test commit `dda5c74`: the panel starts hidden, Help opens
 it, Accept/Ignore/Close dismiss it, and the stale-confirmation path keeps its
 selection. Fresh counts: recovery + MenuBar acceptance 8/8, full frontend
-380/380. Native replay was not required for the UI-only delta. Follow-up
-`e084cce` (close recovery when the workspace changes) is green but outside this
-scoped seal. This is not a milestone seal; the milestone decomposition seal
+380/380. Native replay was not required for the UI-only delta.
+
+Follow-up `e084cce` (close recovery when the workspace changes) is also
+reviewed and accepted. E2E's `AppContext.recovery.acceptance.test.ts` covers
+five rows: starts closed, opens on demand, `SET_SESSION` clears it,
+`SET_FOLDER(null)` clears it and choosing a folder again keeps it closed,
+`SET_LIBRARY_VIEW` clears it, and Help can still reopen it explicitly after a
+workspace change. Test commit `7e648d7`; combined with the spacing check
+(`46c30e1`), the scoped delta is 7/7 with the full frontend at 387/387. This is
+a scoped acceptance, not a milestone seal; the milestone decomposition seal
 remains `0aca2a5`.
