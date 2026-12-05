@@ -154,7 +154,8 @@ try {
   await openPanel(driver, fixture);
   const legacy = readFileSync(fixture.cover);
   const sentinel = readFileSync(fixture.sentinel);
-  assert.equal(await state(driver, "cover-legacy-profile-artwork"), "present");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-legacy-profile-artwork")))).length, 0,
+    "the removed legacy profile artwork label must stay absent");
 
   // ---- 1. Approve the actual preview -------------------------------------
   await press(driver, "cover-ebook-preview");

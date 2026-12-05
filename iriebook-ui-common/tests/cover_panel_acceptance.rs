@@ -22,7 +22,7 @@ use iriebook::resource_access::cover_store::{
 use iriebook::resource_access::designcraft::{
     DesignCraftCli, DesignCraftInspection, DesignCraftWrapRender, DesignCraftWrapRenderer,
 };
-use iriebook::utilities::cover_effective::{EffectiveEbookCover, LegacyProfileArtwork};
+use iriebook::utilities::cover_effective::EffectiveEbookCover;
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
     COVER_EXPORT_PATH, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
@@ -220,7 +220,6 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     let state = save(&book_path, &input("19.05", "5.0")).unwrap();
     assert_eq!(state.export_state, "never_exported");
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
-    assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
     assert_eq!(
         cover_bytes(&book_path),
         legacy,

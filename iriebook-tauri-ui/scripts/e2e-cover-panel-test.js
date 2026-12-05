@@ -186,11 +186,12 @@ try {
   driver = await boot(library, "first");
   await openCoverPanel(driver, fixture);
 
-  assert.equal(await state(driver, "cover-effective-cover"), "book_root",
-    "the legacy book-root cover must be effective");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-effective-cover")))).length, 0,
+    "the removed effective-cover label must stay absent");
   assert.equal(await state(driver, "cover-adoption-state"), "preview");
   assert.equal(await state(driver, "cover-export-state"), "never_exported");
-  assert.equal(await state(driver, "cover-legacy-profile-artwork"), "present");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-legacy-profile-artwork")))).length, 0,
+    "the removed legacy profile artwork label must stay absent");
   console.log("PANEL ok: legacy cover effective, preview state, never exported");
 
   const legacy = readFileSync(fixture.cover);
@@ -219,7 +220,8 @@ try {
   assert.notDeepEqual(adopted, legacy, "adoption must change cover.jpg");
   assert.equal(adopted[0], 0xFF, "the adopted cover must be JPEG");
   assert.equal(adopted[1], 0xD8);
-  assert.equal(await state(driver, "cover-effective-cover"), "book_root");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-effective-cover")))).length, 0,
+    "the removed effective-cover label must stay absent");
   assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "adoption must not touch printcover.jpg");
   console.log("ADOPT ok: cover.jpg replaced with the previewed JPEG");
 

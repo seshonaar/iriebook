@@ -123,7 +123,8 @@ try {
   await openPanel(driver, fixture);
   const legacy = readFileSync(fixture.cover);
   const sentinel = readFileSync(fixture.sentinel);
-  assert.equal(await state(driver, "cover-legacy-profile-artwork"), "present");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-legacy-profile-artwork")))).length, 0,
+    "the removed legacy profile artwork label must stay absent");
 
   await press(driver, "cover-ebook-preview");
   await driver.wait(until.elementLocated(By.css(byTestId("cover-ebook-preview-image"))), 30000,
@@ -135,7 +136,8 @@ try {
   // The button supplies the approved preview revision to coverAdoptFront(bookPath, revision).
   await press(driver, "cover-use-as-ebook");
   await waitState(driver, "cover-adoption-state", "adopted");
-  assert.equal(await state(driver, "cover-effective-cover"), "book_root");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-effective-cover")))).length, 0,
+    "the removed effective-cover label must stay absent");
   const adopted = readFileSync(fixture.cover);
   assert.notDeepEqual(adopted, legacy, "adoption must change cover.jpg");
   const differing = decodedDifference(previewFile, fixture.cover);

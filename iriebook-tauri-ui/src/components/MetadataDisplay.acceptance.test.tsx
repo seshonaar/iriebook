@@ -10,6 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { AppProvider } from "../contexts/AppContext";
 import type { BookMetadata } from "../bindings";
 import { MetadataDisplay } from "./MetadataDisplay";
+import bindingsSource from "../bindings.ts?raw";
 
 vi.mock("./BookCoverTab", () => ({
   BookCoverTab: () => <div data-testid="book-cover-tab" />,
@@ -105,11 +106,15 @@ describe("MetadataDisplay toolbar acceptance", () => {
     const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
     expect(tabs[2]).toHaveAttribute("data-state", "active");
     expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
-    expect(screen.getByTestId("pdf-cover-note")).toHaveTextContent(
-      "Generated PDFs embed the book's cover image."
-    );
     expect(screen.queryByText("PDF embedded cover")).not.toBeInTheDocument();
     expect(screen.queryByText("Print cover")).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId("cover-image")).toHaveLength(0);
+  });
+
+  it("removes the PDF-profile cover replacement surface", () => {
+    expect(bindingsSource).not.toContain("replaceBookPdfProfileImage");
+    expect(bindingsSource).not.toContain("replace_book_pdf_profile_image");
+    expect(bindingsSource).not.toContain("PdfProfileImageKind");
   });
 
   it("switches Metadata, Cover, and PDF Profile panes in the toolbar order", async () => {
@@ -127,9 +132,9 @@ describe("MetadataDisplay toolbar acceptance", () => {
 
     await user.click(tabs[2]);
     expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
-    expect(screen.getByTestId("pdf-cover-note")).toBeInTheDocument();
     expect(screen.queryByText("PDF embedded cover")).not.toBeInTheDocument();
     expect(screen.queryByText("Print cover")).not.toBeInTheDocument();
+    expect(screen.queryAllByTestId("cover-image")).toHaveLength(0);
 
     await user.click(tabs[0]);
     expect(screen.getByTestId("metadata-view")).toBeInTheDocument();
