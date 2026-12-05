@@ -24,21 +24,28 @@ const metadata = {
   author: "A. Writer",
 } as BookMetadata;
 
+function display(bookPath: string) {
+  return (
+    <AppProvider>
+      <MetadataDisplay
+        key={bookPath}
+        bookPath={bookPath}
+        coverImagePath={bookPath.replace(".md", "/cover.jpg")}
+        workspaceRoot="/tmp/workspace"
+        metadata={metadata}
+        onReplaceCover={vi.fn()}
+        onEdit={vi.fn()}
+      />
+    </AppProvider>
+  );
+}
+
 async function renderDisplay() {
+  let view!: ReturnType<typeof render>;
   await act(async () => {
-    render(
-      <AppProvider>
-        <MetadataDisplay
-          bookPath="/tmp/book.md"
-          coverImagePath="/tmp/book/cover.jpg"
-          workspaceRoot="/tmp/workspace"
-          metadata={metadata}
-          onReplaceCover={vi.fn()}
-          onEdit={vi.fn()}
-        />
-      </AppProvider>
-    );
+    view = render(display("/tmp/book.md"));
   });
+  return view;
 }
 
 /// Labels may arrive translated or as i18n keys depending on test load order;
@@ -65,6 +72,40 @@ describe("MetadataDisplay toolbar acceptance", () => {
     expect(pencil).toHaveClass("absolute", "right-0", "top-0");
     expect(label).toHaveClass("sr-only");
     expect(pencil.parentElement).toBe(view);
+  });
+
+  it("keeps Cover selected when another book is opened", async () => {
+    const user = userEvent.setup();
+    const view = await renderDisplay();
+
+    await user.click(within(screen.getByRole("tablist")).getAllByRole("tab")[1]);
+    expect(screen.getByTestId("book-cover-tab")).toBeInTheDocument();
+
+    await act(async () => {
+      view.rerender(display("/tmp/other-book.md"));
+    });
+
+    const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
+    expect(tabs[1]).toHaveAttribute("data-state", "active");
+    expect(screen.getByTestId("book-cover-tab")).toBeInTheDocument();
+    expect(screen.queryByTestId("metadata-view")).not.toBeInTheDocument();
+  });
+
+  it("keeps PDF Profile selected when another book is opened", async () => {
+    const user = userEvent.setup();
+    const view = await renderDisplay();
+
+    await user.click(within(screen.getByRole("tablist")).getAllByRole("tab")[2]);
+    expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
+
+    await act(async () => {
+      view.rerender(display("/tmp/other-book.md"));
+    });
+
+    const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
+    expect(tabs[2]).toHaveAttribute("data-state", "active");
+    expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
+    expect(screen.getByText("PDF embedded cover")).toBeInTheDocument();
   });
 
   it("switches Metadata, Cover, and PDF Profile panes in the toolbar order", async () => {
