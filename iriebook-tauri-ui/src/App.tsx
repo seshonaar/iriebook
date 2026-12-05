@@ -80,7 +80,7 @@ function AppContent() {
         currentFolder={state.selectedFolder}
       />
       {state.libraryRecoveryOpen && <LibraryOwnerRecovery />}
-      <div className={`container mx-auto max-w-full flex-1 flex flex-col ${state.activeTab === "translations" ? "overflow-hidden p-3 sm:p-4" : "overflow-auto p-6 lg:p-10"}`}>
+      <div className={`container mx-auto max-w-full flex-1 flex flex-col ${state.activeTab === "translations" ? "overflow-hidden p-3 sm:p-4" : "overflow-auto px-6 pb-6 pt-3 lg:px-10 lg:pb-10 lg:pt-4"}`}>
         {/* Error Display */}
         {state.error && (
           <div className="mb-6 bg-destructive/10 border border-destructive text-destructive rounded-lg p-4">
