@@ -2,6 +2,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import {
   CoverVariablesSection,
   type CoverVariableRow,
@@ -12,21 +13,34 @@ const variables: CoverVariableRow[] = [
   { id: 2, name: "VolumeDisplay", value: "Cartea I" },
 ];
 
-function renderSection() {
+function renderSection(busy = false) {
+  const props = {
+    variables,
+    dirty: false,
+    busy,
+    error: null,
+    onAdd: vi.fn(),
+    onSave: vi.fn(),
+    onUpdate: vi.fn(),
+    onRemove: vi.fn(),
+    onOpenFile: vi.fn(),
+    onReload: vi.fn(),
+  };
   render(
     <CoverVariablesSection
       variables={variables}
       dirty={false}
-      busy={false}
+      busy={busy}
       error={null}
-      onAdd={vi.fn()}
-      onSave={vi.fn()}
-      onUpdate={vi.fn()}
-      onRemove={vi.fn()}
-      onOpenFile={vi.fn()}
-      onReload={vi.fn()}
+      onAdd={props.onAdd}
+      onSave={props.onSave}
+      onUpdate={props.onUpdate}
+      onRemove={props.onRemove}
+      onOpenFile={props.onOpenFile}
+      onReload={props.onReload}
     />
   );
+  return props;
 }
 
 describe("CoverVariablesSection floating action acceptance", () => {
@@ -58,5 +72,29 @@ describe("CoverVariablesSection floating action acceptance", () => {
     );
     expect(remove.parentElement).toBe(value.parentElement);
     expect(value).toHaveClass("pr-10");
+  });
+
+  it("becomes clickable when the value field is hovered or the trash is focused", async () => {
+    const user = userEvent.setup();
+    const props = renderSection();
+
+    const value = screen.getByTestId("cover-variable-value-1");
+    const remove = screen.getByTestId("cover-variable-remove-1");
+
+    await user.hover(value.parentElement!);
+    await user.click(remove);
+    expect(props.onRemove).toHaveBeenCalledWith(1);
+
+    remove.focus();
+    expect(remove).toHaveFocus();
+    await user.click(remove);
+    expect(props.onRemove).toHaveBeenCalledTimes(2);
+  });
+
+  it("disables the trash while busy", () => {
+    renderSection(true);
+
+    expect(screen.getByTestId("cover-variable-remove-1")).toBeDisabled();
+    expect(screen.getByTestId("cover-variable-remove-2")).toBeDisabled();
   });
 });
