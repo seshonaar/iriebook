@@ -40,6 +40,19 @@ pub fn mm_to_points(millimetres: f64) -> f64 {
     millimetres * POINTS_PER_MM
 }
 
+/// The support panel bounds around already-fitted text, with the design's gap.
+///
+/// Rectangle arithmetic shared by the plan and the DesignCraft adapter. Keeping
+/// it here avoids a resource-access dependency on the engine layer.
+pub fn support_bounds_for(text_pt: [f64; 4], padding_pt: [f64; 4]) -> [f64; 4] {
+    [
+        text_pt[0] - padding_pt[0],
+        text_pt[1] - padding_pt[1],
+        text_pt[2] + padding_pt[2],
+        text_pt[3] + padding_pt[3],
+    ]
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct PaperTrim {
     #[serde(rename = "width")]
@@ -272,6 +285,14 @@ pub struct FrontArtworkFit {
 /// background resize and `guide_shifts`. The renderer follows this order; the
 /// safety check re-encodes it for the rectangles it inspects. The trim-change
 /// branch clears shifts, so a shift and a fit never coexist today.
+///
+/// After those stages, `blurb_support` adds the support-panel stage: the
+/// renderer fits the merged blurb text to its content, reads the fitted text
+/// bounds, and places the support panel at `padding_pt` around them. Fitting the
+/// merged text is the renderer's mechanism at this boundary because those
+/// bounds only exist after the merge; the neutral requirement is "fit the merged
+/// text, then keep the support gap". A future renderer should carry any
+/// different fit requirement in `BlurbSupportFit` rather than inventing one.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WrapTransformPlan {
     pub page_width_pt: f64,

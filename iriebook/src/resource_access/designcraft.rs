@@ -1058,7 +1058,7 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             let text_pt = bounds(support.text_id)?;
             let support_from_pt = bounds(support.support_id)?;
             let support_to_pt =
-                crate::engines::print_cover::support_bounds_for(text_pt, support.padding_pt);
+                crate::utilities::print_cover::support_bounds_for(text_pt, support.padding_pt);
             let mut commands = vec![format!(
                 "transform.resize={}",
                 json!({

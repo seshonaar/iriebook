@@ -60,16 +60,6 @@ pub fn template_shift(
     }
 }
 
-/// The support panel bounds around already-fitted text, with the design's gap.
-pub fn support_bounds_for(text_pt: [f64; 4], padding_pt: [f64; 4]) -> [f64; 4] {
-    [
-        text_pt[0] - padding_pt[0],
-        text_pt[1] - padding_pt[1],
-        text_pt[2] + padding_pt[2],
-        text_pt[3] + padding_pt[3],
-    ]
-}
-
 /// Choose one-level transform targets for a role: the groups when any exist,
 /// otherwise the frames. This is IrieBook's transform contract, not a tool fact.
 pub fn role_move_targets(panels: &[TemplatePanelFact], role: PanelRole) -> Vec<&TemplatePanelFact> {
