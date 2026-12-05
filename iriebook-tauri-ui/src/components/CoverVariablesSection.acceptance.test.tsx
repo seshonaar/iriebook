@@ -91,6 +91,26 @@ describe("CoverVariablesSection floating action acceptance", () => {
     expect(props.onRemove).toHaveBeenCalledTimes(2);
   });
 
+  it("uses the shared label style and keeps each field labelled", () => {
+    renderSection();
+
+    const row = screen.getByTestId("cover-variable-row-1");
+    const name = screen.getByTestId("cover-variable-name-1");
+    const value = screen.getByTestId("cover-variable-value-1");
+
+    const nameLabel = within(row).getByText("cover.variables.name");
+    expect(nameLabel).toHaveClass("text-sm", "font-medium");
+    expect(nameLabel).not.toHaveClass("text-xs");
+    expect(nameLabel).toHaveAttribute("for", "cover-variable-name-1");
+    expect(within(row).getByLabelText("cover.variables.name")).toBe(name);
+
+    const valueLabel = within(row).getByText("cover.variables.value");
+    expect(valueLabel).toHaveClass("text-sm", "font-medium");
+    expect(valueLabel).not.toHaveClass("text-xs");
+    expect(valueLabel).toHaveAttribute("for", "cover-variable-value-1");
+    expect(within(row).getByLabelText("cover.variables.value")).toBe(value);
+  });
+
   it("disables the trash while busy", () => {
     renderSection(true);
 
