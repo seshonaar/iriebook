@@ -1080,6 +1080,16 @@ bold/italic runs, alignment, and 8 pt paragraph spacing are therefore still
 extractable. The archive test pins the panel name, fill, opacity, feather, gap,
 grouping, and the blurb's unchanged style.
 
+E2E accepted the net `deea7b9 + 7503410` with test commit `7a4cd4b`. The
+support is visible as a feathered region behind the blurb, follows short and
+long blurbs, and leaves the text extractable with its bold and italic fonts.
+Counts: rich-blurb 9/9 (external proof included), panel 24/24, design library
+25/25, artwork 8/8, archive 1/1, both PDF profile trims 1/1. Evidence is in
+`/tmp/opencode/cover-rich-blurb-evidence/support-{short,long}-{on,off}.pdf` and
+`../devlogs/2026-12-05-blurb-support-panel-acceptance.md`. This is scoped E2E
+acceptance, not a milestone seal; the milestone decomposition seal remains
+`0aca2a5`.
+
 ### Review and seal status (2026-12-04)
 
 The volatility-based decomposition reviewer approved `e2c1252` at HEAD
