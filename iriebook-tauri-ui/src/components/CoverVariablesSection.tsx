@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { Trash2 } from "lucide-react";
 import { Button } from "./ui/button";
 
 export interface CoverVariableRow {
@@ -102,7 +103,7 @@ export function CoverVariablesSection({
       {variables.map((variable) => (
         <div
           key={variable.id}
-          className="grid gap-2 rounded border bg-background/40 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]"
+          className="grid gap-2 rounded border bg-background/40 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
           data-testid={`cover-variable-row-${variable.id}`}
         >
           <label className="space-y-1 text-sm">
@@ -116,29 +117,38 @@ export function CoverVariablesSection({
               onChange={(event) => onUpdate(variable.id, "name", event.target.value)}
             />
           </label>
-          <label className="space-y-1 text-sm">
-            <span className="text-xs text-muted-foreground">{t("cover.variables.value")}</span>
-            <textarea
-              rows={3}
-              className="min-h-20 w-full resize-y rounded-md border bg-background px-2 py-1 text-sm"
-              data-testid={`cover-variable-value-${variable.id}`}
-              value={variable.value}
-              placeholder={t("cover.variables.valuePlaceholder")}
-              disabled={busy}
-              onChange={(event) => onUpdate(variable.id, "value", event.target.value)}
-            />
-          </label>
-          <div className="flex items-start sm:items-end">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              data-testid={`cover-variable-remove-${variable.id}`}
-              disabled={busy}
-              onClick={() => onRemove(variable.id)}
+          <div className="space-y-1 text-sm">
+            <label
+              htmlFor={`cover-variable-value-${variable.id}`}
+              className="text-xs text-muted-foreground"
             >
-              {t("cover.variables.remove")}
-            </Button>
+              {t("cover.variables.value")}
+            </label>
+            <div className="group relative">
+              <textarea
+                id={`cover-variable-value-${variable.id}`}
+                rows={3}
+                className="min-h-20 w-full resize-y rounded-md border bg-background px-2 py-1 pr-10 text-sm"
+                data-testid={`cover-variable-value-${variable.id}`}
+                value={variable.value}
+                placeholder={t("cover.variables.valuePlaceholder")}
+                disabled={busy}
+                onChange={(event) => onUpdate(variable.id, "value", event.target.value)}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="absolute right-1 top-1 h-7 w-7 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 hover:text-destructive focus-visible:opacity-100 max-sm:opacity-100"
+                data-testid={`cover-variable-remove-${variable.id}`}
+                aria-label={t("cover.variables.remove")}
+                title={t("cover.variables.remove")}
+                disabled={busy}
+                onClick={() => onRemove(variable.id)}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
         </div>
       ))}

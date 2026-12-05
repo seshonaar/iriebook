@@ -915,7 +915,9 @@ green.
 The Cover tab now edits the book's `cover.yaml` field bag directly. Each row has
 a single-line **Variable name** and a multiline **Value**; **Add variable**
 appends a row, **Save variables** replaces the file, and blank rows are ignored
-so an unused row does not block a save. The section is profile-independent
+so an unused row does not block a save. Each row's remove action is a trash icon
+floating at the top-right of the **Value** field; it appears on hover or keyboard
+focus and is always visible on small screens. The section is profile-independent
 because the same merge values feed the ebook and print paths.
 
 Storage and policy are split:
