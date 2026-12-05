@@ -13,8 +13,7 @@ and no fallback to per-profile artwork. EPUB uses the same root file.
 
 The PDF Profile tab shows the profile selector, its dimensions, and **Edit
 profile.json**. It has no **PDF embedded cover** or **Print cover** slots and no
-image replacement action. A one-line note states that generated PDFs embed the
-book's cover image.
+image replacement action.
 
 ## Legacy data
 

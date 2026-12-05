@@ -269,8 +269,7 @@ and no `file::resolve_pdf_cover_path`.
 Per-profile `cover.jpg` / `printcover.jpg` files may still exist in older book
 folders. They are inert legacy files: nothing reads, writes, or migrates them,
 and they never override the book-root cover. The PDF Profile tab no longer
-offers cover slots or replacement commands; it states that generated PDFs embed
-the book cover.
+offers cover slots or replacement commands.
 
 A read-only effective-cover projection still decides what is effective: the
 book-root cover for both outputs. React consumes only the projection's effective
