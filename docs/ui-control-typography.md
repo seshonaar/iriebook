@@ -1,8 +1,8 @@
 # UI control typography
 
-Buttons and field labels share one typography across the app. Surface-specific
-font-size overrides for these controls are not allowed; dense workspaces adjust
-spacing and layout instead.
+Buttons and field labels share one typography across the app. Workspace surfaces
+do not override these control sizes; dense workspaces adjust spacing and layout
+instead. Compact application chrome has a small, explicit exception list.
 
 ## Buttons
 
@@ -28,6 +28,17 @@ The Cover workspace and the Translation workspace both consume these primitives,
 so their buttons and field labels match the main UI. This closes the earlier
 Cover/Translation size gap without adding per-surface CSS.
 
+## Compact chrome exceptions
+
+Two application-chrome actions intentionally keep `text-xs` at `h-6` density
+and are the only current exceptions:
+
+- `StatusBar.tsx`: the **Show log** button.
+- `GitHistoryPanel.tsx`: the hover **View changes** action per commit.
+
+These are chrome, not workspace controls; new exceptions need the same
+justification and should not leak into Cover, Translation, Metadata, or dialogs.
+
 ## Verification
 
 - `components/ui/button.test.tsx` pins `text-sm` for `default`, `sm`, and `lg`
@@ -37,6 +48,9 @@ Cover/Translation size gap without adding per-surface CSS.
 
 ## Status (2026-12-05)
 
-Commit `ea7c32e` establishes the shared control typography. Decomposition
-review and native acceptance are pending. This is not a milestone seal; the
-milestone decomposition seal remains `0aca2a5`.
+Commit `ea7c32e` establishes the shared control typography. The decomposition
+reviewer approved it at observed HEAD `a6c8d68` as the right primitive-level
+owner. Its enforcement observation is closed by naming the two compact-chrome
+exceptions above; the app-wide blast radius and derived-class tests are recorded
+as non-blocking. Native acceptance is still pending. This is not a milestone
+seal; the milestone decomposition seal remains `0aca2a5`.
