@@ -18,6 +18,7 @@ import {
   gitOperationCompleted,
   setActiveTab,
   setBookDetailTab,
+  setLibraryRecoveryOpen,
 } from "./actions";
 import type { BookInfo, DiffComparison, SessionData } from "../bindings";
 
@@ -611,6 +612,16 @@ describe("appReducer", () => {
 
       const nextBook = appReducer(cover, setViewedBook(1));
       expect(nextBook.bookDetailTab).toBe("cover");
+    });
+  });
+
+  describe("SET_LIBRARY_RECOVERY_OPEN", () => {
+    it("opens and closes the on-demand recovery panel", () => {
+      const opened = appReducer(initialState, setLibraryRecoveryOpen(true));
+      expect(opened.libraryRecoveryOpen).toBe(true);
+
+      const closed = appReducer(opened, setLibraryRecoveryOpen(false));
+      expect(closed.libraryRecoveryOpen).toBe(false);
     });
   });
 });

@@ -72,6 +72,7 @@ export interface AppState {
   activeDiffTabId: string | null;
   activeTab: string; // "books", "translations", "history", "analysis", or a diff tab ID
   bookDetailTab: BookDetailTab; // Metadata / Cover / PDF Profile, kept across book selection
+  libraryRecoveryOpen: boolean; // Help > Inspect active library, on demand
   lastActiveStaticTab: string; // Static tab restored when closing diff tabs
 
   // Cover loading state (managed by events from Rust)
@@ -107,6 +108,7 @@ export const initialState: AppState = {
   activeDiffTabId: null,
   activeTab: "books",
   bookDetailTab: "metadata",
+  libraryRecoveryOpen: false,
   lastActiveStaticTab: "books",
   coverStatus: {},
 };
@@ -171,6 +173,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case "SET_BOOK_DETAIL_TAB":
       return { ...state, bookDetailTab: action.payload };
+
+    case "SET_LIBRARY_RECOVERY_OPEN":
+      return { ...state, libraryRecoveryOpen: action.payload };
 
     case "SET_PROCESSING":
       return { ...state, isProcessing: action.payload };

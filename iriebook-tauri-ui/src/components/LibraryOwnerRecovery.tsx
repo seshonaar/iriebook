@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type EditorLibraryStatus } from "../bindings";
 import { useAppContext } from "../contexts/AppContext";
-import { setError, setLibraryView } from "../contexts/actions";
+import { setError, setLibraryRecoveryOpen, setLibraryView } from "../contexts/actions";
 import { Button } from "./ui/button";
 
 /** Explicit presentation reattachment to an observed Rust owner, never a switch. */
@@ -31,28 +31,35 @@ export function LibraryOwnerRecovery() {
       // previous folder or the previous catalog with the new folder.
       dispatch(setLibraryView(result.data.presentation_path, result.data.books,
         result.data.presentation_path !== state.selectedFolder ? (result.data.books.length ? 0 : null) : state.viewedBookIndex));
-      dispatch(setError(null)); setStatus(null);
+      dispatch(setError(null));
+      close();
     } catch (error) { setLocalError(String(error)); }
     finally { setBusy(false); }
   };
-  const ignore = () => {
+  const close = () => {
     setStatus(null);
     setLocalError(null);
+    void dispatch(setLibraryRecoveryOpen(false));
   };
   if (!state.selectedFolder) return null;
   return <section aria-label={t("editor.owner.title")} className="px-6 py-2" data-testid="library-owner-recovery">
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      disabled={busy || state.loading}
-      onClick={() => void inspect()}
-    >
-      {t("editor.owner.inspect")}
-    </Button>
+    <div className="flex flex-wrap items-center gap-2">
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        disabled={busy || state.loading}
+        onClick={() => void inspect()}
+      >
+        {t("editor.owner.inspect")}
+      </Button>
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={close}>
+        {t("editor.owner.close")}
+      </Button>
+    </div>
     {error && <div className="mt-2 space-y-2 text-sm">
       <p role="alert" className="text-destructive">{error}</p>
-      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={ignore}>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={close}>
         {t("editor.owner.ignore")}
       </Button>
     </div>}
@@ -65,7 +72,7 @@ export function LibraryOwnerRecovery() {
         <Button type="button" size="sm" disabled={busy || state.loading} onClick={() => void confirm()}>
           {t("editor.owner.confirm")}
         </Button>
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={ignore}>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={close}>
           {t("editor.owner.ignore")}
         </Button>
       </div>

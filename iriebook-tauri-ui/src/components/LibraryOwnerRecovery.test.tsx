@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands } from "../bindings";
 import { useAppContext, type AppState } from "../contexts/AppContext";
-import { setLibraryView } from "../contexts/actions";
+import { setLibraryRecoveryOpen, setLibraryView } from "../contexts/actions";
 import { LibraryOwnerRecovery } from "./LibraryOwnerRecovery";
 
 vi.mock("../contexts/AppContext", () => ({ useAppContext: vi.fn() }));
@@ -24,9 +24,16 @@ describe("explicit owner-status reattachment after an uncertain switch reply", (
     fireEvent.click(screen.getByRole("button", { name: "editor.owner.confirm" }));
     await waitFor(() => expect(dispatch).toHaveBeenCalledWith(setLibraryView("/actual", [], null)));
     expect(commands.editorialConfirmLibraryStatus).toHaveBeenCalledWith(status, "/previous");
-    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(dispatch).toHaveBeenCalledWith(setLibraryRecoveryOpen(false));
     expect(commands.scanBooks).not.toHaveBeenCalled();
   });
+  it("closes without inspecting or changing the display", () => {
+    render(<LibraryOwnerRecovery />);
+    fireEvent.click(screen.getByRole("button", { name: "editor.owner.close" }));
+    expect(dispatch).toHaveBeenCalledWith(setLibraryRecoveryOpen(false));
+    expect(commands.editorialInspectLibraryStatus).not.toHaveBeenCalled();
+  });
+
   it("ignores an inspected status without reattaching or switching", async () => {
     render(<LibraryOwnerRecovery />);
     fireEvent.click(screen.getByRole("button", { name: "editor.owner.inspect" }));
@@ -35,7 +42,8 @@ describe("explicit owner-status reattachment after an uncertain switch reply", (
     fireEvent.click(screen.getByRole("button", { name: "editor.owner.ignore" }));
 
     await waitFor(() => expect(screen.queryByText("/actual")).not.toBeInTheDocument());
-    expect(dispatch).not.toHaveBeenCalled();
+    expect(dispatch).toHaveBeenCalledWith(setLibraryRecoveryOpen(false));
+    expect(dispatch).not.toHaveBeenCalledWith(expect.objectContaining({ type: "SET_LIBRARY_VIEW" }));
     expect(commands.editorialConfirmLibraryStatus).not.toHaveBeenCalled();
   });
 

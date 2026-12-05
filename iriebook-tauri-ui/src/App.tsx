@@ -79,7 +79,7 @@ function AppContent() {
         onSelectFolder={handleSelectFolder}
         currentFolder={state.selectedFolder}
       />
-      <LibraryOwnerRecovery />
+      {state.libraryRecoveryOpen && <LibraryOwnerRecovery />}
       <div className={`container mx-auto max-w-full flex-1 flex flex-col ${state.activeTab === "translations" ? "overflow-hidden p-3 sm:p-4" : "overflow-auto p-6 lg:p-10"}`}>
         {/* Error Display */}
         {state.error && (

@@ -102,6 +102,11 @@ export const setBookDetailTab = (tab: BookDetailTab) => ({
   payload: tab,
 });
 
+export const setLibraryRecoveryOpen = (open: boolean) => ({
+  type: "SET_LIBRARY_RECOVERY_OPEN" as const,
+  payload: open,
+});
+
 // ============================================================================
 // Processing
 // ============================================================================
@@ -231,6 +236,7 @@ export type AppAction =
   | ReturnType<typeof setError>
   | ReturnType<typeof setActiveTab>
   | ReturnType<typeof setBookDetailTab>
+  | ReturnType<typeof setLibraryRecoveryOpen>
   | ReturnType<typeof setProcessing>
   | ReturnType<typeof setProcessingMode>
   | ReturnType<typeof setProcessingProgress>

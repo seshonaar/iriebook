@@ -9,9 +9,11 @@ import {
   DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
 import { AboutDialog } from "./AboutDialog";
-import { FolderOpenIcon, XIcon, HelpCircleIcon, DownloadIcon, BookOpenIcon } from "lucide-react";
+import { FolderOpenIcon, XIcon, HelpCircleIcon, DownloadIcon, BookOpenIcon, ShieldAlertIcon } from "lucide-react";
 import { commands } from "../bindings";
 import { toast } from "sonner";
+import { useAppContext } from "../contexts/AppContext";
+import { setLibraryRecoveryOpen } from "../contexts/actions";
 
 interface MenuBarProps {
   onSelectFolder?: () => void;
@@ -20,6 +22,7 @@ interface MenuBarProps {
 
 export function MenuBar({ onSelectFolder, currentFolder }: MenuBarProps) {
   const { t } = useTranslation();
+  const { dispatch } = useAppContext();
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
 
   const handleOpenWorkspace = async () => {
@@ -106,6 +109,13 @@ export function MenuBar({ onSelectFolder, currentFolder }: MenuBarProps) {
             <DropdownMenuItem onClick={handleOpenAuthoringGuide}>
               <BookOpenIcon className="mr-2 h-4 w-4" />
               {t('menu.help.authoringGuide')}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={() => void dispatch(setLibraryRecoveryOpen(true))}
+              disabled={!currentFolder}
+            >
+              <ShieldAlertIcon className="mr-2 h-4 w-4" />
+              {t('menu.help.libraryRecovery')}
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setAboutDialogOpen(true)}>
