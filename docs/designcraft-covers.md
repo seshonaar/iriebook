@@ -1058,6 +1058,27 @@ Designs created before this change keep their old style. Set their **Back
 Blurb** paragraph style to justified with 8 pt space after, or create a new
 design from the starter.
 
+### Blurb outer glow (2026-12-05)
+
+The Back Blurb text frame now carries an object-level **Dark Gold** outer glow:
+`size 80 pt`, `spread 40%`, `opacity 100%`, `mode Normal`, colour
+`Dark Gold` (CMYK 0/40/90/55). The paragraph fill stays **Bright Gold** and the
+character stroke stays `Ink` at weight 0, so the glow only darkens the area
+outside the glyphs.
+
+DesignCraft 0.22’s effect extent is cropped to the text plus the spread: a large
+`size` with `spread 100%` produces a sharp spread and no blur, while a large
+`size` with a partial spread produces the soft halo. The starter, the `default`
+and `default6` workspace designs, and the archive test were updated. The earlier
+0.6 pt centred stroke was reverted because it ate into the gold fill.
+
+The archive test pins the swatch, size, spread, opacity, and the unchanged
+Bright Gold fill. Lab renders on the actual Romanian wrap art are under
+`../devlogs/2026-12-05-blurb-glow-lab/`; `final-glow-compare.png` is the chosen
+80/40 glow against the baseline. E2E acceptance for the asset change is pending.
+This is a scoped style change, not a milestone seal; the milestone decomposition
+seal remains `0aca2a5`.
+
 ### Review and seal status (2026-12-04)
 
 The volatility-based decomposition reviewer approved `e2c1252` at HEAD
