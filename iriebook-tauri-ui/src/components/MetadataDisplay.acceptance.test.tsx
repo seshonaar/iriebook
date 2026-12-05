@@ -1,0 +1,91 @@
+//! Acceptance for the compact book-detail toolbar.
+//!
+//! Complements `MetadataDisplay.test.tsx` with the remaining surface: the
+//! pencil keeps an sr-only accessible label for the native script selector, and
+//! all three tabs switch to their panes in the toolbar order.
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AppProvider } from "../contexts/AppContext";
+import type { BookMetadata } from "../bindings";
+import { MetadataDisplay } from "./MetadataDisplay";
+
+vi.mock("./BookCoverTab", () => ({
+  BookCoverTab: () => <div data-testid="book-cover-tab" />,
+}));
+
+vi.mock("./CoverImage", () => ({
+  CoverImage: () => <div data-testid="cover-image" />,
+}));
+
+const metadata = {
+  title: "Quiet Harbour",
+  author: "A. Writer",
+} as BookMetadata;
+
+async function renderDisplay() {
+  await act(async () => {
+    render(
+      <AppProvider>
+        <MetadataDisplay
+          bookPath="/tmp/book.md"
+          coverImagePath="/tmp/book/cover.jpg"
+          workspaceRoot="/tmp/workspace"
+          metadata={metadata}
+          onReplaceCover={vi.fn()}
+          onEdit={vi.fn()}
+        />
+      </AppProvider>
+    );
+  });
+}
+
+/// Labels may arrive translated or as i18n keys depending on test load order;
+/// the stable facts are three tabs with the cover trigger second.
+function assertOrder(tabs: HTMLElement[]) {
+  expect(tabs).toHaveLength(3);
+  expect(tabs[1]).toBe(screen.getByTestId("cover-panel-open"));
+  expect(tabs[0].textContent?.toLowerCase()).toContain("metadata");
+  expect(tabs[2].textContent?.toLowerCase()).toContain("pdf");
+}
+
+describe("MetadataDisplay toolbar acceptance", () => {
+  afterEach(cleanup);
+
+  it("keeps the Edit Metadata label sr-only inside the floating pencil", async () => {
+    await renderDisplay();
+
+    const view = screen.getByTestId("metadata-view");
+    const pencil = within(view).getByRole("button", {
+      name: "books.viewer.editMetadata",
+    });
+    const label = within(pencil).getByText("books.viewer.editMetadata");
+
+    expect(pencil).toHaveClass("absolute", "right-0", "top-0");
+    expect(label).toHaveClass("sr-only");
+    expect(pencil.parentElement).toBe(view);
+  });
+
+  it("switches Metadata, Cover, and PDF Profile panes in the toolbar order", async () => {
+    const user = userEvent.setup();
+    await renderDisplay();
+
+    const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
+    assertOrder(tabs);
+
+    expect(screen.getByTestId("metadata-view")).toBeInTheDocument();
+
+    await user.click(tabs[1]);
+    expect(screen.getByTestId("book-cover-tab")).toBeInTheDocument();
+    expect(screen.queryByTestId("metadata-view")).not.toBeInTheDocument();
+
+    await user.click(tabs[2]);
+    expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
+    expect(screen.getByText("PDF embedded cover")).toBeInTheDocument();
+
+    await user.click(tabs[0]);
+    expect(screen.getByTestId("metadata-view")).toBeInTheDocument();
+    expect(screen.queryByTestId("book-cover-tab")).not.toBeInTheDocument();
+  });
+});
