@@ -67,11 +67,7 @@
   },
   "state": {
     "preview": "Preview only",
-    "adopted": "Adopted as ebook cover",
-    "bookRootCover": "Book-root cover.jpg",
-    "noCover": "No effective ebook cover",
-    "legacyPresent": "Legacy PDF-profile artwork present",
-    "legacyAbsent": "No legacy PDF-profile artwork"
+    "adopted": "Adopted as ebook cover"
   },
   "wrap": {
     "title": "Paperback wrap",

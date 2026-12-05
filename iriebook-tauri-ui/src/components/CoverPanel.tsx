@@ -879,19 +879,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           <span data-testid="cover-adoption-state" data-state={adoption}>
             {adoption === "adopted" ? t("cover.state.adopted") : t("cover.state.preview")}
           </span>
-          <span data-testid="cover-effective-cover" data-state={panel?.effective_cover ?? "none"}>
-            {panel?.effective_cover === "book_root"
-              ? t("cover.state.bookRootCover")
-              : t("cover.state.noCover")}
-          </span>
-          <span
-            data-testid="cover-legacy-profile-artwork"
-            data-state={panel?.legacy_profile_artwork ?? "absent"}
-          >
-            {panel?.legacy_profile_artwork === "present"
-              ? t("cover.state.legacyPresent")
-              : t("cover.state.legacyAbsent")}
-          </span>
         </div>
       </section>}
 

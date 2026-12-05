@@ -358,8 +358,8 @@ describe("CoverPanel", () => {
     expect(screen.queryByTestId("cover-print-setup")).not.toBeInTheDocument();
     expect(screen.getByTestId("cover-use-as-ebook")).toHaveAccessibleName("Use as ebook cover");
     expect(screen.getByTestId("cover-design-select")).toBeInTheDocument();
-    expect(screen.getByTestId("cover-effective-cover")).toHaveAttribute("data-state", "book_root");
-    expect(screen.getByTestId("cover-legacy-profile-artwork")).toHaveAttribute("data-state", "absent");
+    expect(screen.queryByTestId("cover-effective-cover")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cover-legacy-profile-artwork")).not.toBeInTheDocument();
     expect(screen.getByTestId("cover-adoption-state")).toHaveAttribute("data-state", "preview");
     await screen.findByRole("option", { name: /Draft2Digital/ });
     await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
