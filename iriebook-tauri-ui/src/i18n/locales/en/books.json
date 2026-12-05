@@ -57,7 +57,6 @@
     "loading": "Loading book details...",
     "editMetadata": "Edit Metadata",
     "viewMetadata": "View Metadata",
-    "viewBook": "View Book",
     "replaceCover": "Click to change cover",
     "noCover": "No cover image available",
     "coverNotFound": "Cover not found",
