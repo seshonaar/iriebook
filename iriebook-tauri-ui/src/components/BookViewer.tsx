@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { commands, type BookMetadata, type BookInfo } from "../bindings";
 import { MetadataDisplay } from "./MetadataDisplay";
 import { MetadataEditor } from "./MetadataEditor";
-import { PublicationPanel } from "./editor/PublicationPanel";
 import { useAppContext } from "../contexts/AppContext";
 import { setCoverStatus } from "../contexts/actions";
 
@@ -155,24 +154,6 @@ export function BookViewer({
         )}
       </div>
 
-      {book.identity?.type === "translation" && workspaceRoot && (
-        <details className="mt-6 rounded-xl border bg-background/40 p-4" data-testid="book-publication-readiness">
-          <summary className="cursor-pointer list-none [&::-webkit-details-marker]:hidden">
-            <span className="text-sm font-semibold">{t("translation.publication.title")}</span>
-            <span className="ml-2 hidden text-xs text-muted-foreground sm:inline">{t("translation.publication.description")}</span>
-          </summary>
-          <div className="native-actions mt-4">
-            <PublicationPanel
-              bookPath={book.path}
-              libraryPath={workspaceRoot}
-              active
-              disabled={false}
-              dirty={false}
-              revision=""
-            />
-          </div>
-        </details>
-      )}
     </div>
   );
 }
