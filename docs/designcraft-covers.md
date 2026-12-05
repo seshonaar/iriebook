@@ -1068,9 +1068,11 @@ outside the glyphs.
 
 DesignCraft 0.22’s effect extent is cropped to the text plus the spread: a large
 `size` with `spread 100%` produces a sharp spread and no blur, while a large
-`size` with a partial spread produces the soft halo. The starter, the `default`
-and `default6` workspace designs, and the archive test were updated. The earlier
-0.6 pt centred stroke was reverted because it ate into the gold fill.
+`size` with a partial spread produces the soft halo. The starter generator now
+creates the Dark Gold swatch and applies the same glow, so regenerating the
+starter preserves it. The starter, the `default` and `default6` workspace
+designs, and the archive test were updated. The earlier 0.6 pt centred stroke
+was reverted because it ate into the gold fill.
 
 The archive test pins the swatch, size, spread, opacity, and the unchanged
 Bright Gold fill. Lab renders on the actual Romanian wrap art are under

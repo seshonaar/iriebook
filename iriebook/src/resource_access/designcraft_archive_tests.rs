@@ -194,6 +194,8 @@ fn the_bundled_starter_gives_the_blurb_a_dark_gold_outer_glow() {
         .expect("Dark Gold swatch");
     assert_eq!(dark_gold["value"]["kind"], "color");
     assert_eq!(dark_gold["value"]["color"]["model"], "cmyk");
-    assert_eq!(dark_gold["value"]["color"]["k"], 0.55);
-    assert_eq!(dark_gold["value"]["color"]["y"], 0.90);
+    assert_eq!(dark_gold["value"]["color"]["c"].as_f64(), Some(0.0));
+    assert_eq!(dark_gold["value"]["color"]["m"].as_f64(), Some(0.40));
+    assert_eq!(dark_gold["value"]["color"]["k"].as_f64(), Some(0.55));
+    assert_eq!(dark_gold["value"]["color"]["y"].as_f64(), Some(0.90));
 }
