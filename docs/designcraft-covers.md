@@ -917,8 +917,10 @@ a single-line **Variable name** and a multiline **Value**; **Add variable**
 appends a row, **Save variables** replaces the file, and blank rows are ignored
 so an unused row does not block a save. Each row's remove action is a trash icon
 floating at the top-right of the **Value** field; it appears on hover or keyboard
-focus and is always visible on small screens. The section is profile-independent
-because the same merge values feed the ebook and print paths.
+focus and is always visible on small screens. While hidden it is pointer-inert,
+so a stray click over the field cannot remove a row. The section is
+profile-independent because the same merge values feed the ebook and print
+paths.
 
 Storage and policy are split:
 
@@ -954,6 +956,13 @@ staleness; the CoverPanel widget suite covers rendering existing rows, adding
 and saving a multiline value, dirty state, and the invalid-file escape hatch.
 The workspace Rust suite, frontend suite, Clippy, and the starter checks are
 green.
+
+Review (2026-12-05): the decomposition reviewer approved `babfa60` as a clean
+presentation change with row removal still owned by the parent callback.
+Follow-up `ffefb7e` added the pointer-events guard for the stray-click
+observation; the hidden action is now inert until revealed. Native acceptance
+for the floating trash action is still pending. This is a slice approval, not a
+milestone seal; the milestone decomposition seal remains `0aca2a5`.
 
 ## Preview progress and responsive rendering (2026-12-04)
 
