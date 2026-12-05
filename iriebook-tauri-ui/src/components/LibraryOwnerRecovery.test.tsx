@@ -27,6 +27,18 @@ describe("explicit owner-status reattachment after an uncertain switch reply", (
     expect(dispatch).toHaveBeenCalledTimes(2);
     expect(commands.scanBooks).not.toHaveBeenCalled();
   });
+  it("ignores an inspected status without reattaching or switching", async () => {
+    render(<LibraryOwnerRecovery />);
+    fireEvent.click(screen.getByRole("button", { name: "editor.owner.inspect" }));
+    await screen.findByText("/actual");
+
+    fireEvent.click(screen.getByRole("button", { name: "editor.owner.ignore" }));
+
+    await waitFor(() => expect(screen.queryByText("/actual")).not.toBeInTheDocument());
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(commands.editorialConfirmLibraryStatus).not.toHaveBeenCalled();
+  });
+
   it("a stale confirmation leaves selection unchanged and requires another explicit inspection", async () => {
     vi.mocked(commands.editorialConfirmLibraryStatus).mockResolvedValue({ status: "error", error: "Ownership changed after inspection" });
     render(<LibraryOwnerRecovery />);

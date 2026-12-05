@@ -161,7 +161,8 @@
   "owner": {
     "title": "Library owner recovery",
     "inspect": "Inspect active library",
-    "confirm": "Use inspected active library",
+    "confirm": "Accept active library",
+    "ignore": "Ignore",
     "explanation": "If a library-switch reply was lost, review the actual active owner before reconnecting this display. Confirmation does not switch libraries, settle input, or select checkpoints. Retained editors keep their wording and require their own explicit reconnect.",
     "displayed": "Displayed library",
     "actual": "Actual active library"

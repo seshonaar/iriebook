@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { commands, type EditorLibraryStatus } from "../bindings";
 import { useAppContext } from "../contexts/AppContext";
 import { setError, setLibraryView } from "../contexts/actions";
+import { Button } from "./ui/button";
 
 /** Explicit presentation reattachment to an observed Rust owner, never a switch. */
 export function LibraryOwnerRecovery() {
@@ -34,16 +35,40 @@ export function LibraryOwnerRecovery() {
     } catch (error) { setLocalError(String(error)); }
     finally { setBusy(false); }
   };
+  const ignore = () => {
+    setStatus(null);
+    setLocalError(null);
+  };
   if (!state.selectedFolder) return null;
-  return <section aria-label={t("editor.owner.title")} className="px-6 py-2">
-    <button type="button" disabled={busy || state.loading} onClick={() => void inspect()}>{t("editor.owner.inspect")}</button>
-    {error && <p role="alert">{error}</p>}
-    {status && <div role="status">
-      <p>{t("editor.owner.explanation")}</p>
+  return <section aria-label={t("editor.owner.title")} className="px-6 py-2" data-testid="library-owner-recovery">
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      disabled={busy || state.loading}
+      onClick={() => void inspect()}
+    >
+      {t("editor.owner.inspect")}
+    </Button>
+    {error && <div className="mt-2 space-y-2 text-sm">
+      <p role="alert" className="text-destructive">{error}</p>
+      <Button type="button" variant="outline" size="sm" disabled={busy} onClick={ignore}>
+        {t("editor.owner.ignore")}
+      </Button>
+    </div>}
+    {status && <div role="status" className="mt-2 space-y-2 text-sm">
+      <p className="max-w-3xl text-muted-foreground">{t("editor.owner.explanation")}</p>
       <p>{t("editor.owner.displayed")}: <code>{state.selectedFolder}</code></p>
       <p>{t("editor.owner.actual")}: <code>{status.library_path}</code></p>
-      <code>{status.generation}</code>
-      <button type="button" disabled={busy || state.loading} onClick={() => void confirm()}>{t("editor.owner.confirm")}</button>
+      <code className="block text-xs text-muted-foreground">{status.generation}</code>
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" size="sm" disabled={busy || state.loading} onClick={() => void confirm()}>
+          {t("editor.owner.confirm")}
+        </Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={ignore}>
+          {t("editor.owner.ignore")}
+        </Button>
+      </div>
     </div>}
   </section>;
 }
