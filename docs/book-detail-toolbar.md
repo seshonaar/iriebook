@@ -34,8 +34,11 @@ disk.
 - Tab persistence commit `5a3c592`; decomposition approved at observed HEAD
   `d8f6834`. `AppState.bookDetailTab` was confirmed as the right owner because
   the choice is navigation state, not a book fact, and the viewer/component
-  lifetime is shorter than the requirement. Native acceptance is still pending;
-  `f6c4c11` is scoped to the toolbar only.
+  lifetime is shorter than the requirement. E2E accepted it with test commit
+  `be59812`: Cover and PDF Profile stay active when the viewer remounts with a
+  different `bookPath`, and the toolbar checks remain green. Fresh counts:
+  MetadataDisplay + AppContext + acceptance 43/43, full frontend 357/357.
+  Scoped acceptance for `0f90b9e` + `5a3c592`.
 - Non-blocking follow-ups recorded: if a fourth tab appears, derive the
   vocabulary from one exported `BOOK_DETAIL_TABS` tuple; per-book memory, if
   ever wanted, belongs in a book-keyed map in the same session state; disk
