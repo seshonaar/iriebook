@@ -32,8 +32,5 @@
       "authorRequired": "Author is required",
       "positionInvalid": "Position must be a number"
     }
-  },
-  "pdfProfile": {
-    "coverNote": "Generated PDFs embed the book's cover image."
   }
 }

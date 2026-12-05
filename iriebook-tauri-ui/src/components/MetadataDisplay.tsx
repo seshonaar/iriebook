@@ -450,10 +450,6 @@ export function MetadataDisplay({
             >
               Edit profile.json
             </Button>
-
-            <p className="text-sm text-gray-600" data-testid="pdf-cover-note">
-              {t("metadata.pdfProfile.coverNote")}
-            </p>
           </div>
         </TabsContent>
     </Tabs>
