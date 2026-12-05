@@ -35,10 +35,13 @@ the shell branch deliberately rather than adding nested top padding.
 
 Commit `f13cad6` changed the non-translation branch from `p-6 lg:p-10` to the
 values above. The decomposition reviewer confirmed it as presentation-only and
-the shell as the right owner. E2E accepted it with test commit `46c30e1`:
+the shell as the right owner. E2E accepted it with test commit `5a1d7be`:
 non-translation uses `pt-3`/`lg:pt-4` with unchanged horizontal/bottom padding,
 translation keeps `p-3 sm:p-4`, and Books/Cover designs/Changes/Analysis share
-the wrapper. Fresh counts: spacing acceptance 2/2, full frontend 382/382.
+the wrapper. The initial `46c30e1` test read the shell with `node:fs`, which
+broke `tsc`; `5a1d7be` switched to the Vite `?raw` import and re-ran the checks.
+Fresh counts: spacing acceptance 2/2, full frontend 387/387, `tsc --noEmit`
+clean, and `npm run build` green.
 jsdom cannot produce layout pixels, so the acceptance pins the class contract
 and Tailwind scale rather than screenshots; a native screenshot pass remains
 available if pixel-level proof is required. This is a scoped acceptance, not a
