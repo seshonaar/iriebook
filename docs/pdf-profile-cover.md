@@ -49,5 +49,8 @@ panel 24/24, design library 25/25, cover artwork 8/8, frontend 388/388, `tsc`
 and build green. Native scripts were syntax-checked, not replayed through
 tauri-driver. The full workspace passes with three pre-existing real-git-clone
 "Editor checkpoints are missing" tests excluded; they fail identically at
-`51ef487`. This is a scoped acceptance, not a milestone seal; the milestone
-decomposition seal remains `0aca2a5`.
+`51ef487`. The decomposition reviewer approved the net `875a596 + 5e7178e`
+chain with no placement change; removing the transient note needed no new seal.
+E2E gave its explicit scoped sign-off for the same chain. This is a scoped
+acceptance, not a milestone seal; the milestone decomposition seal remains
+`0aca2a5`.
