@@ -27,8 +27,15 @@ disk.
 
 - Layout commit `0f90b9e`; decomposition approved as a presentation-only change.
 - Follow-ups on the earlier secondary-detail removal were closed in `bf3dc23`.
-- Tab persistence commit `5a3c592`; decomposition review and native acceptance
-  are pending.
+- Tab persistence commit `5a3c592`; decomposition approved at observed HEAD
+  `d8f6834`. `AppState.bookDetailTab` was confirmed as the right owner because
+  the choice is navigation state, not a book fact, and the viewer/component
+  lifetime is shorter than the requirement. Native acceptance is still pending.
+- Non-blocking follow-ups recorded: if a fourth tab appears, derive the
+  vocabulary from one exported `BOOK_DETAIL_TABS` tuple; per-book memory, if
+  ever wanted, belongs in a book-keyed map in the same session state; disk
+  persistence, if requested, belongs in the existing session persistence; the
+  Metadata/PDF Profile literals remain a separate i18n pass.
 - The tab labels **Metadata** and **PDF Profile** are still literals; Cover uses
   `t("cover.open")`. Externalizing the remaining two is a separate i18n pass.
 - Milestone decomposition seal remains `0aca2a5`.
