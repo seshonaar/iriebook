@@ -176,11 +176,10 @@ with or without a template.
 - **Ebook:** preview just the front, cropped to trim. This requires only a template
   and that edition's metadata. **Use as ebook cover** explicitly adopts the preview
   through the existing cover replacement workflow. Losing a render or declining
-  adoption must leave the existing cover intact. Preserve observed EPUB behavior:
-  book-root `cover.jpg` is effective; per-profile artwork remains separate legacy
-  PDF-profile artwork, and no profile override is active. Do not claim a root
-  replacement changed a profile override. Print-only overset or spine safety must
-  not block an otherwise valid ebook front.
+  adoption must leave the existing cover intact. Preserve observed behavior:
+  book-root `cover.jpg` is the only embedded ebook cover for both EPUB and PDF;
+  PDF profiles carry no artwork and no profile override exists. Print-only overset
+  or spine safety must not block an otherwise valid ebook front.
 - **Paperback:** select a print setup, preview the wrap, and explicitly export one
   front–spine–back PDF. Generating the wrap never changes the ebook cover. Its trim
   size must agree with the interior; use the final interior page count, including
@@ -261,25 +260,22 @@ id-less transform request is refused.
 
 ### Existing cover concepts
 
-Preserve the observed ebook precedence: Pandoc's explicit EPUB cover is the
-book-root `cover.jpg`. There is no live PDF-profile EPUB override today;
-`CoverProfile.override_epub_cover` and `file::resolve_pdf_cover_path` are
-unexercised/dormant, and `PrintCoverProfile` is unread legacy. None of them may
-be activated by this milestone. Do not implement a new override policy, and do
-not delete or migrate the live per-profile `cover.jpg` / `printcover.jpg`
-artwork.
+The only embedded ebook cover is the book-root `cover.jpg`. Pandoc's explicit
+EPUB cover and the generated PDF cover both resolve to that file; PDF profiles
+own page geometry, identifier display, and title-page typography, never artwork.
+There is no profile override policy, no `CoverProfile`, no `PrintCoverProfile`,
+and no `file::resolve_pdf_cover_path`.
+
+Per-profile `cover.jpg` / `printcover.jpg` files may still exist in older book
+folders. They are inert legacy files: nothing reads, writes, or migrates them,
+and they never override the book-root cover. The PDF Profile tab no longer
+offers cover slots or replacement commands; it states that generated PDFs embed
+the book cover.
 
 A read-only effective-cover projection still decides what is effective: the
-book-root cover for EPUB, with per-profile artwork retained as a legacy fact.
-React consumes only the projection's effective path to enable adoption; the
-former effective-cover and legacy-artwork status labels were removed from the
-panel on 2026-12-05 because they were informational, not actionable. Publication
-still resolves book-root `cover.jpg` directly through Pandoc; behaviour matches
-while the root cover is the only live rule. If a live precedence change is
-introduced, publication must consume the same projection rather than inventing
-one. The DesignCraft wrap PDF is separate from both and never writes
-`printcover.jpg`. `PrintCoverProfile` is deprecated and scheduled for removal in
-a dedicated cleanup; it has no milestone role.
+book-root cover for both outputs. React consumes only the projection's effective
+path to enable adoption; the former effective-cover label was removed from the
+panel on 2026-12-05. The DesignCraft wrap PDF is separate from both cover paths.
 
 ### Ports and workflow preconditions
 
@@ -434,7 +430,7 @@ an explicit operator input behind the InteriorFacts port.
 
 Deterministic legacy cover acceptance uses real JPEG bytes at book-root
 `cover.jpg`; adoption is compared on decoded pixels with a stated JPEG tolerance,
-not byte equality. A separate `printcover.jpg` sentinel proves legacy
+not byte equality. A separate `printcover.jpg` sentinel proves inert legacy
 PDF-profile artwork is untouched.
 
 ### Readiness handoff gate
@@ -505,10 +501,10 @@ owed. No native run starts before that handoff.
   pinned Cover panel controls exist. A scoped native journey passed on an
   overlapping revision (handoff `19f1aac`, test-only `51c3b8b`), but it has no
   pinned SHA and was not a seal. Later pinned native evidence supersedes it.
-- Coordinator clarification integrated: observed EPUB precedence remains the
-  book-root `cover.jpg`; there is no live profile override, and per-profile
-  artwork stays labelled legacy PDF-profile artwork without migration. The
-  contract now distinguishes the authored template baseline declaration from the
+- Coordinator clarification integrated: observed EPUB and PDF precedence is the
+  book-root `cover.jpg`; PDF profiles carry no artwork and no profile override
+  exists. Legacy per-profile files are inert and are not migrated. The contract
+  now distinguishes the authored template baseline declaration from the
   engine-owned target printer geometry, and InteriorFacts carries typed facts
   through its adapter rather than React policy.
 - The independent acceptance plan is recorded at
@@ -1179,10 +1175,10 @@ translation books (`6ba0026`), and the Cover panel's EPUB section no longer
 prints the effective-cover label (`Book-root cover.jpg` / `No effective ebook
 cover`) or the legacy PDF-profile artwork state (`3e92e51`). The adoption state
 (`Preview only` / `Adopted as ebook cover`) remains. The four now-unused
-`cover.state` strings were removed. `CoverPanelState.effective_cover` and
-`.legacy_profile_artwork` remain in the serialized state as documented
-diagnostics: the effective path drives adoption, and the precedence projection
-still owns both facts. `PublicationPanel` remains in the tree but is dormant;
+`cover.state` strings were removed. `CoverPanelState.effective_cover` remains in
+the serialized state as a documented diagnostic: the effective path drives
+adoption. `.legacy_profile_artwork` was later removed with the per-profile
+artwork cleanup (see below). `PublicationPanel` remains in the tree but dormant;
 its owner, re-mount condition, and active tests are recorded in
 `publication-readiness.md`. Decomposition approved
 both commits as clean presentation removals with no layer or ownership change;
@@ -1197,3 +1193,23 @@ because the delta is DOM-only and the backend/publication workflow is unchanged.
 Evidence: `../devlogs/2026-12-05-secondary-cover-detail-hides-acceptance.md`.
 This is a scoped acceptance, not a milestone seal; the milestone decomposition
 seal remains `0aca2a5`.
+
+### PDF profile artwork removal (2026-12-05)
+
+PDF profiles no longer own covers. The PDF Profile tab dropped the **PDF
+embedded cover** and **Print cover** slots and their replacement command;
+`PdfProfileState` now carries only profile selection, dimensions, identifier
+display, and the `profile.json` path. The generated PDF still embeds the
+book-root `cover.jpg`, and Pandoc resolves it directly.
+
+The dead profile-cover storage surface was removed with the UI: `CoverProfile`,
+`PrintCoverProfile`, `ProfileCoverSource`, `PdfProfileImageKind`,
+`file::resolve_pdf_cover_path`, `get_pdf_profile_image_file`,
+`replace_pdf_profile_image`, and the `replace_book_pdf_profile_image` command.
+The effective-cover projection no longer reports `LegacyProfileArtwork`; the
+book-root cover is the single precedence fact.
+
+Existing per-profile `cover.jpg` / `printcover.jpg` files are inert legacy data.
+They are not read, written, or deleted by this cleanup. A guard test seeds both
+the root cover and a profile cover and asserts Pandoc resolves the root.
+

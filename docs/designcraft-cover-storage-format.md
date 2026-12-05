@@ -31,8 +31,8 @@ path, the DesignCraft executable path, or a temporary merge CSV.
 | `.iriebook/covers/.gitignore` | yes | Local ignore rules for generated artifacts and lock/temporary files |
 
 Generated exports, previews, and stages are book-local transient artifacts. They
-are not the ebook cover and are not written to `cover.jpg` or the PDF profile's
-`printcover.jpg`. The config is the portable, versioned book data; the design is
+are not the ebook cover and are not written to `cover.jpg` or any legacy PDF
+profile artwork. The config is the portable, versioned book data; the design is
 portable through the workspace.
 `cover_store` acquires `.write.lock` for config writes and writes the
 local `.gitignore` on the first cover-folder use, covering `exports/`,
@@ -233,14 +233,13 @@ print setup, PDF standard,
   regenerable. `previews/front.json` records the design, front-artwork, and
   `CoverMetadataSnapshot` SHA-256 used for the stored front; a missing metadata
   digest, as in records written before the variable editor, is treated as stale.
-- `PrintCoverProfile` is deprecated and scheduled for removal in a dedicated
-  cleanup; it has no milestone role and never becomes a second print-cover
-  source here.
-- Generating a wrap never changes the effective ebook cover or
-  `printcover.jpg`.
-- The effective ebook cover remains the observed book-root `cover.jpg`.
-  Per-profile `cover.jpg` / `printcover.jpg` artwork is labelled separately as
-  legacy PDF-profile artwork. No new override policy is introduced.
+- `PrintCoverProfile` no longer exists; it was removed with the per-profile
+  artwork cleanup. PDF profiles never become a second print-cover source.
+- Generating a wrap never changes the effective ebook cover or any inert legacy
+  profile artwork.
+- The effective ebook cover is the book-root `cover.jpg` for both EPUB and PDF.
+  Per-profile `cover.jpg` / `printcover.jpg` files may exist in older books but
+  are inert: nothing reads, writes, or deletes them.
 
 ## Freshness
 
@@ -268,10 +267,11 @@ compare individual fields.
   choosing or removing raw artwork never touches it.
 - `cover-wrap.jpg` at the book root is the full raw artwork with no spine trace.
   It is installed by the same choose action under the wrap row.
-- A PDF profile's `cover.jpg` / `printcover.jpg` remain that profile's artwork.
+- A PDF profile's `cover.jpg` / `printcover.jpg`, when present from older books,
+  are inert legacy artwork. The PDF Profile tab has no cover slots and generated
+  PDFs embed the book-root `cover.jpg`.
 - `.iriebook/covers/exports/wrap.pdf` is a separate paperback wrap artifact.
-- `PrintCoverProfile` is deprecated, scheduled for removal, and has no role in
-  this format.
+- `PrintCoverProfile` was removed and has no role in this format.
 
 The bundled starter is a design source only: its bytes create a workspace
 design. The descriptor that registered a matching book-local print setup

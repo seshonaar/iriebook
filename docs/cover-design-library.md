@@ -461,7 +461,6 @@ pub struct CoverPanelState {
     pub export_state: String,
     pub last_export: Option<CoverLastExportView>,
     pub effective_cover: EffectiveEbookCover,
-    pub legacy_profile_artwork: LegacyProfileArtwork,
     pub effective_cover_path: Option<String>,
     pub preview_path: Option<String>,
     pub preview_revision: Option<String>,
@@ -473,6 +472,10 @@ pub struct CoverPanelState {
 `design_sha256`. `CoverSetupInput.template_source` is removed. The
 `create_template`, `refresh_template`, and `import_template` functions are
 removed; `can_create_starter` leaves the panel state.
+
+PDF profiles carry no artwork. The projection exposes only the effective
+book-root cover; legacy per-profile `cover.jpg` / `printcover.jpg` files are
+inert and are not represented in `CoverPanelState`.
 
 ## Merge wire for image slots
 
