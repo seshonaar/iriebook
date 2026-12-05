@@ -1058,6 +1058,19 @@ Designs created before this change keep their old style. Set their **Back
 Blurb** paragraph style to justified with 8 pt space after, or create a new
 design from the starter.
 
+### Blurb contrast stroke (2026-12-05)
+
+The starter's **Back Blurb** style keeps its Bright Gold fill and now adds a
+0.6 pt stroke in a new named **Dark Gold** swatch (CMYK 0/40/90/55), a dark
+brown gold. The outline gives the gold text contrast against light or busy cover
+art without changing its fill or emphasis. The bundled starter, the `default`
+and `default6` workspace designs, and the archive test were updated.
+
+The archive test pins the `Dark Gold` swatch name, the 0.6 pt weight, and the
+CMYK value. A starter wrap render showed the outline on the back panel; E2E
+acceptance for the asset change is pending. This is a scoped style change, not
+a milestone seal; the milestone decomposition seal remains `0aca2a5`.
+
 ### Review and seal status (2026-12-04)
 
 The volatility-based decomposition reviewer approved `e2c1252` at HEAD

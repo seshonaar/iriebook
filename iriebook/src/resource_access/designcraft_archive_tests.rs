@@ -140,3 +140,27 @@ fn the_bundled_starter_paints_the_blurb_in_the_title_gold() {
         "the blurb must use the same gold as the title stroke"
     );
 }
+
+#[test]
+fn the_bundled_starter_strokes_the_blurb_in_dark_gold() {
+    let document = bundled_starter_document();
+    let styles = document["styles"]["paragraph"].as_array().unwrap();
+    let blurb = styles
+        .iter()
+        .find(|style| style["name"] == "Back Blurb")
+        .unwrap();
+
+    assert_eq!(blurb["chars"]["stroke"], "Dark Gold");
+    assert_eq!(blurb["chars"]["strokeWeight"], 0.6);
+
+    let dark_gold = document["swatches"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|swatch| swatch["name"] == "Dark Gold")
+        .expect("Dark Gold swatch");
+    assert_eq!(dark_gold["value"]["kind"], "color");
+    assert_eq!(dark_gold["value"]["color"]["model"], "cmyk");
+    assert_eq!(dark_gold["value"]["color"]["k"], 0.55);
+    assert_eq!(dark_gold["value"]["color"]["y"], 0.90);
+}

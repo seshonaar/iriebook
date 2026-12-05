@@ -42,7 +42,8 @@ and the book's `cover.yaml`:
 - **Author** comes from the edition metadata.
 - **Blurb** comes from `blurb.md` beside the manuscript. The starter's blurb
   style is justified by default, leaves 8 pt after each paragraph, and paints
-  the text in the same **Bright Gold** as the title stroke, so no marker is
+  the text in the same **Bright Gold** as the title stroke, with a **Dark Gold**
+  (dark-brown) 0.6 pt outline for contrast against the cover art. No marker is
   needed for ordinary prose. It is the only field with rich-text
   markup today: start a paragraph with `[left]`, `[center]`, `[right]`, or
   `[justify]` to override the default, and use `**bold**` or `*italic*` inside
