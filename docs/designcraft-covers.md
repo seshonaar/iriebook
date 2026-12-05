@@ -1147,3 +1147,23 @@ replay was not required because the delta is presentation-only and the backend
 path is unchanged. Evidence: `../devlogs/2026-12-04-cover-source-toggle-acceptance.md`.
 This is a scoped acceptance, not a milestone seal; the milestone decomposition
 seal remains `0aca2a5`.
+
+### Secondary detail cleanup (2026-12-05)
+
+The book viewer no longer mounts the **Publication readiness** details box for
+translation books (`6ba0026`), and the Cover panel's EPUB section no longer
+prints the effective-cover label (`Book-root cover.jpg` / `No effective ebook
+cover`) or the legacy PDF-profile artwork state (`3e92e51`). The adoption state
+(`Preview only` / `Adopted as ebook cover`) remains. The four now-unused
+`cover.state` strings were removed. `PublicationPanel` remains in the tree but
+is dormant; removing it is a separate product decision.
+
+E2E accepted the pair with test commit `6db21fa`. `BookViewer.acceptance.test.tsx`
+renders a translation book and asserts the readiness box and title are absent;
+the Cover panel test pins both removed labels absent, while the adoption state
+and preview/adopt journeys stay green. Fresh counts: new row 1/1, CoverPanel
+24/24, full frontend 347/347 across 63 files. Native replay was not required
+because the delta is DOM-only and the backend/publication workflow is unchanged.
+Evidence: `../devlogs/2026-12-05-secondary-cover-detail-hides-acceptance.md`.
+This is a scoped acceptance, not a milestone seal; the milestone decomposition
+seal remains `0aca2a5`.
