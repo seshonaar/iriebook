@@ -960,9 +960,11 @@ green.
 Review (2026-12-05): the decomposition reviewer approved `babfa60` as a clean
 presentation change with row removal still owned by the parent callback.
 Follow-up `ffefb7e` added the pointer-events guard for the stray-click
-observation; the hidden action is now inert until revealed. Native acceptance
-for the floating trash action is still pending. This is a slice approval, not a
-milestone seal; the milestone decomposition seal remains `0aca2a5`.
+observation; the hidden action is now inert until revealed. The reviewer
+confirmed `ffefb7e` stays inside the same scope, so no new approval is needed.
+Native acceptance for the floating trash action is still pending. This is a
+slice approval, not a milestone seal; the milestone decomposition seal remains
+`0aca2a5`.
 
 ## Preview progress and responsive rendering (2026-12-04)
 
