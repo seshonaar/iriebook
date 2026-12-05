@@ -628,7 +628,14 @@ describe("appReducer", () => {
 
     it("closes recovery when the workspace changes", () => {
       const opened = appReducer(initialState, setLibraryRecoveryOpen(true));
+      const session: SessionData = {
+        folder_path: "/next" as any,
+        selected_book_paths: [],
+        current_book_mode: true,
+        publication_options: initialState.publicationOptions,
+      };
 
+      expect(appReducer(opened, setSession(session)).libraryRecoveryOpen).toBe(false);
       expect(appReducer(opened, setFolder("/next")).libraryRecoveryOpen).toBe(false);
       expect(
         appReducer(opened, setLibraryView("/next", [], null)).libraryRecoveryOpen
