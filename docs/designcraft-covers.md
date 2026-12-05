@@ -1093,9 +1093,10 @@ glow-off variant keeps the text extractable for the fill, bold/italic,
 alignment, spacing, malformed-markup, and external-proof rows. Counts:
 rich-blurb 9/9, panel 24/24, design library 25/25, artwork 8/8, archive guard
 1/1. Evidence is in `/tmp/opencode/cover-rich-blurb-evidence/` and
-`../devlogs/2026-12-05-blurb-glow-pdf-acceptance.md`. This is a scoped
-acceptance, not a milestone seal; the milestone decomposition seal remains
-`0aca2a5`.
+`../devlogs/2026-12-05-blurb-glow-pdf-acceptance.md`. The maintainer's visual
+sign-off is still pending; this record is E2E acceptance, not maintainer
+approval. This is a scoped acceptance, not a milestone seal; the milestone
+decomposition seal remains `0aca2a5`.
 
 ### Review and seal status (2026-12-04)
 
