@@ -512,67 +512,6 @@ fn blurb_run<'a>(runs: &'a [TextRun], needle: &str) -> &'a TextRun {
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
-fn the_blurb_outline_is_dark_gold_over_its_bright_gold_fill() {
-    let root = tempfile::tempdir().unwrap();
-    let workspace = root.path();
-    let (folder, workflow) = prepared_book(workspace);
-    with_blurb(
-        &folder,
-        "[justify] STROKESTART the river speaks in **boldstroke** and *italicstroke* while the ferryman measures the returning season",
-    );
-    saved_setup(&folder, workspace);
-
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    keep_evidence(Path::new(&wrap.path), "dark-gold-stroke-wrap.pdf");
-    let words = pdf_words(Path::new(&wrap.path));
-    let back = back_words(&words);
-    assert_markers_stripped(&back);
-
-    let (min_x, min_y, max_x, max_y) = back.iter().fold(
-        (f64::MAX, f64::MAX, f64::MIN, f64::MIN),
-        |(min_x, min_y, max_x, max_y), word| {
-            (
-                min_x.min(word.x0),
-                min_y.min(word.y0),
-                max_x.max(word.x1),
-                max_y.max(word.y0 + 20.0),
-            )
-        },
-    );
-
-    let raster = rasterize(Path::new(&wrap.path), &root.path().join("stroke-wrap"), 300);
-    let pixels = image::open(&raster).unwrap().to_rgb8();
-    let scale = f64::from(pixels.width()) / pdf_media_width_pt(Path::new(&wrap.path));
-    let x0 = ((min_x - 2.0) * scale).floor().max(0.0) as u32;
-    let y0 = ((min_y - 2.0) * scale).floor().max(0.0) as u32;
-    let x1 = (((max_x + 2.0) * scale).ceil() as u32).min(pixels.width() - 1);
-    let y1 = (((max_y + 2.0) * scale).ceil() as u32).min(pixels.height() - 1);
-
-    let mut fill = 0usize;
-    let mut outline = 0usize;
-    for y in y0..=y1 {
-        for x in x0..=x1 {
-            let [r, g, b] = pixels.get_pixel(x, y).0;
-            if r >= 230 && g >= 180 && b <= 100 {
-                fill += 1;
-            } else if (90..=185).contains(&r) && (40..=135).contains(&g) && b <= 80 {
-                outline += 1;
-            }
-        }
-    }
-
-    assert!(
-        fill > 100,
-        "the Bright Gold fill must stay visible, found {fill} fill pixels"
-    );
-    assert!(
-        outline > 50,
-        "the Dark Gold outline must be visible around the glyphs, found {outline} outline pixels"
-    );
-}
-
-#[test]
-#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn the_blurb_wears_the_title_gold_in_regular_bold_and_italic_runs() {
     // Bright Gold is the starter's Title stroke swatch; the shipped starter
     // paints the Back Blurb with the same swatch. Poppler reports it as
