@@ -95,6 +95,13 @@ export const setActiveTab = (tab: string) => ({
   payload: tab,
 });
 
+export type BookDetailTab = "metadata" | "cover" | "pdf-profile";
+
+export const setBookDetailTab = (tab: BookDetailTab) => ({
+  type: "SET_BOOK_DETAIL_TAB" as const,
+  payload: tab,
+});
+
 // ============================================================================
 // Processing
 // ============================================================================
@@ -223,6 +230,7 @@ export type AppAction =
   | ReturnType<typeof setLoading>
   | ReturnType<typeof setError>
   | ReturnType<typeof setActiveTab>
+  | ReturnType<typeof setBookDetailTab>
   | ReturnType<typeof setProcessing>
   | ReturnType<typeof setProcessingMode>
   | ReturnType<typeof setProcessingProgress>

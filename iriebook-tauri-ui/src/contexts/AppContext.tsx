@@ -13,9 +13,9 @@ import type { LogEntryType } from "../bindings/LogEntryType";
 import type { ProcessingProgress } from "../bindings/ProcessingProgress";
 import type { GitAuthStatus } from "../bindings/GitAuthStatus";
 import { createCollectionDispatch } from "./collectionDispatch";
-import type { AppAction } from "./actions";
+import type { AppAction, BookDetailTab } from "./actions";
 
-export type { AppAction } from "./actions";
+export type { AppAction, BookDetailTab } from "./actions";
 
 // Log entry for results panel
 export interface LogEntry {
@@ -71,6 +71,7 @@ export interface AppState {
   openDiffTabs: DiffTab[];
   activeDiffTabId: string | null;
   activeTab: string; // "books", "translations", "history", "analysis", or a diff tab ID
+  bookDetailTab: BookDetailTab; // Metadata / Cover / PDF Profile, kept across book selection
   lastActiveStaticTab: string; // Static tab restored when closing diff tabs
 
   // Cover loading state (managed by events from Rust)
@@ -105,6 +106,7 @@ export const initialState: AppState = {
   openDiffTabs: [],
   activeDiffTabId: null,
   activeTab: "books",
+  bookDetailTab: "metadata",
   lastActiveStaticTab: "books",
   coverStatus: {},
 };
@@ -166,6 +168,9 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case "SET_VIEWED_BOOK":
       return { ...state, viewedBookIndex: action.payload };
+
+    case "SET_BOOK_DETAIL_TAB":
+      return { ...state, bookDetailTab: action.payload };
 
     case "SET_PROCESSING":
       return { ...state, isProcessing: action.payload };

@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -99,6 +100,50 @@ describe("MetadataDisplay", () => {
     await renderDisplay();
 
     await user.click(screen.getByRole("tab", { name: "cover.open" }));
+    expect(screen.getByTestId("book-cover-tab")).toBeInTheDocument();
+  });
+
+  it("keeps the selected detail tab when the viewer remounts", async () => {
+    const user = userEvent.setup();
+
+    function Harness() {
+      const [visible, setVisible] = useState(true);
+      return (
+        <>
+          <button type="button" onClick={() => setVisible((value) => !value)}>
+            remount viewer
+          </button>
+          {visible && (
+            <MetadataDisplay
+              bookPath="/tmp/book.md"
+              coverImagePath="/tmp/book/cover.jpg"
+              workspaceRoot="/tmp/workspace"
+              metadata={metadata}
+              onReplaceCover={vi.fn()}
+              onEdit={vi.fn()}
+            />
+          )}
+        </>
+      );
+    }
+
+    await act(async () => {
+      render(
+        <AppProvider>
+          <Harness />
+        </AppProvider>
+      );
+    });
+
+    await user.click(screen.getByRole("tab", { name: "cover.open" }));
+    expect(screen.getByTestId("book-cover-tab")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "remount viewer" }));
+    await user.click(screen.getByRole("button", { name: "remount viewer" }));
+
+    expect(
+      await screen.findByRole("tab", { name: "cover.open" })
+    ).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("book-cover-tab")).toBeInTheDocument();
   });
 });

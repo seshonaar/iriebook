@@ -5,6 +5,7 @@ import {
   applyBookCollection,
   toggleBook,
   toggleAllBooks,
+  setViewedBook,
   setProcessing,
   setProcessingProgress,
   openDiffTab,
@@ -16,6 +17,7 @@ import {
   gitOperationStarted,
   gitOperationCompleted,
   setActiveTab,
+  setBookDetailTab,
 } from "./actions";
 import type { BookInfo, DiffComparison, SessionData } from "../bindings";
 
@@ -599,6 +601,16 @@ describe("appReducer", () => {
 
       expect(newState.activeTab).toBe("abc123-file.md");
       expect(newState.lastActiveStaticTab).toBe("books"); // unchanged
+    });
+  });
+
+  describe("SET_BOOK_DETAIL_TAB", () => {
+    it("keeps the selected detail tab across book selection", () => {
+      const cover = appReducer(initialState, setBookDetailTab("cover"));
+      expect(cover.bookDetailTab).toBe("cover");
+
+      const nextBook = appReducer(cover, setViewedBook(1));
+      expect(nextBook.bookDetailTab).toBe("cover");
     });
   });
 });

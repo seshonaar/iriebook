@@ -22,7 +22,7 @@ import {
 } from "./ui/dropdown-menu";
 import { MoreVertical, FileText, GitCompareArrows, FolderOpen, ChevronDown, Pencil } from "lucide-react";
 import { useAppContext } from "../contexts/AppContext";
-import { openDiffTab, setCoverStatus } from "../contexts/actions";
+import { openDiffTab, setBookDetailTab, setCoverStatus } from "../contexts/actions";
 import { CoverImage } from "./CoverImage";
 import { BookCoverTab } from "./BookCoverTab";
 
@@ -296,8 +296,18 @@ export function MetadataDisplay({
     }
   };
 
+  const selectBookDetailTab = (value: string) => {
+    if (value === "metadata" || value === "cover" || value === "pdf-profile") {
+      void dispatch(setBookDetailTab(value));
+    }
+  };
+
   return (
-    <Tabs defaultValue="metadata" className="w-full">
+    <Tabs
+      value={state.bookDetailTab}
+      onValueChange={selectBookDetailTab}
+      className="w-full"
+    >
       <div className="mb-2 flex w-full flex-wrap items-center gap-2">
         <Button
           type="button"
