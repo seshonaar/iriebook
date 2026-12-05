@@ -1156,7 +1156,9 @@ prints the effective-cover label (`Book-root cover.jpg` / `No effective ebook
 cover`) or the legacy PDF-profile artwork state (`3e92e51`). The adoption state
 (`Preview only` / `Adopted as ebook cover`) remains. The four now-unused
 `cover.state` strings were removed. `PublicationPanel` remains in the tree but
-is dormant; removing it is a separate product decision.
+is dormant; removing it is a separate product decision. Decomposition approved
+both commits as clean presentation removals with no layer or ownership change;
+review: `../devlogs/2026-12-05-secondary-cover-detail-hides-decomposition-review.md`.
 
 E2E accepted the pair with test commit `6db21fa`. `BookViewer.acceptance.test.tsx`
 renders a translation book and asserts the readiness box and title are absent;
