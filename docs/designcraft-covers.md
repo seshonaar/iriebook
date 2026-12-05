@@ -962,9 +962,13 @@ presentation change with row removal still owned by the parent callback.
 Follow-up `ffefb7e` added the pointer-events guard for the stray-click
 observation; the hidden action is now inert until revealed. The reviewer
 confirmed `ffefb7e` stays inside the same scope, so no new approval is needed.
-Native acceptance for the floating trash action is still pending. This is a
-slice approval, not a milestone seal; the milestone decomposition seal remains
-`0aca2a5`.
+E2E accepted the pair with test commit `d2693b4`: one trash button per row, the
+hover/focus/mobile visibility contract, the inert hidden state, row removal and
+dirty marking, and busy disabling. Fresh counts at `babfa60` + `ffefb7e`:
+section + hook acceptance 5/5, full frontend 362/362. Native replay was not
+needed because the delta is DOM/CSS-only with no backend or storage change.
+This is a scoped acceptance, not a milestone seal; the milestone decomposition
+seal remains `0aca2a5`.
 
 ## Preview progress and responsive rendering (2026-12-04)
 
