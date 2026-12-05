@@ -52,5 +52,13 @@ Commit `ea7c32e` establishes the shared control typography. The decomposition
 reviewer approved it at observed HEAD `a6c8d68` as the right primitive-level
 owner. Its enforcement observation is closed by naming the two compact-chrome
 exceptions above; the app-wide blast radius and derived-class tests are recorded
-as non-blocking. Native acceptance is still pending. This is not a milestone
-seal; the milestone decomposition seal remains `0aca2a5`.
+as non-blocking.
+
+E2E accepted it with test commit `cd0617c`: `default`/`sm`/`lg` all carry
+`text-sm` and never `text-xs`, heights and padding hierarchy are unchanged, the
+Cover variable labels use the shared Label with intact `for`/`id`, and no
+Translation button overrides back to `text-xs`. Fresh counts: Button acceptance
++ CoverVariables acceptance 9/9, full frontend 373/373. jsdom cannot compute
+`var()` font sizes or overflow, so the proof is class + built-CSS based; native
+replay was waived for this UI-only delta. This is a scoped acceptance, not a
+milestone seal; the milestone decomposition seal remains `0aca2a5`.
