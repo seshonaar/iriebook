@@ -19,6 +19,8 @@ import {
   setActiveTab,
   setBookDetailTab,
   setLibraryRecoveryOpen,
+  setFolder,
+  setLibraryView,
 } from "./actions";
 import type { BookInfo, DiffComparison, SessionData } from "../bindings";
 
@@ -622,6 +624,15 @@ describe("appReducer", () => {
 
       const closed = appReducer(opened, setLibraryRecoveryOpen(false));
       expect(closed.libraryRecoveryOpen).toBe(false);
+    });
+
+    it("closes recovery when the workspace changes", () => {
+      const opened = appReducer(initialState, setLibraryRecoveryOpen(true));
+
+      expect(appReducer(opened, setFolder("/next")).libraryRecoveryOpen).toBe(false);
+      expect(
+        appReducer(opened, setLibraryView("/next", [], null)).libraryRecoveryOpen
+      ).toBe(false);
     });
   });
 });

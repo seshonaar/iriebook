@@ -121,13 +121,18 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         ...state,
         session: action.payload,
         selectedFolder: action.payload?.folder_path || null,
+        libraryRecoveryOpen: false,
       };
 
     case "APPLY_BOOK_COLLECTION":
       return { ...state, books: action.payload.books, viewedBookIndex: action.payload.viewed_book_index };
 
     case "SET_FOLDER":
-      return { ...state, selectedFolder: action.payload };
+      return {
+        ...state,
+        selectedFolder: action.payload,
+        libraryRecoveryOpen: false,
+      };
 
     case "SET_LIBRARY_VIEW":
       return {
@@ -135,6 +140,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
         selectedFolder: action.payload.folder,
         books: action.payload.books,
         viewedBookIndex: action.payload.viewedBookIndex,
+        libraryRecoveryOpen: false,
       };
 
     case "TOGGLE_BOOK": {
