@@ -36,7 +36,6 @@ SIGNATURE_GOLD = {"c": 0, "m": 24, "y": 87, "k": 9}
 IVORY = {"c": 10.268, "m": 11.216, "y": 21.001, "k": 2.587}
 INK = {"c": 0, "m": 32, "y": 36, "k": 86}
 SHADOW = {"c": 0, "m": 40, "y": 100, "k": 53}
-DARK_GOLD = {"c": 0, "m": 40, "y": 90, "k": 55}
 
 
 def command(tool, **params):
@@ -185,7 +184,6 @@ def build(out: Path, art: Path):
             command("swatch.create", name="Ivory", color=IVORY),
             command("swatch.create", name="Ink", color=INK),
             command("swatch.create", name="Shadow", color=SHADOW),
-            command("swatch.create", name="Dark Gold", color=DARK_GOLD),
             command("data.source.select", name="IrieBook sample fields.csv",
                     base64=base64.b64encode(
                         b"Title,Series,VolumeDisplay,Author,Blurb,FrontArtwork,WrapArtwork\n"
@@ -227,18 +225,6 @@ def build(out: Path, art: Path):
             leading=16, stroke=0, fill="Bright Gold", align="leftJustified", vertical="top",
             caps=False, space_after=8, hyphenate=False,
         )
-        doc.apply([command(
-            "object.effects",
-            ids=[blurb],
-            effects={"outerGlow": {
-                "on": True,
-                "color": "Dark Gold",
-                "opacity": 1.0,
-                "size": 80.0,
-                "spread": 40.0,
-                "mode": "Normal",
-            }},
-        ), command("object.rename", id=blurb, name="Back Blurb")])
 
         picture = doc.apply([command(
             "frame.create",
@@ -299,6 +285,7 @@ def build(out: Path, art: Path):
         ])
 
         for role, ids in [
+            ("back", [back_panel, blurb]),
             ("front", [picture, series, volume_shadow, volume, title,
                        author_shadow, author]),
             ("spine", [spine_title, spine_author]),

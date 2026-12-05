@@ -1058,46 +1058,6 @@ Designs created before this change keep their old style. Set their **Back
 Blurb** paragraph style to justified with 8 pt space after, or create a new
 design from the starter.
 
-### Blurb outer glow (2026-12-05)
-
-The Back Blurb text frame now carries an object-level **Dark Gold** outer glow:
-`size 80 pt`, `spread 40%`, `opacity 100%`, `mode Normal`, colour
-`Dark Gold` (CMYK 0/40/90/55). The paragraph fill stays **Bright Gold** and the
-character stroke stays `Ink` at weight 0, so the glow only darkens the area
-outside the glyphs.
-
-DesignCraft 0.22’s effect extent is cropped to the text plus the spread: a large
-`size` with `spread 100%` produces a sharp spread and no blur, while a large
-`size` with a partial spread produces the soft halo. The starter generator now
-creates the Dark Gold swatch and applies the same glow, so regenerating the
-starter preserves it. The starter, the `default` and `default6` workspace
-designs, and the archive test were updated. The earlier 0.6 pt centred stroke
-was reverted because it ate into the gold fill.
-
-The archive test pins the swatch, size, spread, opacity, and the unchanged
-Bright Gold fill. Lab renders on the actual Romanian wrap art are under
-`../devlogs/2026-12-05-blurb-glow-lab/`; `final-glow-compare.png` is the chosen
-80/40 glow against the baseline.
-
-**PDF tradeoff.** DesignCraft 0.22 ignores soft effects on grouped items and
-has no PDF-native outer glow for text. The blurb frame therefore sits at the
-spread level, outside the old `back` group, and the **print PDF rasterizes the
-blurb at 300 ppi** to preserve the glow. The rest of the cover stays vector.
-`Back panel` and `Back Blurb` are both top-level Back-role objects, so profile
-transforms move them together. Formatting acceptance runs on a glow-off variant
-where the text stays extractable; the glow-on variant is checked visually.
-
-E2E accepted the net `f03a3a9 + 853ed27` (with generator follow-up `73acf42`)
-using test commit `439e16e`. The glow-on PDF shows the rasterized halo; the
-glow-off variant keeps the text extractable for the fill, bold/italic,
-alignment, spacing, malformed-markup, and external-proof rows. Counts:
-rich-blurb 9/9, panel 24/24, design library 25/25, artwork 8/8, archive guard
-1/1. Evidence is in `/tmp/opencode/cover-rich-blurb-evidence/` and
-`../devlogs/2026-12-05-blurb-glow-pdf-acceptance.md`. The maintainer's visual
-sign-off is still pending; this record is E2E acceptance, not maintainer
-approval. This is a scoped acceptance, not a milestone seal; the milestone
-decomposition seal remains `0aca2a5`.
-
 ### Review and seal status (2026-12-04)
 
 The volatility-based decomposition reviewer approved `e2c1252` at HEAD
