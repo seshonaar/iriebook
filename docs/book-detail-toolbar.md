@@ -25,12 +25,17 @@ disk.
 
 ## Status (2026-12-05)
 
-- Layout commit `0f90b9e`; decomposition approved as a presentation-only change.
+- Layout commit `0f90b9e`; decomposition approved as a presentation-only change
+  and E2E accepted it with test commit `f6c4c11`. The acceptance covers the
+  icon-only folder action, removed View Book label, toolbar tab row/order, the
+  floating pencil, and the three panes. Fresh counts: MetadataDisplay 6/6,
+  full frontend 355/355 across 65 files.
 - Follow-ups on the earlier secondary-detail removal were closed in `bf3dc23`.
 - Tab persistence commit `5a3c592`; decomposition approved at observed HEAD
   `d8f6834`. `AppState.bookDetailTab` was confirmed as the right owner because
   the choice is navigation state, not a book fact, and the viewer/component
-  lifetime is shorter than the requirement. Native acceptance is still pending.
+  lifetime is shorter than the requirement. Native acceptance is still pending;
+  `f6c4c11` is scoped to the toolbar only.
 - Non-blocking follow-ups recorded: if a fourth tab appears, derive the
   vocabulary from one exported `BOOK_DETAIL_TABS` tuple; per-book memory, if
   ever wanted, belongs in a book-keyed map in the same session state; disk
