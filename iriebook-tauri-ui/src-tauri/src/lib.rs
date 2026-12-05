@@ -139,7 +139,6 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             cover::cover_preview_wrap,
             cover::cover_export_wrap,
             books::set_book_pdf_profile,
-            books::replace_book_pdf_profile_image,
             books::get_book_outputs,
             books::start_processing,
             books::add_book,

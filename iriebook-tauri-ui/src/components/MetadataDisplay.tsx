@@ -244,35 +244,6 @@ export function MetadataDisplay({
     }
   };
 
-  const handleReplacePdfProfileImage = async (kind: "cover" | "print_cover") => {
-    try {
-      const selectResult = await commands.selectFile(
-        kind === "cover" ? "Select PDF Cover" : "Select Print Cover",
-        [["Images", ["jpg", "jpeg", "png", "gif", "webp"]]]
-      );
-      if (selectResult.status === "error") {
-        throw new Error(selectResult.error);
-      }
-      if (!selectResult.data) {
-        return;
-      }
-
-      const result = await commands.replaceBookPdfProfileImage(
-        bookPath,
-        selectResult.data,
-        kind
-      );
-      if (result.status === "error") {
-        throw new Error(result.error);
-      }
-      setPdfProfile(result.data);
-    } catch (error) {
-      toast.error("Failed to replace PDF profile image", {
-        description: String(error),
-      });
-    }
-  };
-
   const handleEditPdfProfile = async () => {
     if (!pdfProfile?.profile_path) {
       return;
@@ -480,22 +451,9 @@ export function MetadataDisplay({
               Edit profile.json
             </Button>
 
-            <div className="grid gap-6 md:grid-cols-2">
-              <div className="space-y-2">
-                <h4 className="font-medium">PDF embedded cover</h4>
-                <CoverImage
-                  coverImagePath={pdfProfile?.cover_path ?? null}
-                  onReplaceCover={() => handleReplacePdfProfileImage("cover")}
-                />
-              </div>
-              <div className="space-y-2">
-                <h4 className="font-medium">Print cover</h4>
-                <CoverImage
-                  coverImagePath={pdfProfile?.print_cover_path ?? null}
-                  onReplaceCover={() => handleReplacePdfProfileImage("print_cover")}
-                />
-              </div>
-            </div>
+            <p className="text-sm text-gray-600" data-testid="pdf-cover-note">
+              Generated PDFs embed the book&apos;s cover image.
+            </p>
           </div>
         </TabsContent>
     </Tabs>

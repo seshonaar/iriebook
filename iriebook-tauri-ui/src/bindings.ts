@@ -341,14 +341,6 @@ async setBookPdfProfile(bookPath: string, profile: PdfPageProfile) : Promise<Res
     else return { status: "error", error: e  as any };
 }
 },
-async replaceBookPdfProfileImage(bookPath: string, newImagePath: string, kind: PdfProfileImageKind) : Promise<Result<PdfProfileState, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("replace_book_pdf_profile_image", { bookPath, newImagePath, kind }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async getBookOutputs(bookPath: string) : Promise<Result<BookOutputLink[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_book_outputs", { bookPath }) };
@@ -1720,11 +1712,6 @@ detected_page_count: number | null;
  */
 effective_cover: EffectiveEbookCover;
 /**
- * Retained diagnostic: whether legacy per-profile artwork exists. Not
- * currently displayed; kept for the precedence projection and its tests.
- */
-legacy_profile_artwork: LegacyProfileArtwork;
-/**
  * Effective book-root cover path, when the projection selects it. The
  * adoption UI consumes this field.
  */
@@ -2152,7 +2139,6 @@ export type LanguageMismatchView = { edition_target: string; metadata_language: 
 export type LanguageSelection = "edition" | "metadata" | "absent" | "invalid"
 export type LanguageSelectionView = "edition" | "metadata" | "absent" | "invalid"
 export type LanguageSupportView = "tested" | "generic"
-export type LegacyProfileArtwork = "present" | "absent"
 export type LineageIssue = "missing_source" | "ambiguous_source" | "duplicate_edition_id" | "duplicate_source_id"
 export type ManualInstructionCopyView = {
 /**
@@ -2218,8 +2204,7 @@ export type PdfPageProfile =
  */
 "bookbite"
 export type PdfPageProfileInfo = { profile: PdfPageProfile; label: string; width: string; height: string; identifier_display: IdentifierDisplayMode }
-export type PdfProfileImageKind = "cover" | "print_cover"
-export type PdfProfileState = { active_profile: PdfPageProfile; available_profiles: PdfPageProfileInfo[]; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string; cover_path: string | null; print_cover_path: string | null }
+export type PdfProfileState = { active_profile: PdfPageProfile; available_profiles: PdfPageProfileInfo[]; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string }
 export type PlanKnowledgeView = {
 /**
  * The per-batch cap the plan reserved for knowledge.

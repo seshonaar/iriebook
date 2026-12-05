@@ -276,11 +276,6 @@ impl PdfPageProfile {
                     height: PdfPageLength::InchTenths(85),
                 },
                 identifier_display: IdentifierDisplayMode::Simple,
-                cover: CoverProfile {
-                    embedded_pdf_cover: Some(ProfileCoverSource::MetadataCover),
-                    override_epub_cover: false,
-                },
-                print_cover: PrintCoverProfile::default(),
             },
             Self::Bookbite => PdfOutputProfile {
                 id: self,
@@ -290,11 +285,6 @@ impl PdfPageProfile {
                     height: PdfPageLength::Millimetres(210),
                 },
                 identifier_display: IdentifierDisplayMode::BibliotecaNationalaRomaniei,
-                cover: CoverProfile {
-                    embedded_pdf_cover: Some(ProfileCoverSource::MetadataCover),
-                    override_epub_cover: false,
-                },
-                print_cover: PrintCoverProfile::default(),
             },
         }
     }
@@ -315,8 +305,6 @@ pub struct PdfOutputProfile {
     pub label: &'static str,
     pub page: PdfPageSettings,
     pub identifier_display: IdentifierDisplayMode,
-    pub cover: CoverProfile,
-    pub print_cover: PrintCoverProfile,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize, Type)]
@@ -510,24 +498,6 @@ pub enum IdentifierDisplayMode {
     BibliotecaNationalaRomaniei,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CoverProfile {
-    pub embedded_pdf_cover: Option<ProfileCoverSource>,
-    pub override_epub_cover: bool,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct PrintCoverProfile {
-    pub front: Option<ProfileCoverSource>,
-    pub back: Option<ProfileCoverSource>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProfileCoverSource {
-    MetadataCover,
-    NamedFile(&'static str),
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Type)]
 pub struct PdfPageProfileInfo {
     pub profile: PdfPageProfile,
@@ -535,13 +505,6 @@ pub struct PdfPageProfileInfo {
     pub width: String,
     pub height: String,
     pub identifier_display: IdentifierDisplayMode,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize, Type)]
-#[serde(rename_all = "snake_case")]
-pub enum PdfProfileImageKind {
-    Cover,
-    PrintCover,
 }
 
 pub fn available_pdf_page_profiles() -> Vec<PdfPageProfileInfo> {

@@ -4,7 +4,7 @@
 
 use crate::utilities::types::{
     BookConfig, BookMetadata, GoogleDocsSyncInfo, PdfPageProfile, PdfProfileDocument,
-    PdfProfileImageKind, default_pdf_profile_title_page,
+    default_pdf_profile_title_page,
 };
 use anyhow::{Context, Result};
 use image::ImageFormat;
@@ -229,18 +229,6 @@ pub fn get_pdf_profile_file(
     file: &str,
 ) -> Result<PathBuf, anyhow::Error> {
     Ok(get_pdf_profile_folder(input_path, profile)?.join(file))
-}
-
-pub fn get_pdf_profile_image_file(
-    input_path: &Path,
-    profile: PdfPageProfile,
-    kind: PdfProfileImageKind,
-) -> Result<PathBuf, anyhow::Error> {
-    let filename = match kind {
-        PdfProfileImageKind::Cover => "cover.jpg",
-        PdfProfileImageKind::PrintCover => "printcover.jpg",
-    };
-    get_pdf_profile_file(input_path, profile, filename)
 }
 
 pub fn pdf_profile_folder_name(profile: PdfPageProfile) -> &'static str {
@@ -511,30 +499,6 @@ pub fn set_active_pdf_profile(book_path: &Path, profile: PdfPageProfile) -> Resu
     Ok(config)
 }
 
-pub fn resolve_pdf_cover_path(
-    book_path: &Path,
-    profile: PdfPageProfile,
-) -> Result<Option<PathBuf>> {
-    let profile_cover = get_pdf_profile_file(book_path, profile, "cover.jpg")?;
-    if profile_cover.exists() {
-        return Ok(Some(profile_cover));
-    }
-
-    let root_cover = get_book_folder_file(book_path, "cover.jpg")?;
-    Ok(root_cover.exists().then_some(root_cover))
-}
-
-pub fn replace_pdf_profile_image(
-    book_path: &Path,
-    source_image: &Path,
-    profile: PdfPageProfile,
-    kind: PdfProfileImageKind,
-) -> Result<PathBuf> {
-    materialize_pdf_profile(book_path, profile)?;
-    let target_path = get_pdf_profile_image_file(book_path, profile, kind)?;
-    write_jpeg_image(source_image, &target_path)
-}
-
 /// Save metadata to metadata.yaml in book's root directory
 ///
 /// Validates before saving, uses atomic write pattern
@@ -723,15 +687,6 @@ pub fn replace_cover_image_from_bytes(book_path: &Path, bytes: &[u8]) -> Result<
     }
 
     Ok(cover_path)
-}
-
-fn write_jpeg_image(source_image: &Path, target_path: &Path) -> Result<PathBuf> {
-    if !source_image.exists() {
-        anyhow::bail!("Source image does not exist: {}", source_image.display());
-    }
-    let bytes = fs::read(source_image)
-        .with_context(|| format!("Failed to read source image: {}", source_image.display()))?;
-    write_jpeg_bytes(&bytes, target_path)
 }
 
 fn write_jpeg_bytes(bytes: &[u8], target_path: &Path) -> Result<PathBuf> {

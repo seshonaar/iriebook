@@ -43,7 +43,6 @@ const panelState: CoverPanelState = {
   custom_variables_path: "/tmp/book/cover.yaml",
   detected_page_count: 320,
   effective_cover: "book_root",
-  legacy_profile_artwork: "absent",
   effective_cover_path: "/tmp/book/cover.jpg",
   preview_path: null,
   preview_revision: null,

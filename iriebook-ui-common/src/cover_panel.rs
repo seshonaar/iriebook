@@ -17,8 +17,7 @@ use iriebook::resource_access::pdf_pages;
 use iriebook::resource_access::design_library::CoverDesignLibrary;
 use iriebook::resource_access::file;
 use iriebook::utilities::cover_effective::{
-    CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, LegacyProfileArtwork,
-    project_effective_cover,
+    CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, project_effective_cover,
 };
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::print_defaults;
@@ -166,12 +165,9 @@ pub struct CoverPanelState {
     /// Current page count read from the selected profile's generated interior
     /// PDF. `None` when no profile is selected or the PDF is absent/unreadable.
     pub detected_page_count: Option<u32>,
-    /// Retained diagnostic: the effective EPUB precedence. The panel uses the
-    /// path below for adoption; this label is not currently displayed.
+    /// Retained diagnostic: the effective ebook cover precedence. The panel
+    /// uses the path below for adoption; this label is not currently displayed.
     pub effective_cover: EffectiveEbookCover,
-    /// Retained diagnostic: whether legacy per-profile artwork exists. Not
-    /// currently displayed; kept for the precedence projection and its tests.
-    pub legacy_profile_artwork: LegacyProfileArtwork,
     /// Effective book-root cover path, when the projection selects it. The
     /// adoption UI consumes this field.
     pub effective_cover_path: Option<String>,
@@ -354,7 +350,7 @@ fn panel_state_for(
         .and_then(|config| config.last_export.as_ref())
         .map(|last| last_export_view(book_path, last));
     let export_state = export_state(book_path, workspace, config.as_ref(), detected_page_count)?;
-    let projection = effective_cover(book_path)?;
+    let projection = effective_cover(book_path);
     let preview = cover_root(book_path).join("previews").join("front.png");
     let preview_path = preview.is_file().then(|| path_string(&preview));
     let preview_revision = preview_path
@@ -409,7 +405,6 @@ fn panel_state_for(
         custom_variables_path: path_string(&custom_variables_path),
         detected_page_count,
         effective_cover: projection.effective_cover,
-        legacy_profile_artwork: projection.legacy_profile_artwork,
         effective_cover_path: (projection.effective_cover == EffectiveEbookCover::BookRoot)
             .then(|| path_string(&file::get_book_folder(book_path).join("cover.jpg"))),
         preview_path,
@@ -800,20 +795,11 @@ fn export_state(
     Ok(cover_export_state(config, &current, path.is_file()))
 }
 
-fn effective_cover(book_path: &Path) -> Result<EffectiveCoverProjection, CoverPanelFailure> {
+fn effective_cover(book_path: &Path) -> EffectiveCoverProjection {
     let book_root = file::get_book_folder(book_path);
-    let book_config = file::load_book_config(book_path)
-        .map_err(resource_failure)?
-        .unwrap_or_default();
-    let profile = book_config.pdf.active_profile;
-    let profile_cover =
-        file::get_pdf_profile_file(book_path, profile, "cover.jpg").map_err(resource_failure)?;
-    let profile_print_cover = file::get_pdf_profile_file(book_path, profile, "printcover.jpg")
-        .map_err(resource_failure)?;
-    Ok(project_effective_cover(CoverPrecedenceFacts {
+    project_effective_cover(CoverPrecedenceFacts {
         book_root_cover_exists: book_root.join("cover.jpg").is_file(),
-        legacy_profile_artwork_exists: profile_cover.is_file() || profile_print_cover.is_file(),
-    }))
+    })
 }
 
 fn design_view(workspace: &Path, config: &CoverConfig) -> CoverDesignView {

@@ -243,18 +243,9 @@ fn panel_state_reports_observed_precedence_and_never_exported() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     std::fs::write(directory.path().join("cover.jpg"), b"root").unwrap();
-    let profile = file::get_pdf_profile_file(
-        &book,
-        iriebook::utilities::types::PdfPageProfile::default(),
-        "printcover.jpg",
-    )
-    .unwrap();
-    std::fs::create_dir_all(profile.parent().unwrap()).unwrap();
-    std::fs::write(&profile, b"legacy").unwrap();
     let state = save_template_and_setup(&book, &directory);
 
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
-    assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
     assert_eq!(state.export_state, "never_exported");
     assert!(state.design.as_ref().unwrap().present);
     assert!(state.design.as_ref().unwrap().problem.is_none());
@@ -384,7 +375,7 @@ fn export_records_freshness_and_saving_setup_preserves_it() {
 }
 
 #[test]
-fn legacy_profile_artwork_does_not_override_the_book_root_cover() {
+fn profile_artwork_does_not_override_the_book_root_cover() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     std::fs::write(directory.path().join("cover.jpg"), b"root").unwrap();
@@ -400,7 +391,6 @@ fn legacy_profile_artwork_does_not_override_the_book_root_cover() {
 
     let state = panel_state(&book, directory.path()).unwrap();
     assert_eq!(state.effective_cover, EffectiveEbookCover::BookRoot);
-    assert_eq!(state.legacy_profile_artwork, LegacyProfileArtwork::Present);
     assert_eq!(
         state.effective_cover_path.as_deref(),
         Some(

@@ -1,7 +1,7 @@
 //! Book-related commands: scanning, covers, metadata, processing, and CRUD operations
 
 use crate::state::AppStateHolder;
-use iriebook::utilities::types::{PdfPageProfile, PdfProfileImageKind};
+use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::ui_state::{BookInfo, PublishEnabled, WordStatsEnabled};
 use iriebook_ui_common::{
     AddBookError, AddBookErrorCode, AddBookResult, AnalysisResponse, BatchProcessor, BookConfig,
@@ -9,8 +9,8 @@ use iriebook_ui_common::{
     CoverStatus, PdfProfileState, ProcessingUpdateEvent, add_book_with_rescan, book_scanner,
     change_book_with_rescan, check_for_duplicate, collect_distinct_authors,
     collect_distinct_series, delete_book_with_rescan, get_available_book_outputs,
-    get_pdf_profile_state, load_book_config, load_metadata, replace_pdf_profile_image_slot,
-    save_book_config, save_metadata, set_active_pdf_profile,
+    get_pdf_profile_state, load_book_config, load_metadata, save_book_config, save_metadata,
+    set_active_pdf_profile,
 };
 use std::path::PathBuf;
 use tauri::State;
@@ -146,18 +146,6 @@ pub fn set_book_pdf_profile(
 ) -> Result<PdfProfileState, String> {
     let path = PathBuf::from(book_path);
     set_active_pdf_profile(&path, profile)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn replace_book_pdf_profile_image(
-    book_path: String,
-    new_image_path: String,
-    kind: PdfProfileImageKind,
-) -> Result<PdfProfileState, String> {
-    let book = PathBuf::from(book_path);
-    let source = PathBuf::from(new_image_path);
-    replace_pdf_profile_image_slot(&book, &source, kind)
 }
 
 // ============= BOOK VIEWING =============

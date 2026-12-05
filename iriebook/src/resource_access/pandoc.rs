@@ -1646,6 +1646,23 @@ mod tests {
     }
 
     #[test]
+    fn resolve_cover_path_ignores_legacy_pdf_profile_artwork() {
+        let temp_dir = TempDir::new().unwrap();
+        let input_path = temp_dir.path().join("book.md");
+        std::fs::write(&input_path, "# Book").unwrap();
+        let root_cover = temp_dir.path().join("cover.jpg");
+        std::fs::write(&root_cover, b"root").unwrap();
+        let profile = crate::utilities::types::PdfPageProfile::default();
+        let profile_cover = file::get_pdf_profile_file(&input_path, profile, "cover.jpg").unwrap();
+        std::fs::create_dir_all(profile_cover.parent().unwrap()).unwrap();
+        std::fs::write(&profile_cover, b"profile").unwrap();
+
+        let resolved = resolve_cover_path(&input_path, true).unwrap();
+
+        assert_eq!(resolved.as_deref(), Some(root_cover.as_path()));
+    }
+
+    #[test]
     fn reorders_toc_after_last_generated_frontmatter_page_in_epub_spine() {
         let temp_dir = TempDir::new().unwrap();
         let epub_path = temp_dir.path().join("book.epub");
