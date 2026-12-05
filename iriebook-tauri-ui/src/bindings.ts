@@ -1707,8 +1707,8 @@ custom_variables_path: string;
  */
 detected_page_count: number | null;
 /**
- * Retained diagnostic: the effective EPUB precedence. The panel uses the
- * path below for adoption; this label is not currently displayed.
+ * Retained diagnostic: the effective ebook cover precedence. The panel
+ * uses the path below for adoption; this label is not currently displayed.
  */
 effective_cover: EffectiveEbookCover;
 /**

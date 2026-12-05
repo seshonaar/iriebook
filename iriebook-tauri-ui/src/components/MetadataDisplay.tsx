@@ -452,7 +452,7 @@ export function MetadataDisplay({
             </Button>
 
             <p className="text-sm text-gray-600" data-testid="pdf-cover-note">
-              Generated PDFs embed the book&apos;s cover image.
+              {t("metadata.pdfProfile.coverNote")}
             </p>
           </div>
         </TabsContent>
