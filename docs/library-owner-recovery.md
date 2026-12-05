@@ -18,25 +18,28 @@ old displayed folder with the new backend catalog.
 - **Accept active library** reattaches the presentation to exactly the inspected
   path and generation. It refuses if ownership changed in between. It performs
   one atomic view replacement and preserves an equivalent displayed spelling.
-- **Ignore** clears the inspected status or error and leaves the display
-  untouched. No confirmation, switch, or dispatch occurs.
+- **Ignore** clears the inspected status or error, closes the panel, and leaves
+  the display untouched. No confirmation or switch occurs.
+- **Close** dismisses the panel without inspecting or changing anything.
 
 Recovery never saves, settles input, switches libraries, opens checkpoints, or
 clears an editor's reconnect/recovery gates.
 
 ## Placement
 
-The component renders whenever a workspace is selected because there is no
-"uncertain reply" flag to condition on. It therefore appears as a small band at
-the top of the main window. Moving it under **Help** or showing it only after an
-uncertain switch are future placement options; neither changes the recovery
-contract.
+Recovery is on demand. **Help → Inspect active library** opens the panel; it is
+hidden by default and no longer occupies a permanent band at the top of the
+window. Accept, Ignore, and Close all dismiss it. There is still no automatic
+"uncertain reply" trigger; an operator opens the panel when a lost switch reply
+is suspected.
 
 ## Status (2026-12-05)
 
-Commit `e7d1655` makes the actions explicit with the shared Button components
-and adds **Ignore**; the underlying inspect/confirm commands are unchanged.
-Frontend tests cover inspect without dispatch, accept, stale confirmation, and
-ignore without dispatch. Decomposition review and native acceptance are
-pending. This is not a milestone seal; the milestone decomposition seal remains
-`0aca2a5`.
+Commit `e7d1655` made the actions explicit with shared Buttons and added
+**Ignore**. Commit `3e3822c` made recovery on demand: Help opens the panel and
+Accept/Ignore/Close dismiss it, removing the permanent top band. The underlying
+inspect/confirm commands are unchanged. Frontend tests cover inspect without
+dispatch, accept plus close, stale confirmation, ignore/close without dispatch,
+and the app-state open/close reducer. Decomposition review and native acceptance
+for `3e3822c` are pending. This is not a milestone seal; the milestone
+decomposition seal remains `0aca2a5`.
