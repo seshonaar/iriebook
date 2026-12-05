@@ -1713,7 +1713,22 @@ custom_variables_path: string;
  * Current page count read from the selected profile's generated interior
  * PDF. `None` when no profile is selected or the PDF is absent/unreadable.
  */
-detected_page_count: number | null; effective_cover: EffectiveEbookCover; legacy_profile_artwork: LegacyProfileArtwork; effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null;
+detected_page_count: number | null;
+/**
+ * Retained diagnostic: the effective EPUB precedence. The panel uses the
+ * path below for adoption; this label is not currently displayed.
+ */
+effective_cover: EffectiveEbookCover;
+/**
+ * Retained diagnostic: whether legacy per-profile artwork exists. Not
+ * currently displayed; kept for the precedence projection and its tests.
+ */
+legacy_profile_artwork: LegacyProfileArtwork;
+/**
+ * Effective book-root cover path, when the projection selects it. The
+ * adoption UI consumes this field.
+ */
+effective_cover_path: string | null; preview_path: string | null; preview_revision: string | null;
 /**
  * SHA-256 of the stored front preview, used to adopt exactly what the
  * operator sees when the preview was rendered in an earlier session.

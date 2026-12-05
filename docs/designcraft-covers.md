@@ -269,14 +269,17 @@ be activated by this milestone. Do not implement a new override policy, and do
 not delete or migrate the live per-profile `cover.jpg` / `printcover.jpg`
 artwork.
 
-A read-only effective-cover projection tells the UI what is actually effective:
-the book-root cover for EPUB, with per-profile artwork labelled separately as
-legacy PDF-profile artwork. React consumes that projection. Publication still
-resolves book-root `cover.jpg` directly through Pandoc; behaviour matches while
-the root cover is the only live rule. If a live precedence change is introduced,
-publication must consume the same projection rather than inventing one. The DesignCraft wrap PDF is separate
-from both and never writes `printcover.jpg`. `PrintCoverProfile` is deprecated
-and scheduled for removal in a dedicated cleanup; it has no milestone role.
+A read-only effective-cover projection still decides what is effective: the
+book-root cover for EPUB, with per-profile artwork retained as a legacy fact.
+React consumes only the projection's effective path to enable adoption; the
+former effective-cover and legacy-artwork status labels were removed from the
+panel on 2026-12-05 because they were informational, not actionable. Publication
+still resolves book-root `cover.jpg` directly through Pandoc; behaviour matches
+while the root cover is the only live rule. If a live precedence change is
+introduced, publication must consume the same projection rather than inventing
+one. The DesignCraft wrap PDF is separate from both and never writes
+`printcover.jpg`. `PrintCoverProfile` is deprecated and scheduled for removal in
+a dedicated cleanup; it has no milestone role.
 
 ### Ports and workflow preconditions
 
@@ -403,10 +406,12 @@ edition. The panel is opened from the selected book/edition.
 | Export wrap | `cover-wrap-export` |
 | Last export inputs | `cover-export-facts` |
 | Adoption state | `cover-adoption-state` (`preview`, `adopted`) |
-| Effective ebook cover | `cover-effective-cover` (`book_root`, `none`) |
-| Legacy profile artwork label | `cover-legacy-profile-artwork` (`present`, `absent`) |
 | Export out-of-date fact | `cover-export-state` (`never_exported`, `current`, `out_of_date`, `missing`) |
 | Error surface | `cover-error` with `data-error-code` |
+
+The former `cover-effective-cover` and `cover-legacy-profile-artwork` labels
+were removed on 2026-12-05; they were informational projections, and
+`cover-adoption-state` remains the actionable adoption locator.
 
 Distinct `data-error-code` values: `missing_template`, `unreadable_template`,
 `missing_executable`, `missing_metadata`, `invalid_setup`, `invalid_config`,
@@ -1155,8 +1160,12 @@ translation books (`6ba0026`), and the Cover panel's EPUB section no longer
 prints the effective-cover label (`Book-root cover.jpg` / `No effective ebook
 cover`) or the legacy PDF-profile artwork state (`3e92e51`). The adoption state
 (`Preview only` / `Adopted as ebook cover`) remains. The four now-unused
-`cover.state` strings were removed. `PublicationPanel` remains in the tree but
-is dormant; removing it is a separate product decision. Decomposition approved
+`cover.state` strings were removed. `CoverPanelState.effective_cover` and
+`.legacy_profile_artwork` remain in the serialized state as documented
+diagnostics: the effective path drives adoption, and the precedence projection
+still owns both facts. `PublicationPanel` remains in the tree but is dormant;
+its owner, re-mount condition, and active tests are recorded in
+`publication-readiness.md`. Decomposition approved
 both commits as clean presentation removals with no layer or ownership change;
 review: `../devlogs/2026-12-05-secondary-cover-detail-hides-decomposition-review.md`.
 

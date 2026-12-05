@@ -166,8 +166,14 @@ pub struct CoverPanelState {
     /// Current page count read from the selected profile's generated interior
     /// PDF. `None` when no profile is selected or the PDF is absent/unreadable.
     pub detected_page_count: Option<u32>,
+    /// Retained diagnostic: the effective EPUB precedence. The panel uses the
+    /// path below for adoption; this label is not currently displayed.
     pub effective_cover: EffectiveEbookCover,
+    /// Retained diagnostic: whether legacy per-profile artwork exists. Not
+    /// currently displayed; kept for the precedence projection and its tests.
     pub legacy_profile_artwork: LegacyProfileArtwork,
+    /// Effective book-root cover path, when the projection selects it. The
+    /// adoption UI consumes this field.
     pub effective_cover_path: Option<String>,
     pub preview_path: Option<String>,
     pub preview_revision: Option<String>,
