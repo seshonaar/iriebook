@@ -5,7 +5,7 @@
 
 use crate::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, FrontArtworkFact, TemplateFacts, TemplatePanelFact,
-    TemplatePlaceholderAnchor, TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
+    TemplatePlaceholderAnchor, TemplatePlaceholderRole, WRAP_ARTWORK_FIELD, blurb_support,
 };
 use crate::utilities::print_cover::{
     Bleed, GuideShift, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PanelShift, PaperTrim,
@@ -58,6 +58,16 @@ pub fn template_shift(
         front_by_mm: delta,
         spine_by_mm: delta / 2.0,
     }
+}
+
+/// The support panel bounds around already-fitted text, with the design's gap.
+pub fn support_bounds_for(text_pt: [f64; 4], padding_pt: [f64; 4]) -> [f64; 4] {
+    [
+        text_pt[0] - padding_pt[0],
+        text_pt[1] - padding_pt[1],
+        text_pt[2] + padding_pt[2],
+        text_pt[3] + padding_pt[3],
+    ]
 }
 
 /// Choose one-level transform targets for a role: the groups when any exist,
@@ -142,6 +152,13 @@ pub fn wrap_transform_plan(
         },
         fits: Vec::new(),
         front_artwork: None,
+        blurb_support: blurb_support(panels).map(|support| {
+            crate::utilities::print_cover::BlurbSupportFit {
+                text_id: support.text_id,
+                support_id: support.support_id,
+                padding_pt: support.padding_pt,
+            }
+        }),
         guide_shifts: vec![GuideShift {
             index: 1,
             position_pt: fold_guides[1],

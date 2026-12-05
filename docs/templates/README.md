@@ -52,6 +52,12 @@ and the book's `cover.yaml`:
 - **VolumeDisplay** is the volume line the starter shows. It falls back to the
   raw **Volume** when no override is present.
 
+The blurb sits on a **Back Blurb Support** panel: a black, feathered,
+40%-opacity rectangle authored with a 44 pt gap around the text. IrieBook fits
+the merged blurb and resizes only the panel, so the design keeps ownership of
+the fill, opacity, feather, and gap. Blurb text remains vector in the print
+PDF; DesignCraft flattens the soft panel into the background image.
+
 **Series** sits at the top of the front; **VolumeDisplay** sits above the title.
 The volume line is part of the title story, so a title that wraps to two lines
 pushes it up automatically instead of overlapping it. **Blurb** fills the back

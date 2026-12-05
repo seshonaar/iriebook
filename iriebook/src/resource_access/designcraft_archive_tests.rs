@@ -140,3 +140,58 @@ fn the_bundled_starter_paints_the_blurb_in_the_title_gold() {
         "the blurb must use the same gold as the title stroke"
     );
 }
+
+#[test]
+fn the_bundled_starter_authors_a_feathered_support_panel_behind_the_blurb() {
+    let document = bundled_starter_document();
+    let back = document["spreads"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["name"] == "back")
+        .unwrap();
+    let children = back["content"]["items"].as_array().unwrap();
+    let frame = |name: &str| {
+        children
+            .iter()
+            .find(|item| item["name"] == name)
+            .unwrap_or_else(|| panic!("missing {name}"))
+    };
+    let blurb = frame("Back Blurb");
+    let support = frame("Back Blurb Support");
+
+    assert_eq!(support["fill"]["swatch"], "[Black]");
+    let opacity = support["opacity"].as_f64().unwrap();
+    assert!((opacity - 0.4).abs() < 1e-6, "opacity was {opacity}");
+    assert_eq!(support["effects"]["feather"].as_f64(), Some(44.0));
+    assert_eq!(support["stroke"]["swatch"], "[None]");
+    assert_eq!(
+        blurb["content"]["options"]["autoSize"], "off",
+        "the merge stage fits the blurb before the support is resized"
+    );
+    assert!(
+        blurb["effects"].get("outerGlow").is_none(),
+        "the blurb glow was rejected"
+    );
+
+    let bounds = |item: &Value| {
+        let anchors = item["path"]["subpaths"][0]["anchors"].as_array().unwrap();
+        [
+            anchors[0]["p"][0].as_f64().unwrap(),
+            anchors[0]["p"][1].as_f64().unwrap(),
+            anchors[2]["p"][0].as_f64().unwrap(),
+            anchors[2]["p"][1].as_f64().unwrap(),
+        ]
+    };
+    let text = bounds(blurb);
+    let panel = bounds(support);
+    assert_eq!(
+        [
+            text[0] - panel[0],
+            text[1] - panel[1],
+            panel[2] - text[2],
+            panel[3] - text[3]
+        ],
+        [44.0, 44.0, 44.0, 44.0]
+    );
+}

@@ -12,6 +12,52 @@ pub const FRONT_ARTWORK_PANEL_NAME: &str = "Replace this picture";
 pub const FRONT_ARTWORK_FIELD: &str = "FrontArtwork";
 pub const WRAP_ARTWORK_FIELD: &str = "WrapArtwork";
 
+/// The blurb text frame and the translucent support panel behind it.
+///
+/// The design owns the support's fill, opacity, feather, and the gap around the
+/// text, so IrieBook only has to keep the panel fitted to the merged text.
+pub const BLURB_PANEL_NAME: &str = "Back Blurb";
+pub const BLURB_SUPPORT_PANEL_NAME: &str = "Back Blurb Support";
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BlurbSupportFact {
+    pub text_id: u64,
+    pub support_id: u64,
+    /// Authored gaps `[left, top, right, bottom]` in points.
+    pub padding_pt: [f64; 4],
+}
+
+/// Find the authored blurb/support pair and the gap the design gives the text.
+///
+/// The gap is read from the template so changing the look stays a DesignCraft
+/// edit. A design without a support panel has no fact and keeps the plain
+/// blurb behaviour.
+pub fn blurb_support(panels: &[TemplatePanelFact]) -> Option<BlurbSupportFact> {
+    let find = |name: &str| {
+        panels
+            .iter()
+            .find(|panel| panel.is_authored && panel.name.trim() == name)
+    };
+    let text = find(BLURB_PANEL_NAME)?;
+    let support = find(BLURB_SUPPORT_PANEL_NAME)?;
+    let text_bounds = text.bounds_pt?;
+    let support_bounds = support.bounds_pt?;
+    let padding = [
+        text_bounds[0] - support_bounds[0],
+        text_bounds[1] - support_bounds[1],
+        support_bounds[2] - text_bounds[2],
+        support_bounds[3] - text_bounds[3],
+    ];
+    if padding.iter().any(|value| !value.is_finite()) {
+        return None;
+    }
+    Some(BlurbSupportFact {
+        text_id: text.id?,
+        support_id: support.id?,
+        padding_pt: padding,
+    })
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FrontArtworkFact {
     pub id: u64,
@@ -118,3 +164,7 @@ pub struct TemplateFacts {
     pub fields: Vec<TemplateField>,
     pub placeholders: Vec<TemplatePlaceholderFact>,
 }
+
+#[cfg(test)]
+#[path = "cover_template_tests.rs"]
+mod tests;

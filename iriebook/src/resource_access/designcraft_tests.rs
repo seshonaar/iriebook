@@ -591,6 +591,11 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
         )
         .unwrap();
         assert!(plan.front_artwork.is_some());
+        let support = plan
+            .blurb_support
+            .as_ref()
+            .expect("the starter has a blurb support panel");
+        assert!(support.padding_pt.iter().all(|gap| *gap > 0.0));
         let output = directory.path().join(format!("{}.pdf", profile.path_key()));
         let rendered = cli
             .render_wrap_pdf(&template, &output, &merge, &inspection, &plan)
@@ -1110,4 +1115,124 @@ fn validate_pdf_refuses_a_standard_other_than_the_wrap_contract() {
         error.to_string().contains("PDF/X-4"),
         "unexpected error: {error}"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn wrap_render_fits_the_support_panel_to_the_merged_blurb() {
+    let directory = TempDir::new().unwrap();
+    let template = valid_template(&directory);
+    let log = directory.path().join("calls.log");
+    let script = format!(
+        "#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo 'designcraft-cli 0.22.0'; exit 0; fi\nprintf '%s\\n' \"$*\" >> '{}'\ncase \"$1\" in\n  validate-pdf*) echo '{{\"standard\":\"PDF/X-1a:2003\",\"valid\":true,\"issues\":[],\"warnings\":[]}}'; exit 0 ;;\nesac\nwhile [ $# -gt 0 ]; do\n  case \"$1\" in\n    --in) shift 2 ;;\n    --cmd)\n      cmd=$2\n      case \"$cmd\" in\n        file.saveACopy=*)\n          path=$(printf '%s' \"$cmd\" | sed -n 's/.*\"path\":\"\\([^\"]*\\)\".*/\\1/p')\n          : > \"$path\"\n          printf '{{\"bytes\":1,\"warnings\":[]}}\\n' ;;\n        data.merge=*) echo '{{\"missingImages\":[],\"oversetStories\":0,\"pages\":1,\"records\":1,\"warnings\":[]}}' ;;\n        document.inspect*) echo '{{\"pageCount\":1,\"settings\":{{}},\"spreads\":[{{\"items\":[{{\"id\":43,\"kind\":\"<group>\",\"bounds\":[0,0,432,648],\"children\":[{{\"id\":12,\"name\":\"Back Blurb\",\"kind\":\"<text frame>\",\"bounds\":[45,40,387,585.706]}},{{\"id\":11,\"name\":\"Back Blurb Support\",\"kind\":\"<rectangle>\",\"bounds\":[1,-4,431,644]}}]}}]}}]}}' ;;\n        file.exportPdf=*) echo '{{\"path\":\"wrap.pdf\",\"bytes\":1,\"pages\":1,\"warnings\":[]}}' ;;\n        *) echo '{{\"changed\":1}}' ;;\n      esac\n      shift 2 ;;\n    *) shift ;;\n  esac\ndone\n",
+        log.display()
+    );
+    let cli = DesignCraftCli::new(fake_cli(&directory, &script));
+    let inspection = DesignCraftInspection {
+        archive: DesignCraftArchive {
+            format_version: 2,
+            generator: None,
+            placeholders: vec![],
+        },
+        version: DesignCraftVersion {
+            major: 0,
+            minor: 22,
+            patch: 0,
+        },
+        page_count: 1,
+        facing_pages: false,
+        page_width_pt: 900.0,
+        page_height_pt: 648.0,
+        fold_guides_x_pt: vec![432.0, 468.0],
+        panels: vec![
+            TemplatePanelFact {
+                id: Some(8),
+                name: "background".into(),
+                kind: "<rectangle>".into(),
+                is_group: false,
+                is_authored: true,
+                role: Some(PanelRole::Background),
+                bounds_pt: Some([-9.0, -9.0, 927.0, 657.0]),
+            },
+            TemplatePanelFact {
+                id: Some(12),
+                name: "Back Blurb".into(),
+                kind: "<text frame>".into(),
+                is_group: false,
+                is_authored: true,
+                role: Some(PanelRole::Back),
+                bounds_pt: Some([45.0, 40.0, 387.0, 600.0]),
+            },
+            TemplatePanelFact {
+                id: Some(11),
+                name: "Back Blurb Support".into(),
+                kind: "<rectangle>".into(),
+                is_group: false,
+                is_authored: true,
+                role: Some(PanelRole::Back),
+                bounds_pt: Some([1.0, -4.0, 431.0, 644.0]),
+            },
+            TemplatePanelFact {
+                id: Some(20),
+                name: "front-title".into(),
+                kind: "<text frame>".into(),
+                is_group: false,
+                is_authored: true,
+                role: Some(PanelRole::Front),
+                bounds_pt: None,
+            },
+        ],
+        story_ids: vec![],
+        fields: vec![],
+        placeholders: vec![],
+        fonts: vec![],
+        links: vec![],
+    };
+    let baseline = read_template_baseline(
+        PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        900.0,
+        648.0,
+        &[432.0, 468.0],
+    )
+    .unwrap();
+    let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
+        trim: PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        bleed: Bleed::all(3.175),
+        fold_safety_mm: 5.0,
+        minimum_spine_lettering_mm: 6.35,
+        binding: PaperbackBinding::PerfectBound,
+        spine: SpineWidth::Direct { width_mm: 19.05 },
+    })
+    .unwrap();
+    let plan = wrap_transform_plan(&baseline, &geometry, &inspection.panels, None).unwrap();
+    assert!(plan.blurb_support.is_some());
+    let output = directory.path().join("wrap.pdf");
+
+    let render = cli
+        .render_wrap_pdf(
+            &template,
+            &output,
+            &CoverMergeFields::new("Synthetic Title", "Synthetic Author"),
+            &inspection,
+            &plan,
+        )
+        .unwrap();
+
+    assert!(render.validation.valid);
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert!(calls.contains("object.textFrameOptions"), "{calls}");
+    assert!(calls.contains("\"autoSize\":\"heightOnly\""), "{calls}");
+    assert!(calls.contains("document.inspect"), "{calls}");
+    assert!(calls.contains("\"ids\":[11]"), "{calls}");
+    assert!(calls.contains("629.706"), "{calls}");
+    let inspect_at = calls.find("document.inspect").unwrap();
+    let resize_at = calls.find("\"ids\":[11]").unwrap();
+    let export_at = calls.rfind("file.exportPdf").unwrap();
+    assert!(inspect_at < resize_at && resize_at < export_at, "{calls}");
 }

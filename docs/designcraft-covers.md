@@ -1058,6 +1058,28 @@ Designs created before this change keep their old style. Set their **Back
 Blurb** paragraph style to justified with 8 pt space after, or create a new
 design from the starter.
 
+## Feathered blurb support (2026-12-05)
+
+The starter now places a **Back Blurb Support** panel behind the blurb: a
+`[Black]` rectangle at **40% opacity** with a **44 pt feather** and no stroke.
+The panel is authored with the same **44 pt gap** around the **Back Blurb**
+text frame and both objects sit inside the `back` group. The design owns the
+panel's fill, opacity, feather, and gap; IrieBook does not carry those values in
+Rust.
+
+When the design has this pair, the print renderer fits the merged blurb to its
+height (`autoSize heightOnly`, top-left reference), reads the fitted text frame
+from the merged document, and resizes only the support panel to the authored
+gap. A trim change scales the gap with the back group before the panel is
+refitted. Designs without a support panel keep the previous plain-blurb
+behaviour.
+
+The support is a soft effect, so DesignCraft flattens it into the 300 ppi
+background image while the blurb stays vector text. The Bright Gold fill,
+bold/italic runs, alignment, and 8 pt paragraph spacing are therefore still
+extractable. The archive test pins the panel name, fill, opacity, feather, gap,
+grouping, and the blurb's unchanged style.
+
 ### Review and seal status (2026-12-04)
 
 The volatility-based decomposition reviewer approved `e2c1252` at HEAD

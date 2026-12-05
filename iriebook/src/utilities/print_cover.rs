@@ -251,6 +251,14 @@ pub struct PanelFit {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct BlurbSupportFit {
+    pub text_id: u64,
+    pub support_id: u64,
+    /// Authored gaps `[left, top, right, bottom]` in points.
+    pub padding_pt: [f64; 4],
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct FrontArtworkFit {
     pub id: u64,
     pub from_pt: [f64; 4],
@@ -273,6 +281,8 @@ pub struct WrapTransformPlan {
     pub shifts: Vec<PanelShift>,
     pub fits: Vec<PanelFit>,
     pub front_artwork: Option<FrontArtworkFit>,
+    /// The merged blurb keeps the design's authored support gap.
+    pub blurb_support: Option<BlurbSupportFit>,
     pub guide_shifts: Vec<GuideShift>,
     pub background_id: u64,
     pub background_from_pt: [f64; 4],

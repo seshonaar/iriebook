@@ -1001,7 +1001,6 @@ fn a_trim_change_sizes_the_spine_fit_to_the_requested_spine() {
     );
 }
 
-
 #[test]
 fn a_spine_shift_moves_frames_into_the_safe_area_before_checking() {
     let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
@@ -1050,4 +1049,74 @@ fn a_spine_shift_moves_frames_into_the_safe_area_before_checking() {
     fit_spine_frames(&mut frames, &plan);
 
     assert!(check_spine_frames(&geometry, &frames).is_empty());
+}
+
+#[test]
+fn support_bounds_follow_the_fitted_text_and_its_gap() {
+    let fitted = [45.0, 40.0, 387.0, 585.706];
+    let padded = support_bounds_for(fitted, [44.0, 44.0, 44.0, 44.0]);
+
+    assert_eq!(padded, [1.0, -4.0, 431.0, 629.706]);
+}
+
+#[test]
+fn a_trim_change_keeps_the_authored_gap_in_the_back_group_space() {
+    let baseline = read_template_baseline(six_by_nine(), 900.0, 648.0, &[432.0, 468.0]).unwrap();
+    let mut settings = spec(SpineWidth::Direct { width_mm: 19.05 });
+    settings.trim = PaperTrim {
+        width_mm: 139.7,
+        height_mm: 215.9,
+    };
+    let geometry = calculate_paperback_wrap(&settings).unwrap();
+    let panels = [
+        TemplatePanelFact {
+            id: Some(8),
+            name: "background".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Background),
+            bounds_pt: Some([-9.0, -9.0, 909.0, 657.0]),
+        },
+        TemplatePanelFact {
+            id: Some(12),
+            name: crate::utilities::cover_template::BLURB_PANEL_NAME.into(),
+            kind: "text frame".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Back),
+            bounds_pt: Some([45.0, 40.0, 387.0, 600.0]),
+        },
+        TemplatePanelFact {
+            id: Some(11),
+            name: crate::utilities::cover_template::BLURB_SUPPORT_PANEL_NAME.into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Back),
+            bounds_pt: Some([1.0, -4.0, 431.0, 644.0]),
+        },
+        TemplatePanelFact {
+            id: Some(20),
+            name: "front-title".into(),
+            kind: "text frame".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Front),
+            bounds_pt: None,
+        },
+    ];
+
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels, None).unwrap();
+    let support = plan.blurb_support.unwrap();
+    let back = plan
+        .fits
+        .iter()
+        .find(|fit| fit.role == PanelRole::Back)
+        .unwrap();
+
+    assert!((back.to_pt[2] - back.to_pt[0]) < (back.from_pt[2] - back.from_pt[0]));
+    // The resize runs in the back group's local space, so the authored gap is
+    // unchanged; the group's fit scales it visually with the text.
+    assert_eq!(support.padding_pt, [44.0; 4]);
 }

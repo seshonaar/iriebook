@@ -937,7 +937,7 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         let prepared = prepare_merge(merge)?;
         validate_template_archive(template)?;
         self.ensure_supported()?;
-        let (_staging, staged, staging_warnings) = self.stage_template(template)?;
+        let (_staging, staged, mut staging_warnings) = self.stage_template(template)?;
 
         let mut commands = vec![format!(
             "data.merge={}",
@@ -993,28 +993,85 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
                 json!({"ids": [artwork.id], "mode": "fillProportionally", "ref": 4})
             ));
         }
-        for story in &inspection.story_ids {
-            commands.push(format!("story.get={}", json!({"story": story})));
+        let support = plan.blurb_support.as_ref();
+        let merged_path = staged.with_file_name("merged.designcraft");
+        if let Some(support) = support {
+            // The design owns the support's look and gap. DesignCraft fits the
+            // text; IrieBook reads the fitted frame and reapplies that gap below.
+            commands.push(format!(
+                "object.textFrameOptions={}",
+                json!({
+                    "ids": [support.text_id],
+                    "autoSize": "heightOnly",
+                    "autoSizeReference": "topLeft"
+                })
+            ));
+            commands.push(format!(
+                "file.saveACopy={}",
+                json!({"path": merged_path.to_string_lossy(), "embedLinks": true})
+            ));
+        } else {
+            append_story_and_export(&mut commands, inspection, merge, output);
         }
-        commands.push(format!(
-            "file.exportPdf={}",
-            json!({
-                "path": output.to_string_lossy(),
-                "pages": [1],
-                "bleed": true,
-                "standard": WrapPdfStandard::CURRENT.cli_token(),
-                "title": merge.title,
-                "author": merge.author
-            })
-        ));
         let command_refs: Vec<&str> = commands.iter().map(String::as_str).collect();
-        let results = self.run_commands(&staged, &command_refs)?;
+        let mut results = self.run_commands(&staged, &command_refs)?;
         let merged: RawMergeResult = from_value(
             results.first().ok_or_else(|| {
                 IrieBookError::DesignCraftCommand("data.merge returned no result".to_string())
             })?,
             "data.merge",
         )?;
+        if let Some(support) = support {
+            let saved: RawSaveCopy = from_value(
+                results.last().ok_or_else(|| {
+                    IrieBookError::DesignCraftCommand(
+                        "file.saveACopy returned no result".to_string(),
+                    )
+                })?,
+                "file.saveACopy",
+            )?;
+            staging_warnings.extend(saved.warnings);
+            let inspected = self.run_commands(&merged_path, &["document.inspect"])?;
+            let document: RawInspect = from_value(
+                inspected.first().ok_or_else(|| {
+                    IrieBookError::DesignCraftCommand(
+                        "document.inspect returned no result".to_string(),
+                    )
+                })?,
+                "document.inspect",
+            )?;
+            let mut panels = Vec::new();
+            for spread in &document.spreads {
+                collect_panels(&spread.items, None, &mut panels);
+            }
+            let bounds = |id: u64| {
+                panels
+                    .iter()
+                    .find(|panel| panel.id == Some(id))
+                    .and_then(|panel| panel.bounds_pt)
+                    .ok_or_else(|| {
+                        IrieBookError::DesignCraftCommand(format!(
+                            "merged support pair is missing frame {id}"
+                        ))
+                    })
+            };
+            let text_pt = bounds(support.text_id)?;
+            let support_from_pt = bounds(support.support_id)?;
+            let support_to_pt =
+                crate::engines::print_cover::support_bounds_for(text_pt, support.padding_pt);
+            let mut commands = vec![format!(
+                "transform.resize={}",
+                json!({
+                    "from": support_from_pt,
+                    "to": support_to_pt,
+                    "ids": [support.support_id],
+                    "content": true
+                })
+            )];
+            append_story_and_export(&mut commands, inspection, merge, output);
+            let command_refs: Vec<&str> = commands.iter().map(String::as_str).collect();
+            results = self.run_commands(&merged_path, &command_refs)?;
+        }
         let mut overset_details = Vec::new();
         // Some transform commands emit no JSON. The story results are the
         // contiguous block immediately before the final PDF export result.
@@ -1081,6 +1138,28 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             staging_warnings,
         })
     }
+}
+
+fn append_story_and_export(
+    commands: &mut Vec<String>,
+    inspection: &DesignCraftInspection,
+    merge: &CoverMergeFields,
+    output: &Path,
+) {
+    for story in &inspection.story_ids {
+        commands.push(format!("story.get={}", json!({"story": story})));
+    }
+    commands.push(format!(
+        "file.exportPdf={}",
+        json!({
+            "path": output.to_string_lossy(),
+            "pages": [1],
+            "bleed": true,
+            "standard": WrapPdfStandard::CURRENT.cli_token(),
+            "title": merge.title,
+            "author": merge.author
+        })
+    ));
 }
 
 fn from_value<T: serde::de::DeserializeOwned>(

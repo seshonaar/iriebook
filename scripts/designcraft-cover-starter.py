@@ -219,12 +219,27 @@ def build(out: Path, art: Path):
             command("object.stroke", ids=[back_panel], swatch="[None]"),
             command("object.rename", id=back_panel, name="Back panel"),
         ])
+        blurb_rect = [45, 40, 387, 600]
+        blurb_support = doc.apply([command(
+            "frame.create",
+            rect=[blurb_rect[0] - 44, blurb_rect[1] - 44,
+                  blurb_rect[2] + 44, blurb_rect[3] + 44],
+            content="unassigned",
+        )])[0]["id"]
+        doc.apply([
+            command("object.fill", ids=[blurb_support], swatch="[Black]"),
+            command("object.stroke", ids=[blurb_support], swatch="[None]"),
+            command("object.opacity", ids=[blurb_support], opacity=0.4),
+            command("object.effects", ids=[blurb_support], effects={"feather": 44.0}),
+            command("object.rename", id=blurb_support, name="Back Blurb Support"),
+        ])
         blurb = add_text(
-            doc, name="Back Blurb", rect=[45, 40, 387, 600], field="Blurb",
+            doc, name="Back Blurb", rect=blurb_rect, field="Blurb",
             font="Noto Serif", style="Regular", size=13, tracking=0,
             leading=16, stroke=0, fill="Bright Gold", align="leftJustified", vertical="top",
             caps=False, space_after=8, hyphenate=False,
         )
+        doc.apply([command("object.rename", id=blurb, name="Back Blurb")])
 
         picture = doc.apply([command(
             "frame.create",
@@ -285,7 +300,7 @@ def build(out: Path, art: Path):
         ])
 
         for role, ids in [
-            ("back", [back_panel, blurb]),
+            ("back", [back_panel, blurb_support, blurb]),
             ("front", [picture, series, volume_shadow, volume, title,
                        author_shadow, author]),
             ("spine", [spine_title, spine_author]),
