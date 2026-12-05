@@ -40,6 +40,12 @@ Commit `e7d1655` made the actions explicit with shared Buttons and added
 Accept/Ignore/Close dismiss it, removing the permanent top band. The underlying
 inspect/confirm commands are unchanged. Frontend tests cover inspect without
 dispatch, accept plus close, stale confirmation, ignore/close without dispatch,
-and the app-state open/close reducer. Decomposition review and native acceptance
-for `3e3822c` are pending. This is not a milestone seal; the milestone
-decomposition seal remains `0aca2a5`.
+and the app-state open/close reducer. Decomposition approved both commits as a
+presentation-level visibility change; the recovery workflow stayed put. E2E
+accepted them with test commit `dda5c74`: the panel starts hidden, Help opens
+it, Accept/Ignore/Close dismiss it, and the stale-confirmation path keeps its
+selection. Fresh counts: recovery + MenuBar acceptance 8/8, full frontend
+380/380. Native replay was not required for the UI-only delta. Follow-up
+`e084cce` (close recovery when the workspace changes) is green but outside this
+scoped seal. This is not a milestone seal; the milestone decomposition seal
+remains `0aca2a5`.
