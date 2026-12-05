@@ -1087,8 +1087,15 @@ blurb at 300 ppi** to preserve the glow. The rest of the cover stays vector.
 transforms move them together. Formatting acceptance runs on a glow-off variant
 where the text stays extractable; the glow-on variant is checked visually.
 
-E2E acceptance for the asset change is pending. This is a scoped style change,
-not a milestone seal; the milestone decomposition seal remains `0aca2a5`.
+E2E accepted the net `f03a3a9 + 853ed27` (with generator follow-up `73acf42`)
+using test commit `439e16e`. The glow-on PDF shows the rasterized halo; the
+glow-off variant keeps the text extractable for the fill, bold/italic,
+alignment, spacing, malformed-markup, and external-proof rows. Counts:
+rich-blurb 9/9, panel 24/24, design library 25/25, artwork 8/8, archive guard
+1/1. Evidence is in `/tmp/opencode/cover-rich-blurb-evidence/` and
+`../devlogs/2026-12-05-blurb-glow-pdf-acceptance.md`. This is a scoped
+acceptance, not a milestone seal; the milestone decomposition seal remains
+`0aca2a5`.
 
 ### Review and seal status (2026-12-04)
 
