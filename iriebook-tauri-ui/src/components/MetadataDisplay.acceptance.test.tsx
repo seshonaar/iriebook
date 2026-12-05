@@ -108,6 +108,7 @@ describe("MetadataDisplay toolbar acceptance", () => {
     expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
     expect(screen.queryByText("PDF embedded cover")).not.toBeInTheDocument();
     expect(screen.queryByText("Print cover")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pdf-cover-note")).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("cover-image")).toHaveLength(0);
   });
 
@@ -134,6 +135,7 @@ describe("MetadataDisplay toolbar acceptance", () => {
     expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
     expect(screen.queryByText("PDF embedded cover")).not.toBeInTheDocument();
     expect(screen.queryByText("Print cover")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("pdf-cover-note")).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("cover-image")).toHaveLength(0);
 
     await user.click(tabs[0]);
