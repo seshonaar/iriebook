@@ -8,10 +8,8 @@
 //! contract; the compiled scale maps `pt-3` to 0.75 rem (12 px) and `lg:pt-4` to
 //! 1 rem (16 px).
 
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-const shell = readFileSync("src/App.tsx", "utf8");
+import shell from "./App.tsx?raw";
 
 const NON_TRANSLATION =
   "overflow-auto px-6 pb-6 pt-3 lg:px-10 lg:pb-10 lg:pt-4";
