@@ -135,6 +135,20 @@ fn keep_evidence(path: &Path, name: &str) {
     fs::copy(path, Path::new(&directory).join(name)).unwrap();
 }
 
+fn pdf_text(pdf: &Path) -> String {
+    let output = Command::new("pdftotext")
+        .arg(pdf)
+        .arg("-")
+        .output()
+        .expect("pdftotext must run");
+    assert!(
+        output.status.success(),
+        "pdftotext failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
 fn saved_setup(folder: &Path, workspace: &Path) -> CoverPanelState {
     save_setup(&manuscript(folder), workspace, &base_input()).unwrap()
 }
@@ -508,6 +522,164 @@ fn blurb_run<'a>(runs: &'a [TextRun], needle: &str) -> &'a TextRun {
     runs.iter()
         .find(|run| run.text.contains(needle))
         .unwrap_or_else(|| panic!("no rendered run contains {needle}"))
+}
+
+/// Write a copy of the design with the Back Blurb Support panel hidden.
+fn hide_back_blurb_support(source: &Path, destination: &Path) {
+    let script = r#"
+import json, sys, zipfile
+src, dst = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(src) as archive:
+    entries = [(info, archive.read(info.filename)) for info in archive.infolist()]
+doc = None
+for info, data in entries:
+    if info.filename == "document.json":
+        doc = json.loads(data)
+        break
+found = False
+def walk(value):
+    global found
+    if isinstance(value, dict):
+        if value.get("name") == "Back Blurb Support":
+            value["hidden"] = True
+            found = True
+        for child in value.values():
+            walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            walk(child)
+walk(doc)
+if not found:
+    raise SystemExit("Back Blurb Support panel not found")
+body = json.dumps(doc).encode()
+with zipfile.ZipFile(dst, "w", zipfile.ZIP_DEFLATED) as archive:
+    for info, data in entries:
+        archive.writestr(info, body if info.filename == "document.json" else data)
+"#;
+    let status = Command::new("python3")
+        .arg("-c")
+        .arg(script)
+        .arg(source)
+        .arg(destination)
+        .status()
+        .expect("python3 must run");
+    assert!(status.success(), "could not hide the support panel");
+}
+
+fn render_support_pair(workspace: &Path, art: &Path, tag: &str, blurb: &str) -> (PathBuf, PathBuf) {
+    let mut wraps = Vec::new();
+    for (name, design) in [
+        (format!("{tag}-on"), "support-on"),
+        (format!("{tag}-off"), "support-off"),
+    ] {
+        let folder = book_folder(workspace, &name);
+        fs::copy(fixture("book-front.jpg"), folder.join("cover-art.jpg")).unwrap();
+        fs::copy(art, folder.join("cover-wrap.jpg")).unwrap();
+        with_blurb(&folder, blurb);
+        let workflow = workflow_for(workspace);
+        associate_design(&workflow, &manuscript(&folder), design).unwrap();
+        saved_setup(&folder, workspace);
+        let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+        keep_evidence(Path::new(&wrap.path), &format!("{name}.pdf"));
+        wraps.push(PathBuf::from(wrap.path));
+    }
+    (wraps.remove(0), wraps.remove(0))
+}
+
+fn support_change_bbox(
+    on: &Path,
+    off: &Path,
+    output_prefix: &Path,
+) -> (usize, usize, u32, u32, u32, u32) {
+    let prefix_on = PathBuf::from(format!("{}-on-render", output_prefix.display()));
+    let prefix_off = PathBuf::from(format!("{}-off-render", output_prefix.display()));
+    let raster_on = rasterize(on, &prefix_on, 150);
+    let raster_off = rasterize(off, &prefix_off, 150);
+    let pixels_on = image::open(&raster_on).unwrap().to_rgb8();
+    let pixels_off = image::open(&raster_off).unwrap().to_rgb8();
+    let scale = f64::from(pixels_on.width()) / pdf_media_width_pt(on);
+    let back_limit = (430.0 * scale).round() as u32;
+    let (mut x0, mut y0, mut x1, mut y1) = (u32::MAX, u32::MAX, 0u32, 0u32);
+    let mut changed = 0usize;
+    let mut soft = 0usize;
+    for (x, y, on_pixel) in pixels_on.enumerate_pixels() {
+        if x >= back_limit {
+            continue;
+        }
+        let off_pixel = pixels_off.get_pixel(x, y);
+        let diff = on_pixel
+            .0
+            .iter()
+            .zip(off_pixel.0.iter())
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap_or(0);
+        if diff > 3 {
+            changed += 1;
+            x0 = x0.min(x);
+            y0 = y0.min(y);
+            x1 = x1.max(x);
+            y1 = y1.max(y);
+            if diff <= 25 {
+                soft += 1;
+            }
+        }
+    }
+    (changed, soft, x0, y0, x1, y1)
+}
+
+#[test]
+#[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
+fn a_fresh_starter_wrap_places_a_feathered_support_behind_the_blurb() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path();
+    install_starter(workspace, "support-on");
+    hide_back_blurb_support(
+        &design_path(workspace, "support-on"),
+        &design_path(workspace, "support-off"),
+    );
+    let art = fixture("book-wrap.jpg");
+
+    let short = "[justify] SHORTSTART a short harbour note.";
+    let long = "[justify] LONGSTART the harbour ledger remembers every vessel that waited for the morning tide, and the clerk writes each name in **boldlong** and *italiclong* so that no arrival is lost between one season and the next, while the lamps burn low above the desk and the pages keep their patient order.";
+
+    let (short_on, short_off) = render_support_pair(workspace, &art, "support-short", short);
+    let (long_on, long_off) = render_support_pair(workspace, &art, "support-long", long);
+
+    let (short_changed, short_soft, _, short_y0, _, short_y1) =
+        support_change_bbox(&short_on, &short_off, &root.path().join("support-short"));
+    let (long_changed, long_soft, _, long_y0, _, long_y1) =
+        support_change_bbox(&long_on, &long_off, &root.path().join("support-long"));
+
+    assert!(
+        short_changed > 1000 && long_changed > 1000,
+        "the support panel must change the back panel: short={short_changed}, long={long_changed}"
+    );
+    assert!(
+        short_soft > 100 && long_soft > 100,
+        "the feathered edge must contribute soft pixels: short={short_soft}, long={long_soft}"
+    );
+    assert!(
+        long_y1.saturating_sub(long_y0) > short_y1.saturating_sub(short_y0) + 8,
+        "the support panel must follow a longer blurb: short={short_y0}..{short_y1}, long={long_y0}..{long_y1}"
+    );
+
+    // Text stays vector and extractable; the support panel is a separate object.
+    let short_text = pdf_text(Path::new(&short_on));
+    assert!(
+        short_text.contains("SHORTSTART"),
+        "the short blurb must stay extractable: {short_text}"
+    );
+    let long_text = pdf_text(Path::new(&long_on));
+    assert!(
+        long_text.contains("LONGSTART") && long_text.contains("boldlong"),
+        "the long blurb must stay extractable: {long_text}"
+    );
+    let fonts = pdf_fonts(Path::new(&long_on));
+    assert!(
+        fonts.contains("Bold") && fonts.contains("Italic"),
+        "bold and italic must survive: {fonts}"
+    );
 }
 
 #[test]
