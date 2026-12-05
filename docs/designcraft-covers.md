@@ -1212,3 +1212,11 @@ Existing per-profile `cover.jpg` / `printcover.jpg` files are inert legacy data.
 They are not read, written, or deleted by this cleanup. A guard test seeds both
 the root cover and a profile cover and asserts Pandoc resolves the root.
 
+E2E accepted the cleanup with test commits `638cf02` + `0c3ace3`. The PDF Profile
+tab's note is intentionally absent and the acceptance pins `pdf-cover-note`
+absent. Counts: new Rust acceptance 2/2, cover panel 24/24, design library 25/25,
+cover artwork 8/8, frontend 388/388, `tsc`/build green. The full workspace passes
+with three pre-existing real-git-clone checkpoint tests excluded; they fail
+identically at `51ef487`. Scoped acceptance, not a milestone seal; the milestone
+decomposition seal remains `0aca2a5`.
+
