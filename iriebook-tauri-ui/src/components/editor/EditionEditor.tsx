@@ -356,7 +356,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const hasLibrary = Boolean(libraryPath);
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
-  const auto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", isMetadata ? undefined : chapter?.id);
+  const auto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", chapter?.id);
   const draftRunning = auto.running || auto.busy;
   const draftChapterHasText = (chapter?.text ?? "").trim().length > 0;
   const knowledgeToolsOpen = chapterTab === "tools" && toolTab === "knowledge";
@@ -677,7 +677,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                     disabled={!nextChapter || navigationDisabled} onClick={() => nextChapter && selectChapter(nextChapter.id)}>
                     <ArrowRight />
                   </Button>}
-                  {hasLibrary && !isMetadata && !chapter.retired && <Button ref={draftRef} type="button" size="sm" data-testid="draft-with-ai"
+                  {hasLibrary && !chapter.retired && <Button ref={draftRef} type="button" size="sm" data-testid="draft-with-ai"
                     variant={!hasText || draftRunning ? "default" : "outline"}
                     disabled={navigationDisabled} onClick={() => void requestDraft()}>
                     {draftRunning ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Sparkles aria-hidden="true" />}

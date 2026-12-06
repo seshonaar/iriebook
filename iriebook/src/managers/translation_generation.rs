@@ -231,6 +231,12 @@ impl TranslationGenerationManager {
             .chapters
             .iter()
             .find(|candidate| candidate.id == request.chapter)
+            .or_else(|| {
+                workspace
+                    .metadata
+                    .as_ref()
+                    .filter(|metadata| metadata.id == request.chapter)
+            })
             .map(|candidate| candidate.source.clone())
             .context("Chapter source text is unavailable")?;
         let assembly = self.contexts.assemble_generation(
@@ -670,17 +676,26 @@ impl TranslationGenerationManager {
         source_language: &str,
         target_language: &str,
     ) -> Result<Option<TranslationInputs>> {
-        let Some(found) = workspace
+        let Some(chapter_source) = workspace
             .state
             .chapters
             .iter()
             .find(|candidate| candidate.id == chapter)
+            .map(|candidate| candidate.source.clone())
+            .or_else(|| {
+                workspace
+                    .state
+                    .metadata
+                    .as_ref()
+                    .filter(|metadata| metadata.id == chapter)
+                    .map(|metadata| metadata.source.clone())
+            })
         else {
             return Ok(None);
         };
         Ok(Some(TranslationInputs {
             source_manuscript: workspace.state.manuscript.clone(),
-            chapter_source: found.source.clone(),
+            chapter_source,
             previous_source: None,
             // Legacy plans carrying accepted target text must be regenerated rather than
             // resuming with different inputs. Acceptance history is not generation evidence.

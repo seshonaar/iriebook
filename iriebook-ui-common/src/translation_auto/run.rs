@@ -341,35 +341,76 @@ impl TranslationAutoService {
                 .is_generating(session.saved.state.edition_id, id),
             "A generation run is already active for this chapter"
         );
-        let record = session
+        let metadata = session
             .saved
             .state
-            .chapters
-            .iter()
-            .find(|record| record.id == id)
-            .context("Chapter does not belong to this edition")?;
-        ensure!(!record.retired, "That chapter is retired");
-        let text = session
-            .saved
-            .chapters
-            .iter()
-            .find(|text| text.id == id)
-            .context("Chapter text is unavailable")?;
+            .metadata
+            .as_ref()
+            .filter(|record| record.id == id);
+        let (acceptance, retired, observed_source_differs, working) = if let Some(record) = metadata
+        {
+            let text = session
+                .saved
+                .metadata
+                .as_ref()
+                .context("Metadata text is unavailable")?;
+            (
+                record.acceptance_state(),
+                false,
+                false,
+                text.working.clone(),
+            )
+        } else {
+            let record = session
+                .saved
+                .state
+                .chapters
+                .iter()
+                .find(|record| record.id == id)
+                .context("Chapter does not belong to this edition")?;
+            let text = session
+                .saved
+                .chapters
+                .iter()
+                .find(|text| text.id == id)
+                .context("Chapter text is unavailable")?;
+            (
+                record.acceptance_state(),
+                record.retired,
+                text.observed_source_differs,
+                text.working.clone(),
+            )
+        };
+        ensure!(!retired, "That chapter is retired");
         ensure!(
-            !text.observed_source_differs,
+            !observed_source_differs,
             "The chapter source has an unresolved observation; reconcile it before auto-translating"
         );
+        // A fresh metadata chapter starts with working == source: the projection is not a
+        // human draft, so a book-wide run may replace it without the include-existing opt-in.
+        let untranslated_metadata = metadata.is_some_and(|record| {
+            session
+                .saved
+                .metadata
+                .as_ref()
+                .is_some_and(|text| text.id == record.id && text.working == text.source)
+        });
+        let has_existing_text = !working.trim().is_empty() && !untranslated_metadata;
+        let is_metadata = metadata.is_some();
         // A named chapter the operator asked to redraft is a replacement, not a no-op. Its old
         // acceptance is not carried over: the new draft is applied and stays unaccepted.
         let redo_current =
             request.chapter.as_deref() == Some(chapter.id.as_str()) && request.include_existing;
-        if record.acceptance_state() == AcceptanceState::Current && !redo_current {
+        if acceptance == AcceptanceState::Current && !redo_current {
             return Ok(ChapterStep::Skipped(chapter_result(
                 chapter,
                 "skipped",
                 Some("The chapter is already accepted.".into()),
             )));
         }
+        // Metadata acceptance publishes reader-facing files outside the edition. A book-wide
+        // run may draft it, but a person still reviews and accepts that draft.
+        let accept = request.accept && !is_metadata;
 
         match chapter.action.as_str() {
             "accept_completed" | "apply_completed" => {
@@ -413,12 +454,19 @@ impl TranslationAutoService {
                     id,
                     &assembled.text,
                     request.include_existing,
-                    request.accept,
+                    accept,
                     redo_current,
                 )? {
-                    ApplyOutcome::Applied if request.accept => Ok(ChapterStep::Accepted(
-                        chapter_result(chapter, "accepted", None),
-                    )),
+                    ApplyOutcome::Applied if accept => Ok(ChapterStep::Accepted(chapter_result(
+                        chapter, "accepted", None,
+                    ))),
+                    ApplyOutcome::Applied if is_metadata => {
+                        Ok(ChapterStep::Applied(chapter_result(
+                            chapter,
+                            "applied",
+                            Some("Metadata draft saved; review and accept it.".into()),
+                        )))
+                    }
                     ApplyOutcome::Applied => {
                         Ok(settle_draft(&self.generation, &request.book_path, chapter))
                     }
@@ -430,7 +478,7 @@ impl TranslationAutoService {
                 }
             }
             "resume" | "plan" => {
-                if !request.include_existing && !text.working.trim().is_empty() {
+                if !request.include_existing && has_existing_text {
                     bail!(
                         "Chapter '{}' now contains saved text; refusing to overwrite it",
                         chapter.heading.as_deref().unwrap_or(&chapter.id)
@@ -528,12 +576,19 @@ impl TranslationAutoService {
                             id,
                             &assembled.text,
                             request.include_existing,
-                            request.accept,
+                            accept,
                             redo_current,
                         )? {
-                            ApplyOutcome::Applied if request.accept => Ok(ChapterStep::Accepted(
+                            ApplyOutcome::Applied if accept => Ok(ChapterStep::Accepted(
                                 chapter_result(chapter, "accepted", None),
                             )),
+                            ApplyOutcome::Applied if is_metadata => {
+                                Ok(ChapterStep::Applied(chapter_result(
+                                    chapter,
+                                    "applied",
+                                    Some("Metadata draft saved; review and accept it.".into()),
+                                )))
+                            }
                             ApplyOutcome::Applied => {
                                 Ok(settle_draft(&self.generation, &request.book_path, chapter))
                             }

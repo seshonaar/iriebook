@@ -106,7 +106,7 @@
     "knowledge": "Knowledge",
     "source": "Source freshness"
   },
-  "metadataHint": "Translate each value. Keep the ## headings and anything in [square brackets] unchanged.",
+  "metadataHint": "Use Draft with AI or translate each value by hand. Keep the ## headings and anything in [square brackets] unchanged.",
   "metadataRefresh": {
     "action": "Refresh from original book",
     "title": "Refresh metadata",

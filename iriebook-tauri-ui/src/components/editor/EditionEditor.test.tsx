@@ -48,7 +48,7 @@ describe("mounted bilingual chapter presentation", () => {
     expect(await screen.findByRole("textbox", { name: "editor.source" })).toHaveTextContent("One");
   });
 
-  it("presents the metadata chapter as an ordinary chapter without AI or tool tabs", async () => {
+  it("drafts the metadata chapter with AI but leaves assessment tools to manuscript chapters", async () => {
     const draft = fixture();
     draft.chapters.unshift({
       id: "meta", heading: null, kind: "metadata",
@@ -58,14 +58,26 @@ describe("mounted bilingual chapter presentation", () => {
       retained: false, retired: false, observed_source_differs: false, acceptances: [],
     });
     vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: draft } });
+    vi.mocked(commands.translationAutoStart).mockResolvedValue({ status: "ok", data: "run-meta" });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     await screen.findByRole("textbox", { name: "editor.source" });
     expect(screen.getByTestId("chapter-meta")).toHaveTextContent("editor.kind.metadata");
     expect(screen.getByTestId("chapter-workflow-hint")).toHaveTextContent("editor.metadataHint");
-    expect(screen.queryByTestId("draft-with-ai")).not.toBeInTheDocument();
+    expect(screen.getByTestId("draft-with-ai")).toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "editor.chapterTools" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "editor.accept" })).toBeInTheDocument();
     expect(screen.queryByRole("list", { name: "editor.workflow.title" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId("draft-with-ai"));
+    expect(await screen.findByText("editor.draftWithAi.confirmTitle")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "editor.draftWithAi.confirm" }));
+    await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      include_existing: true,
+      chapter: "meta",
+      accept: false,
+    }));
   });
 
   it("refreshes metadata from the original book through the chapter menu", async () => {

@@ -121,9 +121,11 @@ the latest values.
 - Existing translations gain the chapter on their first clean open. A dirty
   checkpoint from an older build is resumed first; the chapter appears after
   that work is settled and the edition is opened cleanly.
-- AI auto-translation currently targets manuscript chapters only. The metadata
-  chapter hides the draft, assessment, knowledge and source tools; its prose is
-  translated in the chapter editor.
+- The metadata chapter supports **Draft with AI** and is included in book-wide
+  auto-translation. A generated metadata draft is always saved for review and
+  is never auto-accepted, because acceptance writes `metadata.yaml`,
+  `blurb.md`, `copyright.txt` and `cover.yaml`; the editor still accepts it
+  explicitly. Assessment, knowledge and source tools remain manuscript-only.
 - Metadata refresh is an explicit chapter action. The manuscript Refresh and the
   source-update panel do not silently rebase metadata.
 - The PDF profile copyright block (`author_heading`, `title`, `title_suffix`,

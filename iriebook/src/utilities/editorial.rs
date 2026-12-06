@@ -121,6 +121,18 @@ pub struct MetadataChapter {
     pub applied: Option<SnapshotId>,
 }
 
+impl MetadataChapter {
+    /// The metadata chapter carries the same acceptance fact as a manuscript
+    /// chapter, even though it never joins the publication manuscript.
+    pub fn acceptance_state(&self) -> AcceptanceState {
+        match self.acceptances.last() {
+            None => AcceptanceState::NotAccepted,
+            Some(acceptance) if acceptance.translation == self.working => AcceptanceState::Current,
+            Some(_) => AcceptanceState::Edited,
+        }
+    }
+}
+
 impl EditorialChapter {
     /// The one publication predicate. `retained` says why the chapter survived a source
     /// reconciliation; `retired` says whether it is published. They are separate facts.

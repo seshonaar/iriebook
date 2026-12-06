@@ -199,6 +199,91 @@ impl TranslationAutoService {
             });
         }
 
+        // The metadata chapter carries reader-facing values outside the manuscript. It is
+        // appended after manuscript work so a metadata failure cannot block chapter translation.
+        if let (Some(record), Some(text)) = (
+            session.saved.state.metadata.as_ref(),
+            session.saved.metadata.as_ref(),
+        ) {
+            let id = record.id.to_string();
+            if chapter.is_none() || chapter == Some(id.as_str()) {
+                let operation = latest_operation(&operations, &id);
+                let acceptance = record.acceptance_state();
+                let current = acceptance != AcceptanceState::Current
+                    && !matches!(
+                        operation.map(|operation| operation.status.as_str()),
+                        Some("superseded")
+                    );
+                let (operation_state, completed_matches_text, detail) = if current
+                    && self
+                        .sessions
+                        .generation_locks()
+                        .is_generating(edition_id, record.id)
+                {
+                    (
+                        AutoOperationState::Blocked,
+                        false,
+                        Some("A generation run is already active for this chapter.".to_owned()),
+                    )
+                } else if current {
+                    self.classify_operation(book_path, operation, &text.working)?
+                } else {
+                    (AutoOperationState::None, false, None)
+                };
+                // A fresh metadata chapter starts with working == source: that is the
+                // untranslated projection, not a human draft worth protecting.
+                let untranslated = text.working == text.source;
+                let fact = AutoChapterFact {
+                    retired: false,
+                    acceptance,
+                    source_empty: text.source.trim().is_empty(),
+                    has_text: !text.working.trim().is_empty() && !untranslated,
+                    completed_matches_text,
+                    operation: operation_state,
+                };
+                let action = chapter_action(
+                    &fact,
+                    include_existing,
+                    chapter.is_some_and(|scope| scope == id),
+                );
+                let action_label = action.label();
+                match action {
+                    AutoChapterAction::SkipCurrent => accepted_current += 1,
+                    AutoChapterAction::SkipRetired => retired += 1,
+                    AutoChapterAction::SkipEmpty => empty += 1,
+                    AutoChapterAction::SkipExisting => skipped_existing += 1,
+                    AutoChapterAction::AcceptCompleted | AutoChapterAction::ApplyCompleted => {
+                        reusable_completed += 1;
+                        candidates += 1;
+                    }
+                    AutoChapterAction::Resume => {
+                        resumable += 1;
+                        candidates += 1;
+                    }
+                    AutoChapterAction::Plan => {
+                        needs_plan += 1;
+                        candidates += 1;
+                    }
+                    AutoChapterAction::Blocked => {
+                        blocked += 1;
+                        candidates += 1;
+                    }
+                }
+                chapters.push(AutoTranslationChapterView {
+                    id,
+                    heading: Some("Metadata".to_owned()),
+                    position: chapters.len() as u32 + 1,
+                    action: action_label.into(),
+                    acceptance: acceptance_label(acceptance).into(),
+                    has_text: fact.has_text,
+                    source_empty: fact.source_empty,
+                    operation: operation.map(|operation| operation.id.clone()),
+                    operation_status: operation.map(|operation| operation.status.clone()),
+                    detail: detail.or_else(|| action_detail(action).map(str::to_owned)),
+                });
+            }
+        }
+
         let dirty = session.checkpoint.is_dirty();
         let active_review = session.review.is_some();
         let requires_reconnect = session.requires_reconnect;

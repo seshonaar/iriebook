@@ -48,31 +48,64 @@ impl TranslationAutoService {
                 .is_generating(view.saved.state.edition_id, id),
             "A generation run is active for this chapter; the generated draft was not applied"
         );
-        let record = view
+        let metadata = view
             .saved
             .state
-            .chapters
-            .iter()
-            .find(|record| record.id == id)
-            .context("Chapter does not belong to this edition")?;
-        if record.acceptance_state() == AcceptanceState::Current && !redo_current {
+            .metadata
+            .as_ref()
+            .filter(|record| record.id == id);
+        let is_metadata = metadata.is_some();
+        let (acceptance, heading, working) = if let Some(record) = metadata {
+            let text = view
+                .saved
+                .metadata
+                .as_ref()
+                .context("Metadata text is unavailable")?;
+            (
+                record.acceptance_state(),
+                Some("Metadata".to_owned()),
+                text.working.clone(),
+            )
+        } else {
+            let record = view
+                .saved
+                .state
+                .chapters
+                .iter()
+                .find(|record| record.id == id)
+                .context("Chapter does not belong to this edition")?;
+            let saved = view
+                .saved
+                .chapters
+                .iter()
+                .find(|saved| saved.id == id)
+                .context("Chapter text is unavailable")?;
+            ensure!(
+                !saved.observed_source_differs,
+                "The chapter source has an unresolved observation; the generated draft was not applied"
+            );
+            (
+                record.acceptance_state(),
+                record.heading.clone(),
+                saved.working.clone(),
+            )
+        };
+        if acceptance == AcceptanceState::Current && !redo_current {
             return Ok(ApplyOutcome::AlreadyCurrent);
         }
-        let saved = view
-            .saved
-            .chapters
-            .iter()
-            .find(|saved| saved.id == id)
-            .context("Chapter text is unavailable")?;
-        ensure!(
-            !saved.observed_source_differs,
-            "The chapter source has an unresolved observation; the generated draft was not applied"
-        );
         let generated = normalize(text);
-        let current = normalize(&saved.working);
+        let current = normalize(&working);
         let matches = generated == current;
-        if !matches && !current.is_empty() && !include_existing {
-            let label = record.heading.clone().unwrap_or_else(|| id.to_string());
+        // The metadata chapter's working text starts as its source projection. It is not a
+        // human draft, so a book-wide run may replace it without the include-existing opt-in.
+        let untranslated_metadata = is_metadata
+            && view
+                .saved
+                .metadata
+                .as_ref()
+                .is_some_and(|saved| normalize(&saved.source) == current);
+        if !matches && !current.is_empty() && !include_existing && !untranslated_metadata {
+            let label = heading.unwrap_or_else(|| id.to_string());
             bail!(
                 "Chapter '{label}' contains text that was not produced by this attempt; \
                  refusing to overwrite it"
@@ -95,20 +128,35 @@ impl TranslationAutoService {
                 bail!("Saving the generated draft failed: {error}");
             }
             expected = settlement.view.checkpoint.revision;
-            let saved_now = settlement
-                .view
-                .saved
-                .chapters
-                .iter()
-                .find(|saved| saved.id == id)
-                .context("The generated draft disappeared after saving")?;
+            let saved_now = if is_metadata {
+                settlement
+                    .view
+                    .saved
+                    .metadata
+                    .as_ref()
+                    .context("The generated metadata draft disappeared after saving")?
+                    .working
+                    .clone()
+            } else {
+                settlement
+                    .view
+                    .saved
+                    .chapters
+                    .iter()
+                    .find(|saved| saved.id == id)
+                    .context("The generated draft disappeared after saving")?
+                    .working
+                    .clone()
+            };
             ensure!(
-                normalize(&saved_now.working) == generated,
+                normalize(&saved_now) == generated,
                 "The generated draft was not saved as the chapter text"
             );
         }
 
-        if !accept {
+        // Metadata acceptance publishes reader-facing files. Even a book-wide run leaves that
+        // acceptance to a person; the saved draft is still the run's result.
+        if !accept || is_metadata {
             return Ok(ApplyOutcome::Applied);
         }
         let settlement =
