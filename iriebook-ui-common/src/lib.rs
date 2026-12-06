@@ -14,7 +14,6 @@ pub mod book_satellites;
 pub mod book_scanner;
 pub mod book_viewing;
 pub mod collection_management;
-pub mod companion_text;
 pub mod cover_composition;
 pub mod cover_designs_panel;
 pub mod cover_panel;

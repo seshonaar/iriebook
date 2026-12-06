@@ -15,7 +15,6 @@ import {
   Minimize2,
   RefreshCw,
   Save,
-  X,
 } from "lucide-react";
 import { commands, events, type EditorChapter, type OverlaySpan } from "../../bindings";
 import { cn } from "../../lib/utils";
@@ -32,7 +31,6 @@ import { TranslationSourceUpdatePanel } from "./TranslationSourceUpdatePanel";
 import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget, type TranslationAssessmentActions } from "./TranslationAssessmentPanel";
-import { CompanionTextPanel } from "./CompanionTextPanel";
 import { StructureValidationPanel, type StructureValidationActions } from "./StructureValidationPanel";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -74,7 +72,6 @@ function saveReviewVisible(visible: boolean) {
 export interface EditionEditorActions {
   validateStructure: () => void;
   openAutoTranslation: () => void;
-  openBookSetup: () => void;
 }
 
 type ToolTab = "translate" | "assess" | "knowledge" | "source";
@@ -177,14 +174,12 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const structureValidationActions = useRef<StructureValidationActions>(null);
   const [structureValidationOpen, setStructureValidationOpen] = useState(false);
   const [autoTranslationOpen, setAutoTranslationOpen] = useState(false);
-  const [bookSetupOpen, setBookSetupOpen] = useState(false);
   useImperativeHandle(ref, () => ({
     validateStructure: () => {
       setStructureValidationOpen(true);
       structureValidationActions.current?.validate();
     },
     openAutoTranslation: () => setAutoTranslationOpen(true),
-    openBookSetup: () => setBookSetupOpen(true),
   }), []);
   const acceptRef = useRef<HTMLButtonElement | null>(null);
   const knowledgeActionRef = useRef<HTMLButtonElement>(null);
@@ -962,28 +957,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
             )}
 
 
-            {active && attached && editor.view && libraryPath && (
-              <div role="dialog" aria-modal="false"
-                style={{ display: bookSetupOpen ? "block" : "none" }}
-                className="fixed right-3 top-20 z-30 w-[min(42rem,calc(100vw-1.5rem))] max-h-[80dvh] overflow-auto rounded-lg border bg-card p-3 shadow-xl">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <h2 className="text-sm font-semibold">{t("editor.bookSetup")}</h2>
-                    <p className="text-xs text-muted-foreground">{t("editor.bookSetupHint")}</p>
-                  </div>
-                  <Button type="button" variant="ghost" size="icon" className="h-8 w-8"
-                    aria-label={t("editor.close")} title={t("editor.close")} onClick={() => setBookSetupOpen(false)}>
-                    <X aria-hidden="true" />
-                  </Button>
-                </div>
-                <div className="native-actions mt-3">
-                  <CompanionTextPanel bookPath={bookPath} libraryPath={libraryPath}
-                    active={active && attached && bookSetupOpen}
-                    disabled={editor.busy || editor.needsReconnect || durablePaused || !attached} />
-                  <p className="mt-4 text-xs text-muted-foreground">{t("editor.publicationMoved")}</p>
-                </div>
-              </div>
-            )}
             {active && attached && editor.view && libraryPath && (
               <div role="dialog" aria-modal="false"
                 style={{ display: autoTranslationOpen ? "block" : "none" }}

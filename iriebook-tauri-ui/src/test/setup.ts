@@ -36,26 +36,6 @@ vi.mock("../bindings", () => ({
       })
     ),
     createTranslationEdition: vi.fn(),
-    companionTextView: vi.fn(() =>
-      Promise.resolve({
-        status: "ok" as const,
-        data: {
-          revision: "no-owner",
-          owner: { state: "unavailable", code: "owner_edition_missing" },
-          source_identity: null,
-          source_language: null,
-          target_language: null,
-          title: { target: "title", state: { state: "unavailable", code: "owner_edition_missing" } },
-          blurb: { target: "blurb", state: { state: "unavailable", code: "owner_edition_missing" } },
-          proposals: [],
-          store_issue: null,
-          translator: { state: { state: "missing" } },
-        },
-      })
-    ),
-    companionTextGenerate: vi.fn(),
-    companionTextApply: vi.fn(),
-    companionTextReject: vi.fn(),
     publicationView: vi.fn(() =>
       Promise.resolve({
         status: "ok" as const,

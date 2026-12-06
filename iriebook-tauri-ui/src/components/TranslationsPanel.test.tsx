@@ -76,19 +76,8 @@ describe("Translations active-book presentation", () => {
     expect(within(active).getByRole("combobox", { name: "editor.activeBook" })).toBeInTheDocument();
     const actions = within(active).getByTestId("active-book-actions");
     expect(actions).toHaveClass("ml-auto");
-    expect(within(actions).getByTestId("book-setup-open")).toBeInTheDocument();
     expect(within(actions).getByTestId("auto-translate")).toBeInTheDocument();
     expect(within(actions).getByTestId("validate-structure")).toBeInTheDocument();
-  });
-
-  it("opens book setup from the active-book controls", async () => {
-    vi.mocked(useAppContext).mockReturnValue({ state: { books: [original, edition], viewedBookIndex: 1,
-      selectedFolder: "/novel", activeTab: "translations" } as AppState, dispatch: vi.fn() });
-    render(<TranslationsPanel />);
-    await screen.findByRole("textbox", { name: "editor.translation" });
-    expect(screen.getByTestId("companion-panel")).not.toBeVisible();
-    fireEvent.click(screen.getByTestId("book-setup-open"));
-    expect(await screen.findByTestId("companion-panel")).toBeVisible();
   });
 
   it("opens the auto-translate surface from the active-book controls", async () => {

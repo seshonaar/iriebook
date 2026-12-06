@@ -5,7 +5,6 @@
 
 mod books;
 mod cloud;
-mod companion;
 mod cover;
 mod diff;
 mod editorial;
@@ -151,11 +150,6 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translations::reconcile_book_collection,
             translations::restore_book_collection,
             translations::create_translation_edition,
-            // Companion title/blurb: explicit view, generate, apply and reject
-            companion::companion_text_view,
-            companion::companion_text_generate,
-            companion::companion_text_apply,
-            companion::companion_text_reject,
             // Edition publication: readiness, explicit consent, preview and recovery
             publication::publication_view,
             publication::publication_start,

@@ -1,5 +1,4 @@
 use anyhow::{Result, bail};
-use iriebook::resource_access::companion_target::ensure_blurb_file;
 use serde::Serialize;
 use specta::Type;
 use std::fs;
@@ -39,8 +38,7 @@ pub fn ensure_book_satellite_file(book_path: &Path, file_name: &str) -> Result<P
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Book file has no parent directory"))?;
     let satellite_path = if file_name.eq_ignore_ascii_case("blurb.md") {
-        ensure_blurb_file(book_dir)
-            .map_err(|error| anyhow::anyhow!("Could not ensure blurb: {error:?}"))?
+        ensure_blurb_file(book_dir)?
     } else {
         let satellite_path = book_dir.join(file_name);
         if !satellite_path.exists() {
@@ -50,6 +48,19 @@ pub fn ensure_book_satellite_file(book_path: &Path, file_name: &str) -> Result<P
     };
 
     Ok(satellite_path)
+}
+
+/// Ensure `blurb.md` exists and is a regular file, preserving existing content.
+fn ensure_blurb_file(book_folder: &Path) -> Result<PathBuf> {
+    let path = book_folder.join("blurb.md");
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => return Ok(path),
+        Ok(_) => bail!("blurb.md must be a regular file"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.into()),
+    }
+    fs::write(&path, "")?;
+    Ok(path)
 }
 
 #[cfg(test)]

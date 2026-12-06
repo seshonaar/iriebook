@@ -427,38 +427,6 @@ async createTranslationEdition(sourcePath: string, request: EditionCreationReque
     else return { status: "error", error: e  as any };
 }
 },
-async companionTextView(bookPath: string, libraryPath: string) : Promise<Result<CompanionTextView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("companion_text_view", { bookPath, libraryPath }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async companionTextGenerate(bookPath: string, libraryPath: string, target: CompanionTargetView) : Promise<Result<CompanionActionView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("companion_text_generate", { bookPath, libraryPath, target }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async companionTextApply(bookPath: string, libraryPath: string, request: CompanionApplyRequestView) : Promise<Result<CompanionActionView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("companion_text_apply", { bookPath, libraryPath, request }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async companionTextReject(bookPath: string, libraryPath: string, proposalId: string) : Promise<Result<CompanionActionView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("companion_text_reject", { bookPath, libraryPath, proposalId }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async publicationView(bookPath: string, libraryPath: string) : Promise<Result<PublicationView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("publication_view", { bookPath, libraryPath }) };
@@ -1617,26 +1585,6 @@ export type BookSatelliteFile = { file_name: string; label: string }
  */
 export type ChangeBookResult = { new_book_path: string; books: BookInfo[]; updated_book_index: number | null }
 export type ChapterReadinessView = { chapter: string; published: boolean; excluded: boolean; retained: boolean; acceptance: AcceptanceStateView | null; source_status: SourceCoverageStatusView | null; affected: boolean; unresolved_change_ids: string[]; facts: ReadinessFactView[] }
-export type CompanionActionView = { view: CompanionTextView; failure: CompanionFailureView | null }
-export type CompanionApplyIntentView = "normal" | "recover_lost_append" | "overwrite_target"
-export type CompanionApplyRequestView = { proposal_id: string; intent: CompanionApplyIntentView; confirmed_target: CompanionTargetBaselineView | null }
-export type CompanionFailureCodeView = "invalid_book_path" | "owner_edition_missing" | "owner_manifest_unreadable" | "source_identity_missing" | "source_identity_ambiguous" | "source_manifest_conflict" | "source_manifest_unreadable" | "source_manifest_unparseable" | "source_traversal_failure" | "source_metadata_missing" | "source_metadata_not_regular" | "source_title_missing" | "source_title_unsupported" | "source_blurb_missing" | "source_blurb_empty" | "source_blurb_not_regular" | "source_io" | "metadata_file_missing" | "metadata_file_not_regular" | "metadata_title_missing" | "metadata_title_duplicate" | "metadata_title_unsupported" | "blurb_not_regular" | "edition_mismatch" | "source_identity_mismatch" | "target_stale" | "target_io" | "target_write" | "translator_connection_missing" | "translator_connection_unavailable" | "translator_connection_invalid" | "provider_unauthorized" | "provider_rate_limited" | "provider_transport" | "provider_invalid_response" | "provider_unsupported" | "provider_unknown" | "timeout" | "cancelled_before_dispatch" | "cancelled_during_provider" | "truncated" | "incomplete" | "structure_violation" | "invalid_context" | "invalid_proposal" | "invalid_proposal_id" | "invalid_target" | "store_busy" | "store_missing" | "store_corrupt" | "store_immutable" | "store_already_applied" | "store_owner_edition_mismatch" | "store_unsupported_format" | "store_io" | "store_invalid" | "missing_confirmation" | "intent_not_applicable" | "already_applied" | "stale_source"
-export type CompanionFailureView = { code: CompanionFailureCodeView; target: CompanionTargetView | null }
-export type CompanionOwnerStateView = { state: "ready"; edition_id: string } | { state: "unavailable"; code: CompanionFailureCodeView }
-export type CompanionProposalCardView = { key: string; id: string; target: CompanionTargetView; proposed_text: string; provider: string; model: string; source_language: string; target_language: string; review_language: string; created_at: string; source_stale: boolean; target_stale: boolean; target_equals_suggestion: boolean; source_identity_matches: boolean; applied: boolean; application_id: string | null; applied_at: string | null; current_target: CompanionTargetBaselineView | null;
-/**
- * True when the current target exists and can be shown as text. A false value still shows
- * the proposal, but the surface must not offer an overwrite of unreadable bytes.
- */
-target_is_utf8: boolean; available: boolean; source_error: CompanionFailureCodeView | null; target_error: CompanionFailureCodeView | null }
-export type CompanionSourceIdentityView = { kind: "original"; source_id: string } | { kind: "edition"; edition_id: string }
-export type CompanionTargetBaselineView = { kind: "title"; value: string } | { kind: "blurb"; bytes: number[]; sha256: string }
-export type CompanionTargetReadingStateView = { state: "present"; baseline: CompanionTargetBaselineView; text: string | null; byte_len: number; is_utf8: boolean } | { state: "missing_blurb" } | { state: "unavailable"; code: CompanionFailureCodeView }
-export type CompanionTargetReadingView = { target: CompanionTargetView; state: CompanionTargetReadingStateView }
-export type CompanionTargetView = "title" | "blurb"
-export type CompanionTextView = { revision: string; owner: CompanionOwnerStateView; source_identity: CompanionSourceIdentityView | null; source_language: string | null; target_language: string | null; title: CompanionTargetReadingView; blurb: CompanionTargetReadingView; proposals: CompanionProposalCardView[]; store_issue: CompanionFailureCodeView | null; translator: CompanionTranslatorView }
-export type CompanionTranslatorStateView = { state: "ready"; name: string; model: string; reasoning_effort: string | null } | { state: "missing" } | { state: "unavailable" }
-export type CompanionTranslatorView = { state: CompanionTranslatorStateView }
 export type ConnectionCapabilitiesView = { model_discovery: boolean; structured_output: boolean; cancellation: boolean; usage_reporting: boolean }
 export type ConnectionDraft = {
 /**

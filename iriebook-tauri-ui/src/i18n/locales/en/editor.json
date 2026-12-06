@@ -106,10 +106,7 @@
     "knowledge": "Knowledge",
     "source": "Source freshness"
   },
-  "bookSetup": "Book setup",
-  "bookSetupHint": "Title, blurb and edition-level notes",
   "metadataHint": "Translate each value. Keep the ## headings and anything in [square brackets] unchanged.",
-  "publicationMoved": "Publication readiness and publishing live in the Books tab.",
   "source": "Source Markdown",
   "translation": "Translation Markdown",
   "saved": "Saved",

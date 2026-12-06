@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { BookOpen, Settings, ShieldCheck, Sparkles } from "lucide-react";
+import { Settings, ShieldCheck, Sparkles } from "lucide-react";
 import { useAppContext } from "../contexts/AppContext";
 import { setActiveTab, setBooks, setViewedBook } from "../contexts/actions";
 import { EditionEditor, type EditionEditorActions } from "./editor/EditionEditor";
@@ -67,10 +67,6 @@ export function TranslationsPanel() {
               </Badge>
               <Badge variant="outline">{activeEdition.identity.name}</Badge>
               <div className="ml-auto flex flex-wrap items-center gap-2" data-testid="active-book-actions">
-                <Button type="button" variant="outline" size="sm" data-testid="book-setup-open"
-                  onClick={() => activeEditorRef.current?.openBookSetup()}>
-                  <BookOpen aria-hidden="true" />{t("editor.bookSetup")}
-                </Button>
                 <Button type="button" variant="outline" size="sm" data-testid="auto-translate"
                   onClick={() => activeEditorRef.current?.openAutoTranslation()}>
                   <Sparkles aria-hidden="true" />{t("translation.auto.open")}
