@@ -7,7 +7,7 @@ use iriebook::{
     utilities::translation_chapters::ChapterId,
 };
 
-use super::service::{ApplyOutcome, TranslationAutoService, normalize};
+use super::service::{ApplyOutcome, TranslationAutoService, metadata_is_untranslated, normalize};
 
 impl TranslationAutoService {
     pub(super) fn apply_and_accept(
@@ -103,7 +103,7 @@ impl TranslationAutoService {
                 .saved
                 .metadata
                 .as_ref()
-                .is_some_and(|saved| normalize(&saved.source) == current);
+                .is_some_and(|saved| metadata_is_untranslated(&saved.source, &working));
         if !matches && !current.is_empty() && !include_existing && !untranslated_metadata {
             let label = heading.unwrap_or_else(|| id.to_string());
             bail!(
@@ -156,8 +156,24 @@ impl TranslationAutoService {
 
         // Metadata acceptance publishes reader-facing files. Even a book-wide run leaves that
         // acceptance to a person; the saved draft is still the run's result.
-        if !accept || is_metadata {
-            return Ok(ApplyOutcome::Applied);
+        if is_metadata {
+            return Ok(ApplyOutcome::Applied {
+                accepted: false,
+                message: Some("Metadata draft saved; review and accept it.".into()),
+            });
+        }
+        if !accept {
+            let message = self
+                .generation
+                .set_knowledge_before(book_path, &id.to_string())
+                .err()
+                .map(|error| {
+                    format!("Draft saved, but the before version was not recorded: {error:#}")
+                });
+            return Ok(ApplyOutcome::Applied {
+                accepted: false,
+                message,
+            });
         }
         let settlement =
             self.sessions
@@ -177,6 +193,9 @@ impl TranslationAutoService {
             record.acceptance_state() == AcceptanceState::Current,
             "The chapter did not become current after acceptance"
         );
-        Ok(ApplyOutcome::Applied)
+        Ok(ApplyOutcome::Applied {
+            accepted: true,
+            message: None,
+        })
     }
 }

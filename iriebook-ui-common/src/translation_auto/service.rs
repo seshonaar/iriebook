@@ -10,7 +10,7 @@ use iriebook::{
     engines::translation::auto_targeting::{
         AutoChapterAction, AutoChapterFact, AutoOperationState, chapter_action,
     },
-    utilities::editorial::AcceptanceState,
+    utilities::{editorial::AcceptanceState, translation_chapters::ChapterId},
 };
 use std::{
     path::Path,
@@ -23,6 +23,19 @@ use std::{
 use uuid::Uuid;
 
 use super::types::*;
+
+/// One preview candidate, with the manuscript/metadata differences already resolved.
+struct PreviewTarget<'a> {
+    id: ChapterId,
+    heading: Option<String>,
+    position: u32,
+    retired: bool,
+    source: &'a str,
+    working: &'a str,
+    acceptance: AcceptanceState,
+    /// True when `working` is still the metadata source projection, not a human draft.
+    source_projection: bool,
+}
 
 pub(super) struct AutoRun {
     pub(super) run_id: String,
@@ -71,7 +84,12 @@ pub struct TranslationAutoService {
 }
 
 pub(super) enum ApplyOutcome {
-    Applied,
+    /// The bridge saved the generated text. `accepted` is false when acceptance was not
+    /// requested, or when the target was metadata (whose acceptance is always a person).
+    Applied {
+        accepted: bool,
+        message: Option<String>,
+    },
     AlreadyCurrent,
 }
 
@@ -103,17 +121,8 @@ impl TranslationAutoService {
         let operations = self.generation.operations(book_path)?;
         let (provider, model, connection_error) = self.translator_facts();
 
-        let mut chapters = Vec::new();
-        let mut accepted_current = 0u32;
-        let mut retired = 0u32;
-        let mut empty = 0u32;
-        let mut skipped_existing = 0u32;
-        let mut blocked = 0u32;
-        let mut reusable_completed = 0u32;
-        let mut resumable = 0u32;
-        let mut needs_plan = 0u32;
-        let mut candidates = 0u32;
-
+        // One neutral target list; manuscript and metadata differ only in the facts below.
+        let mut targets = Vec::new();
         for (index, text) in session.saved.chapters.iter().enumerate() {
             if chapter.is_some_and(|scope| scope != text.id.to_string()) {
                 continue;
@@ -125,10 +134,54 @@ impl TranslationAutoService {
                 .iter()
                 .find(|record| record.id == text.id)
                 .context("Chapter is present in the workspace but missing from its state")?;
-            let operation = latest_operation(&operations, &text.id.to_string());
-            let acceptance = record.acceptance_state();
-            let current = !record.retired
-                && acceptance != AcceptanceState::Current
+            targets.push(PreviewTarget {
+                id: text.id,
+                heading: record.heading.clone(),
+                position: index as u32 + 1,
+                retired: record.retired,
+                source: text.source.as_str(),
+                working: text.working.as_str(),
+                acceptance: record.acceptance_state(),
+                source_projection: false,
+            });
+        }
+        // The metadata chapter carries reader-facing values outside the manuscript and is
+        // appended after manuscript work so a metadata failure cannot block chapters.
+        if let (Some(record), Some(text)) = (
+            session.saved.state.metadata.as_ref(),
+            session.saved.metadata.as_ref(),
+        ) {
+            let id = record.id.to_string();
+            if chapter.is_none() || chapter == Some(id.as_str()) {
+                targets.push(PreviewTarget {
+                    id: record.id,
+                    heading: Some("Metadata".to_owned()),
+                    position: targets.len() as u32 + 1,
+                    retired: false,
+                    source: text.source.as_str(),
+                    working: text.working.as_str(),
+                    acceptance: record.acceptance_state(),
+                    source_projection: metadata_is_untranslated(&text.source, &text.working),
+                });
+            }
+        }
+
+        let mut chapters = Vec::with_capacity(targets.len());
+        let mut accepted_current = 0u32;
+        let mut retired = 0u32;
+        let mut empty = 0u32;
+        let mut skipped_existing = 0u32;
+        let mut blocked = 0u32;
+        let mut reusable_completed = 0u32;
+        let mut resumable = 0u32;
+        let mut needs_plan = 0u32;
+        let mut candidates = 0u32;
+
+        for target in targets {
+            let id = target.id.to_string();
+            let operation = latest_operation(&operations, &id);
+            let current = !target.retired
+                && target.acceptance != AcceptanceState::Current
                 && !matches!(
                     operation.map(|operation| operation.status.as_str()),
                     Some("superseded")
@@ -137,7 +190,7 @@ impl TranslationAutoService {
                 && self
                     .sessions
                     .generation_locks()
-                    .is_generating(edition_id, text.id)
+                    .is_generating(edition_id, target.id)
             {
                 (
                     AutoOperationState::Blocked,
@@ -145,22 +198,22 @@ impl TranslationAutoService {
                     Some("A generation run is already active for this chapter.".to_owned()),
                 )
             } else if current {
-                self.classify_operation(book_path, operation, &text.working)?
+                self.classify_operation(book_path, operation, target.working)?
             } else {
                 (AutoOperationState::None, false, None)
             };
             let fact = AutoChapterFact {
-                retired: record.retired,
-                acceptance,
-                source_empty: text.source.trim().is_empty(),
-                has_text: !text.working.trim().is_empty(),
+                retired: target.retired,
+                acceptance: target.acceptance,
+                source_empty: target.source.trim().is_empty(),
+                has_text: !target.working.trim().is_empty() && !target.source_projection,
                 completed_matches_text,
                 operation: operation_state,
             };
             let action = chapter_action(
                 &fact,
                 include_existing,
-                chapter.is_some_and(|scope| scope == text.id.to_string()),
+                chapter.is_some_and(|scope| scope == id),
             );
             let action_label = action.label();
             match action {
@@ -186,102 +239,17 @@ impl TranslationAutoService {
                 }
             }
             chapters.push(AutoTranslationChapterView {
-                id: text.id.to_string(),
-                heading: record.heading.clone(),
-                position: index as u32 + 1,
+                id,
+                heading: target.heading,
+                position: target.position,
                 action: action_label.into(),
-                acceptance: acceptance_label(acceptance).into(),
+                acceptance: acceptance_label(target.acceptance).into(),
                 has_text: fact.has_text,
                 source_empty: fact.source_empty,
                 operation: operation.map(|operation| operation.id.clone()),
                 operation_status: operation.map(|operation| operation.status.clone()),
                 detail: detail.or_else(|| action_detail(action).map(str::to_owned)),
             });
-        }
-
-        // The metadata chapter carries reader-facing values outside the manuscript. It is
-        // appended after manuscript work so a metadata failure cannot block chapter translation.
-        if let (Some(record), Some(text)) = (
-            session.saved.state.metadata.as_ref(),
-            session.saved.metadata.as_ref(),
-        ) {
-            let id = record.id.to_string();
-            if chapter.is_none() || chapter == Some(id.as_str()) {
-                let operation = latest_operation(&operations, &id);
-                let acceptance = record.acceptance_state();
-                let current = acceptance != AcceptanceState::Current
-                    && !matches!(
-                        operation.map(|operation| operation.status.as_str()),
-                        Some("superseded")
-                    );
-                let (operation_state, completed_matches_text, detail) = if current
-                    && self
-                        .sessions
-                        .generation_locks()
-                        .is_generating(edition_id, record.id)
-                {
-                    (
-                        AutoOperationState::Blocked,
-                        false,
-                        Some("A generation run is already active for this chapter.".to_owned()),
-                    )
-                } else if current {
-                    self.classify_operation(book_path, operation, &text.working)?
-                } else {
-                    (AutoOperationState::None, false, None)
-                };
-                // A fresh metadata chapter starts with working == source: that is the
-                // untranslated projection, not a human draft worth protecting.
-                let untranslated = text.working == text.source;
-                let fact = AutoChapterFact {
-                    retired: false,
-                    acceptance,
-                    source_empty: text.source.trim().is_empty(),
-                    has_text: !text.working.trim().is_empty() && !untranslated,
-                    completed_matches_text,
-                    operation: operation_state,
-                };
-                let action = chapter_action(
-                    &fact,
-                    include_existing,
-                    chapter.is_some_and(|scope| scope == id),
-                );
-                let action_label = action.label();
-                match action {
-                    AutoChapterAction::SkipCurrent => accepted_current += 1,
-                    AutoChapterAction::SkipRetired => retired += 1,
-                    AutoChapterAction::SkipEmpty => empty += 1,
-                    AutoChapterAction::SkipExisting => skipped_existing += 1,
-                    AutoChapterAction::AcceptCompleted | AutoChapterAction::ApplyCompleted => {
-                        reusable_completed += 1;
-                        candidates += 1;
-                    }
-                    AutoChapterAction::Resume => {
-                        resumable += 1;
-                        candidates += 1;
-                    }
-                    AutoChapterAction::Plan => {
-                        needs_plan += 1;
-                        candidates += 1;
-                    }
-                    AutoChapterAction::Blocked => {
-                        blocked += 1;
-                        candidates += 1;
-                    }
-                }
-                chapters.push(AutoTranslationChapterView {
-                    id,
-                    heading: Some("Metadata".to_owned()),
-                    position: chapters.len() as u32 + 1,
-                    action: action_label.into(),
-                    acceptance: acceptance_label(acceptance).into(),
-                    has_text: fact.has_text,
-                    source_empty: fact.source_empty,
-                    operation: operation.map(|operation| operation.id.clone()),
-                    operation_status: operation.map(|operation| operation.status.clone()),
-                    detail: detail.or_else(|| action_detail(action).map(str::to_owned)),
-                });
-            }
         }
 
         let dirty = session.checkpoint.is_dirty();
@@ -633,6 +601,12 @@ fn action_detail(action: AutoChapterAction) -> Option<&'static str> {
 
 pub(super) fn normalize(text: &str) -> String {
     text.replace("\r\n", "\n").trim_end().to_owned()
+}
+
+/// The metadata chapter starts life as a projection of the source files. That copy is not a
+/// human draft, so auto-translation may replace it without the include-existing opt-in.
+pub(super) fn metadata_is_untranslated(source: &str, working: &str) -> bool {
+    normalize(source) == normalize(working)
 }
 
 fn join_indices(indices: &[u32]) -> String {

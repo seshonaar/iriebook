@@ -11,13 +11,14 @@ use iriebook::{utilities::editorial::AcceptanceState, utilities::translation_cha
 use std::sync::{Arc, atomic::Ordering};
 
 use super::{
-    service::{ApplyOutcome, AutoRun, TranslationAutoService},
+    service::{ApplyOutcome, AutoRun, TranslationAutoService, metadata_is_untranslated},
     types::*,
 };
 
 enum ChapterStep {
     Accepted(AutoTranslationChapterResultView),
-    /// Draft saved without acceptance, with its "before" version recorded for knowledge review.
+    /// Draft saved without acceptance. The message carries a knowledge-before note or the
+    /// metadata review reminder.
     Applied(AutoTranslationChapterResultView),
     Skipped(AutoTranslationChapterResultView),
 }
@@ -389,14 +390,11 @@ impl TranslationAutoService {
         // A fresh metadata chapter starts with working == source: the projection is not a
         // human draft, so a book-wide run may replace it without the include-existing opt-in.
         let untranslated_metadata = metadata.is_some_and(|record| {
-            session
-                .saved
-                .metadata
-                .as_ref()
-                .is_some_and(|text| text.id == record.id && text.working == text.source)
+            session.saved.metadata.as_ref().is_some_and(|text| {
+                text.id == record.id && metadata_is_untranslated(&text.source, &text.working)
+            })
         });
         let has_existing_text = !working.trim().is_empty() && !untranslated_metadata;
-        let is_metadata = metadata.is_some();
         // A named chapter the operator asked to redraft is a replacement, not a no-op. Its old
         // acceptance is not carried over: the new draft is applied and stays unaccepted.
         let redo_current =
@@ -408,10 +406,6 @@ impl TranslationAutoService {
                 Some("The chapter is already accepted.".into()),
             )));
         }
-        // Metadata acceptance publishes reader-facing files outside the edition. A book-wide
-        // run may draft it, but a person still reviews and accepts that draft.
-        let accept = request.accept && !is_metadata;
-
         match chapter.action.as_str() {
             "accept_completed" | "apply_completed" => {
                 let operation = chapter
@@ -449,33 +443,15 @@ impl TranslationAutoService {
                         None,
                     ),
                 );
-                match self.apply_and_accept(
+                let outcome = self.apply_and_accept(
                     &request.book_path,
                     id,
                     &assembled.text,
                     request.include_existing,
-                    accept,
+                    request.accept,
                     redo_current,
-                )? {
-                    ApplyOutcome::Applied if accept => Ok(ChapterStep::Accepted(chapter_result(
-                        chapter, "accepted", None,
-                    ))),
-                    ApplyOutcome::Applied if is_metadata => {
-                        Ok(ChapterStep::Applied(chapter_result(
-                            chapter,
-                            "applied",
-                            Some("Metadata draft saved; review and accept it.".into()),
-                        )))
-                    }
-                    ApplyOutcome::Applied => {
-                        Ok(settle_draft(&self.generation, &request.book_path, chapter))
-                    }
-                    ApplyOutcome::AlreadyCurrent => Ok(ChapterStep::Skipped(chapter_result(
-                        chapter,
-                        "skipped",
-                        Some("The chapter became current before it was applied.".into()),
-                    ))),
-                }
+                )?;
+                Ok(applied_step(outcome, chapter))
             }
             "resume" | "plan" => {
                 if !request.include_existing && has_existing_text {
@@ -571,37 +547,15 @@ impl TranslationAutoService {
                                 None,
                             ),
                         );
-                        match self.apply_and_accept(
+                        let applied = self.apply_and_accept(
                             &request.book_path,
                             id,
                             &assembled.text,
                             request.include_existing,
-                            accept,
+                            request.accept,
                             redo_current,
-                        )? {
-                            ApplyOutcome::Applied if accept => Ok(ChapterStep::Accepted(
-                                chapter_result(chapter, "accepted", None),
-                            )),
-                            ApplyOutcome::Applied if is_metadata => {
-                                Ok(ChapterStep::Applied(chapter_result(
-                                    chapter,
-                                    "applied",
-                                    Some("Metadata draft saved; review and accept it.".into()),
-                                )))
-                            }
-                            ApplyOutcome::Applied => {
-                                Ok(settle_draft(&self.generation, &request.book_path, chapter))
-                            }
-                            ApplyOutcome::AlreadyCurrent => {
-                                Ok(ChapterStep::Skipped(chapter_result(
-                                    chapter,
-                                    "skipped",
-                                    Some(
-                                        "The chapter became current before it was applied.".into(),
-                                    ),
-                                )))
-                            }
-                        }
+                        )?;
+                        Ok(applied_step(applied, chapter))
                     }
                     "needs_acknowledgement" => bail!(
                         "The provider outcome is unknown for at least one batch. \
@@ -781,19 +735,23 @@ fn make_progress(
     }
 }
 
-/// Save the generated draft without accepting it, and record it as the before version that
-/// knowledge review compares against. A draft that cannot be recorded still counts as saved:
-/// the message says what is missing rather than pretending the text was not written.
-fn settle_draft(
-    generation: &crate::translation_generation::TranslationGenerationService,
-    book_path: &str,
-    chapter: &AutoTranslationChapterView,
-) -> ChapterStep {
-    let message = generation
-        .set_knowledge_before(book_path, &chapter.id)
-        .err()
-        .map(|error| format!("Draft saved, but the before version was not recorded: {error:#}"));
-    ChapterStep::Applied(chapter_result(chapter, "applied", message))
+/// Map the bridge's outcome once for both apply sites. The bridge owns whether a draft was
+/// accepted; this loop only presents that fact.
+fn applied_step(outcome: ApplyOutcome, chapter: &AutoTranslationChapterView) -> ChapterStep {
+    match outcome {
+        ApplyOutcome::Applied { accepted: true, .. } => {
+            ChapterStep::Accepted(chapter_result(chapter, "accepted", None))
+        }
+        ApplyOutcome::Applied {
+            accepted: false,
+            message,
+        } => ChapterStep::Applied(chapter_result(chapter, "applied", message)),
+        ApplyOutcome::AlreadyCurrent => ChapterStep::Skipped(chapter_result(
+            chapter,
+            "skipped",
+            Some("The chapter became current before it was applied.".into()),
+        )),
+    }
 }
 
 fn publish(run: &AutoRun, progress: &AutoProgressSink, view: AutoTranslationProgressView) {
