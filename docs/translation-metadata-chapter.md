@@ -156,3 +156,15 @@ test commit `e98eed5` (5/5 Rust acceptance, 1/1 React acceptance), and the
 decomposition reviewer approved `a14b15d..5c0f9be` unconditionally. This is
 scoped acceptance and a scoped decomposition approval, not a milestone seal;
 the milestone decomposition seal remains `0aca2a5`.
+
+## Conflict check fix (2026-12-06)
+
+Production `dd9e1d6` normalizes parsed projections before the conflict check, so
+CRLF/LF differences alone are not an external edit. It also seeds the applied
+baseline at creation and migrates older chapters whose files still match their
+source; `37b5d1d` moved that baseline rule into one shared helper. E2E accepted
+the net with test commit `bfba5b0` (4/4 conflict rows: real CRLF edition,
+line-ending-only change, real external refusal, first acceptance after refresh),
+and the decomposition reviewer approved `dd9e1d6..37b5d1d` unconditionally. This
+is scoped acceptance and a scoped decomposition approval, not a milestone seal;
+the milestone decomposition seal remains `0aca2a5`.
