@@ -39,11 +39,14 @@ retry. Explicit recovery is currently external. A complete manifest takes preced
 over an obsolete pending marker left by interrupted cleanup.
 
 Metadata preserves factual/unknown YAML fields and sets the requested publication
-language. The manuscript starts empty; source text and companion prose are not
-silently copied. Config starts with independent publication defaults, without
-source-specific replacement rules. Supported image, CSS, and font assets are copied
-with relative paths intact. Hidden directories/files, `translations/`, `irie/`, and
-`yard/` are excluded; arbitrary JSON/config files and Google sync links are not copied.
+language. The manuscript starts empty; companion prose is copied because it is a
+translatable publication input, not manuscript text. `blurb.md`, `copyright.txt`
+and `cover.yaml` join `metadata.yaml` in the edition, and the editor projects
+them as the [Metadata chapter](translation-metadata-chapter.md). Config starts
+with independent publication defaults, without source-specific replacement
+rules. Supported image, CSS, and font assets are copied with relative paths
+intact. Hidden directories/files, `translations/`, `irie/`, and `yard/` are
+excluded; arbitrary JSON/config files and Google sync links are not copied.
 
 - Validate before writing; reject unknown fields, duplicate fields, malformed JSON,
   nil/malformed identities, unsafe manuscript paths, and unsupported versions.
@@ -80,6 +83,9 @@ Additional files inside an edition's `.iriebook/translation/`:
 
 - `chapters.json`: format version, edition/source IDs, unique revision UUID, full
   captured source and publication-manuscript snapshot references, and ordered chapters.
+  An optional `metadata` record stores the source and working projections of the
+  whole-book metadata chapter, its acceptance history, and the last applied
+  projection. It is separate from `chapters` so it never enters the manuscript.
 - `snapshots/<sha256>.md`: exact UTF-8 content, without newline normalization or
   Markdown reserialization. References are strictly lowercase 64-digit SHA-256 hashes,
   not arbitrary relative paths. Identical source/draft/acceptance content is deduplicated.
