@@ -137,3 +137,12 @@ the latest values.
 The earlier **Book setup** panel and its companion title/blurb proposal flow
 have been removed. The Metadata chapter is the only place title, blurb and the
 other reader-facing values are translated.
+
+## Implementation status (2026-12-06)
+
+Production `a14b15d` adds **Draft with AI** for the Metadata chapter and includes
+it in book-wide auto-translation. Generation resolves the metadata source, and
+a generated metadata draft is saved without acceptance; the chapter still needs
+an explicit **Accept chapter** because acceptance publishes the metadata files.
+Scoped decomposition review and E2E acceptance are pending. This is not a
+milestone seal; the milestone decomposition seal remains `0aca2a5`.
