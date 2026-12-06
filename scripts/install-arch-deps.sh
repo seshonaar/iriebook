@@ -118,19 +118,19 @@ pacman_target_known() {
 
 resolve_pandoc_package() {
     local candidate
+    local installed_package
 
-    # These packages all provide the same `pandoc` command: the prebuilt
-    # `pandoc-bin`, Arch's official `pandoc-cli`, and the old `pandoc` name.
-    # Prefer `pandoc-bin` when a configured repo provides it so a newer
-    # upstream binary is not replaced by the older official build.
-    for candidate in pandoc-bin pandoc-cli pandoc; do
-        if pacman -Qq "$candidate" >/dev/null 2>&1; then
-            printf '%s\n' "$candidate"
+    # These packages all provide the same `pandoc` command: Arch's official
+    # `pandoc-cli`, the prebuilt `pandoc-bin`, and the old `pandoc` name.
+    for candidate in pandoc-cli pandoc pandoc-bin; do
+        # A query can match a provider; use its actual name for --asexplicit.
+        if installed_package="$(pacman -Qq "$candidate" 2>/dev/null)"; then
+            printf '%s\n' "$installed_package"
             return 0
         fi
     done
 
-    for candidate in pandoc-bin pandoc-cli pandoc; do
+    for candidate in pandoc-cli pandoc pandoc-bin; do
         if pacman -Si "$candidate" >/dev/null 2>&1; then
             printf '%s\n' "$candidate"
             return 0
