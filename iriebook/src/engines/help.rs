@@ -100,4 +100,38 @@ mod tests {
         let html = render_authoring_guide();
         assert!(html.len() > 200);
     }
+
+    #[test]
+    fn bundled_guide_covers_translation_editions() {
+        let html = render_authoring_guide();
+        assert!(html.contains("id=\"translation-editions\""));
+        assert!(html.contains("Translation editions"));
+        assert!(html.contains("Create translation edition"));
+        assert!(html.contains("Accept chapter"));
+        assert!(html.contains("Metadata chapter"));
+        assert!(html.contains("Auto-translate"));
+        assert!(html.contains("Source freshness"));
+    }
+
+    #[test]
+    fn bundled_guide_covers_cover_design() {
+        let html = render_authoring_guide();
+        assert!(html.contains("id=\"cover-design\""));
+        assert!(html.contains("Cover designs"));
+        assert!(html.contains("Preview ebook front"));
+        assert!(html.contains("Use as ebook cover"));
+        assert!(html.contains("Draft2Digital"));
+        assert!(html.contains("Bookbite"));
+    }
+
+    #[test]
+    fn bundled_guide_documents_blurb_alignment_tags() {
+        let html = render_authoring_guide();
+        for tag in ["[left]", "[center]", "[right]", "[justify]"] {
+            assert!(html.contains(tag), "blurb help is missing {tag}: {html}");
+        }
+        assert!(html.contains("**bold**"));
+        assert!(html.contains("*italic*"));
+        assert!(html.contains("justified by default") || html.contains("justified"));
+    }
 }
