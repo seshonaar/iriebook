@@ -19,7 +19,6 @@ PACMAN_PACKAGES=(
     nodejs
     npm
     openssl
-    pandoc-cli
     podman
     pkgconf
     rustup
@@ -58,7 +57,7 @@ Options:
 
 Core groups covered:
   - Build/dev: base-devel, rustup, nodejs, npm, pkgconf, openssl, podman
-  - Runtime: git, calibre, pandoc-cli
+  - Runtime: git, calibre, pandoc-cli (or pandoc-bin / pandoc)
   - PDF: texlive-xetex, KOMA-Script, LaTeX extras, plus recommended/extra TeX fonts
   - Tauri Linux: webkit2gtk-4.1, libayatana-appindicator, librsvg
 
@@ -105,6 +104,42 @@ pacman_target_installed() {
     return 0
 }
 
+pacman_target_known() {
+    local target=$1
+    local group_members=()
+
+    if pacman -Si "$target" >/dev/null 2>&1; then
+        return 0
+    fi
+
+    mapfile -t group_members < <(pacman -Sgq "$target" 2>/dev/null | sort -u)
+    [[ "${#group_members[@]}" -gt 0 ]]
+}
+
+resolve_pandoc_package() {
+    local candidate
+
+    # These packages all provide the same `pandoc` command: the prebuilt
+    # `pandoc-bin`, Arch's official `pandoc-cli`, and the old `pandoc` name.
+    # Prefer `pandoc-bin` when a configured repo provides it so a newer
+    # upstream binary is not replaced by the older official build.
+    for candidate in pandoc-bin pandoc-cli pandoc; do
+        if pacman -Qq "$candidate" >/dev/null 2>&1; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+
+    for candidate in pandoc-bin pandoc-cli pandoc; do
+        if pacman -Si "$candidate" >/dev/null 2>&1; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+
+    return 1
+}
+
 missing_pacman_packages() {
     local package
 
@@ -127,13 +162,26 @@ run_cmd() {
 
 install_pacman_packages() {
     local packages=("$@")
+    local package
     local missing=()
+    local unknown=()
 
     mapfile -t missing < <(missing_pacman_packages "${packages[@]}")
 
     if [[ "${#missing[@]}" -eq 0 ]]; then
         log 'All pacman packages are already installed.'
         return
+    fi
+
+    for package in "${missing[@]}"; do
+        if ! pacman_target_known "$package"; then
+            unknown+=("$package")
+        fi
+    done
+
+    if [[ "${#unknown[@]}" -gt 0 ]]; then
+        log "These packages are not in the current pacman sync databases: ${unknown[*]}"
+        die "Refresh the package databases with 'sudo pacman -Syu', then rerun this script."
     fi
 
     log "Installing pacman packages: ${missing[*]}"
@@ -336,6 +384,17 @@ if ! command -v pacman >/dev/null 2>&1; then
 fi
 
 packages=("${PACMAN_PACKAGES[@]}")
+
+PANDOC_PACKAGE="$(resolve_pandoc_package || true)"
+if [[ -n "$PANDOC_PACKAGE" ]] && pacman -Qq "$PANDOC_PACKAGE" >/dev/null 2>&1; then
+    # Already installed; include it so the explicit-marking step covers it.
+    packages+=("$PANDOC_PACKAGE")
+elif ! command -v pandoc >/dev/null 2>&1; then
+    if [[ -z "$PANDOC_PACKAGE" ]]; then
+        die "Pandoc is not installed and no pandoc package is available in the configured pacman repositories. Install pandoc-cli or pandoc-bin, or refresh the databases with 'sudo pacman -Syu', then rerun this script."
+    fi
+    packages+=("$PANDOC_PACKAGE")
+fi
 if [[ "$INSTALL_E2E" == true ]]; then
     packages+=("${E2E_PACMAN_PACKAGES[@]}")
 fi
