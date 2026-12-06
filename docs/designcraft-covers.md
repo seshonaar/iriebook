@@ -1289,11 +1289,12 @@ narrow spine frame. Each value carries its front-cover treatment: Playfair Displ
 with no fill for the title.
 
 All three spine text frames use centered vertical justification so the runs
-share one optical centreline. The author frame is 30 pt thick and the volume
-and title frames are 32 pt, all inside a 54 pt spine's 2.5 mm fold-safe band.
-The front's stacked volume/title story is unchanged. Field uses become
-`Title` 2, `Series` 1, `VolumeDisplay` 2, `SideVolumeDisplay` 2, `Author` 4,
-`Blurb` 1, and the two image slots 1 each.
+share one optical centreline. The author frame is 28 pt thick and the volume
+and title frames are 30 pt, centred on the spine so a 15.5 mm spine with 2.5 mm
+fold safety stays within the 0.25 mm tolerance. The front's stacked
+volume/title story is unchanged. Field uses become `Title` 2, `Series` 1,
+`VolumeDisplay` 2, `SideVolumeDisplay` 2, `Author` 4, `Blurb` 1, and the two
+image slots 1 each.
 
 The wrap preflight runs on the staged template before merge, so its overset
 finding described the `<<SideVolumeDisplay>>` placeholder itself rather than
@@ -1303,7 +1304,8 @@ overset gate.
 
 Verification: the bundled archive test pins the spine story set, styles, and
 author-shadow opacity; the real-CLI starter conformance and both PDF-profile
-trim renders pass; `cover_starter_volume_title_acceptance` passes with
+trim renders pass; the narrow-spine safety test passes at 15.5 mm with 2.5 mm
+fold safety; `cover_starter_volume_title_acceptance` passes with
 `VolumeDisplay: CARTEA I`, and the rich-blurb starter rows pass apart from the
 external proof-PDF row that needs `COVER_RICH_BLURB_PROOF_PDF`. Scope is the
 starter generator, the bundled resource, the cover merge field mapping, and the

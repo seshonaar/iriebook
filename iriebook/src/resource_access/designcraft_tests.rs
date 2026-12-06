@@ -608,6 +608,34 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
 
 #[cfg(unix)]
 #[test]
+#[ignore = "requires designcraft-cli and the starter fonts"]
+fn bundled_cover_starter_keeps_spine_frames_safe_on_a_narrow_spine() {
+    use crate::engines::print_cover::{authored_template_baseline, fit_spine_frames};
+
+    let template =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/cover-starter.designcraft");
+    let cli = DesignCraftCli::new(DEFAULT_EXECUTABLE);
+    let inspection = cli.inspect_template(&template).unwrap();
+    let baseline = authored_template_baseline(&inspection.facts()).unwrap();
+    let mut spec = PaperbackWrapSpec::perfect_bound(
+        PaperTrim {
+            width_mm: 152.4,
+            height_mm: 228.6,
+        },
+        SpineWidth::Direct { width_mm: 15.5 },
+    );
+    spec.fold_safety_mm = 2.5;
+    let geometry = calculate_paperback_wrap(&spec).unwrap();
+    let plan = wrap_transform_plan(&baseline, &geometry, &inspection.panels, None).unwrap();
+    let mut frames = spine_frames_from_facts(&inspection.facts());
+    fit_spine_frames(&mut frames, &plan);
+
+    let problems = check_spine_frames(&geometry, &frames);
+    assert!(problems.is_empty(), "{problems:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn stages_merges_and_exports_a_bleed_png() {
     let directory = TempDir::new().unwrap();
     let template = valid_template(&directory);

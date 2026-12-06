@@ -341,23 +341,23 @@ def build(out: Path, art: Path):
         # Reading order along the spine, left to right: author, volume, title.
         # Each value keeps the front cover's face and treatment.
         spine_author_shadow, spine_author = add_shadowed_text(
-            doc, name="Spine Author", rect=[355.5, 529, 555.5, 559],
+            doc, name="Spine Author", rect=[359, 530, 559, 558],
             field="Author", font="Playfair Display SC", style="Regular",
             size=14, tracking=0, leading=16, shadow_solid=True,
             shadow_fill="Signature Gold", shadow_opacity=0.5,
             shadow_offset=0.96, vertical="center", caps=False)
         spine_volume_shadow = add_text(
-            doc, name="Spine Volume Shadow", rect=[410.5, 379, 500.5, 411],
+            doc, name="Spine Volume Shadow", rect=[414, 380, 504, 410],
             field="SideVolumeDisplay", font="Cinzel", style="Bold",
-            size=27, tracking=20, leading=32, stroke=1.7,
+            size=27, tracking=20, leading=30, stroke=1.7,
             fill="[None]", stroke_color="Shadow", vertical="center", caps=False)
         spine_volume = add_text(
-            doc, name="Spine Volume", rect=[410.5, 379, 500.5, 411],
+            doc, name="Spine Volume", rect=[414, 380, 504, 410],
             field="SideVolumeDisplay", font="Cinzel", style="Bold",
-            size=27, tracking=20, leading=32, fill="Signature Gold",
+            size=27, tracking=20, leading=30, fill="Signature Gold",
             vertical="center", caps=False)
         spine_title = add_text(
-            doc, name="Spine Title", rect=[285.5, 160, 625.5, 192],
+            doc, name="Spine Title", rect=[289, 161, 629, 191],
             field="Title", font="Cinzel", style="Regular",
             size=24, tracking=0, leading=29, stroke=2.6,
             fill="[None]", stroke_color="Bright Gold", vertical="center")
