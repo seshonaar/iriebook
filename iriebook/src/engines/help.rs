@@ -114,6 +114,15 @@ mod tests {
     }
 
     #[test]
+    fn bundled_guide_explains_metadata_ai_drafts_are_reviewed() {
+        let html = render_authoring_guide();
+        assert!(html.contains("A metadata draft is always saved for review"));
+        assert!(html.contains("never accepted automatically"));
+        assert!(html.contains("the Metadata chapter is the exception"));
+        assert!(html.contains("never auto-accepted"));
+    }
+
+    #[test]
     fn bundled_guide_covers_cover_design() {
         let html = render_authoring_guide();
         assert!(html.contains("id=\"cover-design\""));

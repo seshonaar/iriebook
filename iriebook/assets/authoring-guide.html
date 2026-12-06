@@ -610,6 +610,7 @@ group-position: 3</code></pre>
 
 <h3>The Metadata chapter</h3>
 <p><strong>Metadata</strong> sits at the top of the chapter list. It is not part of the manuscript and never appears as a chapter in the published book. It translates the title, author, series, rights notice, back-cover blurb, copyright page, and cover text.</p>
+<p>Use <strong>Draft with AI</strong> for the metadata values, or write them yourself. A metadata draft is always saved for review and is <strong>never accepted automatically</strong>. Review it, then click <strong>Accept chapter</strong> — acceptance is what writes <code>metadata.yaml</code>, <code>blurb.md</code>, <code>copyright.txt</code>, and <code>cover.yaml</code>.</p>
 <p>Translate each value. Keep every <code>##</code> heading and anything in <code>[square brackets]</code> exactly as written. If the original book changes, use <strong>Refresh from original book</strong> in the chapter's menu to preview the differences before applying them.</p>
 <div class="source-card">
     <p class="example-label">Metadata chapter — change the values, not the headings</p>
@@ -622,8 +623,8 @@ The Rider's Rebellion
 <p>In a Romanian edition, the Title value could become <code>Rebeliunea Călărețului</code>. The <code>## Title</code> line and the <code>[justify]</code> marker stay exactly as they are.</p>
 
 <h3>Translate the rest in one run</h3>
-<p><strong>Auto-translate</strong> processes the remaining chapters one after another. Its plan shows which chapters will be translated, which already have text, and which are blocked. Existing text is preserved unless you tick <strong>Also replace chapters that already contain text</strong>.</p>
-<blockquote><p><strong>Auto-translate accepts drafts without human review.</strong> Use it when you will proofread afterward. Structural checks do not judge translation quality, and provider charges apply.</p></blockquote>
+<p><strong>Auto-translate</strong> processes the remaining chapters one after another, including the <strong>Metadata</strong> chapter. Its plan shows which chapters will be translated, which already have text, and which are blocked. Existing text is preserved unless you tick <strong>Also replace chapters that already contain text</strong>.</p>
+<blockquote><p><strong>Auto-translate accepts manuscript drafts without human review; the Metadata chapter is the exception.</strong> A metadata draft is saved for review and is never auto-accepted, because acceptance writes the book's metadata, blurb, copyright, and cover files. Use auto-translate when you will proofread afterward. Structural checks do not judge translation quality, and provider charges apply.</p></blockquote>
 
 <h3>When the original changes</h3>
 <p>Open <strong>Source freshness</strong>, or use <strong>Refresh external changes</strong> in the chapter menu, then review what changed before accepting the affected chapters. IrieBook preserves both versions rather than silently replacing translated wording.</p>
@@ -786,9 +787,9 @@ identifier:
     <thead><tr><th>To do...</th><th>In IrieBook...</th></tr></thead>
     <tbody>
         <tr><td>Start a translation</td><td><strong>Translations</strong> → <strong>Create translation edition</strong>, then choose the source, name, and language tags</td></tr>
-        <tr><td>Translate reader-facing text</td><td><strong>Metadata</strong> chapter: title, author, series, rights, blurb, copyright page, cover text</td></tr>
+        <tr><td>Translate reader-facing text</td><td><strong>Metadata</strong> chapter: <strong>Draft with AI</strong> or write the values, then <strong>Accept chapter</strong></td></tr>
         <tr><td>Translate a chapter</td><td><strong>Draft with AI</strong> or write it by hand, then <strong>Accept chapter</strong></td></tr>
-        <tr><td>Translate many chapters quickly</td><td><strong>Auto-translate</strong>, then proofread the accepted drafts</td></tr>
+        <tr><td>Translate many chapters quickly</td><td><strong>Auto-translate</strong>; proofread manuscript drafts and explicitly accept <strong>Metadata</strong></td></tr>
         <tr><td>Follow a changed original</td><td><strong>Source freshness</strong> or <strong>Refresh external changes</strong>, then accept the affected chapters again</td></tr>
         <tr><td>Build a cover</td><td><strong>Cover designs</strong> → create or import, then <strong>Cover</strong> → <strong>Design here</strong> → <strong>Preview ebook front</strong> → <strong>Use as ebook cover</strong></td></tr>
         <tr><td>Use a finished cover image</td><td><strong>Cover</strong> → <strong>I already have one</strong> → <strong>Change cover</strong></td></tr>
