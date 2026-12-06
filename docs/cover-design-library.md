@@ -512,5 +512,10 @@ Reset-to-default acceptance at `cc1eb25` (comment-only follow-up `610d6e5`,
 test commit `3b1f00a`): the actions menu and confirmation call one command;
 the reset file is byte-for-byte the bundled starter with its digest; the
 digest-keyed thumbnail refreshes; an in-use reset keeps the book association
-and stales the panel preview; missing and symlinked designs are refused. This is
-scoped acceptance, not a milestone seal; the milestone seal remains `0aca2a5`.
+and stales the panel preview; missing and symlinked designs are refused. The
+decomposition reviewer closed its one boundary-doc finding in `610d6e5` and
+approved the net `cc1eb25..610d6e5` unconditionally: storage replaces bytes, the
+lifecycle manager owns the starter policy, and the panel re-projects, with no
+renderer or dependency-direction change. This is scoped acceptance and a scoped
+decomposition approval, not a milestone seal; the milestone seal remains
+`0aca2a5`.
