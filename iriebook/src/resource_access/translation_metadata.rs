@@ -97,12 +97,15 @@ pub fn apply(
     translated: &MetadataBundle,
     previously_applied: Option<&MetadataBundle>,
 ) -> Result<()> {
-    let current = source_bundle(edition)?;
-    if projection_matches(translated, &current) {
+    // Compare parsed projections, not raw file text: an edition may carry CRLF line endings
+    // while the captured source and translated chapter are normalized to LF.
+    let current = normalized(&source_bundle(edition)?)?;
+    let translated_normalized = normalized(translated)?;
+    if projection_matches(&translated_normalized, &current) {
         return Ok(());
     }
-    let expected = previously_applied.unwrap_or(source);
-    for (name, value) in projection(expected) {
+    let expected = normalized(previously_applied.unwrap_or(source))?;
+    for (name, value) in projection(&expected) {
         ensure!(
             current.get(&name).unwrap_or_default() == value,
             "{} changed outside the editor since the metadata chapter was opened; \
@@ -116,6 +119,12 @@ pub fn apply(
     write_optional_text(edition, COPYRIGHT_FILE, translated.copyright())?;
     write_cover_fields(edition, translated)?;
     Ok(())
+}
+
+fn normalized(bundle: &MetadataBundle) -> Result<MetadataBundle> {
+    crate::utilities::translation_metadata::parse(&crate::utilities::translation_metadata::render(
+        bundle,
+    ))
 }
 
 fn projection(bundle: &MetadataBundle) -> Vec<(MetadataFieldKey, String)> {

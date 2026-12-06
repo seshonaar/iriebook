@@ -74,6 +74,24 @@ impl EditorialManager {
                     return workspace(edition, upgraded);
                 }
             }
+            // Older metadata chapters did not store the edition-file baseline. Seed it when
+            // the files still carry the captured source, so a refresh does not look like an
+            // external edit at first acceptance. A real external edit stays unseeded.
+            if let Some(metadata) = state.metadata.as_ref()
+                && metadata.applied.is_none()
+                && metadata_matches_current_files(edition, metadata)?
+            {
+                let mut upgraded = state.clone();
+                upgraded.revision = Uuid::new_v4();
+                upgraded
+                    .metadata
+                    .as_mut()
+                    .expect("metadata presence checked above")
+                    .applied = Some(metadata.source.clone());
+                self.prepare(&lease, Some(&state), &upgraded, &[], None)?;
+                lease.finish()?;
+                return workspace(edition, upgraded);
+            }
             return workspace(edition, state);
         }
         let manifest =
@@ -261,14 +279,16 @@ impl EditorialManager {
         let source = translation_metadata::parse(&source_text)?;
         let working_text = EditorialStore::read_snapshot(edition, &metadata.working)?;
         let translated = translation_metadata::parse_translation(&working_text, &source)?;
-        let previous = metadata
-            .applied
-            .as_ref()
-            .map(|id| {
+        let previous = match metadata.applied.as_ref() {
+            Some(id) => {
                 let text = EditorialStore::read_snapshot(edition, id)?;
-                translation_metadata::parse(&text)
-            })
-            .transpose()?;
+                Some(translation_metadata::parse(&text)?)
+            }
+            // Older chapters stored no baseline. The edition files are still the captured
+            // source, so that source is the safe baseline for this acceptance.
+            None if metadata_matches_current_files(edition, metadata)? => Some(source.clone()),
+            None => None,
+        };
         Ok((source, translated, previous))
     }
 
@@ -355,9 +375,27 @@ fn metadata_chapter(edition: &Path) -> Result<Option<(MetadataChapter, Snapshot)
         source: snapshot.id.clone(),
         working: snapshot.id.clone(),
         acceptances: Vec::new(),
-        applied: None,
+        // Edition creation writes this projection to the publication files. It is the
+        // conflict baseline until the first acceptance replaces it.
+        applied: Some(snapshot.id.clone()),
     };
     Ok(Some((chapter, snapshot)))
+}
+
+/// True when the edition's publication files still carry the metadata chapter's
+/// captured source projection. Used to seed the conflict baseline for chapters
+/// created before the baseline was stored.
+pub(super) fn metadata_matches_current_files(
+    edition: &Path,
+    metadata: &MetadataChapter,
+) -> Result<bool> {
+    let source_text = EditorialStore::read_snapshot(edition, &metadata.source)?;
+    let source = translation_metadata::parse(&source_text)?;
+    let Ok(files) = metadata_files::source_bundle(edition) else {
+        return Ok(false);
+    };
+    let current = translation_metadata::parse(&translation_metadata::render(&files))?;
+    Ok(source == current)
 }
 
 pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {

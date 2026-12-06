@@ -142,6 +142,23 @@ fn accepting_refuses_to_overwrite_a_file_changed_outside_the_editor() {
 }
 
 #[test]
+fn crlf_copyright_does_not_look_like_an_external_change() {
+    let edition = edition();
+    fs::write(
+        edition.path().join(COPYRIGHT_FILE),
+        "Line one.\r\n\r\nLine two.\r\n",
+    )
+    .unwrap();
+    let source = source_bundle(edition.path()).unwrap();
+    let target = translated(&source);
+    apply(edition.path(), &source, &target, None).unwrap();
+    assert_eq!(
+        fs::read_to_string(edition.path().join(COPYRIGHT_FILE)).unwrap(),
+        "Responsibility for the content belongs to the author.\n"
+    );
+}
+
+#[test]
 fn re_applying_the_same_bundle_is_idempotent() {
     let edition = edition();
     let source = source_bundle(edition.path()).unwrap();

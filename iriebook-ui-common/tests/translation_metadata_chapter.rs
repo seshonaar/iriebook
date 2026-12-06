@@ -248,3 +248,112 @@ fn the_session_previews_and_applies_a_metadata_refresh_from_the_original() {
             .contains("title: Title")
     );
 }
+
+#[test]
+fn first_acceptance_after_a_metadata_refresh_writes_the_new_source_value() {
+    let root = TempDir::new().unwrap();
+    let folder = root.path().join("novel");
+    fs::create_dir_all(&folder).unwrap();
+    let source = folder.join("original.md");
+    fs::write(&source, "## One\nSource one\n").unwrap();
+    fs::write(
+        folder.join("metadata.yaml"),
+        "title: Titlu\nauthor: Andrei\n",
+    )
+    .unwrap();
+    fs::write(folder.join("copyright.txt"), "Copyright 2025\n").unwrap();
+    let created = EditionManager::create_edition(
+        &source,
+        iriebook::managers::edition_manager::CreateEditionRequest {
+            folder_name: Some("english".into()),
+            name: "English".into(),
+            source_language: "ro".into(),
+            target_language: "en".into(),
+        },
+    )
+    .unwrap();
+    let edition = created.manuscript_path.parent().unwrap().to_path_buf();
+    let sessions = EditorialSessions::new(
+        root.path().to_path_buf(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
+    let opened =
+        editorial_commands::open(&sessions, created.manuscript_path.to_str().unwrap()).unwrap();
+    let metadata_id = opened.chapters.first().unwrap().id;
+    let state = sessions.open(&edition).unwrap();
+    let metadata_state = state.saved.state.metadata.as_ref().unwrap();
+    assert_eq!(
+        metadata_state.applied.as_ref(),
+        Some(&metadata_state.source),
+        "a fresh metadata chapter applies the source projection that edition creation wrote"
+    );
+
+    // The original book changes after the edition was created but before the
+    // first acceptance. Refresh is the explicit way to bring the new value in.
+    fs::write(folder.join("copyright.txt"), "Copyright 2026\n").unwrap();
+    let preview = editorial_commands::metadata_refresh_preview(
+        &sessions,
+        iriebook_ui_common::editorial_commands::MetadataRefreshRequest {
+            edition_id: opened.edition_id,
+            expected_revision: opened.revision,
+        },
+    )
+    .unwrap();
+    assert!(
+        preview
+            .fields
+            .iter()
+            .any(|field| field.label == "Copyright page"),
+        "the refresh preview must name the changed copyright"
+    );
+    let refreshed = editorial_commands::settle(
+        &sessions,
+        EditorWriteRequest {
+            edition_id: opened.edition_id,
+            expected_revision: opened.revision,
+            edit: None,
+            intent: EditorWriteIntent::RefreshMetadata,
+        },
+    )
+    .unwrap();
+    assert!(refreshed.operation_error.is_none());
+    let refreshed_metadata = refreshed
+        .workspace
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == metadata_id)
+        .unwrap();
+    assert!(
+        refreshed_metadata.text.contains("Copyright 2026"),
+        "the untranslated copyright follows the refreshed source"
+    );
+
+    let accepted = editorial_commands::settle(
+        &sessions,
+        EditorWriteRequest {
+            edition_id: refreshed.workspace.edition_id,
+            expected_revision: refreshed.workspace.revision,
+            edit: None,
+            intent: EditorWriteIntent::Accept {
+                chapter_id: metadata_id,
+            },
+        },
+    )
+    .unwrap();
+    assert!(
+        accepted.operation_error.is_none(),
+        "accepting a freshly refreshed metadata chapter must not look like an external edit: {:?}",
+        accepted.operation_error
+    );
+    assert_eq!(
+        fs::read_to_string(edition.join("copyright.txt")).unwrap(),
+        "Copyright 2026\n"
+    );
+    let accepted_metadata = accepted
+        .workspace
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == metadata_id)
+        .unwrap();
+    assert!(accepted_metadata.accepted);
+}

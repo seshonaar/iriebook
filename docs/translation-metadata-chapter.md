@@ -83,11 +83,14 @@ Deleting a translation is not the same as translating it.
    publishes the acceptance record and the applied projection. Editing after
    acceptance leaves the files on the last accepted values until the next
    accept.
-5. The applied projection is durable evidence. The next acceptance refuses to
-   overwrite a file whose value no longer matches it, because that value changed
-   outside the editor. Refreshing and translating the new value is the repair.
-   Re-applying the same bundle is idempotent, so a retry after an interrupted
-   publication is safe.
+5. The applied projection is the conflict baseline: the source projection that
+   edition creation wrote, retained through an original-book refresh, then the
+   last accepted translation. The next acceptance refuses to overwrite a file
+   whose parsed value no longer matches it, because that value changed outside
+   the editor. Line-ending differences alone are not a change: comparisons are
+   parsed and normalized. Refreshing and translating the new value is the
+   repair. Re-applying the same bundle is idempotent, so a retry after an
+   interrupted publication is safe.
 
 Metadata acceptance never changes the manuscript, chapter order, source
 partition, coverage, or readiness counts.

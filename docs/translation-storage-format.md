@@ -84,8 +84,10 @@ Additional files inside an edition's `.iriebook/translation/`:
 - `chapters.json`: format version, edition/source IDs, unique revision UUID, full
   captured source and publication-manuscript snapshot references, and ordered chapters.
   An optional `metadata` record stores the source and working projections of the
-  whole-book metadata chapter, its acceptance history, and the last applied
-  projection. It is separate from `chapters` so it never enters the manuscript.
+  whole-book metadata chapter, its acceptance history, and the applied projection
+  that acts as the edition-file conflict baseline. The baseline starts as the
+  source projection written at creation and is replaced by each acceptance. It is
+  separate from `chapters` so it never enters the manuscript.
 - `snapshots/<sha256>.md`: exact UTF-8 content, without newline normalization or
   Markdown reserialization. References are strictly lowercase 64-digit SHA-256 hashes,
   not arbitrary relative paths. Identical source/draft/acceptance content is deduplicated.
