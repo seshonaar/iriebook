@@ -268,12 +268,13 @@ pub struct EditorSourceSection {
     pub new_section: bool,
 }
 
-#[derive(Debug, Serialize, Type)]
+#[derive(Debug, PartialEq, Eq, Serialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum EditorSectionKind {
     Opening,
     Chapter,
     WholeManuscript,
+    Metadata,
 }
 
 #[derive(Debug, Serialize, Type)]

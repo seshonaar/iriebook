@@ -5,16 +5,18 @@ use crate::{
     engines::traits::{EditorialTransitionEngine, TranslationChapterEngine},
     resource_access::{
         editorial_store::{EditorialLease, EditorialStore},
+        translation_metadata as metadata_files,
         translation_store::TranslationStore,
     },
     utilities::{
         editorial::{
-            EditorialChapter, EditorialChapterText, EditorialState, EditorialWorkspace, Snapshot,
-            SnapshotContents,
+            EditorialChapter, EditorialChapterText, EditorialState, EditorialWorkspace,
+            MetadataChapter, Snapshot, SnapshotContents,
         },
         editorial_drafts::ChapterEdit,
         translation::TRANSLATION_FORMAT_VERSION,
         translation_chapters::ChapterId,
+        translation_metadata,
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -80,6 +82,21 @@ impl EditorialManager {
                 chapter
             })
             .collect();
+        let metadata_bundle = metadata_files::source_bundle(edition)?;
+        let metadata = if metadata_bundle.is_empty() {
+            None
+        } else {
+            let snapshot = Snapshot::new(translation_metadata::render(&metadata_bundle));
+            let chapter = MetadataChapter {
+                id: ChapterId::new(),
+                source: snapshot.id.clone(),
+                working: snapshot.id.clone(),
+                acceptances: Vec::new(),
+                applied: None,
+            };
+            snapshots.push(snapshot);
+            Some(chapter)
+        };
         let state = EditorialState {
             format_version: TRANSLATION_FORMAT_VERSION,
             edition_id: manifest.edition_id,
@@ -89,6 +106,7 @@ impl EditorialManager {
             source_structure: None,
             manuscript: empty.id,
             chapters,
+            metadata,
         };
         self.prepare(&lease, None, &state, &snapshots, None)?;
         lease.finish()?;
@@ -186,6 +204,20 @@ impl EditorialManager {
     ) -> Result<EditorialWorkspace> {
         let lease = EditorialStore::lease(edition)?;
         let mut updated = expected.clone();
+        if let Some(metadata) = expected
+            .metadata
+            .as_ref()
+            .filter(|metadata| metadata.id == id)
+        {
+            let (source, translated, previous) = self.metadata_projection(edition, metadata)?;
+            metadata_files::apply(edition, &source, &translated, previous.as_ref())?;
+            self.transitions
+                .append_acceptance(&mut updated, id, Uuid::new_v4(), Utc::now())?;
+            updated.revision = Uuid::new_v4();
+            self.prepare(&lease, Some(expected), &updated, &[], None)?;
+            lease.finish()?;
+            return workspace(edition, updated);
+        }
         let chapter = updated
             .chapters
             .iter_mut()
@@ -203,6 +235,33 @@ impl EditorialManager {
         self.prepare(&lease, Some(expected), &updated, &[], None)?;
         lease.finish()?;
         workspace(edition, updated)
+    }
+
+    /// Read and parse the three bundles an acceptance needs: the captured
+    /// source projection, the translator's accepted projection, and the last
+    /// projection written to the edition files (the conflict baseline).
+    pub(super) fn metadata_projection(
+        &self,
+        edition: &Path,
+        metadata: &MetadataChapter,
+    ) -> Result<(
+        translation_metadata::MetadataBundle,
+        translation_metadata::MetadataBundle,
+        Option<translation_metadata::MetadataBundle>,
+    )> {
+        let source_text = EditorialStore::read_snapshot(edition, &metadata.source)?;
+        let source = translation_metadata::parse(&source_text)?;
+        let working_text = EditorialStore::read_snapshot(edition, &metadata.working)?;
+        let translated = translation_metadata::parse_translation(&working_text, &source)?;
+        let previous = metadata
+            .applied
+            .as_ref()
+            .map(|id| {
+                let text = EditorialStore::read_snapshot(edition, id)?;
+                translation_metadata::parse(&text)
+            })
+            .transpose()?;
+        Ok((source, translated, previous))
     }
 
     pub fn recover_interrupted_save(&self, edition: &Path) -> Result<EditorialWorkspace> {
@@ -296,5 +355,27 @@ pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<Editori
             })
         })
         .collect::<Result<_>>()?;
-    Ok(EditorialWorkspace { state, chapters })
+    let metadata = state
+        .metadata
+        .as_ref()
+        .map(|metadata| -> Result<EditorialChapterText> {
+            Ok(EditorialChapterText {
+                id: metadata.id,
+                source: EditorialStore::read_snapshot(edition, &metadata.source)?,
+                working: EditorialStore::read_snapshot(edition, &metadata.working)?,
+                edited_since_acceptance: metadata
+                    .acceptances
+                    .last()
+                    .is_some_and(|accepted| accepted.translation != metadata.working),
+                retained: false,
+                retired: false,
+                observed_source_differs: false,
+            })
+        })
+        .transpose()?;
+    Ok(EditorialWorkspace {
+        state,
+        chapters,
+        metadata,
+    })
 }

@@ -74,10 +74,7 @@ fn unknown_duplicate_and_reordered_fields_are_refused() {
                 .contains("Unknown")
     );
 
-    let duplicate = translated.replace(
-        "## Author\n",
-        "## Title\n\nA second title\n\n## Author\n",
-    );
+    let duplicate = translated.replace("## Author\n", "## Title\n\nA second title\n\n## Author\n");
     assert!(
         parse_translation(&duplicate, &source)
             .unwrap_err()
@@ -101,7 +98,9 @@ fn an_emptied_translation_is_refused_but_an_empty_source_field_is_allowed() {
     );
 
     let mut source = bundle();
-    source.fields.retain(|field| field.key != MetadataFieldKey::Series);
+    source
+        .fields
+        .retain(|field| field.key != MetadataFieldKey::Series);
     let translated = render(&source);
     assert!(parse_translation(&translated, &source).is_ok());
 }
@@ -110,7 +109,9 @@ fn an_emptied_translation_is_refused_but_an_empty_source_field_is_allowed() {
 fn the_blurb_keeps_its_bracket_markers_and_rich_text_dialect() {
     let source = bundle();
     let translated = render(&source).replace("[justify]", "[center]");
-    let error = parse_translation(&translated, &source).unwrap_err().to_string();
+    let error = parse_translation(&translated, &source)
+        .unwrap_err()
+        .to_string();
     assert!(error.contains("square-bracket markers"), "{error}");
 
     let broken = render(&source).replace("[justify]", "[middle]");

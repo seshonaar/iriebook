@@ -16,20 +16,36 @@ pub struct DraftChapter {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DraftMetadataChapter {
+    pub id: ChapterId,
+    pub text: SnapshotId,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DraftCheckpoint {
     pub format_version: u32,
     pub id: EditorialToken,
     pub revision: EditorialToken,
     pub baseline: EditorialState,
     pub chapters: Vec<DraftChapter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<DraftMetadataChapter>,
 }
 
 impl DraftCheckpoint {
     pub fn is_dirty(&self) -> bool {
-        self.chapters
+        let chapters_changed = self
+            .chapters
             .iter()
             .zip(&self.baseline.chapters)
-            .any(|(draft, saved)| draft.text != saved.working)
+            .any(|(draft, saved)| draft.text != saved.working);
+        let metadata_changed = match (&self.metadata, &self.baseline.metadata) {
+            (Some(draft), Some(saved)) => draft.text != saved.working,
+            (None, None) => false,
+            _ => true,
+        };
+        chapters_changed || metadata_changed
     }
 }
 

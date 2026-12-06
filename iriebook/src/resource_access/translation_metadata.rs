@@ -32,10 +32,7 @@ pub const COPYRIGHT_FILE: &str = "copyright.txt";
 /// translating.
 pub fn source_bundle(edition: &Path) -> Result<MetadataBundle> {
     let metadata = read_optional(edition, METADATA_FILE)?
-        .map(|text| {
-            serde_yaml::from_str::<serde_yaml::Value>(&text)
-                .with_context(|| format!("{METADATA_FILE} is not valid YAML"))
-        })
+        .map(|text| parse_metadata_yaml(&text))
         .transpose()?;
     let map = metadata.as_ref().and_then(serde_yaml::Value::as_mapping);
     let scalar = |key: &str| {
@@ -145,8 +142,7 @@ fn describe(key: &MetadataFieldKey) -> String {
 fn write_metadata(edition: &Path, bundle: &MetadataBundle) -> Result<()> {
     let path = edition.join(METADATA_FILE);
     let mut value = match read_optional(edition, METADATA_FILE)? {
-        Some(text) => serde_yaml::from_str::<serde_yaml::Value>(&text)
-            .with_context(|| format!("{METADATA_FILE} is not valid YAML"))?,
+        Some(text) => parse_metadata_yaml(&text)?,
         None => serde_yaml::Value::Mapping(Default::default()),
     };
     let map = value
@@ -204,6 +200,18 @@ fn write_cover_fields(edition: &Path, bundle: &MetadataBundle) -> Result<()> {
     }
     let text = format_cover_extras(&fields).map_err(|error| anyhow::anyhow!("{error}"))?;
     safe_write(&edition.join(COVER_FIELDS_FILE), edition, text.as_bytes())
+}
+
+fn parse_metadata_yaml(text: &str) -> Result<serde_yaml::Value> {
+    // Frontmatter fences are legal in the book editor but not two YAML
+    // documents for `serde_yaml`.
+    let body = text
+        .trim_start_matches('\u{feff}')
+        .lines()
+        .filter(|line| *line != "---")
+        .collect::<Vec<_>>()
+        .join("\n");
+    serde_yaml::from_str(&body).with_context(|| format!("{METADATA_FILE} is not valid YAML"))
 }
 
 fn read_optional(edition: &Path, file: &str) -> Result<Option<String>> {

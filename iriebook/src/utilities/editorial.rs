@@ -103,6 +103,24 @@ pub struct EditorialChapter {
     pub retired: bool,
 }
 
+/// The whole-book text that lives outside the manuscript: title, series,
+/// rights, blurb, copyright page and custom cover variables, rendered as one
+/// editable chapter. It is deliberately not an `EditorialChapter`: it never
+/// contributes to the publication manuscript or source partition, and its
+/// acceptance also writes the edition's metadata files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MetadataChapter {
+    pub id: ChapterId,
+    pub source: SnapshotId,
+    pub working: SnapshotId,
+    pub acceptances: Vec<ChapterAcceptance>,
+    /// Working snapshot of the last metadata projection written to the edition
+    /// files. Absent until the first acceptance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub applied: Option<SnapshotId>,
+}
+
 impl EditorialChapter {
     /// The one publication predicate. `retained` says why the chapter survived a source
     /// reconciliation; `retired` says whether it is published. They are separate facts.
@@ -142,6 +160,9 @@ pub struct EditorialState {
     pub source_structure: Option<super::source_structure::AdoptedSourceStructure>,
     pub manuscript: SnapshotId,
     pub chapters: Vec<EditorialChapter>,
+    /// Absent on editions created before the metadata chapter existed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub metadata: Option<MetadataChapter>,
 }
 
 impl EditorialState {
@@ -149,6 +170,17 @@ impl EditorialState {
     /// correspondence decisions: adapters only read and hash these immutable refs.
     pub fn snapshot_references(&self) -> Vec<&SnapshotId> {
         let mut refs = vec![&self.source, &self.manuscript];
+        if let Some(metadata) = &self.metadata {
+            refs.extend([&metadata.source, &metadata.working]);
+            refs.extend(metadata.applied.iter());
+            for accepted in &metadata.acceptances {
+                refs.extend([
+                    &accepted.source_manuscript,
+                    &accepted.source,
+                    &accepted.translation,
+                ]);
+            }
+        }
         if let Some(structure) = &self.source_structure {
             refs.push(&structure.source);
             for chapter in structure.chapters.iter().chain(&structure.retained) {
@@ -254,4 +286,5 @@ pub struct EditorialChapterText {
 pub struct EditorialWorkspace {
     pub state: EditorialState,
     pub chapters: Vec<EditorialChapterText>,
+    pub metadata: Option<EditorialChapterText>,
 }

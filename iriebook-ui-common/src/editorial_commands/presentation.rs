@@ -18,7 +18,43 @@ pub(super) fn checkpoint(value: &DraftCheckpoint) -> EditorCheckpoint {
 pub(super) fn workspace(view: EditorialSessionView) -> Result<EditorWorkspace> {
     let baseline = &view.checkpoint.baseline;
     let descriptors = baseline.source_descriptors();
-    let chapters = view
+    let metadata = match (
+        baseline.metadata.as_ref(),
+        view.saved.metadata.as_ref(),
+        view.metadata.as_ref(),
+    ) {
+        (Some(record), Some(saved), Some(edit)) => {
+            let hash = SnapshotId::for_text(&edit.text);
+            let last = record.acceptances.last();
+            Some(EditorChapter {
+                id: record.id,
+                kind: EditorSectionKind::Metadata,
+                heading: None,
+                source: saved.source.clone(),
+                text: edit.text.clone(),
+                saved_text: saved.working.clone(),
+                saved: hash == record.working,
+                accepted: last.is_some_and(|a| a.translation == hash),
+                edited_since_acceptance: last.is_some_and(|a| a.translation != hash),
+                retained: false,
+                retired: false,
+                observed_source_differs: false,
+                acceptances: record
+                    .acceptances
+                    .iter()
+                    .map(|a| EditorAcceptance {
+                        id: a.acceptance_id,
+                        accepted_at: a.accepted_at.to_rfc3339(),
+                        source_manuscript: a.source_manuscript.as_str().into(),
+                        source: a.source.as_str().into(),
+                        translation: a.translation.as_str().into(),
+                    })
+                    .collect(),
+            })
+        }
+        _ => None,
+    };
+    let chapters: Vec<EditorChapter> = view
         .chapters
         .into_iter()
         .map(|edit| {
@@ -113,7 +149,7 @@ pub(super) fn workspace(view: EditorialSessionView) -> Result<EditorWorkspace> {
         saved_revision: baseline.revision,
         dirty: view.checkpoint.is_dirty(),
         source_matches_at_last_refresh: view.source_matches_at_last_refresh,
-        chapters,
+        chapters: metadata.into_iter().chain(chapters).collect(),
         review,
     })
 }

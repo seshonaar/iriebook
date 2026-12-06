@@ -20,6 +20,22 @@ pub fn append_acceptance(
         !acceptance_id.is_nil(),
         "Acceptance identity must not be nil"
     );
+    if state
+        .metadata
+        .as_ref()
+        .is_some_and(|metadata| metadata.id == id)
+    {
+        let metadata = state.metadata.as_mut().expect("checked above");
+        metadata.acceptances.push(ChapterAcceptance {
+            acceptance_id,
+            accepted_at,
+            source_manuscript: state.source.clone(),
+            source: metadata.source.clone(),
+            translation: metadata.working.clone(),
+        });
+        metadata.applied = Some(metadata.working.clone());
+        return Ok(());
+    }
     let chapter = state
         .chapters
         .iter_mut()
@@ -179,6 +195,37 @@ pub fn validate_transition(previous: Option<&EditorialState>, next: &EditorialSt
                     "New acceptance must describe the current whole chapter and its captured source"
                 );
             }
+        }
+        match (&previous.metadata, &next.metadata) {
+            (Some(old), Some(new)) => {
+                ensure!(
+                    old.id == new.id,
+                    "Metadata chapter identity cannot be replaced"
+                );
+                ensure!(
+                    old.source == new.source,
+                    "Metadata source values cannot change without explicit reconciliation"
+                );
+                ensure!(
+                    new.acceptances.starts_with(&old.acceptances),
+                    "Prior metadata acceptance evidence cannot be removed or rewritten"
+                );
+                let prior_count = old.acceptances.len();
+                for accepted in &new.acceptances[prior_count..] {
+                    ensure!(
+                        accepted.source_manuscript == next.source
+                            && accepted.source == new.source
+                            && accepted.translation == new.working,
+                        "New metadata acceptance must describe the current source and working text"
+                    );
+                }
+            }
+            (Some(_), None) => anyhow::bail!("Metadata chapter cannot be removed"),
+            (None, Some(new)) => ensure!(
+                new.acceptances.is_empty(),
+                "Metadata chapter cannot arrive silently accepted"
+            ),
+            (None, None) => {}
         }
     } else {
         ensure!(

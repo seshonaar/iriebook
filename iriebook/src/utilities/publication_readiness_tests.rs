@@ -81,6 +81,7 @@ fn fixture(
         source_structure: None,
         manuscript: manuscript.id.clone(),
         chapters: vec![chapter],
+        metadata: None,
     };
     let covered = Snapshot::new("covered source".into());
     let observed = if status == SourceCoverageStatus::Unknown {
@@ -590,6 +591,7 @@ fn golden_fixture() -> Fixture {
         source_structure: None,
         manuscript: manuscript.id.clone(),
         chapters: vec![chapter],
+        metadata: None,
     };
     let coverage = SourceCoverageReport {
         chapters: vec![ChapterSourceCoverage {

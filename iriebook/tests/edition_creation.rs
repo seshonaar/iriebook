@@ -94,7 +94,11 @@ fn creation_copies_the_companion_and_cover_text_the_translator_must_translate() 
     let source = original(root.path());
     let folder = source.parent().unwrap();
     fs::write(folder.join("blurb.md"), "[justify] Un text de copertă.\n").unwrap();
-    fs::write(folder.join("copyright.txt"), "Toate drepturile rezervate.\n").unwrap();
+    fs::write(
+        folder.join("copyright.txt"),
+        "Toate drepturile rezervate.\n",
+    )
+    .unwrap();
     fs::write(
         folder.join("cover.yaml"),
         "# Custom cover variables for this book.\nVolumeDisplay: CARTEA I\nTagline: Un jurământ.\n",

@@ -4,6 +4,7 @@ use crate::engines::traits::TranslationChapterEngine;
 use crate::utilities::{
     editorial::{EditorialState, SnapshotContents},
     editorial_drafts::{DraftCheckpoint, RefreshReview},
+    translation_metadata,
 };
 use anyhow::{Context, Result, ensure};
 use std::collections::HashSet;
@@ -18,6 +19,7 @@ pub fn validate_state(
             .get(id)
             .context("Captured editorial text is missing")
     };
+    validate_metadata(state, contents)?;
     let source = text(&state.source)?;
     let sections = chapters.detect(source)?;
     if let Some(structure) = &state.source_structure {
@@ -154,6 +156,40 @@ pub fn validate_checkpoint(checkpoint: &DraftCheckpoint) -> Result<()> {
                 .all(|(draft, saved)| draft.id == saved.id),
         "Checkpoint must retain every chapter in source order"
     );
+    ensure!(
+        checkpoint.metadata.as_ref().map(|draft| draft.id)
+            == checkpoint.baseline.metadata.as_ref().map(|saved| saved.id),
+        "Checkpoint must retain the metadata chapter"
+    );
+    Ok(())
+}
+
+fn validate_metadata(state: &EditorialState, contents: &SnapshotContents) -> Result<()> {
+    let Some(metadata) = &state.metadata else {
+        return Ok(());
+    };
+    let text = |id| {
+        contents
+            .get(id)
+            .context("Captured metadata text is missing")
+    };
+    let source_text = text(&metadata.source)?;
+    let source = translation_metadata::parse(source_text)?;
+    translation_metadata::parse_translation(text(&metadata.working)?, &source)?;
+    for accepted in &metadata.acceptances {
+        ensure!(
+            accepted.source_manuscript == state.source && accepted.source == metadata.source,
+            "Metadata acceptance must describe the captured projection and its source"
+        );
+        let translation = text(&accepted.translation)?;
+        translation_metadata::parse_translation(translation, &source)?;
+    }
+    if let Some(last) = metadata.acceptances.last() {
+        ensure!(
+            metadata.applied.as_ref() == Some(&last.translation),
+            "The applied metadata projection must be the last accepted one"
+        );
+    }
     Ok(())
 }
 
@@ -170,7 +206,9 @@ pub fn validate_successor(expected: &DraftCheckpoint, updated: &DraftCheckpoint)
                 .chapters
                 .iter()
                 .map(|c| c.id)
-                .eq(updated.chapters.iter().map(|c| c.id)),
+                .eq(updated.chapters.iter().map(|c| c.id))
+            && expected.baseline.metadata.as_ref().map(|m| m.id)
+                == updated.baseline.metadata.as_ref().map(|m| m.id),
         "Draft publication cannot replace source structure or chapter correspondence"
     );
     Ok(())

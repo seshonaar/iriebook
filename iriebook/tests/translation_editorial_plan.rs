@@ -103,6 +103,7 @@ fn checkpoint_publication_rules_are_pure_and_reject_implicit_source_adoption() {
                 text: chapter.working.clone(),
             })
             .collect(),
+        metadata: None,
         baseline,
     };
     EditorialTransitions.validate_checkpoint(&previous).unwrap();
@@ -224,6 +225,7 @@ fn baseline() -> EditorialState {
         source: SnapshotId::for_text("## One\nSource\n\n## Two\nOther\n"),
         source_structure: None,
         manuscript: SnapshotId::for_text("Old wording\n"),
+        metadata: None,
         chapters: vec![
             EditorialChapter {
                 id: ChapterId::new(),

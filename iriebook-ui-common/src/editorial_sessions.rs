@@ -39,6 +39,8 @@ pub struct EditorialSessionView {
     pub requires_reconnect: bool,
     pub checkpoint: DraftCheckpoint,
     pub chapters: Vec<ChapterEdit>,
+    /// The whole-book metadata chapter, when the edition has one.
+    pub metadata: Option<ChapterEdit>,
     pub review: Option<RefreshReview>,
     pub saved: iriebook::utilities::editorial::EditorialWorkspace,
     /// (source, translation), captured at explicit Refresh, never live file reads.
@@ -717,6 +719,7 @@ fn view(session: &Session, drafts: &EditorialDraftManager) -> Result<EditorialSe
         requires_reconnect: session.requires_reconnect,
         checkpoint: session.checkpoint.clone(),
         chapters: drafts.texts(&session.edition, &session.checkpoint)?,
+        metadata: drafts.metadata_text(&session.edition, &session.checkpoint)?,
         review: session.review.clone(),
         saved: drafts.captured_workspace(&session.edition, &session.checkpoint.baseline)?,
         review_saved: session

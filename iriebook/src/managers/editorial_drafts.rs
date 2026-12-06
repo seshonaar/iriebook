@@ -3,14 +3,19 @@
 
 use crate::{
     managers::editorial_manager::EditorialManager,
-    resource_access::editorial_store::{EditorialLease, EditorialStore},
+    resource_access::{
+        editorial_store::{EditorialLease, EditorialStore},
+        translation_metadata as metadata_files,
+    },
     utilities::{
-        editorial::{EditorialState, Snapshot, SnapshotId},
+        editorial::{EditorialState, MetadataChapter, Snapshot, SnapshotId},
         editorial_drafts::{
-            ChapterEdit, DraftChapter, DraftCheckpoint, EditorialToken, RefreshResult,
+            ChapterEdit, DraftChapter, DraftCheckpoint, DraftMetadataChapter, EditorialToken,
+            RefreshResult,
         },
         translation::TRANSLATION_FORMAT_VERSION,
         translation_chapters::ChapterId,
+        translation_metadata,
     },
 };
 use anyhow::{Context, Result, ensure};
@@ -89,6 +94,27 @@ impl EditorialDraftManager {
         let lease = EditorialStore::lease(edition)?;
         lease.ensure_checkpoint(expected)?;
         self.validate_checkpoint(&lease, expected)?;
+        if expected
+            .baseline
+            .metadata
+            .as_ref()
+            .is_some_and(|metadata| metadata.id == id)
+        {
+            let mut updated = expected.clone();
+            let draft = updated
+                .metadata
+                .as_mut()
+                .context("Metadata chapter is missing from this editor checkpoint")?;
+            if EditorialStore::read_snapshot(edition, &draft.text)? == text {
+                return Ok(expected.clone());
+            }
+            let snapshot = Snapshot::new(text.into());
+            draft.text = snapshot.id.clone();
+            updated.revision = EditorialToken::new_v4();
+            self.validate_checkpoint(&lease, &updated)?;
+            lease.save_checkpoint(Some(expected), &updated, &[snapshot])?;
+            return Ok(updated);
+        }
         let mut updated = expected.clone();
         let chapter = updated
             .chapters
@@ -123,6 +149,23 @@ impl EditorialDraftManager {
             .collect()
     }
 
+    pub fn metadata_text(
+        &self,
+        edition: &Path,
+        checkpoint: &DraftCheckpoint,
+    ) -> Result<Option<ChapterEdit>> {
+        checkpoint
+            .metadata
+            .as_ref()
+            .map(|metadata| {
+                Ok(ChapterEdit {
+                    id: metadata.id,
+                    text: EditorialStore::read_snapshot(edition, &metadata.text)?,
+                })
+            })
+            .transpose()
+    }
+
     /// Immutable presentation of the checkpoint's captured saved state, NOT a
     /// reload of current canonical files or an implicit external Refresh.
     pub fn captured_workspace(
@@ -150,11 +193,16 @@ impl EditorialDraftManager {
         lease.ensure_checkpoint(expected)?;
         self.validate_checkpoint(&lease, expected)?;
         let edits = self.texts(edition, expected)?;
-        let (state, snapshots) = self.editorial.transitions.plan_edits(
+        let (mut state, mut snapshots) = self.editorial.transitions.plan_edits(
             &expected.baseline,
             &edits,
             EditorialToken::new_v4(),
         )?;
+        if let (Some(saved), Some(draft)) = (state.metadata.as_mut(), expected.metadata.as_ref()) {
+            let snapshot = Snapshot::new(EditorialStore::read_snapshot(edition, &draft.text)?);
+            saved.working = snapshot.id.clone();
+            snapshots.push(snapshot);
+        }
         let updated = checkpoint_from_state(expected.id, state);
         // Nothing to publish: the checkpoint already names this exact state, so keep
         // its revision instead of dirtying tracked files. The external-manuscript
@@ -179,6 +227,14 @@ impl EditorialDraftManager {
         lease.ensure_checkpoint(expected)?;
         self.validate_checkpoint(&lease, expected)?;
         let edits = self.texts(edition, expected)?;
+        if let Some(metadata) = expected
+            .baseline
+            .metadata
+            .as_ref()
+            .filter(|metadata| metadata.id == id)
+        {
+            return self.accept_metadata(edition, &lease, expected, &edits, metadata);
+        }
         let text = &edits
             .iter()
             .find(|edit| edit.id == id)
@@ -280,11 +336,17 @@ impl EditorialDraftManager {
         let review = lease.current_review(expected, review_id)?;
         self.validate_checkpoint(&lease, expected)?;
         self.editorial.validate_captured(&lease, &review.observed)?;
-        let (state, snapshots) = self.editorial.transitions.plan_edits(
+        let (mut state, snapshots) = self.editorial.transitions.plan_edits(
             &review.observed,
             edits,
             EditorialToken::new_v4(),
         )?;
+        let mut snapshots = snapshots;
+        if let (Some(saved), Some(draft)) = (state.metadata.as_mut(), expected.metadata.as_ref()) {
+            let snapshot = Snapshot::new(EditorialStore::read_snapshot(edition, &draft.text)?);
+            saved.working = snapshot.id.clone();
+            snapshots.push(snapshot);
+        }
         let updated = checkpoint_from_state(expected.id, state);
         self.editorial
             .transitions
@@ -308,6 +370,62 @@ impl EditorialDraftManager {
         self.editorial.transitions.validate_checkpoint(checkpoint)?;
         self.editorial
             .validate_captured(lease, &checkpoint.baseline)
+    }
+
+    /// Acceptance validates the projection, writes the edition files, and only
+    /// then publishes the editorial record. The write is idempotent, so a retry
+    /// after an interrupted publication does not look like an external edit.
+    fn accept_metadata(
+        &self,
+        edition: &Path,
+        lease: &EditorialLease<'_>,
+        expected: &DraftCheckpoint,
+        edits: &[ChapterEdit],
+        metadata: &MetadataChapter,
+    ) -> Result<DraftCheckpoint> {
+        let draft = expected
+            .metadata
+            .as_ref()
+            .context("Metadata chapter is missing from this editor checkpoint")?;
+        let text = EditorialStore::read_snapshot(edition, &draft.text)?;
+        ensure!(
+            !text.trim().is_empty(),
+            "An empty metadata chapter cannot be accepted"
+        );
+        let source_text = EditorialStore::read_snapshot(edition, &metadata.source)?;
+        let source = translation_metadata::parse(&source_text)?;
+        let translated = translation_metadata::parse_translation(&text, &source)?;
+        let previous = metadata
+            .applied
+            .as_ref()
+            .map(|id| {
+                let text = EditorialStore::read_snapshot(edition, id)?;
+                translation_metadata::parse(&text)
+            })
+            .transpose()?;
+        metadata_files::apply(edition, &source, &translated, previous.as_ref())?;
+
+        let (mut state, mut snapshots) = self.editorial.transitions.plan_edits(
+            &expected.baseline,
+            edits,
+            EditorialToken::new_v4(),
+        )?;
+        let snapshot = Snapshot::new(text);
+        state
+            .metadata
+            .as_mut()
+            .context("Metadata chapter is missing from the planned state")?
+            .working = snapshot.id.clone();
+        snapshots.push(snapshot);
+        self.editorial.transitions.append_acceptance(
+            &mut state,
+            metadata.id,
+            EditorialToken::new_v4(),
+            chrono::Utc::now(),
+        )?;
+        let updated = checkpoint_from_state(expected.id, state);
+        self.publish(lease, expected, &updated, &snapshots)?;
+        Ok(updated)
     }
 
     fn inspect(&self, edition: &Path) -> Result<(EditorialState, String)> {
@@ -364,6 +482,13 @@ pub(super) fn checkpoint_from_state(
                 text: c.working.clone(),
             })
             .collect(),
+        metadata: baseline
+            .metadata
+            .as_ref()
+            .map(|metadata| DraftMetadataChapter {
+                id: metadata.id,
+                text: metadata.working.clone(),
+            }),
         baseline,
     }
 }

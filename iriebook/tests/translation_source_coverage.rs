@@ -259,6 +259,7 @@ fn source_resolution_working_snapshots_are_part_of_state_references() {
         source_structure: None,
         manuscript: working.clone(),
         chapters: vec![chapter],
+        metadata: None,
     };
     let references = state.snapshot_references();
     assert!(references.iter().any(|reference| **reference == working));
