@@ -20,7 +20,9 @@ chapter.
 
 Only fields with a non-empty source value are rendered. `cover.yaml` custom
 variables use their exact name because that name is also the DesignCraft merge
-field. ISBNs, identifiers, the cover-image path, language and the numeric
+field. With the bundled starter, `VolumeDisplay` is the front volume line and
+`SideVolumeDisplay` is the spine line; both are ordinary cover text fields when
+present. ISBNs, identifiers, the cover-image path, language and the numeric
 series position stay factual and are never offered for translation. Author is
 included because an intentional localized spelling is a valid translation
 decision; leaving it unchanged is equally valid.

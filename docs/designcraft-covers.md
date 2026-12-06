@@ -199,7 +199,7 @@ front or back artwork. The first contract supports a fixed front/back trim size;
 a different trim size calls for a template designed for it.
 
 Use native data-merge fields `Title`, `Series`, `Volume`, `Author`, and `Blurb`. `VolumeDisplay` carries the optional volume line and falls back to the raw `Volume`; any other scalar key in the book's `cover.yaml` is passed through verbatim as an additional merge field.
-Bind the same title/author fields on the front and spine; the starter also binds `VolumeDisplay` on both. Template-owned paragraph
+Bind the same title/author fields on the front and spine; the starter binds `VolumeDisplay` on the front and `SideVolumeDisplay` on the spine. Template-owned paragraph
 styles, type, composition, and artwork remain editable. Missing optional fields
 merge as empty; title and author are taken from the selected edition. A missing
 or unreadable template, required metadata, or DesignCraft executable should produce
@@ -340,15 +340,18 @@ Both modes use the selected printer's trim, bleed, fold safety, and any minimum
 spine-lettering rule. Accept custom dimensions so use is not tied to one printer.
 Do not silently invent manufacturer presets or mixing rules.
 
-Print rendering has two independent checks: DesignCraft reports overset text
-and resource/font problems; IrieBook checks that the template's spine frames stay
-inside the calculated safe area. Give the spine group a name; unnamed text-frame
+Print rendering has two independent checks: the merged render reports overset
+text and resource/font problems; IrieBook checks that the template's spine
+frames stay inside the calculated safe area. The preflight on the staged,
+unmerged template supplies font/link/resource faults, but its overset findings
+are ignored because they describe merge placeholders rather than the final
+text. Give the spine group a name; unnamed text-frame
 children inherit that role and are retained for per-frame safety checks with an
 ID-based diagnostic name. Root transform targets still follow the naming
 convention: a named group, or named frames when no group exists. A wrap that
 fails either check cannot be exported as finished. Keep the last good export on failure. Use the proofed
-PDF/X-4 path for this milestone and report validation failures. Don't imply every
-printer accepts PDF/X-4.
+PDF/X-1a path for this milestone and report validation failures. Don't imply every
+printer accepts PDF/X-1a.
 
 ## Reasons for change
 
@@ -1274,25 +1277,41 @@ decomposition seal remains `0aca2a5`.
 ### Spine content and front-matched treatments (2026-12-06)
 
 The bundled starter's spine now reads **author → volume → title** when the
-spine is turned upright. The volume reuses the `VolumeDisplay` merge field, so
-a `cover.yaml` value such as `IV` appears on the spine without a second field.
-Each value carries its front-cover treatment: Playfair Display SC
+spine is turned upright. The volume uses `SideVolumeDisplay`, a short value
+separate from the front's `VolumeDisplay`: an explicit `cover.yaml` value wins,
+otherwise the trailing Roman numeral of `VolumeDisplay` is used
+(`CARTEA XVII` → `XVII`), otherwise the raw numeric volume is Romanised
+(`17` → `XVII`). This keeps a long front label such as `CARTEA I` out of the
+narrow spine frame. Each value carries its front-cover treatment: Playfair Display SC
 `Signature Gold` with the 50% shadow copy for the author; `Cinzel Bold` at
 27 pt with the dark stroke copy for the volume, one step above the front's
 23 pt; and `Cinzel Regular` at 24 pt, tracking 0, `Bright Gold` 2.6 pt stroke
 with no fill for the title.
 
 All three spine text frames use centered vertical justification so the runs
-share one optical centreline. They are 32 pt thick and sit inside a 54 pt
-spine's 2.5 mm fold-safe band. The front's stacked volume/title story is
-unchanged. Field uses become `Title` 2, `Series` 1, `VolumeDisplay` 4,
-`Author` 4, `Blurb` 1, and the two image slots 1 each.
+share one optical centreline. The author frame is 30 pt thick and the volume
+and title frames are 32 pt, all inside a 54 pt spine's 2.5 mm fold-safe band.
+The front's stacked volume/title story is unchanged. Field uses become
+`Title` 2, `Series` 1, `VolumeDisplay` 2, `SideVolumeDisplay` 2, `Author` 4,
+`Blurb` 1, and the two image slots 1 each.
+
+The wrap preflight runs on the staged template before merge, so its overset
+finding described the `<<SideVolumeDisplay>>` placeholder itself rather than
+the merged value. The workflow now ignores preflight overset and keeps its
+font/link/resource gate; the merged `story.get` check remains the authoritative
+overset gate.
 
 Verification: the bundled archive test pins the spine story set, styles, and
-author-shadow opacity; the real-CLI starter conformance test and both
-PDF-profile trim renders pass; the authoring-guide test pins the user-facing
-spine note. Scope is the starter generator
-(`scripts/designcraft-cover-starter.py`) and the bundled resource; no Rust
-production code changed. A long spine title can still overset the 252 pt title
-frame, so spine titles remain display text.
+author-shadow opacity; the real-CLI starter conformance and both PDF-profile
+trim renders pass; `cover_starter_volume_title_acceptance` passes with
+`VolumeDisplay: CARTEA I`, and the rich-blurb starter rows pass apart from the
+external proof-PDF row that needs `COVER_RICH_BLURB_PROOF_PDF`. Scope is the
+starter generator, the bundled resource, the cover merge field mapping, and the
+workflow preflight gate. A very long spine title can still overset the 340 pt
+title frame, so spine titles remain display text.
+
+The first ship bound the spine to `VolumeDisplay` and gated the wrap on the
+unmerged preflight, so the documented `VolumeDisplay: CARTEA I` overflowed both
+as a long value and as a placeholder. The dedicated side field and the merged
+overset gate replaced that behavior before release.
 

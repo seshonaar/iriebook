@@ -243,8 +243,9 @@ def build(out: Path, art: Path):
             command("swatch.create", name="Shadow", color=SHADOW),
             command("data.source.select", name="IrieBook sample fields.csv",
                     base64=base64.b64encode(
-                        b"Title,Series,VolumeDisplay,Author,Blurb,FrontArtwork,WrapArtwork\n"
-                        b"Example,Example,Cartea I,Example,Example,,\n"
+                        b"Title,Series,VolumeDisplay,SideVolumeDisplay,Author,Blurb,"
+                        b"FrontArtwork,WrapArtwork\n"
+                        b"Example,Example,Cartea I,IV,Example,Example,,\n"
                     ).decode()),
         ])
 
@@ -340,23 +341,23 @@ def build(out: Path, art: Path):
         # Reading order along the spine, left to right: author, volume, title.
         # Each value keeps the front cover's face and treatment.
         spine_author_shadow, spine_author = add_shadowed_text(
-            doc, name="Spine Author", rect=[355.5, 517, 555.5, 547],
+            doc, name="Spine Author", rect=[355.5, 529, 555.5, 559],
             field="Author", font="Playfair Display SC", style="Regular",
             size=14, tracking=0, leading=16, shadow_solid=True,
             shadow_fill="Signature Gold", shadow_opacity=0.5,
             shadow_offset=0.96, vertical="center", caps=False)
         spine_volume_shadow = add_text(
-            doc, name="Spine Volume Shadow", rect=[395.5, 335, 515.5, 367],
-            field="VolumeDisplay", font="Cinzel", style="Bold",
+            doc, name="Spine Volume Shadow", rect=[410.5, 379, 500.5, 411],
+            field="SideVolumeDisplay", font="Cinzel", style="Bold",
             size=27, tracking=20, leading=32, stroke=1.7,
             fill="[None]", stroke_color="Shadow", vertical="center", caps=False)
         spine_volume = add_text(
-            doc, name="Spine Volume", rect=[395.5, 335, 515.5, 367],
-            field="VolumeDisplay", font="Cinzel", style="Bold",
+            doc, name="Spine Volume", rect=[410.5, 379, 500.5, 411],
+            field="SideVolumeDisplay", font="Cinzel", style="Bold",
             size=27, tracking=20, leading=32, fill="Signature Gold",
             vertical="center", caps=False)
         spine_title = add_text(
-            doc, name="Spine Title", rect=[329.5, 130, 581.5, 162],
+            doc, name="Spine Title", rect=[285.5, 160, 625.5, 192],
             field="Title", font="Cinzel", style="Regular",
             size=24, tracking=0, leading=29, stroke=2.6,
             fill="[None]", stroke_color="Bright Gold", vertical="center")

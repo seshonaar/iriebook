@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 pub const COVER_FIELDS_FILE: &str = "cover.yaml";
 pub const VOLUME_DISPLAY_FIELD: &str = "VolumeDisplay";
+pub const SIDE_VOLUME_DISPLAY_FIELD: &str = "SideVolumeDisplay";
 const RESERVED_FIELDS: [&str; 7] = [
     "Title",
     "Series",
@@ -93,6 +94,28 @@ impl CoverMergeFields {
             .unwrap_or_else(|| self.volume.clone().unwrap_or_default())
     }
 
+    /// The short volume line a spine can use. An explicit `SideVolumeDisplay`
+    /// in `cover.yaml` wins; otherwise the trailing Roman numeral of the display
+    /// line is used (`CARTEA XVII` -> `XVII`), then the raw numeric volume
+    /// (`17` -> `XVII`). The long front display line never reaches a narrow
+    /// spine frame on its own.
+    pub fn side_volume_display(&self) -> String {
+        if let Some(explicit) = self.extras.get(SIDE_VOLUME_DISPLAY_FIELD) {
+            return explicit.clone();
+        }
+        if let Some(roman) = self
+            .extras
+            .get(VOLUME_DISPLAY_FIELD)
+            .and_then(|display| trailing_roman_numeral(display))
+        {
+            return roman;
+        }
+        self.volume
+            .as_deref()
+            .and_then(roman_numeral)
+            .unwrap_or_default()
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         if self.title.trim().is_empty() {
             return Err("the merge record needs a non-empty Title".to_string());
@@ -102,6 +125,70 @@ impl CoverMergeFields {
         }
         Ok(())
     }
+}
+
+fn trailing_roman_numeral(text: &str) -> Option<String> {
+    let token = text.split_whitespace().last()?;
+    let number = roman_to_number(token)?;
+    let canonical = number_to_roman(number);
+    canonical.eq_ignore_ascii_case(token).then_some(canonical)
+}
+
+fn roman_numeral(value: &str) -> Option<String> {
+    let number: u32 = value.trim().parse().ok()?;
+    (1..=3999)
+        .contains(&number)
+        .then(|| number_to_roman(number))
+}
+
+fn roman_to_number(text: &str) -> Option<u32> {
+    let mut total = 0u32;
+    let mut previous = 0u32;
+    for character in text.chars().rev() {
+        let value = match character.to_ascii_uppercase() {
+            'I' => 1,
+            'V' => 5,
+            'X' => 10,
+            'L' => 50,
+            'C' => 100,
+            'D' => 500,
+            'M' => 1000,
+            _ => return None,
+        };
+        if value < previous {
+            total = total.checked_sub(value)?;
+        } else {
+            total = total.checked_add(value)?;
+            previous = value;
+        }
+    }
+    (1..=3999).contains(&total).then_some(total)
+}
+
+fn number_to_roman(mut value: u32) -> String {
+    const NUMERALS: &[(u32, &str)] = &[
+        (1000, "M"),
+        (900, "CM"),
+        (500, "D"),
+        (400, "CD"),
+        (100, "C"),
+        (90, "XC"),
+        (50, "L"),
+        (40, "XL"),
+        (10, "X"),
+        (9, "IX"),
+        (5, "V"),
+        (4, "IV"),
+        (1, "I"),
+    ];
+    let mut roman = String::new();
+    for (amount, numeral) in NUMERALS {
+        while value >= *amount {
+            roman.push_str(numeral);
+            value -= amount;
+        }
+    }
+    roman
 }
 
 /// Validate one DesignCraft merge-field name supplied by a book.

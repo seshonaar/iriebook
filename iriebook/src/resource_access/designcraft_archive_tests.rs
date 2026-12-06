@@ -206,13 +206,13 @@ fn the_bundled_starter_gives_the_spine_the_front_cover_treatment() {
         vec![
             ("<<Author>>".into(), "Spine Author".into(), 1.0),
             ("<<Author>>".into(), "Spine Author Shadow".into(), 0.5),
-            ("<<Title>>".into(), "Spine Title".into(), 1.0),
-            ("<<VolumeDisplay>>".into(), "Spine Volume".into(), 1.0),
+            ("<<SideVolumeDisplay>>".into(), "Spine Volume".into(), 1.0),
             (
-                "<<VolumeDisplay>>".into(),
+                "<<SideVolumeDisplay>>".into(),
                 "Spine Volume Shadow".into(),
                 1.0
             ),
+            ("<<Title>>".into(), "Spine Title".into(), 1.0),
         ],
         "the spine must carry author, volume, and title with the front-cover treatments"
     );

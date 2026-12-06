@@ -536,7 +536,8 @@ fn bundled_cover_starter_is_a_conformant_template() {
         [
             ("Title", 2),
             ("Series", 1),
-            ("VolumeDisplay", 4),
+            ("VolumeDisplay", 2),
+            ("SideVolumeDisplay", 2),
             ("Author", 4),
             ("Blurb", 1),
             ("FrontArtwork", 1),
@@ -641,6 +642,7 @@ fn stages_merges_and_exports_a_bleed_png() {
     assert!(calls.contains("\"Series\":\"\""));
     assert!(calls.contains("\"Volume\":\"\""));
     assert!(calls.contains("\"VolumeDisplay\":\"\""));
+    assert!(calls.contains("\"SideVolumeDisplay\":\"\""));
     assert!(calls.contains("\"Tagline\":\"A cover line.\""));
     assert!(calls.contains("\"Blurb\":\"Line one.\\nLine two.\""));
 }
@@ -933,13 +935,19 @@ fn merge_payload_passes_cover_fields_verbatim_and_falls_back_for_volume_display(
         .with_extra("Tagline", "Night");
     let payload = prepare_merge(&merge).unwrap().row;
     assert_eq!(payload["rows"][0]["VolumeDisplay"], "3");
+    assert_eq!(payload["rows"][0]["SideVolumeDisplay"], "III");
     assert_eq!(payload["rows"][0]["Volume"], "3");
     assert_eq!(payload["rows"][0]["Tagline"], "Night");
 
     let explicit = merge.with_extra("VolumeDisplay", "CARTEA I");
+    let row = &prepare_merge(&explicit).unwrap().row["rows"][0];
+    assert_eq!(row["VolumeDisplay"], "CARTEA I");
+    assert_eq!(row["SideVolumeDisplay"], "I");
+
+    let explicit_side = explicit.with_extra("SideVolumeDisplay", "Cartea I");
     assert_eq!(
-        prepare_merge(&explicit).unwrap().row["rows"][0]["VolumeDisplay"],
-        "CARTEA I"
+        prepare_merge(&explicit_side).unwrap().row["rows"][0]["SideVolumeDisplay"],
+        "Cartea I"
     );
 }
 
@@ -955,7 +963,8 @@ fn merge_payload_keeps_edition_fields_above_colliding_extras() {
         .with_extra("Author", "Extra Author")
         .with_extra("Blurb", "Extra Blurb")
         .with_extra("Tagline", "Night")
-        .with_extra("VolumeDisplay", "CARTEA I");
+        .with_extra("VolumeDisplay", "CARTEA I")
+        .with_extra("SideVolumeDisplay", "I");
     let payload = prepare_merge(&merge).unwrap().row;
     let row = &payload["rows"][0];
     assert_eq!(row["Title"], "Edition Title");
@@ -964,6 +973,7 @@ fn merge_payload_keeps_edition_fields_above_colliding_extras() {
     assert_eq!(row["Author"], "Edition Author");
     assert_eq!(row["Blurb"], "Edition Blurb");
     assert_eq!(row["VolumeDisplay"], "CARTEA I");
+    assert_eq!(row["SideVolumeDisplay"], "I");
     assert_eq!(row["Tagline"], "Night");
 }
 

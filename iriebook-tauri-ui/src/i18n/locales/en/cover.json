@@ -128,7 +128,7 @@
   },
   "variables": {
     "title": "Custom variables",
-    "hint": "Extra values for the design's merge fields. Use the exact field name, for example VolumeDisplay; a value can span several lines. Save before previewing.",
+    "hint": "Extra values for the design's merge fields. Use the exact field name, for example VolumeDisplay or SideVolumeDisplay; a value can span several lines. Save before previewing.",
     "name": "Variable name",
     "value": "Value",
     "namePlaceholder": "VolumeDisplay",

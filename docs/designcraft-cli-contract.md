@@ -59,8 +59,11 @@ live in `utilities/print_cover.rs`.
 
 - Native merge placeholders are the field name wrapped in double angle
   brackets: `<<Title>>`, `<<Series>>`, `<<Volume>>`, `<<Author>>`, `<<Blurb>>`.
-  `<<VolumeDisplay>>` is also supplied, and each scalar `cover.yaml` key is
-  passed through verbatim as its own merge field.
+  `<<VolumeDisplay>>` and `<<SideVolumeDisplay>>` are also supplied, and each
+  scalar `cover.yaml` key is passed through verbatim as its own merge field.
+  `SideVolumeDisplay` is always present: an explicit `cover.yaml` value wins,
+  otherwise a trailing Roman numeral from `VolumeDisplay` or the Romanised raw
+  volume is used.
 - `frame.create` creates a text frame and story with
   `{rect, content: "text", text: "<<Title>>"}`; omit `text` for an empty frame.
 - Create a background rectangle with `frame.create {rect, content: "unassigned"}`
@@ -91,8 +94,11 @@ Expected JSON:
 
 Preflight is a separate port. The ebook-front path does not receive it.
 Warning-only `emptyText` results from intentionally empty optional frames are
-non-blocking. Errors, overset, and resource/font faults are the blocking classes;
-the manager must not treat every warning as a failed export.
+non-blocking. Resource/font faults are blocking. Preflight runs on the staged
+template before merge, so an `overset` finding may describe a merge placeholder;
+the manager ignores preflight overset and relies on the merged render's
+`story.get` / `oversetStories` check for final text. The manager must not treat
+every warning as a failed export.
 
 ## Capability: ebook front render
 

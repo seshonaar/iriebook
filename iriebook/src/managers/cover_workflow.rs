@@ -400,8 +400,8 @@ impl CoverWorkflow {
             .preflight
             .preflight_template(&loaded.staged.path)
             .map_err(designcraft_error)?;
-        if preflight.errors > 0 {
-            return Err(preflight_failure(&preflight));
+        if let Some(error) = preflight_failure(&preflight) {
+            return Err(error);
         }
 
         let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
@@ -726,29 +726,36 @@ fn geometry_error(error: PrintCoverError) -> CoverWorkflowError {
     }
 }
 
-fn preflight_failure(preflight: &DesignCraftPreflight) -> CoverWorkflowError {
+/// The staged template still carries merge placeholders, so a DesignCraft
+/// preflight overset describes the placeholder text, not the merged value. The
+/// merged render's own overset check is authoritative; this gate keeps the
+/// resource and font faults that the merge cannot repair.
+fn preflight_failure(preflight: &DesignCraftPreflight) -> Option<CoverWorkflowError> {
     let issue = preflight
         .issues
         .iter()
-        .find(|issue| issue.severity.eq_ignore_ascii_case("error"));
+        .filter(|issue| issue.severity.eq_ignore_ascii_case("error"))
+        .find(|issue| !issue.kind.to_ascii_lowercase().contains("overset"));
     let Some(issue) = issue else {
-        return CoverWorkflowError::RenderFailed(format!(
-            "DesignCraft preflight reports {} error(s)",
-            preflight.errors
-        ));
+        return (preflight.issues.is_empty() && preflight.errors > 0).then(|| {
+            CoverWorkflowError::RenderFailed(format!(
+                "DesignCraft preflight reports {} error(s)",
+                preflight.errors
+            ))
+        });
     };
     let kind = issue.kind.to_ascii_lowercase();
-    if kind.contains("overset") {
-        CoverWorkflowError::Overset(issue.message.clone())
-    } else if kind.contains("font")
-        || kind.contains("link")
-        || kind.contains("resource")
-        || kind.contains("image")
-    {
-        CoverWorkflowError::ResourceFailure(issue.message.clone())
-    } else {
-        CoverWorkflowError::RenderFailed(issue.message.clone())
-    }
+    Some(
+        if kind.contains("font")
+            || kind.contains("link")
+            || kind.contains("resource")
+            || kind.contains("image")
+        {
+            CoverWorkflowError::ResourceFailure(issue.message.clone())
+        } else {
+            CoverWorkflowError::RenderFailed(issue.message.clone())
+        },
+    )
 }
 
 #[cfg(test)]

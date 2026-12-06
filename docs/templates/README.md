@@ -35,8 +35,8 @@ frame crops to fill the front and bleed; review the crop and spine in the
 wrap preview before exporting.
 
 IrieBook ships with a DesignCraft starter. The template contains Title, Series,
-VolumeDisplay, Author, and Blurb; IrieBook fills them from the selected edition
-and the book's `cover.yaml`:
+VolumeDisplay, SideVolumeDisplay, Author, and Blurb; IrieBook fills them from
+the selected edition and the book's `cover.yaml`:
 
 - **Title**, **Series**, and **Volume** come from the edition metadata.
 - **Author** comes from the edition metadata.
@@ -49,8 +49,12 @@ and the book's `cover.yaml`:
   it. Pressing Enter starts a new paragraph, which is also the alignment unit;
   let a justified paragraph wrap naturally instead of inserting hard line
   breaks. Escape literal markers as `\[right]` or `\*`.
-- **VolumeDisplay** is the volume line the starter shows. It falls back to the
+- **VolumeDisplay** is the volume line the front shows. It falls back to the
   raw **Volume** when no override is present.
+- **SideVolumeDisplay** is the short volume line the spine shows. An explicit
+  `SideVolumeDisplay` in `cover.yaml` wins; otherwise the trailing Roman
+  numeral of **VolumeDisplay** is used (`CARTEA XVII` → `XVII`), otherwise the
+  raw numeric **Volume** is Romanised (`17` → `XVII`).
 
 The blurb sits on a **Back Blurb Support** panel: a black, feathered,
 40%-opacity rectangle authored with a 44 pt gap around the text. IrieBook fits
@@ -59,7 +63,8 @@ the fill, opacity, feather, and gap. Blurb text remains vector in the print
 PDF; DesignCraft flattens the soft panel into the background image.
 
 **Series** sits at the top of the front; **VolumeDisplay** sits above the title.
-The volume line is part of the title story, so a title that wraps to two lines
+On the spine, **SideVolumeDisplay** runs between the author and the title.
+The front volume line is part of the title story, so a title that wraps to two lines
 pushes it up automatically instead of overlapping it. If an older workspace
 design still overlaps them, **Reset to Default** in Cover designs restores the
 current starter story. **Blurb** fills the back
@@ -104,9 +109,11 @@ install -Dm644 iriebook/resources/fonts/*.ttf ~/.local/share/fonts/iriebook/
 fc-cache -f
 ```
 
-The volume line uses **VolumeDisplay**: set it in `cover.yaml` (for example
-`VolumeDisplay: Cartea I`) or let it fall back to the raw **Volume**. Use mixed
-case so Cinzel's small caps give the line its larger initial letter.
+The front volume line uses **VolumeDisplay**: set it in `cover.yaml` (for
+example `VolumeDisplay: Cartea I`) or let it fall back to the raw **Volume**.
+The spine uses **SideVolumeDisplay**, which defaults to the trailing Roman
+numeral (or the Romanised numeric volume) so the long label stays on the front.
+Use mixed case so Cinzel's small caps give the line its larger initial letter.
 
 1. With **Design here** selected in the book’s Cover tab, use **Choose…** under
    **Front artwork** to pick the front picture; use **Choose…** under **Wrap

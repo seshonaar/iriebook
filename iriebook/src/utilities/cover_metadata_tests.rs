@@ -143,3 +143,40 @@ fn volume_display_prefers_cover_yaml_then_falls_back_to_the_number() {
         ""
     );
 }
+
+#[test]
+fn side_volume_display_prefers_explicit_then_a_trailing_roman_numeral() {
+    let fields = CoverMergeFields::new("Title", "Author").with_volume("17");
+    assert_eq!(fields.side_volume_display(), "XVII");
+
+    let display = fields
+        .clone()
+        .with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA XVII");
+    assert_eq!(display.side_volume_display(), "XVII");
+
+    let lowercase = fields
+        .clone()
+        .with_extra(super::VOLUME_DISPLAY_FIELD, "cartea xvii");
+    assert_eq!(lowercase.side_volume_display(), "XVII");
+
+    let explicit = fields
+        .with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA XVII")
+        .with_extra(super::SIDE_VOLUME_DISPLAY_FIELD, "17");
+    assert_eq!(explicit.side_volume_display(), "17");
+
+    assert_eq!(
+        CoverMergeFields::new("Title", "Author").side_volume_display(),
+        ""
+    );
+}
+
+#[test]
+fn side_volume_display_ignores_a_non_roman_display_line() {
+    let fields = CoverMergeFields::new("Title", "Author")
+        .with_volume("17")
+        .with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA");
+    assert_eq!(fields.side_volume_display(), "XVII");
+
+    let invalid = fields.with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA IIII");
+    assert_eq!(invalid.side_volume_display(), "XVII");
+}

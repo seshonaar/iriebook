@@ -2,8 +2,8 @@ use super::*;
 use crate::resource_access::cover_store::{config_path, cover_root, save_cover_config};
 use crate::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftMergeSummary, DesignCraftPdfValidation, DesignCraftPngRender,
-    DesignCraftPreflight, DesignCraftVersion, DesignCraftWrapRender, DesignCraftWrapWarning,
-    DesignCraftWrapWarningKind,
+    DesignCraftPreflight, DesignCraftPreflightIssue, DesignCraftVersion, DesignCraftWrapRender,
+    DesignCraftWrapWarning, DesignCraftWrapWarningKind,
 };
 use crate::utilities::cover_storage::{
     COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig, CoverDesignRef,
@@ -118,10 +118,24 @@ impl DesignCraftInspector for FakeInspector {
     }
 }
 
-struct FakePreflight;
+#[derive(Default)]
+struct FakePreflight {
+    issues: Vec<DesignCraftPreflightIssue>,
+}
+
 impl DesignCraftPreflightAccess for FakePreflight {
     fn preflight_template(&self, _template: &Path) -> Result<DesignCraftPreflight, IrieBookError> {
-        Ok(DesignCraftPreflight::default())
+        let count = |severity: &str| {
+            self.issues
+                .iter()
+                .filter(|issue| issue.severity.eq_ignore_ascii_case(severity))
+                .count() as u32
+        };
+        Ok(DesignCraftPreflight {
+            errors: count("error"),
+            warnings: count("warning"),
+            issues: self.issues.clone(),
+        })
     }
 }
 
@@ -220,19 +234,21 @@ fn association_reports_a_missing_executable_distinctly() {
     let book = directory.path().join("book.md");
     std::fs::write(&book, "# Book").unwrap();
     std::fs::create_dir_all(directory.path().join("designs")).unwrap();
-    std::fs::write(directory.path().join("designs/canonical.designcraft"), b"design").unwrap();
+    std::fs::write(
+        directory.path().join("designs/canonical.designcraft"),
+        b"design",
+    )
+    .unwrap();
     let workflow = CoverWorkflow::new(
         Arc::new(UnavailableInspector),
-        Arc::new(FakePreflight),
+        Arc::new(FakePreflight::default()),
         Arc::new(FakeFront::default()),
         Arc::new(FakeWrap::default()),
         Arc::new(OperatorInteriorFacts),
         directory.path().to_path_buf(),
     );
 
-    let error = workflow
-        .associate_design(&book, "canonical")
-        .unwrap_err();
+    let error = workflow.associate_design(&book, "canonical").unwrap_err();
     assert_eq!(error.code(), "missing_executable", "{error}");
 }
 
@@ -313,8 +329,23 @@ fn workflow_with_front(
 ) -> CoverWorkflow {
     CoverWorkflow::new(
         Arc::new(FakeInspector(inspection)),
-        Arc::new(FakePreflight),
+        Arc::new(FakePreflight::default()),
         Arc::new(front),
+        Arc::new(wrap),
+        Arc::new(OperatorInteriorFacts),
+        workspace.to_path_buf(),
+    )
+}
+
+fn workflow_with_preflight(
+    workspace: &std::path::Path,
+    preflight: FakePreflight,
+    wrap: FakeWrap,
+) -> CoverWorkflow {
+    CoverWorkflow::new(
+        Arc::new(FakeInspector(inspection())),
+        Arc::new(preflight),
+        Arc::new(FakeFront::default()),
         Arc::new(wrap),
         Arc::new(OperatorInteriorFacts),
         workspace.to_path_buf(),
@@ -489,6 +520,58 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
 }
 
 #[test]
+fn placeholder_overset_in_the_unmerged_preflight_does_not_block_the_wrap() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow_with_preflight(
+        directory.path(),
+        FakePreflight {
+            issues: vec![DesignCraftPreflightIssue {
+                severity: "error".into(),
+                kind: "overset".into(),
+                message: "Overset text: 11 characters".into(),
+                item: Some(39),
+                page: Some(0),
+            }],
+        },
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+    );
+
+    let preview = workflow.preview_wrap(&book, &merge, Some(320)).unwrap();
+    assert!(preview.path.is_file());
+}
+
+#[test]
+fn preflight_resource_failures_still_block_the_wrap() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow_with_preflight(
+        directory.path(),
+        FakePreflight {
+            issues: vec![DesignCraftPreflightIssue {
+                severity: "error".into(),
+                kind: "font".into(),
+                message: "Missing font".into(),
+                item: None,
+                page: None,
+            }],
+        },
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+    );
+
+    let error = workflow.preview_wrap(&book, &merge, Some(320)).unwrap_err();
+    assert_eq!(error.code(), "resource_failure");
+}
+
+#[test]
 fn interior_trim_must_agree_with_the_saved_cover_trim() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);
@@ -511,7 +594,7 @@ fn interior_trim_must_agree_with_the_saved_cover_trim() {
     }
     let workflow = CoverWorkflow::new(
         Arc::new(FakeInspector(inspection())),
-        Arc::new(FakePreflight),
+        Arc::new(FakePreflight::default()),
         Arc::new(FakeFront::default()),
         Arc::new(FakeWrap {
             warnings: vec![],
@@ -645,7 +728,7 @@ fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() 
 
     let conflicting = CoverWorkflow::new(
         Arc::new(FakeInspector(inspection())),
-        Arc::new(FakePreflight),
+        Arc::new(FakePreflight::default()),
         Arc::new(FakeFront::default()),
         Arc::new(ConflictWrap { book: book.clone() }),
         Arc::new(OperatorInteriorFacts),
