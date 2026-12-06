@@ -69,9 +69,11 @@ Deleting a translation is not the same as translating it.
 
 1. Edition creation copies `blurb.md`, `copyright.txt` and `cover.yaml` beside
    the regenerated `metadata.yaml`, with regular-file and symlink checks.
-2. Initializing the editorial state renders the source projection and stores
-   it as both the metadata source and initial working snapshot. It starts
-   unaccepted.
+2. Initializing a new edition renders the source projection and stores it as
+   both the metadata source and initial working snapshot. It starts
+   unaccepted. Opening an existing translation that predates the chapter adds
+   it automatically on the first clean open, as a normal unaccepted editorial
+   transition; publication files are not rewritten.
 3. Editing and saving the chapter only moves the draft snapshot. Publication
    files are untouched.
 4. **Accept chapter** validates the typed projection against the source,
@@ -90,9 +92,9 @@ partition, coverage, or readiness counts.
 
 ## Deliberate limits
 
-- The metadata chapter is created for editions initialized with this feature.
-  Editions opened from an older `chapters.json` stay without one until an
-  explicit migration exists; they are not silently rewritten on open.
+- Existing translations gain the chapter on their first clean open. A dirty
+  checkpoint from an older build is resumed first; the chapter appears after
+  that work is settled and the edition is opened cleanly.
 - AI auto-translation currently targets manuscript chapters only. The metadata
   chapter hides the draft, assessment, knowledge and source tools; its prose is
   translated in the chapter editor.
@@ -103,9 +105,8 @@ partition, coverage, or readiness counts.
   `isbn`, catalog number) is a publication-setting value, not a book file, and
   remains outside the bundle.
 
-## Removing Book setup
+## One translation path
 
-`Book setup` still exposes the earlier title/blurb proposal flow. Once the
-metadata chapter has been used in practice, that panel and its entry point
-should be removed so there is one translation path; this is intentionally not
-done in the same change.
+The earlier **Book setup** panel and its companion title/blurb proposal flow
+have been removed. The Metadata chapter is the only place title, blurb and the
+other reader-facing values are translated.

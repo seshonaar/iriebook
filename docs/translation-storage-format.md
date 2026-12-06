@@ -42,9 +42,9 @@ Metadata preserves factual/unknown YAML fields and sets the requested publicatio
 language. The manuscript starts empty; companion prose is copied because it is a
 translatable publication input, not manuscript text. `blurb.md`, `copyright.txt`
 and `cover.yaml` join `metadata.yaml` in the edition, and the editor projects
-them as the [Metadata chapter](translation-metadata-chapter.md). Config starts
-with independent publication defaults, without source-specific replacement
-rules. Supported image, CSS, and font assets are copied with relative paths
+them as the [Metadata chapter](translation-metadata-chapter.md). Older editions
+gain the chapter on their first clean open. Config starts with independent
+publication defaults, without source-specific replacement rules. Supported image, CSS, and font assets are copied with relative paths
 intact. Hidden directories/files, `translations/`, `irie/`, and `yard/` are
 excluded; arbitrary JSON/config files and Google sync links are not copied.
 
