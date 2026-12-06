@@ -882,8 +882,10 @@ two-line titles keep at least 17 pt between the volume band and the first title
 line; the extra title line moves the volume up about 50 pt while the last title
 baseline and author gap stay unchanged. The volume stays vector/extractable. A
 design installed from the regressed `deea7b9` starter overlaps, and Reset to
-Default writes the fixed starter byte-for-byte and restores the stack. This is
-scoped acceptance, not a milestone seal.
+Default writes the fixed starter byte-for-byte and restores the stack. The fix
+is design-owned — starter artifact, generator tooling, and the archive guard,
+with no Rust layer or dependency change — so it opens no new decomposition
+scope. This is scoped acceptance, not a milestone seal.
 
 Commit `9a42929` updated the bundled starter; the active workspace design was
 updated the same way for the live preview. The first asset commit expanded the
