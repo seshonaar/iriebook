@@ -877,6 +877,14 @@ The generator now authors the three-paragraph `VolumeDisplay` / `VolumeDisplay` 
 it. An existing workspace design created from the regressed asset picks up the
 fix through **Reset to Default** in the Cover designs tab.
 
+E2E accepted the fix at `b2cb26c` with test commit `0da9906`. One-line and
+two-line titles keep at least 17 pt between the volume band and the first title
+line; the extra title line moves the volume up about 50 pt while the last title
+baseline and author gap stay unchanged. The volume stays vector/extractable. A
+design installed from the regressed `deea7b9` starter overlaps, and Reset to
+Default writes the fixed starter byte-for-byte and restores the stack. This is
+scoped acceptance, not a milestone seal.
+
 Commit `9a42929` updated the bundled starter; the active workspace design was
 updated the same way for the live preview. The first asset commit expanded the
 wrong edge and let the title touch the author; `1dece6f` corrects the frame to
