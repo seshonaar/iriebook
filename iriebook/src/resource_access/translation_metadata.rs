@@ -121,6 +121,7 @@ pub fn apply(
     Ok(())
 }
 
+/// Parse the rendered bundle so CRLF/LF and trailing value whitespace compare alike.
 fn normalized(bundle: &MetadataBundle) -> Result<MetadataBundle> {
     crate::utilities::translation_metadata::parse(&crate::utilities::translation_metadata::render(
         bundle,

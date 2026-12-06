@@ -115,8 +115,10 @@ pub struct MetadataChapter {
     pub source: SnapshotId,
     pub working: SnapshotId,
     pub acceptances: Vec<ChapterAcceptance>,
-    /// Working snapshot of the last metadata projection written to the edition
-    /// files. Absent until the first acceptance.
+    /// The projection currently written to the edition files, used as the conflict
+    /// baseline. Seeded with the source projection at creation, kept through an
+    /// original-book refresh, and replaced by each acceptance. Absent only on
+    /// chapters created before the baseline was recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub applied: Option<SnapshotId>,
 }

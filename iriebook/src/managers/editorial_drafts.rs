@@ -2,7 +2,7 @@
 //! chapter IDs, so importing it requires explicit complete chapter assignments.
 
 use crate::{
-    managers::editorial_manager::{EditorialManager, metadata_matches_current_files},
+    managers::editorial_manager::{EditorialManager, metadata_conflict_baseline},
     resource_access::{
         editorial_store::{EditorialLease, EditorialStore},
         translation_metadata as metadata_files,
@@ -481,16 +481,7 @@ impl EditorialDraftManager {
         let source_text = EditorialStore::read_snapshot(edition, &metadata.source)?;
         let source = translation_metadata::parse(&source_text)?;
         let translated = translation_metadata::parse_translation(&text, &source)?;
-        let previous = match metadata.applied.as_ref() {
-            Some(id) => {
-                let text = EditorialStore::read_snapshot(edition, id)?;
-                Some(translation_metadata::parse(&text)?)
-            }
-            // Older chapters stored no baseline. The edition files are still the captured
-            // source, so that source is the safe baseline for this acceptance.
-            None if metadata_matches_current_files(edition, metadata)? => Some(source.clone()),
-            None => None,
-        };
+        let previous = metadata_conflict_baseline(edition, metadata, &source)?;
         metadata_files::apply(edition, &source, &translated, previous.as_ref())?;
 
         let (mut state, mut snapshots) = self.editorial.transitions.plan_edits(

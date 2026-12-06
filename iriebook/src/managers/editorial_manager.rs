@@ -279,16 +279,7 @@ impl EditorialManager {
         let source = translation_metadata::parse(&source_text)?;
         let working_text = EditorialStore::read_snapshot(edition, &metadata.working)?;
         let translated = translation_metadata::parse_translation(&working_text, &source)?;
-        let previous = match metadata.applied.as_ref() {
-            Some(id) => {
-                let text = EditorialStore::read_snapshot(edition, id)?;
-                Some(translation_metadata::parse(&text)?)
-            }
-            // Older chapters stored no baseline. The edition files are still the captured
-            // source, so that source is the safe baseline for this acceptance.
-            None if metadata_matches_current_files(edition, metadata)? => Some(source.clone()),
-            None => None,
-        };
+        let previous = metadata_conflict_baseline(edition, metadata, &source)?;
         Ok((source, translated, previous))
     }
 
@@ -396,6 +387,23 @@ pub(super) fn metadata_matches_current_files(
     };
     let current = translation_metadata::parse(&translation_metadata::render(&files))?;
     Ok(source == current)
+}
+
+/// The projection currently written to the edition files, or the captured source when an
+/// older chapter has no stored baseline and its files still match that source.
+pub(super) fn metadata_conflict_baseline(
+    edition: &Path,
+    metadata: &MetadataChapter,
+    source: &translation_metadata::MetadataBundle,
+) -> Result<Option<translation_metadata::MetadataBundle>> {
+    match metadata.applied.as_ref() {
+        Some(id) => {
+            let text = EditorialStore::read_snapshot(edition, id)?;
+            Ok(Some(translation_metadata::parse(&text)?))
+        }
+        None if metadata_matches_current_files(edition, metadata)? => Ok(Some(source.clone())),
+        None => Ok(None),
+    }
 }
 
 pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {
