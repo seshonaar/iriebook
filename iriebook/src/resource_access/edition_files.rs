@@ -192,6 +192,22 @@ impl EditionSeed {
     }
 }
 
+/// Backfill companions that older editions never copied. Missing edition files
+/// are seeded from the original book folder; existing files are never
+/// overwritten, so translated values survive. Used when an existing edition
+/// gains the metadata chapter on open.
+pub fn copy_missing_companions(source_folder: &Path, edition: &Path) -> Result<()> {
+    for file in ["blurb.md", "copyright.txt", "cover.yaml"] {
+        if edition.join(file).exists() {
+            continue;
+        }
+        if let Some(text) = read_optional_text(source_folder, file)? {
+            write_synced(&edition.join(file), text.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
 fn write_synced(path: &Path, bytes: &[u8]) -> Result<()> {
     use std::io::Write;
     let mut file = fs::OpenOptions::new()

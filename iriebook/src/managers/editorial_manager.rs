@@ -4,6 +4,7 @@
 use crate::{
     engines::traits::{EditorialTransitionEngine, TranslationChapterEngine},
     resource_access::{
+        edition_files,
         editorial_store::{EditorialLease, EditorialStore},
         translation_metadata as metadata_files,
         translation_store::TranslationStore,
@@ -55,18 +56,23 @@ impl EditorialManager {
         let lease = EditorialStore::lease(edition)?;
         if let Some(state) = lease.load()? {
             self.validate_captured(&lease, &state)?;
-            if state.metadata.is_none()
-                && let Some((metadata, snapshot)) = metadata_chapter(edition)?
-            {
-                // Existing translations gain the chapter on their first clean open.
-                // This is a normal editorial transition: unaccepted, new revision,
-                // and no publication file is written.
-                let mut upgraded = state.clone();
-                upgraded.revision = Uuid::new_v4();
-                upgraded.metadata = Some(metadata);
-                self.prepare(&lease, Some(&state), &upgraded, &[snapshot], None)?;
-                lease.finish()?;
-                return workspace(edition, upgraded);
+            if state.metadata.is_none() {
+                let source_folder = source
+                    .parent()
+                    .filter(|path| !path.as_os_str().is_empty())
+                    .unwrap_or_else(|| Path::new("."));
+                edition_files::copy_missing_companions(source_folder, edition)?;
+                if let Some((metadata, snapshot)) = metadata_chapter(edition)? {
+                    // Existing translations gain the chapter on their first clean open.
+                    // This is a normal editorial transition: unaccepted, new revision,
+                    // and no publication file is written.
+                    let mut upgraded = state.clone();
+                    upgraded.revision = Uuid::new_v4();
+                    upgraded.metadata = Some(metadata);
+                    self.prepare(&lease, Some(&state), &upgraded, &[snapshot], None)?;
+                    lease.finish()?;
+                    return workspace(edition, upgraded);
+                }
             }
             return workspace(edition, state);
         }
@@ -354,7 +360,8 @@ fn metadata_chapter(edition: &Path) -> Result<Option<(MetadataChapter, Snapshot)
     Ok(Some((chapter, snapshot)))
 }
 
-pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {    let chapters = state
+pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {
+    let chapters = state
         .chapters
         .iter()
         .map(|chapter| {

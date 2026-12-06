@@ -108,6 +108,10 @@ fn an_existing_translation_gains_the_metadata_chapter_on_its_first_clean_open() 
     let workspace = editorial
         .initialize(&fixture.source, &fixture.edition)
         .unwrap();
+    // Editions created before the feature had no companion files at all.
+    for file in ["blurb.md", "copyright.txt", "cover.yaml"] {
+        fs::remove_file(fixture.edition.join(file)).unwrap();
+    }
     let current = workspace.state;
     // Simulate an edition written before the metadata chapter existed.
     let mut legacy = current.clone();
@@ -123,11 +127,27 @@ fn an_existing_translation_gains_the_metadata_chapter_on_its_first_clean_open() 
     let reopened = editorial
         .initialize(&fixture.source, &fixture.edition)
         .unwrap();
-    let metadata = reopened.metadata.expect("legacy edition did not gain metadata");
+    let metadata = reopened
+        .metadata
+        .expect("legacy edition did not gain metadata");
     assert_eq!(metadata.source, metadata.working);
     assert!(metadata.working.contains("## Title"));
-    assert!(reopened.state.metadata.as_ref().unwrap().acceptances.is_empty());
-    // The upgrade only persists editorial state; publication files stay source-side.
+    assert!(metadata.working.contains("## Back-cover blurb"));
+    assert!(metadata.working.contains("## Cover text: VolumeDisplay"));
+    assert!(
+        reopened
+            .state
+            .metadata
+            .as_ref()
+            .unwrap()
+            .acceptances
+            .is_empty()
+    );
+    // The upgrade restores the companions older editions never copied, without
+    // rewriting their values.
+    assert!(fixture.edition.join("blurb.md").exists());
+    assert!(fixture.edition.join("cover.yaml").exists());
+    assert!(fixture.edition.join("copyright.txt").exists());
     assert!(
         fs::read_to_string(fixture.edition.join("blurb.md"))
             .unwrap()

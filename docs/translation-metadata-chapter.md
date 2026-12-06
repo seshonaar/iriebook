@@ -73,7 +73,9 @@ Deleting a translation is not the same as translating it.
    both the metadata source and initial working snapshot. It starts
    unaccepted. Opening an existing translation that predates the chapter adds
    it automatically on the first clean open, as a normal unaccepted editorial
-   transition; publication files are not rewritten.
+   transition. Missing `blurb.md`, `copyright.txt` and `cover.yaml` are
+   backfilled from the original book first; existing files are never
+   overwritten, and no translated value is accepted implicitly.
 3. Editing and saving the chapter only moves the draft snapshot. Publication
    files are untouched.
 4. **Accept chapter** validates the typed projection against the source,
