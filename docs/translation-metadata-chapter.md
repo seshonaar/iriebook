@@ -144,5 +144,12 @@ Production `a14b15d` adds **Draft with AI** for the Metadata chapter and include
 it in book-wide auto-translation. Generation resolves the metadata source, and
 a generated metadata draft is saved without acceptance; the chapter still needs
 an explicit **Accept chapter** because acceptance publishes the metadata files.
-Scoped decomposition review and E2E acceptance are pending. This is not a
-milestone seal; the milestone decomposition seal remains `0aca2a5`.
+
+The refactor `5c0f9be` closed the three scoped decomposition findings: one
+neutral preview target list and loop, an `ApplyOutcome` that carries
+`accepted`/`message` so the run maps once, and one normalized
+`metadata_is_untranslated` predicate. E2E accepted the net at `5c0f9be` with
+test commit `e98eed5` (5/5 Rust acceptance, 1/1 React acceptance), and the
+decomposition reviewer approved `a14b15d..5c0f9be` unconditionally. This is
+scoped acceptance and a scoped decomposition approval, not a milestone seal;
+the milestone decomposition seal remains `0aca2a5`.
