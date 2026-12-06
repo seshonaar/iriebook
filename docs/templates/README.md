@@ -60,7 +60,9 @@ PDF; DesignCraft flattens the soft panel into the background image.
 
 **Series** sits at the top of the front; **VolumeDisplay** sits above the title.
 The volume line is part of the title story, so a title that wraps to two lines
-pushes it up automatically instead of overlapping it. **Blurb** fills the back
+pushes it up automatically instead of overlapping it. If an older workspace
+design still overlaps them, **Reset to Default** in Cover designs restores the
+current starter story. **Blurb** fills the back
 panel. Missing optional values merge as empty; the template leaves their space
 blank rather than inventing text.
 

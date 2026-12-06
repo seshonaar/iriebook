@@ -868,6 +868,15 @@ The separate front volume frames and their stories are removed. Field-use counts
 are unchanged: `VolumeDisplay` 2, `Title` 2, `Series` 1, `Author` 3, `Blurb` 1,
 plus the two artwork fields.
 
+Regeneration must preserve that story. The 2026-12-06 feathered-support asset
+regeneration dropped the hand-patched story because the generator still authored
+separate volume and title frames, so the bundled starter overlapped them again.
+The generator now authors the three-paragraph `VolumeDisplay` / `VolumeDisplay` /
+`Title` story itself, and
+`the_bundled_starter_stacks_the_volume_line_above_the_title_in_one_story` pins
+it. An existing workspace design created from the regressed asset picks up the
+fix through **Reset to Default** in the Cover designs tab.
+
 Commit `9a42929` updated the bundled starter; the active workspace design was
 updated the same way for the live preview. The first asset commit expanded the
 wrong edge and let the title touch the author; `1dece6f` corrects the frame to
@@ -1115,12 +1124,10 @@ Non-blocking observations recorded for later:
   `DesignCraftMerge`. If the UI needs a distinct input error, parse in the
   manager or add a dedicated variant.
 
-The reviewer also noted a pre-existing reproducibility gap: the starter
-generator does not recreate the shipped starter's combined `VolumeDisplay` /
-`Title` story and extra Author placeholders. `5d97a1c` patched the artifact and
-the generator's stroke behavior, but the artifact and generator remain two
-owners. A future choice is to teach the generator the shipped layout or document
-the artifact as hand-maintained.
+The previously noted reproducibility gap is closed for the combined
+`VolumeDisplay` / `Title` story: the generator now authors that story and the
+archive test pins it, so regenerating the starter cannot silently separate the
+volume line from the title again.
 
 ### E2E acceptance (2026-12-04)
 

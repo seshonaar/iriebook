@@ -142,6 +142,34 @@ fn the_bundled_starter_paints_the_blurb_in_the_title_gold() {
 }
 
 #[test]
+fn the_bundled_starter_stacks_the_volume_line_above_the_title_in_one_story() {
+    let document = bundled_starter_document();
+    let stories = document["stories"].as_object().unwrap();
+    let volume_stories: Vec<&Value> = stories
+        .values()
+        .filter(|story| {
+            story["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("<<VolumeDisplay>>"))
+        })
+        .collect();
+
+    assert_eq!(
+        volume_stories.len(),
+        1,
+        "the volume line must live in one front story so a wrapped title pushes it up"
+    );
+    let story = volume_stories[0];
+    assert_eq!(
+        story["text"], "<<VolumeDisplay>>\n<<VolumeDisplay>>\n<<Title>>",
+        "the volume shadow and gold line must stay above the title paragraph"
+    );
+    assert_eq!(story["paras"][0]["style"], "Volume Shadow");
+    assert_eq!(story["paras"][1]["style"], "Volume");
+    assert_eq!(story["paras"][2]["style"], "Title");
+}
+
+#[test]
 fn the_bundled_starter_authors_a_feathered_support_panel_behind_the_blurb() {
     let document = bundled_starter_document();
     let back = document["spreads"][0]["items"]

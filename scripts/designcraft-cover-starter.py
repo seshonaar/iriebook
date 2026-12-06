@@ -110,11 +110,9 @@ def placeholder_art(path):
     art.save(path, optimize=True)
 
 
-def add_text(doc, *, name, rect, field, font, style, size, tracking, leading=None,
-             stroke=0, fill="Gold", stroke_color="Ink", align="center", vertical="top",
-             caps=True, indent=None, space_after=None, hyphenate=False):
-    created = doc.apply([command("frame.create", rect=rect, content="text")])[0]
-    frame, story = created["id"], created["story"]
+def add_paragraph_style(doc, *, name, font, style, size, tracking, leading=None,
+                        stroke=0, fill="Gold", stroke_color="Ink", align="center",
+                        caps=True, indent=None, space_after=None, hyphenate=False):
     chars = {
         "fontFamily": font,
         "fontStyle": style,
@@ -133,13 +131,72 @@ def add_text(doc, *, name, rect, field, font, style, size, tracking, leading=Non
         para["firstLineIndent"] = indent
     if space_after is not None:
         para["spaceAfter"] = space_after
+    doc.apply([command("style.paragraph.create", name=name, para=para, chars=chars)])
+
+
+def add_text(doc, *, name, rect, field, font, style, size, tracking, leading=None,
+             stroke=0, fill="Gold", stroke_color="Ink", align="center", vertical="top",
+             caps=True, indent=None, space_after=None, hyphenate=False):
+    created = doc.apply([command("frame.create", rect=rect, content="text")])[0]
+    frame, story = created["id"], created["story"]
+    add_paragraph_style(
+        doc, name=name, font=font, style=style, size=size, tracking=tracking,
+        leading=leading, stroke=stroke, fill=fill, stroke_color=stroke_color,
+        align=align, caps=caps, indent=indent, space_after=space_after,
+        hyphenate=hyphenate,
+    )
     doc.apply([
         command("data.placeholder.add", field=field, story=story, at=0),
-        command("style.paragraph.create", name=name, para=para, chars=chars),
         command("text.select", story=story, anchor=0, focus=0),
         command("style.paragraph.apply", name=name),
         command("object.textFrameOptions", ids=[frame], verticalJustification=vertical),
     ])
+    return frame
+
+
+def add_volume_title(doc, *, rect):
+    volume = "<<VolumeDisplay>>"
+    title = "<<Title>>"
+    created = doc.apply([command("frame.create", rect=rect, content="text")])[0]
+    frame, story = created["id"], created["story"]
+    add_paragraph_style(
+        doc, name="Volume Shadow", font="Cinzel", style="Bold", size=23,
+        tracking=20, leading=27, stroke=1.7, fill="[None]",
+        stroke_color="Shadow", caps=False,
+    )
+    add_paragraph_style(
+        doc, name="Volume", font="Cinzel", style="Bold", size=23, tracking=20,
+        leading=0, stroke=0, fill="Signature Gold", stroke_color="Ink", caps=False,
+    )
+    add_paragraph_style(
+        doc, name="Title", font="Cinzel", style="Regular", size=45, tracking=0,
+        leading=50, stroke=2.6, fill="[None]", stroke_color="Bright Gold",
+    )
+    volume_end = len(volume)
+    title_at = 2 * (volume_end + 1)
+    commands = [
+        command("data.placeholder.add", field="VolumeDisplay", story=story, at=0),
+        command("text.select", story=story, anchor=volume_end, focus=volume_end),
+        command("text.insert", text="\n", raw=True),
+        command("data.placeholder.add", field="VolumeDisplay", story=story,
+                at=volume_end + 1),
+        command("text.select", story=story, anchor=title_at - 1, focus=title_at - 1),
+        command("text.insert", text="\n", raw=True),
+        command("data.placeholder.add", field="Title", story=story, at=title_at),
+    ]
+    for start, end, style_name in [
+        (0, volume_end, "Volume Shadow"),
+        (volume_end + 1, 2 * volume_end + 1, "Volume"),
+        (title_at, title_at + len(title), "Title"),
+    ]:
+        commands += [
+            command("text.select", story=story, anchor=start, focus=end),
+            command("style.paragraph.apply", name=style_name),
+        ]
+    commands.append(command(
+        "object.textFrameOptions", ids=[frame], verticalJustification="bottom",
+    ))
+    doc.apply(commands)
     return frame
 
 
@@ -271,16 +328,8 @@ def build(out: Path, art: Path):
                           field="Series", font="Cinzel", style="Regular",
                           size=17.5, tracking=20, leading=23, stroke=0.9,
                           fill="[None]", stroke_color="Bright Gold", caps=False)
-        volume_shadow, volume = add_shadowed_text(
-            doc, name="Volume", rect=[FRONT_X + 20, 475, FRONT_X + 412, 504],
-            field="VolumeDisplay", font="Cinzel", style="Bold",
-            size=23, tracking=20, leading=27, shadow_weight=1.7,
-            shadow_offset=0, caps=False)
-        title = add_text(doc, name="Title",
-                         rect=[FRONT_X + 20, 461, FRONT_X + 412, 561],
-                         field="Title", font="Cinzel", style="Regular",
-                         size=45, tracking=0, leading=50, vertical="bottom",
-                         stroke=2.6, fill="[None]", stroke_color="Bright Gold")
+        volume_title = add_volume_title(
+            doc, rect=[FRONT_X + 20, 411, FRONT_X + 412, 561])
         author_shadow, author = add_shadowed_text(
             doc, name="Author", rect=[FRONT_X + 20, 591, FRONT_X + 412, 632],
             field="Author", font="Playfair Display SC", style="Regular",
@@ -301,8 +350,7 @@ def build(out: Path, art: Path):
 
         for role, ids in [
             ("back", [back_panel, blurb_support, blurb]),
-            ("front", [picture, series, volume_shadow, volume, title,
-                       author_shadow, author]),
+            ("front", [picture, series, volume_title, author_shadow, author]),
             ("spine", [spine_title, spine_author]),
         ]:
             group = doc.apply([command("object.group", ids=ids)])[0]["id"]
