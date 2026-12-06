@@ -163,6 +163,22 @@ body {
   font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
 }
 
+/* The app shell is a fixed viewport with its own scroll panes. Without this,
+   WebKitGTK also lets wheel gestures over the menu bar, padding, or status bar
+   scroll the document, moving the status bar out of view and exposing empty
+   space beneath it. */
+html,
+body,
+#root {
+  height: 100%;
+}
+
+html,
+body {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+
 /* Each CodeMirror line ends at a Markdown newline, even when its text wraps. */
 .manuscript-editor .cm-content .cm-line {
   padding-block-end: 0.65em;
