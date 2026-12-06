@@ -264,9 +264,10 @@ say so.
   written through.
 - **Rename** and **delete** are refused while any book in the workspace names
   the design.
-- **Open** hands the file to DesignCraft. The library never edits a design.
-- Writes are atomic (temp file, then rename); renders stage a copy, so an edit
-  in flight cannot produce a half-written render input.
+- **Open** hands the file to DesignCraft; opening is not an edit. **Reset to
+  Default** is the only in-app in-place edit and goes through the lifecycle
+  manager. Writes are atomic (temp file, then rename); renders stage a copy, so
+  an edit in flight cannot produce a half-written render input.
 - A book naming a missing design fails loudly with a repair action; it never
   falls back to the starter or to another design.
 

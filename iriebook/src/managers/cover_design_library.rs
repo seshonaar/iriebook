@@ -1,9 +1,9 @@
 //! Workspace cover-design lifecycle policy.
 //!
-//! Creating, duplicating, renaming, and deleting designs. It depends on design
-//! storage, the usage provider, and the bundled starter only; validation and
-//! rendering belong to the cover workflow, so this manager never changes when
-//! DesignCraft does.
+//! Creating, resetting, duplicating, renaming, and deleting designs. It depends
+//! on design storage, the usage provider, and the bundled starter only;
+//! validation and rendering belong to the cover workflow, so this manager never
+//! changes when DesignCraft does.
 
 use crate::resource_access::cover_design_usage::CoverDesignUsageProvider;
 use crate::resource_access::design_library::{CoverDesignEntry, CoverDesignLibrary};
