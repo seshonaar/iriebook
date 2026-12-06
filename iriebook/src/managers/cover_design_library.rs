@@ -66,6 +66,12 @@ impl CoverDesignLibraryManager {
             })
     }
 
+    pub fn reset_to_default(&self, name: &str) -> Result<(), CoverDesignLifecycleError> {
+        self.library
+            .replace(name, cover_starter::template_bytes())
+            .map_err(|error| map_with_name(error, name, name))
+    }
+
     pub fn duplicate(&self, from: &str, to: &str) -> Result<(), CoverDesignLifecycleError> {
         self.library
             .duplicate(from, to)

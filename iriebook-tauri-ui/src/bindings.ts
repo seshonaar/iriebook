@@ -229,6 +229,14 @@ async coverDesignRename(from: string, to: string) : Promise<Result<CoverDesignsS
     else return { status: "error", error: e  as any };
 }
 },
+async coverDesignResetToDefault(name: string) : Promise<Result<CoverDesignsState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_design_reset_to_default", { name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async coverDesignDelete(name: string) : Promise<Result<CoverDesignsState, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_design_delete", { name }) };

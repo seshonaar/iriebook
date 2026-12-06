@@ -25,6 +25,10 @@ const state = {
   ],
 };
 
+async function openMenu(user: ReturnType<typeof userEvent.setup>, name: string) {
+  await user.click(await screen.findByTestId(`cover-design-menu-${name}`));
+}
+
 describe("CoverDesignsTab", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -82,6 +86,7 @@ describe("CoverDesignsTab", () => {
     render(<CoverDesignsTab />);
 
     const user = userEvent.setup();
+    await openMenu(user, "noir");
     await user.click(await screen.findByTestId("cover-design-rename-noir"));
 
     const input = await screen.findByTestId("prompt-dialog-input");
@@ -124,8 +129,36 @@ describe("CoverDesignsTab", () => {
   it("refuses to delete a design that a book uses", async () => {
     render(<CoverDesignsTab />);
 
-    expect(await screen.findByTestId("cover-design-delete-canonical")).toBeDisabled();
-    expect(screen.getByTestId("cover-design-delete-noir")).toBeEnabled();
+    const user = userEvent.setup();
+    await openMenu(user, "canonical");
+    expect(await screen.findByTestId("cover-design-delete-canonical")).toHaveAttribute(
+      "aria-disabled",
+      "true"
+    );
+
+    await user.keyboard("{Escape}");
+    await openMenu(user, "noir");
+    expect(await screen.findByTestId("cover-design-delete-noir")).toBeEnabled();
+  });
+
+  it("resets a design from its menu after confirmation", async () => {
+    mockedCommands.coverDesignResetToDefault.mockResolvedValue({
+      status: "ok",
+      data: { designs: [...state.designs] },
+    });
+    render(<CoverDesignsTab />);
+
+    const user = userEvent.setup();
+    await openMenu(user, "canonical");
+    await user.click(await screen.findByTestId("cover-design-reset-canonical"));
+
+    expect(await screen.findByTestId("confirm-dialog")).toBeInTheDocument();
+    expect(screen.getByText(/cover\.designs\.resetConfirm/)).toBeInTheDocument();
+    await user.click(screen.getByTestId("confirm-dialog-confirm"));
+
+    await waitFor(() =>
+      expect(mockedCommands.coverDesignResetToDefault).toHaveBeenCalledWith("canonical")
+    );
   });
 
   it("surfaces a lifecycle failure without dropping the list", async () => {
@@ -136,6 +169,7 @@ describe("CoverDesignsTab", () => {
     render(<CoverDesignsTab />);
 
     const user = userEvent.setup();
+    await openMenu(user, "noir");
     await user.click(await screen.findByTestId("cover-design-delete-noir"));
 
     expect(await screen.findByTestId("confirm-dialog")).toBeInTheDocument();

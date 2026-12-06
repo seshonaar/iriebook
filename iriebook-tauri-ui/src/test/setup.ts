@@ -138,6 +138,7 @@ vi.mock("../bindings", () => ({
     coverDesignCreate: vi.fn(),
     coverDesignDuplicate: vi.fn(),
     coverDesignRename: vi.fn(),
+    coverDesignResetToDefault: vi.fn(),
     coverDesignDelete: vi.fn(),
     coverDesignImport: vi.fn(),
     coverDesignPath: vi.fn(),

@@ -85,6 +85,13 @@ pub fn import_design(
     designs_state(workspace)
 }
 
+pub fn reset_design(workspace: &Path, name: &str) -> Result<CoverDesignsState, CoverPanelFailure> {
+    manager(workspace)
+        .reset_to_default(name)
+        .map_err(lifecycle_failure)?;
+    designs_state(workspace)
+}
+
 pub fn duplicate_design(
     workspace: &Path,
     from: &str,
@@ -138,3 +145,7 @@ fn relative(workspace: &Path, book: &Path) -> Option<String> {
         .ok()
         .map(|path| path.to_string_lossy().into_owned())
 }
+
+#[cfg(test)]
+#[path = "cover_designs_panel_tests.rs"]
+mod tests;

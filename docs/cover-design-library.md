@@ -257,6 +257,11 @@ say so.
   into `designs/`; the lifecycle manager stays renderer-free.
 - **Duplicate** copies a design under a new name; variants are made here, never
   per book.
+- **Reset to Default** replaces a design's bytes with the bundled starter under
+  the same name, after confirmation. It is an edit, so it is allowed while books
+  use the design; their next preview or export sees the new digest and the changed
+  design. Missing designs report `missing_design`, and a symlinked design is never
+  written through.
 - **Rename** and **delete** are refused while any book in the workspace names
   the design.
 - **Open** hands the file to DesignCraft. The library never edits a design.
@@ -278,8 +283,9 @@ files, digests, and atomic writes, and knows nothing about book configs.
 ## UI
 
 A **Cover designs** tab sits between the main book list and Translations. It
-lists the workspace designs with a thumbnail, usage count, and the lifecycle
-actions above.
+lists the workspace designs with a thumbnail, usage count, and a per-design
+actions menu containing the lifecycle actions above (open, duplicate, rename,
+reset, delete).
 
 The view is built in `iriebook-ui-common/src/cover_designs_panel.rs`, beside
 `cover_panel.rs`; the Tauri commands stay thin. Thumbnails belong to

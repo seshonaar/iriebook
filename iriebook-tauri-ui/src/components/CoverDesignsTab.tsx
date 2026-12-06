@@ -2,8 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { toast } from "sonner";
+import { Copy, ExternalLink, MoreVertical, PencilLine, RotateCcw, Trash } from "lucide-react";
 import { commands, type CoverDesignRow, type CoverDesignsState } from "../bindings";
 import { Button } from "./ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { PromptDialog } from "./PromptDialog";
 
@@ -25,6 +33,7 @@ export function CoverDesignsTab() {
   const [error, setError] = useState<string | null>(null);
   const [prompt, setPrompt] = useState<PromptRequest | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<CoverDesignRow | null>(null);
+  const [resetTarget, setResetTarget] = useState<CoverDesignRow | null>(null);
 
   const fail = useCallback((message: string) => {
     setError(message);
@@ -100,6 +109,19 @@ export function CoverDesignsTab() {
     }
     apply(result.data);
     toast.success(t("cover.designs.renamed"));
+  };
+
+  const reset = async (row: CoverDesignRow) => {
+    setError(null);
+    setBusy(`reset-${row.name}`);
+    const result = await commands.coverDesignResetToDefault(row.name);
+    setBusy(null);
+    if (result.status === "error") {
+      fail(result.error.message);
+      return;
+    }
+    apply(result.data);
+    toast.success(t("cover.designs.resetDone"));
   };
 
   const remove = async (row: CoverDesignRow) => {
@@ -277,48 +299,63 @@ export function CoverDesignsTab() {
                   )}
                 </div>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid={`cover-design-open-${row.name}`}
-                  onClick={() => void open(row)}
-                  disabled={busy !== null}
-                >
-                  {t("cover.designs.open")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid={`cover-design-duplicate-${row.name}`}
-                  onClick={() => setPrompt({ kind: "duplicate", row })}
-                  disabled={busy !== null}
-                >
-                  {t("cover.designs.duplicate")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  data-testid={`cover-design-rename-${row.name}`}
-                  onClick={() => setPrompt({ kind: "rename", row })}
-                  disabled={busy !== null}
-                >
-                  {t("cover.designs.rename")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  data-testid={`cover-design-delete-${row.name}`}
-                  onClick={() => setDeleteTarget(row)}
-                  disabled={busy !== null || row.used_by.length > 0}
-                  title={row.used_by.length > 0 ? t("cover.designs.deleteInUse") : undefined}
-                >
-                  {t("cover.designs.delete")}
-                </Button>
+              <div className="flex justify-end">
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-8 w-8 p-0"
+                      data-testid={`cover-design-menu-${row.name}`}
+                      disabled={busy !== null}
+                    >
+                      <MoreVertical className="h-4 w-4" />
+                      <span className="sr-only">{t("cover.designs.menuLabel")}</span>
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    <DropdownMenuItem
+                      data-testid={`cover-design-open-${row.name}`}
+                      onClick={() => void open(row)}
+                    >
+                      <ExternalLink className="mr-2 h-4 w-4" />
+                      <span>{t("cover.designs.open")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      data-testid={`cover-design-duplicate-${row.name}`}
+                      onClick={() => setPrompt({ kind: "duplicate", row })}
+                    >
+                      <Copy className="mr-2 h-4 w-4" />
+                      <span>{t("cover.designs.duplicate")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      data-testid={`cover-design-rename-${row.name}`}
+                      onClick={() => setPrompt({ kind: "rename", row })}
+                    >
+                      <PencilLine className="mr-2 h-4 w-4" />
+                      <span>{t("cover.designs.rename")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      data-testid={`cover-design-reset-${row.name}`}
+                      onClick={() => setResetTarget(row)}
+                    >
+                      <RotateCcw className="mr-2 h-4 w-4" />
+                      <span>{t("cover.designs.reset")}</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      data-testid={`cover-design-delete-${row.name}`}
+                      onClick={() => setDeleteTarget(row)}
+                      disabled={row.used_by.length > 0}
+                      title={row.used_by.length > 0 ? t("cover.designs.deleteInUse") : undefined}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Trash className="mr-2 h-4 w-4" />
+                      <span>{t("cover.designs.delete")}</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
               </div>
             </article>
           ))}
@@ -336,6 +373,20 @@ export function CoverDesignsTab() {
         initialValue={promptInitial}
         busy={busy !== null}
         onSubmit={submitPrompt}
+      />
+      <ConfirmDialog
+        open={resetTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setResetTarget(null);
+        }}
+        title={t("cover.designs.resetTitle")}
+        description={t("cover.designs.resetConfirm", { name: resetTarget?.name ?? "" })}
+        variant="destructive"
+        confirmText={t("cover.designs.reset")}
+        onConfirm={() => {
+          if (resetTarget) void reset(resetTarget);
+        }}
+        onCancel={() => setResetTarget(null)}
       />
       <ConfirmDialog
         open={deleteTarget !== null}

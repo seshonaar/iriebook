@@ -56,6 +56,7 @@ fn export_typescript_bindings() {
         "coverDesignCreate",
         "coverDesignDuplicate",
         "coverDesignRename",
+        "coverDesignResetToDefault",
         "coverDesignDelete",
         "coverDesignImport",
         "coverDesignPath",

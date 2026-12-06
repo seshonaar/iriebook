@@ -125,6 +125,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             cover::cover_design_create,
             cover::cover_design_duplicate,
             cover::cover_design_rename,
+            cover::cover_design_reset_to_default,
             cover::cover_design_delete,
             cover::cover_design_import,
             cover::cover_design_path,

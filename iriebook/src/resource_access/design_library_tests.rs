@@ -119,6 +119,37 @@ fn delete_removes_the_file_and_missing_names_fail() {
 }
 
 #[test]
+fn replacing_overwrites_the_existing_bytes_and_refuses_a_missing_design() {
+    let (_root, library) = library();
+    library.write_new("canonical", b"first").unwrap();
+
+    library.replace("canonical", b"second").unwrap();
+    assert_eq!(
+        library.digest("canonical").unwrap(),
+        sha256_hex_bytes(b"second")
+    );
+
+    let error = library.replace("absent", b"bytes").unwrap_err();
+    assert!(error.to_string().contains("does not exist"));
+    assert!(!library.exists("absent"));
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_never_writes_through_a_symlink() {
+    let (root, library) = library();
+    let designs = root.path().join(DESIGNS_DIR);
+    fs::create_dir_all(&designs).unwrap();
+    let real = root.path().join("outside.designcraft");
+    fs::write(&real, b"outside").unwrap();
+    std::os::unix::fs::symlink(&real, designs.join("linked.designcraft")).unwrap();
+
+    let error = library.replace("linked", b"replacement").unwrap_err();
+    assert!(error.to_string().contains("symlink"));
+    assert_eq!(fs::read(&real).unwrap(), b"outside");
+}
+
+#[test]
 fn staging_copies_the_bytes_and_hashes_that_copy() {
     let (root, library) = library();
     library.write_new("canonical", b"design bytes").unwrap();

@@ -54,6 +54,30 @@ fn creating_an_existing_design_is_refused_with_its_code() {
 }
 
 #[test]
+fn resetting_a_design_restores_the_bundled_starter_bytes() {
+    let (_root, manager) = manager(&[]);
+    manager.create_from_starter("canonical").unwrap();
+    let path = manager.library().path("canonical").unwrap();
+    std::fs::write(&path, b"edited in DesignCraft").unwrap();
+
+    manager.reset_to_default("canonical").unwrap();
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        cover_starter::template_bytes()
+    );
+    assert_eq!(manager.list().unwrap()[0].name, "canonical");
+}
+
+#[test]
+fn resetting_a_missing_design_reports_the_missing_code() {
+    let (_root, manager) = manager(&[]);
+    assert_eq!(
+        manager.reset_to_default("absent").unwrap_err().code(),
+        "missing_design"
+    );
+}
+
+#[test]
 fn duplicate_and_rename_refuse_an_existing_target() {
     let (_root, manager) = manager(&[]);
     manager.create_from_starter("canonical").unwrap();

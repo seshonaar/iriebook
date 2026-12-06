@@ -137,6 +137,12 @@ impl CoverDesignLibrary {
         super::atomic_write::write(&destination, bytes, None)
     }
 
+    /// Replace an existing design's bytes. Refuses a missing or symlinked design.
+    pub fn replace(&self, name: &str, bytes: &[u8]) -> Result<(), IrieBookError> {
+        let destination = self.path(name)?;
+        super::atomic_write::write(&destination, bytes, None)
+    }
+
     /// Copy an existing design to a new name. Refuses an existing target.
     pub fn duplicate(&self, from: &str, to: &str) -> Result<(), IrieBookError> {
         validate_name(to)?;

@@ -232,6 +232,16 @@ pub fn cover_design_rename(
 
 #[tauri::command]
 #[specta::specta]
+pub fn cover_design_reset_to_default(
+    app_state_holder: State<AppStateHolder>,
+    name: String,
+) -> Result<CoverDesignsState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_designs_panel::reset_design(state.workspace_path(), &name)
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn cover_design_delete(
     app_state_holder: State<AppStateHolder>,
     name: String,
