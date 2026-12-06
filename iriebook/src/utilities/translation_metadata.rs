@@ -281,6 +281,136 @@ fn validate_blurb(source: &MetadataBundle, translated: &MetadataBundle) -> Resul
     Ok(())
 }
 
+/// One metadata projection refresh when the original book changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataRefreshAction {
+    Added,
+    Changed,
+    Removed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataRefreshField {
+    pub key: MetadataFieldKey,
+    pub action: MetadataRefreshAction,
+    pub old_source: Option<String>,
+    pub new_source: Option<String>,
+    /// A translated value was preserved for this changed field. `false` on a
+    /// changed field means the old translation was incompatible with the new
+    /// source (for example changed blurb markers) and the new source value was
+    /// taken instead.
+    pub translation_kept: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MetadataRefresh {
+    pub source: MetadataBundle,
+    pub working: MetadataBundle,
+    pub fields: Vec<MetadataRefreshField>,
+}
+
+impl MetadataRefresh {
+    pub fn is_empty(&self) -> bool {
+        self.fields.is_empty()
+    }
+}
+
+/// Rebase a metadata draft on a refreshed source projection.
+///
+/// New fields arrive untranslated. Removed fields disappear. A changed field
+/// keeps its existing translation whenever that translation is still valid for
+/// the new source; otherwise the new source value is taken. An untouched field
+/// (working text still equal to the old source) simply follows the new source.
+/// No translation is discarded without being reported in `fields`.
+pub fn merge_refresh(
+    old_source: &MetadataBundle,
+    old_working: &MetadataBundle,
+    new_source: &MetadataBundle,
+) -> Result<MetadataRefresh> {
+    let mut merged = Vec::new();
+    let mut changes = Vec::new();
+    for field in new_source.fields() {
+        match old_source.get(&field.key) {
+            None => {
+                merged.push(field.clone());
+                changes.push(MetadataRefreshField {
+                    key: field.key.clone(),
+                    action: MetadataRefreshAction::Added,
+                    old_source: None,
+                    new_source: Some(field.value.clone()),
+                    translation_kept: false,
+                });
+            }
+            Some(old_source_value) if old_source_value == field.value => {
+                merged.push(MetadataField {
+                    key: field.key.clone(),
+                    value: old_working
+                        .get(&field.key)
+                        .unwrap_or(field.value.as_str())
+                        .to_owned(),
+                });
+            }
+            Some(old_source_value) => {
+                let old_working_value = old_working.get(&field.key);
+                let was_translated =
+                    old_working_value.is_some_and(|value| value != old_source_value);
+                let (value, translation_kept) = if was_translated
+                    && translation_compatible(&field.key, &field.value, old_working_value.unwrap())
+                {
+                    (old_working_value.unwrap().to_owned(), true)
+                } else {
+                    (field.value.clone(), false)
+                };
+                merged.push(MetadataField {
+                    key: field.key.clone(),
+                    value,
+                });
+                changes.push(MetadataRefreshField {
+                    key: field.key.clone(),
+                    action: MetadataRefreshAction::Changed,
+                    old_source: Some(old_source_value.to_owned()),
+                    new_source: Some(field.value.clone()),
+                    translation_kept,
+                });
+            }
+        }
+    }
+    for field in old_source.fields() {
+        if new_source.get(&field.key).is_none() {
+            changes.push(MetadataRefreshField {
+                key: field.key.clone(),
+                action: MetadataRefreshAction::Removed,
+                old_source: Some(field.value.clone()),
+                new_source: None,
+                translation_kept: false,
+            });
+        }
+    }
+    let working = MetadataBundle::new(merged)?;
+    // The merged draft must satisfy the same rules as any translated draft.
+    parse_translation(&render(&working), new_source)?;
+    Ok(MetadataRefresh {
+        source: new_source.clone(),
+        working,
+        fields: changes,
+    })
+}
+
+fn translation_compatible(key: &MetadataFieldKey, new_source: &str, candidate: &str) -> bool {
+    if new_source.trim().is_empty() {
+        return true;
+    }
+    if candidate.trim().is_empty() {
+        return false;
+    }
+    if matches!(key, MetadataFieldKey::Blurb) {
+        cover_rich_text::parse(candidate).is_ok()
+            && bracket_tokens(candidate) == bracket_tokens(new_source)
+    } else {
+        true
+    }
+}
+
 /// Unescaped `[...]` tokens in document order. The blurb dialect only gives
 /// meaning to paragraph-start markers, but keeping every token identical is
 /// the simplest rule the translator can follow and the safest to verify.

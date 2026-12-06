@@ -203,12 +203,15 @@ pub fn validate_transition(previous: Option<&EditorialState>, next: &EditorialSt
                     "Metadata chapter identity cannot be replaced"
                 );
                 ensure!(
-                    old.source == new.source,
-                    "Metadata source values cannot change without explicit reconciliation"
-                );
-                ensure!(
                     new.acceptances.starts_with(&old.acceptances),
                     "Prior metadata acceptance evidence cannot be removed or rewritten"
+                );
+                // A source projection may advance only through an explicit
+                // original-book refresh, which keeps the applied publication
+                // projection and every acceptance record intact.
+                ensure!(
+                    old.source == new.source || old.applied == new.applied,
+                    "Metadata source refresh cannot accept new values implicitly"
                 );
                 let prior_count = old.acceptances.len();
                 for accepted in &new.acceptances[prior_count..] {

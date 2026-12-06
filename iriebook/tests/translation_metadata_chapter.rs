@@ -258,3 +258,100 @@ fn an_invalid_blurb_or_an_external_change_refuses_acceptance() {
         .to_string();
     assert!(error.contains("changed outside the editor"), "{error}");
 }
+
+#[test]
+fn refreshing_from_the_original_book_preserves_translations_and_history() {
+    let fixture = fixture();
+    let editorial = Arc::new(EditorialManager::default());
+    let drafts = EditorialDraftManager::new(editorial.clone());
+    let workspace = editorial
+        .initialize(&fixture.source, &fixture.edition)
+        .unwrap();
+    let metadata_id = workspace.metadata.as_ref().unwrap().id;
+    let checkpoint = drafts.start(&fixture.edition).unwrap();
+    let text = translated(&workspace.metadata.as_ref().unwrap().source);
+    let edited = drafts
+        .edit(&fixture.edition, &checkpoint, metadata_id, &text)
+        .unwrap();
+    let accepted = drafts
+        .accept(&fixture.edition, &edited, metadata_id)
+        .unwrap();
+    let applied = accepted.baseline.metadata.as_ref().unwrap().applied.clone();
+
+    let source_folder = fixture.source.parent().unwrap();
+    fs::write(
+        source_folder.join("metadata.yaml"),
+        "title: Titlu schimbat\nauthor: Andrei Popescu\nbelongs-to-collection: Cronicile Nordului\nrights: Drepturi noi.\nlanguage: ro\n",
+    )
+    .unwrap();
+    fs::write(
+        source_folder.join("blurb.md"),
+        "[justify] Un text nou pentru copertă.\n",
+    )
+    .unwrap();
+    fs::write(
+        source_folder.join("cover.yaml"),
+        "# Custom cover variables for this book.\nVolumeDisplay: CARTEA I\nTagline: Un jurământ nou.\n",
+    )
+    .unwrap();
+
+    let preview = drafts
+        .metadata_refresh_preview(&fixture.source, &fixture.edition, &accepted)
+        .unwrap();
+    assert!(preview.fields.iter().any(|field| {
+        field.key == MetadataFieldKey::Title
+            && field.action == translation_metadata::MetadataRefreshAction::Changed
+            && field.translation_kept
+    }));
+    assert!(preview.fields.iter().any(|field| {
+        field.key == MetadataFieldKey::Cover("Tagline".into())
+            && field.action == translation_metadata::MetadataRefreshAction::Added
+    }));
+
+    let refreshed = drafts
+        .refresh_metadata(&fixture.source, &fixture.edition, &accepted)
+        .unwrap();
+    let metadata = refreshed.baseline.metadata.as_ref().unwrap();
+    assert_eq!(metadata.acceptances.len(), 1);
+    assert_eq!(metadata.applied, applied);
+    let working = translation_metadata::parse(
+        &iriebook::resource_access::editorial_store::EditorialStore::read_snapshot(
+            &fixture.edition,
+            &refreshed.metadata.as_ref().unwrap().text,
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(working.title(), Some("The Rider's Rebellion"));
+    assert_eq!(
+        working.blurb(),
+        Some("[justify] When the king disappears, **one rider** knows why.")
+    );
+    assert_eq!(working.cover_field("Tagline"), Some("Un jurământ nou."));
+    // Publication files still hold the last accepted projection.
+    let metadata_yaml = fs::read_to_string(fixture.edition.join("metadata.yaml")).unwrap();
+    assert!(
+        metadata_yaml.contains("title: The Rider's Rebellion"),
+        "{metadata_yaml}"
+    );
+
+    // Accepting again writes the preserved wording under the new source.
+    let accepted_again = drafts
+        .accept(&fixture.edition, &refreshed, metadata_id)
+        .unwrap();
+    assert_eq!(
+        accepted_again
+            .baseline
+            .metadata
+            .as_ref()
+            .unwrap()
+            .acceptances
+            .len(),
+        2
+    );
+    assert!(
+        fs::read_to_string(fixture.edition.join("metadata.yaml"))
+            .unwrap()
+            .contains("title: The Rider's Rebellion")
+    );
+}

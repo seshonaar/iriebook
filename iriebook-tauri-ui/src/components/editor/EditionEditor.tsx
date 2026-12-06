@@ -16,7 +16,7 @@ import {
   RefreshCw,
   Save,
 } from "lucide-react";
-import { commands, events, type EditorChapter, type OverlaySpan } from "../../bindings";
+import { commands, events, type EditorChapter, type MetadataRefreshPreview, type OverlaySpan } from "../../bindings";
 import { cn } from "../../lib/utils";
 import { readTranslationLocation, saveTranslationLocation } from "../../translationLocation";
 import { MarkdownEditor } from "./MarkdownEditor";
@@ -32,6 +32,7 @@ import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget, type TranslationAssessmentActions } from "./TranslationAssessmentPanel";
 import { StructureValidationPanel, type StructureValidationActions } from "./StructureValidationPanel";
+import { MetadataRefreshDialog } from "./MetadataRefreshDialog";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import {
@@ -44,6 +45,7 @@ import {
 } from "../ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { ConfirmDialog } from "../ConfirmDialog";
+import { toast } from "sonner";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
 import { useTranslationAuto } from "../../hooks/useTranslationAuto";
 import { useTranslationConnections } from "../../hooks/useTranslationConnections";
@@ -174,6 +176,8 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const structureValidationActions = useRef<StructureValidationActions>(null);
   const [structureValidationOpen, setStructureValidationOpen] = useState(false);
   const [autoTranslationOpen, setAutoTranslationOpen] = useState(false);
+  const [metadataRefresh, setMetadataRefresh] = useState<MetadataRefreshPreview | null>(null);
+  const [metadataRefreshOpen, setMetadataRefreshOpen] = useState(false);
   useImperativeHandle(ref, () => ({
     validateStructure: () => {
       setStructureValidationOpen(true);
@@ -492,6 +496,24 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     manuscriptTabRef.current?.focus();
   };
 
+  const requestMetadataRefresh = async () => {
+    if (!editor.view) return;
+    const result = await commands.editorialMetadataRefreshPreview({
+      edition_id: editor.view.edition_id,
+      expected_revision: editor.view.revision,
+    }, libraryPath ?? null);
+    if (result.status === "error") {
+      toast.error(result.error);
+      return;
+    }
+    setMetadataRefresh(result.data);
+    setMetadataRefreshOpen(true);
+  };
+  const applyMetadataRefresh = () => {
+    setMetadataRefreshOpen(false);
+    void editor.write({ type: "refresh_metadata" });
+  };
+
   const toggleFullscreen = () => {
     const dialog = workspaceDialog.current;
     if (!dialog) return;
@@ -742,6 +764,12 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                         <BookmarkPlus aria-hidden="true" />
                         {t("editor.setBefore")}
                       </DropdownMenuItem>
+                      {isMetadata && (
+                        <DropdownMenuItem disabled={actionDisabled || editor.pending} onSelect={() => void requestMetadataRefresh()}>
+                          <RefreshCw aria-hidden="true" />
+                          {t("editor.metadataRefresh.action")}
+                        </DropdownMenuItem>
+                      )}
                       <DropdownMenuItem disabled={actionDisabled} onSelect={() => void editor.write({ type: "refresh" })}>
                         <RefreshCw aria-hidden="true" />
                         {t("editor.refresh")}
@@ -970,6 +998,8 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                 />
               </div>
             )}
+            <MetadataRefreshDialog open={metadataRefreshOpen} preview={metadataRefresh}
+              onOpenChange={setMetadataRefreshOpen} onConfirm={applyMetadataRefresh} />
             <StructureValidationPanel
               ref={structureValidationActions}
               open={structureValidationOpen}

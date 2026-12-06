@@ -191,6 +191,18 @@ pub async fn editorial_settle(
 
 #[tauri::command]
 #[specta::specta]
+pub fn editorial_metadata_refresh_preview(
+    state: State<AppStateHolder>,
+    request: MetadataRefreshRequest,
+    library_path: Option<String>,
+) -> Result<MetadataRefreshPreview, String> {
+    let state = state.for_library(library_path.as_deref())?;
+    api::metadata_refresh_preview(&state.editorial_sessions(), request)
+        .map_err(|e| format!("{e:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn editorial_source_preview(
     state: State<AppStateHolder>,
     request: EditorReviewRequest,

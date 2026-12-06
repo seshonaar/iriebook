@@ -60,6 +60,7 @@ pub enum EditorialIntent {
     Save,
     Accept(ChapterId),
     Refresh,
+    RefreshMetadata,
 }
 
 pub enum EditorialRecoveryAction {
@@ -263,6 +264,18 @@ impl EditorialSessions {
         self.drafts.list_checkpoints(&edition)
     }
 
+    /// Read-only observation of the original book's current metadata files.
+    pub fn metadata_refresh_preview(
+        &self,
+        id: EditionId,
+        expected_revision: EditorialToken,
+    ) -> Result<iriebook::utilities::translation_metadata::MetadataRefresh> {
+        let mut sessions = self.lock()?;
+        let session = current(&mut sessions, id, expected_revision)?;
+        self.drafts
+            .metadata_refresh_preview(&session.source, &session.edition, &session.checkpoint)
+    }
+
     /// Explicitly finish a published disk intent, without replaying or choosing a
     /// checkpoint. Existing branches survive; callers must explicitly resume and
     /// Refresh before reconciling any resulting canonical/checkpoint difference.
@@ -428,6 +441,10 @@ impl EditorialSessions {
                         Some(result.review.as_ref().is_none_or(|r| !r.source_changed()));
                     (result.checkpoint, result.review)
                 }),
+            EditorialIntent::RefreshMetadata => self
+                .drafts
+                .refresh_metadata(&session.source, &session.edition, &session.checkpoint)
+                .map(|checkpoint| (checkpoint, None)),
         };
         let operation_error = match result {
             Ok((checkpoint, review)) => {

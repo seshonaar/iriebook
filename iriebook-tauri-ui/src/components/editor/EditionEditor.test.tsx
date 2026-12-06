@@ -68,6 +68,54 @@ describe("mounted bilingual chapter presentation", () => {
     expect(screen.queryByRole("list", { name: "editor.workflow.title" })).not.toBeInTheDocument();
   });
 
+  it("refreshes metadata from the original book through the chapter menu", async () => {
+    const draft = fixture();
+    const meta = {
+      id: "meta", heading: null, kind: "metadata" as const,
+      source: "# Book metadata\n\n## Title\n\nOriginal\n", text: "# Book metadata\n\n## Title\n\nOriginal\n",
+      saved_text: "# Book metadata\n\n## Title\n\nOriginal\n",
+      saved: true, accepted: true, edited_since_acceptance: false,
+      retained: false, retired: false, observed_source_differs: false,
+      acceptances: [{ id: "a", accepted_at: "", source_manuscript: "", source: "", translation: "" }],
+    };
+    draft.chapters.unshift(meta);
+    vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: draft } });
+    vi.mocked(commands.editorialMetadataRefreshPreview).mockResolvedValue({
+      status: "ok",
+      data: {
+        revision: "r1",
+        fields: [{ label: "Title", action: "changed", old_source: "Titlu", new_source: "Titlu nou", translation_kept: true }],
+      },
+    });
+    vi.mocked(commands.editorialSettle).mockResolvedValue({
+      status: "ok", data: { workspace: draft, operation_error: null },
+    });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    await screen.findByRole("textbox", { name: "editor.source" });
+    await chooseEditorMenuAction(userEvent.setup(), "editor.metadataRefresh.action");
+
+    expect(commands.editorialMetadataRefreshPreview).toHaveBeenCalledWith(
+      { edition_id: "edition", expected_revision: "r1" }, "/library",
+    );
+    const dialog = await screen.findByTestId("metadata-refresh-dialog");
+    expect(dialog).toHaveTextContent("Title");
+    expect(dialog).toHaveTextContent("editor.metadataRefresh.actionKind.changed");
+    expect(dialog).toHaveTextContent("editor.metadataRefresh.kept");
+    expect(dialog).toHaveTextContent("Titlu nou");
+
+    fireEvent.click(screen.getByTestId("metadata-refresh-confirm"));
+    await waitFor(() => expect(commands.editorialSettle).toHaveBeenCalledWith(
+      expect.objectContaining({ intent: { type: "refresh_metadata" } }), "/library",
+    ));
+  });
+
+  it("does not offer metadata refresh on a manuscript chapter", async () => {
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    await screen.findByRole("textbox", { name: "editor.source" });
+    await userEvent.setup().click(screen.getByTestId("editor-actions-menu"));
+    expect(screen.queryByRole("menuitem", { name: "editor.metadataRefresh.action" })).not.toBeInTheDocument();
+  });
+
   it("renders readonly source, editable translation, chapter and source facts", async () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
     const source = await screen.findByRole("textbox", { name: "editor.source" });

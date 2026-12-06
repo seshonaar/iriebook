@@ -166,6 +166,92 @@ impl EditorialDraftManager {
             .transpose()
     }
 
+    /// Observe the original book's current metadata files and project the
+    /// changes into the metadata chapter without writing anything.
+    pub fn metadata_refresh_preview(
+        &self,
+        source: &Path,
+        edition: &Path,
+        expected: &DraftCheckpoint,
+    ) -> Result<translation_metadata::MetadataRefresh> {
+        let lease = EditorialStore::lease(edition)?;
+        self.validate_checkpoint(&lease, expected)?;
+        self.metadata_refresh_plan(source, edition, expected)
+    }
+
+    fn metadata_refresh_plan(
+        &self,
+        source: &Path,
+        edition: &Path,
+        expected: &DraftCheckpoint,
+    ) -> Result<translation_metadata::MetadataRefresh> {
+        let metadata = expected
+            .baseline
+            .metadata
+            .as_ref()
+            .context("This edition has no metadata chapter to refresh")?;
+        let draft = expected
+            .metadata
+            .as_ref()
+            .context("Metadata chapter is missing from this editor checkpoint")?;
+        let source_folder = source
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let upstream = metadata_files::source_bundle(source_folder)?;
+        ensure!(
+            !upstream.is_empty(),
+            "The original book has no metadata to refresh"
+        );
+        let old_source = translation_metadata::parse(&EditorialStore::read_snapshot(
+            edition,
+            &metadata.source,
+        )?)?;
+        let old_working =
+            translation_metadata::parse(&EditorialStore::read_snapshot(edition, &draft.text)?)?;
+        translation_metadata::merge_refresh(&old_source, &old_working, &upstream)
+    }
+
+    /// Explicitly rebase the metadata source on the original book. Working
+    /// translations are preserved where still valid, acceptance history is
+    /// untouched, and publication files are not written until the chapter is
+    /// accepted again.
+    pub fn refresh_metadata(
+        &self,
+        source: &Path,
+        edition: &Path,
+        expected: &DraftCheckpoint,
+    ) -> Result<DraftCheckpoint> {
+        let lease = EditorialStore::lease(edition)?;
+        lease.ensure_checkpoint(expected)?;
+        self.validate_checkpoint(&lease, expected)?;
+        if expected.baseline.metadata.is_none() {
+            return Ok(expected.clone());
+        }
+        let refresh = self.metadata_refresh_plan(source, edition, expected)?;
+        if refresh.is_empty() {
+            return Ok(expected.clone());
+        }
+        let source_snapshot = Snapshot::new(translation_metadata::render(&refresh.source));
+        let working_snapshot = Snapshot::new(translation_metadata::render(&refresh.working));
+        let mut state = expected.baseline.clone();
+        state.revision = EditorialToken::new_v4();
+        let metadata = state
+            .metadata
+            .as_mut()
+            .expect("metadata presence checked above");
+        metadata.source = source_snapshot.id.clone();
+        metadata.working = working_snapshot.id.clone();
+        let updated = checkpoint_from_state(expected.id, state);
+        self.publish(
+            &lease,
+            expected,
+            &updated,
+            &[source_snapshot, working_snapshot],
+        )?;
+        Ok(updated)
+    }
+
     /// Immutable presentation of the checkpoint's captured saved state, NOT a
     /// reload of current canonical files or an implicit external Refresh.
     pub fn captured_workspace(

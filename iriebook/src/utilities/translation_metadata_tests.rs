@@ -138,3 +138,92 @@ fn values_may_not_contain_a_field_heading() {
     .to_string();
     assert!(error.contains("##"), "{error}");
 }
+
+fn bundle_of(fields: &[(MetadataFieldKey, &str)]) -> MetadataBundle {
+    MetadataBundle::new(
+        fields
+            .iter()
+            .map(|(key, value)| MetadataField {
+                key: key.clone(),
+                value: (*value).to_owned(),
+            })
+            .collect(),
+    )
+    .unwrap()
+}
+
+#[test]
+fn refresh_keeps_translations_and_reports_added_changed_and_removed_fields() {
+    let old_source = bundle_of(&[
+        (MetadataFieldKey::Title, "Titlu"),
+        (MetadataFieldKey::Series, "Serie"),
+        (MetadataFieldKey::Blurb, "[justify] Text vechi."),
+        (MetadataFieldKey::Cover("Tagline".into()), "Vechi"),
+    ]);
+    let old_working = bundle_of(&[
+        (MetadataFieldKey::Title, "Title"),
+        (MetadataFieldKey::Series, "Series"),
+        (MetadataFieldKey::Blurb, "[justify] Old text."),
+        (MetadataFieldKey::Cover("Tagline".into()), "Old"),
+    ]);
+    let new_source = bundle_of(&[
+        (MetadataFieldKey::Title, "Titlu nou"),
+        (MetadataFieldKey::Series, "Serie"),
+        (MetadataFieldKey::Blurb, "[justify] Text nou."),
+        (MetadataFieldKey::Rights, "Drepturi."),
+    ]);
+    let refresh = merge_refresh(&old_source, &old_working, &new_source).unwrap();
+    assert_eq!(refresh.working.title(), Some("Title"));
+    assert_eq!(refresh.working.series(), Some("Series"));
+    assert_eq!(refresh.working.blurb(), Some("[justify] Old text."));
+    assert_eq!(refresh.working.rights(), Some("Drepturi."));
+    assert_eq!(refresh.working.cover_fields().count(), 0);
+    assert_eq!(refresh.fields.len(), 4);
+    assert!(refresh.fields.iter().any(|field| {
+        field.action == MetadataRefreshAction::Changed
+            && field.key == MetadataFieldKey::Title
+            && field.translation_kept
+    }));
+    assert!(refresh.fields.iter().any(|field| {
+        field.action == MetadataRefreshAction::Added && field.key == MetadataFieldKey::Rights
+    }));
+    assert!(refresh.fields.iter().any(|field| {
+        field.action == MetadataRefreshAction::Removed
+            && field.key == MetadataFieldKey::Cover("Tagline".into())
+    }));
+}
+
+#[test]
+fn refresh_follows_the_new_source_for_untouched_fields() {
+    let old_source = bundle_of(&[(MetadataFieldKey::Rights, "Vechi")]);
+    let old_working = bundle_of(&[(MetadataFieldKey::Rights, "Vechi")]);
+    let new_source = bundle_of(&[(MetadataFieldKey::Rights, "Nou")]);
+    let refresh = merge_refresh(&old_source, &old_working, &new_source).unwrap();
+    assert_eq!(refresh.working.rights(), Some("Nou"));
+    assert_eq!(refresh.fields.len(), 1);
+    assert!(!refresh.fields[0].translation_kept);
+}
+
+#[test]
+fn a_changed_blurb_keeps_a_translation_only_when_its_markers_still_match() {
+    let old_source = bundle_of(&[(MetadataFieldKey::Blurb, "[justify] Old.")]);
+    let translated = bundle_of(&[(MetadataFieldKey::Blurb, "[justify] Vechi tradus.")]);
+    let same_markers = bundle_of(&[(MetadataFieldKey::Blurb, "[justify] New source.")]);
+    let kept = merge_refresh(&old_source, &translated, &same_markers).unwrap();
+    assert_eq!(kept.working.blurb(), Some("[justify] Vechi tradus."));
+    assert!(kept.fields[0].translation_kept);
+
+    let different_markers = bundle_of(&[(MetadataFieldKey::Blurb, "[center] New source.")]);
+    let reset = merge_refresh(&old_source, &translated, &different_markers).unwrap();
+    assert_eq!(reset.working.blurb(), Some("[center] New source."));
+    assert!(!reset.fields[0].translation_kept);
+}
+
+#[test]
+fn an_unchanged_source_produces_no_refresh_fields() {
+    let source = bundle_of(&[(MetadataFieldKey::Title, "Titlu")]);
+    let working = bundle_of(&[(MetadataFieldKey::Title, "Title")]);
+    let refresh = merge_refresh(&source, &working, &source).unwrap();
+    assert!(refresh.is_empty());
+    assert_eq!(refresh.working.title(), Some("Title"));
+}

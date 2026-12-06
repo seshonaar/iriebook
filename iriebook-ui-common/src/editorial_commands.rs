@@ -162,6 +162,7 @@ pub fn settle(
         EditorWriteIntent::Save => EditorialIntent::Save,
         EditorWriteIntent::Accept { chapter_id } => EditorialIntent::Accept(chapter_id),
         EditorWriteIntent::Refresh => EditorialIntent::Refresh,
+        EditorWriteIntent::RefreshMetadata => EditorialIntent::RefreshMetadata,
     };
     let result = sessions.settle(
         request.edition_id,
@@ -201,6 +202,15 @@ pub fn source_preview(
         request.expected_revision,
         request.review_id,
     )?)
+}
+
+pub fn metadata_refresh_preview(
+    sessions: &EditorialSessions,
+    request: MetadataRefreshRequest,
+) -> Result<MetadataRefreshPreview> {
+    let revision = request.expected_revision;
+    let refresh = sessions.metadata_refresh_preview(request.edition_id, revision)?;
+    Ok(presentation::metadata_refresh_preview(refresh, revision))
 }
 
 pub fn source_plan(

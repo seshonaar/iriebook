@@ -21,6 +21,7 @@ fn export_typescript_bindings() {
         "editorialConfirmStatus",
         "editorialGitSave",
         "editorialSourcePreview",
+        "editorialMetadataRefreshPreview",
         "editorialSourcePlan",
         "editorialRecover",
     ] {

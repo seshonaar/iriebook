@@ -2,8 +2,10 @@ use super::types::*;
 use crate::editorial_sessions::EditorialSessionView;
 use anyhow::{Context, Result};
 use iriebook::utilities::{
-    editorial::SnapshotId, editorial_drafts::DraftCheckpoint,
+    editorial::SnapshotId,
+    editorial_drafts::DraftCheckpoint,
     source_structure::SourceStructurePreview,
+    translation_metadata::{MetadataRefresh, MetadataRefreshAction},
 };
 
 pub(super) fn checkpoint(value: &DraftCheckpoint) -> EditorCheckpoint {
@@ -152,6 +154,31 @@ pub(super) fn workspace(view: EditorialSessionView) -> Result<EditorWorkspace> {
         chapters: metadata.into_iter().chain(chapters).collect(),
         review,
     })
+}
+
+pub(super) fn metadata_refresh_preview(
+    refresh: MetadataRefresh,
+    revision: iriebook::utilities::editorial_drafts::EditorialToken,
+) -> MetadataRefreshPreview {
+    MetadataRefreshPreview {
+        revision,
+        fields: refresh
+            .fields
+            .into_iter()
+            .map(|field| MetadataRefreshFieldView {
+                label: field.key.label(),
+                action: match field.action {
+                    MetadataRefreshAction::Added => "added",
+                    MetadataRefreshAction::Changed => "changed",
+                    MetadataRefreshAction::Removed => "removed",
+                }
+                .into(),
+                old_source: field.old_source,
+                new_source: field.new_source,
+                translation_kept: field.translation_kept,
+            })
+            .collect(),
+    }
 }
 
 pub(super) fn source_preview(preview: SourceStructurePreview) -> Result<EditorSourcePreview> {

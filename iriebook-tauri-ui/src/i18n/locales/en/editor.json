@@ -107,6 +107,23 @@
     "source": "Source freshness"
   },
   "metadataHint": "Translate each value. Keep the ## headings and anything in [square brackets] unchanged.",
+  "metadataRefresh": {
+    "action": "Refresh from original book",
+    "title": "Refresh metadata",
+    "description": "These values changed in the original book. Translations are kept where they still fit. Nothing is applied to the book until you accept the chapter.",
+    "changes": "Metadata changes",
+    "unchanged": "The metadata chapter already matches the original book.",
+    "old": "Before",
+    "new": "After",
+    "kept": "Translation kept",
+    "reset": "New source value (formatting markers changed)",
+    "confirm": "Refresh metadata",
+    "actionKind": {
+      "added": "Added",
+      "changed": "Changed",
+      "removed": "Removed"
+    }
+  },
   "source": "Source Markdown",
   "translation": "Translation Markdown",
   "saved": "Saved",

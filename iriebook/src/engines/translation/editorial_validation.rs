@@ -178,11 +178,16 @@ fn validate_metadata(state: &EditorialState, contents: &SnapshotContents) -> Res
     translation_metadata::parse_translation(text(&metadata.working)?, &source)?;
     for accepted in &metadata.acceptances {
         ensure!(
-            accepted.source_manuscript == state.source && accepted.source == metadata.source,
-            "Metadata acceptance must describe the captured projection and its source"
+            accepted.source_manuscript == state.source,
+            "Metadata acceptance must describe the captured manuscript"
         );
+        // Validate against the source snapshot captured by that acceptance, not
+        // today's source: an explicit original-book refresh advances the source
+        // projection without rewriting history.
+        let accepted_source = text(&accepted.source)?;
+        let accepted_source = translation_metadata::parse(accepted_source)?;
         let translation = text(&accepted.translation)?;
-        translation_metadata::parse_translation(translation, &source)?;
+        translation_metadata::parse_translation(translation, &accepted_source)?;
     }
     if let Some(last) = metadata.acceptances.last() {
         ensure!(

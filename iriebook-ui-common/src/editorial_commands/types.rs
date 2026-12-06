@@ -183,12 +183,43 @@ pub enum EditorWriteIntent {
         chapter_id: ChapterId,
     },
     Refresh,
+    RefreshMetadata,
 }
 
 #[derive(Debug, Serialize, Type)]
 pub struct EditorWriteResult {
     pub workspace: EditorWorkspace,
     pub operation_error: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Type)]
+#[serde(deny_unknown_fields)]
+pub struct MetadataRefreshRequest {
+    #[specta(type = String)]
+    pub edition_id: EditionId,
+    #[specta(type = String)]
+    pub expected_revision: EditorialToken,
+}
+
+/// Read-only projection of what a metadata refresh would do. Nothing is
+/// written until the editor settles `refresh_metadata`.
+#[derive(Debug, Serialize, Type)]
+pub struct MetadataRefreshPreview {
+    #[specta(type = String)]
+    pub revision: EditorialToken,
+    /// Empty when the original book still matches the captured projection.
+    pub fields: Vec<MetadataRefreshFieldView>,
+}
+
+#[derive(Debug, Serialize, Type)]
+pub struct MetadataRefreshFieldView {
+    pub label: String,
+    /// `added | changed | removed`
+    pub action: String,
+    pub old_source: Option<String>,
+    pub new_source: Option<String>,
+    /// For a changed field: the existing translation will be preserved.
+    pub translation_kept: bool,
 }
 
 #[derive(Debug, Deserialize, Serialize, Type)]

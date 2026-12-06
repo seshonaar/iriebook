@@ -92,6 +92,28 @@ Deleting a translation is not the same as translating it.
 Metadata acceptance never changes the manuscript, chapter order, source
 partition, coverage, or readiness counts.
 
+## Refreshing after the original book changed
+
+The chapter has one explicit upstream action: **Refresh from original book** in
+the chapter's overflow menu. It re-reads `metadata.yaml`, `blurb.md`,
+`copyright.txt` and `cover.yaml` from the original book and shows a field diff
+before anything changes:
+
+- **Added** fields start with the new source value, untranslated.
+- **Removed** fields disappear from the chapter.
+- **Changed** fields keep the existing translation when it is still valid for
+  the new source. If the blurb's square-bracket markers changed, the old
+  translation cannot be valid, so the new source value is taken and the dialog
+  says so.
+- A field that was never translated (working text still equals the old source)
+  simply follows the new source.
+
+Nothing is written to the edition's publication files by the refresh itself.
+The chapter becomes edited since acceptance and must be accepted again; the
+acceptance history and the applied projection stay intact. If the original
+changes again between preview and apply, the apply re-reads the files and uses
+the latest values.
+
 ## Deliberate limits
 
 - Existing translations gain the chapter on their first clean open. A dirty
@@ -100,9 +122,8 @@ partition, coverage, or readiness counts.
 - AI auto-translation currently targets manuscript chapters only. The metadata
   chapter hides the draft, assessment, knowledge and source tools; its prose is
   translated in the chapter editor.
-- Changing the source book's metadata or companions after edition creation is
-  not part of the source-update reconciliation yet. The captured source
-  projection remains the translation baseline.
+- Metadata refresh is an explicit chapter action. The manuscript Refresh and the
+  source-update panel do not silently rebase metadata.
 - The PDF profile copyright block (`author_heading`, `title`, `title_suffix`,
   `isbn`, catalog number) is a publication-setting value, not a book file, and
   remains outside the bundle.

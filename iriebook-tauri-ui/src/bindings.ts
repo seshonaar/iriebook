@@ -603,6 +603,14 @@ async editorialGitSave(request: EditorGitRequest) : Promise<Result<EditorGitResu
     else return { status: "error", error: e  as any };
 }
 },
+async editorialMetadataRefreshPreview(request: MetadataRefreshRequest, libraryPath: string | null) : Promise<Result<MetadataRefreshPreview, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("editorial_metadata_refresh_preview", { request, libraryPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async editorialSourcePreview(request: EditorReviewRequest, libraryPath: string | null) : Promise<Result<EditorSourcePreview, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("editorial_source_preview", { request, libraryPath }) };
@@ -1830,7 +1838,7 @@ export type EditorWorkspace = { requires_reconnect: boolean; edition_id: string;
  * Exact publication order: active first, retained afterward after adoption.
  */
 chapters: EditorChapter[]; review: EditorReview | null }
-export type EditorWriteIntent = { type: "save" } | { type: "accept"; chapter_id: string } | { type: "refresh" }
+export type EditorWriteIntent = { type: "save" } | { type: "accept"; chapter_id: string } | { type: "refresh" } | { type: "refresh_metadata" }
 export type EditorWriteRequest = { edition_id: string; expected_revision: string; edit: EditorChapterInput | null; intent: EditorWriteIntent }
 export type EditorWriteResult = { workspace: EditorWorkspace; operation_error: string | null }
 export type EffectiveEbookCover = "book_root" | "none"
@@ -2101,6 +2109,25 @@ export type ManualInstructionCopyView = {
  * `copied | no_donor_instructions | no_change`
  */
 state: string; text: string | null; hash: string | null }
+export type MetadataRefreshFieldView = { label: string;
+/**
+ * `added | changed | removed`
+ */
+action: string; old_source: string | null; new_source: string | null;
+/**
+ * For a changed field: the existing translation will be preserved.
+ */
+translation_kept: boolean }
+/**
+ * Read-only projection of what a metadata refresh would do. Nothing is
+ * written until the editor settles `refresh_metadata`.
+ */
+export type MetadataRefreshPreview = { revision: string;
+/**
+ * Empty when the original book still matches the captured projection.
+ */
+fields: MetadataRefreshFieldView[] }
+export type MetadataRefreshRequest = { edition_id: string; expected_revision: string }
 export type OverlaySpan = {
 /**
  * Stable within the snapshot: finding id or knowledge entry id plus occurrence.

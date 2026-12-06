@@ -114,3 +114,137 @@ fn the_metadata_chapter_is_first_and_accepting_it_writes_the_files() {
             .contains("VolumeDisplay: BOOK I")
     );
 }
+
+#[test]
+fn the_session_previews_and_applies_a_metadata_refresh_from_the_original() {
+    let root = TempDir::new().unwrap();
+    let folder = root.path().join("novel");
+    fs::create_dir_all(&folder).unwrap();
+    let source = folder.join("original.md");
+    fs::write(&source, "## One\nSource one\n").unwrap();
+    fs::write(
+        folder.join("metadata.yaml"),
+        "title: Titlu\nauthor: Andrei\n",
+    )
+    .unwrap();
+    fs::write(
+        folder.join("cover.yaml"),
+        "# Custom cover variables for this book.\nVolumeDisplay: CARTEA I\n",
+    )
+    .unwrap();
+    let created = EditionManager::create_edition(
+        &source,
+        iriebook::managers::edition_manager::CreateEditionRequest {
+            folder_name: Some("english".into()),
+            name: "English".into(),
+            source_language: "ro".into(),
+            target_language: "en".into(),
+        },
+    )
+    .unwrap();
+    let edition = created.manuscript_path.parent().unwrap().to_path_buf();
+    let sessions = EditorialSessions::new(
+        root.path().to_path_buf(),
+        Arc::new(ChapterGenerationLocks::new()),
+    );
+    let opened =
+        editorial_commands::open(&sessions, created.manuscript_path.to_str().unwrap()).unwrap();
+    let metadata = opened.chapters.first().unwrap();
+    let translated = translation_metadata::render(
+        &MetadataBundle::new(
+            translation_metadata::parse(&metadata.source)
+                .unwrap()
+                .fields()
+                .iter()
+                .map(|field| MetadataField {
+                    key: field.key.clone(),
+                    value: if field.key == MetadataFieldKey::Title {
+                        "Title".into()
+                    } else {
+                        field.value.clone()
+                    },
+                })
+                .collect(),
+        )
+        .unwrap(),
+    );
+    let accepted = editorial_commands::settle(
+        &sessions,
+        EditorWriteRequest {
+            edition_id: opened.edition_id,
+            expected_revision: opened.revision,
+            edit: Some(EditorChapterInput {
+                id: metadata.id,
+                text: translated,
+            }),
+            intent: EditorWriteIntent::Accept {
+                chapter_id: metadata.id,
+            },
+        },
+    )
+    .unwrap();
+    let accepted = accepted.workspace;
+
+    fs::write(
+        folder.join("metadata.yaml"),
+        "title: Titlu nou\nauthor: Andrei\n",
+    )
+    .unwrap();
+    let preview = editorial_commands::metadata_refresh_preview(
+        &sessions,
+        iriebook_ui_common::editorial_commands::MetadataRefreshRequest {
+            edition_id: accepted.edition_id,
+            expected_revision: accepted.revision,
+        },
+    )
+    .unwrap();
+    assert_eq!(preview.fields.len(), 1);
+    assert_eq!(preview.fields[0].label, "Title");
+    assert_eq!(preview.fields[0].action, "changed");
+    assert!(preview.fields[0].translation_kept);
+
+    let refreshed = editorial_commands::settle(
+        &sessions,
+        EditorWriteRequest {
+            edition_id: accepted.edition_id,
+            expected_revision: accepted.revision,
+            edit: None,
+            intent: EditorWriteIntent::RefreshMetadata,
+        },
+    )
+    .unwrap();
+    assert!(refreshed.operation_error.is_none());
+    let metadata_chapter = refreshed
+        .workspace
+        .chapters
+        .iter()
+        .find(|chapter| chapter.id == metadata.id)
+        .unwrap();
+    assert!(metadata_chapter.source.contains("Titlu nou"));
+    assert!(metadata_chapter.text.contains("Title"));
+    // Acceptance is history; the publication file still holds the accepted value.
+    assert!(
+        fs::read_to_string(edition.join("metadata.yaml"))
+            .unwrap()
+            .contains("title: Title")
+    );
+
+    let accepted_again = editorial_commands::settle(
+        &sessions,
+        EditorWriteRequest {
+            edition_id: refreshed.workspace.edition_id,
+            expected_revision: refreshed.workspace.revision,
+            edit: None,
+            intent: EditorWriteIntent::Accept {
+                chapter_id: metadata.id,
+            },
+        },
+    )
+    .unwrap();
+    assert!(accepted_again.operation_error.is_none());
+    assert!(
+        fs::read_to_string(edition.join("metadata.yaml"))
+            .unwrap()
+            .contains("title: Title")
+    );
+}
