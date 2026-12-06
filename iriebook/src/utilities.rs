@@ -48,4 +48,5 @@ pub mod source_update_proposal;
 pub mod translation;
 pub mod translation_chapters;
 pub mod translation_knowledge;
+pub mod translation_metadata;
 pub mod types;
