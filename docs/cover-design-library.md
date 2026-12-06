@@ -504,5 +504,13 @@ failure is per-row (`problem`), not a state failure.
 - ui-common seam with real `designcraft-cli`: both slots substitute; a blank
   slot stays blank; a missing picture is refused; editing a design stales
   preview and wraps; a design without slots is refused at association.
-- React widget: the tab lists designs and guards actions; the Cover panel
-  chooses a design and shows staleness.
+- React widget: the tab lists designs, guards actions, and resets a design
+  through its actions menu after confirmation; the Cover panel chooses a design
+  and shows staleness.
+
+Reset-to-default acceptance at `cc1eb25` (comment-only follow-up `610d6e5`,
+test commit `3b1f00a`): the actions menu and confirmation call one command;
+the reset file is byte-for-byte the bundled starter with its digest; the
+digest-keyed thumbnail refreshes; an in-use reset keeps the book association
+and stales the panel preview; missing and symlinked designs are refused. This is
+scoped acceptance, not a milestone seal; the milestone seal remains `0aca2a5`.
