@@ -108,6 +108,7 @@
   },
   "bookSetup": "Book setup",
   "bookSetupHint": "Title, blurb and edition-level notes",
+  "metadataHint": "Translate each value. Keep the ## headings and anything in [square brackets] unchanged.",
   "publicationMoved": "Publication readiness and publishing live in the Books tab.",
   "source": "Source Markdown",
   "translation": "Translation Markdown",
@@ -134,7 +135,8 @@
   "kind": {
     "opening": "Opening material",
     "chapter": "Chapter {{number}}",
-    "whole_manuscript": "Manuscript"
+    "whole_manuscript": "Manuscript",
+    "metadata": "Metadata"
   },
   "recoveryTitle": "Interrupted publication requires recovery",
   "recoveryExplanation": "Finish the recorded disk publication. Recovery does not choose, resume, or replay an editor checkpoint.",

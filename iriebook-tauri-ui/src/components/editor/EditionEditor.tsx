@@ -195,6 +195,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const mirroredScroll = useRef(new WeakMap<HTMLElement, number>());
   useEffect(() => { mirroredScroll.current = new WeakMap(); }, [scrollSynced]);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
+  const isMetadata = chapter?.kind === "metadata";
   const chapterIndex = editor.view?.chapters.findIndex(item => item.id === chapter?.id) ?? -1;
   const chapterNumber = chapterIndex >= 0 ? chapterIndex + 1 : 1;
   const chapterTotal = editor.view?.chapters.length ?? 0;
@@ -204,8 +205,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
       label: item.heading ?? t(`editor.kind.${item.kind}`, { number: index + 1 }),
       savedText: item.saved_text,
       retired: item.retired,
+      metadata: item.kind === "metadata",
     }))
-    .filter(item => !item.retired)
+    .filter(item => !item.retired && !item.metadata)
     .map(item => ({ id: item.id, label: item.label, savedText: item.savedText }));
   const pendingHere = chapter !== undefined && editor.input?.id === chapter.id;
   const currentText = pendingHere && editor.input ? editor.input.text : chapter?.text ?? "";
@@ -214,7 +216,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const hasText = currentText.trim().length > 0;
   const isAccepted = chapter?.accepted && !chapter.edited_since_acceptance && !pendingHere;
   const latestAcceptance = chapter?.acceptances[chapter.acceptances.length - 1]?.id ?? null;
-  const acceptance = isAccepted ? latestAcceptance : null;
+  const acceptance = isAccepted && !isMetadata ? latestAcceptance : null;
   const currentAcceptance = useRef(acceptance);
   currentAcceptance.current = acceptance;
   const previousChapter = chapterIndex > 0 ? editor.view?.chapters[chapterIndex - 1] : undefined;
@@ -226,12 +228,15 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     chapter?.source ?? "",
     currentText,
     editor.view?.revision ?? "",
-    active && !!chapter && !!libraryPath,
+    active && !!chapter && !!libraryPath && !isMetadata,
   );
   const focusTranslation = () => {
     translationPaneRef.current?.querySelector<HTMLElement>('[contenteditable="true"]')?.focus();
   };
   useEffect(() => { setActiveOverlay(null); }, [chapter?.id]);
+  useEffect(() => {
+    if (isMetadata && chapterTab === "tools") setChapterTab("manuscript");
+  }, [isMetadata, chapterTab]);
   useEffect(() => {
     if (active || !fullscreen) return;
     const dialog = workspaceDialog.current;
@@ -352,12 +357,12 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const hasLibrary = Boolean(libraryPath);
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
-  const auto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", chapter?.id);
+  const auto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", isMetadata ? undefined : chapter?.id);
   const draftRunning = auto.running || auto.busy;
   const draftChapterHasText = (chapter?.text ?? "").trim().length > 0;
   const knowledgeToolsOpen = chapterTab === "tools" && toolTab === "knowledge";
   const knowledge = useKnowledgeRevision(bookPath, libraryPath ?? "", chapter?.id ?? "",
-    active && hasLibrary && attached && !editor.needsReconnect && (Boolean(acceptance) || knowledgeToolsOpen),
+    active && hasLibrary && attached && !isMetadata && !editor.needsReconnect && (Boolean(acceptance) || knowledgeToolsOpen),
     () => void overlays.reload());
   const knowledgeReview = knowledgeReviewForAcceptance(knowledge.view, chapter?.id ?? "", acceptance);
   const navigationDisabled = actionDisabled || editor.pending || draftRunning || knowledge.busy;
@@ -655,7 +660,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                     disabled={!nextChapter || navigationDisabled} onClick={() => nextChapter && selectChapter(nextChapter.id)}>
                     <ArrowRight />
                   </Button>}
-                  {hasLibrary && !chapter.retired && <Button ref={draftRef} type="button" size="sm" data-testid="draft-with-ai"
+                  {hasLibrary && !isMetadata && !chapter.retired && <Button ref={draftRef} type="button" size="sm" data-testid="draft-with-ai"
                     variant={!hasText || draftRunning ? "default" : "outline"}
                     disabled={navigationDisabled} onClick={() => void requestDraft()}>
                     {draftRunning ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Sparkles aria-hidden="true" />}
@@ -689,7 +694,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                     {t("editor.beforeSaved")}
                   </span>}
                   {beforeError && <p role="alert" className="w-full text-sm text-destructive">{beforeError}</p>}
-                  {hasLibrary && hasText && !isAccepted && !chapter.retired && (
+                  {hasLibrary && !isMetadata && hasText && !isAccepted && !chapter.retired && (
                     <Button type="button" size="sm" variant="outline" disabled={navigationDisabled} onClick={reviewWithAi}>
                       <ListChecks aria-hidden="true" />{t("editor.workflow.reviewWithAi")}
                     </Button>
@@ -766,9 +771,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
               <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t pt-1.5">
                 <TabsList aria-label={t("editor.chapterView")} className="h-auto">
                   <TabsTrigger ref={manuscriptTabRef} value="manuscript">{t("editor.manuscript")}</TabsTrigger>
-                  <TabsTrigger value="tools">{t("editor.chapterTools")}</TabsTrigger>
+                  {!isMetadata && <TabsTrigger value="tools">{t("editor.chapterTools")}</TabsTrigger>}
                 </TabsList>
-                <ol aria-label={t("editor.workflow.title")} className="flex flex-wrap gap-0.5">
+                {!isMetadata && <ol aria-label={t("editor.workflow.title")} className="flex flex-wrap gap-0.5">
                   {workflow.map((step, index) => {
                     const number = index + 1;
                     const current = workflowStep === number;
@@ -802,8 +807,8 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                       </li>
                     );
                   })}
-                </ol>
-                <p data-testid="chapter-workflow-hint" title={workflowHint} className="min-w-0 flex-[1_1_8rem] truncate text-xs text-muted-foreground">{workflowHint}</p>
+                </ol>}
+                <p data-testid="chapter-workflow-hint" title={workflowHint} className="min-w-0 flex-[1_1_8rem] truncate text-xs text-muted-foreground">{isMetadata ? t("editor.metadataHint") : workflowHint}</p>
                 <div className="ml-auto flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                   <Button ref={fullscreenButton} type="button" variant="outline" size="sm" onClick={toggleFullscreen}>
                     {fullscreen ? <Minimize2 /> : <Maximize2 />}
@@ -868,7 +873,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
 
             </TabsContent>
 
-            <TabsContent value="tools" forceMount hidden={chapterTab !== "tools"} className="mt-0 min-w-0 rounded-lg border bg-card p-3">
+            {!isMetadata && <TabsContent value="tools" forceMount hidden={chapterTab !== "tools"} className="mt-0 min-w-0 rounded-lg border bg-card p-3">
               <Tabs value={toolTab} onValueChange={value => setToolTab(value as ToolTab)}>
                 <TabsList aria-label={t("editor.chapterTools")} className="flex h-auto w-fit max-w-full flex-wrap justify-start gap-1">
                   <TabsTrigger value="translate" className="whitespace-normal px-2">{t("editor.toolsTab.translate")}</TabsTrigger>
@@ -944,7 +949,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                   </TabsContent>
                 )}
               </Tabs>
-            </TabsContent>
+            </TabsContent>}
 
             {editor.view.review && (
               <div className="native-actions flex flex-col gap-3 rounded-xl border border-destructive/40 bg-destructive/5 p-4">

@@ -48,6 +48,26 @@ describe("mounted bilingual chapter presentation", () => {
     expect(await screen.findByRole("textbox", { name: "editor.source" })).toHaveTextContent("One");
   });
 
+  it("presents the metadata chapter as an ordinary chapter without AI or tool tabs", async () => {
+    const draft = fixture();
+    draft.chapters.unshift({
+      id: "meta", heading: null, kind: "metadata",
+      source: "# Book metadata\n\n## Title\n\nOriginal\n", text: "# Book metadata\n\n## Title\n\nOriginal\n",
+      saved_text: "# Book metadata\n\n## Title\n\nOriginal\n",
+      saved: true, accepted: false, edited_since_acceptance: false,
+      retained: false, retired: false, observed_source_differs: false, acceptances: [],
+    });
+    vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: draft } });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    await screen.findByRole("textbox", { name: "editor.source" });
+    expect(screen.getByTestId("chapter-meta")).toHaveTextContent("editor.kind.metadata");
+    expect(screen.getByTestId("chapter-workflow-hint")).toHaveTextContent("editor.metadataHint");
+    expect(screen.queryByTestId("draft-with-ai")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "editor.chapterTools" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "editor.accept" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "editor.workflow.title" })).not.toBeInTheDocument();
+  });
+
   it("renders readonly source, editable translation, chapter and source facts", async () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" active />);
     const source = await screen.findByRole("textbox", { name: "editor.source" });
