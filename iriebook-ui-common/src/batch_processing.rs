@@ -45,6 +45,7 @@ impl BatchProcessor {
     {
         // Spawn background task (non-blocking)
         tokio::spawn(async move {
+            let mut failed_books = 0usize;
             for (index, book) in books.iter().enumerate() {
                 // Emit "Started" event
                 progress_callback(ProcessingEvent::Started {
@@ -84,6 +85,7 @@ impl BatchProcessor {
                         });
                     }
                     Ok(Err(e)) => {
+                        failed_books += 1;
                         callback_clone(ProcessingEvent::Completed {
                             book_index: index,
                             book_name,
@@ -94,6 +96,7 @@ impl BatchProcessor {
                         });
                     }
                     Err(e) => {
+                        failed_books += 1;
                         callback_clone(ProcessingEvent::Completed {
                             book_index: index,
                             book_name,
@@ -107,7 +110,10 @@ impl BatchProcessor {
             }
 
             // Emit "AllDone" event
-            progress_callback(ProcessingEvent::AllDone);
+            progress_callback(ProcessingEvent::AllDone {
+                total_books: books.len(),
+                failed_books,
+            });
         });
 
         Ok(())
@@ -161,7 +167,7 @@ mod tests {
                     ProcessingEvent::Completed { book_index, .. } => {
                         ev.push(format!("Completed:{}", book_index));
                     }
-                    ProcessingEvent::AllDone => {
+                    ProcessingEvent::AllDone { .. } => {
                         ev.push("AllDone".to_string());
                     }
                 }
@@ -224,6 +230,55 @@ mod tests {
         // Verify error was recorded (nonexistent file should fail)
         assert_eq!(*error_count.lock().unwrap(), 1);
         assert_eq!(*success_count.lock().unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn test_batch_processor_counts_validation_failures_in_all_done() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = dir.path().join("broken.md");
+        std::fs::write(&broken, "# Broken\n\n\"This quote never closes.\n").unwrap();
+        let books = vec![create_test_book("Broken", broken.to_str().unwrap())];
+
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let events_clone = events.clone();
+
+        BatchProcessor::process_books(
+            books,
+            None,
+            PublishEnabled::new(true),
+            WordStatsEnabled::new(false),
+            PublicationOptions::default(),
+            move |event| {
+                events_clone.lock().unwrap().push(event);
+            },
+        )
+        .await
+        .unwrap();
+
+        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+
+        let collected = events.lock().unwrap();
+        let completed = collected
+            .iter()
+            .find_map(|event| match event {
+                ProcessingEvent::Completed { success, .. } => Some(*success),
+                _ => None,
+            })
+            .expect("a completed event is emitted");
+        assert!(
+            !completed,
+            "validation failure must be reported as a failure"
+        );
+        match collected.last().expect("an all-done event is emitted") {
+            ProcessingEvent::AllDone {
+                total_books,
+                failed_books,
+            } => {
+                assert_eq!(*total_books, 1);
+                assert_eq!(*failed_books, 1);
+            }
+            other => panic!("expected all-done, got {other:?}"),
+        }
     }
 
     #[tokio::test]

@@ -74,9 +74,15 @@ export function useProcessingEvents() {
         dispatch(setProcessing(false));
         dispatch(setProcessingMode(null));
         dispatch(clearProcessingProgress());
+        const failed = payload.failed_books ?? 0;
         dispatch(addLogEntry({
-          message: "\n" + t('log.processing.allDone'),
-          type: "success",
+          message: failed > 0
+            ? "\n" + t('log.processing.allDoneWithFailures', {
+                failed,
+                total: payload.total_books ?? 0,
+              })
+            : "\n" + t('log.processing.allDone'),
+          type: failed > 0 ? "error" : "success",
         }));
       }
     });

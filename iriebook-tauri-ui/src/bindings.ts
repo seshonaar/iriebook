@@ -2218,7 +2218,7 @@ export type ProcessingEvent =
 /**
  * All books processed
  */
-{ type: "all_done" }
+{ type: "all_done"; total_books: number; failed_books: number }
 /**
  * Event wrapper for processing updates (for tauri-specta type-safe events)
  */

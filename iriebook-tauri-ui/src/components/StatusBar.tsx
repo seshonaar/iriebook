@@ -16,7 +16,25 @@ export function StatusBar() {
   const { t } = useTranslation();
   const { state } = useAppContext();
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [logAttention, setLogAttention] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const seenLogLength = useRef(0);
+
+  // New error entries while the log is closed should draw attention to the log
+  // button; opening the log acknowledges them.
+  useEffect(() => {
+    const length = state.resultsLog.length;
+    const newest = state.resultsLog[length - 1];
+    if (length > seenLogLength.current && !dialogOpen && newest?.type === "error") {
+      setLogAttention(true);
+    }
+    seenLogLength.current = length;
+  }, [state.resultsLog, dialogOpen]);
+
+  const openLog = () => {
+    setLogAttention(false);
+    setDialogOpen(true);
+  };
 
   // Auto-scroll to bottom when dialog opens or new log entries are added
   useEffect(() => {
@@ -72,8 +90,9 @@ export function StatusBar() {
         <Button
           variant="ghost"
           size="sm"
-          className="h-6 px-2 text-xs gap-1"
-          onClick={() => setDialogOpen(true)}
+          className={`h-6 px-2 text-xs gap-1 ${logAttention ? "animate-pulse text-destructive" : ""}`}
+          data-attention={logAttention ? "true" : "false"}
+          onClick={openLog}
         >
           <FileText className="h-3.5 w-3.5" />
           {t("log.statusBar.showLog")}

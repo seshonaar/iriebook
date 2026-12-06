@@ -123,7 +123,13 @@ pub enum ProcessingEvent {
     },
     /// All books processed
     #[serde(rename = "all_done")]
-    AllDone,
+    AllDone {
+        #[specta(type = u32)]
+        total_books: usize,
+        /// Books whose processing failed, including validation failures.
+        #[specta(type = u32)]
+        failed_books: usize,
+    },
 }
 
 /// Event wrapper for processing updates (for tauri-specta type-safe events)
@@ -341,6 +347,16 @@ pub fn process_single_book(
         replace_pairs: replace_pairs.as_deref(),
     })?;
 
+    // A validation failure means no ebook was produced. It must reach the batch
+    // layer as a failure so the run never reports success for an ungenerated book.
+    if !result.validation_passed {
+        let error = result
+            .validation_error
+            .as_deref()
+            .unwrap_or("the book did not pass validation");
+        anyhow::bail!("Validation failed: {error}");
+    }
+
     // Format the result message
     let mut output = String::new();
     let mut word_stats = None;
@@ -349,13 +365,6 @@ pub fn process_single_book(
         "✓ Processed: {}\n",
         book_path.file_name().unwrap_or_default().to_string_lossy()
     ));
-
-    if !result.validation_passed
-        && let Some(error) = &result.validation_error
-    {
-        output.push_str(&format!("  ✗ Validation failed: {}\n", error));
-        return Ok((output, None, None));
-    }
 
     output.push_str(&format!(
         "  - Double quotes converted: {}\n",
@@ -476,5 +485,26 @@ mod tests {
             PublicationOptions::default(),
         );
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn unbalanced_quotes_are_a_processing_failure_not_a_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let book = dir.path().join("book.md");
+        std::fs::write(&book, "# Book\n\n\"This quote never closes.\n").unwrap();
+
+        let result = process_single_book(
+            &book,
+            None,
+            PublishEnabled::new(true),
+            WordStatsEnabled::new(false),
+            PublicationOptions::default(),
+        );
+
+        let error = result
+            .expect_err("a book that produced no ebook must not report success")
+            .to_string();
+        assert!(error.contains("Validation failed"), "{error}");
+        assert!(error.contains("quote"), "{error}");
     }
 }

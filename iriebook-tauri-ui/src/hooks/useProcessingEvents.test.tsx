@@ -77,3 +77,81 @@ describe("useProcessingEvents - Cover Cache Invalidation", () => {
     expect(result.current.state.coverStatus["/books/book1/cover.jpg"]).toBeUndefined();
   });
 });
+
+describe("useProcessingEvents - batch outcome", () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  function renderWithProcessingListener() {
+    let processingCallback: any;
+    mockedEvents.processingUpdateEvent.listen = vi.fn((callback: any) => {
+      processingCallback = callback;
+      return Promise.resolve(() => {});
+    }) as any;
+    mockedEvents.bookListChangedEvent.listen = vi.fn(() =>
+      Promise.resolve(() => {})
+    ) as any;
+    mockedEvents.coverReloadEvent = {
+      listen: vi.fn(() => Promise.resolve(() => {})),
+    } as any;
+
+    function useCombinedHook() {
+      const context = useAppContext();
+      useProcessingEvents();
+      return context;
+    }
+
+    const wrapper = ({ children }: { children: React.ReactNode }) => (
+      <AppProvider>{children}</AppProvider>
+    );
+
+    const { result } = renderHook(() => useCombinedHook(), { wrapper });
+    return { result, emit: (payload: any) => processingCallback({ payload }) };
+  }
+
+  it("does not report success when the batch finished with failed books", async () => {
+    const { result, emit } = renderWithProcessingListener();
+
+    await act(async () => {
+      emit({
+        type: "completed",
+        book_index: 0,
+        book_name: "Broken",
+        success: false,
+        message: "Validation failed: Unbalanced quotes",
+      });
+    });
+    await act(async () => {
+      emit({ type: "all_done", total_books: 1, failed_books: 1 });
+    });
+
+    const summary =
+      result.current.state.resultsLog[result.current.state.resultsLog.length - 1];
+    expect(summary.type).toBe("error");
+    expect(summary.message).toContain("log.processing.allDoneWithFailures");
+    expect(result.current.state.isProcessing).toBe(false);
+  });
+
+  it("keeps the green summary when every book succeeded", async () => {
+    const { result, emit } = renderWithProcessingListener();
+
+    await act(async () => {
+      emit({
+        type: "completed",
+        book_index: 0,
+        book_name: "Good",
+        success: true,
+        message: "Processed",
+      });
+    });
+    await act(async () => {
+      emit({ type: "all_done", total_books: 1, failed_books: 0 });
+    });
+
+    const summary =
+      result.current.state.resultsLog[result.current.state.resultsLog.length - 1];
+    expect(summary.type).toBe("success");
+    expect(summary.message).toContain("log.processing.allDone");
+  });
+});
