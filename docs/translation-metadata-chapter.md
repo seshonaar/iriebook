@@ -95,7 +95,9 @@ partition, coverage, or readiness counts.
 ## Refreshing after the original book changed
 
 The chapter has one explicit upstream action: **Refresh from original book** in
-the chapter's overflow menu. It re-reads `metadata.yaml`, `blurb.md`,
+the chapter's overflow menu. While the Metadata chapter is active, the
+manuscript Refresh and Set before actions are hidden; the metadata refresh is
+the only refresh shown. It re-reads `metadata.yaml`, `blurb.md`,
 `copyright.txt` and `cover.yaml` from the original book and shows a field diff
 before anything changes:
 

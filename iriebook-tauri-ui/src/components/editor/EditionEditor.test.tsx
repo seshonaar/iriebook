@@ -92,7 +92,11 @@ describe("mounted bilingual chapter presentation", () => {
     });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     await screen.findByRole("textbox", { name: "editor.source" });
-    await chooseEditorMenuAction(userEvent.setup(), "editor.metadataRefresh.action");
+    const user = userEvent.setup();
+    await user.click(screen.getByTestId("editor-actions-menu"));
+    expect(screen.queryByRole("menuitem", { name: "editor.refresh" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "editor.setBefore" })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("menuitem", { name: "editor.metadataRefresh.action" }));
 
     expect(commands.editorialMetadataRefreshPreview).toHaveBeenCalledWith(
       { edition_id: "edition", expected_revision: "r1" }, "/library",

@@ -759,21 +759,24 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-64">
-                      <DropdownMenuItem disabled={actionDisabled || beforeState?.status === "saving"}
-                        title={t("editor.setBeforeHint")} onSelect={() => void setDraftAsBefore()}>
-                        <BookmarkPlus aria-hidden="true" />
-                        {t("editor.setBefore")}
-                      </DropdownMenuItem>
-                      {isMetadata && (
+                      {!isMetadata && (
+                        <DropdownMenuItem disabled={actionDisabled || beforeState?.status === "saving"}
+                          title={t("editor.setBeforeHint")} onSelect={() => void setDraftAsBefore()}>
+                          <BookmarkPlus aria-hidden="true" />
+                          {t("editor.setBefore")}
+                        </DropdownMenuItem>
+                      )}
+                      {isMetadata ? (
                         <DropdownMenuItem disabled={actionDisabled || editor.pending} onSelect={() => void requestMetadataRefresh()}>
                           <RefreshCw aria-hidden="true" />
                           {t("editor.metadataRefresh.action")}
                         </DropdownMenuItem>
+                      ) : (
+                        <DropdownMenuItem disabled={actionDisabled} onSelect={() => void editor.write({ type: "refresh" })}>
+                          <RefreshCw aria-hidden="true" />
+                          {t("editor.refresh")}
+                        </DropdownMenuItem>
                       )}
-                      <DropdownMenuItem disabled={actionDisabled} onSelect={() => void editor.write({ type: "refresh" })}>
-                        <RefreshCw aria-hidden="true" />
-                        {t("editor.refresh")}
-                      </DropdownMenuItem>
                       <DropdownMenuSeparator />
                       <DropdownMenuLabel>{t("editor.diagnostics")}</DropdownMenuLabel>
                       <DropdownMenuItem disabled={editor.busy || !attached} onSelect={() => void editor.inspectStatus()}>
