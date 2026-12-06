@@ -31,6 +31,14 @@ This is one shell decision, not a per-surface tweak. New non-translation views
 inherit it automatically. If a view genuinely needs different density, change
 the shell branch deliberately rather than adding nested top padding.
 
+## Scroll ownership
+
+The document itself never scrolls. `html`, `body`, and `#root` are pinned to
+100% height with document overflow hidden, so the menu bar and status bar stay
+in the viewport. Content scrolls only inside explicit panes (`overflow-auto`,
+`min-h-0`); a new view must bring its own scroll container rather than relying
+on document scrolling.
+
 ## Status (2026-12-05)
 
 Commit `f13cad6` changed the non-translation branch from `p-6 lg:p-10` to the
