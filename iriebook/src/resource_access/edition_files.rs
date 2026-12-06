@@ -18,6 +18,9 @@ pub struct EditionSeed {
     folder_stem: String,
     automatic_folder: bool,
     metadata: String,
+    blurb: Option<String>,
+    copyright: Option<String>,
+    cover_fields: Option<String>,
     assets: BTreeSet<PathBuf>,
 }
 
@@ -95,6 +98,9 @@ impl EditionSeed {
             folder_stem,
             automatic_folder: folder_name.is_none(),
             metadata: serde_yaml::to_string(&metadata)?,
+            blurb: read_optional_text(folder, "blurb.md")?,
+            copyright: read_optional_text(folder, "copyright.txt")?,
+            cover_fields: read_optional_text(folder, "cover.yaml")?,
             assets,
         })
     }
@@ -152,6 +158,15 @@ impl EditionSeed {
             &serde_json::to_vec_pretty(manifest)?,
         )?;
         write_synced(&folder.join("metadata.yaml"), self.metadata.as_bytes())?;
+        if let Some(blurb) = &self.blurb {
+            write_synced(&folder.join("blurb.md"), blurb.as_bytes())?;
+        }
+        if let Some(copyright) = &self.copyright {
+            write_synced(&folder.join("copyright.txt"), copyright.as_bytes())?;
+        }
+        if let Some(cover_fields) = &self.cover_fields {
+            write_synced(&folder.join("cover.yaml"), cover_fields.as_bytes())?;
+        }
         // Language-specific source replacement rules are intentionally not inherited.
         write_synced(
             &folder.join("config.json"),
@@ -186,6 +201,21 @@ fn write_synced(path: &Path, bytes: &[u8]) -> Result<()> {
     file.write_all(bytes)?;
     file.sync_all()?;
     Ok(())
+}
+
+/// Copy one optional companion text file. A missing file is simply absent; a
+/// symlink or non-regular file is refused rather than followed into the edition.
+fn read_optional_text(folder: &Path, file: &str) -> Result<Option<String>> {
+    let path = folder.join(file);
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_symlink() => {
+            bail!("{file} must not be a symlink")
+        }
+        Ok(metadata) if metadata.file_type().is_file() => Ok(Some(fs::read_to_string(&path)?)),
+        Ok(_) => bail!("{file} must be a regular file"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
+    }
 }
 
 fn automatic_folder_stem(language: &LanguageTag) -> String {

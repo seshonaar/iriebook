@@ -63,6 +63,7 @@ pub mod traits;
 pub mod translation_connections;
 pub mod translation_instructions;
 pub mod translation_knowledge;
+pub mod translation_metadata;
 pub mod translation_provider;
 pub mod translation_providers;
 pub mod translation_store;

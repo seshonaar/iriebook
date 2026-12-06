@@ -89,6 +89,56 @@ fn creation_forks_assets_and_metadata_but_not_source_text_or_local_configuration
 }
 
 #[test]
+fn creation_copies_the_companion_and_cover_text_the_translator_must_translate() {
+    let root = TempDir::new().unwrap();
+    let source = original(root.path());
+    let folder = source.parent().unwrap();
+    fs::write(folder.join("blurb.md"), "[justify] Un text de copertă.\n").unwrap();
+    fs::write(folder.join("copyright.txt"), "Toate drepturile rezervate.\n").unwrap();
+    fs::write(
+        folder.join("cover.yaml"),
+        "# Custom cover variables for this book.\nVolumeDisplay: CARTEA I\nTagline: Un jurământ.\n",
+    )
+    .unwrap();
+
+    let created = EditionManager::create_edition(&source, request("english")).unwrap();
+    let edition = created.manuscript_path.parent().unwrap();
+    assert_eq!(
+        fs::read_to_string(edition.join("blurb.md")).unwrap(),
+        "[justify] Un text de copertă.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(edition.join("copyright.txt")).unwrap(),
+        "Toate drepturile rezervate.\n"
+    );
+    assert_eq!(
+        fs::read_to_string(edition.join("cover.yaml")).unwrap(),
+        "# Custom cover variables for this book.\nVolumeDisplay: CARTEA I\nTagline: Un jurământ.\n"
+    );
+    // The source keeps its own copies; the edition is independent.
+    fs::write(edition.join("blurb.md"), "translated").unwrap();
+    assert_eq!(
+        fs::read_to_string(folder.join("blurb.md")).unwrap(),
+        "[justify] Un text de copertă.\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn creation_refuses_a_symlinked_companion_file() {
+    let root = TempDir::new().unwrap();
+    let source = original(root.path());
+    let folder = source.parent().unwrap();
+    fs::write(root.path().join("outside-blurb.md"), "outside").unwrap();
+    std::os::unix::fs::symlink(
+        root.path().join("outside-blurb.md"),
+        folder.join("blurb.md"),
+    )
+    .unwrap();
+    assert!(EditionManager::create_edition(&source, request("english")).is_err());
+}
+
+#[test]
 fn multiple_same_language_editions_are_allowed_but_existing_directories_are_never_reused() {
     let root = TempDir::new().unwrap();
     let source = original(root.path());
