@@ -102,6 +102,40 @@ fn a_translation_edition_starts_with_one_unaccepted_metadata_chapter() {
 }
 
 #[test]
+fn an_existing_translation_gains_the_metadata_chapter_on_its_first_clean_open() {
+    let fixture = fixture();
+    let editorial = EditorialManager::default();
+    let workspace = editorial
+        .initialize(&fixture.source, &fixture.edition)
+        .unwrap();
+    let current = workspace.state;
+    // Simulate an edition written before the metadata chapter existed.
+    let mut legacy = current.clone();
+    legacy.metadata = None;
+    legacy.revision = uuid::Uuid::new_v4();
+    {
+        let lease =
+            iriebook::resource_access::editorial_store::EditorialStore::lease(&fixture.edition)
+                .unwrap();
+        lease.prepare(Some(&current), &legacy, None).unwrap();
+        lease.finish().unwrap();
+    }
+    let reopened = editorial
+        .initialize(&fixture.source, &fixture.edition)
+        .unwrap();
+    let metadata = reopened.metadata.expect("legacy edition did not gain metadata");
+    assert_eq!(metadata.source, metadata.working);
+    assert!(metadata.working.contains("## Title"));
+    assert!(reopened.state.metadata.as_ref().unwrap().acceptances.is_empty());
+    // The upgrade only persists editorial state; publication files stay source-side.
+    assert!(
+        fs::read_to_string(fixture.edition.join("blurb.md"))
+            .unwrap()
+            .contains("Când regele")
+    );
+}
+
+#[test]
 fn saving_the_metadata_chapter_does_not_touch_publication_files() {
     let fixture = fixture();
     let editorial = Arc::new(EditorialManager::default());

@@ -55,6 +55,19 @@ impl EditorialManager {
         let lease = EditorialStore::lease(edition)?;
         if let Some(state) = lease.load()? {
             self.validate_captured(&lease, &state)?;
+            if state.metadata.is_none()
+                && let Some((metadata, snapshot)) = metadata_chapter(edition)?
+            {
+                // Existing translations gain the chapter on their first clean open.
+                // This is a normal editorial transition: unaccepted, new revision,
+                // and no publication file is written.
+                let mut upgraded = state.clone();
+                upgraded.revision = Uuid::new_v4();
+                upgraded.metadata = Some(metadata);
+                self.prepare(&lease, Some(&state), &upgraded, &[snapshot], None)?;
+                lease.finish()?;
+                return workspace(edition, upgraded);
+            }
             return workspace(edition, state);
         }
         let manifest =
@@ -82,21 +95,10 @@ impl EditorialManager {
                 chapter
             })
             .collect();
-        let metadata_bundle = metadata_files::source_bundle(edition)?;
-        let metadata = if metadata_bundle.is_empty() {
-            None
-        } else {
-            let snapshot = Snapshot::new(translation_metadata::render(&metadata_bundle));
-            let chapter = MetadataChapter {
-                id: ChapterId::new(),
-                source: snapshot.id.clone(),
-                working: snapshot.id.clone(),
-                acceptances: Vec::new(),
-                applied: None,
-            };
+        let metadata = metadata_chapter(edition)?.map(|(metadata, snapshot)| {
             snapshots.push(snapshot);
-            Some(chapter)
-        };
+            metadata
+        });
         let state = EditorialState {
             format_version: TRANSLATION_FORMAT_VERSION,
             edition_id: manifest.edition_id,
@@ -333,8 +335,26 @@ impl EditorialManager {
     }
 }
 
-pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {
-    let chapters = state
+/// The initial metadata chapter for one edition, or `None` when the edition has
+/// no translatable metadata fields. Shared by new initialization and the
+/// clean-open upgrade of older editions.
+fn metadata_chapter(edition: &Path) -> Result<Option<(MetadataChapter, Snapshot)>> {
+    let bundle = metadata_files::source_bundle(edition)?;
+    if bundle.is_empty() {
+        return Ok(None);
+    }
+    let snapshot = Snapshot::new(translation_metadata::render(&bundle));
+    let chapter = MetadataChapter {
+        id: ChapterId::new(),
+        source: snapshot.id.clone(),
+        working: snapshot.id.clone(),
+        acceptances: Vec::new(),
+        applied: None,
+    };
+    Ok(Some((chapter, snapshot)))
+}
+
+pub(super) fn workspace(edition: &Path, state: EditorialState) -> Result<EditorialWorkspace> {    let chapters = state
         .chapters
         .iter()
         .map(|chapter| {
