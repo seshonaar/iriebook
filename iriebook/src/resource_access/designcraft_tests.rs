@@ -536,8 +536,8 @@ fn bundled_cover_starter_is_a_conformant_template() {
         [
             ("Title", 2),
             ("Series", 1),
-            ("VolumeDisplay", 2),
-            ("Author", 3),
+            ("VolumeDisplay", 4),
+            ("Author", 4),
             ("Blurb", 1),
             ("FrontArtwork", 1),
             ("WrapArtwork", 1)

@@ -134,6 +134,14 @@ mod tests {
     }
 
     #[test]
+    fn bundled_guide_explains_the_cover_spine() {
+        let html = render_authoring_guide();
+        assert!(html.contains("the spine carries the author, the volume line, and the title"));
+        assert!(html.contains("VolumeDisplay: IV"));
+        assert!(html.contains("same treatment as its front-cover counterpart"));
+    }
+
+    #[test]
     fn bundled_guide_documents_blurb_alignment_tags() {
         let html = render_authoring_guide();
         for tag in ["[left]", "[center]", "[right]", "[justify]"] {

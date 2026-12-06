@@ -199,7 +199,7 @@ front or back artwork. The first contract supports a fixed front/back trim size;
 a different trim size calls for a template designed for it.
 
 Use native data-merge fields `Title`, `Series`, `Volume`, `Author`, and `Blurb`. `VolumeDisplay` carries the optional volume line and falls back to the raw `Volume`; any other scalar key in the book's `cover.yaml` is passed through verbatim as an additional merge field.
-Bind the same title/author fields on the front and spine. Template-owned paragraph
+Bind the same title/author fields on the front and spine; the starter also binds `VolumeDisplay` on both. Template-owned paragraph
 styles, type, composition, and artwork remain editable. Missing optional fields
 merge as empty; title and author are taken from the selected edition. A missing
 or unreadable template, required metadata, or DesignCraft executable should produce
@@ -1270,4 +1270,29 @@ cover artwork 8/8, frontend 388/388, `tsc`/build green. The full workspace passe
 with three pre-existing real-git-clone checkpoint tests excluded; they fail
 identically at `51ef487`. Scoped acceptance, not a milestone seal; the milestone
 decomposition seal remains `0aca2a5`.
+
+### Spine content and front-matched treatments (2026-12-06)
+
+The bundled starter's spine now reads **author → volume → title** when the
+spine is turned upright. The volume reuses the `VolumeDisplay` merge field, so
+a `cover.yaml` value such as `IV` appears on the spine without a second field.
+Each value carries its front-cover treatment: Playfair Display SC
+`Signature Gold` with the 50% shadow copy for the author; `Cinzel Bold` at
+27 pt with the dark stroke copy for the volume, one step above the front's
+23 pt; and `Cinzel Regular` at 24 pt, tracking 0, `Bright Gold` 2.6 pt stroke
+with no fill for the title.
+
+All three spine text frames use centered vertical justification so the runs
+share one optical centreline. They are 32 pt thick and sit inside a 54 pt
+spine's 2.5 mm fold-safe band. The front's stacked volume/title story is
+unchanged. Field uses become `Title` 2, `Series` 1, `VolumeDisplay` 4,
+`Author` 4, `Blurb` 1, and the two image slots 1 each.
+
+Verification: the bundled archive test pins the spine story set, styles, and
+author-shadow opacity; the real-CLI starter conformance test and both
+PDF-profile trim renders pass; the authoring-guide test pins the user-facing
+spine note. Scope is the starter generator
+(`scripts/designcraft-cover-starter.py`) and the bundled resource; no Rust
+production code changed. A long spine title can still overset the 252 pt title
+frame, so spine titles remain display text.
 

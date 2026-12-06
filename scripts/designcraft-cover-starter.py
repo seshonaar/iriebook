@@ -337,21 +337,42 @@ def build(out: Path, art: Path):
             shadow_fill="Signature Gold", shadow_opacity=0.5,
             shadow_offset=0.96, caps=False)
 
-        spine_title = add_text(doc, name="Spine Title", rect=[257, 253, 661, 287],
-                               field="Title", font="Cinzel", style="Regular",
-                               size=24, tracking=50, leading=29)
-        spine_author = add_text(doc, name="Spine Author", rect=[359, 530, 559, 556],
-                                field="Author", font="Playfair Display SC", style="Regular",
-                                size=14, tracking=20, leading=16, caps=False)
+        # Reading order along the spine, left to right: author, volume, title.
+        # Each value keeps the front cover's face and treatment.
+        spine_author_shadow, spine_author = add_shadowed_text(
+            doc, name="Spine Author", rect=[355.5, 517, 555.5, 547],
+            field="Author", font="Playfair Display SC", style="Regular",
+            size=14, tracking=0, leading=16, shadow_solid=True,
+            shadow_fill="Signature Gold", shadow_opacity=0.5,
+            shadow_offset=0.96, vertical="center", caps=False)
+        spine_volume_shadow = add_text(
+            doc, name="Spine Volume Shadow", rect=[395.5, 335, 515.5, 367],
+            field="VolumeDisplay", font="Cinzel", style="Bold",
+            size=27, tracking=20, leading=32, stroke=1.7,
+            fill="[None]", stroke_color="Shadow", vertical="center", caps=False)
+        spine_volume = add_text(
+            doc, name="Spine Volume", rect=[395.5, 335, 515.5, 367],
+            field="VolumeDisplay", font="Cinzel", style="Bold",
+            size=27, tracking=20, leading=32, fill="Signature Gold",
+            vertical="center", caps=False)
+        spine_title = add_text(
+            doc, name="Spine Title", rect=[329.5, 130, 581.5, 162],
+            field="Title", font="Cinzel", style="Regular",
+            size=24, tracking=0, leading=29, stroke=2.6,
+            fill="[None]", stroke_color="Bright Gold", vertical="center")
         doc.apply([
-            command("transform.set", ids=[spine_title], rotation=90, ref=4),
+            command("transform.set", ids=[spine_author_shadow], rotation=90, ref=4),
             command("transform.set", ids=[spine_author], rotation=90, ref=4),
+            command("transform.set", ids=[spine_volume_shadow], rotation=90, ref=4),
+            command("transform.set", ids=[spine_volume], rotation=90, ref=4),
+            command("transform.set", ids=[spine_title], rotation=90, ref=4),
         ])
 
         for role, ids in [
             ("back", [back_panel, blurb_support, blurb]),
             ("front", [picture, series, volume_title, author_shadow, author]),
-            ("spine", [spine_title, spine_author]),
+            ("spine", [spine_title, spine_volume_shadow, spine_volume,
+                       spine_author_shadow, spine_author]),
         ]:
             group = doc.apply([command("object.group", ids=ids)])[0]["id"]
             doc.apply([command("object.rename", id=group, name=role)])

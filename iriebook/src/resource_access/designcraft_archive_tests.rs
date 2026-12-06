@@ -148,16 +148,16 @@ fn the_bundled_starter_stacks_the_volume_line_above_the_title_in_one_story() {
     let volume_stories: Vec<&Value> = stories
         .values()
         .filter(|story| {
-            story["text"]
-                .as_str()
-                .is_some_and(|text| text.contains("<<VolumeDisplay>>"))
+            story["text"].as_str().is_some_and(|text| {
+                text.contains("<<VolumeDisplay>>") && text.contains("<<Title>>")
+            })
         })
         .collect();
 
     assert_eq!(
         volume_stories.len(),
         1,
-        "the volume line must live in one front story so a wrapped title pushes it up"
+        "the front volume line must live in one story so a wrapped title pushes it up"
     );
     let story = volume_stories[0];
     assert_eq!(
@@ -167,6 +167,87 @@ fn the_bundled_starter_stacks_the_volume_line_above_the_title_in_one_story() {
     assert_eq!(story["paras"][0]["style"], "Volume Shadow");
     assert_eq!(story["paras"][1]["style"], "Volume");
     assert_eq!(story["paras"][2]["style"], "Title");
+}
+
+#[test]
+fn the_bundled_starter_gives_the_spine_the_front_cover_treatment() {
+    let document = bundled_starter_document();
+    let styles = document["styles"]["paragraph"].as_array().unwrap();
+    let style = |name: &str| {
+        styles
+            .iter()
+            .find(|style| style["name"] == name)
+            .unwrap_or_else(|| panic!("missing paragraph style {name}"))
+    };
+    let spine = document["spreads"][0]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["name"] == "spine")
+        .unwrap();
+    let mut rows: Vec<(String, String, f64)> = spine["content"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| {
+            let id = item["content"]["story"].as_u64().unwrap().to_string();
+            let story = &document["stories"][id.as_str()];
+            (
+                story["text"].as_str().unwrap().to_string(),
+                story["paras"][0]["style"].as_str().unwrap().to_string(),
+                item["opacity"].as_f64().unwrap(),
+            )
+        })
+        .collect();
+    rows.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+
+    assert_eq!(
+        rows,
+        vec![
+            ("<<Author>>".into(), "Spine Author".into(), 1.0),
+            ("<<Author>>".into(), "Spine Author Shadow".into(), 0.5),
+            ("<<Title>>".into(), "Spine Title".into(), 1.0),
+            ("<<VolumeDisplay>>".into(), "Spine Volume".into(), 1.0),
+            (
+                "<<VolumeDisplay>>".into(),
+                "Spine Volume Shadow".into(),
+                1.0
+            ),
+        ],
+        "the spine must carry author, volume, and title with the front-cover treatments"
+    );
+
+    let title = style("Spine Title");
+    assert_eq!(title["chars"]["fontFamily"], "Cinzel");
+    assert_eq!(title["chars"]["fontStyle"], "Regular");
+    assert_eq!(title["chars"]["size"], 24.0);
+    assert_eq!(title["chars"]["tracking"], 0.0);
+    assert_eq!(title["chars"]["fill"], "[None]");
+    assert_eq!(title["chars"]["stroke"], "Bright Gold");
+    assert_eq!(title["chars"]["strokeWeight"], 2.6);
+
+    let volume = style("Spine Volume");
+    assert_eq!(volume["chars"]["fontFamily"], "Cinzel");
+    assert_eq!(volume["chars"]["fontStyle"], "Bold");
+    assert_eq!(volume["chars"]["size"], 27.0);
+    assert_eq!(volume["chars"]["tracking"], 20.0);
+    assert_eq!(volume["chars"]["fill"], "Signature Gold");
+    assert!(
+        volume["chars"]["size"].as_f64().unwrap()
+            > style("Volume")["chars"]["size"].as_f64().unwrap(),
+        "the spine volume must be larger than the front volume"
+    );
+
+    let volume_shadow = style("Spine Volume Shadow");
+    assert_eq!(volume_shadow["chars"]["fill"], "[None]");
+    assert_eq!(volume_shadow["chars"]["stroke"], "Shadow");
+    assert_eq!(volume_shadow["chars"]["strokeWeight"], 1.7);
+
+    let author = style("Spine Author");
+    assert_eq!(author["chars"]["fontFamily"], "Playfair Display SC");
+    assert_eq!(author["chars"]["size"], 14.0);
+    assert_eq!(author["chars"]["tracking"], 0.0);
+    assert_eq!(author["chars"]["fill"], "Signature Gold");
 }
 
 #[test]
