@@ -1,8 +1,8 @@
-//! Stable EAN-13 encoding and the print tile's resolution-independent layout.
+//! Stable EAN-13 encoding and the neutral tile plan.
 //!
-//! This module has no I/O and no font or image dependency. The resource-access
-//! renderer turns this plan into pixels; tests can inspect the module pattern
-//! and geometry without rendering anything.
+//! This module has no I/O and no font or image dependency. It builds the
+//! modules, guard flags, caption, and human-readable groups; the resource-access
+//! renderer owns the pixel and font layout.
 
 use crate::utilities::barcode::BarcodeTilePlan;
 use crate::utilities::isbn::Isbn;

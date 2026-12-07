@@ -1,9 +1,9 @@
 //! Raster implementation for the ISBN barcode tile.
 //!
-//! This is the volatile boundary: the encoding and layout come from the engine,
-//! while this module owns the font file, glyph rasteriser, and PNG output. The
-//! embedded Liberation Sans face keeps the tile identical on every platform and
-//! avoids a runtime font lookup.
+//! This is the volatile boundary: the engine supplies the neutral module and
+//! caption plan, while this module owns the font file, pixel geometry, glyph
+//! rasteriser, and PNG output. The embedded Liberation Sans face keeps the tile
+//! identical on every platform and avoids a runtime font lookup.
 
 use crate::utilities::barcode::BarcodeTilePlan;
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};

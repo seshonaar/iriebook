@@ -993,11 +993,6 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             ));
         }
 
-        commands.push(format!(
-            "transform.resize={}",
-            json!({"from": plan.background_from_pt, "to": plan.background_to_pt, "ids": [plan.background_id]})
-        ));
-
         if let Some(barcode) = &plan.barcode {
             commands.push(format!(
                 "transform.resize={}",
@@ -1008,6 +1003,11 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
                 json!({"ids": [barcode.id], "mode": "fillProportionally", "ref": 4})
             ));
         }
+
+        commands.push(format!(
+            "transform.resize={}",
+            json!({"from": plan.background_from_pt, "to": plan.background_to_pt, "ids": [plan.background_id]})
+        ));
 
         for guide in &plan.guide_shifts {
             commands.push(format!(
