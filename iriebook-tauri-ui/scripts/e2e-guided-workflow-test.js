@@ -93,10 +93,24 @@ async function locate(driver, loc, timeout = 20_000, message) {
   return driver.wait(until.elementLocated(loc), timeout, message ?? `Element not found: ${loc}`);
 }
 async function press(driver, loc, timeout = 20_000, message) {
-  const element = await locate(driver, loc, timeout, message);
-  await driver.executeScript("arguments[0].scrollIntoView({block: 'center'});", element);
-  await element.click();
-  return element;
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      for (const element of await driver.findElements(loc)) {
+        if (!(await element.isDisplayed()) || !(await element.isEnabled())) continue;
+        await driver.executeScript("arguments[0].scrollIntoView({block: 'center'});", element);
+        await element.click();
+        return element;
+      }
+    } catch (error) {
+      lastError = error;
+      if (!["StaleElementReferenceError", "NoSuchElementError", "ElementNotInteractableError",
+        "ElementClickInterceptedError"].includes(error.name)) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw lastError ?? new Error(message ?? `could not press ${loc}`);
 }
 async function visible(driver, loc) {
   for (const element of await driver.findElements(loc)) {
@@ -109,6 +123,41 @@ async function waitVisible(driver, loc, timeout = 20_000, message) {
   await driver.wait(async () => (found = await visible(driver, loc)) !== null, timeout,
     message ?? `${loc} never became visible`);
   return found;
+}
+
+// A decision re-renders the change list, so the next row handle must be found
+// again. Click by visible label inside the current rows, retrying stale/intercepted
+// handles and transient re-renders.
+async function pressChangeButton(driver, text, timeout = 20_000) {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      for (const row of await driver.findElements(changeRows)) {
+        const buttons = await row.findElements(By.xpath(".//button"));
+        if (buttons.length === 0) continue;
+        // Only decide an undecided row: a row exposes its selected decision via
+        // aria-pressed, so the next call must skip it instead of flipping it.
+        const pressed = await Promise.all(buttons.map(button => button.getAttribute("aria-pressed")));
+        if (pressed.some(value => value === "true")) continue;
+        let match = null;
+        for (const button of buttons) {
+          if ((await button.getText()).trim() === text) { match = button; break; }
+        }
+        if (!match) continue;
+        if (!(await match.isDisplayed())) continue;
+        await driver.executeScript("arguments[0].scrollIntoView({block: 'center'});", match);
+        await match.click();
+        return;
+      }
+    } catch (error) {
+      lastError = error;
+      if (!["StaleElementReferenceError", "NoSuchElementError", "ElementNotInteractableError",
+        "ElementClickInterceptedError"].includes(error.name)) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw lastError ?? new Error(`change button ${text} was not clickable`);
 }
 
 async function ready(url, child) {
@@ -194,9 +243,32 @@ try {
       }
       return candidates.length === 2 ? candidates : false;
     }, 20_000, "guided knowledge rows did not reappear");
-    await (await reviewRows[0].findElement(By.xpath(".//button[normalize-space()='Keep']"))).click();
-    await (await reviewRows[1].findElement(By.xpath(".//button[normalize-space()='Dismiss']"))).click();
-    await press(session, button("Save knowledge decisions"));
+    assert.equal(reviewRows.length, 2);
+    await pressChangeButton(session, "Keep");
+    await pressChangeButton(session, "Dismiss");
+    try {
+      await press(session, button("Save knowledge decisions"));
+    } catch (error) {
+      const dump = await session.executeScript(`
+        return {
+          rows: [...document.querySelectorAll("li[data-testid^='knowledge-change-']")].map(row => ({
+            id: row.getAttribute("data-testid"),
+            buttons: [...row.querySelectorAll("button")].map(button => ({
+              text: button.textContent.trim(),
+              pressed: button.getAttribute("aria-pressed"),
+              disabled: button.disabled,
+              displayed: !!button.offsetParent,
+            })),
+          })),
+          save: [...document.querySelectorAll("button")]
+            .filter(button => button.textContent.trim() === "Save knowledge decisions")
+            .map(button => ({ disabled: button.disabled, displayed: !!button.offsetParent })),
+          body: document.body.innerText.slice(0, 400),
+        };
+      `);
+      console.error("[DEBUG] knowledge decisions", JSON.stringify(dump));
+      throw error;
+    }
     await session.wait(async () => (await session.findElements(approval)).length === 1
       && await (await locate(session, approval)).getAttribute("data-state") === "applied",
       30_000, "guided knowledge decisions were not applied");
