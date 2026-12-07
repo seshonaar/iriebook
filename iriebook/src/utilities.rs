@@ -12,6 +12,7 @@
 
 pub mod analysis_cache_key;
 pub mod assessment;
+pub mod barcode;
 pub mod book_language;
 pub mod chapter_operations;
 pub mod cover_effective;

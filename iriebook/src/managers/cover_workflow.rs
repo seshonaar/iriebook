@@ -4,12 +4,13 @@
 //! neutral geometry and a transform plan, and injects only the DesignCraft capabilities
 //! each operation needs. Adoption and export stay explicit.
 
+use crate::engines::barcode as barcode_engine;
 use crate::engines::print_cover::{
     authored_template_baseline, calculate_paperback_wrap, check_image_slots, check_spine_frames,
     check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
     spine_frames_from_facts, wrap_transform_plan,
 };
-use crate::resource_access::barcode;
+use crate::resource_access::barcode as barcode_render;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_artwork::{self, StagedArtwork};
 use crate::resource_access::cover_store::{
@@ -488,7 +489,8 @@ impl CoverWorkflow {
                 ))
             })?;
             let path = barcode_dir.path().join("isbn-barcode.png");
-            barcode::render_isbn_barcode(&isbn, &path).map_err(|error| {
+            let tile = barcode_engine::tile_from_isbn(&isbn);
+            barcode_render::render_barcode_tile(&tile, &path).map_err(|error| {
                 CoverWorkflowError::RenderFailed(format!(
                     "could not render the ISBN barcode: {error}"
                 ))

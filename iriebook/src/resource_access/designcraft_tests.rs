@@ -567,12 +567,14 @@ fn bundled_cover_starter_is_a_conformant_template() {
 #[test]
 #[ignore = "requires designcraft-cli and the starter fonts"]
 fn bundled_starter_places_a_generated_isbn_barcode_in_the_back_corner() {
-    use crate::resource_access::barcode::render_isbn_barcode;
+    use crate::engines::barcode::tile_from_isbn;
+    use crate::resource_access::barcode::render_barcode_tile;
     use crate::utilities::isbn::Isbn;
 
     let directory = tempfile::tempdir().unwrap();
     let barcode = directory.path().join("isbn-barcode.png");
-    render_isbn_barcode(&Isbn::parse("978-0-306-40615-7").unwrap(), &barcode).unwrap();
+    let tile = tile_from_isbn(&Isbn::parse("978-0-306-40615-7").unwrap());
+    render_barcode_tile(&tile, &barcode).unwrap();
     let artwork = directory.path().join("front.png");
     image::RgbaImage::from_pixel(300, 450, image::Rgba([40, 20, 10, 255]))
         .save(&artwork)
@@ -633,8 +635,10 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
     let baseline =
         crate::engines::print_cover::authored_template_baseline(&inspection.facts()).unwrap();
     let barcode = directory.path().join("isbn-barcode.png");
-    crate::resource_access::barcode::render_isbn_barcode(
-        &crate::utilities::isbn::Isbn::parse("978-0-306-40615-7").unwrap(),
+    crate::resource_access::barcode::render_barcode_tile(
+        &crate::engines::barcode::tile_from_isbn(
+            &crate::utilities::isbn::Isbn::parse("978-0-306-40615-7").unwrap(),
+        ),
         &barcode,
     )
     .unwrap();

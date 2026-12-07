@@ -4,6 +4,7 @@
 //! renderer turns this plan into pixels; tests can inspect the module pattern
 //! and geometry without rendering anything.
 
+use crate::utilities::barcode::BarcodeTilePlan;
 use crate::utilities::isbn::Isbn;
 
 /// One EAN-13 symbol without quiet zones.
@@ -12,83 +13,30 @@ pub const QUIET_ZONE_LEFT: usize = 11;
 pub const QUIET_ZONE_RIGHT: usize = 7;
 pub const FULL_MODULES: usize = QUIET_ZONE_LEFT + EAN13_MODULES + QUIET_ZONE_RIGHT;
 
-/// Approved lab geometry: 60% of the nominal 70-module bar height.
-pub const BAR_HEIGHT_MODULES: u32 = 42;
-pub const GUARD_DESCENT_MODULES: u32 = 5;
+/// Build the neutral tile plan the resource-access renderer consumes.
+pub fn tile_from_isbn(isbn: &Isbn) -> BarcodeTilePlan {
+    debug_assert_eq!(isbn.digits().len(), 13);
+    let (first_digit, left_digits, right_digits) = isbn.human_readable_groups();
+    let core = ean13_modules(isbn.digits());
+    let mut modules = vec![false; QUIET_ZONE_LEFT];
+    modules.extend(core);
+    modules.extend(std::iter::repeat_n(false, QUIET_ZONE_RIGHT));
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct BarcodeGeometry {
-    pub width_px: u32,
-    pub height_px: u32,
-    pub module_px: u32,
-    pub left_pad_px: u32,
-    pub bar_top_px: u32,
-    pub bar_height_px: u32,
-    pub guard_height_px: u32,
-    pub caption_baseline_px: f32,
-    pub caption_size_px: f32,
-    pub digits_baseline_px: f32,
-    pub digits_size_px: f32,
-    pub first_digit_right_x_px: f32,
-    pub left_group_center_x_px: f32,
-    pub right_group_center_x_px: f32,
-}
+    let mut guard_modules = vec![false; FULL_MODULES];
+    for index in (QUIET_ZONE_LEFT..QUIET_ZONE_LEFT + 3)
+        .chain(56..61)
+        .chain(103..106)
+    {
+        guard_modules[index] = true;
+    }
 
-/// 920 x 480 px at 576 dpi is 40.57 x 21.17 mm, the starter's 115 x 60 pt slot.
-pub const GEOMETRY: BarcodeGeometry = BarcodeGeometry {
-    width_px: 920,
-    height_px: 480,
-    module_px: 8,
-    left_pad_px: 8,
-    bar_top_px: 72,
-    bar_height_px: BAR_HEIGHT_MODULES * 8,
-    guard_height_px: (BAR_HEIGHT_MODULES + GUARD_DESCENT_MODULES) * 8,
-    caption_baseline_px: 51.0,
-    caption_size_px: 56.0,
-    digits_baseline_px: 474.0,
-    digits_size_px: 80.0,
-    first_digit_right_x_px: 57.0,
-    left_group_center_x_px: 288.0,
-    right_group_center_x_px: 664.0,
-};
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Ean13Tile {
-    /// 113 modules including the 11-left / 7-right quiet zones.
-    pub modules: Vec<bool>,
-    /// Modules inside a start, middle, or end guard. These bars extend downward.
-    pub guard_modules: Vec<bool>,
-    pub first_digit: char,
-    pub left_digits: String,
-    pub right_digits: String,
-    pub caption: String,
-}
-
-impl Ean13Tile {
-    pub fn from_isbn(isbn: &Isbn) -> Self {
-        debug_assert_eq!(isbn.digits().len(), 13);
-        let (first_digit, left_digits, right_digits) = isbn.human_readable_groups();
-        let core = ean13_modules(isbn.digits());
-        let mut modules = vec![false; QUIET_ZONE_LEFT];
-        modules.extend(core);
-        modules.extend(std::iter::repeat_n(false, QUIET_ZONE_RIGHT));
-
-        let mut guard_modules = vec![false; FULL_MODULES];
-        for index in (QUIET_ZONE_LEFT..QUIET_ZONE_LEFT + 3)
-            .chain(56..61)
-            .chain(103..106)
-        {
-            guard_modules[index] = true;
-        }
-
-        Self {
-            modules,
-            guard_modules,
-            first_digit,
-            left_digits: left_digits.to_string(),
-            right_digits: right_digits.to_string(),
-            caption: isbn.caption(),
-        }
+    BarcodeTilePlan {
+        modules,
+        guard_modules,
+        first_digit,
+        left_digits: left_digits.to_string(),
+        right_digits: right_digits.to_string(),
+        caption: isbn.caption(),
     }
 }
 

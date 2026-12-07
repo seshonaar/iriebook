@@ -1,11 +1,14 @@
 use super::*;
-use crate::engines::barcode::GEOMETRY;
+use crate::engines::barcode::tile_from_isbn;
+use crate::utilities::barcode::ISBN_BARCODE_GEOMETRY;
+use crate::utilities::isbn::Isbn;
 use tempfile::tempdir;
 
 fn render(raw: &str) -> (tempfile::TempDir, std::path::PathBuf) {
     let directory = tempdir().unwrap();
     let path = directory.path().join("isbn.png");
-    render_isbn_barcode(&Isbn::parse(raw).unwrap(), &path).unwrap();
+    let isbn = Isbn::parse(raw).unwrap();
+    render_barcode_tile(&tile_from_isbn(&isbn), &path).unwrap();
     (directory, path)
 }
 
@@ -13,10 +16,16 @@ fn render(raw: &str) -> (tempfile::TempDir, std::path::PathBuf) {
 fn writes_the_approved_tile_size_and_white_quiet_zones() {
     let (_directory, path) = render("978-0-306-40615-7");
     let image = image::open(&path).unwrap().to_luma8();
-    assert_eq!(image.dimensions(), (GEOMETRY.width_px, GEOMETRY.height_px));
+    assert_eq!(
+        image.dimensions(),
+        (
+            ISBN_BARCODE_GEOMETRY.width_px,
+            ISBN_BARCODE_GEOMETRY.height_px
+        )
+    );
     assert!(image.get_pixel(20, 100)[0] > 240, "left quiet zone");
     assert!(
-        image.get_pixel(GEOMETRY.width_px - 20, 100)[0] > 240,
+        image.get_pixel(ISBN_BARCODE_GEOMETRY.width_px - 20, 100)[0] > 240,
         "right quiet zone"
     );
 }
@@ -58,11 +67,8 @@ fn writes_a_review_tile_to_barcode_proof() {
     let Ok(path) = std::env::var("BARCODE_PROOF") else {
         return;
     };
-    render_isbn_barcode(
-        &Isbn::parse("978-0-306-40615-7").unwrap(),
-        std::path::Path::new(&path),
-    )
-    .unwrap();
+    let isbn = Isbn::parse("978-0-306-40615-7").unwrap();
+    render_barcode_tile(&tile_from_isbn(&isbn), std::path::Path::new(&path)).unwrap();
 }
 
 #[test]

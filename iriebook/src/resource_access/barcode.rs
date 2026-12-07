@@ -5,8 +5,7 @@
 //! embedded Liberation Sans face keeps the tile identical on every platform and
 //! avoids a runtime font lookup.
 
-use crate::engines::barcode::{Ean13Tile, GEOMETRY};
-use crate::utilities::isbn::Isbn;
+use crate::utilities::barcode::{BarcodeTilePlan, ISBN_BARCODE_GEOMETRY};
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use image::{GrayImage, Luma};
 use std::path::Path;
@@ -32,48 +31,51 @@ enum Align {
     Right,
 }
 
-/// Render the approved 60%-height EAN-13 tile for `isbn` to `output`.
-pub fn render_isbn_barcode(isbn: &Isbn, output: &Path) -> Result<(), BarcodeRenderError> {
+/// Render a neutral EAN-13 tile plan to `output`.
+pub fn render_barcode_tile(
+    tile: &BarcodeTilePlan,
+    output: &Path,
+) -> Result<(), BarcodeRenderError> {
     let font = FontRef::try_from_slice(FONT_BYTES)
         .map_err(|error| BarcodeRenderError::Font(format!("{error:?}")))?;
-    let tile = Ean13Tile::from_isbn(isbn);
-    let mut image = GrayImage::from_pixel(GEOMETRY.width_px, GEOMETRY.height_px, Luma([255]));
+    let geometry = ISBN_BARCODE_GEOMETRY;
+    let mut image = GrayImage::from_pixel(geometry.width_px, geometry.height_px, Luma([255]));
 
-    draw_bars(&mut image, &tile);
+    draw_bars(&mut image, tile);
     draw_text(
         &mut image,
         &font,
         &tile.caption,
-        GEOMETRY.width_px as f32 / 2.0,
-        GEOMETRY.caption_baseline_px,
-        GEOMETRY.caption_size_px,
+        geometry.width_px as f32 / 2.0,
+        geometry.caption_baseline_px,
+        geometry.caption_size_px,
         Align::Center,
     );
     draw_text(
         &mut image,
         &font,
         &tile.first_digit.to_string(),
-        GEOMETRY.first_digit_right_x_px,
-        GEOMETRY.digits_baseline_px,
-        GEOMETRY.digits_size_px,
+        geometry.first_digit_right_x_px,
+        geometry.digits_baseline_px,
+        geometry.digits_size_px,
         Align::Right,
     );
     draw_text(
         &mut image,
         &font,
         &tile.left_digits,
-        GEOMETRY.left_group_center_x_px,
-        GEOMETRY.digits_baseline_px,
-        GEOMETRY.digits_size_px,
+        geometry.left_group_center_x_px,
+        geometry.digits_baseline_px,
+        geometry.digits_size_px,
         Align::Center,
     );
     draw_text(
         &mut image,
         &font,
         &tile.right_digits,
-        GEOMETRY.right_group_center_x_px,
-        GEOMETRY.digits_baseline_px,
-        GEOMETRY.digits_size_px,
+        geometry.right_group_center_x_px,
+        geometry.digits_baseline_px,
+        geometry.digits_size_px,
         Align::Center,
     );
 
@@ -85,20 +87,21 @@ pub fn render_isbn_barcode(isbn: &Isbn, output: &Path) -> Result<(), BarcodeRend
         })
 }
 
-fn draw_bars(image: &mut GrayImage, tile: &Ean13Tile) {
-    let module = GEOMETRY.module_px;
+fn draw_bars(image: &mut GrayImage, tile: &BarcodeTilePlan) {
+    let geometry = ISBN_BARCODE_GEOMETRY;
+    let module = geometry.module_px;
     for (index, black) in tile.modules.iter().enumerate() {
         if !*black {
             continue;
         }
         let height = if tile.guard_modules[index] {
-            GEOMETRY.guard_height_px
+            geometry.guard_height_px
         } else {
-            GEOMETRY.bar_height_px
+            geometry.bar_height_px
         };
-        let x = GEOMETRY.left_pad_px + index as u32 * module;
+        let x = geometry.left_pad_px + index as u32 * module;
         for px in x..x + module {
-            for py in GEOMETRY.bar_top_px..GEOMETRY.bar_top_px + height {
+            for py in geometry.bar_top_px..geometry.bar_top_px + height {
                 image.put_pixel(px, py, Luma([0]));
             }
         }
