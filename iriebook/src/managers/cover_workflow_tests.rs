@@ -1,10 +1,12 @@
 use super::*;
+use crate::resource_access::barcode::{BarcodeRenderError, BarcodeRenderer, PngBarcodeRenderer};
 use crate::resource_access::cover_store::{config_path, cover_root, save_cover_config};
 use crate::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftMergeSummary, DesignCraftPdfValidation, DesignCraftPngRender,
     DesignCraftPreflight, DesignCraftPreflightIssue, DesignCraftVersion, DesignCraftWrapRender,
     DesignCraftWrapWarning, DesignCraftWrapWarningKind,
 };
+use crate::utilities::barcode::BarcodeTilePlan;
 use crate::utilities::cover_storage::{
     COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig, CoverDesignRef,
     CoverMetadataSnapshot, CoverPrintSetup,
@@ -228,6 +230,18 @@ impl DesignCraftWrapRenderer for FakeWrap {
     }
 }
 
+struct FailingBarcode;
+
+impl BarcodeRenderer for FailingBarcode {
+    fn render_tile(
+        &self,
+        _tile: &BarcodeTilePlan,
+        _output: &Path,
+    ) -> Result<(), BarcodeRenderError> {
+        Err(BarcodeRenderError::Font("forced barcode failure".into()))
+    }
+}
+
 struct UnavailableInspector;
 
 impl DesignCraftInspector for UnavailableInspector {
@@ -260,6 +274,7 @@ fn association_reports_a_missing_executable_distinctly() {
         Arc::new(FakePreflight::default()),
         Arc::new(FakeFront::default()),
         Arc::new(FakeWrap::default()),
+        Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
         directory.path().to_path_buf(),
     );
@@ -348,6 +363,7 @@ fn workflow_with_front(
         Arc::new(FakePreflight::default()),
         Arc::new(front),
         Arc::new(wrap),
+        Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
         workspace.to_path_buf(),
     )
@@ -363,6 +379,7 @@ fn workflow_with_preflight(
         Arc::new(preflight),
         Arc::new(FakeFront::default()),
         Arc::new(wrap),
+        Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
         workspace.to_path_buf(),
     )
@@ -617,6 +634,7 @@ fn interior_trim_must_agree_with_the_saved_cover_trim() {
             valid: true,
             ..Default::default()
         }),
+        Arc::new(PngBarcodeRenderer),
         Arc::new(MismatchedFacts),
         directory.path().to_path_buf(),
     );
@@ -747,6 +765,7 @@ fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() 
         Arc::new(FakePreflight::default()),
         Arc::new(FakeFront::default()),
         Arc::new(ConflictWrap { book: book.clone() }),
+        Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
         directory.path().to_path_buf(),
     );
@@ -920,6 +939,49 @@ fn wrap_renders_the_barcode_only_when_the_merge_has_an_isbn() {
         .unwrap()
         .snapshot;
     assert_eq!(snapshot.metadata.isbn, "978-0-306-40615-7");
+}
+
+#[test]
+fn a_barcode_render_failure_keeps_the_previous_good_wrap() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge =
+        CoverMergeFields::new("Synthetic Title", "Synthetic Author").with_isbn("978-0-306-40615-7");
+
+    workflow(
+        directory.path(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+    )
+    .export_wrap(&book, &merge, Some(320))
+    .unwrap();
+    let destination = directory.path().join(".iriebook/covers/exports/wrap.pdf");
+    let good_pdf = std::fs::read(&destination).unwrap();
+
+    let captured = Arc::new(Mutex::new(None));
+    let failing = CoverWorkflow::new(
+        Arc::new(FakeInspector(inspection())),
+        Arc::new(FakePreflight::default()),
+        Arc::new(FakeFront::default()),
+        Arc::new(FakeWrap {
+            valid: true,
+            captured: captured.clone(),
+            ..Default::default()
+        }),
+        Arc::new(FailingBarcode),
+        Arc::new(OperatorInteriorFacts),
+        directory.path().to_path_buf(),
+    );
+    let error = failing.export_wrap(&book, &merge, Some(320)).unwrap_err();
+    assert_eq!(error.code(), "render_failed", "{error}");
+    assert!(captured.lock().unwrap().is_none());
+    assert_eq!(
+        std::fs::read(&destination).unwrap(),
+        good_pdf,
+        "a barcode failure must not replace the last good wrap"
+    );
 }
 
 #[test]

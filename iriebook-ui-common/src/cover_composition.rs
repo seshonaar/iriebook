@@ -5,6 +5,7 @@
 //! supply an explicit path without touching the view adapter.
 
 use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
+use iriebook::resource_access::barcode::PngBarcodeRenderer;
 use iriebook::resource_access::designcraft::{
     DEFAULT_EXECUTABLE, DesignCraftCli, DesignCraftThumbnailer,
 };
@@ -29,6 +30,7 @@ pub fn workflow_with_executable(
         Arc::new(cli.clone()),
         Arc::new(cli.clone()),
         Arc::new(cli),
+        Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
         workspace.into(),
     )

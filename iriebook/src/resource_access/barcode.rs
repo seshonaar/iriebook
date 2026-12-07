@@ -31,6 +31,21 @@ enum Align {
     Right,
 }
 
+/// Port for the volatile PNG boundary. The manager builds the neutral plan;
+/// this port decides how it becomes pixels.
+pub trait BarcodeRenderer: Send + Sync {
+    fn render_tile(&self, tile: &BarcodeTilePlan, output: &Path) -> Result<(), BarcodeRenderError>;
+}
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct PngBarcodeRenderer;
+
+impl BarcodeRenderer for PngBarcodeRenderer {
+    fn render_tile(&self, tile: &BarcodeTilePlan, output: &Path) -> Result<(), BarcodeRenderError> {
+        render_barcode_tile(tile, output)
+    }
+}
+
 /// Render a neutral EAN-13 tile plan to `output`.
 pub fn render_barcode_tile(
     tile: &BarcodeTilePlan,

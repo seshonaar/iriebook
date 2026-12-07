@@ -72,7 +72,9 @@ corner (15 mm from the left trim, 5 mm above the bottom trim). It is the
 top-most item in the back group, above the blurb; IrieBook does not resize the
 blurb frame or reserve space in it. The generated tile is 920 × 480 px,
 40.57 × 21.17 mm, with 60%-height EAN-13 bars, the ISBN caption above, and the
-standard human-readable digits below.
+standard human-readable digits below. The tile carries its own embedded
+Liberation Sans face; it is not one of the design fonts and does not need to be
+installed.
 
 **Series** sits at the top of the front; **VolumeDisplay** sits above the title.
 On the spine, **SideVolumeDisplay** runs between the author and the title.

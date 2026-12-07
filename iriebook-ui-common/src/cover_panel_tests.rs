@@ -186,6 +186,7 @@ fn workflow(workspace: &std::path::Path, wrap: FakeWrap) -> CoverWorkflow {
         Arc::new(FakePreflight),
         Arc::new(FakeFront),
         Arc::new(wrap),
+        Arc::new(iriebook::resource_access::barcode::PngBarcodeRenderer),
         Arc::new(iriebook::managers::cover_workflow::OperatorInteriorFacts),
         workspace.to_path_buf(),
     )

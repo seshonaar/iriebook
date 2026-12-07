@@ -16,6 +16,7 @@
 
 use iriebook::engines::print_cover::calculate_paperback_wrap;
 use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
+use iriebook::resource_access::barcode::PngBarcodeRenderer;
 use iriebook::resource_access::cover_store::{
     commit_wrap_export, cover_root, ensure_cover_store, load_cover_config, save_cover_config,
 };
@@ -27,19 +28,18 @@ use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
     COVER_EXPORT_PATH, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
 };
-use iriebook::utilities::types::PdfPageProfile;
 use iriebook::utilities::print_cover::WrapTransformPlan;
 use iriebook::utilities::print_cover::{
     Bleed, PaperTrim, PaperbackBinding, PaperbackWrapSpec, SpineWidth,
 };
+use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::cover_panel::{
     CoverPanelFailure, CoverPanelState, CoverSetupInput, adopt_approved_front, adopt_front,
     associate_design, export_profile_wrap, export_wrap, panel_state, preview_front, preview_wrap,
-    preview_wrap_for, profile_panel_state, production_workflow, read_profile_page_count,
+    preview_wrap_for, production_workflow, profile_panel_state, read_profile_page_count,
     save_profile_setup, save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
-
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -181,8 +181,6 @@ fn sentinel_bytes(book_path: &Path) -> Vec<u8> {
     )
     .unwrap()
 }
-
-
 
 fn validate_pdf(path: &Path) {
     let output = std::process::Command::new("designcraft-cli")
@@ -365,8 +363,6 @@ fn cover_store_creates_ignore_rules_and_a_writer_lock() {
     );
 }
 
-
-
 fn pixels_differing(left: &Path, right: &Path) -> f64 {
     let output = std::process::Command::new("magick")
         .args([
@@ -393,11 +389,7 @@ fn adoption_uses_the_approved_preview_or_refuses_a_stale_one() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-identity");
     let workflow = workflow_for(&book_path);
-    save(
-        &book_path,
-        &input("19.05", "5.0"),
-    )
-    .unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
 
     let approved = preview_front(&workflow, &book_path).unwrap();
     // Approval happens against the staged preview; keep a stamped copy inside the previews folder.
@@ -459,11 +451,7 @@ fn adoption_refuses_a_stale_content_sha256() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-stale");
     let workflow = workflow_for(&book_path);
-    save(
-        &book_path,
-        &input("19.05", "5.0"),
-    )
-    .unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
     let _preview = preview_front(&workflow, &book_path).unwrap();
     let legacy = cover_bytes(&book_path);
     let sentinel = sentinel_bytes(&book_path);
@@ -496,11 +484,7 @@ fn adoption_writes_verified_bytes_after_the_preview_file_is_replaced() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "adopt-bytes");
     let workflow = workflow_for(&book_path);
-    save(
-        &book_path,
-        &input("19.05", "5.0"),
-    )
-    .unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
 
     let preview = preview_front(&workflow, &book_path).unwrap();
     // The operator approved these bytes (verified once, held in memory).
@@ -545,11 +529,7 @@ fn operator_page_count_change_alone_marks_the_export_stale_and_survives_reload()
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "page-count");
     let workflow = workflow_for(&book_path);
-    save(
-        &book_path,
-        &input("19.05", "5.0"),
-    )
-    .unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
 
     let mut changed = input("19.05", "5.0");
@@ -574,11 +554,7 @@ fn a_failed_export_preserves_the_last_good_file() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "preserve");
     let workflow = workflow_for(&book_path);
-    save(
-        &book_path,
-        &input("19.05", "5.0"),
-    )
-    .unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
     let pdf = book_path
         .parent()
@@ -651,8 +627,7 @@ fn invalid_config_is_reported_instead_of_looking_empty() {
         "spine": {"kind": "direct", "width_mm": 19.05}}
     }"#).unwrap();
 
-    let failure = book_state(&book_path)
-        .expect_err("an invalid config must surface an error");
+    let failure = book_state(&book_path).expect_err("an invalid config must surface an error");
     assert_eq!(failure.code, "invalid_config", "{}", failure.message);
     assert!(
         failure.message.to_lowercase().contains("config"),
@@ -675,11 +650,7 @@ fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "snapshot-shape");
     let workflow = workflow_for(&book_path);
-    save(
-        &book_path,
-        &input("19.05", "5.0"),
-    )
-    .unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
 
     let config_path = iriebook::resource_access::cover_store::config_path(&book_path);
@@ -729,11 +700,7 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "gitignore");
     let workflow = workflow_for(&book_path);
-    save(
-        &book_path,
-        &input("19.05", "5.0"),
-    )
-    .unwrap();
+    save(&book_path, &input("19.05", "5.0")).unwrap();
     preview_front(&workflow, &book_path).unwrap();
     export_wrap(&workflow, &book_path, 320).unwrap();
 
@@ -766,10 +733,7 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
         ],
     );
     assert!(ignored.status.success(), "generated files must be ignored");
-    let tracked = git(
-        book,
-        &["check-ignore", ".iriebook/covers/config.json"],
-    );
+    let tracked = git(book, &["check-ignore", ".iriebook/covers/config.json"]);
     assert!(
         !tracked.status.success(),
         "durable cover files must stay trackable"
@@ -903,6 +867,7 @@ fn a_config_change_during_render_surfaces_export_conflict() {
             cli: cli.clone(),
             book: book_path.clone(),
         }),
+        Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
         workspace.clone(),
     );
@@ -1104,22 +1069,38 @@ fn editing_cover_yaml_marks_the_export_out_of_date() {
     assert_eq!(state(), "current", "a fresh export must be current");
 
     fs::write(&cover_yaml, "VolumeDisplay: CARTEA II\nTagline: Night\n").unwrap();
-    assert_eq!(state(), "out_of_date", "editing VolumeDisplay must stale the export");
+    assert_eq!(
+        state(),
+        "out_of_date",
+        "editing VolumeDisplay must stale the export"
+    );
     export_wrap(&workflow, &book_path, 320).unwrap();
     assert_eq!(state(), "current");
 
     fs::write(&cover_yaml, "VolumeDisplay: CARTEA II\nTagline: Dusk\n").unwrap();
-    assert_eq!(state(), "out_of_date", "editing Tagline must stale the export");
+    assert_eq!(
+        state(),
+        "out_of_date",
+        "editing Tagline must stale the export"
+    );
     export_wrap(&workflow, &book_path, 320).unwrap();
     assert_eq!(state(), "current");
 
     fs::write(folder.join("blurb.md"), "A brand new back blurb.\n").unwrap();
-    assert_eq!(state(), "out_of_date", "editing the blurb must stale the export");
+    assert_eq!(
+        state(),
+        "out_of_date",
+        "editing the blurb must stale the export"
+    );
     export_wrap(&workflow, &book_path, 320).unwrap();
     assert_eq!(state(), "current");
 
     fs::remove_file(&cover_yaml).unwrap();
-    assert_eq!(state(), "out_of_date", "deleting cover.yaml must stale the export");
+    assert_eq!(
+        state(),
+        "out_of_date",
+        "deleting cover.yaml must stale the export"
+    );
 }
 
 // ---- Cover output flow: one template, ebook plus independent print profiles ----
@@ -1147,8 +1128,7 @@ fn profile_wrap_pdf(book_path: &Path, profile: PdfPageProfile) -> PathBuf {
 fn write_profile_pdf(book_path: &Path, profile: PdfPageProfile, pages: usize) -> PathBuf {
     use lopdf::{Document, Object, dictionary};
 
-    let path =
-        iriebook::resource_access::file::get_profile_pdf_path(book_path, profile).unwrap();
+    let path = iriebook::resource_access::file::get_profile_pdf_path(book_path, profile).unwrap();
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut document = Document::with_version("1.5");
     let pages_id = document.new_object_id();
@@ -1226,11 +1206,7 @@ fn pdf_media_size(path: &Path) -> (f64, f64) {
     (media[2] - media[0], media[3] - media[1])
 }
 
-fn expected_media(
-    profile: PdfPageProfile,
-    bleed_mm: f64,
-    spine_width_mm: f64,
-) -> (f64, f64) {
+fn expected_media(profile: PdfPageProfile, bleed_mm: f64, spine_width_mm: f64) -> (f64, f64) {
     let geometry = calculate_paperback_wrap(&PaperbackWrapSpec {
         trim: profile.trim_mm(),
         bleed: Bleed::all(bleed_mm),
@@ -1320,8 +1296,16 @@ fn fresh_book_starts_without_a_design_and_shares_one_workspace_design() {
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
     let adopted = adopt_front(&workflow, &manager, &book_path, Path::new(&preview.path)).unwrap();
     assert_eq!(adopted.effective_cover, EffectiveEbookCover::BookRoot);
-    assert_ne!(cover_bytes(&book_path), legacy, "adoption must change cover.jpg");
-    assert_eq!(sentinel_bytes(&book_path), sentinel, "profile artwork is untouched");
+    assert_ne!(
+        cover_bytes(&book_path),
+        legacy,
+        "adoption must change cover.jpg"
+    );
+    assert_eq!(
+        sentinel_bytes(&book_path),
+        sentinel,
+        "profile artwork is untouched"
+    );
 }
 
 #[test]
@@ -1401,7 +1385,10 @@ fn a_stale_requested_page_count_does_not_override_the_generated_pdf() {
 
     // The caller still passes the stale typed 320; the PDF's 23 must win.
     let preview = preview_wrap_for(&workflow, &book_path, 320, Some(profile)).unwrap();
-    assert_eq!(preview.page_count, 23, "the preview reports its effective count");
+    assert_eq!(
+        preview.page_count, 23,
+        "the preview reports its effective count"
+    );
     assert_eq!(
         preview.detected_page_count,
         Some(23),
@@ -1504,12 +1491,20 @@ fn draft2digital_and_bookbite_export_independent_pdfx1a_wraps() {
     )
     .unwrap();
     let d2d_setup = d2d.setup.as_ref().expect("Draft2Digital setup");
-    assert_eq!((d2d_setup.trim_width_mm, d2d_setup.trim_height_mm), (139.7, 215.9));
+    assert_eq!(
+        (d2d_setup.trim_width_mm, d2d_setup.trim_height_mm),
+        (139.7, 215.9)
+    );
     assert_eq!(d2d_setup.page_count, Some(320));
     assert_eq!(d2d.export_state, "never_exported");
 
-    let d2d_preview =
-        preview_wrap_for(&workflow, &book_path, 320, Some(PdfPageProfile::Draft2Digital)).unwrap();
+    let d2d_preview = preview_wrap_for(
+        &workflow,
+        &book_path,
+        320,
+        Some(PdfPageProfile::Draft2Digital),
+    )
+    .unwrap();
     assert_eq!(
         Path::new(&d2d_preview.path),
         cover_root(&book_path)
@@ -1519,13 +1514,8 @@ fn draft2digital_and_bookbite_export_independent_pdfx1a_wraps() {
     );
     assert!(Path::new(&d2d_preview.path).is_file());
 
-    let d2d_state = export_profile_wrap(
-        &workflow,
-        &book_path,
-        PdfPageProfile::Draft2Digital,
-        320,
-    )
-    .unwrap();
+    let d2d_state =
+        export_profile_wrap(&workflow, &book_path, PdfPageProfile::Draft2Digital, 320).unwrap();
     assert_eq!(d2d_state.export_state, "current");
     let d2d_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Draft2Digital);
     assert_eq!(
@@ -1537,8 +1527,14 @@ fn draft2digital_and_bookbite_export_independent_pdfx1a_wraps() {
     let (d2d_width, d2d_height) = pdf_media_size(&d2d_pdf);
     let (d2d_expected_width, d2d_expected_height) =
         expected_media(PdfPageProfile::Draft2Digital, 3.175, 19.05);
-    assert!((d2d_width - d2d_expected_width).abs() < 0.05, "d2d width {d2d_width}");
-    assert!((d2d_height - d2d_expected_height).abs() < 0.05, "d2d height {d2d_height}");
+    assert!(
+        (d2d_width - d2d_expected_width).abs() < 0.05,
+        "d2d width {d2d_width}"
+    );
+    assert!(
+        (d2d_height - d2d_expected_height).abs() < 0.05,
+        "d2d height {d2d_height}"
+    );
     let d2d_bytes = fs::read(&d2d_pdf).unwrap();
 
     // Bookbite: distinct bleed, fold safety, spine, and page count.
@@ -1617,7 +1613,10 @@ fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reacha
     assert_eq!(reopened_d2d.export_state, "current");
     assert_eq!(reopened_bookbite.export_state, "current");
     assert_eq!(reopened_d2d.setup.as_ref().unwrap().trim_width_mm, 139.7);
-    assert_eq!(reopened_bookbite.setup.as_ref().unwrap().trim_width_mm, 148.0);
+    assert_eq!(
+        reopened_bookbite.setup.as_ref().unwrap().trim_width_mm,
+        148.0
+    );
 
     let d2d_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Draft2Digital);
     let bookbite_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Bookbite);
@@ -1701,7 +1700,9 @@ fn a_profile_wrap_with_the_wrong_trim_is_refused_without_a_write() {
     let book_path = book(root.path(), "output-bad-trim");
     associate(&book_path);
 
-    let mut config = load_cover_config(&book_path).unwrap().expect("starter config");
+    let mut config = load_cover_config(&book_path)
+        .unwrap()
+        .expect("starter config");
     let before = fs::read(cover_root(&book_path).join("config.json")).unwrap();
     let mut wheel = config.print_setup.clone();
     wheel.trim_mm = PaperTrim {

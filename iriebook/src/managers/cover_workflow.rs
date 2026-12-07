@@ -10,7 +10,7 @@ use crate::engines::print_cover::{
     check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
     spine_frames_from_facts, wrap_transform_plan,
 };
-use crate::resource_access::barcode as barcode_render;
+use crate::resource_access::barcode::BarcodeRenderer;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_artwork::{self, StagedArtwork};
 use crate::resource_access::cover_store::{
@@ -135,6 +135,7 @@ pub struct CoverWorkflow {
     preflight: Arc<dyn DesignCraftPreflightAccess>,
     front: Arc<dyn DesignCraftFrontRenderer>,
     wrap: Arc<dyn DesignCraftWrapRenderer>,
+    barcode: Arc<dyn BarcodeRenderer>,
     interior_facts: Arc<dyn InteriorFactsSource>,
     workspace: PathBuf,
 }
@@ -154,6 +155,7 @@ impl CoverWorkflow {
         preflight: Arc<dyn DesignCraftPreflightAccess>,
         front: Arc<dyn DesignCraftFrontRenderer>,
         wrap: Arc<dyn DesignCraftWrapRenderer>,
+        barcode: Arc<dyn BarcodeRenderer>,
         interior_facts: Arc<dyn InteriorFactsSource>,
         workspace: PathBuf,
     ) -> Self {
@@ -162,6 +164,7 @@ impl CoverWorkflow {
             preflight,
             front,
             wrap,
+            barcode,
             interior_facts,
             workspace,
         }
@@ -490,7 +493,7 @@ impl CoverWorkflow {
             })?;
             let path = barcode_dir.path().join("isbn-barcode.png");
             let tile = barcode_engine::tile_from_isbn(&isbn);
-            barcode_render::render_barcode_tile(&tile, &path).map_err(|error| {
+            self.barcode.render_tile(&tile, &path).map_err(|error| {
                 CoverWorkflowError::RenderFailed(format!(
                     "could not render the ISBN barcode: {error}"
                 ))
