@@ -3,7 +3,10 @@ use iriebook::{
         editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
         source_structure::SourceStructureManager,
     },
-    resource_access::{editorial_drafts::EditorialDraftStore, translation_store::TranslationStore},
+    resource_access::{
+        editorial_drafts::EditorialDraftStore, editorial_store::EditorialStore,
+        translation_store::TranslationStore,
+    },
     utilities::{
         editorial_drafts::DraftCheckpoint, source_structure::SourceSectionAssignment,
         translation::EditionManifest,
@@ -492,9 +495,10 @@ fn no_heading_source_stays_one_explicitly_changed_section() {
 }
 
 #[test]
-fn structure_review_rebuilds_identically_after_real_git_clone() {
+fn structure_correspondence_rebuilds_after_real_git_clone_without_local_heads() {
     use std::process::Command;
     let mut f = Fixture::new();
+    let saved_manuscript = fs::read_to_string(f.edition.join("manuscript.md")).unwrap();
     fs::write(
         f.edition.join("manuscript.md"),
         "Competing external wording",
@@ -513,6 +517,9 @@ fn structure_review_rebuilds_identically_after_real_git_clone() {
     let before = SourceStructureManager::default()
         .preview(&f.edition, &f.draft, review_id)
         .unwrap();
+    // The review preserves the competing revision as immutable evidence. Settle the
+    // working manuscript before the Git save, as a clean library is what clones.
+    fs::write(f.edition.join("manuscript.md"), &saved_manuscript).unwrap();
     let git = |directory: &std::path::Path, args: &[&str]| {
         let result = Command::new("git")
             .current_dir(directory)
@@ -546,15 +553,51 @@ fn structure_review_rebuilds_identically_after_real_git_clone() {
         ],
     );
     let edition = clone.join("english");
-    let checkpoint = EditorialDraftStore::load(&edition, f.draft.id).unwrap();
-    let after = SourceStructureManager::default()
-        .preview(&edition, &checkpoint, review_id)
-        .unwrap();
-    assert_eq!(after, before);
-    assert_eq!(after.previous[0].pending, "Pending local wording");
-    assert_eq!(after.previous[0].chapter.acceptances.len(), 1);
+    // The capture is immutable evidence and travels; the local pending head does not.
+    let stored_review = EditorialDraftStore::load_review(&edition, review_id).unwrap();
+    assert_eq!(stored_review.checkpoint, f.draft);
     assert_eq!(
-        fs::read_to_string(edition.join("manuscript.md")).unwrap(),
+        EditorialStore::read_snapshot(&edition, &stored_review.external_manuscript).unwrap(),
         "Competing external wording"
     );
+    assert!(
+        !edition
+            .join(format!(".iriebook/translation/drafts/{}.json", f.draft.id))
+            .exists()
+    );
+    assert!(EditorialDraftStore::load(&edition, f.draft.id).is_err());
+    assert_eq!(before.previous[0].pending, "Pending local wording");
+    let opened = EditorialManager::default().open(&edition).unwrap();
+    assert_eq!(opened.state, f.draft.baseline);
+    assert_eq!(opened.chapters[0].working, "Accepted first wording\n");
+    assert_eq!(
+        fs::read_to_string(edition.join("manuscript.md")).unwrap(),
+        saved_manuscript
+    );
+    // A fresh head starts from the saved state, so its pending text is the saved
+    // wording rather than the retired local edit. Correspondence still rebuilds.
+    let reconstructed = EditorialDraftManager::default().start(&edition).unwrap();
+    assert_eq!(reconstructed.baseline, f.draft.baseline);
+    assert_ne!(reconstructed.id, f.draft.id);
+    let refreshed = EditorialDraftManager::default()
+        .refresh(&clone.join("source.md"), &edition, &reconstructed)
+        .unwrap();
+    let checkpoint = refreshed.checkpoint;
+    let resumed_review = refreshed.review.unwrap();
+    let after = SourceStructureManager::default()
+        .preview(&edition, &checkpoint, resumed_review.id)
+        .unwrap();
+    assert_ne!(after.review_id, before.review_id);
+    assert_eq!(after.captured_source, before.captured_source);
+    assert_eq!(after.external_source, before.external_source);
+    assert_eq!(after.source, before.source);
+    assert_eq!(after.alignment, before.alignment);
+    assert_eq!(after.previous.len(), before.previous.len());
+    for (after, before) in after.previous.iter().zip(&before.previous) {
+        assert_eq!(after.chapter, before.chapter);
+        assert_eq!(after.source, before.source);
+        assert_eq!(after.saved, before.saved);
+        assert_eq!(after.pending, before.saved);
+    }
+    assert_eq!(after.previous[0].chapter.acceptances.len(), 1);
 }

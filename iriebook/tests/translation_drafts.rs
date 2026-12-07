@@ -1,6 +1,9 @@
 use iriebook::{
     managers::{editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager},
-    resource_access::{editorial_drafts::EditorialDraftStore, translation_store::TranslationStore},
+    resource_access::{
+        editorial_drafts::EditorialDraftStore, editorial_store::EditorialStore,
+        translation_store::TranslationStore,
+    },
     utilities::{
         editorial::SnapshotId, editorial_drafts::ChapterEdit, translation::EditionManifest,
     },
@@ -472,7 +475,7 @@ fn malformed_checkpoint_is_not_overwritten_by_a_later_edit() {
 }
 
 #[test]
-fn pending_branch_and_refresh_evidence_survive_real_git_clone() {
+fn refresh_evidence_survives_real_git_clone_but_local_draft_heads_do_not() {
     use std::process::Command;
     let f = Fixture::new();
     let run = |directory: &std::path::Path, args: &[&str]| {
@@ -500,6 +503,7 @@ fn pending_branch_and_refresh_evidence_survive_real_git_clone() {
             "Portable pending local",
         )
         .unwrap();
+    let saved_manuscript = fs::read_to_string(f.edition.join("manuscript.md")).unwrap();
     fs::write(
         f.edition.join("manuscript.md"),
         "Portable external revision",
@@ -510,6 +514,9 @@ fn pending_branch_and_refresh_evidence_survive_real_git_clone() {
         .unwrap()
         .review
         .unwrap();
+    // The review preserves the competing revision as immutable evidence. Settle the
+    // working manuscript before the Git save, as a clean library is what clones.
+    fs::write(f.edition.join("manuscript.md"), &saved_manuscript).unwrap();
     run(root, &["add", "."]);
     run(
         root,
@@ -527,32 +534,55 @@ fn pending_branch_and_refresh_evidence_survive_real_git_clone() {
         ],
     );
     let edition = clone.join("english");
-    let resumed = EditorialDraftStore::load(&edition, local.id).unwrap();
-    assert_eq!(resumed, local);
+    // The immutable Refresh review and the snapshots it names travel through Git;
+    // the mutable draft head is local working state and stays behind.
+    let stored_review = EditorialDraftStore::load_review(&edition, review.id).unwrap();
+    assert_eq!(stored_review, review);
+    assert_eq!(stored_review.checkpoint, local);
     assert_eq!(
-        EditorialDraftStore::load_review(&edition, review.id).unwrap(),
-        review
-    );
-    assert_eq!(
-        EditorialDraftManager::default()
-            .texts(&edition, &resumed)
-            .unwrap()[0]
-            .text,
-        "Portable pending local"
-    );
-    assert_eq!(
-        fs::read_to_string(edition.join("manuscript.md")).unwrap(),
+        EditorialStore::read_snapshot(&edition, &stored_review.external_manuscript).unwrap(),
         "Portable external revision"
     );
-    let resolved = EditorialDraftManager::default()
-        .resolve(
+    assert!(
+        !edition
+            .join(format!(".iriebook/translation/drafts/{}.json", local.id))
+            .exists()
+    );
+    assert!(EditorialDraftStore::load(&edition, local.id).is_err());
+    let opened = EditorialManager::default().open(&edition).unwrap();
+    assert_eq!(opened.state, local.baseline);
+    assert_eq!(opened.chapters[0].working, "");
+    assert_eq!(
+        fs::read_to_string(edition.join("manuscript.md")).unwrap(),
+        saved_manuscript
+    );
+    // A clean open starts a fresh head from the committed baseline. The old review
+    // remains bound to the retired head, so a new Refresh is captured for this one.
+    let reconstructed = EditorialDraftManager::default().start(&edition).unwrap();
+    assert_eq!(reconstructed.baseline, local.baseline);
+    assert_ne!(reconstructed.id, local.id);
+    let retyped = EditorialDraftManager::default()
+        .edit(
             &edition,
-            &resumed,
-            review.id,
-            &EditorialDraftManager::default()
-                .texts(&edition, &resumed)
-                .unwrap(),
+            &reconstructed,
+            reconstructed.chapters[0].id,
+            "Portable pending local",
         )
+        .unwrap();
+    fs::write(edition.join("manuscript.md"), "Portable external revision").unwrap();
+    let resumed = EditorialDraftManager::default()
+        .refresh(&clone.join("source.md"), &edition, &retyped)
+        .unwrap();
+    let checkpoint = resumed.checkpoint;
+    let resumed_review = resumed.review.unwrap();
+    assert_eq!(resumed_review.checkpoint, checkpoint);
+    assert_ne!(resumed_review.id, review.id);
+    let edits = EditorialDraftManager::default()
+        .texts(&edition, &checkpoint)
+        .unwrap();
+    assert_eq!(edits[0].text, "Portable pending local");
+    let resolved = EditorialDraftManager::default()
+        .resolve(&edition, &checkpoint, resumed_review.id, &edits)
         .unwrap();
     assert!(!resolved.is_dirty());
     assert_eq!(

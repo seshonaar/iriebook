@@ -561,7 +561,7 @@ fn opening_and_no_heading_adoptions_preserve_exact_source_and_retained_text() {
 }
 
 #[test]
-fn adopted_state_and_next_correspondence_reconstruct_after_real_git_clone() {
+fn adopted_state_and_next_correspondence_rebuild_after_real_git_clone_without_local_heads() {
     let mut f = Fixture::new();
     let review = f.refresh("## Two\nSecond\n\n## Added\nNew source\n");
     let adopted = SourceStructureManager::default()
@@ -610,18 +610,39 @@ fn adopted_state_and_next_correspondence_reconstruct_after_real_git_clone() {
         ],
     );
     let edition = clone.join("edition");
-    let checkpoint = EditorialDraftStore::load(&edition, adopted.id).unwrap();
-    assert_eq!(checkpoint, adopted);
-    assert_eq!(
-        EditorialManager::default().open(&edition).unwrap().state,
-        adopted.baseline
+    // Adopted source structure and immutable Refresh evidence travel; the adopted
+    // branch head itself does not.
+    let stored_review = EditorialDraftStore::load_review(&edition, next_review).unwrap();
+    assert_eq!(stored_review.checkpoint, adopted);
+    assert!(
+        !edition
+            .join(format!(".iriebook/translation/drafts/{}.json", adopted.id))
+            .exists()
     );
-    assert_eq!(
-        SourceStructureManager::default()
-            .preview(&edition, &checkpoint, next_review)
-            .unwrap(),
-        preview
-    );
+    assert!(EditorialDraftStore::load(&edition, adopted.id).is_err());
+    let opened = EditorialManager::default().open(&edition).unwrap();
+    assert_eq!(opened.state, adopted.baseline);
+    assert_eq!(opened.chapters[0].working, "Second wording 🦇\n");
+    assert_eq!(opened.chapters[1].working, "");
+    // A fresh head starts from the committed adopted state. Re-observing the
+    // cloned source gives a new review bound to that head.
+    let reconstructed = EditorialDraftManager::default().start(&edition).unwrap();
+    assert_eq!(reconstructed.baseline, adopted.baseline);
+    assert_ne!(reconstructed.id, adopted.id);
+    let refreshed = EditorialDraftManager::default()
+        .refresh(&clone.join("source.md"), &edition, &reconstructed)
+        .unwrap();
+    let checkpoint = refreshed.checkpoint;
+    let resumed_review = refreshed.review.unwrap();
+    let after = SourceStructureManager::default()
+        .preview(&edition, &checkpoint, resumed_review.id)
+        .unwrap();
+    assert_ne!(after.review_id, preview.review_id);
+    assert_eq!(after.captured_source, preview.captured_source);
+    assert_eq!(after.external_source, preview.external_source);
+    assert_eq!(after.source, preview.source);
+    assert_eq!(after.previous, preview.previous);
+    assert_eq!(after.alignment, preview.alignment);
 }
 
 #[test]
