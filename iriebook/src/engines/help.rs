@@ -143,6 +143,16 @@ mod tests {
     }
 
     #[test]
+    fn bundled_guide_documents_the_isbn_barcode() {
+        let html = render_authoring_guide();
+        assert!(html.contains("ISBN barcode"));
+        assert!(html.contains("ISBN-10 and ISBN-13"));
+        assert!(html.contains("never appears on the ebook front"));
+        assert!(html.contains("ISBNBarcode"));
+        assert!(html.contains("missing or invalid ISBN"));
+    }
+
+    #[test]
     fn bundled_guide_documents_blurb_alignment_tags() {
         let html = render_authoring_guide();
         for tag in ["[left]", "[center]", "[right]", "[justify]"] {

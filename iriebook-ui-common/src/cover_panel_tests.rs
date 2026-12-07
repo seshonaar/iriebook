@@ -612,6 +612,30 @@ fn cover_yaml_fields_and_volume_display_reach_the_merge() {
 }
 
 #[test]
+fn metadata_isbn_reaches_the_merge_and_changes_freshness() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    std::fs::write(
+        directory.path().join("metadata.yaml"),
+        "title: Synthetic Title\nauthor: Synthetic Author\nidentifier:\n  - scheme: ISBN-13\n    text: 978-0-306-40615-7\n",
+    )
+    .unwrap();
+
+    let merge = merge_fields(&book).unwrap();
+    assert_eq!(merge.isbn.as_deref(), Some("978-0-306-40615-7"));
+    let first = CoverMetadataSnapshot::from(&merge).digest();
+
+    std::fs::write(
+        directory.path().join("metadata.yaml"),
+        "title: Synthetic Title\nauthor: Synthetic Author\nidentifier:\n  - scheme: ISBN-13\n    text: 978-0-00-000000-2\n",
+    )
+    .unwrap();
+    let changed = merge_fields(&book).unwrap();
+    assert_eq!(changed.isbn.as_deref(), Some("978-0-00-000000-2"));
+    assert_ne!(first, CoverMetadataSnapshot::from(&changed).digest());
+}
+
+#[test]
 fn invalid_cover_yaml_is_an_actionable_failure() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
@@ -957,8 +981,7 @@ fn a_stored_wrap_preview_is_matched_to_its_profile() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-    let profile_dir =
-        cover_artifacts::profile_wrap_dir(&book, Draft2Digital, true).unwrap();
+    let profile_dir = cover_artifacts::profile_wrap_dir(&book, Draft2Digital, true).unwrap();
     let path = profile_dir.join("wrap-preview.pdf");
     std::fs::write(&path, b"pdf").unwrap();
 
@@ -1129,16 +1152,16 @@ fn the_profile_page_count_refreshes_without_saving_the_print_setup() {
     assert_eq!(first.setup.unwrap().page_count, Some(17));
 
     write_pdf(&path, 23);
-    assert_eq!(
-        read_profile_page_count(&book, Bookbite).unwrap(),
-        Some(23)
-    );
+    assert_eq!(read_profile_page_count(&book, Bookbite).unwrap(), Some(23));
 
     let refreshed = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
     assert_eq!(refreshed.detected_page_count, Some(23));
     assert_eq!(refreshed.setup.unwrap().page_count, Some(23));
     assert_eq!(
-        load_cover_config(&book).unwrap().unwrap().interior_page_count,
+        load_cover_config(&book)
+            .unwrap()
+            .unwrap()
+            .interior_page_count,
         Some(320),
         "refreshing the environment value must not save the print setup"
     );

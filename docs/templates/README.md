@@ -55,12 +55,24 @@ the selected edition and the book's `cover.yaml`:
   `SideVolumeDisplay` in `cover.yaml` wins; otherwise the trailing Roman
   numeral of **VolumeDisplay** is used (`CARTEA XVII` → `XVII`), otherwise the
   raw numeric **Volume** is Romanised (`17` → `XVII`).
+- **ISBNBarcode** is an optional image field. IrieBook generates it for the
+  paperback wrap when `metadata.yaml` has a valid ISBN-10 or ISBN-13; an
+  ISBN-10 is converted to its 978 ISBN-13 form. Missing or invalid ISBNs omit
+  the field, so the frame stays blank. It is never supplied to the ebook front
+  and cannot be set from `cover.yaml`.
 
 The blurb sits on a **Back Blurb Support** panel: a black, feathered,
 40%-opacity rectangle authored with a 44 pt gap around the text. IrieBook fits
 the merged blurb and resizes only the panel, so the design keeps ownership of
 the fill, opacity, feather, and gap. Blurb text remains vector in the print
 PDF; DesignCraft flattens the soft panel into the background image.
+
+The **ISBN Barcode** frame is 115 × 60 pt at the back cover's bottom-left
+corner (15 mm from the left trim, 5 mm above the bottom trim). It is the
+top-most item in the back group, above the blurb; IrieBook does not resize the
+blurb frame or reserve space in it. The generated tile is 920 × 480 px,
+40.57 × 21.17 mm, with 60%-height EAN-13 bars, the ISBN caption above, and the
+standard human-readable digits below.
 
 **Series** sits at the top of the front; **VolumeDisplay** sits above the title.
 On the spine, **SideVolumeDisplay** runs between the author and the title.
@@ -88,7 +100,8 @@ Imprint: Editura Exemplu
 Then add `<<Tagline>>` or `<<Imprint>>` to your template wherever you want
 them. Names must start with a letter and may use letters, digits, `_` and `-`;
 reserved edition names (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and the
-two artwork names cannot be used. The editor saves every value as text, so a
+artwork/barcode names (`FrontArtwork`, `WrapArtwork`, `ISBNBarcode`) cannot be
+used. The editor saves every value as text, so a
 number-looking tagline stays text. If you hand-edit the file, scalar numbers and
 booleans are accepted and coerced, and nested values are refused. A hand-edited
 file can still be used, but saving from the Cover tab replaces it and does not

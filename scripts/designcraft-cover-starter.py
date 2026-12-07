@@ -244,8 +244,8 @@ def build(out: Path, art: Path):
             command("data.source.select", name="IrieBook sample fields.csv",
                     base64=base64.b64encode(
                         b"Title,Series,VolumeDisplay,SideVolumeDisplay,Author,Blurb,"
-                        b"FrontArtwork,WrapArtwork\n"
-                        b"Example,Example,Cartea I,IV,Example,Example,,\n"
+                        b"FrontArtwork,WrapArtwork,ISBNBarcode\n"
+                        b"Example,Example,Cartea I,IV,Example,Example,,,\n"
                     ).decode()),
         ])
 
@@ -298,6 +298,23 @@ def build(out: Path, art: Path):
             caps=False, space_after=8, hyphenate=False,
         )
         doc.apply([command("object.rename", id=blurb, name="Back Blurb")])
+
+        # The ISBN barcode owns the back bottom-left corner and sits above the
+        # blurb. Its frame is 115 x 60 pt, the exact size of the 60%-height
+        # 920 x 480 px tile generated at 576 dpi. Omitting the merge field
+        # leaves the frame blank, so books without an ISBN get no white box.
+        barcode_rect = [45, 573.8268, 160, 633.8268]
+        barcode = doc.apply([command(
+            "frame.create", rect=barcode_rect, content="graphic"
+        )])[0]["id"]
+        doc.apply([
+            command("object.stroke", ids=[barcode], swatch="[None]"),
+            command("object.rename", id=barcode, name="ISBN Barcode"),
+            command("data.placeholder.add", field="ISBNBarcode", role="image",
+                    item=barcode),
+            command("object.fittingOptions", ids=[barcode], autoFit=True,
+                    fitting="fillProportionally", align=4),
+        ])
 
         picture = doc.apply([command(
             "frame.create",
@@ -370,7 +387,7 @@ def build(out: Path, art: Path):
         ])
 
         for role, ids in [
-            ("back", [back_panel, blurb_support, blurb]),
+            ("back", [back_panel, blurb_support, blurb, barcode]),
             ("front", [picture, series, volume_title, author_shadow, author]),
             ("spine", [spine_title, spine_volume_shadow, spine_volume,
                        spine_author_shadow, spine_author]),

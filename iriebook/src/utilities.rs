@@ -26,6 +26,7 @@ pub mod editorial_drafts;
 pub mod editorial_retention;
 pub mod error;
 pub mod hash;
+pub mod isbn;
 pub mod knowledge_import;
 pub mod knowledge_revision;
 pub mod print_cover;

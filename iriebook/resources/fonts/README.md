@@ -18,3 +18,6 @@ AppImage user must copy the `*.ttf` files to the user font folder.
 
 Licenses travel with the files: `OFL-Cinzel.txt` and
 `OFL-PlayfairDisplaySC.txt`.
+
+`LiberationSans-Regular.ttf` is compiled into the ISBN barcode renderer and is
+not installed as a system font. Its licence is `OFL-Liberation.txt`.

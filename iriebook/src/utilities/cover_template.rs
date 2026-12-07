@@ -12,6 +12,11 @@ pub const FRONT_ARTWORK_PANEL_NAME: &str = "Replace this picture";
 pub const FRONT_ARTWORK_FIELD: &str = "FrontArtwork";
 pub const WRAP_ARTWORK_FIELD: &str = "WrapArtwork";
 
+/// Optional ISBN barcode image slot. Present only when the book has a valid
+/// ISBN, so designs without the slot keep working.
+pub const ISBN_BARCODE_FIELD: &str = "ISBNBarcode";
+pub const ISBN_BARCODE_PANEL_NAME: &str = "ISBN Barcode";
+
 /// The blurb text frame and the translucent support panel behind it.
 ///
 /// The design owns the support's fill, opacity, feather, and the gap around the

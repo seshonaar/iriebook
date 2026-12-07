@@ -541,7 +541,8 @@ fn bundled_cover_starter_is_a_conformant_template() {
             ("Author", 4),
             ("Blurb", 1),
             ("FrontArtwork", 1),
-            ("WrapArtwork", 1)
+            ("WrapArtwork", 1),
+            ("ISBNBarcode", 1)
         ]
     );
     assert!(
@@ -565,6 +566,61 @@ fn bundled_cover_starter_is_a_conformant_template() {
 #[cfg(unix)]
 #[test]
 #[ignore = "requires designcraft-cli and the starter fonts"]
+fn bundled_starter_places_a_generated_isbn_barcode_in_the_back_corner() {
+    use crate::resource_access::barcode::render_isbn_barcode;
+    use crate::utilities::isbn::Isbn;
+
+    let directory = tempfile::tempdir().unwrap();
+    let barcode = directory.path().join("isbn-barcode.png");
+    render_isbn_barcode(&Isbn::parse("978-0-306-40615-7").unwrap(), &barcode).unwrap();
+    let artwork = directory.path().join("front.png");
+    image::RgbaImage::from_pixel(300, 450, image::Rgba([40, 20, 10, 255]))
+        .save(&artwork)
+        .unwrap();
+
+    let template =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/cover-starter.designcraft");
+    let cli = DesignCraftCli::new(DEFAULT_EXECUTABLE);
+    let mut merge = CoverMergeFields::new("Moonlit Blood", "Jane Doe")
+        .with_blurb("A kingdom without a king.")
+        .with_isbn("978-0-306-40615-7")
+        .with_isbn_barcode(&barcode);
+    merge.front_artwork = Some(artwork.clone());
+    merge.wrap_artwork = Some(artwork.clone());
+
+    let with_barcode = directory.path().join("with-barcode.png");
+    cli.render_front_png(&template, &with_barcode, &merge, 2)
+        .unwrap();
+    let with_barcode = image::open(with_barcode).unwrap().to_rgb8();
+
+    // Authored barcode slot [45, 573.8268, 160, 633.8268] plus the 9 pt bleed.
+    let inside = |image: &image::RgbImage, x: u32, y: u32| {
+        let pixel = image.get_pixel(x, y);
+        pixel[0] > 240 && pixel[1] > 240 && pixel[2] > 240
+    };
+    assert!(
+        inside(&with_barcode, 110, 1170),
+        "the generated tile's white padding must appear in the slot"
+    );
+    assert!(
+        !inside(&with_barcode, 100, 1226),
+        "the barcode must not turn the surrounding back cover white"
+    );
+
+    merge.isbn_barcode = None;
+    let without_barcode = directory.path().join("without-barcode.png");
+    cli.render_front_png(&template, &without_barcode, &merge, 2)
+        .unwrap();
+    let without_barcode = image::open(without_barcode).unwrap().to_rgb8();
+    assert!(
+        !inside(&without_barcode, 110, 1170),
+        "a book without an ISBN must not gain a white barcode box"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+#[ignore = "requires designcraft-cli and the starter fonts"]
 fn bundled_starter_renders_both_pdf_profile_trims() {
     use crate::utilities::print_cover::{PaperbackWrapSpec, SpineWidth};
     use crate::utilities::types::PdfPageProfile;
@@ -576,8 +632,16 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
     let inspection = cli.inspect_template(&template).unwrap();
     let baseline =
         crate::engines::print_cover::authored_template_baseline(&inspection.facts()).unwrap();
+    let barcode = directory.path().join("isbn-barcode.png");
+    crate::resource_access::barcode::render_isbn_barcode(
+        &crate::utilities::isbn::Isbn::parse("978-0-306-40615-7").unwrap(),
+        &barcode,
+    )
+    .unwrap();
     let merge = CoverMergeFields::new("A Book", "An Author")
-        .with_blurb("[justify] A short **bold** blurb.\n[right] The end.");
+        .with_blurb("[justify] A short **bold** blurb.\n[right] The end.")
+        .with_isbn("978-0-306-40615-7")
+        .with_isbn_barcode(&barcode);
     for profile in PdfPageProfile::ALL {
         let geometry = calculate_paperback_wrap(&PaperbackWrapSpec::perfect_bound(
             profile.trim_mm(),
@@ -603,6 +667,9 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
             .unwrap();
         assert_eq!(rendered.overset_stories, 0);
         assert!(rendered.validation.valid, "{:?}", rendered.validation);
+        if let Ok(proof) = std::env::var("BARCODE_WRAP_PROOF") {
+            std::fs::copy(&output, format!("{proof}-{}.pdf", profile.path_key())).unwrap();
+        }
     }
 }
 
@@ -1003,6 +1070,20 @@ fn merge_payload_keeps_edition_fields_above_colliding_extras() {
     assert_eq!(row["VolumeDisplay"], "CARTEA I");
     assert_eq!(row["SideVolumeDisplay"], "I");
     assert_eq!(row["Tagline"], "Night");
+}
+
+#[test]
+fn merge_payload_includes_the_barcode_path_only_when_one_was_generated() {
+    let merge = CoverMergeFields::new("Title", "Author");
+    let row = &prepare_merge(&merge).unwrap().row["rows"][0];
+    assert!(
+        row.get("ISBNBarcode").is_none(),
+        "an omitted optional image field must not be reported as a missing image"
+    );
+
+    let with_barcode = merge.with_isbn_barcode(std::path::PathBuf::from("/tmp/isbn-barcode.png"));
+    let row = &prepare_merge(&with_barcode).unwrap().row["rows"][0];
+    assert_eq!(row["ISBNBarcode"], "/tmp/isbn-barcode.png");
 }
 
 #[test]

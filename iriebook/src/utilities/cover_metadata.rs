@@ -1,12 +1,14 @@
 //! Pure edition-metadata to cover-merge-field mapping.
 
+use crate::utilities::cover_template::ISBN_BARCODE_FIELD;
+use crate::utilities::isbn::Isbn;
 use crate::utilities::types::BookMetadata;
 use std::collections::BTreeMap;
 
 pub const COVER_FIELDS_FILE: &str = "cover.yaml";
 pub const VOLUME_DISPLAY_FIELD: &str = "VolumeDisplay";
 pub const SIDE_VOLUME_DISPLAY_FIELD: &str = "SideVolumeDisplay";
-const RESERVED_FIELDS: [&str; 7] = [
+const RESERVED_FIELDS: [&str; 8] = [
     "Title",
     "Series",
     "Volume",
@@ -14,6 +16,7 @@ const RESERVED_FIELDS: [&str; 7] = [
     "Blurb",
     crate::utilities::cover_template::FRONT_ARTWORK_FIELD,
     crate::utilities::cover_template::WRAP_ARTWORK_FIELD,
+    ISBN_BARCODE_FIELD,
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -23,6 +26,9 @@ pub struct CoverMergeFields {
     pub volume: Option<String>,
     pub author: String,
     pub blurb: Option<String>,
+    /// A validated ISBN-13 display form taken from `metadata.yaml`, when one is
+    /// present. This is metadata and participates in freshness snapshots.
+    pub isbn: Option<String>,
     /// Book-local cover fields from `cover.yaml`, keyed by their exact
     /// DesignCraft merge-field names.
     pub extras: BTreeMap<String, String>,
@@ -31,6 +37,9 @@ pub struct CoverMergeFields {
     /// not enter metadata snapshots.
     pub front_artwork: Option<std::path::PathBuf>,
     pub wrap_artwork: Option<std::path::PathBuf>,
+    /// Generated for the wrap only when `isbn` is present. Never stored as book
+    /// data and never part of the metadata snapshot.
+    pub isbn_barcode: Option<std::path::PathBuf>,
 }
 
 impl CoverMergeFields {
@@ -41,9 +50,11 @@ impl CoverMergeFields {
             volume: None,
             author: author.into(),
             blurb: None,
+            isbn: None,
             extras: BTreeMap::new(),
             front_artwork: None,
             wrap_artwork: None,
+            isbn_barcode: None,
         }
     }
 
@@ -54,9 +65,11 @@ impl CoverMergeFields {
             volume: metadata.group_position.map(|position| position.to_string()),
             author: metadata.author.clone(),
             blurb,
+            isbn: isbn_from_metadata(metadata),
             extras: BTreeMap::new(),
             front_artwork: None,
             wrap_artwork: None,
+            isbn_barcode: None,
         }
     }
 
@@ -72,6 +85,16 @@ impl CoverMergeFields {
 
     pub fn with_blurb(mut self, blurb: impl Into<String>) -> Self {
         self.blurb = Some(blurb.into());
+        self
+    }
+
+    pub fn with_isbn(mut self, isbn: impl Into<String>) -> Self {
+        self.isbn = Some(isbn.into());
+        self
+    }
+
+    pub fn with_isbn_barcode(mut self, path: impl Into<std::path::PathBuf>) -> Self {
+        self.isbn_barcode = Some(path.into());
         self
     }
 
@@ -125,6 +148,29 @@ impl CoverMergeFields {
         }
         Ok(())
     }
+}
+
+/// Pick the first valid ISBN from metadata identifiers whose scheme names an
+/// ISBN. Prefer a hyphenated ISBN-13 display form when both forms are present.
+fn isbn_from_metadata(metadata: &BookMetadata) -> Option<String> {
+    let parsed: Vec<Isbn> = metadata
+        .identifier
+        .iter()
+        .flatten()
+        .filter(|identifier| {
+            identifier
+                .scheme
+                .as_deref()
+                .is_some_and(|scheme| scheme.to_ascii_lowercase().contains("isbn"))
+        })
+        .filter_map(|identifier| identifier.text.as_deref())
+        .filter_map(|text| Isbn::parse(text).ok())
+        .collect();
+    parsed
+        .iter()
+        .find(|isbn| isbn.display().contains('-'))
+        .or_else(|| parsed.first())
+        .map(|isbn| isbn.display().to_string())
 }
 
 fn trailing_roman_numeral(text: &str) -> Option<String> {

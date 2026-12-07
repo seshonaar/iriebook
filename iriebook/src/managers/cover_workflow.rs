@@ -9,6 +9,7 @@ use crate::engines::print_cover::{
     check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
     spine_frames_from_facts, wrap_transform_plan,
 };
+use crate::resource_access::barcode;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_artwork::{self, StagedArtwork};
 use crate::resource_access::cover_store::{
@@ -27,6 +28,7 @@ use crate::utilities::cover_storage::{
 };
 use crate::utilities::cover_template::front_artwork;
 use crate::utilities::error::IrieBookError;
+use crate::utilities::isbn::Isbn;
 use crate::utilities::print_cover::{
     Bleed, InteriorFacts, PaperTrim, PaperbackBinding, PaperbackWrapSpec, PrintCoverError,
     SpineFrameProblemKind, SpineWidth, TemplateBaseline,
@@ -467,6 +469,33 @@ impl CoverWorkflow {
         let mut merge = merge.clone();
         merge.front_artwork = front_artwork;
         merge.wrap_artwork = wrap_artwork;
+
+        // The barcode is a wrap-only render input. Its tempdir lives until the
+        // renderer has read the PNG and written the PDF; nothing about it is
+        // stored as book data.
+        let barcode_dir = tempfile::Builder::new()
+            .prefix("iriebook-isbn-barcode-")
+            .tempdir()
+            .map_err(|error| {
+                CoverWorkflowError::RenderFailed(format!(
+                    "could not prepare the ISBN barcode: {error}"
+                ))
+            })?;
+        if let Some(display) = merge.isbn.clone() {
+            let isbn = Isbn::parse(&display).map_err(|error| {
+                CoverWorkflowError::RenderFailed(format!(
+                    "metadata ISBN {display:?} is not usable: {error}"
+                ))
+            })?;
+            let path = barcode_dir.path().join("isbn-barcode.png");
+            barcode::render_isbn_barcode(&isbn, &path).map_err(|error| {
+                CoverWorkflowError::RenderFailed(format!(
+                    "could not render the ISBN barcode: {error}"
+                ))
+            })?;
+            merge.isbn_barcode = Some(path);
+        }
+
         let temporary =
             cover_artifacts::temporary_sibling(book_path, destination).map_err(resource_error)?;
         let render = match self.wrap.render_wrap_pdf(

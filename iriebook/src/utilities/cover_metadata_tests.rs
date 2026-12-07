@@ -1,5 +1,5 @@
 use super::CoverMergeFields;
-use crate::utilities::types::BookMetadata;
+use crate::utilities::types::{BookMetadata, Identifier};
 
 #[test]
 fn maps_edition_metadata_to_merge_fields_with_explicit_optional_values() {
@@ -18,6 +18,72 @@ fn maps_edition_metadata_to_merge_fields_with_explicit_optional_values() {
     assert_eq!(fields.volume.as_deref(), Some("3"));
     assert_eq!(fields.blurb.as_deref(), Some("A blurb."));
     assert!(fields.validate().is_ok());
+}
+
+#[test]
+fn maps_a_valid_isbn_identifier_and_prefers_a_hyphenated_isbn13() {
+    let metadata = BookMetadata {
+        title: "Synthetic Title".to_string(),
+        author: "Synthetic Author".to_string(),
+        identifier: Some(vec![
+            Identifier {
+                scheme: Some("ISBN-10".to_string()),
+                text: Some("0-306-40615-2".to_string()),
+            },
+            Identifier {
+                scheme: Some("ISBN-13".to_string()),
+                text: Some("978-0-306-40615-7".to_string()),
+            },
+        ]),
+        ..BookMetadata::default()
+    };
+    let fields = CoverMergeFields::from_metadata(&metadata, None);
+    assert_eq!(fields.isbn.as_deref(), Some("978-0-306-40615-7"));
+}
+
+#[test]
+fn converts_a_lone_isbn10_identifier_to_the_978_display() {
+    let metadata = BookMetadata {
+        title: "Synthetic Title".to_string(),
+        author: "Synthetic Author".to_string(),
+        identifier: Some(vec![Identifier {
+            scheme: Some("ISBN".to_string()),
+            text: Some("0-306-40615-2".to_string()),
+        }]),
+        ..BookMetadata::default()
+    };
+    let fields = CoverMergeFields::from_metadata(&metadata, None);
+    assert_eq!(fields.isbn.as_deref(), Some("978-0-306-40615-7"));
+}
+
+#[test]
+fn ignores_non_isbn_schemes_and_invalid_isbn_text() {
+    let metadata = BookMetadata {
+        title: "Synthetic Title".to_string(),
+        author: "Synthetic Author".to_string(),
+        identifier: Some(vec![
+            Identifier {
+                scheme: Some("DOI".to_string()),
+                text: Some("978-0-306-40615-7".to_string()),
+            },
+            Identifier {
+                scheme: Some("ISBN-13".to_string()),
+                text: Some("9780306406158".to_string()),
+            },
+        ]),
+        ..BookMetadata::default()
+    };
+    let fields = CoverMergeFields::from_metadata(&metadata, None);
+    assert!(fields.isbn.is_none());
+}
+
+#[test]
+fn cover_yaml_cannot_override_the_barcode_field() {
+    assert!(
+        super::parse_cover_extras("ISBNBarcode: /tmp/override.png")
+            .unwrap_err()
+            .contains("reserved")
+    );
 }
 
 #[test]

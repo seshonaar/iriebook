@@ -216,8 +216,10 @@ fn any_snapshot_change_is_out_of_date() {
 fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
     let merge = crate::utilities::cover_metadata::CoverMergeFields::new("Title", "Author")
         .with_extra("VolumeDisplay", "CARTEA I")
-        .with_extra("Tagline", "Night");
+        .with_extra("Tagline", "Night")
+        .with_isbn("978-0-306-40615-7");
     let snapshot = CoverMetadataSnapshot::from(&merge);
+    assert_eq!(snapshot.isbn, "978-0-306-40615-7");
     assert_eq!(
         snapshot.extras.get("VolumeDisplay").map(String::as_str),
         Some("CARTEA I")
@@ -235,9 +237,17 @@ fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
     let changed = CoverMetadataSnapshot::from(
         &crate::utilities::cover_metadata::CoverMergeFields::new("Title", "Author")
             .with_extra("VolumeDisplay", "CARTEA II")
-            .with_extra("Tagline", "Night"),
+            .with_extra("Tagline", "Night")
+            .with_isbn("978-0-306-40615-7"),
     );
     assert_ne!(digest, changed.digest());
+    let changed_isbn = CoverMetadataSnapshot::from(
+        &crate::utilities::cover_metadata::CoverMergeFields::new("Title", "Author")
+            .with_extra("VolumeDisplay", "CARTEA I")
+            .with_extra("Tagline", "Night")
+            .with_isbn("978-0-306-40615-8"),
+    );
+    assert_ne!(digest, changed_isbn.digest());
     assert_eq!(digest, snapshot.digest(), "the digest must be stable");
 
     let legacy: CoverMetadataSnapshot = serde_json::from_str(
@@ -245,6 +255,7 @@ fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
     )
     .unwrap();
     assert!(legacy.extras.is_empty());
+    assert!(legacy.isbn.is_empty());
 }
 
 #[test]

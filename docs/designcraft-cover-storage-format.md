@@ -109,6 +109,7 @@ single top-level design reference.
         "volume": "",
         "author": "…",
         "blurb": "",
+        "isbn": "",
         "extras": { "VolumeDisplay": "CARTEA I" }
       }
     }
@@ -117,10 +118,12 @@ single top-level design reference.
 ```
 
 `last_export` is `null` before the first successful export. Optional metadata is
-stored as an explicit empty string, matching the render contract. `extras` is a
-serde-defaulted map of scalar `cover.yaml` fields; older version-1 snapshots
-without it parse as empty. It participates in snapshot equality, so changing
-`cover.yaml` or the blurb marks an existing export out of date. Printer,
+stored as an explicit empty string, matching the render contract. `isbn` holds
+the validated ISBN-13 display form, or an empty string; the serde default keeps
+older snapshots parseable. `extras` is a serde-defaulted map of scalar
+`cover.yaml` fields; older version-1 snapshots without it parse as empty. Both
+participate in snapshot equality, so changing `cover.yaml`, the blurb, or the
+ISBN marks an existing export out of date. Printer,
 interior paper, cover stock, and finish are free-form operator labels. They may
 be omitted from a hand-written config (serde default empty) or present as empty
 strings until a preset catalog exists; they are recorded and snapshot-compared

@@ -64,6 +64,10 @@ live in `utilities/print_cover.rs`.
   `SideVolumeDisplay` is always present: an explicit `cover.yaml` value wins,
   otherwise a trailing Roman numeral from `VolumeDisplay` or the Romanised raw
   volume is used.
+- `FrontArtwork` and `WrapArtwork` are always present image fields. The optional
+  `ISBNBarcode` image field is present only when a valid ISBN generated a tile;
+  omit the key when absent. An empty image path counts as a missing image,
+  while an omitted optional key leaves the frame blank.
 - `frame.create` creates a text frame and story with
   `{rect, content: "text", text: "<<Title>>"}`; omit `text` for an empty frame.
 - Create a background rectangle with `frame.create {rect, content: "unassigned"}`

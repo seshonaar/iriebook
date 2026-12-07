@@ -177,7 +177,15 @@ struct FakeWrap {
     valid: bool,
     overset_stories: u32,
     overset_details: Vec<String>,
-    captured: Arc<Mutex<Option<(Option<std::path::PathBuf>, Option<std::path::PathBuf>)>>>,
+    captured: Arc<Mutex<Option<CapturedWrapMerge>>>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct CapturedWrapMerge {
+    front: Option<std::path::PathBuf>,
+    wrap: Option<std::path::PathBuf>,
+    barcode_path: Option<std::path::PathBuf>,
+    barcode_size: Option<(u32, u32)>,
 }
 impl DesignCraftWrapRenderer for FakeWrap {
     fn render_wrap_pdf(
@@ -188,8 +196,16 @@ impl DesignCraftWrapRenderer for FakeWrap {
         _inspection: &DesignCraftInspection,
         _plan: &crate::utilities::print_cover::WrapTransformPlan,
     ) -> Result<DesignCraftWrapRender, IrieBookError> {
-        *self.captured.lock().unwrap() =
-            Some((merge.front_artwork.clone(), merge.wrap_artwork.clone()));
+        let barcode_size = merge
+            .isbn_barcode
+            .as_ref()
+            .and_then(|path| image::image_dimensions(path).ok());
+        *self.captured.lock().unwrap() = Some(CapturedWrapMerge {
+            front: merge.front_artwork.clone(),
+            wrap: merge.wrap_artwork.clone(),
+            barcode_path: merge.isbn_barcode.clone(),
+            barcode_size,
+        });
         std::fs::write(output, b"%PDF-1.4\n").unwrap();
         Ok(DesignCraftWrapRender {
             path: output.to_path_buf(),
@@ -829,18 +845,24 @@ fn a_full_wrap_prints_alone_unless_the_front_is_opted_in() {
         snapshot.wrap_artwork_sha256,
         crate::utilities::hash::sha256_hex_bytes(b"wrap")
     );
-    let (front, wrap) = captured.lock().unwrap().clone().expect("captured merge");
-    assert!(front.is_none(), "the full wrap must print alone by default");
-    assert_eq!(wrap.unwrap().file_name().unwrap(), "wrap.jpg");
+    let first_merge = captured.lock().unwrap().clone().expect("captured merge");
+    assert!(
+        first_merge.front.is_none(),
+        "the full wrap must print alone by default"
+    );
+    assert_eq!(first_merge.wrap.unwrap().file_name().unwrap(), "wrap.jpg");
 
     let mut config = load_cover_config(&book).unwrap().unwrap();
     config.print_setup.use_front_artwork_on_wrap = true;
     save_cover_config(&book, &config).unwrap();
 
     workflow.export_wrap(&book, &merge, Some(320)).unwrap();
-    let (front, wrap) = captured.lock().unwrap().clone().expect("captured merge");
-    assert_eq!(front.unwrap().file_name().unwrap(), "front.jpg");
-    assert_eq!(wrap.unwrap().file_name().unwrap(), "wrap.jpg");
+    let second_merge = captured.lock().unwrap().clone().expect("captured merge");
+    assert_eq!(
+        second_merge.front.unwrap().file_name().unwrap(),
+        "front.jpg"
+    );
+    assert_eq!(second_merge.wrap.unwrap().file_name().unwrap(), "wrap.jpg");
     let snapshot = load_cover_config(&book)
         .unwrap()
         .unwrap()
@@ -855,4 +877,68 @@ fn a_full_wrap_prints_alone_unless_the_front_is_opted_in() {
         snapshot.wrap_artwork_sha256,
         crate::utilities::hash::sha256_hex_bytes(b"wrap")
     );
+}
+
+#[test]
+fn wrap_renders_the_barcode_only_when_the_merge_has_an_isbn() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let captured = Arc::new(Mutex::new(None));
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            valid: true,
+            captured: captured.clone(),
+            ..Default::default()
+        },
+    );
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+
+    workflow.export_wrap(&book, &merge, Some(320)).unwrap();
+    assert!(
+        captured
+            .lock()
+            .unwrap()
+            .clone()
+            .unwrap()
+            .barcode_path
+            .is_none(),
+        "a book without an ISBN must not gain a barcode"
+    );
+
+    let with_isbn = merge.clone().with_isbn("978-0-306-40615-7");
+    workflow.export_wrap(&book, &with_isbn, Some(320)).unwrap();
+    let captured = captured.lock().unwrap().clone().expect("captured merge");
+    let path = captured.barcode_path.expect("barcode render input");
+    assert_eq!(path.file_name().unwrap(), "isbn-barcode.png");
+    assert_eq!(captured.barcode_size, Some((920, 480)));
+
+    let snapshot = load_cover_config(&book)
+        .unwrap()
+        .unwrap()
+        .last_export
+        .unwrap()
+        .snapshot;
+    assert_eq!(snapshot.metadata.isbn, "978-0-306-40615-7");
+}
+
+#[test]
+fn an_invalid_merge_isbn_fails_before_the_wrap_renderer_runs() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let captured = Arc::new(Mutex::new(None));
+    let workflow = workflow(
+        directory.path(),
+        FakeWrap {
+            valid: true,
+            captured: captured.clone(),
+            ..Default::default()
+        },
+    );
+    let merge =
+        CoverMergeFields::new("Synthetic Title", "Synthetic Author").with_isbn("not-an-isbn");
+
+    let error = workflow.preview_wrap(&book, &merge, Some(320)).unwrap_err();
+    assert_eq!(error.code(), "render_failed", "{error}");
+    assert!(captured.lock().unwrap().is_none());
 }

@@ -20,6 +20,7 @@
 pub mod archive;
 pub mod assessment_store;
 pub(crate) mod atomic_write;
+pub mod barcode;
 pub mod book_language;
 pub mod calibre;
 pub mod chapter_operations;

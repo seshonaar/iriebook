@@ -655,6 +655,7 @@ The Rider's Rebellion
 <p>A design is shared by the workspace: editing it in DesignCraft updates every book that names it on the next preview or export. Each book keeps only its own pictures and values.</p>
 <p>Title, series, and author come from the edition's metadata. The back-cover blurb comes from <code>blurb.md</code>, which the translation <strong>Metadata</strong> chapter edits along with the other reader-facing text. For extra cover values, use <strong>Custom variables</strong> in the Cover tab and put the matching <code>&lt;&lt;Name&gt;&gt;</code> field in the design — for example <code>VolumeDisplay</code> or <code>Tagline</code>.</p>
 <p>With the bundled starter, the spine carries the author, the volume line, and the title. The spine volume uses <code>SideVolumeDisplay</code>: set it under <strong>Custom variables</strong> for an exact value such as <code>SideVolumeDisplay: IV</code>, or let it take the Roman numeral from <code>VolumeDisplay</code> (so <code>VolumeDisplay: CARTEA XVII</code> puts <strong>XVII</strong> on the spine). Each value keeps the same treatment as its front-cover counterpart.</p>
+<p>When <code>metadata.yaml</code> has a valid ISBN, the paperback wrap also gets an ISBN barcode in the back cover's bottom-left corner. The <code>ISBN 978-…</code> line sits above the bars and the standard EAN digits below; the barcode sits on top of the blurb area. Both ISBN-10 and ISBN-13 work — an ISBN-10 is converted to its 978 ISBN-13 form. A missing or invalid ISBN simply leaves the corner empty, and the barcode never appears on the ebook front. The bundled starter already includes the slot; a custom design can bind an image field named <code>ISBNBarcode</code>.</p>
 
 <h3>Format the back-cover blurb</h3>
 <p>The blurb is the only cover field with rich-text markup today. Start a paragraph with one alignment tag:</p>
@@ -780,6 +781,7 @@ identifier:
         <tr><td>Series stars on title</td><td><code>belongs-to-collection</code> + <code>group-position</code></td></tr>
         <tr><td>Word replacements</td><td>Use Edit Metadata in Irie</td></tr>
         <tr><td>ISBN on copyright</td><td><code>identifier:</code> with scheme + text in <code>metadata.yaml</code></td></tr>
+        <tr><td>ISBN barcode on the wrap</td><td>a valid <code>identifier:</code> with an ISBN scheme in <code>metadata.yaml</code></td></tr>
     </tbody>
 </table>
 

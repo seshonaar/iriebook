@@ -16,7 +16,7 @@ use crate::utilities::cover_rich_text::{
     ParagraphAlignment, RICH_TEXT_FIELDS, RichText, parse as parse_rich_text,
 };
 use crate::utilities::cover_template::{
-    FRONT_ARTWORK_FIELD, TemplateFacts, TemplateField, TemplatePanelFact,
+    FRONT_ARTWORK_FIELD, ISBN_BARCODE_FIELD, TemplateFacts, TemplateField, TemplatePanelFact,
     TemplatePlaceholderAnchor, TemplatePlaceholderFact, WRAP_ARTWORK_FIELD, panel_role_from_name,
 };
 use crate::utilities::error::IrieBookError;
@@ -334,6 +334,15 @@ fn prepare_merge(merge: &CoverMergeFields) -> Result<PreparedMerge, IrieBookErro
                 .unwrap_or_default()
         ),
     );
+    // Optional: omit the key entirely when the book has no ISBN. Unlike the
+    // always-present artwork slots, an empty image path would be reported as a
+    // missing image and block the wrap. An omitted key leaves the frame blank.
+    if let Some(path) = &merge.isbn_barcode {
+        row.insert(
+            ISBN_BARCODE_FIELD.to_string(),
+            json!(path.to_string_lossy()),
+        );
+    }
 
     let mut rich_text = BTreeMap::new();
     for field in RICH_TEXT_FIELDS {

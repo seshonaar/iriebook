@@ -65,6 +65,9 @@ pub struct CoverMetadataSnapshot {
     pub volume: String,
     pub author: String,
     pub blurb: String,
+    /// Validated ISBN-13 display form when the metadata carries one.
+    #[serde(default)]
+    pub isbn: String,
     /// Scalars from the book's `cover.yaml`, keyed by merge-field name.
     #[serde(default)]
     pub extras: BTreeMap<String, String>,
@@ -88,6 +91,7 @@ impl From<&CoverMergeFields> for CoverMetadataSnapshot {
             volume: fields.volume.clone().unwrap_or_default(),
             author: fields.author.clone(),
             blurb: fields.blurb.clone().unwrap_or_default(),
+            isbn: fields.isbn.clone().unwrap_or_default(),
             extras: fields.extras.clone(),
         }
     }

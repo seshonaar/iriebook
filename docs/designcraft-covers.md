@@ -1317,3 +1317,44 @@ unmerged preflight, so the documented `VolumeDisplay: CARTEA I` overflowed both
 as a long value and as a placeholder. The dedicated side field and the merged
 overset gate replaced that behavior before release.
 
+### ISBN barcode on the back cover (2026-12-07)
+
+Books whose `metadata.yaml` carries a valid ISBN now get an EAN-13 barcode on
+the paperback wrap. The manager reads the first identifier whose scheme names
+an ISBN, validates it as ISBN-10 or ISBN-13, and always encodes ISBN-13 using
+the 978 Bookland prefix. A valid ISBN-13 keeps its hyphenated display form;
+a hyphenated ISBN-10 is converted to the matching 978 display. A missing or
+invalid ISBN produces no barcode and does not block the wrap.
+
+The tile follows the approved lab: 920 × 480 px at 576 dpi (40.57 × 21.17 mm),
+EAN-13 bars at 60% of nominal height (42 X-dims), `ISBN 978-…` above the bars,
+and standard human-readable digits below. The starter binds the optional
+`ISBNBarcode` image field in a 115 × 60 pt frame 15 mm from the back trim's
+left edge and 5 mm above the bottom trim. The frame is the top-most item in the
+back group, above the blurb. The blurb frame and its top-aligned behaviour are
+unchanged; this is deliberate, so the white barcode tile wins if long text ever
+reaches the corner.
+
+The merge omits `ISBNBarcode` entirely when no barcode exists. An empty image
+path would be reported by DesignCraft as a missing image and would block the
+wrap, whereas an omitted optional key leaves the frame blank.
+
+Decomposition: `utilities/isbn.rs` owns ISBN identity and normalisation;
+`engines/barcode.rs` owns EAN-13 encoding and resolution-independent geometry;
+`resource_access/barcode.rs` owns the volatile font/raster PNG boundary using
+an embedded Liberation Sans face; `managers/cover_workflow.rs` only orchestrates
+the tempfile and merge input. Verification: ISBN and EAN-13 unit tests, renderer
+pixel tests, merge-field presence/absence tests, workflow ISBN/no-ISBN and
+invalid-ISBN tests, the starter barcode-slot archive test, and a real-CLI test
+that checks the white tile appears only when the barcode is supplied. The real
+Draft2Digital and Bookbite wrap PDFs were rasterised at 300 dpi and both
+`zbarimg` runs decoded `9780306406157`. Field uses become `Title` 2, `Series` 1,
+`VolumeDisplay` 2, `SideVolumeDisplay` 2, `Author` 4, `Blurb` 1,
+`FrontArtwork` 1, `WrapArtwork` 1, `ISBNBarcode` 1.
+
+Scope is the ISBN value object, EAN-13 engine, PNG renderer, cover merge
+mapping, workflow orchestration, starter generator/template, and user help.
+The ebook front stays barcode-free. The barcode height is intentionally below
+the GS1 nominal bar height; if a distributor rejects it, the geometry constant
+can move to 80% or 100% without changing the slot width or X-dimension.
+

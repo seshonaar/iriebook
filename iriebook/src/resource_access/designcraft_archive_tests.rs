@@ -1,6 +1,7 @@
 use super::*;
 use crate::utilities::cover_template::{
-    FRONT_ARTWORK_FIELD, TemplatePlaceholderAnchor, TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
+    FRONT_ARTWORK_FIELD, ISBN_BARCODE_FIELD, ISBN_BARCODE_PANEL_NAME, TemplatePlaceholderAnchor,
+    TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
 };
 use serde_json::{Value, json};
 use std::fs::File;
@@ -73,6 +74,47 @@ fn the_bundled_starter_binds_both_image_slots_over_the_contract_areas() {
     assert_eq!(
         slot(WRAP_ARTWORK_FIELD).role,
         TemplatePlaceholderRole::Image
+    );
+}
+
+#[test]
+fn the_bundled_starter_binds_the_barcode_slot_above_the_blurb() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("resources/cover-starter.designcraft");
+    let archive = validate_template_archive(&path).unwrap();
+    let slot = archive
+        .placeholders
+        .iter()
+        .find(|placeholder| placeholder.field == ISBN_BARCODE_FIELD)
+        .expect("starter does not bind the ISBN barcode slot");
+    assert_eq!(slot.role, TemplatePlaceholderRole::Image);
+    match &slot.anchor {
+        TemplatePlaceholderAnchor::Item { bounds_pt, .. } => {
+            let bounds = bounds_pt.expect("barcode slot bounds");
+            assert_eq!(bounds, [45.0, 573.8268, 160.0, 633.8268]);
+        }
+        other => panic!("unexpected barcode anchor {other:?}"),
+    }
+
+    let document = bundled_starter_document();
+    let items = document["spreads"][0]["items"].as_array().unwrap();
+    let back = items.iter().find(|item| item["name"] == "back").unwrap();
+    let names: Vec<&str> = back["content"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|item| item["name"].as_str())
+        .collect();
+    assert_eq!(
+        names.last(),
+        Some(&ISBN_BARCODE_PANEL_NAME),
+        "the barcode frame must be the top-most back item"
+    );
+    assert!(
+        names
+            .iter()
+            .position(|name| *name == ISBN_BARCODE_PANEL_NAME)
+            > names.iter().position(|name| *name == "Back Blurb"),
+        "the barcode must paint above the blurb"
     );
 }
 
