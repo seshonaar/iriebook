@@ -660,6 +660,14 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
         )
         .unwrap();
         assert!(plan.front_artwork.is_some());
+        let barcode = plan.barcode.as_ref().expect("starter barcode slot");
+        let mm = |value: f64| value * 72.0 / 25.4;
+        assert!((barcode.to_pt[0] - mm(15.0)).abs() < 1e-6);
+        assert!(
+            (barcode.to_pt[3] - (geometry.page_height_mm * 72.0 / 25.4 - mm(5.0))).abs() < 1e-6
+        );
+        assert!((barcode.to_pt[2] - barcode.to_pt[0] - 115.0).abs() < 1e-6);
+        assert!((barcode.to_pt[3] - barcode.to_pt[1] - 60.0).abs() < 1e-6);
         let support = plan
             .blurb_support
             .as_ref()

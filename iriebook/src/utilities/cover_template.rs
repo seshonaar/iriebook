@@ -69,6 +69,26 @@ pub struct FrontArtworkFact {
     pub bounds_pt: [f64; 4],
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BarcodeSlotFact {
+    pub id: u64,
+    pub bounds_pt: [f64; 4],
+}
+
+/// The optional absolute barcode frame. It sits outside the back group so the
+/// panel fit does not scale it; the print plan moves it to the final trim.
+pub fn barcode_slot(panels: &[TemplatePanelFact]) -> Option<BarcodeSlotFact> {
+    panels.iter().find_map(|panel| {
+        if !panel.is_authored || panel.name.trim() != ISBN_BARCODE_PANEL_NAME {
+            return None;
+        }
+        Some(BarcodeSlotFact {
+            id: panel.id?,
+            bounds_pt: panel.bounds_pt?,
+        })
+    })
+}
+
 pub fn front_artwork(panels: &[TemplatePanelFact]) -> Option<FrontArtworkFact> {
     panels.iter().find_map(|panel| {
         if panel.role != Some(PanelRole::Front) || panel.name != FRONT_ARTWORK_PANEL_NAME {

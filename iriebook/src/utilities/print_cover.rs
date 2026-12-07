@@ -278,11 +278,21 @@ pub struct FrontArtworkFit {
     pub to_pt: [f64; 4],
 }
 
+/// Absolute barcode placement against the final target trim. This runs after
+/// the back-panel fit so the printed tile keeps its approved millimetres.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarcodeFit {
+    pub id: u64,
+    pub from_pt: [f64; 4],
+    pub to_pt: [f64; 4],
+}
+
 /// Neutral target plan for the adapter to apply through named roles.
 ///
 /// Application order is part of the contract: `shifts` first, then the
 /// front-artwork resize carried by `front_artwork`, then `fits`, then the
-/// background resize and `guide_shifts`. The renderer follows this order; the
+/// absolute `barcode`, then the background resize and `guide_shifts`. The
+/// renderer follows this order; the
 /// safety check re-encodes it for the rectangles it inspects. The trim-change
 /// branch clears shifts, so a shift and a fit never coexist today.
 ///
@@ -302,6 +312,8 @@ pub struct WrapTransformPlan {
     pub shifts: Vec<PanelShift>,
     pub fits: Vec<PanelFit>,
     pub front_artwork: Option<FrontArtworkFit>,
+    /// Absolute placement after all panel fits.
+    pub barcode: Option<BarcodeFit>,
     /// The merged blurb keeps the design's authored support gap.
     pub blurb_support: Option<BlurbSupportFit>,
     pub guide_shifts: Vec<GuideShift>,

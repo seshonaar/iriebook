@@ -940,6 +940,73 @@ fn contract_slots(
 }
 
 #[test]
+fn the_barcode_is_placed_absolutely_after_a_trim_fit() {
+    let baseline = read_template_baseline(six_by_nine(), 918.0, 648.0, &[432.0, 486.0]).unwrap();
+    let mut settings = spec(SpineWidth::Direct { width_mm: 19.05 });
+    settings.trim = PaperTrim {
+        width_mm: 139.7,
+        height_mm: 215.9,
+    };
+    let geometry = calculate_paperback_wrap(&settings).unwrap();
+    let panels = [
+        TemplatePanelFact {
+            id: Some(8),
+            name: "background".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Background),
+            bounds_pt: Some([-9.0, -9.0, 927.0, 657.0]),
+        },
+        TemplatePanelFact {
+            id: Some(48),
+            name: "back".into(),
+            kind: "group".into(),
+            is_group: true,
+            is_authored: true,
+            role: Some(PanelRole::Back),
+            bounds_pt: Some([0.0, 0.0, 432.0, 648.0]),
+        },
+        TemplatePanelFact {
+            id: Some(49),
+            name: "front".into(),
+            kind: "group".into(),
+            is_group: true,
+            is_authored: true,
+            role: Some(PanelRole::Front),
+            bounds_pt: Some([486.0, 0.0, 918.0, 648.0]),
+        },
+        TemplatePanelFact {
+            id: Some(50),
+            name: "spine".into(),
+            kind: "group".into(),
+            is_group: true,
+            is_authored: true,
+            role: Some(PanelRole::Spine),
+            bounds_pt: Some([432.0, 0.0, 486.0, 648.0]),
+        },
+        TemplatePanelFact {
+            id: Some(51),
+            name: "ISBN Barcode".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: None,
+            bounds_pt: Some([42.5197, 573.8268, 157.5197, 633.8268]),
+        },
+    ];
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels, None).unwrap();
+    let barcode = plan.barcode.expect("barcode slot");
+    close(barcode.to_pt[0], mm_to_points(15.0));
+    close(
+        barcode.to_pt[1],
+        mm_to_points(215.9) - mm_to_points(5.0) - 60.0,
+    );
+    close(barcode.to_pt[2], mm_to_points(15.0) + 115.0);
+    close(barcode.to_pt[3], mm_to_points(215.9) - mm_to_points(5.0));
+}
+
+#[test]
 fn a_trim_change_sizes_the_spine_fit_to_the_requested_spine() {
     let baseline = read_template_baseline(six_by_nine(), 918.0, 648.0, &[432.0, 486.0]).unwrap();
     let mut settings = spec(SpineWidth::Direct { width_mm: 15.5 });

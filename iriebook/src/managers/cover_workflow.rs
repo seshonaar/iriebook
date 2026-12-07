@@ -476,30 +476,34 @@ impl CoverWorkflow {
 
         // The barcode is a wrap-only render input. Its tempdir lives until the
         // renderer has read the PNG and written the PDF; nothing about it is
-        // stored as book data.
-        let barcode_dir = tempfile::Builder::new()
-            .prefix("iriebook-isbn-barcode-")
-            .tempdir()
-            .map_err(|error| {
-                CoverWorkflowError::RenderFailed(format!(
-                    "could not prepare the ISBN barcode: {error}"
-                ))
-            })?;
-        if let Some(display) = merge.isbn.clone() {
-            let isbn = Isbn::parse(&display).map_err(|error| {
-                CoverWorkflowError::RenderFailed(format!(
-                    "metadata ISBN {display:?} is not usable: {error}"
-                ))
-            })?;
-            let path = barcode_dir.path().join("isbn-barcode.png");
-            let tile = barcode_engine::tile_from_isbn(&isbn);
-            self.barcode.render_tile(&tile, &path).map_err(|error| {
-                CoverWorkflowError::RenderFailed(format!(
-                    "could not render the ISBN barcode: {error}"
-                ))
-            })?;
-            merge.isbn_barcode = Some(path);
-        }
+        // stored as book data. Create it only when an ISBN exists.
+        let _barcode_guard = match merge.isbn.clone() {
+            Some(display) => {
+                let directory = tempfile::Builder::new()
+                    .prefix("iriebook-isbn-barcode-")
+                    .tempdir()
+                    .map_err(|error| {
+                        CoverWorkflowError::RenderFailed(format!(
+                            "could not prepare the ISBN barcode: {error}"
+                        ))
+                    })?;
+                let isbn = Isbn::parse(&display).map_err(|error| {
+                    CoverWorkflowError::RenderFailed(format!(
+                        "metadata ISBN {display:?} is not usable: {error}"
+                    ))
+                })?;
+                let path = directory.path().join("isbn-barcode.png");
+                let tile = barcode_engine::tile_from_isbn(&isbn);
+                self.barcode.render_tile(&tile, &path).map_err(|error| {
+                    CoverWorkflowError::RenderFailed(format!(
+                        "could not render the ISBN barcode: {error}"
+                    ))
+                })?;
+                merge.isbn_barcode = Some(path);
+                Some(directory)
+            }
+            None => None,
+        };
 
         let temporary =
             cover_artifacts::temporary_sibling(book_path, destination).map_err(resource_error)?;

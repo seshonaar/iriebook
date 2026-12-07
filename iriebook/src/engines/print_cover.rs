@@ -5,14 +5,20 @@
 
 use crate::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, FrontArtworkFact, TemplateFacts, TemplatePanelFact,
-    TemplatePlaceholderAnchor, TemplatePlaceholderRole, WRAP_ARTWORK_FIELD, blurb_support,
+    TemplatePlaceholderAnchor, TemplatePlaceholderRole, WRAP_ARTWORK_FIELD, barcode_slot,
+    blurb_support,
 };
 use crate::utilities::print_cover::{
-    Bleed, GuideShift, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PanelShift, PaperTrim,
-    PaperbackBinding, PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect, PrintCoverError, Rect,
-    RectOverflow, SpineFrame, SpineFrameProblem, SpineFrameProblemKind, SpineWidth,
-    TemplateBaseline, TemplateShift, WrapTransformPlan, mm_to_points, points_to_mm,
+    BarcodeFit, Bleed, GuideShift, LENGTH_TOLERANCE_MM, POINTS_PER_MM, PanelRole, PanelShift,
+    PaperTrim, PaperbackBinding, PaperbackWrapGeometry, PaperbackWrapSpec, PixelRect,
+    PrintCoverError, Rect, RectOverflow, SpineFrame, SpineFrameProblem, SpineFrameProblemKind,
+    SpineWidth, TemplateBaseline, TemplateShift, WrapTransformPlan, mm_to_points, points_to_mm,
 };
+
+/// The approved printed barcode margins. These are absolute target-trim facts,
+/// not design-panel facts.
+pub const BARCODE_LEFT_MARGIN_MM: f64 = 15.0;
+pub const BARCODE_BOTTOM_MARGIN_MM: f64 = 5.0;
 
 /// Crop the front trim from a bleed-inclusive native render.
 ///
@@ -142,6 +148,7 @@ pub fn wrap_transform_plan(
         },
         fits: Vec::new(),
         front_artwork: None,
+        barcode: None,
         blurb_support: blurb_support(panels).map(|support| {
             crate::utilities::print_cover::BlurbSupportFit {
                 text_id: support.text_id,
@@ -236,6 +243,26 @@ pub fn wrap_transform_plan(
             });
         }
     }
+
+    // The barcode is absolute against the final trim. It lives outside the
+    // back group, so this stage is the only authority for its printed place.
+    plan.barcode = barcode_slot(panels).map(|slot| {
+        let width_pt = slot.bounds_pt[2] - slot.bounds_pt[0];
+        let height_pt = slot.bounds_pt[3] - slot.bounds_pt[1];
+        let left_pt = mm_to_points(BARCODE_LEFT_MARGIN_MM);
+        let bottom_pt = page_height_pt - mm_to_points(BARCODE_BOTTOM_MARGIN_MM);
+        BarcodeFit {
+            id: slot.id,
+            from_pt: slot.bounds_pt,
+            to_pt: [
+                left_pt,
+                bottom_pt - height_pt,
+                left_pt + width_pt,
+                bottom_pt,
+            ],
+        }
+    });
+
     Ok(plan)
 }
 

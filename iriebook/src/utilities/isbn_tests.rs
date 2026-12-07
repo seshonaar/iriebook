@@ -5,7 +5,6 @@ fn parses_and_keeps_a_hyphenated_isbn13() {
     let isbn = Isbn::parse("978-0-306-40615-7").unwrap();
     assert_eq!(isbn.digits(), "9780306406157");
     assert_eq!(isbn.display(), "978-0-306-40615-7");
-    assert_eq!(isbn.caption(), "ISBN 978-0-306-40615-7");
 }
 
 #[test]
@@ -34,12 +33,6 @@ fn strips_a_scheme_prefix_and_surrounding_space() {
     let isbn = Isbn::parse("ISBN-13: 978 0 306 40615 7").unwrap();
     assert_eq!(isbn.digits(), "9780306406157");
     assert_eq!(isbn.display(), "9780306406157");
-}
-
-#[test]
-fn human_readable_groups_follow_ean13() {
-    let isbn = Isbn::parse("978-0-306-40615-7").unwrap();
-    assert_eq!(isbn.human_readable_groups(), ('9', "780306", "406157"));
 }
 
 #[test]

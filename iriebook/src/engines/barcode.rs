@@ -15,9 +15,12 @@ pub const FULL_MODULES: usize = QUIET_ZONE_LEFT + EAN13_MODULES + QUIET_ZONE_RIG
 
 /// Build the neutral tile plan the resource-access renderer consumes.
 pub fn tile_from_isbn(isbn: &Isbn) -> BarcodeTilePlan {
-    debug_assert_eq!(isbn.digits().len(), 13);
-    let (first_digit, left_digits, right_digits) = isbn.human_readable_groups();
-    let core = ean13_modules(isbn.digits());
+    let digits = isbn.digits();
+    debug_assert_eq!(digits.len(), 13);
+    let first_digit = digits.chars().next().unwrap_or('0');
+    let left_digits = &digits[1..7];
+    let right_digits = &digits[7..13];
+    let core = ean13_modules(digits);
     let mut modules = vec![false; QUIET_ZONE_LEFT];
     modules.extend(core);
     modules.extend(std::iter::repeat_n(false, QUIET_ZONE_RIGHT));
@@ -36,7 +39,7 @@ pub fn tile_from_isbn(isbn: &Isbn) -> BarcodeTilePlan {
         first_digit,
         left_digits: left_digits.to_string(),
         right_digits: right_digits.to_string(),
-        caption: isbn.caption(),
+        caption: format!("ISBN {}", isbn.display()),
     }
 }
 

@@ -1,5 +1,4 @@
 use super::*;
-use crate::utilities::barcode::ISBN_BARCODE_GEOMETRY;
 
 fn isbn() -> Isbn {
     Isbn::parse("978-0-306-40615-7").unwrap()
@@ -46,23 +45,4 @@ fn carries_the_display_caption_and_human_readable_groups() {
     assert_eq!(tile.first_digit, '9');
     assert_eq!(tile.left_digits, "780306");
     assert_eq!(tile.right_digits, "406157");
-}
-
-#[test]
-fn the_approved_geometry_is_60_percent_and_matches_the_starter_slot() {
-    assert_eq!(ISBN_BARCODE_GEOMETRY.module_px, 8);
-    assert_eq!(ISBN_BARCODE_GEOMETRY.width_px, 920);
-    assert_eq!(ISBN_BARCODE_GEOMETRY.height_px, 480);
-    assert_eq!(ISBN_BARCODE_GEOMETRY.bar_height_px, 42 * 8);
-    assert_eq!(ISBN_BARCODE_GEOMETRY.guard_height_px, 47 * 8);
-    assert_eq!(
-        ISBN_BARCODE_GEOMETRY.bar_top_px + ISBN_BARCODE_GEOMETRY.bar_height_px,
-        408
-    );
-    assert_eq!(
-        ISBN_BARCODE_GEOMETRY.bar_top_px + ISBN_BARCODE_GEOMETRY.guard_height_px,
-        448
-    );
-    assert!(ISBN_BARCODE_GEOMETRY.digits_baseline_px > ISBN_BARCODE_GEOMETRY.bar_top_px as f32);
-    assert!(ISBN_BARCODE_GEOMETRY.digits_baseline_px < ISBN_BARCODE_GEOMETRY.height_px as f32);
 }

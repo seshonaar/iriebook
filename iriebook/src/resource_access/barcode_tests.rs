@@ -1,6 +1,5 @@
 use super::*;
 use crate::engines::barcode::tile_from_isbn;
-use crate::utilities::barcode::ISBN_BARCODE_GEOMETRY;
 use crate::utilities::isbn::Isbn;
 use tempfile::tempdir;
 
@@ -16,18 +15,25 @@ fn render(raw: &str) -> (tempfile::TempDir, std::path::PathBuf) {
 fn writes_the_approved_tile_size_and_white_quiet_zones() {
     let (_directory, path) = render("978-0-306-40615-7");
     let image = image::open(&path).unwrap().to_luma8();
-    assert_eq!(
-        image.dimensions(),
-        (
-            ISBN_BARCODE_GEOMETRY.width_px,
-            ISBN_BARCODE_GEOMETRY.height_px
-        )
-    );
+    assert_eq!(image.dimensions(), (GEOMETRY.width_px, GEOMETRY.height_px));
     assert!(image.get_pixel(20, 100)[0] > 240, "left quiet zone");
     assert!(
-        image.get_pixel(ISBN_BARCODE_GEOMETRY.width_px - 20, 100)[0] > 240,
+        image.get_pixel(GEOMETRY.width_px - 20, 100)[0] > 240,
         "right quiet zone"
     );
+}
+
+#[test]
+fn the_raster_geometry_is_60_percent_and_matches_the_starter_slot() {
+    assert_eq!(GEOMETRY.module_px, 8);
+    assert_eq!(GEOMETRY.width_px, 920);
+    assert_eq!(GEOMETRY.height_px, 480);
+    assert_eq!(GEOMETRY.bar_height_px, 42 * 8);
+    assert_eq!(GEOMETRY.guard_height_px, 47 * 8);
+    assert_eq!(GEOMETRY.bar_top_px + GEOMETRY.bar_height_px, 408);
+    assert_eq!(GEOMETRY.bar_top_px + GEOMETRY.guard_height_px, 448);
+    assert!(GEOMETRY.digits_baseline_px > GEOMETRY.bar_top_px as f32);
+    assert!(GEOMETRY.digits_baseline_px < GEOMETRY.height_px as f32);
 }
 
 #[test]

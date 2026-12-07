@@ -90,31 +90,37 @@ fn the_bundled_starter_binds_the_barcode_slot_above_the_blurb() {
     match &slot.anchor {
         TemplatePlaceholderAnchor::Item { bounds_pt, .. } => {
             let bounds = bounds_pt.expect("barcode slot bounds");
-            assert_eq!(bounds, [45.0, 573.8268, 160.0, 633.8268]);
+            assert_eq!(bounds, [42.5197, 573.8268, 157.5197, 633.8268]);
         }
         other => panic!("unexpected barcode anchor {other:?}"),
     }
 
     let document = bundled_starter_document();
     let items = document["spreads"][0]["items"].as_array().unwrap();
-    let back = items.iter().find(|item| item["name"] == "back").unwrap();
-    let names: Vec<&str> = back["content"]["items"]
-        .as_array()
-        .unwrap()
+    let top_names: Vec<&str> = items
         .iter()
         .filter_map(|item| item["name"].as_str())
         .collect();
     assert_eq!(
-        names.last(),
+        top_names.last(),
         Some(&ISBN_BARCODE_PANEL_NAME),
-        "the barcode frame must be the top-most back item"
+        "the barcode frame must be the top-most top-level item"
     );
     assert!(
-        names
+        top_names
             .iter()
             .position(|name| *name == ISBN_BARCODE_PANEL_NAME)
-            > names.iter().position(|name| *name == "Back Blurb"),
-        "the barcode must paint above the blurb"
+            > top_names.iter().position(|name| *name == "back"),
+        "the barcode must paint above the back group"
+    );
+    let back = items.iter().find(|item| item["name"] == "back").unwrap();
+    assert!(
+        !back["content"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["name"] == ISBN_BARCODE_PANEL_NAME),
+        "the barcode must stay outside the back group so the panel fit cannot scale it"
     );
 }
 

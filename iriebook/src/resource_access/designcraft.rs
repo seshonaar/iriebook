@@ -998,6 +998,17 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             json!({"from": plan.background_from_pt, "to": plan.background_to_pt, "ids": [plan.background_id]})
         ));
 
+        if let Some(barcode) = &plan.barcode {
+            commands.push(format!(
+                "transform.resize={}",
+                json!({"from": barcode.from_pt, "to": barcode.to_pt, "ids": [barcode.id]})
+            ));
+            commands.push(format!(
+                "object.fit={}",
+                json!({"ids": [barcode.id], "mode": "fillProportionally", "ref": 4})
+            ));
+        }
+
         for guide in &plan.guide_shifts {
             commands.push(format!(
                 "guide.move={}",

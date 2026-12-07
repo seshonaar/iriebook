@@ -299,23 +299,6 @@ def build(out: Path, art: Path):
         )
         doc.apply([command("object.rename", id=blurb, name="Back Blurb")])
 
-        # The ISBN barcode owns the back bottom-left corner and sits above the
-        # blurb. Its frame is 115 x 60 pt, the exact size of the 60%-height
-        # 920 x 480 px tile generated at 576 dpi. Omitting the merge field
-        # leaves the frame blank, so books without an ISBN get no white box.
-        barcode_rect = [45, 573.8268, 160, 633.8268]
-        barcode = doc.apply([command(
-            "frame.create", rect=barcode_rect, content="graphic"
-        )])[0]["id"]
-        doc.apply([
-            command("object.stroke", ids=[barcode], swatch="[None]"),
-            command("object.rename", id=barcode, name="ISBN Barcode"),
-            command("data.placeholder.add", field="ISBNBarcode", role="image",
-                    item=barcode),
-            command("object.fittingOptions", ids=[barcode], autoFit=True,
-                    fitting="fillProportionally", align=4),
-        ])
-
         picture = doc.apply([command(
             "frame.create",
             rect=[FRONT_X - BLEED, -BLEED, PAGE_W + BLEED, TRIM_H + BLEED],
@@ -387,13 +370,31 @@ def build(out: Path, art: Path):
         ])
 
         for role, ids in [
-            ("back", [back_panel, blurb_support, blurb, barcode]),
+            ("back", [back_panel, blurb_support, blurb]),
             ("front", [picture, series, volume_title, author_shadow, author]),
             ("spine", [spine_title, spine_volume_shadow, spine_volume,
                        spine_author_shadow, spine_author]),
         ]:
             group = doc.apply([command("object.group", ids=ids)])[0]["id"]
             doc.apply([command("object.rename", id=group, name=role)])
+
+        # The ISBN barcode owns the back bottom-left corner and sits above the
+        # blurb. Keep it outside the back group and create it after every group
+        # so the panel fit cannot scale it and it stays top-most. Its frame is
+        # 115 x 60 pt, the exact size of the 60%-height 920 x 480 px tile at
+        # 576 dpi. Omitting the merge field leaves the frame blank.
+        barcode_rect = [42.5197, 573.8268, 157.5197, 633.8268]
+        barcode = doc.apply([command(
+            "frame.create", rect=barcode_rect, content="graphic"
+        )])[0]["id"]
+        doc.apply([
+            command("object.stroke", ids=[barcode], swatch="[None]"),
+            command("object.rename", id=barcode, name="ISBN Barcode"),
+            command("data.placeholder.add", field="ISBNBarcode", role="image",
+                    item=barcode),
+            command("object.fittingOptions", ids=[barcode], autoFit=True,
+                    fitting="fillProportionally", align=4),
+        ])
 
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_bytes(doc.path.read_bytes())

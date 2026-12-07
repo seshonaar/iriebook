@@ -5,13 +5,51 @@
 //! embedded Liberation Sans face keeps the tile identical on every platform and
 //! avoids a runtime font lookup.
 
-use crate::utilities::barcode::{BarcodeTilePlan, ISBN_BARCODE_GEOMETRY};
+use crate::utilities::barcode::BarcodeTilePlan;
 use ab_glyph::{Font, FontRef, PxScale, ScaleFont, point};
 use image::{GrayImage, Luma};
 use std::path::Path;
 use thiserror::Error;
 
 const FONT_BYTES: &[u8] = include_bytes!("../../resources/fonts/LiberationSans-Regular.ttf");
+
+/// Pixel and font metrics tuned to the embedded Liberation Sans face. These
+/// belong beside the font, not in the stable barcode plan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct BarcodeGeometry {
+    width_px: u32,
+    height_px: u32,
+    module_px: u32,
+    left_pad_px: u32,
+    bar_top_px: u32,
+    bar_height_px: u32,
+    guard_height_px: u32,
+    caption_baseline_px: f32,
+    caption_size_px: f32,
+    digits_baseline_px: f32,
+    digits_size_px: f32,
+    first_digit_right_x_px: f32,
+    left_group_center_x_px: f32,
+    right_group_center_x_px: f32,
+}
+
+/// 920 x 480 px at 576 dpi is 40.57 x 21.17 mm, the starter's 115 x 60 pt slot.
+const GEOMETRY: BarcodeGeometry = BarcodeGeometry {
+    width_px: 920,
+    height_px: 480,
+    module_px: 8,
+    left_pad_px: 8,
+    bar_top_px: 72,
+    bar_height_px: 42 * 8,
+    guard_height_px: 47 * 8,
+    caption_baseline_px: 51.0,
+    caption_size_px: 56.0,
+    digits_baseline_px: 474.0,
+    digits_size_px: 80.0,
+    first_digit_right_x_px: 57.0,
+    left_group_center_x_px: 288.0,
+    right_group_center_x_px: 664.0,
+};
 
 #[derive(Debug, Error)]
 pub enum BarcodeRenderError {
@@ -47,13 +85,13 @@ impl BarcodeRenderer for PngBarcodeRenderer {
 }
 
 /// Render a neutral EAN-13 tile plan to `output`.
-pub fn render_barcode_tile(
+pub(crate) fn render_barcode_tile(
     tile: &BarcodeTilePlan,
     output: &Path,
 ) -> Result<(), BarcodeRenderError> {
     let font = FontRef::try_from_slice(FONT_BYTES)
         .map_err(|error| BarcodeRenderError::Font(format!("{error:?}")))?;
-    let geometry = ISBN_BARCODE_GEOMETRY;
+    let geometry = GEOMETRY;
     let mut image = GrayImage::from_pixel(geometry.width_px, geometry.height_px, Luma([255]));
 
     draw_bars(&mut image, tile);
@@ -103,7 +141,7 @@ pub fn render_barcode_tile(
 }
 
 fn draw_bars(image: &mut GrayImage, tile: &BarcodeTilePlan) {
-    let geometry = ISBN_BARCODE_GEOMETRY;
+    let geometry = GEOMETRY;
     let module = geometry.module_px;
     for (index, black) in tile.modules.iter().enumerate() {
         if !*black {

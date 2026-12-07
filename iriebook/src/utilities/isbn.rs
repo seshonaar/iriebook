@@ -96,17 +96,6 @@ impl Isbn {
     pub fn display(&self) -> &str {
         &self.display
     }
-
-    /// The caption above the bars.
-    pub fn caption(&self) -> String {
-        format!("ISBN {}", self.display)
-    }
-
-    /// The first digit and the two six-digit groups for EAN-13 human-readable text.
-    pub fn human_readable_groups(&self) -> (char, &str, &str) {
-        let first = self.digits.chars().next().unwrap_or('0');
-        (first, &self.digits[1..7], &self.digits[7..13])
-    }
 }
 
 fn strip_isbn_label(raw: &str) -> &str {
