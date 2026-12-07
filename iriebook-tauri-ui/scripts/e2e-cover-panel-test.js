@@ -9,7 +9,7 @@
 // Fixtures come from scripts/designcraft-cover-fixture.py (COVER_FIXTURE_DIR). No production edit.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { Builder, By, Key, until } from "selenium-webdriver";
@@ -68,10 +68,15 @@ function seedBook(library, name, templateName, { spineWidthMm, foldSafety, pageC
   writeFileSync(path.join(profileDir, "printcover.jpg"), legacyJpeg);
   const coverDir = path.join(book, ".iriebook", "covers");
   mkdirSync(coverDir, { recursive: true });
+  // Cover designs live in the workspace library now (designs/<name>.designcraft)
+  // and the book config references them by name + SHA-256 (config version 2).
+  const designsDir = path.join(library, "designs");
+  mkdirSync(designsDir, { recursive: true });
   const template = path.join(fixtureDir, `${templateName}.designcraft`);
   assert.ok(existsSync(template), `fixture template missing: ${template}`);
-  copyFileSync(template, path.join(coverDir, "template.designcraft"));
-  const sha = createHash("sha256").update(readFileSync(path.join(coverDir, "template.designcraft"))).digest("hex");
+  const designPath = path.join(designsDir, `${templateName}.designcraft`);
+  copyFileSync(template, designPath);
+  const sha = createHash("sha256").update(readFileSync(designPath)).digest("hex");
   const printSetup = {
     binding: "perfect_bound",
     printer: "Synthetic printer",
@@ -86,9 +91,11 @@ function seedBook(library, name, templateName, { spineWidthMm, foldSafety, pageC
   };
   const config = {
     format: "iriebook-designcraft-cover",
-    version: 1,
-    template: { path: ".iriebook/covers/template.designcraft", sha256: sha },
+    version: 2,
+    design: { name: templateName, sha256: sha },
     print_setup: printSetup,
+    interior_page_count: null,
+    last_export: null,
     // The EPUB view uses print_setup; each output profile keeps its own wrap.
     pdf_profiles: {
       // Draft2Digital fixes the wrap trim; the operator does not type it.
@@ -106,25 +113,77 @@ function seedBook(library, name, templateName, { spineWidthMm, foldSafety, pageC
 }
 
 const byTestId = id => `[data-testid='${id}']`;
+const debug = message => writeSync(2, `[debug] ${message}\n`);
+// WebKitWebDriver can leave a findElement/isDisplayed promise pending when a
+// session is quit; its later rejection is a driver artifact, not a test result.
+// Contain it so it cannot abort the next session, while real assertions still
+// throw normally.
+process.on("unhandledRejection", reason => {
+  debug(`ignored late driver rejection: ${reason?.name ?? "Error"}: ${reason?.message ?? reason}`);
+});
 const state = (driver, id, attribute = "data-state") =>
   driver.findElement(By.css(byTestId(id))).getAttribute(attribute);
-const press = async (driver, id, timeout = 20000) => {
-  const element = await driver.wait(until.elementLocated(By.css(byTestId(id))), timeout,
-    `control missing: ${id}`);
-  await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
-  await driver.wait(until.elementIsVisible(element), 5000, `${id} never became visible`);
-  await element.click();
-  return element;
+// React re-renders replace nodes between findElement and use. Re-locate the
+// control on every attempt instead of holding a handle across the click.
+const clickControl = async (driver, locator, label, timeout = 20000) => {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const element = await driver.findElement(locator);
+      await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
+      await driver.wait(until.elementIsVisible(element), 2000, `${label} never became visible`);
+      await element.click();
+      return element;
+    } catch (error) {
+      lastError = error;
+      debug(`click ${label} attempt failed: ${error.name}: ${error.message}`);
+      if (!["StaleElementReferenceError", "NoSuchElementError", "ElementNotInteractableError",
+        "ElementClickInterceptedError"].includes(error.name)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  }
+  throw lastError ?? new Error(`control missing: ${label}`);
+};
+const press = (driver, id, timeout = 20000) =>
+  clickControl(driver, By.css(byTestId(id)), id, timeout);
+const readAttribute = async (driver, id, attribute, timeout = 15000) => {
+  const deadline = Date.now() + timeout;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const elements = await driver.findElements(By.css(byTestId(id)));
+      if (elements.length > 0) return await elements[0].getAttribute(attribute);
+    } catch (error) {
+      lastError = error;
+      if (!["StaleElementReferenceError", "NoSuchElementError"].includes(error.name)) throw error;
+    }
+    await new Promise(resolve => setTimeout(resolve, 150));
+  }
+  throw lastError ?? new Error(`${id} did not appear`);
 };
 const setInput = async (driver, id, value) => {
-  const element = await driver.findElement(By.css(byTestId(id)));
-  await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
-  await element.click();
-  // A controlled number input ignores programmatic assignment in WebKit; type like a user.
-  for (let i = 0; i < 6; i++) await element.sendKeys(Key.BACK_SPACE);
-  await element.sendKeys(value);
-  await driver.wait(async () => (await element.getAttribute("value")) === value, 5000,
-    `${id} did not take ${value}`);
+  const deadline = Date.now() + 20000;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      const element = await driver.findElement(By.css(byTestId(id)));
+      await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
+      await element.click();
+      // A controlled number input ignores programmatic assignment in WebKit; type like a user.
+      for (let i = 0; i < 6; i++) await element.sendKeys(Key.BACK_SPACE);
+      await element.sendKeys(value);
+      await driver.wait(async () => (await element.getAttribute("value")) === value, 5000,
+        `${id} did not take ${value}`);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!["StaleElementReferenceError", "NoSuchElementError", "ElementNotInteractableError",
+        "ElementClickInterceptedError"].includes(error.name)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  }
+  throw lastError ?? new Error(`input missing: ${id}`);
 };
 
 const waitState = (driver, id, expected, timeout = 30000) =>
@@ -133,13 +192,33 @@ const waitState = (driver, id, expected, timeout = 30000) =>
 const text = async (driver, id) => (await driver.findElement(By.css(byTestId(id)))).getText();
 // Print controls only exist under a selected cover output; EPUB is the default view.
 const selectOutput = async (driver, profile) => {
-  const select = await driver.wait(until.elementLocated(
-    By.css(`${byTestId("cover-panel")} select`)), 20000, "Cover output selector missing");
-  await driver.executeScript(
-    "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
-    select, profile);
-  await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
-    `print setup missing for ${profile}`);
+  const deadline = Date.now() + 20000;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      // The panel now has several selects (design, output, binding). Pick the
+      // one whose options include the requested profile instead of position.
+      const select = await driver.executeScript(`
+        return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
+          .find(element => [...element.options].some(option => option.value === arguments[0])) ?? null;
+      `, profile);
+      if (!select) {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        continue;
+      }
+      await driver.executeScript(
+        "arguments[0].value = arguments[1]; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
+        select, profile);
+      await driver.wait(until.elementLocated(By.css(byTestId("cover-print-setup"))), 20000,
+        `print setup missing for ${profile}`);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!["StaleElementReferenceError", "NoSuchElementError"].includes(error.name)) throw error;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+  }
+  throw lastError ?? new Error(`cover output selector missing for ${profile}`);
 };
 
 async function startDriver(library) {
@@ -163,42 +242,139 @@ async function boot(library, label) {
 }
 
 async function openCoverPanel(driver, fixture) {
+  stage = "cover:row-wait";
   const row = await driver.wait(until.elementLocated(
     By.css(`li[data-book-path='${fixture.manuscript}']`)), 20000, "seeded book row missing");
-  await (await row.findElement(By.xpath(".//div[contains(@class,'font-medium')]"))).click();
-  const tab = await driver.wait(until.elementLocated(By.css(byTestId("cover-panel-open"))), 20000,
-    "Cover tab missing");
-  await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", tab);
-  await tab.click();
-  return driver.wait(until.elementLocated(By.css(byTestId("cover-panel"))), 20000, "Cover panel missing");
+  try {
+    stage = "cover:title-click";
+    await clickControl(driver, By.xpath(
+      `//li[@data-book-path='${fixture.manuscript}']//div[contains(@class,'font-medium')]`),
+      "book title", 8000);
+  } catch (error) {
+    debug(`book row dump ${JSON.stringify(await driver.executeScript(`
+      const row = document.querySelector("li[data-book-path]");
+      return {
+        rowHtml: row?.outerHTML.slice(0, 900) ?? null,
+        titles: row ? [...row.querySelectorAll("div")].map(d => ({ cls: d.className, text: d.textContent?.trim().slice(0, 30), displayed: !!d.offsetParent })).slice(0, 12) : [],
+        body: document.body.innerText.slice(0, 400),
+      };
+    `))}`);
+    throw error;
+  }
+  try {
+    stage = "cover:tab-press";
+    await press(driver, "cover-panel-open");
+  } catch (error) {
+    debug(`cover tab press failed: ${error.name}: ${error.message}`);
+    try {
+      const dump = await driver.executeScript(`
+        return {
+          rows: document.querySelectorAll("li[data-testid='book-item']").length,
+          metadata: Boolean(document.querySelector("[data-testid='metadata-view']")),
+          tabs: [...document.querySelectorAll("[role='tab'], button")].slice(0, 20)
+            .map(element => ({ text: element.textContent?.trim().slice(0, 30), testid: element.getAttribute("data-testid"), displayed: !!element.offsetParent })),
+          body: document.body.innerText.slice(0, 400),
+        };
+      `);
+      debug(`cover tab dump ${JSON.stringify(dump)}`);
+    } catch (dumpError) {
+      debug(`cover tab dump failed: ${dumpError.name}: ${dumpError.message}`);
+    }
+    throw error;
+  }
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    try {
+      const panels = await driver.findElements(By.css(byTestId("cover-panel")));
+      if (panels.length > 0) return panels[0];
+    } catch (error) {
+      debug(`cover panel poll failed: ${error.name}: ${error.message}`);
+    }
+    await new Promise(resolve => setTimeout(resolve, 200));
+  }
+  try {
+    const dump = await driver.executeScript(`
+      return {
+        metadata: Boolean(document.querySelector("[data-testid='metadata-view']")),
+        coverTab: [...document.querySelectorAll("[data-testid='cover-panel-open']")]
+          .map(element => ({ selected: element.getAttribute("aria-selected"), displayed: !!element.offsetParent })),
+        tabs: [...document.querySelectorAll("[role='tab']")]
+          .map(element => ({ text: element.textContent?.trim().slice(0, 30), testid: element.getAttribute("data-testid"), selected: element.getAttribute("aria-selected") })),
+        body: document.body.innerText.slice(0, 400),
+      };
+    `);
+    debug(`cover panel dump ${JSON.stringify(dump)}`);
+  } catch (dumpError) {
+    debug(`cover panel dump failed: ${dumpError.name}: ${dumpError.message}`);
+  }
+  throw new Error("Cover panel missing");
 }
 
+let stage = "init";
 try {
+  stage = "build";
   await buildTauriBinary(path.join(ui, "src-tauri/Cargo.toml"));
   const vite = start(process.execPath,
     [path.join(ui, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", "1420", "--strictPort"],
     { cwd: ui });
   await ready("http://127.0.0.1:1420", vite);
   // ---- Pass case -------------------------------------------------------------
+  stage = "seed-pass";
   const library = path.join(scratch, "library");
   const fixture = seedBook(library, "original", "E2E", { spineWidthMm: 19.05, foldSafety: 5.0 });
-  let server = await startDriver(library);
+  // The refusal book lives in the same workspace so the refusal journey needs no
+  // second driver/session; its SAFE design is print-only unsafe, the front is fine.
+  const refusal = seedBook(library, "refusal-original", "SAFE", { spineWidthMm: 6.35, foldSafety: 5.0 });
+  stage = "boot-first";
+  await startDriver(library);
   driver = await boot(library, "first");
+  stage = "open-cover-panel-first";
   await openCoverPanel(driver, fixture);
+  stage = "cover-panel-loaded";
+  await driver.wait(async () => {
+    const adoption = await driver.findElements(By.css(byTestId("cover-adoption-state")));
+    const error = await driver.findElements(By.css(byTestId("cover-error")));
+    return adoption.length > 0 || error.length > 0;
+  }, 15000, "the cover panel neither loaded nor reported an error");
+  const panelErrors = await driver.findElements(By.css(byTestId("cover-error")));
+  if (panelErrors.length > 0) {
+    debug(`panel error ${await panelErrors[0].getAttribute("data-error-code")}: ${await panelErrors[0].getText()}`);
+  }
 
   assert.equal((await driver.findElements(By.css(byTestId("cover-effective-cover")))).length, 0,
     "the removed effective-cover label must stay absent");
   assert.equal(await state(driver, "cover-adoption-state"), "preview");
-  assert.equal(await state(driver, "cover-export-state"), "never_exported");
+  // The wrap section is scoped to a selected PDF profile; before one is chosen
+  // there is no export state to read (production c0b941c).
+  assert.equal((await driver.findElements(By.css(byTestId("cover-export-state")))).length, 0,
+    "the wrap section must stay hidden until a print output is selected");
   assert.equal((await driver.findElements(By.css(byTestId("cover-legacy-profile-artwork")))).length, 0,
     "the removed legacy profile artwork label must stay absent");
-  console.log("PANEL ok: legacy cover effective, preview state, never exported");
+  console.log("PANEL ok: legacy cover effective, preview state, wrap hidden until output selected");
 
   const legacy = readFileSync(fixture.cover);
   const sentinel = readFileSync(fixture.sentinel);
+  stage = "front-preview";
   await press(driver, "cover-ebook-preview");
-  const previewImage = await driver.wait(until.elementLocated(By.css(byTestId("cover-ebook-preview-image"))),
-    30000, "front preview image missing");
+  let previewImage;
+  try {
+    previewImage = await driver.wait(until.elementLocated(By.css(byTestId("cover-ebook-preview-image"))),
+      30000, "front preview image missing");
+  } catch (error) {
+    const dump = await driver.executeScript(`
+      const error = document.querySelector("[data-testid='cover-error']");
+      const button = document.querySelector("[data-testid='cover-ebook-preview']");
+      return {
+        errorCode: error?.getAttribute("data-error-code") ?? null,
+        errorText: error?.textContent?.trim() ?? null,
+        buttonDisabled: button ? button.disabled : null,
+        busy: button?.getAttribute("aria-busy") ?? null,
+        body: document.body.innerText.slice(0, 500),
+      };
+    `);
+    debug(`front preview failure ${JSON.stringify(dump)}`);
+    throw error;
+  }
   const previewSrc = await previewImage.getAttribute("src");
   assert.match(previewSrc, /previews(%2F|\/)front\.png/, "the preview must point at the staged PNG");
   assert.deepEqual(readFileSync(fixture.cover), legacy, "preview must not touch cover.jpg");
@@ -228,14 +404,33 @@ try {
   // Save + reopen: labels and geometry persist; page count is typed for preview/export.
   // The EPUB view is the default; printer controls appear only under a cover output.
   await selectOutput(driver, "draft_2_digital");
+  assert.equal(await state(driver, "cover-export-state"), "never_exported",
+    "a selected print output starts out never exported");
   await setInput(driver, "cover-page-count", "320");
   await press(driver, "cover-save-setup");
   await driver.wait(async () => (await driver.findElements(By.css(byTestId("cover-error")))).length === 0,
     15000, "save must not surface an error");
 
   await press(driver, "cover-wrap-preview");
-  const wrap = await driver.wait(until.elementLocated(By.css(byTestId("cover-wrap-preview-result"))),
-    60000, "wrap preview result missing");
+  let wrap;
+  try {
+    wrap = await driver.wait(until.elementLocated(By.css(byTestId("cover-wrap-preview-result"))),
+      60000, "wrap preview result missing");
+  } catch (error) {
+    const dump = await driver.executeScript(`
+      const error = document.querySelector("[data-testid='cover-error']");
+      const button = document.querySelector("[data-testid='cover-wrap-preview']");
+      return {
+        errorCode: error?.getAttribute("data-error-code") ?? null,
+        errorText: error?.textContent?.trim() ?? null,
+        buttonDisabled: button ? button.disabled : null,
+        busy: button?.getAttribute("aria-busy") ?? null,
+        body: document.body.innerText.slice(0, 500),
+      };
+    `);
+    debug(`wrap preview failure ${JSON.stringify(dump)}`);
+    throw error;
+  }
   const wrapPath = await wrap.getAttribute("data-path");
   assert.ok(wrapPath && existsSync(wrapPath), "the wrap preview PDF must exist");
   assert.deepEqual(readFileSync(fixture.cover), adopted, "wrap preview must not touch the ebook cover");
@@ -261,44 +456,55 @@ try {
 
   try { await driver.quit(); } catch { /* gone */ }
   driver = null;
+  stage = "reopen-boot";
   const reopened = await boot(library, "second");
+  stage = "reopen-open";
   await openCoverPanel(reopened, fixture);
+  stage = "reopen-select";
   await selectOutput(reopened, "draft_2_digital");
-  const printer = await reopened.findElement(By.css(byTestId("cover-printer")));
-  assert.equal(await printer.getAttribute("value"), "Synthetic printer",
+  stage = "reopen-inputs";
+  // The profile panel re-renders after selection; read each field with
+  // re-location instead of holding an input handle across that render.
+  const printerValue = await readAttribute(reopened, "cover-printer", "value");
+  const pageValue = await readAttribute(reopened, "cover-page-count", "value");
+  const spineValue = await readAttribute(reopened, "cover-spine-width", "value");
+  assert.equal(printerValue, "Synthetic printer",
     "setup labels must survive a restart");
-  const pageAfter = await reopened.findElement(By.css(byTestId("cover-page-count")));
-  assert.equal(await pageAfter.getAttribute("value"), "320",
+  assert.equal(pageValue, "320",
     "the page count shown must be the exported snapshot value");
-  const spineAfter = await reopened.findElement(By.css(byTestId("cover-spine-width")));
-  assert.equal(await spineAfter.getAttribute("value"), "19.5",
+  assert.equal(spineValue, "19.5",
     "the changed spine width must survive the restart");
-  assert.equal(await state(reopened, "cover-export-state"), "out_of_date");
-  // Adoption is a per-session fact: after reload the panel starts from "preview" again, while
-  // the adopted file is still the effective book-root cover.
-  assert.equal(await state(reopened, "cover-adoption-state"), "preview");
+  assert.equal(await readAttribute(reopened, "cover-export-state", "data-state"), "out_of_date");
+  // Adoption is a per-session fact: the panel starts from "preview" again while
+  // the adopted file stays the effective book-root cover. The ebook section (and
+  // its adoption label) is hidden while a print output is selected, so switch
+  // the output back to the ebook first.
+  const outputSelect = await reopened.executeScript(`
+    return [...document.querySelectorAll("[data-testid='cover-panel'] select")]
+      .find(element => [...element.options].some(option => option.value === "draft_2_digital")) ?? null;
+  `);
+  assert(outputSelect, "the cover output selector must still exist after reopen");
+  await reopened.executeScript(
+    "arguments[0].value = ''; arguments[0].dispatchEvent(new Event('change', { bubbles: true }));",
+    outputSelect);
+  assert.equal(await readAttribute(reopened, "cover-adoption-state", "data-state"), "preview");
   assert.deepEqual(readFileSync(fixture.cover), adopted, "the adopted cover must survive the restart");
   console.log("REOPEN ok: labels, page count, export freshness and adopted file survived");
 
   // ---- Refusal case: print-only spine safety must not block the front --------
-  const refusalLibrary = path.join(scratch, "refusal");
-  const refusal = seedBook(refusalLibrary, "original", "SAFE", { spineWidthMm: 6.35, foldSafety: 5.0 });
-  try { await reopened.quit(); } catch { /* gone */ }
-  try { server.kill("SIGTERM"); } catch { /* gone */ }
-  await new Promise(resolve => setTimeout(resolve, 1000));
-  server = await startDriver(refusalLibrary);
-  const refusalDriver = await boot(refusalLibrary, "refusal");
-  await openCoverPanel(refusalDriver, refusal);
+  stage = "refusal";
+  await openCoverPanel(reopened, refusal);
   const legacyRefusal = readFileSync(refusal.cover);
   const sentinelRefusal = readFileSync(refusal.sentinel);
-  await press(refusalDriver, "cover-ebook-preview");
-  await refusalDriver.wait(until.elementLocated(By.css(byTestId("cover-ebook-preview-image"))), 30000,
+  await press(reopened, "cover-ebook-preview");
+  await reopened.wait(until.elementLocated(By.css(byTestId("cover-ebook-preview-image"))), 30000,
     "the ebook front must still render when print safety is impossible");
   assert.deepEqual(readFileSync(refusal.cover), legacyRefusal);
-  await selectOutput(refusalDriver, "draft_2_digital");
-  await setInput(refusalDriver, "cover-page-count", "320");
-  await press(refusalDriver, "cover-wrap-export");
-  const error = await refusalDriver.wait(until.elementLocated(By.css(byTestId("cover-error"))), 60000,
+  await selectOutput(reopened, "draft_2_digital");
+  await setInput(reopened, "cover-page-count", "320");
+  await press(reopened, "cover-save-setup");
+  await press(reopened, "cover-wrap-export");
+  const error = await reopened.wait(until.elementLocated(By.css(byTestId("cover-error"))), 60000,
     "the spine-safety refusal must surface");
   const code = await error.getAttribute("data-error-code");
   const message = await error.getText();
@@ -310,6 +516,8 @@ try {
   console.log("REFUSAL ok: spine_safety surfaced, ebook front stayed valid");
 
   console.log(`PASS: native cover panel acceptance; fixtures at ${scratch}`);
+  stage = "done";
 } finally {
+  if (stage !== "done") console.error(`[STAGE] cover panel failed during: ${stage}`);
   for (const child of owned.reverse()) { try { child.kill("SIGTERM"); } catch { /* gone */ } }
 }

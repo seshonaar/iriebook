@@ -88,8 +88,16 @@ async function rowPaths() {
 }
 async function checked(boxPath) {
   // Rows vanish while a reconciled view reloads - absent is inconclusive (null).
+  // A row can also be replaced between findElements and isSelected, so treat a
+  // stale handle the same way: the next poll sample sees the new row.
   const boxes = await driver.findElements(rowCheckbox(boxPath));
-  return boxes.length > 0 ? boxes[0].isSelected() : null;
+  if (boxes.length === 0) return null;
+  try {
+    return await boxes[0].isSelected();
+  } catch (error) {
+    if (error.name === "StaleElementReferenceError") return null;
+    throw error;
+  }
 }
 async function viewerHeading(timeout = 10000) {
   try {
@@ -252,11 +260,11 @@ try {
   // ---- 4. Edition metadata edits independently ----
   await clickRow(edition);
   await locate(button("Edit Metadata"), 10000, "Edition viewer did not open");
-  await (await locate(button("Edit Metadata"))).click();
+  await clickFresh(button("Edit Metadata"));
   const titleInput = await locate(By.id("title"), 5000, "Metadata title field missing");
   await titleInput.clear();
   await titleInput.sendKeys("English Edition Title");
-  await (await locate(button("Save"))).click();
+  await clickFresh(button("Save"));
   await locate(button("Edit Metadata"), 10000, "Metadata editor did not close after save");
   const editionMetadataText = readFileSync(editionMetadata, "utf8");
   assert.match(editionMetadataText, /English Edition Title/, "Edition metadata.yaml was not updated");

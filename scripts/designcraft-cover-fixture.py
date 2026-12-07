@@ -105,8 +105,8 @@ def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_
     spine_right = back_edge + spine
     doc = Doc(out / f"{name}.designcraft")
 
-    csv_text = "Title,Series,Volume,Author,Blurb\n"
-    csv_text += f"{front_title},Synthetic Series,1,Synthetic Author,{blurb}\n"
+    csv_text = "Title,Series,Volume,Author,Blurb,FrontArtwork,WrapArtwork\n"
+    csv_text += f"{front_title},Synthetic Series,1,Synthetic Author,{blurb},,\n"
     doc.apply([
         'file.new=' + json.dumps({"units": "points", "width": width, "height": TRIM_H,
                                   "pages": 1, "facingPages": False, "bleed": BLEED,
@@ -129,10 +129,26 @@ def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_
         {"rect": [0, 0, back_edge, TRIM_H], "content": "unassigned"})])[0]["id"]
     doc.apply(['object.rename=' + json.dumps({"id": back, "name": "back"})])
 
-    # Images are placed by x/y/width; `rect` only creates text frames.
-    art = doc.apply(['file.place=' + json.dumps(
-        {"path": str(out / "art.png"), "name": "art.png", "embed": True,
-         "x": spine_right, "y": 0, "width": TRIM_W})])[0]["id"]
+    # Image slots are fields, not raw placements: the contract requires one
+    # FrontArtwork bind inside the front panel and one WrapArtwork bind covering
+    # the page box. Both frames carry a picture so the fixture renders alone.
+    wrap_art = doc.apply(['frame.create=' + json.dumps(
+        {"rect": [-BLEED, -BLEED, width + BLEED, TRIM_H + BLEED], "content": "graphic"})])[0]["id"]
+    picture = doc.apply(['frame.create=' + json.dumps(
+        {"rect": [spine_right, 0, width, TRIM_H], "content": "graphic"})])[0]["id"]
+    doc.apply([
+        'object.stroke=' + json.dumps({"ids": [wrap_art], "swatch": "[None]"}),
+        'object.rename=' + json.dumps({"id": wrap_art, "name": "Wrap artwork"}),
+        'object.stroke=' + json.dumps({"ids": [picture], "swatch": "[None]"}),
+        'object.rename=' + json.dumps({"id": picture, "name": "Front artwork"}),
+        'data.placeholder.add=' + json.dumps(
+            {"field": "FrontArtwork", "role": "image", "item": picture}),
+        'data.placeholder.add=' + json.dumps(
+            {"field": "WrapArtwork", "role": "image", "item": wrap_art}),
+        'file.place=' + json.dumps(
+            {"base64": base64.b64encode((out / "art.png").read_bytes()).decode(),
+             "name": "art.png", "frame": picture, "embed": True}),
+    ])
 
     front_title_frame = text_frame(doc, [spine_right + 20, 40, spine_right + TRIM_W - 20, 130])
     front_author_frame = text_frame(doc, [spine_right + 20, 140, spine_right + TRIM_W - 20, 185])
@@ -158,7 +174,7 @@ def build(out: Path, *, name, spine, front_title, blurb, spine_frame=None, seed_
         ])
 
     front_group = doc.apply(['object.group=' + json.dumps(
-        {"ids": [art, front_title_frame[0], front_author_frame[0]]})])[0]["id"]
+        {"ids": [picture, front_title_frame[0], front_author_frame[0]]})])[0]["id"]
     doc.apply(['object.rename=' + json.dumps({"id": front_group, "name": "front"})])
     spine_group = doc.apply(['object.group=' + json.dumps(
         {"ids": [spine_title_frame[0], spine_author_frame[0]]})])[0]["id"]
@@ -194,7 +210,8 @@ def check(path, *, front_story, spines):
         assert role in names, f"{path.name}: missing role {role} in {names}"
     assert len(guides) == 2 and [g["orientation"] for g in guides] == ["vertical", "vertical"]
     uses = {field["name"]: field["uses"] for field in fields}
-    assert uses == {"Title": 2, "Series": 1, "Volume": 1, "Author": 2, "Blurb": 1}, uses
+    assert uses == {"Title": 2, "Series": 1, "Volume": 1, "Author": 2, "Blurb": 1,
+                    "FrontArtwork": 1, "WrapArtwork": 1}, uses
     assert all(link["status"] == "embedded" and not link["refused"] for link in links), links
     story = run([f'story.get={{"story":{front_story}}}'], in_file=path)[0]
     assert story["text"] == "<<Title>>" and story["overset"] is None, story

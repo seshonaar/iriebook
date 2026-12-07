@@ -76,6 +76,25 @@ try {
   // Workflow shortcuts must open the correct tools; Manuscript remains the editing surface.
   await switchTab(driver, "Translations");
   await waitForTranslationWorkspace(driver);
+  // The editor opens on the Metadata chapter (new in the metadata-chapter slice).
+  // That chapter owns no translate/review workflow shortcuts, so select a
+  // manuscript chapter before exercising them.
+  await driver.wait(async () => {
+    for (const element of await driver.findElements(
+      By.xpath("//nav//button[contains(normalize-space(), 'First chapter')]"),
+    )) {
+      try {
+        if (await element.isDisplayed()) { await element.click(); return true; }
+      } catch { /* re-render */ }
+    }
+    return false;
+  }, 10000, "manuscript chapter 'First chapter' was not selectable");
+  await driver.wait(async () => {
+    for (const element of await driver.findElements(By.css("[data-workflow-step='translate']"))) {
+      try { if (await element.isDisplayed()) return true; } catch { /* re-render */ }
+    }
+    return false;
+  }, 5000, "workflow shortcuts did not appear after selecting a manuscript chapter");
   const clickWorkflow = async key => {
     await driver.wait(async () => {
       for (const element of await driver.findElements(By.css(`[data-workflow-step='${key}']`))) {
