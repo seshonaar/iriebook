@@ -1360,6 +1360,13 @@ byte-identical. Field uses become `Title` 2, `Series` 1, `VolumeDisplay` 2,
 `SideVolumeDisplay` 2, `Author` 4, `Blurb` 1, `FrontArtwork` 1, `WrapArtwork` 1,
 `ISBNBarcode` 1.
 
+Seals: the decomposition reviewer issued the scoped decomposition seal at
+`db7eb5b`; the E2E session sealed acceptance at `db7eb5b` plus its test-only
+commit `d7cc765`. The milestone seal is unchanged at `0aca2a5`. The reviewed
+production chain is `46bfae9` → `a4f328d` → `bd99f5f` → `c80b1e8` → `db7eb5b`;
+nothing was pushed or merged. E2E evidence lives in
+`../devlogs/2026-12-07-isbn-barcode-acceptance.md`.
+
 Scope is the ISBN value object, EAN-13 engine, PNG renderer, cover merge
 mapping, workflow orchestration, starter generator/template, and user help.
 The ebook front stays barcode-free. The barcode height is intentionally below
