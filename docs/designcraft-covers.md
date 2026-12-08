@@ -1379,3 +1379,29 @@ The ebook front stays barcode-free. The barcode height is intentionally below
 the GS1 nominal bar height; if a distributor rejects it, the geometry constant
 can move to 80% or 100% without changing the slot width or X-dimension.
 
+### Follow-up: print-profile ISBN source (2026-12-08)
+
+The first ship read only `metadata.yaml` identifiers, so books whose ISBN lives
+in the print profile's bibliographic record (Example Book, Example Sequel, Third Book)
+never received a barcode. `df88643` makes the rendered profile's
+`copyright.isbn` the first source and keeps metadata identifiers as the
+fallback; an invalid profile ISBN is silent and falls back. Reading a profile
+for this is read-only and never materialises one. The export snapshot carries
+the profile ISBN, so editing it flips that profile's wrap to `out_of_date`.
+
+Verification for this revision: core mapping tests
+(`a_print_profile_isbn_wins_over_edition_metadata`,
+`an_invalid_print_profile_isbn_is_silent_and_keeps_the_metadata_isbn`), the
+read-only profile test
+(`read_pdf_profile_document_is_read_only_and_returns_none_when_absent`),
+ui-common fallback and freshness tests
+(`a_print_profile_isbn_wins_for_its_own_wrap_and_others_fall_back`,
+`editing_the_print_profile_isbn_makes_its_wrap_export_out_of_date`), and the
+full `iriebook` and `iriebook-ui-common` suites plus clippy with no new
+warnings.
+
+Sign-off status: the scoped decomposition and E2E seals remain against
+`db7eb5b`; they do not cover `df88643`. Re-review and an acceptance rerun were
+requested from the dedicated sessions. Milestone seal remains `0aca2a5`.
+Nothing pushed or merged.
+
