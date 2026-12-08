@@ -1400,8 +1400,10 @@ ui-common fallback and freshness tests
 full `iriebook` and `iriebook-ui-common` suites plus clippy with no new
 warnings.
 
-Sign-off status: the scoped decomposition and E2E seals remain against
-`db7eb5b`; they do not cover `df88643`. Re-review and an acceptance rerun were
-requested from the dedicated sessions. Milestone seal remains `0aca2a5`.
-Nothing pushed or merged.
+Sign-off status: the scoped decomposition seal covers `df88643` production with
+docs `52eae4e` (devlog
+`../devlogs/2026-12-08-profile-isbn-cover-decomposition-review.md`). The E2E
+seal still covers only `db7eb5b`; an acceptance rerun on `df88643` was
+requested and is pending. The earlier barcode decomposition seal remains
+`db7eb5b`. Milestone seal remains `0aca2a5`. Nothing pushed or merged.
 
