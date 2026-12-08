@@ -1,6 +1,6 @@
 # Build results
 
-Status: implemented 2026-12-08; scoped reviews pending.
+Status: implemented 2026-12-08; scoped decomposition and E2E seals issued.
 
 ## Why
 
@@ -91,6 +91,12 @@ dependency direction, orchestration placement, trait boundary and boundary
 encapsulation. It does not cover correctness or E2E acceptance and is not a
 milestone seal.
 
-Scoped E2E/acceptance seal: pending at `c1a703e`.
+Scoped E2E/acceptance seal: issued for `c1a703e` plus test-only `b2e5201`.
+Evidence: `../devlogs/2026-12-08-build-results-acceptance.md` and the two
+`c1a703e` strict logs. Two consecutive runs covered a local blocked build,
+multi-finding order under an H1, a single sync with the download confirmed and
+the build blocked, add-from-Docs, a four-book mixed batch (1 built, 2 not
+built, 1 download failed, with both blocked reports reachable), and a
+barcode-free ebook front. The test-only commit adds no production change.
 
 Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
