@@ -56,10 +56,12 @@ the selected edition and the book's `cover.yaml`:
   numeral of **VolumeDisplay** is used (`CARTEA XVII` → `XVII`), otherwise the
   raw numeric **Volume** is Romanised (`17` → `XVII`).
 - **ISBNBarcode** is an optional image field. IrieBook generates it for the
-  paperback wrap when `metadata.yaml` has a valid ISBN-10 or ISBN-13; an
-  ISBN-10 is converted to its 978 ISBN-13 form. Missing or invalid ISBNs omit
-  the field, so the frame stays blank. It is never supplied to the ebook front
-  and cannot be set from `cover.yaml`.
+  paperback wrap from the ISBN of the profile being rendered: the selected
+  print profile's `copyright.isbn` (for example the Biblioteca Națională
+  record) wins, then `metadata.yaml` identifier entries whose scheme names an
+  ISBN act as the fallback. Valid ISBN-10s are converted to their 978 ISBN-13
+  form. Missing or invalid ISBNs omit the field, so the frame stays blank. It
+  is never supplied to the ebook front and cannot be set from `cover.yaml`.
 
 The blurb sits on a **Back Blurb Support** panel: a black, feathered,
 40%-opacity rectangle authored with a 44 pt gap around the text. IrieBook fits

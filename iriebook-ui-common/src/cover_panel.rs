@@ -349,7 +349,13 @@ fn panel_state_for(
         .as_ref()
         .and_then(|config| config.last_export.as_ref())
         .map(|last| last_export_view(book_path, last));
-    let export_state = export_state(book_path, workspace, config.as_ref(), detected_page_count)?;
+    let export_state = export_state(
+        book_path,
+        workspace,
+        config.as_ref(),
+        detected_page_count,
+        profile,
+    )?;
     let projection = effective_cover(book_path);
     let preview = cover_root(book_path).join("previews").join("front.png");
     let preview_path = preview.is_file().then(|| path_string(&preview));
@@ -602,7 +608,7 @@ pub fn preview_wrap_for(
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
     let (page_count, detected_page_count) = page_count_for_render(book_path, profile, page_count);
-    let merge = merge_fields(book_path)?;
+    let merge = wrap_merge_fields(book_path, profile)?;
     let preview = workflow.preview_wrap_for(book_path, &merge, Some(page_count), profile)?;
     Ok(CoverWrapPreviewView {
         revision: cover_artifacts::preview_revision(&preview.path).map_err(resource_failure)?,
@@ -617,7 +623,7 @@ pub fn export_wrap(
     book_path: &Path,
     page_count: u32,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
-    let merge = merge_fields(book_path)?;
+    let merge = wrap_merge_fields(book_path, None)?;
     workflow.export_wrap(book_path, &merge, Some(page_count))?;
     panel_state(book_path, workflow.workspace())
 }
@@ -629,7 +635,7 @@ pub fn export_profile_wrap(
     page_count: u32,
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let (page_count, _) = page_count_for_render(book_path, Some(profile), page_count);
-    let merge = merge_fields(book_path)?;
+    let merge = wrap_merge_fields(book_path, Some(profile))?;
     workflow.export_wrap_for(book_path, &merge, Some(page_count), Some(profile))?;
     profile_panel_state(book_path, workflow.workspace(), profile)
 }
@@ -759,11 +765,49 @@ fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure>
     Ok(merge)
 }
 
+/// A wrap belongs to a printed edition. Its barcode prefers the ISBN that the
+/// selected print profile prints on its own copyright page, then falls back to
+/// edition metadata. The generic path uses the active profile. Reading the
+/// profile is optional and never materialises one.
+fn wrap_merge(
+    book_path: &Path,
+    profile: Option<PdfPageProfile>,
+) -> Result<Option<CoverMergeFields>, CoverPanelFailure> {
+    let Some(merge) = current_merge(book_path)? else {
+        return Ok(None);
+    };
+    let profile = profile.or_else(|| file::resolve_active_pdf_profile(book_path).ok());
+    let Some(profile) = profile else {
+        return Ok(Some(merge));
+    };
+    let isbn = file::read_pdf_profile_document(book_path, profile)
+        .ok()
+        .flatten()
+        .and_then(|document| document.print_isbn().map(str::to_string));
+    Ok(Some(merge.with_print_isbn(isbn.as_deref())))
+}
+
+fn wrap_merge_fields(
+    book_path: &Path,
+    profile: Option<PdfPageProfile>,
+) -> Result<CoverMergeFields, CoverPanelFailure> {
+    let merge = wrap_merge(book_path, profile)?
+        .ok_or_else(|| CoverPanelFailure::new("missing_metadata", "Book metadata is missing"))?;
+    merge.validate().map_err(|message| {
+        CoverPanelFailure::new(
+            "missing_metadata",
+            format!("Book metadata is incomplete: {message}"),
+        )
+    })?;
+    Ok(merge)
+}
+
 fn export_state(
     book_path: &Path,
     workspace: &Path,
     config: Option<&CoverConfig>,
     detected_page_count: Option<u32>,
+    profile: Option<PdfPageProfile>,
 ) -> Result<CoverExportState, CoverPanelFailure> {
     let Some(config) = config else {
         return Ok(CoverExportState::NeverExported);
@@ -772,7 +816,7 @@ fn export_state(
         return Ok(CoverExportState::NeverExported);
     };
     let path = file::get_book_folder(book_path).join(&last.path);
-    let metadata = current_merge(book_path)?
+    let metadata = wrap_merge(book_path, profile)?
         .map(|merge| CoverMetadataSnapshot::from(&merge))
         .unwrap_or_default();
     let current_sha256 = CoverDesignLibrary::new(workspace)

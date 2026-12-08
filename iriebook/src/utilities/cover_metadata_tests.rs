@@ -78,6 +78,57 @@ fn ignores_non_isbn_schemes_and_invalid_isbn_text() {
 }
 
 #[test]
+fn a_print_profile_isbn_wins_over_edition_metadata() {
+    let metadata = BookMetadata {
+        title: "Synthetic Title".to_string(),
+        author: "Synthetic Author".to_string(),
+        identifier: Some(vec![Identifier {
+            scheme: Some("ISBN-13".to_string()),
+            text: Some("978-0-306-40615-7".to_string()),
+        }]),
+        ..BookMetadata::default()
+    };
+
+    let fields =
+        CoverMergeFields::from_metadata(&metadata, None).with_print_isbn(Some("978-0-00-000000-2"));
+
+    assert_eq!(fields.isbn.as_deref(), Some("978-0-00-000000-2"));
+}
+
+#[test]
+fn a_print_profile_isbn10_is_converted_to_the_978_display() {
+    let fields = CoverMergeFields::new("Synthetic Title", "Synthetic Author")
+        .with_print_isbn(Some("0-8044-2957-X"));
+
+    assert_eq!(fields.isbn.as_deref(), Some("978-0-8044-2957-3"));
+}
+
+#[test]
+fn an_absent_print_profile_isbn_keeps_the_metadata_isbn() {
+    let fields = CoverMergeFields::new("Synthetic Title", "Synthetic Author")
+        .with_isbn("978-0-306-40615-7")
+        .with_print_isbn(None);
+
+    assert_eq!(fields.isbn.as_deref(), Some("978-0-306-40615-7"));
+}
+
+#[test]
+fn an_invalid_print_profile_isbn_is_silent_and_keeps_the_metadata_isbn() {
+    let fields = CoverMergeFields::new("Synthetic Title", "Synthetic Author")
+        .with_isbn("978-0-306-40615-7")
+        .with_print_isbn(Some("not-an-isbn"));
+
+    assert_eq!(fields.isbn.as_deref(), Some("978-0-306-40615-7"));
+    assert!(
+        CoverMergeFields::new("Synthetic Title", "Synthetic Author")
+            .with_print_isbn(Some("978-0-00-000000-0"))
+            .isbn
+            .is_none(),
+        "a bad profile ISBN must not invent a usable one"
+    );
+}
+
+#[test]
 fn cover_yaml_cannot_override_the_barcode_field() {
     assert!(
         super::parse_cover_extras("ISBNBarcode: /tmp/override.png")

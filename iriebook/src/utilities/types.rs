@@ -322,6 +322,21 @@ pub struct PdfProfileDocument {
     pub readonly: bool,
 }
 
+impl PdfProfileDocument {
+    /// The ISBN this print profile prints on its own copyright page, when the
+    /// profile uses a bibliographic record that carries one. A blank field is
+    /// treated as absent so the cover falls back to edition metadata.
+    pub fn print_isbn(&self) -> Option<&str> {
+        match &self.copyright {
+            CopyrightRenderingConfig::BibliotecaNationalaRomaniei { isbn, .. } => {
+                let isbn = isbn.trim();
+                (!isbn.is_empty()).then_some(isbn)
+            }
+            CopyrightRenderingConfig::Standard => None,
+        }
+    }
+}
+
 impl From<PdfOutputProfile> for PdfProfileDocument {
     fn from(profile: PdfOutputProfile) -> Self {
         Self {
@@ -1067,6 +1082,30 @@ mod tests {
             serde_json::to_string(&PdfPageProfile::Bookbite).unwrap(),
             r#""bookbite""#
         );
+    }
+
+    #[test]
+    fn print_isbn_reads_the_bibliographic_isbn_only() {
+        let mut document = PdfProfileDocument::from(PdfPageProfile::Bookbite.output_profile());
+        assert!(document.print_isbn().is_none());
+
+        document.copyright = CopyrightRenderingConfig::BibliotecaNationalaRomaniei {
+            author_heading: "Doe, Jane".to_string(),
+            title: "Example Book".to_string(),
+            title_suffix: String::new(),
+            isbn: "  978-0-00-000000-2  ".to_string(),
+            catalog_number: "821.0".to_string(),
+        };
+        assert_eq!(document.print_isbn(), Some("978-0-00-000000-2"));
+
+        document.copyright = CopyrightRenderingConfig::BibliotecaNationalaRomaniei {
+            author_heading: String::new(),
+            title: String::new(),
+            title_suffix: String::new(),
+            isbn: "   ".to_string(),
+            catalog_number: String::new(),
+        };
+        assert!(document.print_isbn().is_none());
     }
 
     #[test]

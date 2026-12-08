@@ -9,6 +9,15 @@ Generated PDFs embed the book-root `cover.jpg` when cover embedding is enabled.
 Pandoc resolves that file directly; there is no profile-specific cover lookup
 and no fallback to per-profile artwork. EPUB uses the same root file.
 
+## Printed ISBN
+
+A profile that carries a bibliographic copyright record (for example
+`biblioteca_nationala_romaniei`) prints that record's `isbn` on its copyright
+page. The paperback wrap for that profile uses the same ISBN for the back-cover
+barcode, falling back to `metadata.yaml` ISBN identifiers when the profile has
+none. Reading the profile for this is read-only: it never materialises or
+rewrites `profile.json`. The ebook front never carries the barcode.
+
 ## PDF Profile tab
 
 The PDF Profile tab shows the profile selector, its dimensions, and **Edit

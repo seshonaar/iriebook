@@ -1008,6 +1008,112 @@ fn a_stored_wrap_preview_is_matched_to_its_profile() {
     assert_eq!(profile_legacy.wrap_preview_path, None);
 }
 
+fn write_profile_isbn(
+    directory: &TempDir,
+    profile: iriebook::utilities::types::PdfPageProfile,
+    isbn: &str,
+) {
+    let profile_dir = directory
+        .path()
+        .join("profiles")
+        .join("pdf")
+        .join(profile.path_key());
+    std::fs::create_dir_all(&profile_dir).unwrap();
+    let document = serde_json::json!({
+        "id": profile,
+        "label": "Bookbite",
+        "page": { "width": "148mm", "height": "210mm" },
+        "copyright": {
+            "type": "biblioteca_nationala_romaniei",
+            "author_heading": "Doe, Jane",
+            "title": "Synthetic Title",
+            "title_suffix": " / Synthetic Author",
+            "isbn": isbn,
+            "catalog_number": "821.0"
+        },
+        "identifier_display": "biblioteca_nationala_romaniei",
+        "readonly": true
+    });
+    std::fs::write(profile_dir.join("profile.json"), document.to_string()).unwrap();
+}
+
+fn write_metadata_isbn(directory: &TempDir, isbn: &str) {
+    std::fs::write(
+        directory.path().join("metadata.yaml"),
+        format!(
+            "title: Synthetic Title\nauthor: Synthetic Author\nidentifier:\n  - scheme: ISBN-13\n    text: {isbn}\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_print_profile_isbn_wins_for_its_own_wrap_and_others_fall_back() {
+    use iriebook::utilities::types::PdfPageProfile::{Bookbite, Draft2Digital};
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    write_metadata_isbn(&directory, "978-0-306-40615-7");
+    write_profile_isbn(&directory, Bookbite, "978-0-00-000000-2");
+
+    assert_eq!(
+        wrap_merge_fields(&book, Some(Bookbite))
+            .unwrap()
+            .isbn
+            .as_deref(),
+        Some("978-0-00-000000-2"),
+        "the Bookbite wrap prints the Bookbite edition's own ISBN"
+    );
+    assert_eq!(
+        wrap_merge_fields(&book, Some(Draft2Digital))
+            .unwrap()
+            .isbn
+            .as_deref(),
+        Some("978-0-306-40615-7"),
+        "a profile without its own ISBN falls back to edition metadata"
+    );
+}
+
+#[test]
+fn an_invalid_print_profile_isbn_falls_back_to_metadata_silently() {
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    write_metadata_isbn(&directory, "978-0-306-40615-7");
+    write_profile_isbn(&directory, Bookbite, "978-0-00-000000-0");
+
+    assert_eq!(
+        wrap_merge_fields(&book, Some(Bookbite))
+            .unwrap()
+            .isbn
+            .as_deref(),
+        Some("978-0-306-40615-7")
+    );
+}
+
+#[test]
+fn editing_the_print_profile_isbn_makes_its_wrap_export_out_of_date() {
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    save_profile_setup(&book, directory.path(), Bookbite, &setup_input()).unwrap();
+    write_profile_isbn(&directory, Bookbite, "978-0-00-000000-2");
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+
+    let exported = export_profile_wrap(&workflow, &book, Bookbite, 320).unwrap();
+    assert_eq!(exported.export_state, "current");
+
+    write_profile_isbn(&directory, Bookbite, "978-0-00-000000-9");
+    let state = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(
+        state.export_state, "out_of_date",
+        "the printed ISBN is part of what the export recorded"
+    );
+}
+
 #[test]
 fn a_stored_front_preview_reports_its_content_identity() {
     let directory = TempDir::new().unwrap();

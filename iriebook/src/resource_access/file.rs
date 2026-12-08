@@ -484,6 +484,28 @@ pub fn load_pdf_profile_document(
     materialize_pdf_profile(book_path, profile)
 }
 
+/// Read an existing profile document without creating or rewriting anything.
+/// Used by optional readers that must not materialise a profile as a side
+/// effect.
+pub fn read_pdf_profile_document(
+    book_path: &Path,
+    profile: PdfPageProfile,
+) -> Result<Option<PdfProfileDocument>> {
+    let profile_path = get_pdf_profile_file(book_path, profile, "profile.json")?;
+    if !profile_path.exists() {
+        return Ok(None);
+    }
+    let content = read_file(&profile_path)
+        .with_context(|| format!("Failed to read PDF profile: {}", profile_path.display()))?;
+    let document = serde_json::from_str(&content).with_context(|| {
+        format!(
+            "Failed to parse PDF profile JSON: {}",
+            profile_path.display()
+        )
+    })?;
+    Ok(Some(document))
+}
+
 pub fn resolve_active_pdf_profile(book_path: &Path) -> Result<PdfPageProfile> {
     Ok(load_book_config(book_path)?
         .unwrap_or_default()
@@ -1263,6 +1285,49 @@ identifier:
                 .join("profiles/pdf/bookbite/profile.json")
                 .exists()
         );
+        Ok(())
+    }
+
+    #[test]
+    fn read_pdf_profile_document_is_read_only_and_returns_none_when_absent() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let book_path = temp_dir.path().join("book.md");
+        fs::write(&book_path, "content")?;
+
+        assert!(
+            read_pdf_profile_document(&book_path, PdfPageProfile::Bookbite)?.is_none(),
+            "an absent profile must not be invented by an optional reader"
+        );
+        assert!(
+            !temp_dir.path().join("profiles/pdf/bookbite").exists(),
+            "reading must not create the profile directory"
+        );
+
+        let profile_dir = temp_dir.path().join("profiles/pdf/bookbite");
+        fs::create_dir_all(&profile_dir)?;
+        fs::write(
+            profile_dir.join("profile.json"),
+            r#"{
+  "id": "bookbite",
+  "label": "Bookbite",
+  "page": { "width": "148mm", "height": "210mm" },
+  "copyright": {
+    "type": "biblioteca_nationala_romaniei",
+    "author_heading": "Doe, Jane",
+    "title": "Example Book",
+    "title_suffix": " / Jane Doe",
+    "isbn": "978-0-00-000000-2",
+    "catalog_number": "821.0"
+  },
+  "identifier_display": "biblioteca_nationala_romaniei",
+  "readonly": true
+}
+"#,
+        )?;
+
+        let document = read_pdf_profile_document(&book_path, PdfPageProfile::Bookbite)?
+            .expect("an existing profile document is returned");
+        assert_eq!(document.print_isbn(), Some("978-0-00-000000-2"));
         Ok(())
     }
 

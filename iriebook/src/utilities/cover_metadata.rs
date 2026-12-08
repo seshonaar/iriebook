@@ -93,6 +93,20 @@ impl CoverMergeFields {
         self
     }
 
+    /// Prefer the ISBN a print profile prints on its own copyright page. The
+    /// profile ISBN wins over edition metadata; an absent or invalid profile
+    /// ISBN leaves the metadata ISBN untouched, so an unusable field stays
+    /// silent instead of blocking the wrap.
+    pub fn with_print_isbn(mut self, isbn: Option<&str>) -> Self {
+        if let Some(display) = isbn
+            .and_then(|raw| Isbn::parse(raw).ok())
+            .map(|parsed| parsed.display().to_string())
+        {
+            self.isbn = Some(display);
+        }
+        self
+    }
+
     pub fn with_isbn_barcode(mut self, path: impl Into<std::path::PathBuf>) -> Self {
         self.isbn_barcode = Some(path.into());
         self

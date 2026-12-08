@@ -1319,13 +1319,19 @@ overset gate replaced that behavior before release.
 
 ### ISBN barcode on the back cover (2026-12-07)
 
-Books whose `metadata.yaml` carries a valid ISBN now get an EAN-13 barcode on
-the paperback wrap. `utilities/cover_metadata.rs` maps the first identifier
-whose scheme names an ISBN, validates it as ISBN-10 or ISBN-13, and always
-encodes ISBN-13 using the 978 Bookland prefix. A valid ISBN-13 keeps its
-hyphenated display form; a hyphenated ISBN-10 is converted to the matching 978
-display. A missing or invalid ISBN produces no barcode and does not block the
-wrap.
+Books with a valid ISBN now get an EAN-13 barcode on the paperback wrap. The
+wrap belongs to a printed edition, so the selected print profile's
+`copyright.isbn` is the first source: it wins when the profile uses a
+bibliographic record such as the Biblioteca Națională block. `metadata.yaml`
+identifier entries whose scheme names an ISBN are the fallback, so a profile
+without its own ISBN (or the generic wrap path, which uses the active profile)
+still works. `utilities/cover_metadata.rs` validates the chosen value as
+ISBN-10 or ISBN-13 and always encodes ISBN-13 using the 978 Bookland prefix. A
+valid ISBN-13 keeps its hyphenated display form; a hyphenated ISBN-10 is
+converted to the matching 978 display. A missing or invalid ISBN produces no
+barcode and does not block the wrap, and an invalid profile ISBN falls back to
+metadata silently. Reading a profile for its ISBN is read-only and never
+materialises a profile as a side effect.
 
 The tile follows the approved lab: 920 × 480 px at 576 dpi (40.57 × 21.17 mm),
 EAN-13 bars at 60% of nominal height (42 X-dims), `ISBN 978-…` above the bars,
