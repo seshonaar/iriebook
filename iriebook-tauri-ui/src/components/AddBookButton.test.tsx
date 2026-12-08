@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { AddBookButton } from "./AddBookButton";
 import { commands } from "../bindings";
+import { BuildReportProvider } from "../contexts/BuildReportContext";
 
 vi.mock("sonner", () => ({
   toast: {
@@ -17,7 +18,11 @@ const mockedToastSuccess = vi.mocked(toast.success);
 const mockedToastError = vi.mocked(toast.error);
 
 function renderAddBookButton(onBookAdded = vi.fn()) {
-  render(<AddBookButton workspaceRoot="/books" onBookAdded={onBookAdded} />);
+  render(
+    <BuildReportProvider>
+      <AddBookButton workspaceRoot="/books" onBookAdded={onBookAdded} />
+    </BuildReportProvider>
+  );
   return onBookAdded;
 }
 

@@ -7,6 +7,7 @@
 //! in ui-common rather than in specific UI frameworks, making UIs thin and replaceable.
 
 use crate::book_scanner::scan_for_books;
+use crate::build_report::{BuildReportView, BuildSourceView};
 use crate::collection_management::AddBookResult;
 use crate::processing::BookProcessor;
 use crate::ui_state::{PublishEnabled, WordStatsEnabled};
@@ -108,11 +109,10 @@ where
     )
     .await;
 
-    if let Err(error) = sync_result {
-        if !error.starts_with("Synced but processing failed:") {
-            return Err(error);
-        }
-    }
+    let build_report = match sync_result {
+        Ok(report) => Some(report),
+        Err(error) => return Err(error),
+    };
 
     let books = scan_for_books(workspace_root)
         .with_context(|| format!("Failed to rescan workspace: {}", workspace_root.display()))
@@ -127,6 +127,7 @@ where
         books,
         new_book_index,
         import_summary: None,
+        build_report,
     })
 }
 
@@ -181,8 +182,9 @@ fn prepare_google_docs_book(
 /// * `progress_callback` - Optional callback for progress events
 ///
 /// # Returns
-/// * `Ok(String)` with success message if sync and processing successful
-/// * `Err(String)` if sync fails, book not linked, or processing fails
+/// * `Ok(BuildReportView)` once the manuscript has been downloaded, describing what the
+///   follow-up build produced. A blocked or failed build stays inside the report.
+/// * `Err(String)` if authentication or the download itself fails, or the book is not linked.
 ///
 /// # Progress Events
 ///
@@ -190,7 +192,8 @@ fn prepare_google_docs_book(
 /// 1. "Authenticating with Google..."
 /// 2. "Syncing document from Google Docs..."
 /// 3. "Processing book..."
-/// 4. "Sync and processing completed successfully"
+/// 4. "Sync and processing completed successfully", or
+///    "Downloaded from Google Docs; the ebook was not rebuilt"
 ///
 /// # Example
 /// ```no_run
@@ -202,7 +205,7 @@ fn prepare_google_docs_book(
 /// use std::path::Path;
 /// use std::sync::Arc;
 ///
-/// # async fn example() -> Result<String, String> {
+/// # async fn example() -> Result<(), String> {
 /// // GoogleAuthenticator implements TokenProvider trait
 /// let authenticator = GoogleAuthenticator::new();
 /// let client = Arc::new(GoogleDocsClient::new());
@@ -213,7 +216,7 @@ fn prepare_google_docs_book(
 /// );
 /// let processor = DefaultBookProcessor;
 ///
-/// let result = sync_document(
+/// let report = sync_document(
 ///     Path::new("/path/to/book.md"),
 ///     None,
 ///     PublicationOptions::default(),
@@ -222,7 +225,8 @@ fn prepare_google_docs_book(
 ///     &processor,      // implements BookProcessor
 ///     Some(|msg: String| println!("Progress: {}", msg))
 /// ).await?;
-/// # Ok(result)
+/// # let _ = report;
+/// # Ok(())
 /// # }
 /// ```
 pub async fn sync_document<F, T, S, P>(
@@ -233,7 +237,7 @@ pub async fn sync_document<F, T, S, P>(
     document_syncer: &S,
     book_processor: &P,
     mut progress_callback: Option<F>,
-) -> Result<String, String>
+) -> Result<BuildReportView, String>
 where
     F: FnMut(String),
     T: TokenProvider,
@@ -269,27 +273,25 @@ where
                 cb("Generating ebook...".to_string());
             }
 
-            // Auto-process the book after sync (generate ebook for viewing)
-            let processing_result = book_processor.process(
+            // The manuscript is already on disk. Build afterwards and return the honest
+            // report; a blocked build is not a download failure.
+            let mut report = book_processor.process(
                 book_path,
                 config_root,
                 PublishEnabled::new(true),
                 WordStatsEnabled::new(false),
                 publication_options,
             );
+            report.source = BuildSourceView::GoogleDocs;
 
-            match processing_result {
-                Ok((output, _, _)) => {
-                    if let Some(ref mut cb) = progress_callback {
-                        cb("Sync and processing completed successfully".to_string());
-                    }
-                    Ok(format!("Synced and processed successfully\n{}", output))
-                }
-                Err(e) => {
-                    // Sync succeeded but processing failed
-                    Err(format!("Synced but processing failed: {}", e))
-                }
+            if let Some(ref mut cb) = progress_callback {
+                cb(if report.outcome.is_built() {
+                    "Sync and processing completed successfully".to_string()
+                } else {
+                    "Downloaded from Google Docs; the ebook was not rebuilt".to_string()
+                });
             }
+            Ok(report)
         }
         SyncResult::NotLinked => Err("Book not linked to Google Doc".to_string()),
     }
@@ -343,7 +345,7 @@ pub fn unlink_document(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::processing::ProcessingResult;
+    use crate::build_report::{BuildOutcomeView, BuildReportView};
     use iriebook::resource_access::traits::GoogleDocInfo;
     use iriebook::resource_access::traits::GoogleDocsAccess;
     use iriebook::utilities::error::IrieBookError;
@@ -467,16 +469,23 @@ mod tests {
             _publish: PublishEnabled,
             _word_stats: WordStatsEnabled,
             _publication_options: PublicationOptions,
-        ) -> ProcessingResult {
+        ) -> BuildReportView {
             self.process_called.store(true, Ordering::SeqCst);
+            let output_path = PathBuf::from("/output/book.epub");
             if self.should_fail {
-                Err(anyhow::anyhow!("Mock processing failure"))
+                BuildReportView::failed(_book_path, _publication_options, "Mock processing failure")
             } else {
-                Ok((
-                    "Mock processing output".to_string(),
-                    None,
-                    Some(PathBuf::from("/output/book.epub")),
-                ))
+                BuildReportView {
+                    book_path: _book_path.to_string_lossy().into_owned(),
+                    book_name: "book".to_string(),
+                    source: BuildSourceView::Local,
+                    requested: _publication_options.normalized(),
+                    produced: Vec::new(),
+                    outcome: BuildOutcomeView::Built,
+                    message: "Mock processing output".to_string(),
+                    word_stats: None,
+                    output_path: Some(output_path.to_string_lossy().into_owned()),
+                }
             }
         }
     }
@@ -547,6 +556,9 @@ mod tests {
         assert!(process_called.load(Ordering::SeqCst));
         assert_eq!(result.books.len(), 1);
         assert_eq!(result.new_book_index, Some(0));
+        let report = result.build_report.expect("the import build report");
+        assert!(report.outcome.is_built());
+        assert_eq!(report.source, BuildSourceView::GoogleDocs);
     }
 
     #[tokio::test]
@@ -587,6 +599,9 @@ mod tests {
             std::fs::read_to_string(&expected_book_path).unwrap(),
             "# Synced Manuscript\n\nBlessed content."
         );
+        let report = result.build_report.expect("the import build report");
+        assert_eq!(report.source, BuildSourceView::GoogleDocs);
+        assert!(matches!(report.outcome, BuildOutcomeView::Failed { .. }));
     }
 
     #[tokio::test]
@@ -615,11 +630,9 @@ mod tests {
             process_called.load(Ordering::SeqCst),
             "Processing should be called after sync"
         );
-        assert!(
-            result
-                .unwrap()
-                .contains("Synced and processed successfully")
-        );
+        let report = result.unwrap();
+        assert!(report.outcome.is_built());
+        assert_eq!(report.source, BuildSourceView::GoogleDocs);
     }
 
     #[tokio::test]
@@ -652,7 +665,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn test_sync_returns_error_when_processing_fails() {
+    async fn test_sync_reports_a_failed_build_after_a_successful_download() {
         let sync_called = Arc::new(AtomicBool::new(false));
         let process_called = Arc::new(AtomicBool::new(false));
 
@@ -671,13 +684,20 @@ mod tests {
         )
         .await;
 
-        assert!(result.is_err());
+        // The download succeeded, so this is a build outcome, not a sync failure.
+        let report = result.expect("a download must not become a sync error");
         assert!(sync_called.load(Ordering::SeqCst), "Sync should be called");
         assert!(
             process_called.load(Ordering::SeqCst),
             "Processing should be attempted"
         );
-        assert!(result.unwrap_err().contains("Synced but processing failed"));
+        assert_eq!(report.source, BuildSourceView::GoogleDocs);
+        match report.outcome {
+            BuildOutcomeView::Failed { message } => {
+                assert_eq!(message, "Mock processing failure");
+            }
+            other => panic!("expected a failed build, got {other:?}"),
+        }
     }
 
     #[tokio::test]

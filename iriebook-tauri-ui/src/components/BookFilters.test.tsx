@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { expect, it, vi } from "vitest";
 import { commands, type BookInfo } from "../bindings";
 import { AppProvider, useAppContext } from "../contexts/AppContext";
+import { BuildReportProvider } from "../contexts/BuildReportContext";
 import { setBooks, setViewedBook } from "../contexts/actions";
 import { BookList } from "./BookList";
 
@@ -26,7 +27,7 @@ it("keeps the filter out of the Books toolbar and shows all books", async () => 
   vi.mocked(commands.getBookListView).mockImplementation(async (books, filter) => ({
     status: "ok", data: { indices: books.length ? filter === "translations" ? [1] : [0, 1] : [], languages: ["en"] },
   }));
-  render(<AppProvider><Harness /></AppProvider>);
+  render(<AppProvider><BuildReportProvider><Harness /></BuildReportProvider></AppProvider>);
   await waitFor(() => expect(screen.getAllByTestId("book-item")).toHaveLength(2));
   expect(screen.queryByRole("combobox", { name: "books.filters.label" })).not.toBeInTheDocument();
   expect(screen.queryByText("books.filters.selectionNote")).not.toBeInTheDocument();
@@ -37,7 +38,7 @@ it("keeps the filter out of the Books toolbar and shows all books", async () => 
 
 it("opens the chosen edition in Translations from its row menu without changing processing selection", async () => {
   const user = userEvent.setup();
-  render(<AppProvider><Harness /></AppProvider>);
+  render(<AppProvider><BuildReportProvider><Harness /></BuildReportProvider></AppProvider>);
   await waitFor(() => expect(screen.getAllByTestId("book-item")).toHaveLength(2));
   const rows = screen.getAllByTestId("book-item");
   const originalRow = rows.find(row => row.dataset.bookPath === original.path)!;

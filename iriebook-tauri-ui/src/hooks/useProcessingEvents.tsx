@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { events, commands } from "../bindings";
 import { useAppContext } from "../contexts/AppContext";
+import { useBuildReport } from "../contexts/BuildReportContext";
 import { useCoverImage } from "./useCoverImage";
 import {
   addLogEntry,
@@ -21,6 +22,7 @@ import {
 export function useProcessingEvents() {
   const { t } = useTranslation();
   const { state, dispatch } = useAppContext();
+  const { showBuildReport } = useBuildReport();
   const { clearCache } = useCoverImage();
 
   // Use refs to access latest state inside event listeners without re-subscribing
@@ -62,14 +64,16 @@ export function useProcessingEvents() {
           currentBookName: payload.book_name,
         }));
       } else if (payload.type === "completed") {
+        const report = payload.report;
+        const built = report.outcome.status === "built";
         // Add log entry for completed
         dispatch(addLogEntry({
-          message: payload.success
-            ? `✓ ${payload.message}`
-            : `✗ ${payload.message}`,
-          type: payload.success ? "success" : "error",
-          outputPath: payload.output_path || undefined,
+          message: built ? `✓ ${report.message}` : `✗ ${report.message}`,
+          type: built ? "success" : "error",
+          outputPath: report.output_path || undefined,
         }));
+        // A blocked or failed build opens the honest result instead of only the log.
+        if (!built) showBuildReport(report);
       } else if (payload.type === "all_done") {
         dispatch(setProcessing(false));
         dispatch(setProcessingMode(null));
@@ -166,5 +170,5 @@ export function useProcessingEvents() {
       unlistenUpdatePromise.then((unlisten) => unlisten());
       unlistenCoverReloadPromise.then((unlisten) => unlisten());
     };
-  }, [dispatch, t, clearCache]);
+  }, [dispatch, t, clearCache, showBuildReport]);
 }

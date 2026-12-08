@@ -1,4 +1,5 @@
 use crate::{
+    build_report::BuildReportView,
     processing::{ProcessingEvent, process_single_book},
     ui_state::{BookInfo, PublishEnabled, WordStatsEnabled},
 };
@@ -74,25 +75,15 @@ impl BatchProcessor {
                 let callback_clone = progress_callback.clone();
                 let book_name = book.display_name.clone();
                 match result {
-                    Ok(Ok((output, word_stats, output_path))) => {
+                    Ok(mut report) => {
+                        report.book_name = book_name.clone();
+                        if report.outcome.needs_attention() {
+                            failed_books += 1;
+                        }
                         callback_clone(ProcessingEvent::Completed {
                             book_index: index,
                             book_name,
-                            success: true,
-                            message: output,
-                            word_stats,
-                            output_path: output_path.map(|p| p.to_string_lossy().into_owned()),
-                        });
-                    }
-                    Ok(Err(e)) => {
-                        failed_books += 1;
-                        callback_clone(ProcessingEvent::Completed {
-                            book_index: index,
-                            book_name,
-                            success: false,
-                            message: e.to_string(),
-                            word_stats: None,
-                            output_path: None,
+                            report,
                         });
                     }
                     Err(e) => {
@@ -100,10 +91,11 @@ impl BatchProcessor {
                         callback_clone(ProcessingEvent::Completed {
                             book_index: index,
                             book_name,
-                            success: false,
-                            message: format!("Task error: {}", e),
-                            word_stats: None,
-                            output_path: None,
+                            report: BuildReportView::failed(
+                                book.path.as_path(),
+                                publication_options,
+                                format!("Task error: {}", e),
+                            ),
                         });
                     }
                 }
@@ -209,15 +201,14 @@ mod tests {
             PublishEnabled::new(false),
             WordStatsEnabled::new(false),
             PublicationOptions::default(),
-            move |event| match event {
-                ProcessingEvent::Completed { success, .. } => {
-                    if success {
+            move |event| {
+                if let ProcessingEvent::Completed { report, .. } = event {
+                    if report.outcome.is_built() {
                         *success_clone.lock().unwrap() += 1;
                     } else {
                         *error_clone.lock().unwrap() += 1;
                     }
                 }
-                _ => {}
             },
         )
         .await;
@@ -261,14 +252,22 @@ mod tests {
         let completed = collected
             .iter()
             .find_map(|event| match event {
-                ProcessingEvent::Completed { success, .. } => Some(*success),
+                ProcessingEvent::Completed { report, .. } => Some(report),
                 _ => None,
             })
             .expect("a completed event is emitted");
         assert!(
-            !completed,
+            !completed.outcome.is_built(),
             "validation failure must be reported as a failure"
         );
+        assert!(completed.outcome.is_blocked());
+        match &completed.outcome {
+            crate::build_report::BuildOutcomeView::Blocked { findings } => {
+                assert_eq!(findings.len(), 1);
+                assert_eq!(findings[0].mark, "\"");
+            }
+            other => panic!("expected a blocked outcome, got {other:?}"),
+        }
         match collected.last().expect("an all-done event is emitted") {
             ProcessingEvent::AllDone {
                 total_books,

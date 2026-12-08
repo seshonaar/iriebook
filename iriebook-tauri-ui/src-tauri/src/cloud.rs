@@ -4,7 +4,7 @@ use crate::external_open;
 use crate::state::{AppStateHolder, GoogleAuthState};
 use iriebook::resource_access::{CredentialStore, GitHubAuthenticator, GoogleDocInfo, PollResult};
 use iriebook_ui_common::{
-    AddBookResult, BatchGoogleDocsSyncProcessor, BookInfo, DeviceFlowInfo,
+    AddBookResult, BatchGoogleDocsSyncProcessor, BookInfo, BuildReportView, DeviceFlowInfo,
     GoogleDocsBatchSyncUpdateEvent, GoogleDocsProgressEvent, processing::DefaultBookProcessor,
 };
 use std::path::PathBuf;
@@ -253,7 +253,7 @@ pub async fn google_sync_doc(
     app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
     app: tauri::AppHandle,
-) -> Result<String, String> {
+) -> Result<BuildReportView, String> {
     let path = PathBuf::from(&book_path);
     let app_state = app_state_holder
         .get()

@@ -37,6 +37,8 @@ pub struct QuoteIssue {
     pub role: QuoteIssueRole,
     /// Trimmed line excerpt around the quote, shortened for presentation.
     pub context: String,
+    /// Character offset of the quote mark inside `context`.
+    pub context_mark_offset: usize,
 }
 
 /// Scan all quote marks and return every unpaired issue in text order.
@@ -195,6 +197,7 @@ fn issue_at(
     role: QuoteIssueRole,
 ) -> QuoteIssue {
     let (line, column) = line_column(content, start);
+    let (context, context_mark_offset) = line_context(content, start);
     QuoteIssue {
         start,
         end: start + mark.len_utf8(),
@@ -203,7 +206,8 @@ fn issue_at(
         mark,
         family,
         role,
-        context: line_context(content, start),
+        context,
+        context_mark_offset,
     }
 }
 
@@ -221,26 +225,33 @@ fn line_column(content: &str, start: usize) -> (usize, usize) {
     (line, column)
 }
 
-fn line_context(content: &str, start: usize) -> String {
-    let line_start = content[..start.min(content.len())]
+fn line_context(content: &str, start: usize) -> (String, usize) {
+    let start = start.min(content.len());
+    let line_start = content[..start]
         .rfind('\n')
         .map_or(0, |position| position + 1);
-    let line_end = content[start.min(content.len())..]
+    let line_end = content[start..]
         .find('\n')
         .map_or(content.len(), |position| start + position);
-    let line = content[line_start..line_end].trim();
+    let raw_line = &content[line_start..line_end];
+    let leading = raw_line
+        .chars()
+        .take_while(|character| character.is_whitespace())
+        .count();
+    let column = content[line_start..start].chars().count();
+    let line = raw_line.trim();
     let characters: Vec<char> = line.chars().collect();
+    let mark_index = column.saturating_sub(leading).min(characters.len());
+
     if characters.len() <= 160 {
-        return line.to_string();
+        return (line.to_string(), mark_index);
     }
 
-    let column = content[line_start..start.min(content.len())]
-        .chars()
-        .count();
-    let from = column.saturating_sub(70);
-    let to = (column + 90).min(characters.len());
+    let from = mark_index.saturating_sub(70);
+    let to = (mark_index + 90).min(characters.len());
     let snippet: String = characters[from..to].iter().collect();
-    format!("…{}…", snippet.trim())
+    // The leading ellipsis is one character, so the mark shifts by one.
+    (format!("…{snippet}…"), mark_index - from + 1)
 }
 
 #[cfg(test)]

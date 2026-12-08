@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { SyncSelectedButton } from "./SyncSelectedButton";
 import { AppProvider, useAppContext } from "../contexts/AppContext";
+import { BuildReportProvider } from "../contexts/BuildReportContext";
 import { setBooks, setCurrentBookMode } from "../contexts/actions";
 import { commands } from "../bindings";
 import type { BookInfo } from "../bindings";
@@ -11,6 +12,7 @@ import type { BookInfo } from "../bindings";
 vi.mock("sonner", () => ({
   toast: {
     success: vi.fn(),
+    warning: vi.fn(),
     error: vi.fn(),
   },
 }));
@@ -46,8 +48,10 @@ function renderSyncSelected(books: BookInfo[]) {
   const onBookUpdated = vi.fn();
   render(
     <AppProvider>
-      <TestHarness books={books} />
-      <SyncSelectedButton books={books} onBookUpdated={onBookUpdated} />
+      <BuildReportProvider>
+        <TestHarness books={books} />
+        <SyncSelectedButton books={books} onBookUpdated={onBookUpdated} />
+      </BuildReportProvider>
     </AppProvider>
   );
   return { onBookUpdated };

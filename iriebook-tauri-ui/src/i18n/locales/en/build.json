@@ -1,0 +1,43 @@
+{
+  "dialog": {
+    "title": {
+      "built": "Build complete",
+      "blocked": "Build blocked",
+      "failed": "Build failed"
+    },
+    "source": {
+      "local": "Local manuscript",
+      "google_docs": "Synced from Google Docs"
+    },
+    "steps": {
+      "downloaded": "Manuscript downloaded from Google Docs",
+      "built": "Ebook rebuilt",
+      "blocked": "No new ebook generated",
+      "failed": "Ebook not generated"
+    },
+    "blockedHint": "Fix these in the manuscript, then build again.",
+    "failedHint": "The ebook pipeline stopped before this book could be built.",
+    "findings": {
+      "count": "{{count}} issue to fix",
+      "count_plural": "{{count}} issues to fix",
+      "line": "Manuscript line {{line}}",
+      "lineHint": "Line numbers refer to the downloaded manuscript, not the Google Doc.",
+      "unmatched_double_quote": {
+        "opening": "Unmatched opening double quotation mark",
+        "closing": "Unmatched closing double quotation mark"
+      },
+      "unmatched_single_quote": {
+        "opening": "Unmatched opening single quotation mark",
+        "closing": "Unmatched closing single quotation mark"
+      }
+    },
+    "formats": {
+      "label": "Produced",
+      "epub": "EPUB",
+      "pdf": "PDF",
+      "azw3": "AZW3",
+      "none": "No ebook files"
+    },
+    "close": "Close"
+  }
+}

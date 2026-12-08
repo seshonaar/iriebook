@@ -39,6 +39,9 @@ pub struct AddBookResult {
     #[specta(type = Option<u32>)]
     pub new_book_index: Option<usize>,
     pub import_summary: Option<EpubImportSummary>,
+    /// The build that followed a Google Docs import, when one ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub build_report: Option<crate::build_report::BuildReportView>,
 }
 
 /// Presentation-safe facts returned by an EPUB import. Markdown adds leave this `None`.
@@ -167,6 +170,7 @@ pub fn add_book_with_rescan(
                 dropped_pages: imported.dropped_pages,
                 warnings: imported.warnings,
             }),
+            build_report: None,
         });
     }
 
@@ -186,6 +190,7 @@ pub fn add_book_with_rescan(
         books,
         new_book_index,
         import_summary: None,
+        build_report: None,
     })
 }
 

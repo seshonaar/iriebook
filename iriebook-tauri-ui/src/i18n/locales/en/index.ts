@@ -2,6 +2,7 @@ import common from './common.json';
 import cover from './cover.json';
 import menu from './menu.json';
 import books from './books.json';
+import build from './build.json';
 import metadata from './metadata.json';
 import processing from './processing.json';
 import git from './git.json';
@@ -22,6 +23,7 @@ export default {
   cover,
   menu,
   books,
+  build,
   metadata,
   processing,
   git,

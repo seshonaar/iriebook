@@ -1,5 +1,6 @@
 import "./App.css";
 import { AppProvider, useAppContext } from "./contexts/AppContext";
+import { BuildReportProvider } from "./contexts/BuildReportContext";
 import {
   setBooks,
   setActiveTab,
@@ -235,8 +236,10 @@ function App() {
   return (
     <ErrorBoundary>
       <AppProvider>
-        <AppContent />
-        <Toaster />
+        <BuildReportProvider>
+          <AppContent />
+          <Toaster />
+        </BuildReportProvider>
       </AppProvider>
     </ErrorBoundary>
   );

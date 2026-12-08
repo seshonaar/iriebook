@@ -116,6 +116,8 @@ fn line_column_and_context_are_one_based() {
     assert_eq!(issues[0].line, 3);
     assert_eq!(issues[0].column, 14);
     assert_eq!(issues[0].context, "So clear off!\"");
+    let excerpt: Vec<char> = issues[0].context.chars().collect();
+    assert_eq!(excerpt[issues[0].context_mark_offset], '"');
 }
 
 #[test]
@@ -127,4 +129,6 @@ fn context_for_a_long_line_is_shortened_around_the_quote() {
     assert!(issues[0].context.starts_with('…'));
     assert!(issues[0].context.ends_with('…'));
     assert!(issues[0].context.contains("unmatched"));
+    let excerpt: Vec<char> = issues[0].context.chars().collect();
+    assert_eq!(excerpt[issues[0].context_mark_offset], '“');
 }

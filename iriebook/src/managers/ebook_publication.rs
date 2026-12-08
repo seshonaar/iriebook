@@ -27,6 +27,7 @@ use crate::resource_access::series_catalog::SeriesCandidateProvider;
 use crate::resource_access::traits::{ArchiveAccess, CalibreAccess, GitAccess, PandocAccess};
 use crate::resource_access::{config, file};
 use crate::utilities::publication_context::PublicationContext;
+use crate::utilities::publication_findings::ValidationFinding;
 use crate::utilities::publication_language::PublicationLanguageSummary;
 use crate::utilities::series::{SeriesRequest, SeriesSelection, SeriesStatus};
 use crate::utilities::types::{
@@ -51,6 +52,8 @@ pub struct PublicationResult {
     pub validation_passed: bool,
     /// Validation error message (if validation failed)
     pub validation_error: Option<String>,
+    /// Every issue the validation rule refused, in manuscript order.
+    pub validation_findings: Vec<ValidationFinding>,
     /// Number of double quotes converted
     pub quotes_converted: usize,
     /// Number of single dialogue quotes converted
@@ -209,22 +212,34 @@ impl EbookPublicationManager {
         let mut command_outputs = Vec::new();
 
         // Stage 1: Input & Validation
-        let content = file::read_file(input_path)?;
-        let content = strip_leading_markdown_h1(&content);
+        let raw_content = file::read_file(input_path)?;
+        let content = strip_leading_markdown_h1(&raw_content);
+        // Findings are reported against the manuscript the user edits, while validation runs
+        // on the stripped content the pipeline publishes. Keep the line numbers honest.
+        let stripped_line_count = raw_content
+            .lines()
+            .count()
+            .saturating_sub(content.lines().count());
         let bytes_read = content.len();
 
         // Validate content - capture errors to display nicely instead of bubbling up
         let validation_policy = context.language.quote_conversion().validation_policy();
-        let (validation_passed, validation_error) =
-            match self.validator.validate(&content, validation_policy) {
-                Ok(()) => (true, None),
-                Err(err) => {
-                    let mut result =
-                        PublicationResult::validation_failure(bytes_read, err.to_string());
-                    result.language = Some(language.clone());
-                    return Ok(result);
+        let (validation_passed, validation_error) = match self
+            .validator
+            .validate(&content, validation_policy)
+        {
+            Ok(()) => (true, None),
+            Err(err) => {
+                let mut result = PublicationResult::validation_failure(bytes_read, err.to_string());
+                result.validation_findings =
+                    crate::engines::validation::validator::findings(&content, validation_policy);
+                for finding in &mut result.validation_findings {
+                    finding.line += stripped_line_count;
                 }
-            };
+                result.language = Some(language.clone());
+                return Ok(result);
+            }
+        };
 
         // Stage 2: Content Processing
         let quote_result = self
@@ -486,6 +501,7 @@ impl EbookPublicationManager {
             bytes_read,
             validation_passed,
             validation_error,
+            validation_findings: Vec::new(),
             quotes_converted: quote_result.quotes_converted,
             single_quotes_converted: quote_result.single_quotes_converted,
             apostrophes_converted: quote_result.apostrophes_converted,

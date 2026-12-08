@@ -1191,7 +1191,7 @@ async googleAddBookFromDoc(workspaceRoot: string, docId: string, docName: string
     else return { status: "error", error: e  as any };
 }
 },
-async googleSyncDoc(bookPath: string) : Promise<Result<string, string>> {
+async googleSyncDoc(bookPath: string) : Promise<Result<BuildReportView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("google_sync_doc", { bookPath }) };
 } catch (e) {
@@ -1382,7 +1382,11 @@ export type AddBookErrorCode = "duplicate" | "encrypted" | "invalid_epub" | "inv
 /**
  * Result of adding a book to the workspace
  */
-export type AddBookResult = { book_path: string; is_duplicate: boolean; books: BookInfo[]; new_book_index: number | null; import_summary: EpubImportSummary | null }
+export type AddBookResult = { book_path: string; is_duplicate: boolean; books: BookInfo[]; new_book_index: number | null; import_summary: EpubImportSummary | null;
+/**
+ * The build that followed a Google Docs import, when one ran.
+ */
+build_report?: BuildReportView | null }
 /**
  * Response from the analysis service.
  */
@@ -1588,6 +1592,57 @@ export type BookOutputLink = { format: BookOutputFormat; path: string; display_n
 export type BookPath = string
 export type BookPdfConfig = { active_profile?: PdfPageProfile }
 export type BookSatelliteFile = { file_name: string; label: string }
+export type BuildFindingKindView = "unmatched_double_quote" | "unmatched_single_quote"
+export type BuildFindingRoleView = "opening" | "closing"
+/**
+ * One validation finding, shaped for presentation.
+ */
+export type BuildFindingView = { kind: BuildFindingKindView; role: BuildFindingRoleView;
+/**
+ * One-based line in the manuscript that was validated.
+ */
+line: number;
+/**
+ * One-based character column in that manuscript.
+ */
+column: number;
+/**
+ * Trimmed excerpt around the mark.
+ */
+context: string;
+/**
+ * Character offset of the mark inside `context`.
+ */
+context_mark_offset: number; mark: string }
+export type BuildFormatView = "epub" | "pdf" | "azw3"
+/**
+ * What the build produced.
+ */
+export type BuildOutcomeView =
+/**
+ * Every requested format that the pipeline could produce exists.
+ */
+{ status: "built" } |
+/**
+ * Validation refused the manuscript before any output was generated.
+ */
+{ status: "blocked"; findings: BuildFindingView[] } |
+/**
+ * The pipeline stopped for a reason other than quote validation.
+ */
+{ status: "failed"; message: string }
+/**
+ * Honest description of one build attempt.
+ */
+export type BuildReportView = { book_path: string; book_name: string; source: BuildSourceView; requested: PublicationOptions; produced: BuildFormatView[]; outcome: BuildOutcomeView;
+/**
+ * Human summary for the log and for surfaces that only show text.
+ */
+message: string; word_stats: WordAnalysisStats | null; output_path: string | null }
+/**
+ * Where the manuscript that was built came from.
+ */
+export type BuildSourceView = "local" | "google_docs"
 /**
  * Result of changing a book's source file
  */
@@ -1962,11 +2017,11 @@ export type GoogleDocsBatchSyncEvent =
 /**
  * Book sync completed
  */
-{ type: "completed"; book_index: number; book_name: string; success: boolean; message: string } |
+{ type: "completed"; book_index: number; book_name: string; outcome: SyncBookOutcome } |
 /**
  * All books synced
  */
-{ type: "all_done"; total_books: number; success_count: number; fail_count: number }
+{ type: "all_done"; total_books: number; built_count: number; not_built_count: number; download_failed_count: number }
 /**
  * Event wrapper for batch Google Docs sync updates (for tauri-specta type-safe events)
  */
@@ -2214,7 +2269,7 @@ export type ProcessingEvent =
 /**
  * Book processing completed
  */
-{ type: "completed"; book_index: number; book_name: string; success: boolean; message: string; word_stats?: WordAnalysisStats | null; output_path?: string | null } |
+{ type: "completed"; book_index: number; book_name: string; report: BuildReportView } |
 /**
  * All books processed
  */
@@ -2475,6 +2530,18 @@ export type StructureValidationView = {
  * Presently quote issues only.
  */
 provider: string; issues: StructureValidationIssueView[] }
+/**
+ * What happened to one book during a Google Docs sync.
+ */
+export type SyncBookOutcome =
+/**
+ * The manuscript was downloaded; the embedded report says whether the build succeeded.
+ */
+{ status: "downloaded"; report: BuildReportView } |
+/**
+ * The manuscript itself could not be downloaded.
+ */
+{ status: "download_failed"; message: string }
 export type TranslationAssessmentFailedEvent = string
 export type TranslationAssessmentFinishedEvent = AssessmentOutcomeView
 export type TranslationAssessmentProgressEvent = AssessmentOperationView

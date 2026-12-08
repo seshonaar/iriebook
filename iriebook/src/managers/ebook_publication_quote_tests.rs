@@ -130,6 +130,57 @@ fn unmatched_single_dialogue_is_a_structural_validation_failure() {
             .unwrap()
             .contains("Unbalanced single quotes")
     );
+    assert_eq!(result.validation_findings.len(), 1);
+    assert_eq!(
+        result.validation_findings[0].kind,
+        crate::utilities::publication_findings::ValidationFindingKind::UnmatchedSingleQuote
+    );
+    assert_eq!(result.validation_findings[0].mark, '\'');
+    assert!(!output.exists());
+}
+
+#[test]
+fn a_validation_failure_lists_every_refused_mark_and_not_only_the_last() {
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("en");
+    let output = temp.path().join("fixed.md");
+    write_book(
+        &folder,
+        "en",
+        "So clear off!\"\n\n*Words are like smoke*,” he replied.\n\n“Unclosed\n",
+    );
+
+    let result = publish(&folder, &output);
+    assert!(!result.validation_passed);
+    assert_eq!(result.validation_findings.len(), 3);
+    assert_eq!(
+        result
+            .validation_findings
+            .iter()
+            .map(|finding| (finding.line, finding.mark))
+            .collect::<Vec<_>>(),
+        vec![(1, '"'), (3, '”'), (5, '“')]
+    );
+    assert!(!output.exists());
+}
+
+#[test]
+fn finding_lines_refer_to_the_manuscript_file_after_the_title_is_stripped() {
+    let temp = TempDir::new().unwrap();
+    let folder = temp.path().join("en");
+    let output = temp.path().join("fixed.md");
+    write_book(
+        &folder,
+        "en",
+        "# Title\n\nFirst paragraph.\n\nHe said \"one.\n",
+    );
+
+    let result = publish(&folder, &output);
+    assert!(!result.validation_passed);
+    assert_eq!(result.validation_findings.len(), 1);
+    // The build strips the leading H1 and one blank line; the finding still points at
+    // line 5 of the file the user edits.
+    assert_eq!(result.validation_findings[0].line, 5);
     assert!(!output.exists());
 }
 

@@ -3,9 +3,11 @@ import { useTranslation } from "react-i18next";
 import { commands, type BookInfo } from "../bindings";
 import { Button } from "./ui/button";
 import { Cloud, CloudOff, CloudCheck, CloudAlert, Loader2, X } from "lucide-react";
+import { toast } from "sonner";
 import { LinkGoogleDocDialog } from "./LinkGoogleDocDialog";
 import { GoogleAuthDialog } from "./GoogleAuthDialog";
 import { useGoogleAuthGate } from "../hooks/useGoogleAuthGate";
+import { useBuildReport } from "../contexts/BuildReportContext";
 
 interface GoogleDocsSyncButtonProps {
   book: BookInfo;
@@ -18,6 +20,7 @@ export function GoogleDocsSyncButton({ book, onBookUpdated, hideUnlink = false }
   const [isSyncing, setIsSyncing] = useState(false);
   const [showLinkDialog, setShowLinkDialog] = useState(false);
   const auth = useGoogleAuthGate();
+  const { showBuildReport } = useBuildReport();
 
   const syncInfo = book.google_docs_sync_info;
   const isLinked = syncInfo != null;
@@ -27,14 +30,25 @@ export function GoogleDocsSyncButton({ book, onBookUpdated, hideUnlink = false }
     setIsSyncing(true);
     try {
       const result = await commands.googleSyncDoc(book.path);
-      if (result.status === "ok") {
-        console.log(t("google.sync.messages.syncSuccess"), book.display_name);
-        onBookUpdated?.();
-      } else {
-        console.error(t("google.sync.messages.syncFailed"), result.error);
+      if (result.status === "error") {
+        toast.error(t("google.sync.messages.downloadFailed"), {
+          description: result.error,
+        });
+        return;
       }
+      const report = result.data;
+      if (report.outcome.status === "built") {
+        toast.success(
+          t("google.sync.messages.syncSuccessDesc", { name: report.book_name })
+        );
+      } else {
+        showBuildReport({ ...report, book_name: book.display_name });
+      }
+      onBookUpdated?.();
     } catch (err) {
-      console.error(t("google.sync.messages.syncFailed"), err);
+      toast.error(t("google.sync.messages.downloadFailed"), {
+        description: String(err),
+      });
     } finally {
       setIsSyncing(false);
     }

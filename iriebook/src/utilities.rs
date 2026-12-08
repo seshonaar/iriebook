@@ -35,6 +35,7 @@ pub mod print_defaults;
 pub mod wrap_pdf_standard;
 pub mod publication_attempt;
 pub mod publication_context;
+pub mod publication_findings;
 pub mod publication_language;
 pub mod publication_readiness;
 pub mod series;

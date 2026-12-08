@@ -12,7 +12,7 @@
     "bookStarted": "Processing: {{bookName}}...",
     "bookCompleted": "Completed: {{bookName}}",
     "allDone": "✓ All processing complete!",
-    "allDoneWithFailures": "✗ {{failed}} of {{total}} books failed. Open the log for details.",
+    "allDoneWithFailures": "✗ {{failed}} of {{total}} books did not finish. The result dialog and log show why.",
     "mostUsedWords": "Most used words:"
   },
   "update": {

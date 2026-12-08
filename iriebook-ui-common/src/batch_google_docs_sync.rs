@@ -9,8 +9,9 @@
 //! - This logic can be reused in CLI, web UI, or any other interface
 
 use crate::{
+    build_report::BuildSourceView,
     google_docs_operations::sync_document,
-    processing::{BookProcessor, GoogleDocsBatchSyncEvent},
+    processing::{BookProcessor, GoogleDocsBatchSyncEvent, SyncBookOutcome},
     ui_state::BookInfo,
 };
 use iriebook::resource_access::traits::{DocumentSyncer, TokenProvider};
@@ -77,8 +78,9 @@ impl BatchGoogleDocsSyncProcessor {
         let config_root = self.config_root.clone();
 
         tokio::spawn(async move {
-            let mut success_count = 0;
-            let mut fail_count = 0;
+            let mut built_count = 0;
+            let mut not_built_count = 0;
+            let mut download_failed_count = 0;
 
             for (index, book) in linked_books.iter().enumerate() {
                 // Emit Started event
@@ -98,7 +100,7 @@ impl BatchGoogleDocsSyncProcessor {
                     });
                 };
 
-                // Sync document (handles auth + sync + process)
+                // Sync document (handles auth + download + build)
                 let result = sync_document(
                     book.path.as_path(),
                     Some(config_root.as_path()),
@@ -110,34 +112,36 @@ impl BatchGoogleDocsSyncProcessor {
                 )
                 .await;
 
-                // Emit Completed event
-                match result {
-                    Ok(msg) => {
-                        success_count += 1;
-                        progress_callback(GoogleDocsBatchSyncEvent::Completed {
-                            book_index: index,
-                            book_name: book.display_name.clone(),
-                            success: true,
-                            message: msg,
-                        });
+                let outcome = match result {
+                    Ok(mut report) => {
+                        report.book_name = book.display_name.clone();
+                        report.source = BuildSourceView::GoogleDocs;
+                        if report.outcome.is_built() {
+                            built_count += 1;
+                        } else {
+                            not_built_count += 1;
+                        }
+                        SyncBookOutcome::Downloaded { report }
                     }
-                    Err(e) => {
-                        fail_count += 1;
-                        progress_callback(GoogleDocsBatchSyncEvent::Completed {
-                            book_index: index,
-                            book_name: book.display_name.clone(),
-                            success: false,
-                            message: e,
-                        });
+                    Err(message) => {
+                        download_failed_count += 1;
+                        SyncBookOutcome::DownloadFailed { message }
                     }
-                }
+                };
+
+                progress_callback(GoogleDocsBatchSyncEvent::Completed {
+                    book_index: index,
+                    book_name: book.display_name.clone(),
+                    outcome,
+                });
             }
 
             // Emit AllDone event
             progress_callback(GoogleDocsBatchSyncEvent::AllDone {
                 total_books: linked_books.len(),
-                success_count,
-                fail_count,
+                built_count,
+                not_built_count,
+                download_failed_count,
             });
         });
 
@@ -149,7 +153,7 @@ impl BatchGoogleDocsSyncProcessor {
 mod tests {
     use super::*;
     use crate::{
-        processing::ProcessingResult,
+        build_report::{BuildOutcomeView, BuildReportView},
         ui_state::{BookPath, PublishEnabled, WordStatsEnabled},
     };
     use iriebook::{resource_access::traits::SyncResult, utilities::error::IrieBookError};
@@ -237,9 +241,19 @@ mod tests {
             _publish: PublishEnabled,
             _word_stats: WordStatsEnabled,
             _publication_options: PublicationOptions,
-        ) -> ProcessingResult {
+        ) -> BuildReportView {
             self.process_called.store(true, Ordering::SeqCst);
-            Ok(("Mock processing output".to_string(), None, None))
+            BuildReportView {
+                book_path: String::new(),
+                book_name: "Mock".to_string(),
+                source: BuildSourceView::Local,
+                requested: PublicationOptions::default(),
+                produced: Vec::new(),
+                outcome: BuildOutcomeView::Built,
+                message: "Mock processing output".to_string(),
+                word_stats: None,
+                output_path: None,
+            }
         }
     }
 
@@ -438,17 +452,24 @@ mod tests {
         let all_done = collected.iter().find_map(|e| match e {
             GoogleDocsBatchSyncEvent::AllDone {
                 total_books,
-                success_count,
-                fail_count,
-            } => Some((*total_books, *success_count, *fail_count)),
+                built_count,
+                not_built_count,
+                download_failed_count,
+            } => Some((
+                *total_books,
+                *built_count,
+                *not_built_count,
+                *download_failed_count,
+            )),
             _ => None,
         });
 
         assert!(all_done.is_some());
-        let (total, success, fail) = all_done.unwrap();
+        let (total, built, not_built, download_failed) = all_done.unwrap();
         assert_eq!(total, 3);
-        assert_eq!(success, 2);
-        assert_eq!(fail, 1);
+        assert_eq!(built, 2);
+        assert_eq!(not_built, 0);
+        assert_eq!(download_failed, 1);
     }
 
     #[tokio::test]
@@ -495,16 +516,99 @@ mod tests {
         let all_done = collected.iter().find_map(|e| match e {
             GoogleDocsBatchSyncEvent::AllDone {
                 total_books,
-                success_count,
-                fail_count,
-            } => Some((*total_books, *success_count, *fail_count)),
+                built_count,
+                not_built_count,
+                download_failed_count,
+            } => Some((
+                *total_books,
+                *built_count,
+                *not_built_count,
+                *download_failed_count,
+            )),
             _ => None,
         });
 
         assert!(all_done.is_some());
-        let (total, success, fail) = all_done.unwrap();
+        let (total, built, not_built, download_failed) = all_done.unwrap();
         assert_eq!(total, 4);
-        assert_eq!(success, 2);
-        assert_eq!(fail, 2);
+        assert_eq!(built, 2);
+        assert_eq!(not_built, 0);
+        assert_eq!(download_failed, 2);
+    }
+
+    struct BlockedBookProcessor;
+
+    impl BookProcessor for BlockedBookProcessor {
+        fn process(
+            &self,
+            _book_path: &Path,
+            _config_root: Option<&Path>,
+            _publish: PublishEnabled,
+            _word_stats: WordStatsEnabled,
+            _publication_options: PublicationOptions,
+        ) -> BuildReportView {
+            BuildReportView {
+                book_path: String::new(),
+                book_name: "Blocked".to_string(),
+                source: BuildSourceView::Local,
+                requested: PublicationOptions::default(),
+                produced: Vec::new(),
+                outcome: BuildOutcomeView::Blocked {
+                    findings: Vec::new(),
+                },
+                message: "Ebook not generated: Unbalanced quotes".to_string(),
+                word_stats: None,
+                output_path: None,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn a_blocked_build_is_reported_as_downloaded_not_as_a_failed_sync() {
+        let books = vec![create_test_book("Quotes", "/test/quotes.md", true)];
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let events_clone = events.clone();
+
+        BatchGoogleDocsSyncProcessor::new(PathBuf::from("/workspace"))
+            .sync_books(
+                books,
+                PublicationOptions::default(),
+                Arc::new(MockTokenProvider::new("test-token")),
+                Arc::new(MockDocumentSyncer::new()),
+                Arc::new(BlockedBookProcessor),
+                move |event| {
+                    events_clone.lock().unwrap().push(event);
+                },
+            )
+            .await
+            .unwrap();
+
+        tokio::time::sleep(tokio::time::Duration::from_millis(200)).await;
+        let collected = events.lock().unwrap();
+
+        let completed = collected.iter().find_map(|event| match event {
+            GoogleDocsBatchSyncEvent::Completed { outcome, .. } => Some(outcome),
+            _ => None,
+        });
+        match completed.expect("a completed event") {
+            SyncBookOutcome::Downloaded { report } => {
+                assert!(report.outcome.is_blocked());
+                assert_eq!(report.source, BuildSourceView::GoogleDocs);
+            }
+            SyncBookOutcome::DownloadFailed { message } => {
+                panic!("a blocked build must not read as a download failure: {message}")
+            }
+        }
+
+        let counts = collected.iter().find_map(|event| match event {
+            GoogleDocsBatchSyncEvent::AllDone {
+                built_count,
+                not_built_count,
+                download_failed_count,
+                ..
+            } => Some((*built_count, *not_built_count, *download_failed_count)),
+            _ => None,
+        });
+        assert_eq!(counts, Some((0, 1, 0)));
     }
 }

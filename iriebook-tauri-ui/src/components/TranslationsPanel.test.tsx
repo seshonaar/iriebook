@@ -6,6 +6,7 @@ import { commands, type BookInfo, type EditorWorkspace } from "../bindings";
 import { useAppContext, type AppState } from "../contexts/AppContext";
 import { TranslationsPanel } from "./TranslationsPanel";
 import { BookList } from "./BookList";
+import { BuildReportProvider } from "../contexts/BuildReportContext";
 
 vi.mock("../contexts/AppContext", () => ({ useAppContext: vi.fn() }));
 
@@ -44,7 +45,7 @@ describe("Translations active-book presentation", () => {
   it("does not show edition creation in Books even with an original selected", async () => {
     vi.mocked(useAppContext).mockReturnValue({ state: { books: [original], viewedBookIndex: 0,
       selectedFolder: "/novel", activeTab: "books" } as AppState, dispatch: vi.fn() });
-    await act(async () => { render(<BookList />); });
+    await act(async () => { render(<BuildReportProvider><BookList /></BuildReportProvider>); });
     expect(screen.queryByRole("button", { name: "books.edition.create" })).not.toBeInTheDocument();
   });
 

@@ -1,14 +1,29 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, act, cleanup } from "@testing-library/react";
+import { renderHook, act, cleanup, screen } from "@testing-library/react";
 import { useProcessingEvents } from "./useProcessingEvents";
 import { useAppContext } from "../contexts/AppContext";
 import { setCoverStatus } from "../contexts/actions";
 import { AppProvider } from "../contexts/AppContext";
-import { commands, events } from "../bindings";
+import { BuildReportProvider } from "../contexts/BuildReportContext";
+import { commands, events, type BuildReportView } from "../bindings";
 import React from "react";
 
 const mockedCommands = vi.mocked(commands);
 const mockedEvents = vi.mocked(events);
+
+function buildReport(outcome: BuildReportView["outcome"]): BuildReportView {
+  return {
+    book_path: "/books/book.md",
+    book_name: "Book",
+    source: "local",
+    requested: { embed_cover: true, epub: true, pdf: false, azw3: false },
+    produced: outcome.status === "built" ? ["epub"] : [],
+    outcome,
+    message: "Ebook not generated: Unbalanced quotes",
+    word_stats: null,
+    output_path: null,
+  };
+}
 
 describe("useProcessingEvents - Cover Cache Invalidation", () => {
   beforeEach(() => {
@@ -46,7 +61,9 @@ describe("useProcessingEvents - Cover Cache Invalidation", () => {
     }
 
     const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <AppProvider>{children}</AppProvider>
+      <AppProvider>
+        <BuildReportProvider>{children}</BuildReportProvider>
+      </AppProvider>
     );
 
     const { result } = renderHook(() => useCombinedHook(), { wrapper });
@@ -103,7 +120,9 @@ describe("useProcessingEvents - batch outcome", () => {
     }
 
     const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <AppProvider>{children}</AppProvider>
+      <AppProvider>
+        <BuildReportProvider>{children}</BuildReportProvider>
+      </AppProvider>
     );
 
     const { result } = renderHook(() => useCombinedHook(), { wrapper });
@@ -118,8 +137,20 @@ describe("useProcessingEvents - batch outcome", () => {
         type: "completed",
         book_index: 0,
         book_name: "Broken",
-        success: false,
-        message: "Validation failed: Unbalanced quotes",
+        report: buildReport({
+          status: "blocked",
+          findings: [
+            {
+              kind: "unmatched_double_quote",
+              role: "opening",
+              line: 7,
+              column: 12,
+              context: 'She said "wait',
+              context_mark_offset: 9,
+              mark: '"',
+            },
+          ],
+        }),
       });
     });
     await act(async () => {
@@ -131,6 +162,9 @@ describe("useProcessingEvents - batch outcome", () => {
     expect(summary.type).toBe("error");
     expect(summary.message).toContain("log.processing.allDoneWithFailures");
     expect(result.current.state.isProcessing).toBe(false);
+    // A blocked build opens the honest result, not only a log line.
+    expect(screen.getByTestId("build-report-dialog")).toBeInTheDocument();
+    expect(screen.getAllByTestId("build-finding")).toHaveLength(1);
   });
 
   it("keeps the green summary when every book succeeded", async () => {
@@ -141,8 +175,7 @@ describe("useProcessingEvents - batch outcome", () => {
         type: "completed",
         book_index: 0,
         book_name: "Good",
-        success: true,
-        message: "Processed",
+        report: buildReport({ status: "built" }),
       });
     });
     await act(async () => {

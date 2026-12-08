@@ -32,6 +32,8 @@
       "syncSuccess": "Synced successfully",
       "syncSuccessDesc": "{{name}} synced from Google Docs",
       "syncFailed": "Sync failed",
+      "downloadFailed": "Could not download from Google Docs",
+      "syncStartFailed": "Could not start the sync",
       "linkSuccess": "Linked successfully",
       "linkSuccessDesc": "{{bookName}} linked to \"{{docName}}\"",
       "linkFailed": "Link failed",
@@ -40,6 +42,8 @@
       "unlinkFailed": "Unlink failed",
       "startingBulkSync": "Starting sync for {{count}} books...",
       "bulkSyncSuccess": "Successfully synced {{count}} books",
+      "bulkSyncNotBuilt": "Downloaded {{count}} book(s), but the ebook was not rebuilt",
+      "bulkSyncDownloadFailed": "Could not download {{count}} book(s) from Google Docs",
       "bulkSyncPartialFail": "Failed to sync {{count}} books"
     }
   },

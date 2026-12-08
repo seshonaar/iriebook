@@ -11,6 +11,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { GoogleAuthDialog } from "./GoogleAuthDialog";
 import { GoogleDocPickerDialog } from "./GoogleDocPickerDialog";
 import { useGoogleAuthGate } from "../hooks/useGoogleAuthGate";
+import { useBuildReport } from "../contexts/BuildReportContext";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,6 +41,7 @@ export function AddBookButton({
   const [pendingFile, setPendingFile] = useState<string | null>(null);
   const [duplicateName, setDuplicateName] = useState<string>("");
   const auth = useGoogleAuthGate();
+  const { showBuildReport } = useBuildReport();
 
   const importErrorMessage = (error: AddBookError) =>
     t(`books.import.errors.${error.code}`, {
@@ -118,6 +120,10 @@ export function AddBookButton({
       }
 
       onBookAdded(result.data);
+      const buildReport = result.data.build_report;
+      if (buildReport && buildReport.outcome.status !== "built") {
+        showBuildReport(buildReport);
+      }
       setShowGoogleDocDialog(false);
     } catch (error) {
       console.error("Failed to add book from Google Docs:", error);

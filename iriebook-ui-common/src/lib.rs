@@ -13,6 +13,7 @@ pub mod book_reconciliation;
 pub mod book_satellites;
 pub mod book_scanner;
 pub mod book_viewing;
+pub mod build_report;
 pub mod collection_management;
 pub mod cover_composition;
 pub mod cover_designs_panel;
@@ -69,6 +70,10 @@ pub use book_satellites::{
 };
 pub use book_scanner::scan_for_books;
 pub use book_viewing::{BookOutputFormat, BookOutputLink, get_available_book_outputs};
+pub use build_report::{
+    BuildFindingKindView, BuildFindingRoleView, BuildFindingView, BuildFormatView,
+    BuildOutcomeView, BuildReportView, BuildSourceView,
+};
 pub use collection_management::{
     AddBookError, AddBookErrorCode, AddBookResult, ChangeBookResult, EpubImportSummary,
     add_book_with_rescan, change_book_with_rescan, check_for_duplicate, delete_book_with_rescan,
@@ -107,7 +112,8 @@ pub use pdf_profiles::{PdfProfileState, get_pdf_profile_state, set_active_pdf_pr
 pub use processing::{
     BookListChangedEvent, BookProcessingQueue, CoverReloadEvent, GitOperationProgressEvent,
     GoogleDocsBatchSyncEvent, GoogleDocsBatchSyncUpdateEvent, GoogleDocsProgressEvent,
-    ProcessingEvent, ProcessingMessage, ProcessingUpdateEvent, process_single_book,
+    ProcessingEvent, ProcessingMessage, ProcessingUpdateEvent, SyncBookOutcome,
+    process_single_book,
 };
 pub use session::{SessionData, load_session, save_session};
 pub use ui_state::{BookInfo, BookPath, FolderPath, PublishEnabled, UiState, WordStatsEnabled};

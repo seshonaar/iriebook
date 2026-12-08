@@ -12,6 +12,7 @@ import {
 } from "./ui/tooltip";
 import { useActionTarget } from "../hooks/useActionTarget";
 import { useGoogleAuthGate } from "../hooks/useGoogleAuthGate";
+import { useBuildReport } from "../contexts/BuildReportContext";
 import { LinkGoogleDocDialog } from "./LinkGoogleDocDialog";
 import { GoogleAuthDialog } from "./GoogleAuthDialog";
 
@@ -26,6 +27,7 @@ export function SyncSelectedButton({ onBookUpdated }: SyncSelectedButtonProps) {
   const [showLinkDialog, setShowLinkDialog] = useState(false);
   const [linkTarget, setLinkTarget] = useState<BookInfo | null>(null);
   const auth = useGoogleAuthGate();
+  const { showBuildReport } = useBuildReport();
 
   // Filter to books that have Google Docs linked
   const {
@@ -38,18 +40,23 @@ export function SyncSelectedButton({ onBookUpdated }: SyncSelectedButtonProps) {
     setIsSyncing(true);
     try {
       const result = await commands.googleSyncDoc(book.path);
-      if (result.status === "ok") {
-        toast.success(
-          t("google.sync.messages.syncSuccessDesc", { name: book.display_name })
-        );
-        onBookUpdated();
-      } else {
-        toast.error(t("google.sync.messages.syncFailed"), {
+      if (result.status === "error") {
+        toast.error(t("google.sync.messages.downloadFailed"), {
           description: result.error,
         });
+        return;
       }
+      const report = result.data;
+      if (report.outcome.status === "built") {
+        toast.success(
+          t("google.sync.messages.syncSuccessDesc", { name: report.book_name })
+        );
+      } else {
+        showBuildReport({ ...report, book_name: book.display_name });
+      }
+      onBookUpdated();
     } catch (err) {
-      toast.error(t("google.sync.messages.syncFailed"), {
+      toast.error(t("google.sync.messages.downloadFailed"), {
         description: String(err),
       });
     } finally {
@@ -63,14 +70,14 @@ export function SyncSelectedButton({ onBookUpdated }: SyncSelectedButtonProps) {
     try {
       const result = await commands.googleSyncSelected(linkedBooks);
       if (result.status === "error") {
-        toast.error(t("google.sync.messages.syncFailed"), {
+        toast.error(t("google.sync.messages.syncStartFailed"), {
           description: result.error,
         });
         setIsSyncing(false);
       }
       // UI updates will come from events
     } catch (err) {
-      toast.error(t("google.sync.messages.syncFailed"), {
+      toast.error(t("google.sync.messages.syncStartFailed"), {
         description: String(err),
       });
       setIsSyncing(false);
@@ -115,33 +122,49 @@ export function SyncSelectedButton({ onBookUpdated }: SyncSelectedButtonProps) {
           break;
 
         case "completed":
-          if (payload.success) {
+          if (payload.outcome.status === "download_failed") {
+            toast.error(t("google.sync.messages.downloadFailed"), {
+              description: `${payload.book_name}: ${payload.outcome.message}`,
+            });
+          } else if (payload.outcome.report.outcome.status === "built") {
             toast.success(
               t("google.sync.messages.syncSuccessDesc", {
                 name: payload.book_name,
               })
             );
           } else {
-            toast.error(`${payload.book_name}: ${payload.message}`);
+            // The manuscript arrived; the build needs attention. Show the findings.
+            showBuildReport(payload.outcome.report);
           }
           break;
 
         case "all_done":
           setIsSyncing(false);
 
-          if (payload.success_count > 0) {
+          if (payload.built_count > 0) {
             toast.success(
               t("google.sync.messages.bulkSyncSuccess", {
-                count: payload.success_count,
+                count: payload.built_count,
               })
             );
+          }
+
+          if (payload.built_count + payload.not_built_count > 0) {
             onBookUpdated(); // Refresh book list
           }
 
-          if (payload.fail_count > 0) {
+          if (payload.not_built_count > 0) {
+            toast.warning(
+              t("google.sync.messages.bulkSyncNotBuilt", {
+                count: payload.not_built_count,
+              })
+            );
+          }
+
+          if (payload.download_failed_count > 0) {
             toast.error(
-              t("google.sync.messages.bulkSyncPartialFail", {
-                count: payload.fail_count,
+              t("google.sync.messages.bulkSyncDownloadFailed", {
+                count: payload.download_failed_count,
               })
             );
           }
@@ -152,7 +175,7 @@ export function SyncSelectedButton({ onBookUpdated }: SyncSelectedButtonProps) {
     return () => {
       unlisten.then((f) => f());
     };
-  }, [t, onBookUpdated]);
+  }, [t, onBookUpdated, showBuildReport]);
 
   const isDisabled =
     isSyncing ||

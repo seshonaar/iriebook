@@ -2,6 +2,7 @@ import { render, screen } from "@testing-library/react";
 import * as React from "react";
 import { describe, expect, it } from "vitest";
 import { AppProvider, useAppContext } from "../contexts/AppContext";
+import { BuildReportProvider } from "../contexts/BuildReportContext";
 import { setBooks, setFolder } from "../contexts/actions";
 import { BookList } from "./BookList";
 
@@ -20,7 +21,9 @@ describe("BookList", () => {
   it("shows the add book action when the selected workspace is empty", async () => {
     render(
       <AppProvider>
-        <TestHarness />
+        <BuildReportProvider>
+          <TestHarness />
+        </BuildReportProvider>
       </AppProvider>
     );
 

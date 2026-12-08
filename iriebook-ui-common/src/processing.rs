@@ -1,6 +1,8 @@
+use crate::build_report::{
+    BuildReportView, BuildSourceView, book_name_for, outcome_from_result, produced_formats,
+};
 use crate::load_book_config;
 use crate::ui_state::{PublishEnabled, WordStatsEnabled};
-use anyhow::Result;
 use iriebook::utilities::types::PublicationOptions;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -9,7 +11,7 @@ use std::sync::Arc;
 use tauri_specta::Event;
 
 /// Word analysis statistics for UI display
-#[derive(Debug, Clone, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct WordAnalysisStats {
     /// Total words in document
     #[specta(type = u32)]
@@ -25,9 +27,6 @@ pub struct WordAnalysisStats {
     pub top_words: Vec<(String, usize)>,
 }
 
-/// Result type for book processing containing output message, optional word statistics, and optional output path
-pub type ProcessingResult = Result<(String, Option<WordAnalysisStats>, Option<PathBuf>)>;
-
 /// Trait for book processing (for testability)
 ///
 /// Implementations handle the actual book processing pipeline.
@@ -42,8 +41,7 @@ pub trait BookProcessor: Send + Sync {
     /// * `word_stats` - Whether to generate word frequency statistics
     ///
     /// # Returns
-    /// * `Ok((output, top_words, output_path))` on success
-    /// * `Err` if processing fails
+    /// * A build report describing what was produced, what blocked the build, or what failed.
     fn process(
         &self,
         book_path: &Path,
@@ -51,7 +49,7 @@ pub trait BookProcessor: Send + Sync {
         publish: PublishEnabled,
         word_stats: WordStatsEnabled,
         publication_options: PublicationOptions,
-    ) -> ProcessingResult;
+    ) -> BuildReportView;
 }
 
 /// Default book processor using the real processing pipeline
@@ -65,7 +63,7 @@ impl BookProcessor for DefaultBookProcessor {
         publish: PublishEnabled,
         word_stats: WordStatsEnabled,
         publication_options: PublicationOptions,
-    ) -> ProcessingResult {
+    ) -> BuildReportView {
         process_single_book(
             book_path,
             config_root,
@@ -96,6 +94,10 @@ pub enum ProcessingMessage {
 }
 
 /// Events emitted during book processing (serializable for Tauri events)
+///
+/// A report is a handful of small fields; the enum stays inline because each event is
+/// short-lived and an extra box only adds indirection to the hot message path.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
 #[serde(tag = "type")]
 pub enum ProcessingEvent {
@@ -113,13 +115,8 @@ pub enum ProcessingEvent {
         book_index: usize,
         /// Book name for identification in analysis results
         book_name: String,
-        success: bool,
-        message: String,
-        /// Full word analysis statistics (when word stats are enabled)
-        #[serde(skip_serializing_if = "Option::is_none")]
-        word_stats: Option<WordAnalysisStats>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        output_path: Option<String>,
+        /// What actually happened; `outcome` says whether an ebook exists.
+        report: BuildReportView,
     },
     /// All books processed
     #[serde(rename = "all_done")]
@@ -143,6 +140,16 @@ pub struct GitOperationProgressEvent(pub String);
 /// Event wrapper for Google Docs sync progress messages (for tauri-specta type-safe events)
 #[derive(Debug, Clone, Serialize, Type, Event)]
 pub struct GoogleDocsProgressEvent(pub String);
+
+/// What happened to one book during a Google Docs sync.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum SyncBookOutcome {
+    /// The manuscript was downloaded; the embedded report says whether the build succeeded.
+    Downloaded { report: BuildReportView },
+    /// The manuscript itself could not be downloaded.
+    DownloadFailed { message: String },
+}
 
 /// Events emitted during batch Google Docs sync
 #[derive(Debug, Clone, Serialize, Deserialize, Type)]
@@ -169,18 +176,22 @@ pub enum GoogleDocsBatchSyncEvent {
         #[specta(type = u32)]
         book_index: usize,
         book_name: String,
-        success: bool,
-        message: String,
+        outcome: SyncBookOutcome,
     },
     /// All books synced
     #[serde(rename = "all_done")]
     AllDone {
         #[specta(type = u32)]
         total_books: usize,
+        /// Books whose requested formats were all produced.
         #[specta(type = u32)]
-        success_count: usize,
+        built_count: usize,
+        /// Books downloaded but not built (blocked or failed build).
         #[specta(type = u32)]
-        fail_count: usize,
+        not_built_count: usize,
+        /// Books whose manuscript could not be downloaded.
+        #[specta(type = u32)]
+        download_failed_count: usize,
     },
 }
 
@@ -293,7 +304,26 @@ pub fn process_single_book(
     publish: PublishEnabled,
     word_stats: WordStatsEnabled,
     publication_options: PublicationOptions,
-) -> ProcessingResult {
+) -> BuildReportView {
+    build_report(
+        book_path,
+        config_root,
+        publish,
+        word_stats,
+        publication_options,
+    )
+    .unwrap_or_else(|error| {
+        BuildReportView::failed(book_path, publication_options, format!("{error:#}"))
+    })
+}
+
+fn build_report(
+    book_path: &Path,
+    config_root: Option<&Path>,
+    publish: PublishEnabled,
+    word_stats: WordStatsEnabled,
+    publication_options: PublicationOptions,
+) -> anyhow::Result<BuildReportView> {
     use iriebook::{
         engines::{
             analysis::word_analyzer::WordAnalyzer,
@@ -347,14 +377,24 @@ pub fn process_single_book(
         replace_pairs: replace_pairs.as_deref(),
     })?;
 
-    // A validation failure means no ebook was produced. It must reach the batch
-    // layer as a failure so the run never reports success for an ungenerated book.
+    // A validation failure means no ebook was produced. It stays a structured outcome so
+    // the surface can list every refused mark instead of flattening it to one string.
     if !result.validation_passed {
         let error = result
             .validation_error
-            .as_deref()
-            .unwrap_or("the book did not pass validation");
-        anyhow::bail!("Validation failed: {error}");
+            .clone()
+            .unwrap_or_else(|| "the book did not pass validation".to_string());
+        return Ok(BuildReportView {
+            book_path: book_path.to_string_lossy().into_owned(),
+            book_name: book_name_for(book_path),
+            source: BuildSourceView::Local,
+            requested: publication_options.normalized(),
+            produced: Vec::new(),
+            outcome: outcome_from_result(&result),
+            message: format!("Ebook not generated: {error}"),
+            word_stats: None,
+            output_path: None,
+        });
     }
 
     // Format the result message
@@ -443,7 +483,17 @@ pub fn process_single_book(
         }
     }
 
-    Ok((output, word_stats, output_path_clone))
+    Ok(BuildReportView {
+        book_path: book_path.to_string_lossy().into_owned(),
+        book_name: book_name_for(book_path),
+        source: BuildSourceView::Local,
+        requested: publication_options.normalized(),
+        produced: produced_formats(&result),
+        outcome: outcome_from_result(&result),
+        message: output,
+        word_stats,
+        output_path: output_path_clone.map(|path| path.to_string_lossy().into_owned()),
+    })
 }
 
 #[cfg(test)]
@@ -477,23 +527,27 @@ mod tests {
     #[test]
     fn test_process_single_book_nonexistent_file() {
         let path = PathBuf::from("/nonexistent/file.md");
-        let result = process_single_book(
+        let report = process_single_book(
             &path,
             None,
             PublishEnabled::new(false),
             WordStatsEnabled::new(false),
             PublicationOptions::default(),
         );
-        assert!(result.is_err());
+        assert!(!report.outcome.is_built());
+        assert!(matches!(
+            report.outcome,
+            crate::build_report::BuildOutcomeView::Failed { .. }
+        ));
     }
 
     #[test]
-    fn unbalanced_quotes_are_a_processing_failure_not_a_success() {
+    fn unbalanced_quotes_are_a_blocked_build_with_every_finding() {
         let dir = tempfile::tempdir().unwrap();
         let book = dir.path().join("book.md");
-        std::fs::write(&book, "# Book\n\n\"This quote never closes.\n").unwrap();
+        std::fs::write(&book, "# Book\n\nHe said \"one.\n\nShe said \"two.\n").unwrap();
 
-        let result = process_single_book(
+        let report = process_single_book(
             &book,
             None,
             PublishEnabled::new(true),
@@ -501,10 +555,17 @@ mod tests {
             PublicationOptions::default(),
         );
 
-        let error = result
-            .expect_err("a book that produced no ebook must not report success")
-            .to_string();
-        assert!(error.contains("Validation failed"), "{error}");
-        assert!(error.contains("quote"), "{error}");
+        assert!(
+            !report.outcome.is_built(),
+            "a book that produced no ebook must not report success"
+        );
+        match &report.outcome {
+            crate::build_report::BuildOutcomeView::Blocked { findings } => {
+                assert_eq!(findings.len(), 2);
+                assert!(findings.iter().all(|finding| finding.mark == "\""));
+                assert!(report.message.contains("Ebook not generated"));
+            }
+            other => panic!("expected a blocked build, got {other:?}"),
+        }
     }
 }
