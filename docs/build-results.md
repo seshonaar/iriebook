@@ -89,6 +89,11 @@ the stable/volatile split, dependency direction, orchestration placement, trait
 boundary and boundary encapsulation. It does not cover correctness or E2E
 acceptance and is not a milestone seal.
 
-Scoped E2E/acceptance seal: pending at `6e04b0a`.
+Production moved to `c1a703e` after E2E found that the batch report listener
+was torn down by a re-render, dropping a second blocked report. That fix is
+presentation-only (`SyncSelectedButton` subscription plus a React regression);
+the decomposition reviewer is deciding whether the `6e04b0a` seal carries to it.
+
+Scoped E2E/acceptance seal: pending at `c1a703e`.
 
 Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
