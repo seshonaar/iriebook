@@ -82,4 +82,13 @@ queue; no component decides what an outcome means or rescans the manuscript.
 
 ## Sign-off status
 
-Scoped decomposition and E2E sign-off are pending. Nothing pushed or merged.
+Scoped decomposition seal: issued for `6e04b0a` (feature `09c1d6c`, edge and
+economy cleanup `6e04b0a`) with docs `eac7f53`. Evidence:
+`../devlogs/2026-12-08-build-results-decomposition-review.md`. The seal covers
+the stable/volatile split, dependency direction, orchestration placement, trait
+boundary and boundary encapsulation. It does not cover correctness or E2E
+acceptance and is not a milestone seal.
+
+Scoped E2E/acceptance seal: pending at `6e04b0a`.
+
+Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
