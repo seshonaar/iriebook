@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, waitFor, cleanup, act } from "@testing-library/react";
+import { render, screen, waitFor, cleanup, act, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as React from "react";
 import { SyncSelectedButton } from "./SyncSelectedButton";
 import { AppProvider, useAppContext } from "../contexts/AppContext";
 import { BuildReportProvider } from "../contexts/BuildReportContext";
 import { setBooks, setCurrentBookMode } from "../contexts/actions";
-import { commands } from "../bindings";
-import type { BookInfo } from "../bindings";
+import { commands, events } from "../bindings";
+import type { BookInfo, BuildReportView, GoogleDocsBatchSyncEvent } from "../bindings";
 
 vi.mock("sonner", () => ({
   toast: {
@@ -18,6 +18,7 @@ vi.mock("sonner", () => ({
 }));
 
 const mockedCommands = vi.mocked(commands);
+const mockedEvents = vi.mocked(events);
 
 function createLinkedBook(name: string): BookInfo {
   return {
@@ -31,6 +32,33 @@ function createLinkedBook(name: string): BookInfo {
       "sync-status": "synced",
     },
     git_changed_files: [],
+  };
+}
+
+function blockedReport(bookName: string): BuildReportView {
+  return {
+    book_path: `/books/${bookName}.md`,
+    book_name: bookName,
+    source: "google_docs",
+    requested: { embed_cover: true, epub: true, pdf: false, azw3: false },
+    produced: [],
+    outcome: {
+      status: "blocked",
+      findings: [
+        {
+          kind: "unmatched_double_quote",
+          role: "opening",
+          line: 4,
+          column: 10,
+          context: `She said "wait`,
+          context_mark_offset: 9,
+          mark: '"',
+        },
+      ],
+    },
+    message: "Ebook not generated",
+    word_stats: null,
+    output_path: null,
   };
 }
 
@@ -199,5 +227,67 @@ describe("SyncSelectedButton", () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(await screen.findByTestId("sync-selected-button")).toBeInTheDocument();
+  });
+
+  it("keeps one batch subscription so the second blocked report is not lost", async () => {
+    const books = [createLinkedBook("First"), createLinkedBook("Second")];
+    let listener: ((event: { payload: GoogleDocsBatchSyncEvent }) => void) | null =
+      null;
+    mockedEvents.googleDocsBatchSyncUpdateEvent.listen = vi.fn(
+      (callback: any) => {
+        listener = callback;
+        return Promise.resolve(() => {
+          listener = null;
+        });
+      }
+    ) as any;
+
+    const tree = (onBookUpdated: () => void) => (
+      <AppProvider>
+        <BuildReportProvider>
+          <TestHarness books={books} />
+          <SyncSelectedButton books={books} onBookUpdated={onBookUpdated} />
+        </BuildReportProvider>
+      </AppProvider>
+    );
+
+    const { rerender } = render(tree(vi.fn()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    const emitBlocked = async (bookName: string) => {
+      await act(async () => {
+        listener?.({
+          payload: {
+            type: "completed",
+            book_index: 0,
+            book_name: bookName,
+            outcome: {
+              status: "downloaded",
+              report: blockedReport(bookName),
+            },
+          },
+        });
+      });
+    };
+
+    await emitBlocked("First");
+    expect(screen.getByTestId("build-report-dialog")).toHaveTextContent("First");
+
+    // Showing a report re-renders the panel through context. A fresh callback
+    // identity must not tear down the event subscription between completed events.
+    rerender(tree(vi.fn()));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    await emitBlocked("Second");
+
+    fireEvent.click(screen.getByTestId("build-report-close"));
+    expect(screen.getByTestId("build-report-dialog")).toHaveTextContent("Second");
+    expect(
+      mockedEvents.googleDocsBatchSyncUpdateEvent.listen
+    ).toHaveBeenCalledTimes(1);
   });
 });

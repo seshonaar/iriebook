@@ -1,6 +1,6 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { commands, events, type BookInfo } from "../bindings";
+import { commands, events, type BookInfo, type GoogleDocsBatchSyncEvent } from "../bindings";
 import { Button } from "./ui/button";
 import { RefreshCw, Loader2 } from "lucide-react";
 import { toast } from "sonner";
@@ -107,11 +107,13 @@ export function SyncSelectedButton({ onBookUpdated }: SyncSelectedButtonProps) {
     auth.ensureAuthenticated(performBatchSync);
   };
 
-  // Listen to batch sync events
-  useEffect(() => {
-    const unlisten = events.googleDocsBatchSyncUpdateEvent.listen((event) => {
-      const payload = event.payload;
+  // The subscription must outlive a parent re-render. Build reports update a context
+  // that re-renders this tree, so callbacks are kept in a ref and the listener is
+  // registered once; otherwise the next completed event can land in the resubscribe gap.
+  const batchHandler = useRef<(payload: GoogleDocsBatchSyncEvent) => void>(() => {});
 
+  useEffect(() => {
+    batchHandler.current = (payload) => {
       switch (payload.type) {
         case "started":
           // Track that sync started (no toast needed)
@@ -170,12 +172,18 @@ export function SyncSelectedButton({ onBookUpdated }: SyncSelectedButtonProps) {
           }
           break;
       }
+    };
+  }, [t, onBookUpdated, showBuildReport]);
+
+  useEffect(() => {
+    const unlisten = events.googleDocsBatchSyncUpdateEvent.listen((event) => {
+      batchHandler.current(event.payload);
     });
 
     return () => {
       unlisten.then((f) => f());
     };
-  }, [t, onBookUpdated, showBuildReport]);
+  }, []);
 
   const isDisabled =
     isSyncing ||
