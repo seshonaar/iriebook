@@ -29,6 +29,10 @@ impl ValidatorEngine for Validator {
     fn validate(&self, content: &str, policy: QuoteValidationPolicy) -> Result<(), IrieBookError> {
         validate_impl(content, policy)
     }
+
+    fn findings(&self, content: &str, policy: QuoteValidationPolicy) -> Vec<ValidationFinding> {
+        findings(content, policy)
+    }
 }
 
 /// Validate quotes in the content with an explicit narrow policy.

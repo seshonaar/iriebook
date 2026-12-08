@@ -5,7 +5,6 @@
 //! steps (for example downloading a manuscript) and must not turn a blocked build into a
 //! download failure.
 
-use crate::processing::WordAnalysisStats;
 use iriebook::managers::ebook_publication::PublicationResult;
 use iriebook::utilities::publication_findings::{
     ValidationFinding, ValidationFindingKind, ValidationFindingRole,
@@ -14,6 +13,23 @@ use iriebook::utilities::types::PublicationOptions;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::Path;
+
+/// Word analysis statistics for UI display.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct WordAnalysisStats {
+    /// Total words in document
+    #[specta(type = u32)]
+    pub total_words: usize,
+    /// Unique words after filtering
+    #[specta(type = u32)]
+    pub unique_words: usize,
+    /// Number of stopwords excluded
+    #[specta(type = u32)]
+    pub excluded_count: usize,
+    /// Top words with their counts (up to 100)
+    #[specta(type = Vec<(String, u32)>)]
+    pub top_words: Vec<(String, usize)>,
+}
 
 /// Where the manuscript that was built came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -74,7 +90,7 @@ pub enum BuildOutcomeView {
     /// Validation refused the manuscript before any output was generated.
     Blocked { findings: Vec<BuildFindingView> },
     /// The pipeline stopped for a reason other than quote validation.
-    Failed { message: String },
+    Failed,
 }
 
 impl BuildOutcomeView {
@@ -119,9 +135,7 @@ impl BuildReportView {
             source: BuildSourceView::Local,
             requested: requested.normalized(),
             produced: Vec::new(),
-            outcome: BuildOutcomeView::Failed {
-                message: message.clone(),
-            },
+            outcome: BuildOutcomeView::Failed,
             message,
             word_stats: None,
             output_path: None,

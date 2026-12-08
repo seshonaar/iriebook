@@ -80,7 +80,7 @@ describe("BuildReportDialog", () => {
       <BuildReportDialog
         onClose={vi.fn()}
         report={report({
-          outcome: { status: "failed", message: "pandoc is not installed" },
+          outcome: { status: "failed" },
           message: "pandoc is not installed",
         })}
       />

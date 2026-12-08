@@ -1630,7 +1630,7 @@ export type BuildOutcomeView =
 /**
  * The pipeline stopped for a reason other than quote validation.
  */
-{ status: "failed"; message: string }
+{ status: "failed" }
 /**
  * Honest description of one build attempt.
  */
@@ -2260,6 +2260,9 @@ protocol_overhead: number }
 export type PreparedAttemptView = { id: string; edition_id: string; request: PublicationOptions; readiness_fingerprint: string | null; readiness_requires_confirmation: boolean; readiness_unavailable: ReadinessUnavailableReasonView | null }
 /**
  * Events emitted during book processing (serializable for Tauri events)
+ *
+ * A report is a handful of small fields; the enum stays inline because each event is
+ * short-lived and an extra box only adds indirection to the hot message path.
  */
 export type ProcessingEvent =
 /**
@@ -2573,7 +2576,7 @@ export type UpdateProgress = { type: "Checking" } | { type: "NoUpdate" } | { typ
 export type UpdateProgressEvent = UpdateProgress
 export type VerdictView = "acceptable" | "needs_attention" | "serious_issues"
 /**
- * Word analysis statistics for UI display
+ * Word analysis statistics for UI display.
  */
 export type WordAnalysisStats = {
 /**

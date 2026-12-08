@@ -9,6 +9,7 @@ use crate::utilities::types::{
 use crate::utilities::{
     editorial::{EditorialState, Snapshot, SnapshotContents},
     editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
+    publication_findings::ValidationFinding,
     publication_language::{PublicationLabels, QuoteConversion, QuoteValidationPolicy},
     source_structure::{
         SourceAdoptionInput, SourceAlignment, SourceCorrespondencePlan, SourceSectionAssignment,
@@ -232,6 +233,11 @@ pub trait ValidatorEngine: Send + Sync {
     /// paired. `BalanceSingleDialogue` accepts apostrophes and paired single-quoted
     /// dialogue and rejects unmatched single dialogue.
     fn validate(&self, content: &str, policy: QuoteValidationPolicy) -> Result<(), IrieBookError>;
+
+    /// Every issue the same policy refuses, in text order.
+    ///
+    /// Publication reports use this list; it must describe exactly what `validate` refuses.
+    fn findings(&self, content: &str, policy: QuoteValidationPolicy) -> Vec<ValidationFinding>;
 }
 
 /// Trait for quote conversion engines

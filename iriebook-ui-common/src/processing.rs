@@ -1,5 +1,6 @@
 use crate::build_report::{
-    BuildReportView, BuildSourceView, book_name_for, outcome_from_result, produced_formats,
+    BuildReportView, BuildSourceView, WordAnalysisStats, book_name_for, outcome_from_result,
+    produced_formats,
 };
 use crate::load_book_config;
 use crate::ui_state::{PublishEnabled, WordStatsEnabled};
@@ -9,23 +10,6 @@ use specta::Type;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tauri_specta::Event;
-
-/// Word analysis statistics for UI display
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct WordAnalysisStats {
-    /// Total words in document
-    #[specta(type = u32)]
-    pub total_words: usize,
-    /// Unique words after filtering
-    #[specta(type = u32)]
-    pub unique_words: usize,
-    /// Number of stopwords excluded
-    #[specta(type = u32)]
-    pub excluded_count: usize,
-    /// Top words with their counts (up to 100)
-    #[specta(type = Vec<(String, u32)>)]
-    pub top_words: Vec<(String, usize)>,
-}
 
 /// Trait for book processing (for testability)
 ///
@@ -537,7 +521,7 @@ mod tests {
         assert!(!report.outcome.is_built());
         assert!(matches!(
             report.outcome,
-            crate::build_report::BuildOutcomeView::Failed { .. }
+            crate::build_report::BuildOutcomeView::Failed
         ));
     }
 

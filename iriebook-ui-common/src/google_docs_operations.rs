@@ -601,7 +601,7 @@ mod tests {
         );
         let report = result.build_report.expect("the import build report");
         assert_eq!(report.source, BuildSourceView::GoogleDocs);
-        assert!(matches!(report.outcome, BuildOutcomeView::Failed { .. }));
+        assert!(matches!(report.outcome, BuildOutcomeView::Failed));
     }
 
     #[tokio::test]
@@ -692,12 +692,8 @@ mod tests {
             "Processing should be attempted"
         );
         assert_eq!(report.source, BuildSourceView::GoogleDocs);
-        match report.outcome {
-            BuildOutcomeView::Failed { message } => {
-                assert_eq!(message, "Mock processing failure");
-            }
-            other => panic!("expected a failed build, got {other:?}"),
-        }
+        assert_eq!(report.outcome, BuildOutcomeView::Failed);
+        assert_eq!(report.message, "Mock processing failure");
     }
 
     #[tokio::test]

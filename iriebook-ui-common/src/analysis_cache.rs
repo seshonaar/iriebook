@@ -4,7 +4,7 @@
 //! and treats old/unparseable cache shapes as a miss. Config/context failures are typed and
 //! never masked by a cached result.
 
-use crate::processing::WordAnalysisStats;
+use crate::build_report::WordAnalysisStats;
 use iriebook::engines::traits::WordAnalyzerEngine;
 use iriebook::managers::analysis_context::AnalysisContext;
 use iriebook::resource_access::file::{
@@ -125,7 +125,9 @@ impl AnalysisService {
     }
 }
 
-fn word_stats(analysis: iriebook::engines::analysis::word_analyzer::AnalysisResult) -> WordAnalysisStats {
+fn word_stats(
+    analysis: iriebook::engines::analysis::word_analyzer::AnalysisResult,
+) -> WordAnalysisStats {
     const TOP_WORDS_COUNT: usize = 100;
     let top_words: Vec<(String, usize)> = analysis
         .top_words

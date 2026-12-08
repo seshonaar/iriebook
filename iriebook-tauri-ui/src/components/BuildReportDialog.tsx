@@ -29,7 +29,7 @@ export function BuildReportDialog({ report, onClose }: BuildReportDialogProps) {
   const status = outcome.status;
   const downloaded = report.source === "google_docs";
   const findings = outcome.status === "blocked" ? outcome.findings : [];
-  const failureMessage = outcome.status === "failed" ? outcome.message : "";
+  const failureMessage = outcome.status === "failed" ? report.message : "";
 
   const tone =
     status === "built"

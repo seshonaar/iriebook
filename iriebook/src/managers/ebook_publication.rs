@@ -231,8 +231,7 @@ impl EbookPublicationManager {
             Ok(()) => (true, None),
             Err(err) => {
                 let mut result = PublicationResult::validation_failure(bytes_read, err.to_string());
-                result.validation_findings =
-                    crate::engines::validation::validator::findings(&content, validation_policy);
+                result.validation_findings = self.validator.findings(&content, validation_policy);
                 for finding in &mut result.validation_findings {
                     finding.line += stripped_line_count;
                 }

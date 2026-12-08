@@ -9,7 +9,6 @@
 //! - This logic can be reused in CLI, web UI, or any other interface
 
 use crate::{
-    build_report::BuildSourceView,
     google_docs_operations::sync_document,
     processing::{BookProcessor, GoogleDocsBatchSyncEvent, SyncBookOutcome},
     ui_state::BookInfo,
@@ -115,7 +114,6 @@ impl BatchGoogleDocsSyncProcessor {
                 let outcome = match result {
                     Ok(mut report) => {
                         report.book_name = book.display_name.clone();
-                        report.source = BuildSourceView::GoogleDocs;
                         if report.outcome.is_built() {
                             built_count += 1;
                         } else {
@@ -153,7 +151,7 @@ impl BatchGoogleDocsSyncProcessor {
 mod tests {
     use super::*;
     use crate::{
-        build_report::{BuildOutcomeView, BuildReportView},
+        build_report::{BuildOutcomeView, BuildReportView, BuildSourceView},
         ui_state::{BookPath, PublishEnabled, WordStatsEnabled},
     };
     use iriebook::{resource_access::traits::SyncResult, utilities::error::IrieBookError};

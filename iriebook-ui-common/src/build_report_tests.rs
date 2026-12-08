@@ -87,8 +87,6 @@ fn a_failed_report_keeps_the_message_and_never_claims_formats() {
 
     assert_eq!(report.book_name, "example-book");
     assert!(report.produced.is_empty());
-    match report.outcome {
-        BuildOutcomeView::Failed { message } => assert_eq!(message, "pandoc is not installed"),
-        other => panic!("expected a failed outcome, got {other:?}"),
-    }
+    assert_eq!(report.outcome, BuildOutcomeView::Failed);
+    assert_eq!(report.message, "pandoc is not installed");
 }
