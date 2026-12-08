@@ -17,6 +17,21 @@
 // marking the export out of date, and a forced export refusal keeping the
 // previous good wrap byte-identical.
 //
+// Profile ISBN source (df88643): a printed wrap prefers the rendered
+// profile's copyright.isbn and falls back to edition metadata.
+//
+//   profile_only        no metadata ISBN, Bookbite profile ISBN
+//                       978-0-00-000000-2 -> Bookbite decodes 9780000000002;
+//                       Draft2Digital stays barcode-free
+//   both_isbn           metadata 978-0-306-40615-7 + Bookbite profile
+//                       978-0-00-000000-2 -> Bookbite prints the profile ISBN,
+//                       Draft2Digital prints the metadata fallback
+//   invalid_profile     an invalid profile ISBN falls back silently to
+//                       metadata, or to no barcode when metadata has none
+//
+// Editing a profile ISBN marks only that profile's wrap out_of_date; removing
+// it falls back to metadata (or no barcode).
+//
 // Evidence:
 //   pdftoppm + zbarimg for the payload;
 //   a 144 dpi raster for the white tile's printed geometry and z-order;
@@ -27,7 +42,7 @@
 // designcraft-cli/poppler/zbar binaries.
 
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
@@ -114,6 +129,11 @@ const PROFILES = {
   bookbite: { trim: [148.0, 210.0], bleed: 3.0 },
 };
 
+const METADATA_ISBN = "978-0-306-40615-7";
+const PROFILE_ISBN = "978-0-00-000000-2";
+const PROFILE_ISBN_CHANGED = "978-0-00-000000-9";
+const PROFILE_ISBN_INVALID = "978-0-00-000000-0";
+
 const BOOKS = [
   {
     key: "isbn13",
@@ -131,7 +151,64 @@ const BOOKS = [
     identifier: "  - scheme: ISBN-13\n    text: 978-0-306-40615-8\n",
     expected: null,
   },
+  {
+    key: "profile_only",
+    identifier: "",
+    profileIsbn: PROFILE_ISBN,
+    expected: "9780000000002",
+  },
+  {
+    key: "both_isbn",
+    identifier: `  - scheme: ISBN-13\n    text: ${METADATA_ISBN}\n`,
+    profileIsbn: PROFILE_ISBN,
+    expected: "9780000000002",
+  },
+  {
+    key: "invalid_profile",
+    identifier: `  - scheme: ISBN-13\n    text: ${METADATA_ISBN}\n`,
+    profileIsbn: PROFILE_ISBN_INVALID,
+    expected: "9780306406157",
+  },
+  {
+    key: "invalid_profile_only",
+    identifier: "",
+    profileIsbn: PROFILE_ISBN_INVALID,
+    expected: null,
+  },
 ];
+
+function profileDocument(isbn) {
+  return {
+    id: "bookbite",
+    label: "Bookbite",
+    page: { width: "148mm", height: "210mm" },
+    copyright: {
+      type: "biblioteca_nationala_romaniei",
+      author_heading: "Doe, Jane",
+      title: "Barcode Acceptance",
+      title_suffix: " / Cover Acceptance",
+      isbn,
+      catalog_number: "821.0",
+    },
+    identifier_display: "biblioteca_nationala_romaniei",
+    readonly: true,
+  };
+}
+
+function profileFile(book) {
+  return path.join(book.book, "profiles", "pdf", "bookbite", "profile.json");
+}
+
+function writeProfileIsbn(book, isbn) {
+  const file = profileFile(book);
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(profileDocument(isbn), null, 2));
+}
+
+function removeProfileIsbn(book) {
+  const file = profileFile(book);
+  if (existsSync(file)) unlinkSync(file);
+}
 
 function seedBook(book) {
   const dir = path.join(library, book.key);
@@ -167,7 +244,7 @@ function seedBook(book) {
   };
   writeFileSync(path.join(coverDir, "config.json"), JSON.stringify(config, null, 2));
 
-  return {
+  const seeded = {
     ...book,
     book: dir,
     manuscript: path.join(dir, "novel.md"),
@@ -175,6 +252,8 @@ function seedBook(book) {
     exportPdf: profile => path.join(coverDir, "exports", profile, "wrap.pdf"),
     previewPng: path.join(coverDir, "previews", "front.png"),
   };
+  if (book.profileIsbn) writeProfileIsbn(seeded, book.profileIsbn);
+  return seeded;
 }
 
 function seedLibrary() {
@@ -307,10 +386,10 @@ async function selectOutput(driver, profile) {
   throw new Error(`cover output selector missing for ${profile || "ebook"}`);
 }
 
-async function reloadPanel(driver) {
-  // Force CoverPanel's load() to re-read metadata after an on-disk edit.
+async function reloadPanel(driver, profile = "draft_2_digital") {
+  // Force CoverPanel's load() to re-read metadata and the profile from disk.
   await selectOutput(driver, "");
-  await selectOutput(driver, "draft_2_digital");
+  await selectOutput(driver, profile);
 }
 
 async function setInput(driver, id, value) {
@@ -628,6 +707,91 @@ try {
   assert.equal(bookbiteGeometry.gold_inside, 0,
     "isbn13/bookbite: the white barcode tile must cover the blurb");
 
+  // ---- profile ISBN source ------------------------------------------------
+  // df88643: a printed wrap prefers the rendered profile's copyright.isbn.
+  // These books carry the ISBN only in profiles/pdf/bookbite/profile.json, or
+  // in both the profile and edition metadata, so the printed source is
+  // unambiguous.
+  console.log("[EVIDENCE] exporting profile_only on bookbite (profile ISBN source)...");
+  await exportWrap(driver, books.profile_only, "bookbite");
+  const profileOnlyPdf = books.profile_only.exportPdf("bookbite");
+  const profileOnlyPng300 = rasterize(profileOnlyPdf, 300, path.join(temp, "profile-only-bookbite-300"));
+  assertDecodes("profile_only/bookbite", profileOnlyPng300, "9780000000002");
+  const profileOnlyPng144 = rasterize(profileOnlyPdf, 144, path.join(temp, "profile-only-bookbite-144"));
+  const profileOnlyGeometry = tileGeometry(profileOnlyPng144, "bookbite");
+  assertApprovedGeometry("profile_only/bookbite", profileOnlyGeometry);
+  assert.equal(profileOnlyGeometry.gold_inside, 0,
+    "profile_only/bookbite: the white barcode tile must cover the blurb");
+  const profileOnlyWords = readPdfWords(profileOnlyPdf);
+  const profileOnlyUnderTile = profileOnlyWords.words.filter(word => {
+    const cx = (word.xMin + word.xMax) / 2;
+    const cy = (word.yMin + word.yMax) / 2;
+    return profileOnlyGeometry.bbox
+      && cx >= profileOnlyGeometry.tile.x0 && cx <= profileOnlyGeometry.tile.x1
+      && cy >= profileOnlyGeometry.tile.y0 && cy <= profileOnlyGeometry.tile.y1;
+  });
+  assert(profileOnlyUnderTile.length > 0,
+    "profile_only/bookbite: the blurb must reach under the barcode tile "
+    + "so the top-most claim is exercised");
+  console.log(`[EVIDENCE] profile_only/bookbite: ${profileOnlyUnderTile.length} blurb word(s) under `
+    + `the tile, gold pixels inside ${profileOnlyGeometry.gold_inside}`);
+
+  console.log("[EVIDENCE] exporting profile_only on draft_2_digital (no profile or metadata ISBN)...");
+  await exportWrap(driver, books.profile_only, "draft_2_digital");
+  const profileOnlyD2dPdf = books.profile_only.exportPdf("draft_2_digital");
+  const profileOnlyD2dPng = rasterize(profileOnlyD2dPdf, 300, path.join(temp, "profile-only-d2d-300"));
+  assert.deepEqual(decodeBarcodes(profileOnlyD2dPng), [],
+    "profile_only/draft_2_digital: an unselected profile's ISBN must not leak into another wrap");
+  const profileOnlyD2d144 = rasterize(profileOnlyD2dPdf, 144, path.join(temp, "profile-only-d2d-144"));
+  const profileOnlyD2dGeometry = measureTile(profileOnlyD2d144);
+  assert(profileOnlyD2dGeometry.white_count < 50,
+    `profile_only/draft_2_digital: expected no white barcode box, saw ${profileOnlyD2dGeometry.white_count} white pixels`);
+  assert.equal((await driver.findElements(By.css(byTestId("cover-error")))).length, 0,
+    "profile_only/draft_2_digital: the wrap must render without an error");
+  console.log(`[EVIDENCE] profile_only/draft_2_digital: no barcode, `
+    + `${profileOnlyD2dGeometry.white_count} white pixels, wrap rendered`);
+
+  console.log("[EVIDENCE] exporting both_isbn on bookbite and draft_2_digital...");
+  await exportWrap(driver, books.both_isbn, "bookbite");
+  assertDecodes("both_isbn/bookbite",
+    rasterize(books.both_isbn.exportPdf("bookbite"), 300, path.join(temp, "both-isbn-bookbite-300")),
+    "9780000000002");
+  await exportWrap(driver, books.both_isbn, "draft_2_digital");
+  assertDecodes("both_isbn/draft_2_digital",
+    rasterize(books.both_isbn.exportPdf("draft_2_digital"), 300, path.join(temp, "both-isbn-d2d-300")),
+    "9780306406157");
+  console.log("[EVIDENCE] both_isbn: Bookbite prints the profile ISBN, "
+    + "Draft2Digital falls back to metadata");
+
+  console.log("[EVIDENCE] exporting invalid_profile on bookbite (silent metadata fallback)...");
+  await exportWrap(driver, books.invalid_profile, "bookbite");
+  assertDecodes("invalid_profile/bookbite",
+    rasterize(books.invalid_profile.exportPdf("bookbite"), 300,
+      path.join(temp, "invalid-profile-bookbite-300")),
+    "9780306406157");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-error")))).length, 0,
+    "invalid_profile/bookbite: an invalid profile ISBN must stay silent");
+  console.log("[EVIDENCE] invalid_profile/bookbite: profile ISBN ignored, "
+    + "metadata ISBN printed, no error");
+
+  console.log("[EVIDENCE] exporting invalid_profile_only on bookbite (no barcode)...");
+  await exportWrap(driver, books.invalid_profile_only, "bookbite");
+  const invalidProfileOnlyPdf = books.invalid_profile_only.exportPdf("bookbite");
+  const invalidProfileOnlyPng = rasterize(invalidProfileOnlyPdf, 300,
+    path.join(temp, "invalid-profile-only-bookbite-300"));
+  assert.deepEqual(decodeBarcodes(invalidProfileOnlyPng), [],
+    "invalid_profile_only/bookbite: an invalid profile ISBN with no metadata ISBN "
+    + "must not print a barcode");
+  const invalidProfileOnly144 = rasterize(invalidProfileOnlyPdf, 144,
+    path.join(temp, "invalid-profile-only-bookbite-144"));
+  const invalidProfileOnlyGeometry = measureTile(invalidProfileOnly144);
+  assert(invalidProfileOnlyGeometry.white_count < 50,
+    `invalid_profile_only/bookbite: expected no white barcode box, saw ${invalidProfileOnlyGeometry.white_count} white pixels`);
+  assert.equal((await driver.findElements(By.css(byTestId("cover-error")))).length, 0,
+    "invalid_profile_only/bookbite: an invalid profile ISBN must stay silent");
+  console.log(`[EVIDENCE] invalid_profile_only/bookbite: no barcode, `
+    + `${invalidProfileOnlyGeometry.white_count} white pixels, no error, wrap rendered`);
+
   // ---- ebook front preview ----------------------------------------------
   console.log("[EVIDENCE] previewing the ebook front for isbn13 and none...");
   await openCoverPanel(driver, books.isbn13);
@@ -649,7 +813,18 @@ try {
   30000, "none: front preview did not appear");
   assert.equal(imageDiff(isbn13Front, books.none.previewPng), false,
     "the ebook front preview must be pixel-identical with and without an ISBN");
-  console.log("[EVIDENCE] ebook front: no barcode, identical pixels with and without ISBN");
+
+  await openCoverPanel(driver, books.profile_only);
+  await selectOutput(driver, "");
+  await press(driver, "cover-ebook-preview");
+  await waitFor(driver, async () =>
+    existsSync(books.profile_only.previewPng) && statSync(books.profile_only.previewPng).size > 1000,
+  30000, "profile_only: front preview did not appear");
+  assert.deepEqual(decodeBarcodes(books.profile_only.previewPng), [],
+    "a profile-ISBN book's ebook front preview must not contain a barcode");
+  assert.equal(imageDiff(books.none.previewPng, books.profile_only.previewPng), false,
+    "a profile-ISBN book's ebook front preview must be pixel-identical to the no-ISBN front");
+  console.log("[EVIDENCE] ebook front: profile-ISBN book has no barcode and identical pixels");
 
   // ---- freshness: change the ISBN after a good export -------------------
   console.log("[EVIDENCE] changing the ISBN after the good export...");
@@ -691,6 +866,53 @@ try {
   assert.deepEqual(decodeBarcodes(removedPng), [],
     "removing the ISBN must remove the barcode on the next export");
   console.log("[EVIDENCE] freshness: ISBN removed -> out_of_date -> no barcode");
+
+  // ---- profile ISBN freshness --------------------------------------------
+  // both_isbn exported Bookbite with the profile ISBN and Draft2Digital with
+  // the metadata fallback. Editing the profile ISBN must stale only Bookbite.
+  console.log("[EVIDENCE] editing the Bookbite profile ISBN after a good export...");
+  writeProfileIsbn(books.both_isbn, PROFILE_ISBN_CHANGED);
+  await openCoverPanel(driver, books.both_isbn);
+  await reloadPanel(driver, "bookbite");
+  await waitFor(driver, async () =>
+    (await readAttribute(driver, "cover-export-state", "data-state")) === "out_of_date",
+  15000, "a changed profile ISBN must mark that profile's wrap out of date");
+  await setInput(driver, "cover-page-count", String(PAGE_COUNT));
+  await press(driver, "cover-save-setup");
+  await press(driver, "cover-wrap-export");
+  await waitFor(driver, async () =>
+    (await readAttribute(driver, "cover-export-state", "data-state")) === "current",
+  60000, "the re-export with the changed profile ISBN never reached current");
+  assertDecodes("both_isbn/bookbite changed",
+    rasterize(books.both_isbn.exportPdf("bookbite"), 300,
+      path.join(temp, "both-isbn-bookbite-changed-300")),
+    "9780000000009");
+  console.log("[EVIDENCE] profile freshness: edit -> out_of_date -> new decode 9780000000009");
+
+  await reloadPanel(driver, "draft_2_digital");
+  await waitFor(driver, async () =>
+    (await readAttribute(driver, "cover-export-state", "data-state")) === "current",
+  15000, "editing the Bookbite profile ISBN must not stale the Draft2Digital wrap");
+  console.log("[EVIDENCE] profile freshness: only the edited profile went out_of_date");
+
+  // Removing the profile ISBN falls back to the metadata ISBN.
+  removeProfileIsbn(books.both_isbn);
+  await reloadPanel(driver, "bookbite");
+  await waitFor(driver, async () =>
+    (await readAttribute(driver, "cover-export-state", "data-state")) === "out_of_date",
+  15000, "removing the profile ISBN must mark that profile's wrap out of date");
+  await setInput(driver, "cover-page-count", String(PAGE_COUNT));
+  await press(driver, "cover-save-setup");
+  await press(driver, "cover-wrap-export");
+  await waitFor(driver, async () =>
+    (await readAttribute(driver, "cover-export-state", "data-state")) === "current",
+  60000, "the re-export without the profile ISBN never reached current");
+  assertDecodes("both_isbn/bookbite removed",
+    rasterize(books.both_isbn.exportPdf("bookbite"), 300,
+      path.join(temp, "both-isbn-bookbite-removed-300")),
+    "9780306406157");
+  console.log("[EVIDENCE] profile freshness: remove -> out_of_date -> "
+    + "metadata fallback 9780306406157");
 
   // ---- forced refusal keeps the previous good wrap ----------------------
   console.log("[EVIDENCE] forcing a print refusal after a good export...");
