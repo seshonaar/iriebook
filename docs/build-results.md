@@ -82,17 +82,14 @@ queue; no component decides what an outcome means or rescans the manuscript.
 
 ## Sign-off status
 
-Scoped decomposition seal: issued for `6e04b0a` (feature `09c1d6c`, edge and
-economy cleanup `6e04b0a`) with docs `eac7f53`. Evidence:
-`../devlogs/2026-12-08-build-results-decomposition-review.md`. The seal covers
-the stable/volatile split, dependency direction, orchestration placement, trait
-boundary and boundary encapsulation. It does not cover correctness or E2E
-acceptance and is not a milestone seal.
-
-Production moved to `c1a703e` after E2E found that the batch report listener
-was torn down by a re-render, dropping a second blocked report. That fix is
-presentation-only (`SyncSelectedButton` subscription plus a React regression);
-the decomposition reviewer is deciding whether the `6e04b0a` seal carries to it.
+Scoped decomposition seal: issued for the slice `09c1d6c` + `6e04b0a` +
+`c1a703e`, with docs `eac7f53`/`251f9e0`. The `c1a703e` listener fix was
+re-viewed as a presentation-only delta and the seal carries to it. Evidence:
+`../devlogs/2026-12-08-build-results-decomposition-review.md` (including the
+"Extension c1a703e" section). The seal covers the stable/volatile split,
+dependency direction, orchestration placement, trait boundary and boundary
+encapsulation. It does not cover correctness or E2E acceptance and is not a
+milestone seal.
 
 Scoped E2E/acceptance seal: pending at `c1a703e`.
 
