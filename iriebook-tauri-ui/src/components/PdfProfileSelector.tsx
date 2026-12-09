@@ -61,13 +61,14 @@ export function PdfProfileSelector() {
   const activeInfo = profiles.find((item) => item.profile === activeProfile);
 
   const handleChange = async (profile: PdfPageProfile) => {
-    await dispatch(setPdfProfile(profile));
     const result = await commands.setPdfProfile(profile);
     if (result?.status === "error") {
       toast.error(t("pdfProfile.selector.updateFailed"), {
         description: result.error,
       });
+      return;
     }
+    await dispatch(setPdfProfile(profile));
   };
 
   return (
