@@ -71,19 +71,21 @@ print-profile picker in the Cover tab; the global selection does not replace it.
 
 ## Sign-off status
 
-Scoped decomposition seal: issued for `e0babbb` (feature) with contract docs
-`docs/pdf-profile-global.md`. Evidence:
-`../devlogs/2026-12-09-pdf-profile-global-decomposition-review.md`. It covers the
-stable/volatile split, reasons for change, dependency direction, orchestration
-placement and boundary encapsulation. It does not cover correctness or E2E
-acceptance and is not a milestone seal.
+Scoped decomposition seal: issued for `e0babbb` (feature) and confirmed to carry
+to `50752fb` (persist-before-apply). Coverage is `e0babbb` + `50752fb` with
+contract docs `docs/pdf-profile-global.md`. Evidence:
+`../devlogs/2026-12-09-pdf-profile-global-decomposition-review.md` (including the
+"Extension 50752fb" section). It covers the stable/volatile split, reasons for
+change, dependency direction, orchestration placement and boundary encapsulation.
+It does not cover correctness or E2E acceptance and is not a milestone seal.
 
-The reviewer's three non-blocking observations were closed by `50752fb`
-(persist before applying) and `cd85635` (one default constant, dead
-`available_profiles` removed, retired `pdf` key no longer seeded by
-MetadataEditor). The contract's "Why" now states honestly that the cover wrap
-keeps its own print-profile picker. Whether the seal carries to the final HEAD
-is awaiting the reviewer's confirmation.
+The reviewer's three non-blocking observations from the `e0babbb` review were
+closed in `cd85635`: one shared default constant, the dead
+`PdfProfileState.available_profiles` removed, and `MetadataEditor` no longer
+seeds a retired `pdf` key. The contract's "Why" line was also softened to match
+the cover wrap's own print-profile picker. Because `cd85635` is newer than the
+confirmed `50752fb` coverage, whether the seal carries to it is awaiting the
+reviewer's confirmation.
 
 Scoped E2E/acceptance seal: pending at the final HEAD.
 
