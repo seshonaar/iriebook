@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import "@testing-library/jest-dom/vitest";
+import { DEFAULT_PDF_PROFILE } from "../pdfProfile";
 
 // Mock @tauri-apps/api/core (invoke)
 vi.mock("@tauri-apps/api/core", () => ({
@@ -116,8 +117,7 @@ vi.mock("../bindings", () => ({
       Promise.resolve({
         status: "ok" as const,
         data: {
-          active_profile: "draft_2_digital" as const,
-          available_profiles: [],
+          active_profile: DEFAULT_PDF_PROFILE,
           active_label: "Draft2Digital",
           width: "5.5in",
           height: "8.5in",

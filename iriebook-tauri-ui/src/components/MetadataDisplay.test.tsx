@@ -109,7 +109,6 @@ describe("MetadataDisplay", () => {
       status: "ok",
       data: {
         active_profile: "bookbite",
-        available_profiles: [],
         active_label: "Bookbite",
         width: "148mm",
         height: "210mm",

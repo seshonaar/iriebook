@@ -9,6 +9,7 @@ import {
 } from "../bindings";
 import { useAppContext } from "../contexts/AppContext";
 import { setPdfProfile } from "../contexts/actions";
+import { DEFAULT_PDF_PROFILE } from "../pdfProfile";
 import { Button } from "./ui/button";
 import {
   DropdownMenu,
@@ -17,8 +18,6 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
 } from "./ui/dropdown-menu";
-
-const DEFAULT_PROFILE: PdfPageProfile = "draft_2_digital";
 
 /**
  * The one global PDF page profile picker.
@@ -32,7 +31,8 @@ export function PdfProfileSelector() {
   const { state, dispatch } = useAppContext();
   const [profiles, setProfiles] = useState<PdfPageProfileInfo[]>([]);
 
-  const activeProfile = state.publicationOptions.pdf_profile ?? DEFAULT_PROFILE;
+  const activeProfile =
+    state.publicationOptions.pdf_profile ?? DEFAULT_PDF_PROFILE;
 
   useEffect(() => {
     let cancelled = false;

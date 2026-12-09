@@ -14,6 +14,7 @@ import type { ProcessingProgress } from "../bindings/ProcessingProgress";
 import type { GitAuthStatus } from "../bindings/GitAuthStatus";
 import { createCollectionDispatch } from "./collectionDispatch";
 import type { AppAction, BookDetailTab } from "./actions";
+import { DEFAULT_PDF_PROFILE } from "../pdfProfile";
 
 export type { AppAction, BookDetailTab } from "./actions";
 
@@ -90,7 +91,7 @@ export const initialState: AppState = {
     epub: true,
     pdf: true,
     azw3: true,
-    pdf_profile: "draft_2_digital",
+    pdf_profile: DEFAULT_PDF_PROFILE,
   },
   isProcessing: false,
   processingMode: null,

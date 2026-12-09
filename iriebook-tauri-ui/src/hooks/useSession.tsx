@@ -10,6 +10,7 @@ import {
   setError,
 } from "../contexts/actions";
 import { commands, type SessionData, type BookPath } from "../bindings";
+import { DEFAULT_PDF_PROFILE } from "../pdfProfile";
 import { readTranslationLocation, saveTranslationLocation } from "../translationLocation";
 
 // Default debounce delay for session save (can be overridden for testing)
@@ -55,7 +56,7 @@ export function useSession() {
               azw3: true,
             }),
             pdf_profile:
-              session.publication_options?.pdf_profile ?? "draft_2_digital",
+              session.publication_options?.pdf_profile ?? DEFAULT_PDF_PROFILE,
           }));
 
           // If we have a folder, scan for books

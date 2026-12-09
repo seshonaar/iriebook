@@ -1,7 +1,5 @@
 use iriebook::resource_access::file;
-use iriebook::utilities::types::{
-    IdentifierDisplayMode, PdfPageProfile, PdfPageProfileInfo, available_pdf_page_profiles,
-};
+use iriebook::utilities::types::{IdentifierDisplayMode, PdfPageProfile};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
@@ -14,7 +12,6 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct PdfProfileState {
     pub active_profile: PdfPageProfile,
-    pub available_profiles: Vec<PdfPageProfileInfo>,
     pub active_label: String,
     pub width: String,
     pub height: String,
@@ -33,7 +30,6 @@ pub fn get_pdf_profile_state(
 
     Ok(PdfProfileState {
         active_profile: profile,
-        available_profiles: available_pdf_page_profiles(),
         active_label: output_profile.label.to_string(),
         width: output_profile.page.width.to_string(),
         height: output_profile.page.height.to_string(),

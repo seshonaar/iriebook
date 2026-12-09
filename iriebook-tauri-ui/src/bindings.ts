@@ -2248,7 +2248,7 @@ export type PdfPageProfileInfo = { profile: PdfPageProfile; label: string; width
  * the selected profile against a book so its materialised `profile.json` can be
  * read or edited.
  */
-export type PdfProfileState = { active_profile: PdfPageProfile; available_profiles: PdfPageProfileInfo[]; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string }
+export type PdfProfileState = { active_profile: PdfPageProfile; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string }
 export type PlanKnowledgeView = {
 /**
  * The per-batch cap the plan reserved for knowledge.

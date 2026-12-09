@@ -35,7 +35,6 @@ export function MetadataEditor({
   const [position, setPosition] = useState(
     metadata["group-position"]?.toString() || ""
   );
-  const [bookConfig, setBookConfig] = useState<BookConfig | null>(null);
   const [replacePairs, setReplacePairs] = useState<ReplacePair[]>([]);
   const [authors, setAuthors] = useState<string[]>([]);
   const [series, setSeries] = useState<string[]>([]);
@@ -71,7 +70,6 @@ export function MetadataEditor({
       try {
         const result = await commands.loadBookConfigFile(bookPath);
         if (!cancelled && result.status === "ok") {
-          setBookConfig(result.data);
           setReplacePairs(result.data["replace-pairs"] || []);
         }
       } catch (error) {
@@ -130,7 +128,6 @@ export function MetadataEditor({
       }
 
       const updatedConfig: BookConfig = {
-        ...(bookConfig ?? { pdf: { active_profile: "draft_2_digital" } }),
         "replace-pairs": replacePairs.length > 0 ? replacePairs : null,
       };
       const configResult = await commands.saveBookConfigFile(bookPath, updatedConfig);
