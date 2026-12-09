@@ -3,7 +3,7 @@
 use crate::external_open;
 use crate::state::AppStateHolder;
 use iriebook::utilities::types::{
-    PdfPageProfileInfo, PublicationOptions, available_pdf_page_profiles,
+    PdfPageProfile, PdfPageProfileInfo, PublicationOptions, available_pdf_page_profiles,
 };
 use iriebook_ui_common::BookSatelliteFile;
 use iriebook_ui_common::session::{SessionData, save_session as save_session_impl};
@@ -71,6 +71,16 @@ pub fn set_publication_options(
     app_state_holder: State<'_, AppStateHolder>,
 ) -> Result<(), String> {
     app_state_holder.set_publication_options(publication_options);
+    Ok(())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn set_pdf_profile(
+    profile: PdfPageProfile,
+    app_state_holder: State<'_, AppStateHolder>,
+) -> Result<(), String> {
+    app_state_holder.set_pdf_profile(profile);
     Ok(())
 }
 

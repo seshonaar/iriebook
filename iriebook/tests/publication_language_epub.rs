@@ -72,6 +72,7 @@ fn epub_language(
         epub: true,
         pdf: false,
         azw3: false,
+        ..Default::default()
     };
     let context = publication_context::for_book(&book, options).unwrap();
     let result = manager
@@ -149,6 +150,7 @@ fn pdf_with_romanian_language_succeeds_and_surfaces_the_limitation() {
         epub: false,
         pdf: true,
         azw3: false,
+        ..Default::default()
     };
     let context = publication_context::for_book(&book, options).unwrap();
     let result = manager

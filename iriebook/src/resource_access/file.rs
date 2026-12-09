@@ -506,21 +506,6 @@ pub fn read_pdf_profile_document(
     Ok(Some(document))
 }
 
-pub fn resolve_active_pdf_profile(book_path: &Path) -> Result<PdfPageProfile> {
-    Ok(load_book_config(book_path)?
-        .unwrap_or_default()
-        .pdf
-        .active_profile)
-}
-
-pub fn set_active_pdf_profile(book_path: &Path, profile: PdfPageProfile) -> Result<BookConfig> {
-    let mut config = load_book_config(book_path)?.unwrap_or_default();
-    config.pdf.active_profile = profile;
-    save_book_config(book_path, &config)?;
-    materialize_pdf_profile(book_path, profile)?;
-    Ok(config)
-}
-
 /// Save metadata to metadata.yaml in book's root directory
 ///
 /// Validates before saving, uses atomic write pattern
@@ -1246,10 +1231,6 @@ identifier:
                 source: "Rene".to_string(),
                 target: "René".to_string(),
             }]),
-            pdf: crate::utilities::types::BookPdfConfig {
-                active_profile: PdfPageProfile::Bookbite,
-                ..Default::default()
-            },
         };
 
         save_book_config(&book_path, &config)?;

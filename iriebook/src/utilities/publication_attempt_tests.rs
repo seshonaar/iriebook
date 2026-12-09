@@ -165,6 +165,7 @@ fn outcome_completeness_and_requested_count_are_typed() {
             epub: true,
             pdf: true,
             azw3: false,
+            ..Default::default()
         },
         produced: vec![PublicationFormat::Epub, PublicationFormat::Pdf],
         failure: None,

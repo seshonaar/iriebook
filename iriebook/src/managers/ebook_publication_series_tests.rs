@@ -132,6 +132,7 @@ fn context_for(book_path: &Path) -> PublicationContext {
         epub: false,
         pdf: false,
         azw3: false,
+        ..Default::default()
     };
     let mut context = for_book(book_path, options).unwrap();
     if context.metadata.language.is_none() {

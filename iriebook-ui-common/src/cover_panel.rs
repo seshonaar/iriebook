@@ -767,8 +767,8 @@ fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure>
 
 /// A wrap belongs to a printed edition. Its barcode prefers the ISBN that the
 /// selected print profile prints on its own copyright page, then falls back to
-/// edition metadata. The generic path uses the active profile. Reading the
-/// profile is optional and never materialises one.
+/// edition metadata. The generic path has no profile, so it uses metadata only.
+/// Reading the profile is optional and never materialises one.
 fn wrap_merge(
     book_path: &Path,
     profile: Option<PdfPageProfile>,
@@ -776,7 +776,6 @@ fn wrap_merge(
     let Some(merge) = current_merge(book_path)? else {
         return Ok(None);
     };
-    let profile = profile.or_else(|| file::resolve_active_pdf_profile(book_path).ok());
     let Some(profile) = profile else {
         return Ok(Some(merge));
     };

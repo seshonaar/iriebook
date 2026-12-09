@@ -1052,6 +1052,7 @@ fn azw3_only_request_keeps_its_epub_intermediate() {
         epub: false,
         pdf: false,
         azw3: true,
+        ..Default::default()
     };
     let session = manager
         .begin(&book, edition, requested, None, Some(&readiness), None)

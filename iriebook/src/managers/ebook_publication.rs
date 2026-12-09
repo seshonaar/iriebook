@@ -206,6 +206,7 @@ impl EbookPublicationManager {
         let book_config = file::load_book_config(input_path)?.unwrap_or_default();
         let config_replace_pairs = book_config.replace_pairs.as_deref();
         let replace_pairs = args.replace_pairs.or(config_replace_pairs);
+        let pdf_profile = publication_options.pdf_profile;
         let language = context.language_summary();
 
         // Vector to collect command outputs
@@ -277,8 +278,7 @@ impl EbookPublicationManager {
                 .map(|config| &config.word_analysis),
             context.selected_language_tag.as_ref(),
         );
-        let pdf_profile =
-            file::load_pdf_profile_document(input_path, book_config.pdf.active_profile)?;
+        let pdf_profile = file::load_pdf_profile_document(input_path, pdf_profile)?;
         effective_pdf_config.enabled = pdf_profile.render.enabled;
         effective_pdf_config.page_width = pdf_profile.page.width.to_string();
         effective_pdf_config.page_height = pdf_profile.page.height.to_string();
@@ -443,7 +443,7 @@ impl EbookPublicationManager {
 
                     if publication_options.pdf && effective_pdf_config.enabled {
                         let output_pdf =
-                            profile_pdf_output_path(&output_epub, book_config.pdf.active_profile)?;
+                            profile_pdf_output_path(&output_epub, pdf_profile.id)?;
                         let metadata_for_pdf = temp_metadata_path.clone();
 
                         let pdf_output = self.pandoc_access.convert_to_pdf(
@@ -856,6 +856,7 @@ mod tests {
                 epub: false,
                 pdf: false,
                 azw3: false,
+                ..Default::default()
             },
         );
         // Move the on-disk metadata after composition. The manager must use the context.
@@ -1150,10 +1151,6 @@ mod tests {
         )?;
         register_source(&input_path);
 
-        let mut book_config = crate::utilities::types::BookConfig::default();
-        book_config.pdf.active_profile = PdfPageProfile::Bookbite;
-        file::save_book_config(&input_path, &book_config)?;
-
         let mut profile_document =
             file::materialize_pdf_profile(&input_path, PdfPageProfile::Bookbite)?;
         profile_document.copyright =
@@ -1179,6 +1176,7 @@ mod tests {
                     epub: false,
                     pdf: false,
                     azw3: false,
+                    pdf_profile: PdfPageProfile::Bookbite,
                     ..PublicationOptions::default()
                 },
             ),

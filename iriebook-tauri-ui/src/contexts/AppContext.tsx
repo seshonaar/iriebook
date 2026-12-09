@@ -90,6 +90,7 @@ export const initialState: AppState = {
     epub: true,
     pdf: true,
     azw3: true,
+    pdf_profile: "draft_2_digital",
   },
   isProcessing: false,
   processingMode: null,
@@ -167,6 +168,15 @@ export function appReducer(state: AppState, action: AppAction): AppState {
 
     case "SET_PUBLICATION_OPTIONS":
       return { ...state, publicationOptions: action.payload };
+
+    case "SET_PDF_PROFILE":
+      return {
+        ...state,
+        publicationOptions: {
+          ...state.publicationOptions,
+          pdf_profile: action.payload,
+        },
+      };
 
     case "SET_LOADING":
       return { ...state, loading: action.payload };

@@ -4,6 +4,7 @@ import menu from './menu.json';
 import books from './books.json';
 import build from './build.json';
 import metadata from './metadata.json';
+import pdfProfile from './pdfProfile.json';
 import processing from './processing.json';
 import git from './git.json';
 import google from './google.json';
@@ -25,6 +26,7 @@ export default {
   books,
   build,
   metadata,
+  pdfProfile,
   processing,
   git,
   google,

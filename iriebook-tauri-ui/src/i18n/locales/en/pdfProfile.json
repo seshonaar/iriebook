@@ -1,0 +1,9 @@
+{
+  "selector": {
+    "label": "PDF profile",
+    "updateFailed": "Could not update the PDF profile"
+  },
+  "book": {
+    "globalProfile": "The PDF profile is chosen once for the whole library."
+  }
+}

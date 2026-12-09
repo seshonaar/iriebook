@@ -86,6 +86,9 @@ vi.mock("../bindings", () => ({
     setPublicationOptions: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: null })
     ),
+    setPdfProfile: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
     getBookOutputs: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: [] })
     ),
@@ -109,6 +112,20 @@ vi.mock("../bindings", () => ({
     ),
     coverPanelState: vi.fn(),
     getPdfPageProfiles: vi.fn(),
+    getBookPdfProfile: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          active_profile: "draft_2_digital" as const,
+          available_profiles: [],
+          active_label: "Draft2Digital",
+          width: "5.5in",
+          height: "8.5in",
+          identifier_display: "simple" as const,
+          profile_path: "/tmp/book/profiles/pdf/draft_2_digital/profile.json",
+        },
+      })
+    ),
     coverAssociateDesign: vi.fn(),
     coverSetArtwork: vi.fn(),
     coverClearArtwork: vi.fn(),

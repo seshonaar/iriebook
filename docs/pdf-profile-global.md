@@ -1,0 +1,72 @@
+# Global PDF profile
+
+Status: implemented 2026-12-09; scoped reviews pending.
+
+## Why
+
+The PDF page profile lived twice: as a per-book `pdf.active_profile` in each
+book's `config.json`, and as a picker inside that book's **PDF Profile** tab.
+Publishing a library therefore meant setting the same profile on every book, and
+two books could silently disagree about the print standard.
+
+The profile is now one global publication preference. It is chosen once, in the
+top bar, and every book uses it: batch publish, Google Docs sync, edition
+preview/attempt, and the cover wrap's print ISBN.
+
+## Contract
+
+- The selection is `PublicationOptions.pdf_profile`, a `PdfPageProfile` with
+  `Draft2Digital` as the serialized default.
+- `PublicationOptions` is already the one object persisted with the session and
+  passed to every publication entry point. The profile rides the same request,
+  so there is a single source and no per-book fallback.
+- `Presentation` resolves the global selection against a book only to expose the
+  per-book `profile.json` document and its path. The document still owns
+  title-page lines, copyright/ISBN rendering, and geometry, and remains a book
+  artifact.
+- The per-book `BookConfig.pdf` / `BookPdfConfig` types are retired. Older
+  `config.json` files may still contain a `pdf` object; serde ignores it.
+- Old session files without `pdf_profile` deserialize to the default profile, so
+  no migration is needed.
+
+## Surfaces
+
+- `PdfProfileSelector` is a presentation-only component with
+  `data-testid="pdf-profile-selector"` and
+  `data-testid="pdf-profile-selector-trigger"`. It reads the shared selection
+  from `AppContext`, persists changes with `set_pdf_profile`, and keeps its own
+  concerns limited to rendering the list.
+- It is placed at the right of the menu bar for now. The component is standalone
+  and can move without touching the backend or state.
+- The book's **PDF Profile** tab no longer offers a per-book choice. It shows the
+  inherited global profile and keeps **Edit profile.json**, which opens the
+  selected profile document inside that book.
+
+## Edges
+
+- `PublicationOptions` is the only carrier from the session to publication. The
+  manager reads `context.publication_options.pdf_profile`; it no longer reads
+  `book_config.pdf`.
+- `PdfProfileState` stays the per-book view (label, dimensions, document path).
+  `get_pdf_profile_state(book_path, profile)` takes the already-selected profile
+  instead of discovering one.
+- `AppStateHolder` owns the live selection alongside the format toggles and feeds
+  `start_processing`, Google Docs sync, and the edition publication commands.
+- `cover_panel` no longer infers a book's active profile. A wrap uses the profile
+  the caller passes; the generic path uses metadata for its ISBN.
+
+## Tests
+
+- Core: default profile, old session defaults, retired `BookConfig.pdf` is
+  ignored, and the workflow test drives the PDF output path and page size from
+  `PublicationOptions.pdf_profile`.
+- ui-common: `PdfProfileState` uses the supplied profile and keeps no cover
+  slots; legacy profile artwork stays untouched.
+- React: the selector renders the shared value, persists a change through
+  `setPdfProfile`, and survives a missing profile list; the book tab shows the
+  inherited profile and the global note while keeping the editor.
+
+## Sign-off status
+
+Scoped decomposition and E2E/acceptance reviews are pending. Nothing pushed or
+merged.

@@ -81,6 +81,7 @@ fn a_failed_report_keeps_the_message_and_never_claims_formats() {
             epub: true,
             pdf: true,
             azw3: false,
+            ..Default::default()
         },
         "pandoc is not installed",
     );

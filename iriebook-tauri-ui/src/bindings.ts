@@ -29,6 +29,14 @@ async setPublicationOptions(publicationOptions: PublicationOptions) : Promise<Re
     else return { status: "error", error: e  as any };
 }
 },
+async setPdfProfile(profile: PdfPageProfile) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_pdf_profile", { profile }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getPdfPageProfiles() : Promise<Result<PdfPageProfileInfo[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_pdf_page_profiles") };
@@ -336,14 +344,6 @@ async coverPreviewWrap(bookPath: string, pageCount: number, profile: PdfPageProf
 async coverExportWrap(bookPath: string, pageCount: number, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_export_wrap", { bookPath, pageCount, profile }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async setBookPdfProfile(bookPath: string, profile: PdfPageProfile) : Promise<Result<PdfProfileState, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("set_book_pdf_profile", { bookPath, profile }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1564,7 +1564,7 @@ export type BatchKnowledgeView = { selected_tokens: number; terminology_included
 /**
  * Book-local operational settings stored in config.json.
  */
-export type BookConfig = { "replace-pairs"?: ReplacePair[] | null; pdf?: BookPdfConfig }
+export type BookConfig = { "replace-pairs"?: ReplacePair[] | null }
 export type BookIdentity = { type: "original"; source_id: string | null; issues: LineageIssue[] } | { type: "translation"; edition_id: string; source_id: string; name: string; source_language: string; target_language: string; source_path: string | null; issues: LineageIssue[] }
 /**
  * Information about a book file
@@ -1590,7 +1590,6 @@ export type BookOutputLink = { format: BookOutputFormat; path: string; display_n
  * NewType wrapper for book file path
  */
 export type BookPath = string
-export type BookPdfConfig = { active_profile?: PdfPageProfile }
 export type BookSatelliteFile = { file_name: string; label: string }
 export type BuildFindingKindView = "unmatched_double_quote" | "unmatched_single_quote"
 export type BuildFindingRoleView = "opening" | "closing"
@@ -2242,6 +2241,13 @@ export type PdfPageProfile =
  */
 "bookbite"
 export type PdfPageProfileInfo = { profile: PdfPageProfile; label: string; width: string; height: string; identifier_display: IdentifierDisplayMode }
+/**
+ * The per-book view of the one globally selected PDF profile.
+ *
+ * The selection itself is a global publication option; this view only resolves
+ * the selected profile against a book so its materialised `profile.json` can be
+ * read or edited.
+ */
 export type PdfProfileState = { active_profile: PdfPageProfile; available_profiles: PdfPageProfileInfo[]; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string }
 export type PlanKnowledgeView = {
 /**
@@ -2296,7 +2302,12 @@ export type PublicationLimitationView = "pdf_language_hyphenation"
 /**
  * Publication output options shared across UI and core processing flows.
  */
-export type PublicationOptions = { embed_cover: boolean; epub: boolean; pdf: boolean; azw3: boolean }
+export type PublicationOptions = { embed_cover: boolean; epub: boolean; pdf: boolean; azw3: boolean;
+/**
+ * The one PDF page profile used for every book. This is a global publication
+ * preference, not a per-book setting.
+ */
+pdf_profile?: PdfPageProfile }
 export type PublicationOutputsView = { markdown: string | null; summary: string | null; epub: string | null; pdf: string | null; azw3: string | null }
 export type PublicationPreviewView = { context: PublicationContextView; run: PublicationRunView | null; failure: PublicationFailureView | null }
 export type PublicationReadinessStateView = { state: "ready"; fingerprint: string; facts: ReadinessFactView[]; chapters: ChapterReadinessView[]; retained_pending_decision: string[]; empty_publication_content: boolean; published_chapter_count: number; assessment: AssessmentInfoView | null; limitations: ReadinessLimitationView[]; confirmation_required: boolean } | { state: "unavailable"; reason: ReadinessUnavailableReasonView }

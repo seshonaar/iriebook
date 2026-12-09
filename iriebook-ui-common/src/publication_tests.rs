@@ -58,6 +58,7 @@ fn options() -> PublicationOptions {
         epub: true,
         pdf: false,
         azw3: false,
+        ..Default::default()
     }
 }
 
@@ -776,6 +777,7 @@ fn no_formats_refuses_start_and_preview_before_anything_runs() {
         epub: false,
         pdf: false,
         azw3: false,
+        ..Default::default()
     };
     let started = fixture.service.start(
         &fixture.book_path,

@@ -48,6 +48,7 @@ fn options() -> PublicationOptions {
         epub: false,
         pdf: false,
         azw3: false,
+        ..Default::default()
     }
 }
 

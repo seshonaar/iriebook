@@ -8,7 +8,7 @@
 
 use iriebook::resource_access::file;
 use iriebook::utilities::types::PdfPageProfile;
-use iriebook_ui_common::pdf_profiles::{get_pdf_profile_state, set_active_pdf_profile};
+use iriebook_ui_common::pdf_profiles::get_pdf_profile_state;
 use std::fs;
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
@@ -36,7 +36,7 @@ fn a_profile_state_has_no_cover_slots() {
     let profile = PdfPageProfile::Bookbite;
     let (cover, print) = legacy_artwork(&book, profile);
 
-    let state = get_pdf_profile_state(&book).unwrap();
+    let state = get_pdf_profile_state(&book, profile).unwrap();
     let json = serde_json::to_value(&state).unwrap();
 
     assert!(json.get("cover_path").is_none(), "cover_path must be gone: {json}");
@@ -66,7 +66,7 @@ fn switching_profiles_leaves_legacy_artwork_inert_and_untouched() {
     let profile = PdfPageProfile::Draft2Digital;
     let (cover, print) = legacy_artwork(&book, profile);
 
-    let state = set_active_pdf_profile(&book, profile).unwrap();
+    let state = get_pdf_profile_state(&book, profile).unwrap();
     let json = serde_json::to_value(&state).unwrap();
 
     assert!(json.get("cover_path").is_none());

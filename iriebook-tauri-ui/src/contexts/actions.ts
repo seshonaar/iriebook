@@ -2,6 +2,7 @@ import type {
   SessionData,
   BookInfo,
   PublicationOptions,
+  PdfPageProfile,
   GitSyncStatus,
   GitCommit,
   DeviceFlowInfo,
@@ -74,6 +75,11 @@ export const setCurrentBookMode = (enabled: boolean) => ({
 export const setPublicationOptions = (options: PublicationOptions) => ({
   type: "SET_PUBLICATION_OPTIONS" as const,
   payload: options,
+});
+
+export const setPdfProfile = (profile: PdfPageProfile) => ({
+  type: "SET_PDF_PROFILE" as const,
+  payload: profile,
 });
 
 // ============================================================================
@@ -232,6 +238,7 @@ export type AppAction =
   | ReturnType<typeof toggleAllBooks>
   | ReturnType<typeof setCurrentBookMode>
   | ReturnType<typeof setPublicationOptions>
+  | ReturnType<typeof setPdfProfile>
   | ReturnType<typeof setLoading>
   | ReturnType<typeof setError>
   | ReturnType<typeof setActiveTab>

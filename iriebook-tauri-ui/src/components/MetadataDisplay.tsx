@@ -7,7 +7,6 @@ import {
   type BookOutputLink,
   type BookSatelliteFile,
   type ChangeBookResult,
-  type PdfPageProfile,
   type PdfProfileState,
 } from "../bindings";
 import { Button } from "./ui/button";
@@ -17,10 +16,8 @@ import {
   DropdownMenuTrigger,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
 } from "./ui/dropdown-menu";
-import { MoreVertical, FileText, GitCompareArrows, FolderOpen, ChevronDown, Pencil } from "lucide-react";
+import { MoreVertical, FileText, GitCompareArrows, FolderOpen, Pencil } from "lucide-react";
 import { useAppContext } from "../contexts/AppContext";
 import { openDiffTab, setBookDetailTab, setCoverStatus } from "../contexts/actions";
 import { CoverImage } from "./CoverImage";
@@ -123,7 +120,7 @@ export function MetadataDisplay({
     return () => {
       cancelled = true;
     };
-  }, [bookPath]);
+  }, [bookPath, state.publicationOptions.pdf_profile]);
 
   const handleOpenOutput = async (path: string) => {
     try {
@@ -226,21 +223,6 @@ export function MetadataDisplay({
       }));
     } catch (err) {
       toast.error(`Failed to compare: ${err}`);
-    }
-  };
-
-  const handlePdfProfileChange = async (profile: string) => {
-    try {
-      const result = await commands.setBookPdfProfile(
-        bookPath,
-        profile as PdfPageProfile
-      );
-      if (result.status === "error") {
-        throw new Error(result.error);
-      }
-      setPdfProfile(result.data);
-    } catch (error) {
-      toast.error("Failed to update PDF profile", { description: String(error) });
     }
   };
 
@@ -415,31 +397,19 @@ export function MetadataDisplay({
 
         <TabsContent value="pdf-profile">
           <div className="space-y-4">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button type="button" variant="outline" className="gap-2">
-                  {pdfProfile
-                    ? `${pdfProfile.active_label} (${pdfProfile.width} x ${pdfProfile.height})`
-                    : "Loading PDF profile..."}
-                  <ChevronDown className="h-4 w-4 opacity-70" />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuRadioGroup
-                  value={pdfProfile?.active_profile ?? ""}
-                  onValueChange={handlePdfProfileChange}
-                >
-                  {pdfProfile?.available_profiles.map((profile) => (
-                    <DropdownMenuRadioItem
-                      key={profile.profile}
-                      value={profile.profile}
-                    >
-                      {profile.label} ({profile.width} x {profile.height})
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuContent>
-            </DropdownMenu>
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-gray-600">
+                {t("pdfProfile.selector.label")}
+              </p>
+              <p className="text-base">
+                {pdfProfile
+                  ? `${pdfProfile.active_label} (${pdfProfile.width} x ${pdfProfile.height})`
+                  : "—"}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                {t("pdfProfile.book.globalProfile")}
+              </p>
+            </div>
 
             <Button
               type="button"

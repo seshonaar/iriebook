@@ -109,35 +109,10 @@ pub struct BookMetadata {
 }
 
 /// Book-local operational settings stored in config.json.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize, serde::Serialize, Type)]
+#[derive(Debug, Clone, PartialEq, Default, serde::Deserialize, serde::Serialize, Type)]
 pub struct BookConfig {
     #[serde(rename = "replace-pairs", default)]
     pub replace_pairs: Option<Vec<ReplacePair>>,
-    #[serde(default)]
-    pub pdf: BookPdfConfig,
-}
-
-impl Default for BookConfig {
-    fn default() -> Self {
-        Self {
-            replace_pairs: None,
-            pdf: BookPdfConfig::default(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize, Type)]
-pub struct BookPdfConfig {
-    #[serde(default)]
-    pub active_profile: PdfPageProfile,
-}
-
-impl Default for BookPdfConfig {
-    fn default() -> Self {
-        Self {
-            active_profile: PdfPageProfile::default(),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Deserialize, serde::Serialize, Type)]
@@ -210,6 +185,10 @@ pub struct PublicationOptions {
     pub epub: bool,
     pub pdf: bool,
     pub azw3: bool,
+    /// The one PDF page profile used for every book. This is a global publication
+    /// preference, not a per-book setting.
+    #[serde(default)]
+    pub pdf_profile: PdfPageProfile,
 }
 
 /// Read-only PDF output profiles exposed in the UI.
@@ -546,6 +525,7 @@ impl Default for PublicationOptions {
             epub: true,
             pdf: true,
             azw3: true,
+            pdf_profile: PdfPageProfile::default(),
         }
     }
 }
@@ -1022,6 +1002,27 @@ mod tests {
         assert!(options.epub);
         assert!(options.pdf);
         assert!(options.azw3);
+        assert_eq!(options.pdf_profile, PdfPageProfile::default());
+    }
+
+    #[test]
+    fn book_config_ignores_the_retired_per_book_pdf_section() {
+        let config: BookConfig = serde_json::from_str(
+            r#"{"replace-pairs": [], "pdf": {"active_profile": "bookbite"}}"#,
+        )
+        .unwrap();
+
+        assert_eq!(config.replace_pairs, Some(Vec::new()));
+    }
+
+    #[test]
+    fn publication_options_deserialize_old_sessions_with_the_default_profile() {
+        let options: PublicationOptions = serde_json::from_str(
+            r#"{"embed_cover": true, "epub": true, "pdf": true, "azw3": true}"#,
+        )
+        .unwrap();
+
+        assert_eq!(options.pdf_profile, PdfPageProfile::default());
     }
 
     #[test]
@@ -1031,6 +1032,7 @@ mod tests {
             epub: false,
             pdf: false,
             azw3: true,
+            ..Default::default()
         }
         .normalized();
 

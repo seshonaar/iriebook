@@ -1,7 +1,6 @@
 //! Book-related commands: scanning, covers, metadata, processing, and CRUD operations
 
 use crate::state::AppStateHolder;
-use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::ui_state::{BookInfo, PublishEnabled, WordStatsEnabled};
 use iriebook_ui_common::{
     AddBookError, AddBookErrorCode, AddBookResult, AnalysisResponse, BatchProcessor, BookConfig,
@@ -10,7 +9,6 @@ use iriebook_ui_common::{
     change_book_with_rescan, check_for_duplicate, collect_distinct_authors,
     collect_distinct_series, delete_book_with_rescan, get_available_book_outputs,
     get_pdf_profile_state, load_book_config, load_metadata, save_book_config, save_metadata,
-    set_active_pdf_profile,
 };
 use std::path::PathBuf;
 use tauri::State;
@@ -133,19 +131,13 @@ pub fn replace_cover_image(
 
 #[tauri::command]
 #[specta::specta]
-pub fn get_book_pdf_profile(book_path: String) -> Result<PdfProfileState, String> {
-    let path = PathBuf::from(book_path);
-    get_pdf_profile_state(&path)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub fn set_book_pdf_profile(
+pub fn get_book_pdf_profile(
     book_path: String,
-    profile: PdfPageProfile,
+    app_state_holder: State<AppStateHolder>,
 ) -> Result<PdfProfileState, String> {
     let path = PathBuf::from(book_path);
-    set_active_pdf_profile(&path, profile)
+    let profile = app_state_holder.publication_options().pdf_profile;
+    get_pdf_profile_state(&path, profile)
 }
 
 // ============= BOOK VIEWING =============

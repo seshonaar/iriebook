@@ -1,12 +1,16 @@
 use iriebook::resource_access::file;
 use iriebook::utilities::types::{
-    BookConfig, IdentifierDisplayMode, PdfPageProfile, PdfPageProfileInfo,
-    available_pdf_page_profiles,
+    IdentifierDisplayMode, PdfPageProfile, PdfPageProfileInfo, available_pdf_page_profiles,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
 
+/// The per-book view of the one globally selected PDF profile.
+///
+/// The selection itself is a global publication option; this view only resolves
+/// the selected profile against a book so its materialised `profile.json` can be
+/// read or edited.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct PdfProfileState {
     pub active_profile: PdfPageProfile,
@@ -18,27 +22,10 @@ pub struct PdfProfileState {
     pub profile_path: String,
 }
 
-pub fn get_pdf_profile_state(book_path: &Path) -> Result<PdfProfileState, String> {
-    let config = file::load_book_config(book_path)
-        .map_err(|error| error.to_string())?
-        .unwrap_or_default();
-    pdf_profile_state_from_config(book_path, &config)
-}
-
-pub fn set_active_pdf_profile(
+pub fn get_pdf_profile_state(
     book_path: &Path,
     profile: PdfPageProfile,
 ) -> Result<PdfProfileState, String> {
-    let config =
-        file::set_active_pdf_profile(book_path, profile).map_err(|error| error.to_string())?;
-    pdf_profile_state_from_config(book_path, &config)
-}
-
-fn pdf_profile_state_from_config(
-    book_path: &Path,
-    config: &BookConfig,
-) -> Result<PdfProfileState, String> {
-    let profile = config.pdf.active_profile;
     file::materialize_pdf_profile(book_path, profile).map_err(|error| error.to_string())?;
     let output_profile = profile.output_profile();
     let profile_path = file::get_pdf_profile_file(book_path, profile, "profile.json")
@@ -65,6 +52,19 @@ mod tests {
     use tempfile::TempDir;
 
     #[test]
+    fn profile_state_uses_the_selected_global_profile() {
+        let directory = TempDir::new().unwrap();
+        let book_path = directory.path().join("book.md");
+        std::fs::write(&book_path, "# Book").unwrap();
+
+        let state = get_pdf_profile_state(&book_path, PdfPageProfile::Bookbite).unwrap();
+
+        assert_eq!(state.active_profile, PdfPageProfile::Bookbite);
+        assert_eq!(state.active_label, "Bookbite");
+        assert!(state.profile_path.ends_with("bookbite/profile.json"));
+    }
+
+    #[test]
     fn profile_state_has_no_cover_artwork_fields() {
         let directory = TempDir::new().unwrap();
         let book_path = directory.path().join("book.md");
@@ -74,7 +74,7 @@ mod tests {
         std::fs::create_dir_all(profile_cover.parent().unwrap()).unwrap();
         std::fs::write(&profile_cover, b"legacy").unwrap();
 
-        let state = get_pdf_profile_state(&book_path).unwrap();
+        let state = get_pdf_profile_state(&book_path, PdfPageProfile::default()).unwrap();
         let json = serde_json::to_value(&state).unwrap();
 
         assert!(json.get("cover_path").is_none());

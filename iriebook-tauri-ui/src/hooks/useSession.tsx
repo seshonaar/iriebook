@@ -47,11 +47,15 @@ export function useSession() {
 
           // Restore current book mode preference
           dispatch(setCurrentBookMode(session.current_book_mode as boolean));
-          dispatch(setPublicationOptions(session.publication_options ?? {
-            embed_cover: true,
-            epub: true,
-            pdf: true,
-            azw3: true,
+          dispatch(setPublicationOptions({
+            ...(session.publication_options ?? {
+              embed_cover: true,
+              epub: true,
+              pdf: true,
+              azw3: true,
+            }),
+            pdf_profile:
+              session.publication_options?.pdf_profile ?? "draft_2_digital",
           }));
 
           // If we have a folder, scan for books

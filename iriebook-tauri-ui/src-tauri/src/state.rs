@@ -1,4 +1,4 @@
-use iriebook::utilities::types::PublicationOptions;
+use iriebook::utilities::types::{PdfPageProfile, PublicationOptions};
 use iriebook_ui_common::AppState;
 #[cfg(feature = "e2e-mocks")]
 use iriebook_ui_common::app_state::AppStateBuilder;
@@ -108,6 +108,13 @@ impl AppStateHolder {
 
     pub fn set_publication_options(&self, options: PublicationOptions) {
         *self.publication_options.write().unwrap() = options.normalized();
+    }
+
+    /// Update only the global PDF profile, leaving the format choices intact.
+    pub fn set_pdf_profile(&self, profile: PdfPageProfile) {
+        let mut options = self.publication_options();
+        options.pdf_profile = profile;
+        self.set_publication_options(options);
     }
 }
 

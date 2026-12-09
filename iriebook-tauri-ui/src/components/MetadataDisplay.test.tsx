@@ -103,6 +103,29 @@ describe("MetadataDisplay", () => {
     expect(screen.getByTestId("book-cover-tab")).toBeInTheDocument();
   });
 
+  it("shows the shared PDF profile without a per-book picker", async () => {
+    const user = userEvent.setup();
+    vi.mocked(commands.getBookPdfProfile).mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        active_profile: "bookbite",
+        available_profiles: [],
+        active_label: "Bookbite",
+        width: "148mm",
+        height: "210mm",
+        identifier_display: "simple",
+        profile_path: "/tmp/book/profiles/pdf/bookbite/profile.json",
+      },
+    });
+
+    await renderDisplay();
+    await user.click(screen.getByRole("tab", { name: "PDF Profile" }));
+
+    expect(screen.getByText("Bookbite (148mm x 210mm)")).toBeInTheDocument();
+    expect(screen.getByText("pdfProfile.book.globalProfile")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Edit profile.json" })).toBeEnabled();
+  });
+
   it("keeps the selected detail tab when the viewer remounts", async () => {
     const user = userEvent.setup();
 
