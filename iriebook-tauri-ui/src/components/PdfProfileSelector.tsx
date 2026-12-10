@@ -73,9 +73,6 @@ export function PdfProfileSelector() {
 
   return (
     <div className="flex items-center gap-2" data-testid="pdf-profile-selector">
-      <span className="text-xs uppercase tracking-wide text-muted-foreground">
-        {t("pdfProfile.selector.label")}
-      </span>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button

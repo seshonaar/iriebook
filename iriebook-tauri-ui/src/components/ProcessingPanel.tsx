@@ -1,10 +1,9 @@
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands } from "../bindings";
-import { BookUp, Upload, RefreshCw } from "lucide-react";
+import { BookUp, Upload, RefreshCw, Settings } from "lucide-react";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
-import { Label } from "./ui/label";
-import { Switch } from "./ui/switch";
 import { useAppContext } from "../contexts/AppContext";
 import {
   setBooks,
@@ -12,15 +11,16 @@ import {
   setProcessing,
   setProcessingMode,
   clearLog,
-  setPublicationOptions,
 } from "../contexts/actions";
 import { SyncSelectedButton } from "./SyncSelectedButton";
+import { PublicationSettingsDialog } from "./PublicationSettingsDialog";
 import { useActionTarget } from "../hooks/useActionTarget";
 import { useGitOperations } from "../hooks/useGitOperations";
 
 export function ProcessingPanel() {
   const { t } = useTranslation();
   const { state, dispatch } = useAppContext();
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const { targetBooks } = useActionTarget();
   const {
     commitMessage,
@@ -40,19 +40,6 @@ export function ProcessingPanel() {
     (state.publicationOptions.epub ||
       state.publicationOptions.pdf ||
       state.publicationOptions.azw3);
-
-  const updatePublicationOptions = (
-    next: Partial<typeof state.publicationOptions>
-  ) => {
-    const merged = { ...state.publicationOptions, ...next };
-    if (merged.azw3) {
-      merged.epub = true;
-    }
-    dispatch(setPublicationOptions(merged));
-    commands.setPublicationOptions(merged).catch((error) => {
-      console.error("Failed to sync publication options to backend:", error);
-    });
-  };
 
   const handleBookUpdated = async () => {
     if (state.selectedFolder) {
@@ -129,6 +116,7 @@ export function ProcessingPanel() {
           onClick={() => handleStartProcessing(true, false)}
           disabled={!canProcess}
           className="min-w-max"
+          data-testid="generate-ebook"
         >
           <BookUp />
           <span className="translate-y-px">{state.isProcessing && state.processingMode === 'publish'
@@ -136,58 +124,19 @@ export function ProcessingPanel() {
             : t('processing.panel.button.publish')}</span>
         </Button>
 
-      </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="lg"
+          className="min-w-max"
+          aria-label={t('processing.settings.open')}
+          title={t('processing.settings.open')}
+          data-testid="publication-settings-open"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <Settings />
+        </Button>
 
-      <div className="flex flex-wrap gap-3">
-        <div className="flex h-9 min-w-max items-center gap-3 rounded-md border border-input bg-background px-4 shadow-sm">
-          <Switch
-            id="publish-epub"
-            checked={state.publicationOptions.epub}
-            onCheckedChange={(checked) => updatePublicationOptions({ epub: checked })}
-            disabled={state.isProcessing || state.publicationOptions.azw3}
-          />
-          <Label htmlFor="publish-epub" className="cursor-pointer whitespace-nowrap">
-            EPUB
-          </Label>
-        </div>
-
-        <div className="flex h-9 min-w-max items-center gap-3 rounded-md border border-input bg-background px-4 shadow-sm">
-          <Switch
-            id="publish-pdf"
-            checked={state.publicationOptions.pdf}
-            onCheckedChange={(checked) => updatePublicationOptions({ pdf: checked })}
-            disabled={state.isProcessing}
-          />
-          <Label htmlFor="publish-pdf" className="cursor-pointer whitespace-nowrap">
-            PDF
-          </Label>
-        </div>
-
-        <div className="flex h-9 min-w-max items-center gap-3 rounded-md border border-input bg-background px-4 shadow-sm">
-          <Switch
-            id="publish-azw3"
-            checked={state.publicationOptions.azw3}
-            onCheckedChange={(checked) => updatePublicationOptions({ azw3: checked })}
-            disabled={state.isProcessing}
-          />
-          <Label htmlFor="publish-azw3" className="cursor-pointer whitespace-nowrap">
-            AZW3
-          </Label>
-        </div>
-
-        <div className="flex h-9 min-w-max items-center gap-3 rounded-md border border-input bg-background px-4 shadow-sm">
-          <Switch
-            id="embed-cover"
-            checked={state.publicationOptions.embed_cover}
-            onCheckedChange={(checked) =>
-              updatePublicationOptions({ embed_cover: checked })
-            }
-            disabled={state.isProcessing}
-          />
-          <Label htmlFor="embed-cover" className="cursor-pointer whitespace-nowrap">
-            {t('processing.panel.options.embedCover')}
-          </Label>
-        </div>
       </div>
 
       {/* Commit Dialog */}
@@ -252,6 +201,11 @@ export function ProcessingPanel() {
           </p>
         </div>
       )}
+
+      <PublicationSettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+      />
     </div>
   );
 }

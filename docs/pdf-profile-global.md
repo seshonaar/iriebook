@@ -11,9 +11,10 @@ Publishing a library therefore meant setting the same profile on every book, and
 two books could silently disagree about the print standard.
 
 The profile is now one global publication preference. It is chosen once, in the
-top bar, and every book uses it to generate its interior PDF: batch publish,
-Google Docs sync, and edition preview/attempt. The cover wrap keeps its own
-print-profile picker in the Cover tab; the global selection does not replace it.
+main tab's **Publication settings** dialog, and every book uses it to generate
+its interior PDF: batch publish, Google Docs sync, and edition preview/attempt.
+The cover wrap keeps its own print-profile picker in the Cover tab; the global
+selection does not replace it.
 
 ## Contract
 
@@ -38,8 +39,9 @@ print-profile picker in the Cover tab; the global selection does not replace it.
   `data-testid="pdf-profile-selector-trigger"`. It reads the shared selection
   from `AppContext`, persists changes with `set_pdf_profile`, and keeps its own
   concerns limited to rendering the list.
-- It is placed at the right of the menu bar for now. The component is standalone
-  and can move without touching the backend or state.
+- It is embedded in the main tab's **Publication settings** dialog as the PDF
+  profile row. The component stays standalone, so it can move again without
+  touching the backend or state.
 - The book's **PDF Profile** tab no longer offers a per-book choice. It shows the
   inherited global profile and keeps **Edit profile.json**, which opens the
   selected profile document inside that book.

@@ -1,0 +1,77 @@
+# Publication settings
+
+Status: implemented 2026-12-10; scoped reviews pending.
+
+## Why
+
+The main tab showed the ebook format switches (EPUB, PDF, AZW3) and **Embed
+cover** inline beneath the action buttons, while the global PDF profile lived at
+the right of the menu bar. That spread three library-wide publication
+preferences across two surfaces.
+
+The translation tab already has the pattern the main tab needed: a settings
+button that opens one dialog for machine-level preferences. This slice copies
+that model for publication. One gear beside **Generate ebook** opens a single
+**Publication settings** panel holding the ebook type, cover embedding, and the
+shared PDF profile.
+
+The per-book **PDF Profile** tab stays as it is. It still shows the inherited
+profile and opens that book's `profile.json`; making the document editable in
+the UI is a later slice.
+
+## Contract
+
+- A gear button sits immediately to the right of **Generate ebook** in the main
+  tab (`data-testid="publication-settings-open"`). It opens
+  `PublicationSettingsDialog`.
+- The dialog is a single panel (`data-testid="publication-settings"`); it has no
+  tabs. It contains, in order:
+  - **Ebook type**: the EPUB / PDF / AZW3 switches, with their existing ids
+    (`publish-epub`, `publish-pdf`, `publish-azw3`).
+  - **Embed cover**: the existing `embed-cover` switch.
+  - **PDF profile**: the existing `PdfProfileSelector` control, unchanged in
+    behaviour and test ids.
+- The inline format and embed-cover row is removed from `ProcessingPanel`. The
+  publish button and its readiness rule are unchanged.
+- Formats and cover embedding persist through `setPublicationOptions`; the PDF
+  profile keeps persisting through `set_pdf_profile` before applying the visible
+  change.
+- AZW3 still implies EPUB: enabling AZW3 keeps EPUB enabled, and the EPUB switch
+  is disabled while AZW3 is on.
+- The menu bar no longer hosts the PDF profile selector.
+- While a run is in progress the switches stay disabled. The gear remains
+  available so the current choice can be inspected.
+
+## Surfaces
+
+- `PublicationSettings` is presentation only: it reads
+  `AppContext.publicationOptions`, calls the two backend commands, and renders
+  the controls. It owns no persistence rule beyond the existing AZW3/EPUB
+  implication.
+- `PublicationSettingsDialog` is the thin dialog shell, modelled on
+  `TranslationSettingsDialog` without tabs.
+- `ProcessingPanel` owns the gear and the open/closed state; the dialog content
+  is a separate component so it can be tested and moved on its own.
+
+## Edges
+
+- `PdfProfileSelector` is unchanged apart from dropping its own uppercase label;
+  the settings row supplies the visible label and the trigger keeps its
+  `aria-label`.
+- This slice does not touch Rust, session shape, or generated bindings.
+- The per-book **PDF Profile** tab and its **Edit profile.json** action are
+  intentionally untouched.
+
+## Tests
+
+- React: `PublicationSettings` lists formats, cover embedding and the PDF
+  profile; format, AZW3-implies-EPUB and embed-cover changes reach
+  `setPublicationOptions`. `PublicationSettingsDialog` renders only when open
+  and closes from its dismiss control. Existing selector and menu-bar tests
+  still pass.
+- `tsc --noEmit` is clean; the full React suite is green.
+
+## Sign-off status
+
+Scoped decomposition and E2E/acceptance reviews are pending. Nothing pushed or
+merged. Milestone decomposition seal remains `0aca2a5`.

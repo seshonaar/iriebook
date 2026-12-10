@@ -9,7 +9,6 @@ import {
   DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
 import { AboutDialog } from "./AboutDialog";
-import { PdfProfileSelector } from "./PdfProfileSelector";
 import { FolderOpenIcon, XIcon, HelpCircleIcon, DownloadIcon, BookOpenIcon, ShieldAlertIcon } from "lucide-react";
 import { commands } from "../bindings";
 import { toast } from "sonner";
@@ -125,11 +124,6 @@ export function MenuBar({ onSelectFolder, currentFolder }: MenuBarProps) {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
-
-        {/* Global publication profile; deliberately easy to relocate. */}
-        <div className="ml-auto flex items-center pr-1">
-          <PdfProfileSelector />
-        </div>
       </div>
 
       {/* About Dialog */}
