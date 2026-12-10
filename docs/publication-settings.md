@@ -1,6 +1,7 @@
 # Publication settings
 
-Status: implemented 2026-12-10; scoped reviews pending.
+Status: implemented 2026-12-10; scoped decomposition seal issued, E2E/acceptance
+pending.
 
 ## Why
 
@@ -35,7 +36,9 @@ the UI is a later slice.
   publish button and its readiness rule are unchanged.
 - Formats and cover embedding persist through `setPublicationOptions`; the PDF
   profile keeps persisting through `set_pdf_profile` before applying the visible
-  change.
+  change. The two conventions are intentional: the whole-options write is
+  optimistic, while the single global profile must not show a value the backend
+  has not accepted.
 - AZW3 still implies EPUB: enabling AZW3 keeps EPUB enabled, and the EPUB switch
   is disabled while AZW3 is on.
 - The menu bar no longer hosts the PDF profile selector.
@@ -73,5 +76,21 @@ the UI is a later slice.
 
 ## Sign-off status
 
-Scoped decomposition and E2E/acceptance reviews are pending. Nothing pushed or
-merged. Milestone decomposition seal remains `0aca2a5`.
+Scoped decomposition seal: issued for `bd7116e` (parent `5ca4f77`) with contract
+docs `docs/publication-settings.md`. Evidence:
+`../devlogs/2026-12-10-publication-settings-decomposition-review.md`. It covers
+the stable/volatile split, reasons for change, dependency direction,
+orchestration versus presentation placement, and the replaceable dialog shell.
+It does not cover correctness or E2E acceptance and is not a milestone seal.
+
+The reviewer found no layer violation. Its three non-blocking observations:
+the AZW3/EPUB rule is mirrored in the panel (acceptable because the UI needs the
+immediate switch state and the backend stays authoritative); the two persistence
+conventions are intentional and now stated in the contract; and
+"presentation only" is the accurate description of the panel, since the reusable
+pieces are the UI primitives it composes.
+
+Scoped E2E/acceptance seal: pending at the final HEAD; the test-only revision
+will be named here once it lands.
+
+Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
