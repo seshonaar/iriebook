@@ -358,18 +358,30 @@ async function viewBook(driver, book) {
 }
 
 async function generateEbook(driver) {
-  const button = await driver.findElement(By.xpath(
-    "//button[contains(normalize-space(.), 'Generate ebook')]"));
+  const button = await driver.findElement(By.css(byTestId("generate-ebook")));
   await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", button);
   await button.click();
 }
 
 async function waitForProcessingIdle(driver, timeout = 120000) {
   await waitFor(driver, async () => {
-    const buttons = await driver.findElements(By.xpath(
-      "//button[contains(normalize-space(.), 'Generate ebook')]"));
+    const buttons = await driver.findElements(By.css(byTestId("generate-ebook")));
     return buttons.length > 0 && await buttons[0].isEnabled();
   }, timeout, "the build did not finish");
+}
+
+async function openPublicationSettings(driver) {
+  await press(driver, "publication-settings-open");
+  await driver.wait(until.elementLocated(By.css(byTestId("publication-settings"))), 10000,
+    "the publication settings dialog did not open");
+}
+
+async function closePublicationSettings(driver) {
+  await clickControl(driver, By.xpath(
+    "//button[.//span[normalize-space(.)='Close']]"), "publication settings close");
+  await driver.wait(async () =>
+    (await driver.findElements(By.css(byTestId("publication-settings")))).length === 0,
+  10000, "the publication settings dialog did not close");
 }
 
 async function dialogCount(driver) {
@@ -487,6 +499,7 @@ try {
   "the seeded books did not load");
 
   // Only EPUB: the journey is about the result surface, not format coverage.
+  await openPublicationSettings(driver);
   for (const id of ["publish-pdf", "publish-azw3"]) {
     const input = await driver.findElement(By.id(id));
     if (await driver.executeScript("return arguments[0].checked", input)) {
@@ -494,6 +507,7 @@ try {
       await sleep(250);
     }
   }
+  await closePublicationSettings(driver);
   console.log("[EVIDENCE] publication options set to EPUB only");
 
   // ---- 1. Local publish with one unmatched double quote -------------------

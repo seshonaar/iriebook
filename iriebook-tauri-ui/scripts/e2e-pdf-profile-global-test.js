@@ -37,7 +37,7 @@ import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Builder, By } from "selenium-webdriver";
+import { Builder, By, until } from "selenium-webdriver";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { startFakeOAuthServer, stopFakeOAuthServer } from "./fake-oauth-server.js";
 import { startFakeGoogleDocsApi, stopFakeGoogleDocsApi } from "./fake-google-docs-api.js";
@@ -302,21 +302,34 @@ async function viewBook(driver, book) {
 }
 
 async function generateEbook(driver) {
-  const button = await driver.findElement(By.xpath(
-    "//button[contains(normalize-space(.), 'Generate ebook')]"));
+  const button = await driver.findElement(By.css(byTestId("generate-ebook")));
   await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", button);
   await button.click();
 }
 
 async function waitForProcessingIdle(driver, timeout = 180000) {
   await waitFor(async () => {
-    const buttons = await driver.findElements(By.xpath(
-      "//button[contains(normalize-space(.), 'Generate ebook')]"));
+    const buttons = await driver.findElements(By.css(byTestId("generate-ebook")));
     return buttons.length > 0 && await buttons[0].isEnabled();
   }, timeout, "the build did not finish");
 }
 
+async function openPublicationSettings(driver) {
+  await press(driver, "publication-settings-open");
+  await driver.wait(until.elementLocated(By.css(byTestId("publication-settings"))), 10000,
+    "the publication settings dialog did not open");
+}
+
+async function closePublicationSettings(driver) {
+  await clickControl(driver, By.xpath(
+    "//button[.//span[normalize-space(.)='Close']]"), "publication settings close");
+  await driver.wait(async () =>
+    (await driver.findElements(By.css(byTestId("publication-settings")))).length === 0,
+  10000, "the publication settings dialog did not close");
+}
+
 async function setFormats(driver, { epub, pdf, azw3 }) {
+  await openPublicationSettings(driver);
   // AZW3 disables the EPUB switch, so release it first.
   for (const [id, want] of [["publish-azw3", azw3], ["publish-epub", epub], ["publish-pdf", pdf]]) {
     const input = await driver.findElement(By.id(id));
@@ -328,6 +341,7 @@ async function setFormats(driver, { epub, pdf, azw3 }) {
     assert.equal(await driver.executeScript("return arguments[0].checked", input), want,
       `${id} should be ${want}`);
   }
+  await closePublicationSettings(driver);
 }
 
 async function selectorText(driver) {
@@ -444,17 +458,71 @@ try {
   "the seeded books did not load");
 
   // ---- 1. Fresh session shows the serialized default ---------------------
+  // The controls moved off the main tab and menu bar into one dialog.
+  const generateRect = await (await driver.findElement(
+    By.css(byTestId("generate-ebook")))).getRect();
+  const gearRect = await (await driver.findElement(
+    By.css(byTestId("publication-settings-open")))).getRect();
+  assert.ok(gearRect.x >= generateRect.x + generateRect.width - 2,
+    `settings: the gear should sit right of Generate ebook, saw ${JSON.stringify({ generateRect, gearRect })}`);
+  assert.ok(gearRect.x - (generateRect.x + generateRect.width) < 40,
+    "settings: the gear should sit immediately right of Generate ebook");
+  assert.equal((await driver.findElements(By.id("publish-pdf"))).length, 0,
+    "settings: the inline format row must be gone before the dialog opens");
+  assert.equal((await driver.findElements(By.css(byTestId("pdf-profile-selector")))).length, 0,
+    "settings: the menu-bar profile selector must be gone");
+  console.log("[EVIDENCE] settings: gear sits beside Generate ebook; inline row and menu-bar selector are gone");
+
+  await openPublicationSettings(driver);
+  for (const id of ["publish-epub", "publish-pdf", "publish-azw3", "embed-cover"]) {
+    assert.equal((await driver.findElements(By.id(id))).length, 1,
+      `settings: ${id} should live in the dialog`);
+  }
+  assert.equal((await driver.findElements(By.css(byTestId("pdf-profile-selector")))).length, 1,
+    "settings: the PDF profile control should live in the dialog");
+
+  // AZW3 implies EPUB: enabling it keeps EPUB checked and disables its switch.
+  let azw3 = await driver.findElement(By.id("publish-azw3"));
+  if (await driver.executeScript("return arguments[0].checked", azw3)) {
+    await clickControl(driver, By.css("label[for='publish-azw3']"), "publish-azw3 off");
+  }
+  let epub = await driver.findElement(By.id("publish-epub"));
+  assert.equal(await epub.isEnabled(), true,
+    "settings: EPUB should be available while AZW3 is off");
+  await clickControl(driver, By.css("label[for='publish-azw3']"), "publish-azw3 on");
+  azw3 = await driver.findElement(By.id("publish-azw3"));
+  epub = await driver.findElement(By.id("publish-epub"));
+  assert.equal(await driver.executeScript("return arguments[0].checked", azw3), true,
+    "settings: AZW3 should be on");
+  assert.equal(await driver.executeScript("return arguments[0].checked", epub), true,
+    "settings: enabling AZW3 should keep EPUB checked");
+  assert.equal(await epub.isEnabled(), false,
+    "settings: the EPUB switch should be disabled while AZW3 is on");
+  await clickControl(driver, By.css("label[for='publish-azw3']"), "publish-azw3 off");
+  epub = await driver.findElement(By.id("publish-epub"));
+  assert.equal(await epub.isEnabled(), true,
+    "settings: turning AZW3 off should re-enable EPUB");
+  console.log("[EVIDENCE] settings: EPUB/PDF/AZW3 and embed cover live in the dialog; AZW3 implies EPUB");
+
   const fresh = await selectorText(driver);
   assert.match(fresh, /Draft2Digital \(5\.5in x 8\.5in\)/,
     `fresh: the selector should show the default profile, saw ${fresh}`);
-  console.log(`[EVIDENCE] fresh session: top selector shows ${fresh}`);
+  await closePublicationSettings(driver);
+  console.log(`[EVIDENCE] fresh session: publication settings show ${fresh}`);
 
   // ---- 2. Select Bookbite -------------------------------------------------
+  await openPublicationSettings(driver);
   await chooseProfile(driver, "bookbite", "Bookbite (148mm x 210mm)");
   const selected = await selectorText(driver);
   assert.match(selected, /Bookbite \(148mm x 210mm\)/,
     `select: the selector should show Bookbite, saw ${selected}`);
-  console.log(`[EVIDENCE] select: top selector now shows ${selected}`);
+  await closePublicationSettings(driver);
+  // The choice survives closing and reopening the dialog.
+  await openPublicationSettings(driver);
+  assert.match(await selectorText(driver), /Bookbite \(148mm x 210mm\)/,
+    "select: the profile should still be Bookbite after reopening the dialog");
+  await closePublicationSettings(driver);
+  console.log(`[EVIDENCE] select: publication settings now show ${selected}`);
 
   // ---- 3. Publish a book with a legacy per-book config -------------------
   console.log("[EVIDENCE] publishing a book whose config still names draft_2_digital...");
@@ -623,7 +691,12 @@ try {
   await driver.wait(async () => (await driver.findElements(
     By.css("li[data-testid='book-item']"))).length === Object.keys(BOOK_SPECS).length, 30_000,
   "the restored session did not load the books");
-  const restored = await selectorText(driver);
+  const restored = await (async () => {
+    await openPublicationSettings(driver);
+    const text = await selectorText(driver);
+    await closePublicationSettings(driver);
+    return text;
+  })();
   assert.match(restored, /Bookbite \(148mm x 210mm\)/,
     `restart: the saved selection should come back, saw ${restored}`);
   await viewBook(driver, books.publish_book);
