@@ -1,7 +1,7 @@
 # Publication settings
 
-Status: implemented 2026-12-10; scoped decomposition and E2E/acceptance seals
-issued.
+Status: implemented 2026-12-10; scoped decomposition seal covers `bd7116e` +
+`63fffdf`; E2E/acceptance seal at `bd7116e`, extension pending.
 
 ## Why
 
@@ -76,12 +76,14 @@ the UI is a later slice.
 
 ## Sign-off status
 
-Scoped decomposition seal: issued for `bd7116e` (parent `5ca4f77`) with contract
-docs `docs/publication-settings.md`. Evidence:
-`../devlogs/2026-12-10-publication-settings-decomposition-review.md`. It covers
-the stable/volatile split, reasons for change, dependency direction,
-orchestration versus presentation placement, and the replaceable dialog shell.
-It does not cover correctness or E2E acceptance and is not a milestone seal.
+Scoped decomposition seal: issued for `bd7116e` (parent `5ca4f77`) and confirmed
+to carry to `63fffdf` (removal of the duplicated helper text). Coverage is
+`bd7116e` + `63fffdf` with contract docs `docs/publication-settings.md`.
+Evidence: `../devlogs/2026-12-10-publication-settings-decomposition-review.md`
+(including the "Extension 63fffdf" section). It covers the stable/volatile
+split, reasons for change, dependency direction, orchestration versus
+presentation placement, and the replaceable dialog shell. It does not cover
+correctness or E2E acceptance and is not a milestone seal.
 
 The reviewer found no layer violation. Its three non-blocking observations:
 the AZW3/EPUB rule is mirrored in the panel (acceptable because the UI needs the
@@ -89,6 +91,13 @@ immediate switch state and the backend stays authoritative); the two persistence
 conventions are intentional and now stated in the contract; and
 "presentation only" is the accurate description of the panel, since the reusable
 pieces are the UI primitives it composes.
+
+Record correction: an earlier draft of this seal-recording commit also bumped
+`iriebook-tauri-ui/src-tauri/tauri.conf.json` from `0.1.40` to `0.1.41`. That is
+packaging/app-version metadata, not code, dependency, placement or
+orchestration, so it does not affect either seal. It has been split into its own
+`bump version` commit so the E2E acceptance target stays unambiguous. The
+decomposition seal covers the code at `bd7116e` + `63fffdf` only.
 
 Scoped E2E/acceptance seal: issued for `bd7116e` with the test-only commit
 `74ba1ce test(e2e): open publication settings before choosing formats`. Two
@@ -100,7 +109,8 @@ inherited per-book tab, the local and Google Docs publication outputs, the
 retired config key, legacy artwork, the saved-session restore, and the honest
 build-result dialogs and queue. Evidence:
 `../devlogs/2026-12-11-publication-settings-acceptance.md` and the
-`2026-12-11-publication-settings-*-bd7116e` logs. It does not replace the
-decomposition verdict and is not a milestone seal.
+`2026-12-11-publication-settings-*-bd7116e` logs. Production has since moved to
+`63fffdf`; whether this seal extends to it is pending that session's call. It
+does not replace the decomposition verdict and is not a milestone seal.
 
 Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
