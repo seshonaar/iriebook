@@ -16,9 +16,9 @@ that model for publication. One gear beside **Generate ebook** opens a single
 **Publication settings** panel holding the ebook type, cover embedding, and the
 shared PDF profile.
 
-The per-book **PDF Profile** tab stayed as it was in this slice: it still showed
-the inherited profile and opened that book's `profile.json`. The friendly
-per-book editor arrived in a later slice (`docs/pdf-profile-editor.md`).
+The per-book **PDF Profile** tab stays as it is. It still shows the inherited
+profile and opens that book's `profile.json`; making the document editable in
+the UI is a later slice.
 
 ## Contract
 
@@ -62,10 +62,12 @@ per-book editor arrived in a later slice (`docs/pdf-profile-editor.md`).
   the settings row supplies the visible label and the trigger keeps its
   `aria-label`.
 - This slice does not touch Rust, session shape, or generated bindings.
-- In this slice the per-book **PDF Profile** tab and its **Edit profile.json**
-  action were intentionally untouched. A later slice
-  (`docs/pdf-profile-editor.md`) replaced the in-tab button with a friendly
-  editor and moved the raw action to the three-dots menu.
+- The per-book **PDF Profile** tab and its **Edit profile.json** action are
+  intentionally untouched.
+
+> 2026-12-11 extension: a later slice replaced the in-tab button with the
+> friendly per-book editor and moved the raw action to the three-dots menu; see
+> `docs/pdf-profile-editor.md`. The statements above describe this slice.
 
 ## Tests
 

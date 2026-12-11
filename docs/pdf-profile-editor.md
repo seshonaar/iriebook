@@ -1,6 +1,7 @@
 # Per-book PDF profile editor
 
-Status: implemented 2026-12-11; scoped reviews pending.
+Status: implemented 2026-12-11; scoped decomposition seal issued for `d9080b0`,
+extension to `e9dc5b8` requested; E2E/acceptance pending.
 
 ## Why
 
@@ -48,9 +49,14 @@ deliberately, and **Reset to profile defaults** brings it back.
   4. **Copyright page** (`pdf-profile-copyright-section`): **Standard** or
      **Bibliographic record** (`biblioteca_nationala_romaniei`), with author
      heading, record title, suffix, ISBN and catalog number. Switching to the
-     record seeds author heading and title from the book's metadata.
+     record seeds author heading and title from the book's metadata. The
+     renderer prints the bibliographic block only when an ISBN is present, so
+     the ISBN field says so rather than the save rejecting an incomplete
+     record.
   5. **Advanced** (`pdf-profile-advanced-section`), collapsed by default:
-     generate-PDF switch, PDF engine, and identifier display.
+     generate-PDF switch, PDF engine, and identifier display. The switch is the
+     pre-existing per-book override; a PDF is produced only when the library's
+     PDF format is also enabled (`publication_options.pdf && render.enabled`).
 - The **live preview** (`pdf-profile-preview`) mirrors the draft: trim ratio,
   margins as page percentages, font family and size, line spacing,
   justification, and the title-page lines at the foot. It is approximate by
@@ -68,8 +74,9 @@ deliberately, and **Reset to profile defaults** brings it back.
 - Saving is authoritative in Rust. `validate_pdf_profile_document` rejects
   unreadable measurements, non-positive page/font sizes, negative margins, line
   spacing outside `0.5–3.0`, empty label/font/engine, and an empty bibliographic
-  author heading or title. The save also refuses a document whose `id` is not
-  the profile currently selected for the library.
+  author heading or title. The artifact-layout rule — the document's `id` must
+  be the profile currently selected for the library — lives with the core
+  writer, so no caller can bypass it.
 - No write happens when validation fails; the existing artifact is untouched.
 - The document keeps the trailing newline the file already had.
 - `PdfProfileDocument.readonly` stays `true`; it is metadata about the
@@ -88,9 +95,10 @@ deliberately, and **Reset to profile defaults** brings it back.
 ## Edges
 
 - Core gains `engines/validation/pdf_profile` and
-  `resource_access::file::save_pdf_profile_document`.
+  `resource_access::file::save_pdf_profile_document` (which also owns the
+  document/profile identity check).
 - ui-common gains `get_pdf_profile_document`, `pdf_profile_defaults` and
-  `save_pdf_profile_document`.
+  `save_pdf_profile_document` (validate, then delegate the write).
 - The Tauri layer gains three thin commands; no manager is constructed there.
 - Existing readers (`cover_panel`, book outputs, publication) keep using
   `read_pdf_profile_document` and see no shape change.
@@ -112,5 +120,43 @@ deliberately, and **Reset to profile defaults** brings it back.
 
 ## Sign-off status
 
-Scoped decomposition and E2E/acceptance reviews are pending. Nothing pushed or
-merged. Milestone decomposition seal remains `0aca2a5`.
+Scoped decomposition seal: issued for `d9080b0` (parent `5f02d54`) with contract
+docs `bdd1bfb` -> `docs/pdf-profile-editor.md`. Evidence:
+`../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md`. It covers the
+stable/volatile split, reasons for change, dependency direction, orchestration
+versus presentation, validation ownership and replaceable adapters. It does not
+cover correctness or E2E acceptance and is not a milestone seal. The reviewer
+found no layer violation.
+
+Six non-blocking observations and their disposition:
+
+1. The document/profile identity guard belonged with the artifact writer rather
+   than the ui-common save seam. Moved into
+   `resource_access::file::save_pdf_profile_document` in `e9dc5b8`, with a core
+   test; ui-common now validates and delegates. Extension requested.
+2. Two measurement grammars: core accepts `mm/cm/in/pt/ex/em`, the form offers
+   four. Accepted; the form is a visible subset and the backend is authoritative.
+   Adding a unit means touching both or serving the list from the backend.
+3. Defaults and vocabularies are mirrored in TypeScript (`DEFAULT_RENDER`,
+   `FONT_CHOICES`, `ENGINE_CHOICES`, spacing bounds). Accepted; core materialises
+   the loaded document and the dirty check normalises both sides, so drift cannot
+   fabricate a change. A hand-edited file omitting a field could show a stale
+   default; a generated table would remove the mirror if that becomes real.
+4. The bibliographic block prints only with an ISBN while validation required
+   only author heading and title. The card now states the print rule (`e9dc5b8`)
+   instead of rejecting a record the author may intend to complete later.
+5. `render.enabled` is the pre-existing per-book override, now documented as an
+   AND with the library's PDF format.
+6. The advanced card duplicates a little section chrome and the eight
+   `pdf-profile` components sit flat in `components/`. Accepted as cosmetic; no
+   boundary change.
+
+Contract-text amendment note: `docs/pdf-profile-global.md` and
+`docs/publication-settings.md` were restored to their original sealed wording and
+now carry a dated 2026-12-11 extension note pointing at this slice and the moved
+raw action.
+
+Scoped E2E/acceptance seal: pending at the final HEAD; the test-only revision and
+evidence will be named here once they land.
+
+Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
