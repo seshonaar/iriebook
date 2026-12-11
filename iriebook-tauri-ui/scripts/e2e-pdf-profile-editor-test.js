@@ -388,6 +388,13 @@ try {
     const button = await driver.findElement(By.css(byTestId("pdf-profile-edit-open")));
     return button.isEnabled();
   }, 20000, "the friendly editor button never became enabled");
+  // The profile can be fetched once before the global selection settles; wait
+  // for the summary to reflect the chosen profile before asserting it.
+  await waitFor(async () => {
+    const text = await (await driver.findElement(
+      By.css(byTestId("pdf-profile-summary")))).getText();
+    return /Bookbite/.test(text);
+  }, 20000, "the summary never showed the chosen Bookbite profile");
   const summaryText = await (await driver.findElement(
     By.css(byTestId("pdf-profile-summary")))).getText();
   assert.match(summaryText, /Bookbite/, "summary: should name Bookbite");
