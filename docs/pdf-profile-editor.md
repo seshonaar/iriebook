@@ -2,8 +2,8 @@
 
 Status: implemented 2026-12-11; scoped decomposition and E2E/acceptance seals
 cover `a9bbc7e + af196d2`, extended through `c069fee` (E2E test-only `1761660` +
-`696b51b` + `5cacb3b`). `e4177ce` is the test-only UTF-8 fixture fix after the
-identity purge.
+`696b51b` + `5cacb3b` + `4c38a68`). `e4177ce` is the test-only UTF-8 fixture fix
+after the identity purge.
 
 ## Why
 
@@ -165,19 +165,23 @@ raw action.
 Scoped E2E/acceptance seal: issued for `c069fee` (feature `a9bbc7e`, identity
 guard `af196d2`, placeholder scrub `c069fee`) with the test-only commits
 `1761660` (the editor and updated global-profile journeys), `696b51b` (direct
-neutral-placeholder assertions) and `5cacb3b` (wait for the summary to settle
-before asserting it). Two consecutive clean-worktree runs at `c069fee` cover the
-summary card and three-dots raw action, all five cards and the live preview, the
-dirty state and durable save, reopening the saved values, Cancel/Discard/Reset
-leaving the artifact untouched, an unreadable measurement refused with the
-dialog open, another book and the global profile staying unchanged, the editor
-disabling during a run, and the neutral `DOE, JANE` / ` / Jane Doe` /
-`978-0-00-000000-0` / `821.0` / `Example Press` placeholders. Evidence:
-`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` and the
-`2026-12-11-pdf-profile-editor-*-c069fee` logs. `e4177ce` is the test-only UTF-8
-fixture fix after the identity purge; it changes no production behaviour.
-Supporting checks: React 88 files / 438 tests, `tsc` clean, Rust 86 suites /
-2112 tests. This seal does not replace the decomposition verdict and is not a
-milestone seal.
+neutral-placeholder assertions), `5cacb3b` (wait for the summary to settle
+before asserting it) and `4c38a68` (assert the neutral Bookbite default title
+page). Two consecutive clean-worktree runs at `c069fee` cover the summary card
+and three-dots raw action, all five cards and the live preview, the dirty state
+and durable save, reopening the saved values, Cancel/Discard/Reset leaving the
+artifact untouched, an unreadable measurement refused with the dialog open,
+another book and the global profile staying unchanged, the editor disabling
+during a run, the neutral `DOE, JANE` / ` / Jane Doe` / `978-0-00-000000-0` /
+`821.0` / `Example Press` placeholders, and the post-purge default title page
+`Example Press` / `Example City | {year}` in the materialised document, the
+editor fields and the reset draft. Evidence:
+`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md`, the
+`2026-12-11-pdf-profile-editor-*-c069fee` logs and the
+`2026-12-11-pdf-profile-editor-{default,global-postpurge}-c069fee-run1/run2`
+logs. `e4177ce` is the test-only UTF-8 fixture fix after the identity purge; it
+changes no production behaviour. Supporting checks: React 88 files / 438 tests,
+`tsc` clean, Rust 86 suites / 2112 tests. This seal does not replace the
+decomposition verdict and is not a milestone seal.
 
 Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
