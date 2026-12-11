@@ -59,21 +59,14 @@ pub fn pdf_profile_defaults(profile: PdfPageProfile) -> PdfProfileDocument {
     PdfProfileDocument::from(profile.output_profile())
 }
 
-/// Save the edited document after checking it still belongs to the selected
-/// profile and that every field is publishable. Errors are user-facing lines.
+/// Save the edited document after checking every field is publishable. The
+/// artifact-layout rule (the document must belong to the selected profile) lives
+/// with the writer. Errors are user-facing lines.
 pub fn save_pdf_profile_document(
     book_path: &Path,
     profile: PdfPageProfile,
     document: &PdfProfileDocument,
 ) -> Result<(), String> {
-    if document.id != profile {
-        return Err(format!(
-            "This profile document belongs to {}, but {} is selected for the library.",
-            document.id.label(),
-            profile.label()
-        ));
-    }
-
     let problems = validate_pdf_profile_document(document);
     if !problems.is_empty() {
         return Err(problems.join("\n"));

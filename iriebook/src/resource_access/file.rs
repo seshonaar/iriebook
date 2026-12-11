@@ -513,6 +513,13 @@ pub fn save_pdf_profile_document(
     profile: PdfPageProfile,
     document: &PdfProfileDocument,
 ) -> Result<()> {
+    if document.id != profile {
+        anyhow::bail!(
+            "This profile document belongs to {}, but {} is selected for the library.",
+            document.id.label(),
+            profile.label()
+        );
+    }
     let profile_path = get_pdf_profile_file(book_path, profile, "profile.json")?;
     if let Some(parent) = profile_path.parent() {
         fs::create_dir_all(parent).with_context(|| {
@@ -1401,6 +1408,27 @@ identifier:
         let reloaded = read_pdf_profile_document(&book_path, PdfPageProfile::Bookbite)?
             .expect("the overwritten document is readable");
         assert!(!reloaded.render.justified);
+        Ok(())
+    }
+
+    #[test]
+    fn save_pdf_profile_document_refuses_another_profiles_document() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let book_path = temp_dir.path().join("book.md");
+        fs::write(&book_path, "content")?;
+        let document = PdfProfileDocument::from(PdfPageProfile::Draft2Digital.output_profile());
+
+        let error = save_pdf_profile_document(&book_path, PdfPageProfile::Bookbite, &document)
+            .expect_err("the writer owns the artifact identity rule");
+
+        assert!(error.to_string().contains("Draft2Digital"));
+        assert!(error.to_string().contains("Bookbite"));
+        assert!(
+            !temp_dir
+                .path()
+                .join("profiles/pdf/bookbite/profile.json")
+                .exists()
+        );
         Ok(())
     }
 

@@ -68,7 +68,7 @@
       "recordTitle": "Title on the record",
       "suffix": "Title suffix",
       "isbn": "ISBN",
-      "isbnHint": "Also used for the cover when present.",
+      "isbnHint": "Required for the bibliographic block to print; the cover then uses it too.",
       "catalog": "Catalog number"
     },
     "advanced": {
