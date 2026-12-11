@@ -1,7 +1,7 @@
 # Publication settings
 
-Status: implemented 2026-12-10; scoped decomposition seal covers `bd7116e` +
-`63fffdf`; E2E/acceptance seal at `bd7116e`, extension pending.
+Status: implemented 2026-12-10; scoped decomposition and E2E/acceptance seals
+cover `bd7116e + 63fffdf` (the later `bump version` commit is packaging-only).
 
 ## Why
 
@@ -99,18 +99,22 @@ orchestration, so it does not affect either seal. It has been split into its own
 `bump version` commit so the E2E acceptance target stays unambiguous. The
 decomposition seal covers the code at `bd7116e` + `63fffdf` only.
 
-Scoped E2E/acceptance seal: issued for `bd7116e` with the test-only commit
-`74ba1ce test(e2e): open publication settings before choosing formats`. Two
-consecutive clean-worktree runs of the global-profile journey and the
-build-results journey cover the gear placement, the removal of the inline row
-and menu-bar selector, the dialog's formats/embed-cover/profile controls, the
-AZW3-implies-EPUB rule, profile persistence across closing and reopening, the
-inherited per-book tab, the local and Google Docs publication outputs, the
-retired config key, legacy artwork, the saved-session restore, and the honest
-build-result dialogs and queue. Evidence:
-`../devlogs/2026-12-11-publication-settings-acceptance.md` and the
-`2026-12-11-publication-settings-*-bd7116e` logs. Production has since moved to
-`63fffdf`; whether this seal extends to it is pending that session's call. It
-does not replace the decomposition verdict and is not a milestone seal.
+Scoped E2E/acceptance seal: issued for `bd7116e + 63fffdf` with the test-only
+commit `74ba1ce test(e2e): open publication settings before choosing formats`.
+Two consecutive clean-worktree runs of the global-profile journey and the
+build-results journey at `bd7116e` cover the gear placement, the removal of the
+inline row and menu-bar selector, the dialog's formats/embed-cover/profile
+controls, the AZW3-implies-EPUB rule, profile persistence across closing and
+reopening, the inherited per-book tab, the local and Google Docs publication
+outputs, the retired config key, legacy artwork, the saved-session restore, and
+the honest build-result dialogs and queue. The text-only `63fffdf` delta (both
+duplicated helper lines and the unused key removed) passed a smoke re-run of
+both journeys at that commit, plus 84 React files / 414 tests and a clean
+`tsc`. Evidence: `../devlogs/2026-12-11-publication-settings-acceptance.md`, the
+`2026-12-11-publication-settings-*-bd7116e` logs and the
+`2026-12-11-publication-settings-63fffdf-*` logs. The later `154c99d bump
+version` only changes `tauri.conf.json` app-version metadata and is outside the
+acceptance target, matching the decomposition record. This seal does not
+replace the decomposition verdict and is not a milestone seal.
 
 Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
