@@ -281,6 +281,121 @@ async function openEditor(driver) {
     "the PDF profile editor did not open");
 }
 
+async function scrollEditorBody(driver, position = "bottom") {
+  await driver.executeScript(`
+    const body = document.querySelector(arguments[0]);
+    if (!body) return false;
+    body.scrollTop = arguments[1] === "bottom" ? body.scrollHeight : 0;
+    body.dispatchEvent(new Event("scroll", { bubbles: true }));
+    return true;
+  `, byTestId("pdf-profile-editor-body"), position);
+  await sleep(150);
+}
+
+async function assertPinnedEditorShell(driver) {
+  const info = await driver.executeScript(`
+    const body = document.querySelector(arguments[0]);
+    const editor = document.querySelector(arguments[1]);
+    const title = [...document.querySelectorAll("h2")]
+      .find(element => element.textContent.trim() === "PDF profile");
+    const controls = {
+      save: document.querySelector(arguments[2]),
+      reset: document.querySelector(arguments[3]),
+      cancel: document.querySelector(arguments[4]),
+      discard: document.querySelector(arguments[5]),
+    };
+    const rect = element => {
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { top: box.top, bottom: box.bottom, left: box.left, right: box.right };
+    };
+    return {
+      body: Boolean(body),
+      editorInside: Boolean(body && editor && body.contains(editor)),
+      titleOutside: Boolean(body && title && !body.contains(title)),
+      controlsOutside: Object.fromEntries(
+        Object.entries(controls).map(([key, element]) =>
+          [key, Boolean(body && element && !body.contains(element))])),
+      scrollable: Boolean(body && body.scrollHeight > body.clientHeight + 4),
+      rects: {
+        body: rect(body), title: rect(title),
+        save: rect(controls.save), reset: rect(controls.reset),
+        cancel: rect(controls.cancel), discard: rect(controls.discard),
+      },
+      enabled: {
+        save: Boolean(controls.save && !controls.save.disabled),
+        reset: Boolean(controls.reset && !controls.reset.disabled),
+        cancel: Boolean(controls.cancel && !controls.cancel.disabled),
+        discard: Boolean(controls.discard && !controls.discard.disabled),
+      },
+      windowY: window.scrollY,
+      documentY: document.documentElement.scrollTop,
+    };
+  `,
+  byTestId("pdf-profile-editor-body"),
+  byTestId("pdf-profile-editor"),
+  byTestId("pdf-profile-save"),
+  byTestId("pdf-profile-reset"),
+  byTestId("pdf-profile-cancel"),
+  byTestId("pdf-profile-discard"));
+
+  assert.equal(info.body, true, "shell: the scrolling body should exist");
+  assert.equal(info.editorInside, true, "shell: the form should live inside the scrolling body");
+  assert.equal(info.titleOutside, true, "shell: the title should stay outside the scrolling body");
+  for (const [control, outside] of Object.entries(info.controlsOutside)) {
+    assert.equal(outside, true, `shell: ${control} should stay outside the scrolling body`);
+  }
+  assert.equal(info.scrollable, true, "shell: the form body should actually scroll");
+  assert.equal(info.enabled.save, false, "shell: Save starts disabled");
+  assert.equal(info.enabled.reset, true, "shell: Reset starts enabled");
+  assert.equal(info.enabled.cancel, true, "shell: Cancel starts enabled");
+  assert.equal(info.enabled.discard, false, "shell: Discard starts disabled");
+
+  await scrollEditorBody(driver, "bottom");
+  const after = await driver.executeScript(`
+    const body = document.querySelector(arguments[0]);
+    const title = [...document.querySelectorAll("h2")]
+      .find(element => element.textContent.trim() === "PDF profile");
+    const ids = {
+      save: arguments[1], reset: arguments[2], cancel: arguments[3], discard: arguments[4],
+    };
+    const visible = element => {
+      if (!element) return false;
+      const box = element.getBoundingClientRect();
+      return box.top >= 0 && box.bottom <= window.innerHeight
+        && box.left >= 0 && box.right <= window.innerWidth
+        && box.width > 0 && box.height > 0;
+    };
+    return {
+      scrollTop: body.scrollTop,
+      maxScroll: body.scrollHeight - body.clientHeight,
+      windowY: window.scrollY,
+      documentY: document.documentElement.scrollTop,
+      titleVisible: visible(title),
+      controlsVisible: Object.fromEntries(
+        Object.entries(ids).map(([key, id]) =>
+          [key, visible(document.querySelector(id))])),
+    };
+  `,
+  byTestId("pdf-profile-editor-body"),
+  byTestId("pdf-profile-save"),
+  byTestId("pdf-profile-reset"),
+  byTestId("pdf-profile-cancel"),
+  byTestId("pdf-profile-discard"));
+
+  assert(after.scrollTop > 0 && after.scrollTop >= after.maxScroll - 2,
+    `shell: the body should scroll to its end, saw ${after.scrollTop}/${after.maxScroll}`);
+  assert.equal(after.windowY, info.windowY,
+    "shell: the page behind the dialog must not scroll");
+  assert.equal(after.documentY, info.documentY,
+    "shell: the document behind the dialog must not scroll");
+  assert.equal(after.titleVisible, true, "shell: the title should stay visible after scrolling");
+  for (const [control, visible] of Object.entries(after.controlsVisible)) {
+    assert.equal(visible, true, `shell: ${control} should stay visible after scrolling`);
+  }
+  console.log("[EVIDENCE] shell: header and action bar pinned, form body scrolled, page did not move");
+}
+
 async function assertDefaultTitlePage(driver, label) {
   assert.equal(await fieldValue(driver, byTestId("pdf-profile-title-line-0")), "Editura Celestium",
     `${label}: the default title page should start with Editura Celestium`);
@@ -385,6 +500,12 @@ try {
   await driver.wait(async () => (await driver.findElements(
     By.css("li[data-testid='book-item']"))).length === Object.keys(BOOKS).length, 30_000,
   "the seeded books did not load");
+  // A shorter window guarantees the long editor form has a scrollable body.
+  try {
+    await driver.manage().window().setRect({ width: 1280, height: 800 });
+  } catch {
+    // The driver may not support resizing; the shell assertion still checks.
+  }
 
   await chooseBookbite(driver);
   console.log("[EVIDENCE] setup: global profile is Bookbite");
@@ -432,6 +553,7 @@ try {
 
   // ---- 2. Load: five cards, preview, advanced collapsed, Save disabled ---
   await openEditor(driver);
+  await assertPinnedEditorShell(driver);
   for (const id of [
     "pdf-profile-page-section",
     "pdf-profile-margins-section",
@@ -593,6 +715,7 @@ try {
   const savedHash = sha256(books.editor_book.profilePath);
   await openEditor(driver);
   await setInput(driver, By.css(byTestId("pdf-profile-page-width")), "155", "cancel width");
+  await scrollEditorBody(driver, "bottom");
   await press(driver, "pdf-profile-cancel");
   await waitEditorClosed(driver);
   assert.equal(sha256(books.editor_book.profilePath), savedHash,
@@ -600,6 +723,7 @@ try {
 
   await openEditor(driver);
   await setInput(driver, By.css(byTestId("pdf-profile-page-width")), "156", "discard width");
+  await scrollEditorBody(driver, "bottom");
   await press(driver, "pdf-profile-discard");
   assert.equal(await fieldValue(driver, byTestId("pdf-profile-page-width")), "152",
     "discard: the draft should return to the loaded document");
@@ -615,6 +739,7 @@ try {
 
   // ---- 6. Reset restores the profile defaults in the draft ---------------
   await openEditor(driver);
+  await scrollEditorBody(driver, "bottom");
   await press(driver, "pdf-profile-reset");
   await waitFor(async () => (await fieldValue(driver, byTestId("pdf-profile-page-width"))) === "148",
     10000, "reset: width should return to the Bookbite default");
@@ -644,9 +769,28 @@ try {
   10000, "invalid: the field should mark itself");
   assert.match(await bodyText(driver), /Use a number with a unit/,
     "invalid: the field should explain the expected shape");
+  await scrollEditorBody(driver, "bottom");
   await press(driver, "pdf-profile-save");
   await driver.wait(until.elementLocated(By.css(byTestId("pdf-profile-problems"))), 15000,
     "invalid: the backend problems should be listed");
+  const problems = await driver.executeScript(`
+    const body = document.querySelector(arguments[0]);
+    const problems = document.querySelector(arguments[1]);
+    if (!body || !problems) return { outside: false, visible: false, bodyScroll: 0 };
+    const box = problems.getBoundingClientRect();
+    return {
+      outside: !body.contains(problems),
+      visible: box.top >= 0 && box.bottom <= window.innerHeight
+        && box.left >= 0 && box.right <= window.innerWidth,
+      bodyScroll: body.scrollTop,
+    };
+  `, byTestId("pdf-profile-editor-body"), byTestId("pdf-profile-problems"));
+  assert.equal(problems.outside, true,
+    "invalid: the problems must render in the fixed action bar, not the form body");
+  assert.equal(problems.visible, true,
+    "invalid: the problems must stay visible without scrolling the form");
+  assert(problems.bodyScroll > 0,
+    "invalid: the form body should still be scrolled while the problems stay pinned");
   assert.match(await (await driver.findElement(
     By.css(byTestId("pdf-profile-problems")))).getText(),
   /Page width must be a length/,
