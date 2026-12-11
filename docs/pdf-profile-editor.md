@@ -1,9 +1,9 @@
 # Per-book PDF profile editor
 
 Status: implemented 2026-12-11; scoped decomposition and E2E/acceptance seals
-cover `a9bbc7e + af196d2`, extended through `c069fee` (E2E test-only
-`1761660` + `696b51b`). The identity purge moved HEAD to `e4177ce` and changed
-the default Bookbite title page, so E2E re-acceptance at that HEAD is pending.
+cover `a9bbc7e + af196d2`, extended through `c069fee` (E2E test-only `1761660` +
+`696b51b` + `5cacb3b`). `e4177ce` is the test-only UTF-8 fixture fix after the
+identity purge.
 
 ## Why
 
@@ -162,36 +162,22 @@ Contract-text amendment note: `docs/pdf-profile-global.md` and
 now carry a dated 2026-12-11 extension note pointing at this slice and the moved
 raw action.
 
-Scoped E2E/acceptance seal: issued for `af196d2` (feature `a9bbc7e` plus the
-identity-guard move) with the test-only commit
-`1761660 test(e2e): accept the per-book PDF profile editor`. Two consecutive
-clean-worktree runs of the editor journey and the updated global-profile journey
-cover the summary card and three-dots raw action, all five cards and the live
-preview, the dirty state and durable save, reopening the saved values,
-Cancel/Discard/Reset leaving the artifact untouched, an unreadable measurement
-refused with the dialog open, another book and the global profile staying
-unchanged, and the editor disabling during a run. Evidence:
+Scoped E2E/acceptance seal: issued for `c069fee` (feature `a9bbc7e`, identity
+guard `af196d2`, placeholder scrub `c069fee`) with the test-only commits
+`1761660` (the editor and updated global-profile journeys), `696b51b` (direct
+neutral-placeholder assertions) and `5cacb3b` (wait for the summary to settle
+before asserting it). Two consecutive clean-worktree runs at `c069fee` cover the
+summary card and three-dots raw action, all five cards and the live preview, the
+dirty state and durable save, reopening the saved values, Cancel/Discard/Reset
+leaving the artifact untouched, an unreadable measurement refused with the
+dialog open, another book and the global profile staying unchanged, the editor
+disabling during a run, and the neutral `DOE, JANE` / ` / Jane Doe` /
+`978-0-00-000000-0` / `821.0` / `Example Press` placeholders. Evidence:
 `../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` and the
-`2026-12-11-pdf-profile-editor-*-1761660` logs. Supporting checks: React 88
-files / 438 tests, `tsc` clean, Rust 86 suites / 2112 tests. This seal does not
-replace the decomposition verdict and is not a milestone seal.
-
-Follow-up `c069fee` (parent `ea2d26c`): the editor's placeholder hints had been
-copied from test fixtures and showed a real name, imprint and catalog values in
-the UI. They are now generic examples (`DOE, JANE`, ` / Jane Doe`,
-`978-0-00-000000-0`, `821.0`, `Example Press`), and the new editor tests use the
-same neutral values. Text-only: no locator, control, persistence, validation or
-layout change. Both scoped seals are being extended for it; the earlier fixture
-data elsewhere in the repository predates this slice and is tracked separately.
-
-E2E/acceptance extension: issued for `c069fee` with the test-only commit
-`696b51b test(e2e): assert the neutral PDF profile placeholders`. The editor
-journey now asserts the neutral title-line, author-heading, suffix, ISBN and
-catalog placeholders directly, and ran twice at `c069fee` with React 88 files /
-438 tests and a clean `tsc`. Evidence:
-`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` ("Extension c069fee")
-and the `2026-12-11-pdf-profile-editor-placeholder-c069fee-*` logs. The earlier
-`af196d2` + `1761660` seal remains; this extension is E2E-only and does not
-replace the decomposition verdict.
+`2026-12-11-pdf-profile-editor-*-c069fee` logs. `e4177ce` is the test-only UTF-8
+fixture fix after the identity purge; it changes no production behaviour.
+Supporting checks: React 88 files / 438 tests, `tsc` clean, Rust 86 suites /
+2112 tests. This seal does not replace the decomposition verdict and is not a
+milestone seal.
 
 Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
