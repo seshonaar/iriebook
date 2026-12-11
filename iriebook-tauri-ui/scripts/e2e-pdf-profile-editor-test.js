@@ -281,6 +281,14 @@ async function openEditor(driver) {
     "the PDF profile editor did not open");
 }
 
+async function assertDefaultTitlePage(driver, label) {
+  assert.equal(await fieldValue(driver, byTestId("pdf-profile-title-line-0")), "Example Press",
+    `${label}: the default title page should start with Example Press`);
+  assert.match(await fieldValue(driver, byTestId("pdf-profile-title-line-1")),
+    /^Example City \| \d{4}$/,
+    `${label}: the default title page should carry the neutral city and year`);
+}
+
 async function waitEditorClosed(driver) {
   await waitFor(async () =>
     (await driver.findElements(By.css(byTestId("pdf-profile-editor")))).length === 0,
@@ -439,9 +447,14 @@ try {
     "load: Save should be disabled until dirty");
   assert.equal((await driver.findElements(By.css(byTestId("pdf-profile-unsaved")))).length, 0,
     "load: no unsaved badge should show initially");
+  await assertDefaultTitlePage(driver, "load");
   const initial = readProfile(books.editor_book);
   assert.equal(initial.page.width, "148mm", "load: the materialised profile should be the Bookbite default");
-  console.log("[EVIDENCE] load: five cards, preview, Advanced collapsed, Save disabled");
+  assert.equal(initial.title_page.bottom_lines[0].text, "Example Press",
+    "load: the materialised default should use the neutral imprint");
+  assert.match(initial.title_page.bottom_lines[1].text, /^Example City \| \d{4}$/,
+    "load: the materialised default should use the neutral city and year");
+  console.log("[EVIDENCE] load: five cards, preview, Advanced collapsed, Save disabled, neutral default title page");
 
   // ---- 3. Edit one value per card ----------------------------------------
   await setInput(driver, By.css(byTestId("pdf-profile-page-width")), "152", "page width");
@@ -546,6 +559,10 @@ try {
   assert.equal(saved.render.bottom_margin, "2cm", "save: bottom margin");
   assert(saved.title_page.bottom_lines.some(line => line.text === "Acceptance Colophon"),
     "save: the new title line should be durable");
+  assert.equal(saved.title_page.bottom_lines[0].text, "Example Press",
+    "save: the neutral default imprint should survive");
+  assert.match(saved.title_page.bottom_lines[1].text, /^Example City \| \d{4}$/,
+    "save: the neutral default city and year should survive");
   assert.equal(saved.copyright.type, "biblioteca_nationala_romaniei", "save: copyright mode");
   assert.equal(saved.copyright.isbn, "978-0-00-000000-2", "save: profile ISBN");
   assert.equal(saved.copyright.catalog_number, "821.0", "save: catalog number");
@@ -600,6 +617,7 @@ try {
     10000, "reset: width should return to the Bookbite default");
   assert.equal(await fieldValue(driver, byTestId("pdf-profile-font-family")), "Liberation Serif",
     "reset: font should return to the default");
+  await assertDefaultTitlePage(driver, "reset");
   assert.equal((await driver.findElements(By.css(byTestId("pdf-profile-unsaved")))).length, 1,
     "reset: resetting is a dirty draft");
   await press(driver, "pdf-profile-cancel");
