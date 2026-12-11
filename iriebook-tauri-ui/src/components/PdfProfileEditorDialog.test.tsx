@@ -74,6 +74,17 @@ describe("PdfProfileEditorDialog", () => {
     expect(screen.getByTestId("pdf-profile-save")).toBeDisabled();
   });
 
+  it("keeps the header and the action bar outside the scrolling body", async () => {
+    renderDialog();
+
+    const body = await screen.findByTestId("pdf-profile-editor-body");
+    expect(body.className).toContain("overflow-y-auto");
+    expect(body).toContainElement(screen.getByTestId("pdf-profile-editor"));
+    expect(body).not.toContainElement(screen.getByTestId("pdf-profile-save"));
+    expect(body).not.toContainElement(screen.getByTestId("pdf-profile-reset"));
+    expect(body).not.toContainElement(screen.getByText("pdfProfile.editor.title"));
+  });
+
   it("marks the draft dirty and saves through the backend on confirm", async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
