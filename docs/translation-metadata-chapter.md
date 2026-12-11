@@ -145,28 +145,28 @@ other reader-facing values are translated.
 
 ## Implementation status (2026-12-06)
 
-Production `a14b15d` adds **Draft with AI** for the Metadata chapter and includes
+Production `a263c32` adds **Draft with AI** for the Metadata chapter and includes
 it in book-wide auto-translation. Generation resolves the metadata source, and
 a generated metadata draft is saved without acceptance; the chapter still needs
 an explicit **Accept chapter** because acceptance publishes the metadata files.
 
-The refactor `5c0f9be` closed the three scoped decomposition findings: one
+The refactor `75d7ce4` closed the three scoped decomposition findings: one
 neutral preview target list and loop, an `ApplyOutcome` that carries
 `accepted`/`message` so the run maps once, and one normalized
-`metadata_is_untranslated` predicate. E2E accepted the net at `5c0f9be` with
-test commit `e98eed5` (5/5 Rust acceptance, 1/1 React acceptance), and the
-decomposition reviewer approved `a14b15d..5c0f9be` unconditionally. This is
+`metadata_is_untranslated` predicate. E2E accepted the net at `75d7ce4` with
+test commit `b07e35e` (5/5 Rust acceptance, 1/1 React acceptance), and the
+decomposition reviewer approved `a263c32..75d7ce4` unconditionally. This is
 scoped acceptance and a scoped decomposition approval, not a milestone seal;
-the milestone decomposition seal remains `0aca2a5`.
+the milestone decomposition seal remains `4db873c`.
 
 ## Conflict check fix (2026-12-06)
 
-Production `dd9e1d6` normalizes parsed projections before the conflict check, so
+Production `1927c69` normalizes parsed projections before the conflict check, so
 CRLF/LF differences alone are not an external edit. It also seeds the applied
 baseline at creation and migrates older chapters whose files still match their
-source; `37b5d1d` moved that baseline rule into one shared helper. E2E accepted
-the net with test commit `bfba5b0` (4/4 conflict rows: real CRLF edition,
+source; `27f2a44` moved that baseline rule into one shared helper. E2E accepted
+the net with test commit `cd18702` (4/4 conflict rows: real CRLF edition,
 line-ending-only change, real external refusal, first acceptance after refresh),
-and the decomposition reviewer approved `dd9e1d6..37b5d1d` unconditionally. This
+and the decomposition reviewer approved `1927c69..27f2a44` unconditionally. This
 is scoped acceptance and a scoped decomposition approval, not a milestone seal;
-the milestone decomposition seal remains `0aca2a5`.
+the milestone decomposition seal remains `4db873c`.

@@ -44,21 +44,21 @@ justification and should not leak into Cover, Translation, Metadata, or dialogs.
 - `components/ui/button.test.tsx` pins `text-sm` for `default`, `sm`, and `lg`
   and rejects the old `text-xs` small size.
 - `CoverVariablesSection.test.tsx` pins the shared `text-sm font-medium` labels.
-- Frontend suite: 367/367 across 69 files at `ea7c32e`.
+- Frontend suite: 367/367 across 69 files at `0ecaafa`.
 
 ## Status (2026-12-05)
 
-Commit `ea7c32e` establishes the shared control typography. The decomposition
-reviewer approved it at observed HEAD `a6c8d68` as the right primitive-level
+Commit `0ecaafa` establishes the shared control typography. The decomposition
+reviewer approved it at observed HEAD `8183876` as the right primitive-level
 owner. Its enforcement observation is closed by naming the two compact-chrome
 exceptions above; the app-wide blast radius and derived-class tests are recorded
 as non-blocking.
 
-E2E accepted it with test commit `cd0617c`: `default`/`sm`/`lg` all carry
+E2E accepted it with test commit `44c5c05`: `default`/`sm`/`lg` all carry
 `text-sm` and never `text-xs`, heights and padding hierarchy are unchanged, the
 Cover variable labels use the shared Label with intact `for`/`id`, and no
 Translation button overrides back to `text-xs`. Fresh counts: Button acceptance
 + CoverVariables acceptance 9/9, full frontend 373/373. jsdom cannot compute
 `var()` font sizes or overflow, so the proof is class + built-CSS based; native
 replay was waived for this UI-only delta. This is a scoped acceptance, not a
-milestone seal; the milestone decomposition seal remains `0aca2a5`.
+milestone seal; the milestone decomposition seal remains `4db873c`.

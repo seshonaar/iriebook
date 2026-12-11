@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native acceptance for the app-shell scroll boundary (94c8fa2).
+// Native acceptance for the app-shell scroll boundary (8c54bf2).
 //
 // Symptom: wheel gestures over the menu bar, page padding, or Show Log status
 // bar scrolled the whole document, moved the status bar out of the viewport and

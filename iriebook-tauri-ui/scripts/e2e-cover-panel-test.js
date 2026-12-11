@@ -345,7 +345,7 @@ try {
     "the removed effective-cover label must stay absent");
   assert.equal(await state(driver, "cover-adoption-state"), "preview");
   // The wrap section is scoped to a selected PDF profile; before one is chosen
-  // there is no export state to read (production c0b941c).
+  // there is no export state to read (production ce36596).
   assert.equal((await driver.findElements(By.css(byTestId("cover-export-state")))).length, 0,
     "the wrap section must stay hidden until a print output is selected");
   assert.equal((await driver.findElements(By.css(byTestId("cover-legacy-profile-artwork")))).length, 0,

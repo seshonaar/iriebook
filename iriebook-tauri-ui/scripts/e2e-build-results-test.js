@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native acceptance for honest build results (09c1d6c).
+// Native acceptance for honest build results (0729a67).
 //
 // The problem: a Google Docs sync whose manuscript downloads but whose ebook
 // build is refused by a quote must not read as "Sync failed". The result dialog

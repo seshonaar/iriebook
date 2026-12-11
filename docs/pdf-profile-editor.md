@@ -1,7 +1,7 @@
 # Per-book PDF profile editor
 
 Status: implemented 2026-12-11; scoped decomposition and E2E/acceptance seals
-cover `d9080b0 + e9dc5b8`, extended through `dd80d9b`.
+cover `a9bbc7e + af196d2`, extended through `c069fee`.
 
 ## Why
 
@@ -120,11 +120,11 @@ deliberately, and **Reset to profile defaults** brings it back.
 
 ## Sign-off status
 
-Scoped decomposition seal: issued for `d9080b0` (parent `5f02d54`) and confirmed
-to carry to `e9dc5b8` (identity guard at the core writer, ISBN hint). Coverage is
-`d9080b0` + `e9dc5b8` with contract docs `bdd1bfb` -> `docs/pdf-profile-editor.md`.
+Scoped decomposition seal: issued for `a9bbc7e` (parent `213c015`) and confirmed
+to carry to `af196d2` (identity guard at the core writer, ISBN hint). Coverage is
+`a9bbc7e` + `af196d2` with contract docs `bf59c9b` -> `docs/pdf-profile-editor.md`.
 Evidence: `../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md`
-(including the "Extension e9dc5b8" section). It covers the
+(including the "Extension af196d2" section). It covers the
 stable/volatile split, reasons for change, dependency direction, orchestration
 versus presentation, validation ownership and replaceable adapters. It does not
 cover correctness or E2E acceptance and is not a milestone seal. The reviewer
@@ -134,9 +134,9 @@ Six non-blocking observations and their disposition:
 
 1. The document/profile identity guard belonged with the artifact writer rather
    than the ui-common save seam. Moved into
-   `resource_access::file::save_pdf_profile_document` in `e9dc5b8`, with a core
+   `resource_access::file::save_pdf_profile_document` in `af196d2`, with a core
    test that also proves nothing is written on refusal; ui-common now validates
-   and delegates. Confirmed in the `e9dc5b8` extension: every caller inherits the
+   and delegates. Confirmed in the `af196d2` extension: every caller inherits the
    rule, matching how `get_pdf_profile_file` already owns the directory layout.
 2. Two measurement grammars: core accepts `mm/cm/in/pt/ex/em`, the form offers
    four. Accepted; the form is a visible subset and the backend is authoritative.
@@ -147,7 +147,7 @@ Six non-blocking observations and their disposition:
    fabricate a change. A hand-edited file omitting a field could show a stale
    default; a generated table would remove the mirror if that becomes real.
 4. The bibliographic block prints only with an ISBN while validation required
-   only author heading and title. The card now states the print rule (`e9dc5b8`)
+   only author heading and title. The card now states the print rule (`af196d2`)
    instead of rejecting a record the author may intend to complete later.
 5. `render.enabled` is the pre-existing per-book override, now documented as an
    AND with the library's PDF format.
@@ -160,9 +160,9 @@ Contract-text amendment note: `docs/pdf-profile-global.md` and
 now carry a dated 2026-12-11 extension note pointing at this slice and the moved
 raw action.
 
-Scoped E2E/acceptance seal: issued for `e9dc5b8` (feature `d9080b0` plus the
+Scoped E2E/acceptance seal: issued for `af196d2` (feature `a9bbc7e` plus the
 identity-guard move) with the test-only commit
-`2f78969 test(e2e): accept the per-book PDF profile editor`. Two consecutive
+`1761660 test(e2e): accept the per-book PDF profile editor`. Two consecutive
 clean-worktree runs of the editor journey and the updated global-profile journey
 cover the summary card and three-dots raw action, all five cards and the live
 preview, the dirty state and durable save, reopening the saved values,
@@ -170,11 +170,11 @@ Cancel/Discard/Reset leaving the artifact untouched, an unreadable measurement
 refused with the dialog open, another book and the global profile staying
 unchanged, and the editor disabling during a run. Evidence:
 `../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` and the
-`2026-12-11-pdf-profile-editor-*-2f78969` logs. Supporting checks: React 88
+`2026-12-11-pdf-profile-editor-*-1761660` logs. Supporting checks: React 88
 files / 438 tests, `tsc` clean, Rust 86 suites / 2112 tests. This seal does not
 replace the decomposition verdict and is not a milestone seal.
 
-Follow-up `dd80d9b` (parent `9fea947`): the editor's placeholder hints had been
+Follow-up `c069fee` (parent `ea2d26c`): the editor's placeholder hints had been
 copied from test fixtures and showed a real name, imprint and catalog values in
 the UI. They are now generic examples (`DOE, JANE`, ` / Jane Doe`,
 `978-0-00-000000-0`, `821.0`, `Example Press`), and the new editor tests use the
@@ -182,14 +182,14 @@ same neutral values. Text-only: no locator, control, persistence, validation or
 layout change. Both scoped seals are being extended for it; the earlier fixture
 data elsewhere in the repository predates this slice and is tracked separately.
 
-E2E/acceptance extension: issued for `dd80d9b` with the test-only commit
-`27f397a test(e2e): assert the neutral PDF profile placeholders`. The editor
+E2E/acceptance extension: issued for `c069fee` with the test-only commit
+`696b51b test(e2e): assert the neutral PDF profile placeholders`. The editor
 journey now asserts the neutral title-line, author-heading, suffix, ISBN and
-catalog placeholders directly, and ran twice at `dd80d9b` with React 88 files /
+catalog placeholders directly, and ran twice at `c069fee` with React 88 files /
 438 tests and a clean `tsc`. Evidence:
-`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` ("Extension dd80d9b")
-and the `2026-12-11-pdf-profile-editor-placeholder-dd80d9b-*` logs. The earlier
-`e9dc5b8` + `2f78969` seal remains; this extension is E2E-only and does not
+`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` ("Extension c069fee")
+and the `2026-12-11-pdf-profile-editor-placeholder-c069fee-*` logs. The earlier
+`af196d2` + `1761660` seal remains; this extension is E2E-only and does not
 replace the decomposition verdict.
 
-Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
+Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.

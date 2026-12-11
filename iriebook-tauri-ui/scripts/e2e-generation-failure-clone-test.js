@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native M3 failure/clone/resume journey at 6cd9611. Bounded evidence, not a seal.
+// Native M3 failure/clone/resume journey at ae09b8e. Bounded evidence, not a seal.
 //
 // Proves the milestone exit criteria that need a scriptable provider and a real
 // repository boundary, using only the ordinary deterministic connection and a real

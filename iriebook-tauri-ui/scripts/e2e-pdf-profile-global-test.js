@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native acceptance for the global PDF profile (e0babbb).
+// Native acceptance for the global PDF profile (63c367b).
 //
 // The PDF page profile used to live per book (config.json + a picker inside the
 // book's PDF Profile tab). It is now one publication option, chosen in the top

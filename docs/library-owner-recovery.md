@@ -35,24 +35,24 @@ is suspected.
 
 ## Status (2026-12-05)
 
-Commit `e7d1655` made the actions explicit with shared Buttons and added
-**Ignore**. Commit `3e3822c` made recovery on demand: Help opens the panel and
+Commit `9e20701` made the actions explicit with shared Buttons and added
+**Ignore**. Commit `286c40b` made recovery on demand: Help opens the panel and
 Accept/Ignore/Close dismiss it, removing the permanent top band. The underlying
 inspect/confirm commands are unchanged. Frontend tests cover inspect without
 dispatch, accept plus close, stale confirmation, ignore/close without dispatch,
 and the app-state open/close reducer. Decomposition approved both commits as a
 presentation-level visibility change; the recovery workflow stayed put. E2E
-accepted them with test commit `dda5c74`: the panel starts hidden, Help opens
+accepted them with test commit `4a8b6e4`: the panel starts hidden, Help opens
 it, Accept/Ignore/Close dismiss it, and the stale-confirmation path keeps its
 selection. Fresh counts: recovery + MenuBar acceptance 8/8, full frontend
 380/380. Native replay was not required for the UI-only delta.
 
-Follow-up `e084cce` (close recovery when the workspace changes) is also
+Follow-up `c5adb86` (close recovery when the workspace changes) is also
 reviewed and accepted. E2E's `AppContext.recovery.acceptance.test.ts` covers
 five rows: starts closed, opens on demand, `SET_SESSION` clears it,
 `SET_FOLDER(null)` clears it and choosing a folder again keeps it closed,
 `SET_LIBRARY_VIEW` clears it, and Help can still reopen it explicitly after a
-workspace change. Test commit `7e648d7`; combined with the spacing check
-(`46c30e1`), the scoped delta is 7/7 with the full frontend at 387/387. This is
+workspace change. Test commit `918981b`; combined with the spacing check
+(`4ccf701`), the scoped delta is 7/7 with the full frontend at 387/387. This is
 a scoped acceptance, not a milestone seal; the milestone decomposition seal
-remains `0aca2a5`.
+remains `4db873c`.

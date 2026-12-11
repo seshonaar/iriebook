@@ -1,6 +1,6 @@
 //! Acceptance: the Metadata chapter joins AI drafting but never auto-accepts.
 //!
-//! The contract at `a14b15d` has four observable promises:
+//! The contract at `a263c32` has four observable promises:
 //!
 //!   * the Metadata chapter is a book-wide auto-translation candidate and its
 //!     generation reads that chapter's own source;

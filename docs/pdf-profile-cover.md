@@ -44,12 +44,12 @@ migrate or remove them.
 
 ## Status (2026-12-05)
 
-The cleanup landed as `875a596` (reviewed as `5b69f98`; a rustfmt-only amend
-produced the final SHA), with `5e7178e` dropping the transient note and
-`d6f7ad9` restoring the EOF newline. The PDF Profile tab intentionally has no
+The cleanup landed as `76c924d` (reviewed as `5b69f98`; a rustfmt-only amend
+produced the final SHA), with `b22c135` dropping the transient note and
+`de78b69` restoring the EOF newline. The PDF Profile tab intentionally has no
 note; E2E pins `pdf-cover-note` absent.
 
-E2E accepted with test commits `638cf02` and `0c3ace3`: `PdfProfileState` has no
+E2E accepted with test commits `d07fccb` and `fc8ff7f`: `PdfProfileState` has no
 cover paths, the replacement command and `PdfProfileImageKind` are absent from
 the bindings, the tab has no cover slots, generated PDFs still resolve the root
 cover when a profile cover exists, and legacy profile artwork stays byte-identical
@@ -58,8 +58,8 @@ panel 24/24, design library 25/25, cover artwork 8/8, frontend 388/388, `tsc`
 and build green. Native scripts were syntax-checked, not replayed through
 tauri-driver. The full workspace passes with three pre-existing real-git-clone
 "Editor checkpoints are missing" tests excluded; they fail identically at
-`51ef487`. The decomposition reviewer approved the net `875a596 + 5e7178e`
+`7cc06d2`. The decomposition reviewer approved the net `76c924d + b22c135`
 chain with no placement change; removing the transient note needed no new seal.
 E2E gave its explicit scoped sign-off for the same chain. This is a scoped
 acceptance, not a milestone seal; the milestone decomposition seal remains
-`0aca2a5`.
+`4db873c`.

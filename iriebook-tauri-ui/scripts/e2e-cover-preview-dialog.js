@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native acceptance for the cover preview dialog (production 09b31b8,
+// Native acceptance for the cover preview dialog (production 25f0fd4,
 // "fix(ui): fit the cover preview inside its dialog").
 //
 // The bug was only visible in a real WebKit engine: the dialog cleared the

@@ -1,6 +1,6 @@
 //! Acceptance: metadata conflict detection compares parsed values, not bytes.
 //!
-//! `dd9e1d6` fixes the case where a CRLF edition file made acceptance report
+//! `1927c69` fixes the case where a CRLF edition file made acceptance report
 //! "changed outside the editor" although the readable value was identical.
 //! These rows drive the real editor command seam and inspect the edition files:
 //!

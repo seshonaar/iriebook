@@ -4,7 +4,7 @@ import { commands, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
 
 /**
- * Acceptance for the visible half of `a14b15d`: the Metadata chapter offers
+ * Acceptance for the visible half of `a263c32`: the Metadata chapter offers
  * Draft with AI, sends a scoped draft that cannot accept, and still presents
  * the explicit Accept action instead of the manuscript assessment tools.
  */

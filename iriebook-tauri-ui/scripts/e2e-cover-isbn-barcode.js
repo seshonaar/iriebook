@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native acceptance for the ISBN barcode on the paperback wrap (46bfae9).
+// Native acceptance for the ISBN barcode on the paperback wrap (bdbe4ad).
 //
 // The feature turns a valid metadata ISBN into an EAN-13 Bookland barcode in
 // the starter's back bottom-left corner. This journey renders real wraps
@@ -17,7 +17,7 @@
 // marking the export out of date, and a forced export refusal keeping the
 // previous good wrap byte-identical.
 //
-// Profile ISBN source (df88643): a printed wrap prefers the rendered
+// Profile ISBN source (c8868dc): a printed wrap prefers the rendered
 // profile's copyright.isbn and falls back to edition metadata.
 //
 //   profile_only        no metadata ISBN, Bookbite profile ISBN
@@ -708,7 +708,7 @@ try {
     "isbn13/bookbite: the white barcode tile must cover the blurb");
 
   // ---- profile ISBN source ------------------------------------------------
-  // df88643: a printed wrap prefers the rendered profile's copyright.isbn.
+  // c8868dc: a printed wrap prefers the rendered profile's copyright.isbn.
   // These books carry the ISBN only in profiles/pdf/bookbite/profile.json, or
   // in both the profile and edition metadata, so the printed source is
   // unambiguous.

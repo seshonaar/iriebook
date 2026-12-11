@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native acceptance for the friendly per-book PDF profile editor (d9080b0).
+// Native acceptance for the friendly per-book PDF profile editor (a9bbc7e).
 //
 // The PDF Profile tab used to show a single raw "Edit profile.json" button.
 // This journey drives the real app and the real book artifact:

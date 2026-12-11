@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Native acceptance for the bundled starter's spine volume line (production
-// 8f1b3f9 / f081f4b / 8185fa4).
+// 19d590f / cfc5f50 / dbd5eae).
 //
 // The archive and merge-payload tests pin the story set and the SideVolumeDisplay
 // derivation, but nothing renders a real wrap and reads the spine from the PDF.

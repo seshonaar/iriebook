@@ -82,21 +82,21 @@ queue; no component decides what an outcome means or rescans the manuscript.
 
 ## Sign-off status
 
-Scoped decomposition seal: issued for the slice `09c1d6c` + `6e04b0a` +
-`c1a703e`, with docs `eac7f53`/`251f9e0`. The `c1a703e` listener fix was
+Scoped decomposition seal: issued for the slice `0729a67` + `81f3016` +
+`326b8a8`, with docs `1ca1174`/`1307c08`. The `326b8a8` listener fix was
 re-viewed as a presentation-only delta and the seal carries to it. Evidence:
 `../devlogs/2026-12-08-build-results-decomposition-review.md` (including the
-"Extension c1a703e" section). The seal covers the stable/volatile split,
+"Extension 326b8a8" section). The seal covers the stable/volatile split,
 dependency direction, orchestration placement, trait boundary and boundary
 encapsulation. It does not cover correctness or E2E acceptance and is not a
 milestone seal.
 
-Scoped E2E/acceptance seal: issued for `c1a703e` plus test-only `b2e5201`.
+Scoped E2E/acceptance seal: issued for `326b8a8` plus test-only `20b9402`.
 Evidence: `../devlogs/2026-12-08-build-results-acceptance.md` and the two
-`c1a703e` strict logs. Two consecutive runs covered a local blocked build,
+`326b8a8` strict logs. Two consecutive runs covered a local blocked build,
 multi-finding order under an H1, a single sync with the download confirmed and
 the build blocked, add-from-Docs, a four-book mixed batch (1 built, 2 not
 built, 1 download failed, with both blocked reports reachable), and a
 barcode-free ebook front. The test-only commit adds no production change.
 
-Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
+Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.

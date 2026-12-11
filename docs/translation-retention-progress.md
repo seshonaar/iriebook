@@ -1,6 +1,6 @@
 # Editorial history retention — progress record
 
-State document for the retention slice at production `51bf870`, above `c70a115`. This is a
+State document for the retention slice at production `4331e19`, above `1ae5a6d`. This is a
 maintenance slice, not a milestone seal. The translation storage model stays portable and
 content-addressed; this slice only releases versions no durable record names.
 
@@ -11,7 +11,7 @@ Implementation and headless tests are green. A pass was run against a copied rea
 2,232,109, and the report reclaimed 5,954,042 bytes. The copied edition's state and both
 remaining checkpoints still read.
 
-Independent acceptance: **PASS at production `51bf870`**, test-only evidence commit `fc5aad2`,
+Independent acceptance: **PASS at production `4331e19`**, test-only evidence commit `a42e94c`,
 report `../devlogs/2026-12-01-editorial-retention-acceptance.md`. Core/manager **3/3**, shared
 open path **2/2**. Decomposition review is pending. Nothing is pushed.
 
@@ -72,7 +72,7 @@ It removes only unreferenced clean checkpoints and snapshots no retained record 
   dirty resume, recovery precedence and clone tests remain green.
 - `cargo test -p iriebook` and `cargo test -p iriebook-ui-common` are green.
 
-Independent acceptance at `51bf870` (`fc5aad2`) repeats the manager cases through its own
+Independent acceptance at `4331e19` (`a42e94c`) repeats the manager cases through its own
 fixture and the shared open surface: clean heads bounded with state/retained heads readable;
 dirty survives and pending skips; a symlink refuses without deletion; six clean opens stay
 bounded; dirty work still requires `ResumeRequired`.
@@ -105,6 +105,6 @@ after the pass. The live edition is unchanged until its app process is rebuilt a
 
 ## Next
 
-- Receive bounded decomposition clearance at `51bf870` or a later production revision whose
+- Receive bounded decomposition clearance at `4331e19` or a later production revision whose
   delta is empty.
 - Rebuild and reopen the live app so the automatic pass runs on the real edition.

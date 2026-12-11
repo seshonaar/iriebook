@@ -1,8 +1,8 @@
 //! Acceptance for the bundled starter's stacked volume/title story.
 //!
-//! deea7b9 regenerated the starter from a generator that authored separate
+//! 244d404 regenerated the starter from a generator that authored separate
 //! volume and title frames, so a two-line title covered `<<VolumeDisplay>>`.
-//! b2cb26c authors one bottom-anchored story:
+//! 96472ac authors one bottom-anchored story:
 //!
 //! ```text
 //! <<VolumeDisplay>>   Volume Shadow
@@ -17,7 +17,7 @@
 //!     two-line titles, and moves up with the extra title line;
 //!   * the last title line and the author line keep their baseline gap;
 //!   * the volume text stays vector/extractable;
-//!   * a design created from the regressed `deea7b9` starter overlaps, and
+//!   * a design created from the regressed `244d404` starter overlaps, and
 //!     Reset to Default repairs it.
 //!
 //! The wraps need the real `designcraft-cli` and fixtures from
@@ -27,7 +27,7 @@
 //! The repair row also needs the old starter:
 //!
 //! ```text
-//! git show deea7b9:iriebook/resources/cover-starter.designcraft \
+//! git show 244d404:iriebook/resources/cover-starter.designcraft \
 //!   > /tmp/opencode/regressed-starter.designcraft
 //! ```
 //!

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Native M3.8 readiness journey at 7cc1123: one durable-record journey plus the two
+// Native M3.8 readiness journey at 30693b0: one durable-record journey plus the two
 // cheap assertions the handoff asked for (per-chapter isolation and Stop under a live
 // run). This is not a milestone seal.
 //

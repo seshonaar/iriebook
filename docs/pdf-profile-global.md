@@ -77,24 +77,24 @@ selection does not replace it.
 
 ## Sign-off status
 
-Scoped decomposition seal: issued for `e0babbb` (feature) and confirmed to carry
-through `50752fb` (persist-before-apply) and `cd85635` (observation cleanups).
-Coverage is `e0babbb` + `50752fb` + `cd85635` with contract docs
+Scoped decomposition seal: issued for `63c367b` (feature) and confirmed to carry
+through `7789459` (persist-before-apply) and `ba3f0bb` (observation cleanups).
+Coverage is `63c367b` + `7789459` + `ba3f0bb` with contract docs
 `docs/pdf-profile-global.md`. Evidence:
 `../devlogs/2026-12-09-pdf-profile-global-decomposition-review.md` (including the
-"Extension 50752fb" and "Extension cd85635" sections). It covers the
+"Extension 7789459" and "Extension ba3f0bb" sections). It covers the
 stable/volatile split, reasons for change, dependency direction, orchestration
 placement and boundary encapsulation. It does not cover correctness or E2E
 acceptance and is not a milestone seal.
 
-The reviewer's three non-blocking observations from the `e0babbb` review were
-closed in `cd85635`: one shared default constant, the dead
+The reviewer's three non-blocking observations from the `63c367b` review were
+closed in `ba3f0bb`: one shared default constant, the dead
 `PdfProfileState.available_profiles` removed, and `MetadataEditor` no longer
 seeds a retired `pdf` key. The contract's "Why" line was also softened to match
 the cover wrap's own print-profile picker.
 
 Scoped E2E/acceptance seal: issued for the integrated production tree
-`cd85635` with the test-only commit `5b64ec1 test(e2e): accept the global PDF
+`ba3f0bb` with the test-only commit `89807c9 test(e2e): accept the global PDF
 profile`. Two clean-worktree runs at that test commit cover the fresh default,
 the Bookbite selection, a local publish that ignores a retired per-book
 `pdf.active_profile` and writes a 148 x 210 mm Bookbite PDF, the inherited book
@@ -102,7 +102,7 @@ tab, single and two-book Google Docs syncs, byte-identical legacy profile
 artwork, the cover profile ISBN (existing ISBN journey re-run green), and a real
 relaunch restoring Bookbite from the saved session. Evidence:
 `../devlogs/2026-12-09-pdf-profile-global-acceptance.md` and the
-`2026-12-09-pdf-profile-global-*-5b64ec1` logs. It does not replace the
+`2026-12-09-pdf-profile-global-*-89807c9` logs. It does not replace the
 decomposition verdict and is not a milestone seal.
 
-Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
+Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.

@@ -5,7 +5,7 @@
 //! behaviour that the ui-common lifecycle seam will build on. Association,
 //! usage, and panel rows are added when that seam compiles.
 //!
-//! Contract: `docs/cover-design-library.md` (`ab0b931` / `760a4b0`).
+//! Contract: `docs/cover-design-library.md` (`f8de036` / `e8e181f`).
 
 use iriebook::resource_access::design_library::{CoverDesignLibrary, DESIGNS_DIR};
 use iriebook::utilities::hash::sha256_hex_bytes;

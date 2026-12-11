@@ -4,7 +4,7 @@ Status: dormant since 2026-12-05.
 
 The translation publication-readiness surface is
 `iriebook-tauri-ui/src/components/editor/PublicationPanel.tsx`. Commit
-`6ba0026` removed its only mount point, the **Publication readiness** details
+`2385d29` removed its only mount point, the **Publication readiness** details
 box in the book viewer. The component, its rules, and its
 `translation.publication.*` strings remain together.
 

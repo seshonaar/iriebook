@@ -14,14 +14,14 @@ Contract and volatility placement: `cover-design-library.md`. The output-first
 ordering, the two PDF profiles, per-profile freshness, and the wrap geometry
 from the closed slice remain valid.
 
-Implemented (`07da9ba`…`22c0978`): workspace design storage and lifecycle,
+Implemented (`5de4049`…`d6f09cc`): workspace design storage and lifecycle,
 association by name, usage discovery, thumbnail cache, the two image slots with
 the engine placement rule, staged raw artwork (`cover-art.jpg` / `cover.jpg`
 fallback / `cover-wrap.jpg`) with snapshot and preview digests, design import,
 version-2 config with a pre-release refusal, and the Cover designs tab.
-Decomposition approved at `71438c9`.
+Decomposition approved at `1c74ce8`.
 
-Acceptance: A/F committed at `23ae95c` (15/15); the slot and artwork rows pass
+Acceptance: A/F committed at `e823303` (15/15); the slot and artwork rows pass
 25/25 with the real CLI at the integrated revision, the panel suite 21/21, the
 React widget suite 322/322, and core/ui-common 1126/201. The maintainer sealed
 with the committed evidence plus these integrated runs; a fresh E2E statement
@@ -37,36 +37,36 @@ removing a raw picture never deletes it. The resolver returns
 `ArtworkRef { path, origin: Raw | EffectiveFallback }`, so the panel maps the
 origin instead of re-deriving fallback from a filename.
 
-Commits: `be3dd40` core install/clear, `a83b8e4` panel and commands, `ef848ef`
-docs, `0182057` in-app design-name dialogs, `d84f0ba` shared atomic writer and
-artwork origin, `7b78928` asset-protocol preview fix. E2E accepted the flow at
-`ef848ef` plus test-only `ae44d0c` (`cover_artwork_acceptance` 8/8, panel 21/21,
-design 25/25), then re-pinned the scoped seal at `d84f0ba` and verified it at
-`ed567e7` (docs-only delta): 8/8, 25/25, 21/21. The decomposition reviewer
+Commits: `5ffa619` core install/clear, `0f4c618` panel and commands, `de91194`
+docs, `db76ca4` in-app design-name dialogs, `0a54470` shared atomic writer and
+artwork origin, `1646dc0` asset-protocol preview fix. E2E accepted the flow at
+`de91194` plus test-only `30db13b` (`cover_artwork_acceptance` 8/8, panel 21/21,
+design 25/25), then re-pinned the scoped seal at `0a54470` and verified it at
+`6366152` (docs-only delta): 8/8, 25/25, 21/21. The decomposition reviewer
 closed both findings and granted unconditional scoped approval for
-`ef848ef..d84f0ba`; review record:
+`de91194..0a54470`; review record:
 `../devlogs/2026-12-03-designcraft-covers-artwork-install-review.md`.
 
 The native preview fix corrected Tauri's Unix asset scope, which refused the
 dot-directory `.iriebook` and left a broken-image placeholder. E2E re-pinned the
-scoped acceptance at `7b78928`: 8/8, 25/25, 21/21, config test 1/1, accepting
+scoped acceptance at `1646dc0`: 8/8, 25/25, 21/21, config test 1/1, accepting
 the running-dev-app screenshot as supplementary native evidence (replay stays
-waived). Verification at `d84f0ba`: core 1137, ui-common 207, frontend 328,
+waived). Verification at `0a54470`: core 1137, ui-common 207, frontend 328,
 workspace tests and Clippy green. Both scoped seals cover the refactor; no push
 or merge.
 
-The generated front preview opens the shared zoom/pan viewer (`de718de`,
-presentation-only). E2E verified it at `de718de`: CoverPanel 13/13 including the
+The generated front preview opens the shared zoom/pan viewer (`304b462`,
+presentation-only). E2E verified it at `304b462`: CoverPanel 13/13 including the
 zoom row, full frontend 329/329. No new acceptance row or contract re-pin; the
-picture-flow acceptance stays anchored at `7b78928`.
+picture-flow acceptance stays anchored at `1646dc0`.
 
-Print setup now starts from industry values (`9b8dce0`): profile trim and
+Print setup now starts from industry values (`bebdeaf`): profile trim and
 printer label, Draft2Digital 3.175 mm or Bookbite 3 mm bleed, 2.5 mm fold
 safety and 6 mm minimum spine lettering. Bookbite's spine starts at a
 0.1334 mm leaf caliper with a 1 mm allowance, fitted to the publisher's
 343-page (23.9 mm) and 447-page (30.8 mm) cover PDFs; Draft2Digital keeps
 0.1/0.5 until its own sample exists. E2E aligned the per-profile values at
-`4850d41`: panel 21/21, `print_defaults` 6/6, design 25/25, artwork 8/8. An
+`8c702a3`: panel 21/21, `print_defaults` 6/6, design 25/25, artwork 8/8. An
 unconfigured profile therefore shows a usable form instead of
 blanks. Paper, cover stock, and finish are not asked: they are provenance-only
 strings and do not drive geometry. The final page count is
@@ -87,7 +87,7 @@ supplied full image was installed via `cover_artwork::install`; its original
 small JPEG profile is stripped by that path, which also avoids a DesignCraft
 X-4 rejection. Probe artifacts are outside the repository.
 
-Narrow spines exposed two engine mistakes (`184045b`): when the trim changed,
+Narrow spines exposed two engine mistakes (`9ab0685`): when the trim changed,
 the spine fit used the authored spine scaled by the trim ratio instead of the
 requested spine width; and a pure spine-width change shifted the rendered
 frames without shifting the frames the safety check inspected. The fit now
@@ -96,11 +96,11 @@ before its fit, in renderer order. The default fold safety is 2.5 mm because
 the starter's frames already carry their own margins. Re-probe of the 300-page
 Romanian edition: 15.5 mm spine, PDF/X-4 900 × 612.283 pt (317.5 × 216 mm),
 valid; the same setup at 5 mm fold safety is refused with the frame overflow
-shown in the error. E2E accepted the 2.5 mm default at `3ba16f0`: panel 21/21,
-design 25/25, artwork 8/8, and the acceptance was rechecked at `ebb18fa`
+shown in the error. E2E accepted the 2.5 mm default at `39cefde`: panel 21/21,
+design 25/25, artwork 8/8, and the acceptance was rechecked at `1353344`
 (comment-only delta). Evidence:
 `../devlogs/2026-12-04-narrow-spine-acceptance.md`. Decomposition approved
-`184045b..ebb18fa` with no open findings; the transform-order note closed when
+`9ab0685..1353344` with no open findings; the transform-order note closed when
 `WrapTransformPlan` documented the application order as part of the neutral
 contract and `fit_spine_frames` pointed at it. No push or merge.
 
@@ -114,22 +114,22 @@ adapter's CLI argument and the snapshot key (`pdf_x_1a`), and a validation
 label other than PDF/X-1a:2003 is refused. Older `pdf_x_4` exports correctly
 report out of date. The ebook front is unchanged. Probe of
 the 300-page Bookbite edition: PDF/X-1a:2003, DeviceN 4/CMYK images, valid,
-900 × 612.283 pt, about 23 MB. E2E accepted the CMYK contract at `d972bbd`,
-re-pinned the token refactor at `614518c`, then re-pinned the label tightening
-at `bd10683`: panel 21/21, design 25/25, artwork 8/8. Decomposition approved
-`ff51d95..bd10683` with no open findings; the X-1a-only predicate closed the
+900 × 612.283 pt, about 23 MB. E2E accepted the CMYK contract at `63fb144`,
+re-pinned the token refactor at `8caa393`, then re-pinned the label tightening
+at `7b7e4ef`: panel 21/21, design 25/25, artwork 8/8. Decomposition approved
+`cb48bbb..7b7e4ef` with no open findings; the X-1a-only predicate closed the
 factual note. Evidence:
 `../devlogs/2026-12-04-cmyk-x1a-acceptance.md`.
 
-E2E aligned the unconfigured-profile row at `5ec312d` (test-only): the per-
+E2E aligned the unconfigured-profile row at `209b745` (test-only): the per-
 profile `setup` is now asserted to carry the industry defaults and `None` page
-count when no profile PDF exists. At `5ad42ba` + `5ec312d`: panel acceptance
+count when no profile PDF exists. At `a6789c8` + `209b745`: panel acceptance
 21/21, design 25/25, artwork 8/8. Evidence:
 `../devlogs/2026-12-04-print-defaults-acceptance.md`. E2E re-pinned the scoped
-acceptance at `bf8eceb` and verified it at `57479cd` (docs-only delta): panel
+acceptance at `d9ae19c` and verified it at `3f2de66` (docs-only delta): panel
 21/21 and `print_defaults` 5/5; native replay was not needed for the
 behavior-preserving move. Decomposition approved unconditionally for
-`9b8dce0..bf8eceb`; the reviewer's bleed note closed when
+`bebdeaf..d9ae19c`; the reviewer's bleed note closed when
 `PdfPageProfile::default_bleed_mm` took the per-profile facts and
 `print_defaults` kept only operator-editable values. No push or merge.
 
@@ -146,24 +146,24 @@ behavior-preserving move. Decomposition approved unconditionally for
   centers it; the starter's marked front artwork fills the panel and bleed.
   The adapter applies the plan and checks merged stories after transformation.
   EPUB retains the authored crop. The legacy unscoped wrap stays readable.
-- Production revision: `c0b941c`. Build and Clippy passed for the workspace;
+- Production revision: `ce36596`. Build and Clippy passed for the workspace;
   317 React tests and the frontend build passed; real DesignCraft CLI
   renders validated PDF/X-4 at both trims. Workspace-wide tests hit existing
   translation checkpoint clone failures outside the cover flow. Implementation
   evidence: `../devlogs/2026-12-01-cover-output-flow-verification.md`.
-- Scoped acceptance at `c0b941c` / tests `056dcda`: 29 real-CLI seam checks
+- Scoped acceptance at `ce36596` / tests `a49378b`: 29 real-CLI seam checks
   passed, including independent PDF/X-4 artifacts and freshness. React
   covered the output selector. Native scripts were updated but not replayed.
   Evidence: `../devlogs/2026-12-01-cover-output-flow-acceptance.md`.
-- Decomposition review of `c0b941c` requested two corrections. Production
-  `054e706` makes the profile dimensions numeric and moves the crop-to-fill
+- Decomposition review of `ce36596` requested two corrections. Production
+  `8d55c25` makes the profile dimensions numeric and moves the crop-to-fill
   frame name and fact into the neutral template vocabulary. It also moves
   authored trim derivation into the geometry engine, used by production and
   the real renderer test. Review:
   `../devlogs/2026-12-01-designcraft-covers-output-first-review.md`.
   The decomposition reviewer confirmed both conditions and scoped approval
-  at `054e706`. The acceptance reviewer reran the full real-CLI suite at
-  `054e706` / tests `056dcda` (29 passed, 0 failed), plus three
+  at `8d55c25`. The acceptance reviewer reran the full real-CLI suite at
+  `8d55c25` / tests `a49378b` (29 passed, 0 failed), plus three
   profile-dimension tests, and confirmed scoped acceptance. Both scoped
   approvals are recorded; this closes the output-first cover flow slice.
 
@@ -471,12 +471,12 @@ owed. No native run starts before that handoff.
 - First implementation handoff: print geometry with tests, then DesignCraft
   adapter and resource tests. Follow with the book-local workflow and UI
   integration; send a native readiness handoff once controls work.
-- First implementation slice landed in `499ee67`: pure paperback geometry and the
+- First implementation slice landed in `f36822b`: pure paperback geometry and the
   injected DesignCraft inspection/resource checks, with 15 geometry tests and 12
   adapter tests. See `../devlogs/2026-12-01-designcraft-covers-first-slice.md`.
   The exploratory proof template was not contract-compliant; a scratch contract
   fixture later cleared that development blocker (see below).
-- Ebook front render slice landed in `e274e7a`: staged self-contained copy,
+- Ebook front render slice landed in `be81669`: staged self-contained copy,
   `data.source.remove` to drop the authoring CSV link, `file.saveACopy` with
   `embedLinks`, inline merge rows with explicit empty optional keys, native
   bleed-inclusive PNG export, and the pure front-trim crop rectangle. A real CLI
@@ -501,7 +501,7 @@ owed. No native run starts before that handoff.
   covers, export failure/last-good state, and freshness rendering are implemented.
   Durable storage now owns writer serialization and local ignore rules, and the
   pinned Cover panel controls exist. A scoped native journey passed on an
-  overlapping revision (handoff `19f1aac`, test-only `51c3b8b`), but it has no
+  overlapping revision (handoff `36724c5`, test-only `b31a56a`), but it has no
   pinned SHA and was not a seal. Later pinned native evidence supersedes it.
 - Coordinator clarification integrated: observed EPUB and PDF precedence is the
   book-root `cover.jpg`; PDF profiles carry no artwork and no profile override
@@ -529,25 +529,25 @@ owed. No native run starts before that handoff.
   the export state uses `never_exported`; and storage now records
   printer/interior/cover labels, binding, PDF standard, geometry version, and
   render-contract version in the snapshot.
-- E2E headless acceptance at `a67f7f3` passed with no native run and no integrated seal; the coordinator independently confirmed the same evidence. The run covered real CLI-authored A36/A54/B fixtures, ordered guides, named groups, inline base64 source with zero CSV files, merge uses, preflight separation (including emptyText vs overset), unchanged master hash, and front crops `864 × 1296` pixel-identical across A36/A54. The overset case proved only that the CLI renders/exports a PNG with overset: B's long title also overflowed the front, so it does not demonstrate print-only overset and A4 remains unproven. The corrected plan requires B to keep a short front title with forced overset confined to the back blurb or a separately constrained spine, and A4 asserts the front rendered from a print-only-overset wrap is pixel-identical to the clean A front. Evidence: `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`. Actionable finding: artwork density must be declared; the same PNG at 72 ppi clipped while 300 ppi was stable. The contract now records this authoring fact and print acceptance preserves effective PPI reporting. That run predates the manager/UI slice; current-HEAD seam acceptance is requested.
+- E2E headless acceptance at `c44ff69` passed with no native run and no integrated seal; the coordinator independently confirmed the same evidence. The run covered real CLI-authored A36/A54/B fixtures, ordered guides, named groups, inline base64 source with zero CSV files, merge uses, preflight separation (including emptyText vs overset), unchanged master hash, and front crops `864 × 1296` pixel-identical across A36/A54. The overset case proved only that the CLI renders/exports a PNG with overset: B's long title also overflowed the front, so it does not demonstrate print-only overset and A4 remains unproven. The corrected plan requires B to keep a short front title with forced overset confined to the back blurb or a separately constrained spine, and A4 asserts the front rendered from a print-only-overset wrap is pixel-identical to the clean A front. Evidence: `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`. Actionable finding: artwork density must be declared; the same PNG at 72 ppi clipped while 300 ppi was stable. The contract now records this authoring fact and print acceptance preserves effective PPI reporting. That run predates the manager/UI slice; current-HEAD seam acceptance is requested.
 - Manager tests now pin the separation the headless run flagged: an ebook front with `oversetStories = 2` still crops to a decodable `864 × 1296` image, while the same print-only overset blocks wrap export with `overset`. A PNG emitted for an overset document is not treated as proof that the printed front is valid.
 - Compiled seam cleared: `cover_panel::production_workflow()` exposes the real adapter composition used by AppState, so acceptance can run the Rust manager against a real fixture instead of staying command-level.
 - Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → gated wrap preview → PDF/X-4 export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
-- Independent production seam baseline PASS 2/2 at `ca666dd` (E2E test-only `438d28e`): setup/preview/adoption/wrap export/PDF-X-4/freshness pass case plus SAFE spine-safety refusal. Evidence: `../devlogs/2026-12-01-designcraft-covers-seam-acceptance.md`. This is a baseline only; it does not close the integrated findings. Production is now at `3f4c48e`.
-- The initial native pass overlapped production edits (`19f1aac` handoff,
-  test-only `51c3b8b`) and served as baseline only. Its page-count and adoption
+- Independent production seam baseline PASS 2/2 at `9199fa3` (E2E test-only `b831f46`): setup/preview/adoption/wrap export/PDF-X-4/freshness pass case plus SAFE spine-safety refusal. Evidence: `../devlogs/2026-12-01-designcraft-covers-seam-acceptance.md`. This is a baseline only; it does not close the integrated findings. Production is now at `b63b650`.
+- The initial native pass overlapped production edits (`36724c5` handoff,
+  test-only `b31a56a`) and served as baseline only. Its page-count and adoption
   findings were fixed, and `invalid_config` now renders an error-only panel.
   Baseline evidence: `../devlogs/2026-12-01-designcraft-covers-native-acceptance.md`.
   The settled native run is recorded under the independent acceptance seal below.
 - Final integration hardening: the wrap transform plan now carries front/spine target IDs plus the background ID and its authored-to-target bounds, so the adapter applies the plan without selecting any target itself. Transform selection is authored-only, so unnamed spine safety facts are checked but never moved. Export commit verifies the on-disk config still equals the config the render began with, then publishes the PDF and last-export snapshot under one writer lock, restoring the previous PDF if the config write fails. A conflict surfaces the distinct `export_conflict` code; a pending marker recovers an interrupted first export on the next commit. Desktop adoption uses the approved preview SHA-256 content identity and refuses changed bytes. E2E's real-CLI acceptance passes 13/13 at this revision.
 - Unnamed grouped spine text retained: the adapter keeps unnamed text-frame children under a named spine group with an `unnamed text frame #<id>` diagnostic name, while transform selection still moves only the named group. Regression builds a named spine group with an unnamed wide child and asserts the engine safe-area check reports it.
 - Group-seam hardening landed: `TemplatePanelFact` carries `is_group` and an optional object id; the adapter translates the exact wire kind, and `engines::print_cover::role_move_targets`/`transform_move_ids` own the one-level group/frame policy and the id requirement beside transform planning. A selected object without an id fails the transform clearly instead of targeting id zero or being skipped. This closes the last transform-path reference back to the DesignCraft inspection type.
-- Integrated review corrections landed in `91188b4`: the manager no longer performs artifact I/O (`cover_artifacts` owns preview/export directories, front crop, atomic publish and temp discard); the adapter reports warning classes plus merged `story.get` overset and the manager owns the finished-export gate; `InteriorFactsSource` is injected (`OperatorInteriorFacts` first, PDF reader later); composition moved to `cover_composition` with an explicit executable path; adoption uses the approved preview path (latest preview only as a compatibility fallback); the operator page count is persisted in config so a changed count makes an export stale; setup validation is centralized and reports `invalid_setup`; and `CoverExportResult` no longer carries a hardcoded freshness string. A real CLI `OVERSET` probe with a seeded `blurb.md` now returns `overset` and leaves the last good export untouched; E2E's OVERSET journey must seed that blurb file.
-- Storage follow-up landed in `c92ec4b` (shared lock primitive extracted for translation and cover state; cover supplies only exports/previews/stages rules): `cover_store` owns a `.write.lock` with immediate busy refusal, writes local `.gitignore` rules on first folder use, syncs the parent after atomic rename, and composes the export snapshot's print setup via serde flatten so every setup field participates in freshness while the version-1 JSON stays flat, and keeps output-standard/geometry/render-contract versions only in the snapshot. A real-git check proves config/template remain trackable while exports/previews/stages/lock are ignored. The optional snapshot composition follow-up is therefore taken without a schema change.
+- Integrated review corrections landed in `c16d8d5`: the manager no longer performs artifact I/O (`cover_artifacts` owns preview/export directories, front crop, atomic publish and temp discard); the adapter reports warning classes plus merged `story.get` overset and the manager owns the finished-export gate; `InteriorFactsSource` is injected (`OperatorInteriorFacts` first, PDF reader later); composition moved to `cover_composition` with an explicit executable path; adoption uses the approved preview path (latest preview only as a compatibility fallback); the operator page count is persisted in config so a changed count makes an export stale; setup validation is centralized and reports `invalid_setup`; and `CoverExportResult` no longer carries a hardcoded freshness string. A real CLI `OVERSET` probe with a seeded `blurb.md` now returns `overset` and leaves the last good export untouched; E2E's OVERSET journey must seed that blurb file.
+- Storage follow-up landed in `ecb9405` (shared lock primitive extracted for translation and cover state; cover supplies only exports/previews/stages rules): `cover_store` owns a `.write.lock` with immediate busy refusal, writes local `.gitignore` rules on first folder use, syncs the parent after atomic rename, and composes the export snapshot's print setup via serde flatten so every setup field participates in freshness while the version-1 JSON stays flat, and keeps output-standard/geometry/render-contract versions only in the snapshot. A real-git check proves config/template remain trackable while exports/previews/stages/lock are ignored. The optional snapshot composition follow-up is therefore taken without a schema change.
 - Cover desktop slice landed: `iriebook-ui-common::cover_panel` resolves settings, observed precedence, last-export facts and freshness for the panel; thin Tauri commands (`coverPanelState`, `coverSaveSetup`, `coverPreviewFront`, `coverAdoptFront`, `coverPreviewWrap`, `coverExportWrap`) delegate to it; adoption refreshes the in-memory thumbnail only after the core write succeeds; and the React Cover panel renders the pinned locators, observed state facts, and typed `data-error-code` surface. Wrap orchestration now consumes typed `InteriorFacts` and refuses an interior trim that disagrees with the saved cover trim.
 - Cover manager hardening landed: typed workflow error codes (`missing_template`, `unreadable_template`, `missing_executable`, `overset`, `spine_safety`, `resource_failure`, `render_failed`, `export_failed`), an engine-owned spine-frame safe-area check on the wrap path, a gated wrap preview that never records an export, and adapter-classified wrap warnings so warning-only `emptyText` notices do not block a finished export.
 - Cover workflow manager landed: ebook front preview crops the native bleed PNG, explicit adoption calls `file::replace_cover_image`, and wrap export gates preflight/overset/PDF validation, keeps the last good export, and saves the typed freshness snapshot.
-- Real wrap render landed in `1e52d6b`: neutral page/role/guide transform plan, page setup, role shifts, background resize, guide move, PDF/X-4 export, and CLI validation. The contract fixture produced a valid PDF; the export reported one overset warning for the manager gate, so no finished-export claim is made yet.
+- Real wrap render landed in `eb86c60`: neutral page/role/guide transform plan, page setup, role shifts, background resize, guide move, PDF/X-4 export, and CLI validation. The contract fixture produced a valid PDF; the export reported one overset warning for the manager gate, so no finished-export claim is made yet.
 - Book-local cover storage landed: versioned `config.json`, atomic writes,
   book-relative template copy with SHA-256 identity, verified template loading
   that requires a regular file and refuses symlinks or escapes, and the pure
@@ -557,25 +557,25 @@ owed. No native run starts before that handoff.
   new field participates structurally; there is no hand-written comparator. The
   storage keeps generated exports separate from the ebook and print-profile
   artwork.
-- E2E readiness matrix updated at `b4aded3`; later work closed its gaps: controls
+- E2E readiness matrix updated at `cf81fb8`; later work closed its gaps: controls
   and commands implemented, storage/manager wired, `InteriorFacts` typed, and
   state facts/error codes rendered. Real-CLI headless acceptance is no longer
-  "on request". Round 1 at `a67f7f3` covered fixture inspection, preflight,
+  "on request". Round 1 at `c44ff69` covered fixture inspection, preflight,
   grouped items, merge uses and front crops, but left print-only overset
-  isolation unproven and storage outside its scope. Round 2 at `2c12b8c`
-  (fixture fixes in test-only `e038acd`: image placement must use x/y/width,
+  isolation unproven and storage outside its scope. Round 2 at `04abda6`
+  (fixture fixes in test-only `868903b`: image placement must use x/y/width,
   B's collapsed spine was corrected, and A's spine frames were brought inside
   fold safety) confined overset to the back, proved byte-identical front crops
   under print-only overset on art-covered fronts, and showed nested named spine
   bounds reaching the engine safe-area check. Finding recorded in the contract:
   a named spine group is enough; unnamed text-frame children are now retained
   with an ID-based diagnostic name so the per-frame safety check cannot hide
-  them. Root transform selection still uses named groups or named frames. Round 3 at `e038acd` passed for
+  them. Root transform selection still uses named groups or named frames. Round 3 at `868903b` passed for
   config/template persistence and containment, all four freshness states, the
-  real grouped front render, and engine spine safety, re-run at `7ff79ed`. Its
+  real grouped front render, and engine spine safety, re-run at `73010c1`. Its
   scope excluded an actual exported PDF, adoption/manager/UI, writer locking and
-  ignore rules, and the unnamed-spine-child fix. Those were added later (`9dac62e`
-  / `c92ec4b` lock and ignore, `91188b4` manager/UI, `df4714d` unnamed children),
+  ignore rules, and the unnamed-spine-child fix. Those were added later (`1afc5c6`
+  / `ecb9405` lock and ignore, `c16d8d5` manager/UI, `9348888` unnamed children),
   with final coverage recorded in the acceptance seal below. Evidence:
   `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`,
   `../devlogs/2026-12-01-designcraft-covers-headless-round2.md`, and
@@ -588,7 +588,7 @@ owed. No native run starts before that handoff.
   roles, placeholder insertion, group checks, story overset evidence, and final
   inline merge. No open CLI questions remain. Headless rounds 1-3 are recorded
   above; pinned native evidence is recorded in the final acceptance below.
-- Fixture gate cleared by the E2E-owned generator at `ba913ee` (test-only): A/B/SAFE
+- Fixture gate cleared by the E2E-owned generator at `12c50ab` (test-only): A/B/SAFE
   cover named roles, exactly two ordered vertical fold guides, the five merge
   fields with uses 2/2/1/1/1, embedded art with no refused link, and a short
   front title with overset confined to the back blurb; SAFE exercises a spine
@@ -598,40 +598,40 @@ owed. No native run starts before that handoff.
   follow-up for post-merge print-only overset/front equality and grouped SAFE
   geometry instead of re-running the duplicate fake suite. No native run or seal.
 - Scoped decomposition approval has two recorded steps: seam clearance at
-  `59b11a0`/`a67f7f3` for R1–R4 and N1–N3, then the seven-item decision at
-  `2c12b8c` (reconfirmed at `eb98790`) covering R1–R4 and N1–N4, including the
+  `a00f93e`/`c44ff69` for R1–R4 and N1–N3, then the seven-item decision at
+  `04abda6` (reconfirmed at `4c8248b`) covering R1–R4 and N1–N4, including the
   snapshot comparison and grouped-children parsing. This is **not** the milestone
-  seal. Later refinements (`e764097`/`bfcc30c` grouped children, `c17ccdd`
-  snapshot/symlink hardening, `eb98790` PrintCoverError conformance) are within
+  seal. Later refinements (`4b60380`/`8b3b257` grouped children, `acf8e3b`
+  snapshot/symlink hardening, `4c8248b` PrintCoverError conformance) are within
   the approved architecture. The workflow manager and UI landed at
-  `91188b4`/`6c46885`; the coordinator records their scoped decomposition
-  approval there, reconfirmed in the `df4714d` review.
-- **Decomposition seal: complete for production `0aca2a5`.** Approval chain:
-  seam clearance at `a67f7f3`; seven-item decision at `2c12b8c`/`eb98790`;
-  manager/UI at `91188b4`/`6c46885` (reconfirmed `df4714d`); transform plan and
-  export commit at `26393aa`; adoption identity and export path at `c028f21`,
-  hardened at `0aca2a5`. The transform/export storage close-out is
+  `c16d8d5`/`5345ce1`; the coordinator records their scoped decomposition
+  approval there, reconfirmed in the `9348888` review.
+- **Decomposition seal: complete for production `4db873c`.** Approval chain:
+  seam clearance at `c44ff69`; seven-item decision at `04abda6`/`4c8248b`;
+  manager/UI at `c16d8d5`/`5345ce1` (reconfirmed `9348888`); transform plan and
+  export commit at `23efc32`; adoption identity and export path at `00d73bf`,
+  hardened at `4db873c`. The transform/export storage close-out is
   `../devlogs/2026-12-01-designcraft-covers-transform-storage-closeout.md`; the
   final seam record is `../devlogs/2026-12-01-designcraft-covers-final-seams.md`.
-  The preview cache-buster cleanup was applied in `533478f`: the panel now
+  The preview cache-buster cleanup was applied in `90d14dd`: the panel now
   reuses `cover_artifacts::preview_revision`; SHA-256 remains the approval
   identity.
-- **Independent acceptance seal: approved for production `0aca2a5`, cleanup
-  revision `533478f` (= `0aca2a5` + the pre-approved mtime-helper cleanup), with
-  the acceptance test at `fae668f`.** The final real-CLI workflow suite passed
+- **Independent acceptance seal: approved for production `4db873c`, cleanup
+  revision `90d14dd` (= `4db873c` + the pre-approved mtime-helper cleanup), with
+  the acceptance test at `1380209`.** The final real-CLI workflow suite passed
   16/16, and the independent cover-store recovery run passed 17/17. The new
   adoption row replaces the preview after verification and confirms that the
   approved image is adopted and legacy profile artwork is untouched. Recovery
   checks exercised orphan cleanup, marker retention on failed rollback, and
   both committed and uncommitted interrupted exports. The pinned native
-  journeys at `3f4c48e` cover the unchanged Cover panel controls and state
+  journeys at `b63b650` cover the unchanged Cover panel controls and state
   (`../devlogs/2026-12-01-designcraft-covers-corrections-acceptance.md`).
-- Independent acceptance was **reaffirmed at cleanup revision `533478f`** after
+- Independent acceptance was **reaffirmed at cleanup revision `90d14dd`** after
   all 17 real-CLI workflow checks passed. The native evidence was carried
   forward without replay.
 - **Milestone complete on `feat/designcraft-covers`.** The integrated
-  decomposition seal covers `0aca2a5`; independent acceptance also covers the
-  non-blocking cleanup at `533478f`. No push or merge was performed.
+  decomposition seal covers `4db873c`; independent acceptance also covers the
+  non-blocking cleanup at `90d14dd`. No push or merge was performed.
 - **Bundled cover starter (post-milestone slice, seals pending).** The starter
   is a compiled resource (`iriebook/resources/cover-starter.designcraft`), not
   book data. The Cover panel offers **Create cover template** only when the book
@@ -654,7 +654,7 @@ owed. No native run starts before that handoff.
   bleed. The ebook front crop instead derives the bleed actually rendered by the
   template (`rendered_bleed_mm`), so a later printer-bleed change cannot shift
   or clip the ebook cover.
-- **Starter restyled to the reference composition (`9478e8a`).** Full-bleed
+- **Starter restyled to the reference composition (`269af48`).** Full-bleed
   front, Cinzel gold caps, a Playfair Display SC author, a tracked title, a
   `VolumeDisplay` line with raw-volume fallback, and an ivory Noto Serif back
   blurb. The reference's literal `CARTEA` label is not inferred; the guide
@@ -662,11 +662,11 @@ owed. No native run starts before that handoff.
   Canva PDF supplied the exact fonts and type scale. The
   fixture generator already binds Series/Volume once each, so the updated
   field-use assertion matches the contract. Independent acceptance was
-  reaffirmed at production `9478e8a` (HEAD `ebe222a`, test-only comment fix):
+  reaffirmed at production `269af48` (HEAD `41b901b`, test-only comment fix):
   the four starter rows and conformance pass, and the visual comparison was
   checked. Production-owner review also confirmed the restyled asset and
   generator at the same revision; no production code changed. No native replay.
-- **Starter fonts matched to the Canva proof (`8f55093`).** The Canva PDF (1200 × 1920)
+- **Starter fonts matched to the Canva proof (`f982323`).** The Canva PDF (1200 × 1920)
   names Cinzel Regular/Bold and Playfair Display SC; both are OFL. The starter
   uses Cinzel for the series, volume, and title and Playfair Display SC for the
   author, with Noto Serif for the blurb. Sizes and positions were scaled from
@@ -677,17 +677,17 @@ owed. No native run starts before that handoff.
   generic command. Verification: core 1090/4 ignored, ui-common 362, Tauri 5,
   conformance, and all eight acceptance rows; the Arch installer dry run
   installs the bundled fonts. Scoped E2E acceptance was issued at production
-  `8f55093` / test `71be4fa`: the starter asserts Cinzel Regular/Bold, Playfair
+  `f982323` / test `bc0a84d`: the starter asserts Cinzel Regular/Bold, Playfair
   Display SC Regular, and Noto Serif Regular all resolve; preview remains
-  864 × 1296. Production-owner review confirmed at `8f55093`; the macOS
-  installer now copies the fonts directly into `~/Library/Fonts` at `9205f30`,
+  864 × 1296. Production-owner review confirmed at `f982323`; the macOS
+  installer now copies the fonts directly into `~/Library/Fonts` at `a45e7c9`,
   removing the subfolder dependency (script-only follow-up, no Rust change).
   The front title's approach to the trim's right edge is recorded as a
   non-blocking design note.
   The AppImage build does not yet install these fonts; until it does, an
   AppImage user must copy the bundled `*.ttf` files to their user font folder.
   This is a distribution follow-up, not a rendering-contract change.
-- **Starter look matched to the Canva proof (`cd227b8`).** The title and series are
+- **Starter look matched to the Canva proof (`b8a4f19`).** The title and series are
   stroke-only gold, as in the PDF (`fill: [None]`). The title uses 2.6 pt of
   `#ffcc53`, tracking 0, raised above the earlier position; the series uses
   17.5 pt Cinzel, 0.9 pt of `#ffcc53`, and mixed-case small caps so
@@ -699,12 +699,12 @@ owed. No native run starts before that handoff.
   few RGB points. The shadow layers add one merge-field use each
   (`VolumeDisplay` 2, `Author` 3); both contract tests were updated. Verification:
   core starter conformance and the UI-common starter acceptance row pass.
-  Decomposition scope-check at `cd227b8` found no concern: the shadow layers are
+  Decomposition scope-check at `b8a4f19` found no concern: the shadow layers are
   composition (the front group carries both), role detection ignores the
   `* Shadow` names, and the field-use updates are data. The reviewer noted the
   exact-use assertions now encode cosmetic detail, a non-blocking test-owner
   observation. Production-owner review confirmed and E2E scoped acceptance
-  issued at `cd227b8`; the visual proof, exact fonts, and field-use assertions
+  issued at `b8a4f19`; the visual proof, exact fonts, and field-use assertions
   are recorded. This is asset-only scope, not a broader seal.
 - **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
   `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
@@ -720,17 +720,17 @@ owed. No native run starts before that handoff.
   older configs) and the blurb, so editing either marks the wrap out of date.
   Tests cover the parser, payload precedence, panel merge, freshness, and
   starter conformance.
-  Scoped decomposition was approved for `46b72ad` and confirmed to carry
-  through `dfe08b8` after Note 1 (edition-wins precedence) was applied; a direct
+  Scoped decomposition was approved for `79520d0` and confirmed to carry
+  through `3360ffd` after Note 1 (edition-wins precedence) was applied; a direct
   precedence test pins it.
   Verification: core lib 1090 passed / 4 ignored, ui-common 362, Tauri lib 5,
   real-CLI starter conformance, and the four starter rows. E2E accepted the
-  field bag at `dfe08b8` (tests `9029975`); the snapshot/freshness fix at
-  `32cdfcd` was reaffirmed there and re-pinned at `fdf5ca0`. Reserved-key
+  field bag at `3360ffd` (tests `524355f`); the snapshot/freshness fix at
+  `57a1fcc` was reaffirmed there and re-pinned at `49e40dc`. Reserved-key
   collisions are refused at parse time; the payload ordering is the defensive
   guard for programmatic callers. Review Note 2: the next cover-specific
   loader gets its own resource_access module rather than growing `file.rs`.
-- **Export freshness covers the full merge (`32cdfcd`).**
+- **Export freshness covers the full merge (`57a1fcc`).**
   `CoverMetadataSnapshot` now carries serde-defaulted `extras`; the panel's
   current snapshot loads metadata + blurb + `cover.yaml`, the same inputs as the
   render. Regression `export_freshness_tracks_cover_yaml_and_blurb` exports,
@@ -739,21 +739,21 @@ owed. No native run starts before that handoff.
   passed / 4 ignored, ui-common 362, Tauri 5, conformance, and all eight
   field-bag/starter acceptance rows (four cover.yaml including freshness, four
   starter). E2E scoped acceptance and production-owner review were both
-  reaffirmed at `32cdfcd`; the old blocker is closed. The reviewer's
-  `current_merge` note was applied at `fdf5ca0`: preview and freshness share
+  reaffirmed at `57a1fcc`; the old blocker is closed. The reviewer's
+  `current_merge` note was applied at `49e40dc`: preview and freshness share
   one metadata + blurb + cover.yaml builder, `merge_fields` adds validation,
   and `export_state` projects the same merge. The refactor is behavior-neutral
   for readable metadata; the only edge is that a metadata load failure now
   propagates through `export_state` instead of being swallowed into the default,
   while absence still yields the empty snapshot. The reviewer confirmed the
-  `32cdfcd` approval carries through `fdf5ca0`; production-owner review
+  `57a1fcc` approval carries through `49e40dc`; production-owner review
   confirmed it, and E2E re-pinned there.
 - Verification for the starter slice: core lib 1084 passed / 4 ignored;
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
   inspected the shipped template (four roles, all five merge fields with
   `Title` 2, `Series` 1, `VolumeDisplay` 2, `Author` 3, and `Blurb` 1, embedded
-  links, six-by-nine conformance). The independent acceptance run at `2eb7299` passed
+  links, six-by-nine conformance). The independent acceptance run at `a0697eb` passed
   4/4 headless, including a 5 mm printer bleed: the ebook front stayed
   864 × 1296 and the wrap validated PDF/X-4 at 946.35 × 676.35 pt
   ((2 × 152.4 + 19.05) + 2 × 5 mm). A separate 25.4 mm-spine smoke run produced
@@ -761,19 +761,19 @@ owed. No native run starts before that handoff.
   is printer-bleed-only: the authored template bleed is replaced, never added.
   The pre-existing
   `translation_drafts::pending_branch_and_refresh_evidence_survive_real_git_clone`
-  failure reproduces at `07e5f7d` in a clean worktree and is unrelated.
-- Scoped decomposition approval for `2eb7299` (production `524c6e4`/`3744bd4`)
+  failure reproduces at `05f5e7a` in a clean worktree and is unrelated.
+- Scoped decomposition approval for `a0697eb` (production `9a771c2`/`2191739`)
   is recorded in
   `../devlogs/2026-12-01-designcraft-covers-starter-bleed-review.md`. Its two
-  notes were applied in `6a465b5`: `can_create_starter` is now the single
+  notes were applied in `b8bd402`: `can_create_starter` is now the single
   store-owned rule (the adapter no longer repeats the config check), and the
   starter bytes plus their matching setup live together in
   `utilities/cover_starter.rs`, pinned by the conformance test reading the same
   trim. The panel now applies refreshed state through one path. Production
-  changed after the independent acceptance at `2eb7299`: the asset field update
-  in `2cce5f3` and the production refactor in `6a465b5` (behavior-preserving:
+  changed after the independent acceptance at `a0697eb`: the asset field update
+  in `4eac14a` and the production refactor in `b8bd402` (behavior-preserving:
   store-owned `can_create_starter`, single-sourced starter config/bytes, one
-  panel application path). E2E's scoped acceptance was reaffirmed at `b79c5cd`: all
+  panel application path). E2E's scoped acceptance was reaffirmed at `167c964`: all
   four starter rows passed (create with five-field uses, refuse-if-exists,
   refresh, printer-bleed 946.35 × 676.35 pt with the ebook front 864 × 1296)
   and the bundled conformance test passed. No native replay.
@@ -804,12 +804,12 @@ lighter `text-sky-300` treatment as the EPUB/book output links instead of the
 darker primary link color. The React widget suite pins the checkbox transport
 and the link class.
 
-E2E accepted the behavior at `74c38a6` + `d412df1` with real-CLI renders. The
+E2E accepted the behavior at `e6e64f6` + `9538077` with real-CLI renders. The
 default wrap showed the wrap picture's own green front region and no magenta
 front overlay; saving `use_front_artwork_on_wrap: true` and re-rendering put
 the magenta front over it. Panel 21/21, design 25/25, artwork 8/8. Evidence:
 `../devlogs/2026-12-04-full-only-wrap-acceptance.md`. Decomposition approved
-`74c38a6` with no findings: `wrap_pictures` is the one composition owner,
+`e6e64f6` with no findings: `wrap_pictures` is the one composition owner,
 `wrap_digests` shares it for freshness, the flag is flattened into the export
 snapshot, and render contract 2 marks every older dual-composed snapshot. The
 link class is presentation-only. Review:
@@ -844,12 +844,12 @@ environment input:
 The panel continues to show the detected count read-only. `Refresh` explains the
 manual fallback when no generated PDF exists.
 
-Commits `acaf294`/`daf0739` added the environment read and freshness. `8e2c09d`
-makes the preview report the effective count plus the detected marker, `a0029ef`
-pins the no-PDF fallback as unmarked, and `ea7aa6f` asserts the effective 23 /
-detected 23 pair for a stale request. E2E re-pinned at `8e2c09d` (test commit
-`ea7aa6f`): panel 24/24, design 25/25, artwork 8/8. Decomposition approval
-extends to `acaf294..ea7aa6f` with no findings; review:
+Commits `3c6d1f3`/`2be0e03` added the environment read and freshness. `ff3951f`
+makes the preview report the effective count plus the detected marker, `f7826ca`
+pins the no-PDF fallback as unmarked, and `9ec6ddb` asserts the effective 23 /
+detected 23 pair for a stale request. E2E re-pinned at `ff3951f` (test commit
+`9ec6ddb`): panel 24/24, design 25/25, artwork 8/8. Decomposition approval
+extends to `3c6d1f3..9ec6ddb` with no findings; review:
 `../devlogs/2026-12-04-designcraft-covers-page-count-review.md`.
 
 ## Volume line follows the title (2026-12-04)
@@ -880,19 +880,19 @@ The generator now authors the three-paragraph `VolumeDisplay` / `VolumeDisplay` 
 it. An existing workspace design created from the regressed asset picks up the
 fix through **Reset to Default** in the Cover designs tab.
 
-E2E accepted the fix at `b2cb26c` with test commit `0da9906`. One-line and
+E2E accepted the fix at `96472ac` with test commit `35e92a1`. One-line and
 two-line titles keep at least 17 pt between the volume band and the first title
 line; the extra title line moves the volume up about 50 pt while the last title
 baseline and author gap stay unchanged. The volume stays vector/extractable. A
-design installed from the regressed `deea7b9` starter overlaps, and Reset to
+design installed from the regressed `244d404` starter overlaps, and Reset to
 Default writes the fixed starter byte-for-byte and restores the stack. The fix
 is design-owned — starter artifact, generator tooling, and the archive guard,
 with no Rust layer or dependency change — so it opens no new decomposition
 scope. This is scoped acceptance, not a milestone seal.
 
-Commit `9a42929` updated the bundled starter; the active workspace design was
+Commit `7892104` updated the bundled starter; the active workspace design was
 updated the same way for the live preview. The first asset commit expanded the
-wrong edge and let the title touch the author; `1dece6f` corrects the frame to
+wrong edge and let the title touch the author; `a1e1e45` corrects the frame to
 grow upward only. Verification: the starter conformance test passed with the
 unchanged field counts, the starter rendered both PDF profile trims, the cover
 design library tests passed (7/7), the live design rendered with a clear author
@@ -974,20 +974,20 @@ and saving a multiline value, dirty state, and the invalid-file escape hatch.
 The workspace Rust suite, frontend suite, Clippy, and the starter checks are
 green.
 
-Review (2026-12-05): the decomposition reviewer approved `babfa60` as a clean
+Review (2026-12-05): the decomposition reviewer approved `8ea603d` as a clean
 presentation change with row removal still owned by the parent callback.
-Follow-up `ffefb7e` added the pointer-events guard for the stray-click
+Follow-up `e80fc73` added the pointer-events guard for the stray-click
 observation; the hidden action is now inert until revealed. The reviewer
-confirmed `ffefb7e` stays inside the same scope, so no new approval is needed.
-E2E accepted the pair with test commits `d2693b4` + `6a6df45`: one trash button
+confirmed `e80fc73` stays inside the same scope, so no new approval is needed.
+E2E accepted the pair with test commits `182414c` + `91544d3`: one trash button
 per row, the hover/focus/mobile visibility contract, the inert hidden state, row
 removal and dirty marking, and busy disabling. The extended row also exercises
 hover reveal -> remove, trash focus -> remove, and the pointer-events guard class
 contract. jsdom cannot evaluate Tailwind `:hover`/`pointer-events`, so the
 pixel-level invisible-click proof is not simulated; native replay was waived for
-this DOM/CSS-only delta. Fresh counts at `babfa60` + `ffefb7e`: section + hook
+this DOM/CSS-only delta. Fresh counts at `8ea603d` + `e80fc73`: section + hook
 acceptance 5/5, full frontend 364/364. This is a scoped acceptance, not a
-milestone seal; the milestone decomposition seal remains `0aca2a5`.
+milestone seal; the milestone decomposition seal remains `4db873c`.
 
 ## Preview progress and responsive rendering (2026-12-04)
 
@@ -1102,26 +1102,26 @@ bold/italic runs, alignment, and 8 pt paragraph spacing are therefore still
 extractable. The archive test pins the panel name, fill, opacity, feather, gap,
 grouping, and the blurb's unchanged style.
 
-E2E accepted the net `deea7b9 + 7503410` with test commit `7a4cd4b`. The
+E2E accepted the net `244d404 + e6651ee` with test commit `459e49b`. The
 support is visible as a feathered region behind the blurb, follows short and
 long blurbs, and leaves the text extractable with its bold and italic fonts.
 Counts: rich-blurb 9/9 (external proof included), panel 24/24, design library
 25/25, artwork 8/8, archive 1/1, both PDF profile trims 1/1. Evidence is in
 `/tmp/opencode/cover-rich-blurb-evidence/support-{short,long}-{on,off}.pdf` and
 `../devlogs/2026-12-05-blurb-support-panel-acceptance.md`. Decomposition closed
-both findings and approved the net `deea7b9..7503410`: `support_bounds_for` moved
+both findings and approved the net `244d404..e6651ee`: `support_bounds_for` moved
 to `utilities`, keeping resource access off the engine, and the fit stage is
 documented. This is scoped E2E acceptance, not a milestone seal; the milestone
-decomposition seal remains `0aca2a5`.
+decomposition seal remains `4db873c`.
 
 ### Review and seal status (2026-12-04)
 
-The volatility-based decomposition reviewer approved `e2c1252` at HEAD
-`e2c1252` with a clean tree. The seal is scoped to this slice, not a milestone
-seal; the milestone decomposition seal remains `0aca2a5`. The reviewer also
-confirmed that `5d97a1c` made no layer change, and that `fad661c` and `f56a4fa`
+The volatility-based decomposition reviewer approved `9a9bb78` at HEAD
+`9a9bb78` with a clean tree. The seal is scoped to this slice, not a milestone
+seal; the milestone decomposition seal remains `4db873c`. The reviewer also
+confirmed that `24f66c5` made no layer change, and that `639dbe4` and `940e6ab`
 stay inside the same scope (starter asset + generator + test/docs) with no new
-seal. For `f56a4fa`, the only document change was the Back Blurb fill from
+seal. For `940e6ab`, the only document change was the Back Blurb fill from
 `Ivory` to `Bright Gold`; colour remains design-owned because the adapter emits
 no colour command.
 
@@ -1145,7 +1145,7 @@ volume line from the title again.
 ### E2E acceptance (2026-12-04)
 
 The E2E session accepted the rich blurb and fixed starter border at production
-revisions `e2c1252` + `5d97a1c`, with test commit `4eef1f0`. Its ignored real
+revisions `9a9bb78` + `24f66c5`, with test commit `d57a6b4`. Its ignored real
 CLI suite `iriebook-ui-common/tests/cover_rich_blurb_acceptance.rs` passed 4/4:
 mixed paragraph alignment and emphasis, long justified wrapping and preview
 staleness with an unchanged front crop, malformed-marker failures that publish
@@ -1158,21 +1158,21 @@ This is a scoped acceptance, not a milestone seal. The live designs
 style** was patched separately for the new default. The active Romanian design
 `design4` was left untouched.
 
-A later test-only revision, `ce47830`, fixed baseline ordering in the
+A later test-only revision, `1f441f3`, fixed baseline ordering in the
 acceptance grouping (JUSTSTART at y=161.00001 versus the bold run at
 y=161.00000). The renderer was correct; the test now clusters words within 2 pt
 of a baseline before ordering by x. Fresh runs were 6/6 with the external proof
 artifact, including the previously reported mixed-alignment PDF.
 
-The default-blurb-style delta `fad661c` is covered by test commit `6b8d211`,
+The default-blurb-style delta `639dbe4` is covered by test commit `708658a`,
 which renders a fresh temp copy of the bundled starter: three unmarked
 paragraphs justify with 16 pt leading and a 24 pt paragraph gap, and explicit
 `[left]`/`[center]`/`[right]` markers override the default on the same design.
-Fresh runs at `fad661c` + `6b8d211`: rich 7/7 (including the external proof
+Fresh runs at `639dbe4` + `708658a`: rich 7/7 (including the external proof
 PDF), panel 24/24, design 25/25, artwork 8/8. The live Romanian book and
 `design4` remain untouched.
 
-The gold blurb delta `f56a4fa` is covered by test commit `e579eb7`. The new row
+The gold blurb delta `940e6ab` is covered by test commit `89cacee`. The new row
 `the_blurb_wears_the_title_gold_in_regular_bold_and_italic_runs` renders a fresh
 starter copy and probes the PDF font specs: `LEFTSTART`, `RIGHTSTART`,
 `JUSTSTART`, `boldcurrent`, and `italiccurrent` all report `#fbc83c` Bright
@@ -1180,16 +1180,16 @@ Gold, none reports the old Ivory `#ded4bb`, and the emphasis runs keep their
 bold/italic tags. Markers stay stripped and the justified paragraph still
 reaches the right edge with a short last line. The row pins the Bright Gold
 swatch value because the outlined Title renders through its own colour-managed
-outline (`#f7c437`). Fresh counts at `f56a4fa` + `e579eb7`: rich
+outline (`#f7c437`). Fresh counts at `940e6ab` + `89cacee`: rich
 `--include-ignored` 8/8, panel 24/24, design 25/25, artwork 8/8. Evidence:
 `../devlogs/2026-12-04-cover-rich-blurb-native-acceptance.md` and
 `/tmp/opencode/cover-rich-blurb-evidence/`. This is a scoped acceptance, not a
-milestone seal; the milestone decomposition seal remains `0aca2a5`.
+milestone seal; the milestone decomposition seal remains `4db873c`.
 
 ### Cover source toggle review (2026-12-04)
 
 The volatility-based decomposition reviewer gave a scoped approval for
-`06cd31f`, the Cover tab's **Design here** / **I already have one** split. It is
+`c13b89e`, the Cover tab's **Design here** / **I already have one** split. It is
 a thin presentation change: `BookCoverTab` owns the toggle and composes the two
 views, while `ExistingCover` only renders the current image and routes the
 replace action to the existing `BookViewer` callback. The multi-step replace
@@ -1209,7 +1209,7 @@ Non-blocking observations:
 This is a slice approval, not a milestone seal; E2E acceptance is recorded
 below.
 
-E2E accepted `06cd31f` with test commit `16a8354`. The new
+E2E accepted `c13b89e` with test commit `7a1271a`. The new
 `BookCoverTab.acceptance.test.tsx` rows cover the mounted lifecycle and the
 remount reset: the tab starts on **Design here**, keeps the chosen source while
 mounted, and returns to **Design here** when the Cover tab remounts. The
@@ -1219,14 +1219,14 @@ counts: 3 targeted files 6/6, full frontend 346/346 across 62 files. Native
 replay was not required because the delta is presentation-only and the backend
 path is unchanged. Evidence: `../devlogs/2026-12-04-cover-source-toggle-acceptance.md`.
 This is a scoped acceptance, not a milestone seal; the milestone decomposition
-seal remains `0aca2a5`.
+seal remains `4db873c`.
 
 ### Secondary detail cleanup (2026-12-05)
 
 The book viewer no longer mounts the **Publication readiness** details box for
-translation books (`6ba0026`), and the Cover panel's EPUB section no longer
+translation books (`2385d29`), and the Cover panel's EPUB section no longer
 prints the effective-cover label (`Book-root cover.jpg` / `No effective ebook
-cover`) or the legacy PDF-profile artwork state (`3e92e51`). The adoption state
+cover`) or the legacy PDF-profile artwork state (`5d59ea7`). The adoption state
 (`Preview only` / `Adopted as ebook cover`) remains. The four now-unused
 `cover.state` strings were removed. `CoverPanelState.effective_cover` remains in
 the serialized state as a documented diagnostic: the effective path drives
@@ -1237,7 +1237,7 @@ its owner, re-mount condition, and active tests are recorded in
 both commits as clean presentation removals with no layer or ownership change;
 review: `../devlogs/2026-12-05-secondary-cover-detail-hides-decomposition-review.md`.
 
-E2E accepted the pair with test commit `6db21fa`. `BookViewer.acceptance.test.tsx`
+E2E accepted the pair with test commit `c11fc91`. `BookViewer.acceptance.test.tsx`
 renders a translation book and asserts the readiness box and title are absent;
 the Cover panel test pins both removed labels absent, while the adoption state
 and preview/adopt journeys stay green. Fresh counts: new row 1/1, CoverPanel
@@ -1245,7 +1245,7 @@ and preview/adopt journeys stay green. Fresh counts: new row 1/1, CoverPanel
 because the delta is DOM-only and the backend/publication workflow is unchanged.
 Evidence: `../devlogs/2026-12-05-secondary-cover-detail-hides-acceptance.md`.
 This is a scoped acceptance, not a milestone seal; the milestone decomposition
-seal remains `0aca2a5`.
+seal remains `4db873c`.
 
 ### PDF profile artwork removal (2026-12-05)
 
@@ -1266,13 +1266,13 @@ Existing per-profile `cover.jpg` / `printcover.jpg` files are inert legacy data.
 They are not read, written, or deleted by this cleanup. A guard test seeds both
 the root cover and a profile cover and asserts Pandoc resolves the root.
 
-E2E accepted the cleanup with test commits `638cf02` + `0c3ace3`. The PDF Profile
+E2E accepted the cleanup with test commits `d07fccb` + `fc8ff7f`. The PDF Profile
 tab's note is intentionally absent and the acceptance pins `pdf-cover-note`
 absent. Counts: new Rust acceptance 2/2, cover panel 24/24, design library 25/25,
 cover artwork 8/8, frontend 388/388, `tsc`/build green. The full workspace passes
 with three pre-existing real-git-clone checkpoint tests excluded; they fail
-identically at `51ef487`. Scoped acceptance, not a milestone seal; the milestone
-decomposition seal remains `0aca2a5`.
+identically at `7cc06d2`. Scoped acceptance, not a milestone seal; the milestone
+decomposition seal remains `4db873c`.
 
 ### Spine content and front-matched treatments (2026-12-06)
 
@@ -1367,9 +1367,9 @@ byte-identical. Field uses become `Title` 2, `Series` 1, `VolumeDisplay` 2,
 `ISBNBarcode` 1.
 
 Seals: the decomposition reviewer issued the scoped decomposition seal at
-`db7eb5b`; the E2E session sealed acceptance at `db7eb5b` plus its test-only
-commit `d7cc765`. The milestone seal is unchanged at `0aca2a5`. The reviewed
-production chain is `46bfae9` → `a4f328d` → `bd99f5f` → `c80b1e8` → `db7eb5b`;
+`3547a30`; the E2E session sealed acceptance at `3547a30` plus its test-only
+commit `9228492`. The milestone seal is unchanged at `4db873c`. The reviewed
+production chain is `bdbe4ad` → `def79c3` → `a07193e` → `be14a53` → `3547a30`;
 nothing was pushed or merged. E2E evidence lives in
 `../devlogs/2026-12-07-isbn-barcode-acceptance.md`.
 
@@ -1383,7 +1383,7 @@ can move to 80% or 100% without changing the slot width or X-dimension.
 
 The first ship read only `metadata.yaml` identifiers, so books whose ISBN lives
 in the print profile's bibliographic record (Example Book, Example Sequel, Third Book)
-never received a barcode. `df88643` makes the rendered profile's
+never received a barcode. `c8868dc` makes the rendered profile's
 `copyright.isbn` the first source and keeps metadata identifiers as the
 fallback; an invalid profile ISBN is silent and falls back. Reading a profile
 for this is read-only and never materialises one. The export snapshot carries
@@ -1400,11 +1400,11 @@ ui-common fallback and freshness tests
 full `iriebook` and `iriebook-ui-common` suites plus clippy with no new
 warnings.
 
-Sign-off status: both scoped seals now cover `df88643`. Decomposition sealed
-`df88643` production with docs `52eae4e` (devlog
+Sign-off status: both scoped seals now cover `c8868dc`. Decomposition sealed
+`c8868dc` production with docs `df6c30d` (devlog
 `../devlogs/2026-12-08-profile-isbn-cover-decomposition-review.md`); the E2E
-session sealed acceptance at `df88643` plus its test-only commit `96a43ef`,
+session sealed acceptance at `c8868dc` plus its test-only commit `0c486c9`,
 with evidence in `../devlogs/2026-12-08-isbn-profile-source-acceptance.md`.
-The earlier barcode seals remain `db7eb5b` + test-only `d7cc765`. Milestone
-seal remains `0aca2a5`. Nothing pushed or merged.
+The earlier barcode seals remain `3547a30` + test-only `9228492`. Milestone
+seal remains `4db873c`. Nothing pushed or merged.
 
