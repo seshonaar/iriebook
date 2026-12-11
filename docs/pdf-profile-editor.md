@@ -1,8 +1,7 @@
 # Per-book PDF profile editor
 
 Status: implemented 2026-12-11; scoped decomposition and E2E/acceptance seals
-cover `d9080b0 + e9dc5b8`; extension for the placeholder scrub (`dd80d9b`)
-pending.
+cover `d9080b0 + e9dc5b8`, extended through `dd80d9b`.
 
 ## Why
 
@@ -182,5 +181,15 @@ the UI. They are now generic examples (`DOE, JANE`, ` / Jane Doe`,
 same neutral values. Text-only: no locator, control, persistence, validation or
 layout change. Both scoped seals are being extended for it; the earlier fixture
 data elsewhere in the repository predates this slice and is tracked separately.
+
+E2E/acceptance extension: issued for `dd80d9b` with the test-only commit
+`27f397a test(e2e): assert the neutral PDF profile placeholders`. The editor
+journey now asserts the neutral title-line, author-heading, suffix, ISBN and
+catalog placeholders directly, and ran twice at `dd80d9b` with React 88 files /
+438 tests and a clean `tsc`. Evidence:
+`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` ("Extension dd80d9b")
+and the `2026-12-11-pdf-profile-editor-placeholder-dd80d9b-*` logs. The earlier
+`e9dc5b8` + `2f78969` seal remains; this extension is E2E-only and does not
+replace the decomposition verdict.
 
 Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
