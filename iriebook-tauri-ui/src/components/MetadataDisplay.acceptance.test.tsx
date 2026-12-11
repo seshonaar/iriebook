@@ -97,7 +97,7 @@ describe("MetadataDisplay toolbar acceptance", () => {
     const view = await renderDisplay();
 
     await user.click(within(screen.getByRole("tablist")).getAllByRole("tab")[2]);
-    expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
+    expect(screen.getByTestId("pdf-profile-summary")).toBeInTheDocument();
 
     await act(async () => {
       view.rerender(display("/tmp/other-book.md"));
@@ -105,7 +105,7 @@ describe("MetadataDisplay toolbar acceptance", () => {
 
     const tabs = within(screen.getByRole("tablist")).getAllByRole("tab");
     expect(tabs[2]).toHaveAttribute("data-state", "active");
-    expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
+    expect(screen.getByTestId("pdf-profile-summary")).toBeInTheDocument();
     expect(screen.queryByText("PDF embedded cover")).not.toBeInTheDocument();
     expect(screen.queryByText("Print cover")).not.toBeInTheDocument();
     expect(screen.queryByTestId("pdf-cover-note")).not.toBeInTheDocument();
@@ -132,7 +132,7 @@ describe("MetadataDisplay toolbar acceptance", () => {
     expect(screen.queryByTestId("metadata-view")).not.toBeInTheDocument();
 
     await user.click(tabs[2]);
-    expect(screen.getByText("Edit profile.json")).toBeInTheDocument();
+    expect(screen.getByTestId("pdf-profile-summary")).toBeInTheDocument();
     expect(screen.queryByText("PDF embedded cover")).not.toBeInTheDocument();
     expect(screen.queryByText("Print cover")).not.toBeInTheDocument();
     expect(screen.queryByTestId("pdf-cover-note")).not.toBeInTheDocument();

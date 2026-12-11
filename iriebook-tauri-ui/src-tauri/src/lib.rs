@@ -119,6 +119,9 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             books::get_autocomplete_series,
             books::replace_cover_image,
             books::get_book_pdf_profile,
+            books::get_book_pdf_profile_document,
+            books::get_book_pdf_profile_defaults,
+            books::save_book_pdf_profile_document,
             // Cover: DesignCraft ebook front and paperback wrap
             cover::cover_panel_state,
             cover::cover_designs_state,

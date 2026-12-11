@@ -4,6 +4,88 @@
     "updateFailed": "Could not update the PDF profile"
   },
   "book": {
-    "globalProfile": "The PDF profile is chosen once for the whole library."
+    "globalProfile": "The PDF profile is chosen once for the whole library. These settings apply to this book only."
+  },
+  "summary": {
+    "edit": "Edit PDF profile",
+    "editJson": "Edit profile.json",
+    "canChange": "Trim size, type, margins, title page and copyright"
+  },
+  "editor": {
+    "title": "PDF profile",
+    "description": "Fine-tune {{label}} for this book. The library profile sets the starting point; nothing here changes other books.",
+    "loading": "Loading the profile…",
+    "loadFailed": "Could not load this PDF profile",
+    "save": "Save changes",
+    "saving": "Saving…",
+    "saved": "PDF profile saved",
+    "discard": "Discard changes",
+    "reset": "Reset to profile defaults",
+    "unsaved": "Unsaved changes",
+    "problemsTitle": "Please fix these before saving:",
+    "lengthError": "Use a number with a unit, such as 148mm.",
+    "page": {
+      "title": "Page & type",
+      "description": "Trim size and the type your readers will see.",
+      "width": "Page width",
+      "height": "Page height",
+      "fontFamily": "Font family",
+      "fontFamilyCustom": "Another installed font…",
+      "customFont": "Installed font name",
+      "fontSize": "Font size",
+      "lineSpacing": "Line spacing",
+      "justified": "Justify text",
+      "justifiedHint": "Align both edges the way a printed book does."
+    },
+    "margins": {
+      "title": "Margins",
+      "description": "Inside is the spine edge; it mirrors on facing pages.",
+      "inner": "Inside (spine)",
+      "outer": "Outside",
+      "top": "Top",
+      "bottom": "Bottom"
+    },
+    "titlePage": {
+      "title": "Title page",
+      "description": "Small lines printed at the foot of the title page, in order.",
+      "empty": "No bottom lines yet.",
+      "add": "Add line",
+      "line": "Line",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "remove": "Remove line",
+      "placeholder": "Example Press"
+    },
+    "copyright": {
+      "title": "Copyright page",
+      "description": "How the print edition's copyright page identifies the book.",
+      "standard": "Standard",
+      "standardHint": "Uses the book's own copyright.txt.",
+      "bibliographic": "Bibliographic record",
+      "bibliographicHint": "Romanian national library record with catalog data.",
+      "authorHeading": "Author heading",
+      "authorHeadingHint": "Usually surname first, in capitals.",
+      "recordTitle": "Title on the record",
+      "suffix": "Title suffix",
+      "isbn": "ISBN",
+      "isbnHint": "Also used for the cover when present.",
+      "catalog": "Catalog number"
+    },
+    "advanced": {
+      "title": "Advanced",
+      "description": "Rendering switches most books never need to touch.",
+      "enabled": "Generate a PDF",
+      "enabledHint": "Turn off to publish EPUB or AZW3 only for this book.",
+      "engine": "PDF engine",
+      "engineCustom": "Another engine…",
+      "identifier": "Identifier display",
+      "identifierSimple": "ISBN line only",
+      "identifierBibliographic": "Bibliographic record"
+    },
+    "preview": {
+      "title": "Live preview",
+      "caption": "Approximate layout. The PDF uses these exact measurements.",
+      "body": "The first page of your text sits inside these margins, set in the chosen type."
+    }
   }
 }

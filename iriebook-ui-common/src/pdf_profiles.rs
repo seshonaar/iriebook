@@ -1,5 +1,8 @@
+use iriebook::engines::validation::pdf_profile::validate_pdf_profile_document;
 use iriebook::resource_access::file;
-use iriebook::utilities::types::{IdentifierDisplayMode, PdfPageProfile};
+use iriebook::utilities::types::{
+    IdentifierDisplayMode, PdfPageProfile, PdfProfileDocument,
+};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
@@ -42,6 +45,43 @@ fn path_to_string(path: PathBuf) -> String {
     path.to_string_lossy().into_owned()
 }
 
+/// The book's full profile document, materialising the profile defaults when the
+/// book has not opened it before.
+pub fn get_pdf_profile_document(
+    book_path: &Path,
+    profile: PdfPageProfile,
+) -> Result<PdfProfileDocument, String> {
+    file::load_pdf_profile_document(book_path, profile).map_err(|error| error.to_string())
+}
+
+/// The pristine document for a profile, used by the editor's reset action.
+pub fn pdf_profile_defaults(profile: PdfPageProfile) -> PdfProfileDocument {
+    PdfProfileDocument::from(profile.output_profile())
+}
+
+/// Save the edited document after checking it still belongs to the selected
+/// profile and that every field is publishable. Errors are user-facing lines.
+pub fn save_pdf_profile_document(
+    book_path: &Path,
+    profile: PdfPageProfile,
+    document: &PdfProfileDocument,
+) -> Result<(), String> {
+    if document.id != profile {
+        return Err(format!(
+            "This profile document belongs to {}, but {} is selected for the library.",
+            document.id.label(),
+            profile.label()
+        ));
+    }
+
+    let problems = validate_pdf_profile_document(document);
+    if !problems.is_empty() {
+        return Err(problems.join("\n"));
+    }
+
+    file::save_pdf_profile_document(book_path, profile, document).map_err(|error| error.to_string())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -77,3 +117,7 @@ mod tests {
         assert!(json.get("print_cover_path").is_none());
     }
 }
+
+#[cfg(test)]
+#[path = "pdf_profile_editor_tests.rs"]
+mod editor_tests;

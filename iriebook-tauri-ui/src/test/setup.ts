@@ -126,8 +126,59 @@ vi.mock("../bindings", () => ({
         },
       })
     ),
-    coverAssociateDesign: vi.fn(),
-    coverSetArtwork: vi.fn(),
+    getBookPdfProfileDocument: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          id: "draft_2_digital" as const,
+          label: "Draft2Digital",
+          page: { width: "5.5in", height: "8.5in" },
+          title_page: { bottom_lines: [] },
+          render: {
+            enabled: true,
+            font_family: "Liberation Serif",
+            font_size: "11pt",
+            line_spacing: 1.2,
+            inner_margin: "2.2cm",
+            outer_margin: "1.8cm",
+            top_margin: "1.8cm",
+            bottom_margin: "1.8cm",
+            justified: true,
+            pdf_engine: "xelatex",
+          },
+          copyright: { type: "standard" as const },
+          identifier_display: "simple" as const,
+          readonly: true,
+        },
+      })
+    ),
+    getBookPdfProfileDefaults: vi.fn(() =>
+      Promise.resolve({
+        id: "draft_2_digital" as const,
+          label: "Draft2Digital",
+          page: { width: "5.5in", height: "8.5in" },
+          title_page: { bottom_lines: [] },
+          render: {
+            enabled: true,
+            font_family: "Liberation Serif",
+            font_size: "11pt",
+            line_spacing: 1.2,
+            inner_margin: "2.2cm",
+            outer_margin: "1.8cm",
+            top_margin: "1.8cm",
+            bottom_margin: "1.8cm",
+            justified: true,
+            pdf_engine: "xelatex",
+          },
+          copyright: { type: "standard" as const },
+        identifier_display: "simple" as const,
+        readonly: true,
+      })
+    ),
+    saveBookPdfProfileDocument: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
+    coverAssociateDesign: vi.fn(),    coverSetArtwork: vi.fn(),
     coverClearArtwork: vi.fn(),
     coverSaveCustomVariables: vi.fn(),
     coverSaveSetup: vi.fn(),

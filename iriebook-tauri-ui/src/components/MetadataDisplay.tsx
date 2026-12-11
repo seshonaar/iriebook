@@ -17,11 +17,13 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
 } from "./ui/dropdown-menu";
-import { MoreVertical, FileText, GitCompareArrows, FolderOpen, Pencil } from "lucide-react";
+import { MoreVertical, FileText, GitCompareArrows, FolderOpen, Pencil, FileJson } from "lucide-react";
 import { useAppContext } from "../contexts/AppContext";
 import { openDiffTab, setBookDetailTab, setCoverStatus } from "../contexts/actions";
 import { CoverImage } from "./CoverImage";
 import { BookCoverTab } from "./BookCoverTab";
+import { PdfProfileSummary } from "./PdfProfileSummary";
+import { PdfProfileEditorDialog } from "./PdfProfileEditorDialog";
 
 interface MetadataDisplayProps {
   bookPath: string;
@@ -48,6 +50,8 @@ export function MetadataDisplay({
   const [outputLinks, setOutputLinks] = useState<BookOutputLink[]>([]);
   const [satelliteFiles, setSatelliteFiles] = useState<BookSatelliteFile[]>([]);
   const [pdfProfile, setPdfProfile] = useState<PdfProfileState | null>(null);
+  const [pdfProfileRevision, setPdfProfileRevision] = useState(0);
+  const [pdfProfileEditorOpen, setPdfProfileEditorOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,7 +124,7 @@ export function MetadataDisplay({
     return () => {
       cancelled = true;
     };
-  }, [bookPath, state.publicationOptions.pdf_profile]);
+  }, [bookPath, state.publicationOptions.pdf_profile, pdfProfileRevision]);
 
   const handleOpenOutput = async (path: string) => {
     try {
@@ -317,6 +321,14 @@ export function MetadataDisplay({
               <GitCompareArrows className="mr-2 h-4 w-4" />
               <span>{t('metadata.display.viewChanges')}</span>
             </DropdownMenuItem>
+            <DropdownMenuItem
+              onClick={handleEditPdfProfile}
+              disabled={!pdfProfile?.profile_path || state.isProcessing}
+              data-testid="pdf-profile-edit-json"
+            >
+              <FileJson className="mr-2 h-4 w-4" />
+              <span>{t('pdfProfile.summary.editJson')}</span>
+            </DropdownMenuItem>
             {satelliteFiles.map((file) => (
               <DropdownMenuItem
                 key={file.file_name}
@@ -396,32 +408,22 @@ export function MetadataDisplay({
         </TabsContent>
 
         <TabsContent value="pdf-profile">
-          <div className="space-y-4">
-            <div className="space-y-1">
-              <p className="text-sm font-medium text-gray-600">
-                {t("pdfProfile.selector.label")}
-              </p>
-              <p className="text-base">
-                {pdfProfile
-                  ? `${pdfProfile.active_label} (${pdfProfile.width} x ${pdfProfile.height})`
-                  : "—"}
-              </p>
-              <p className="text-xs text-muted-foreground">
-                {t("pdfProfile.book.globalProfile")}
-              </p>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleEditPdfProfile}
-              disabled={!pdfProfile?.profile_path}
-            >
-              Edit profile.json
-            </Button>
-          </div>
+          <PdfProfileSummary
+            profile={pdfProfile}
+            onEdit={() => setPdfProfileEditorOpen(true)}
+            disabled={state.isProcessing}
+          />
         </TabsContent>
+
+        <PdfProfileEditorDialog
+          open={pdfProfileEditorOpen}
+          onOpenChange={setPdfProfileEditorOpen}
+          bookPath={bookPath}
+          profile={pdfProfile}
+          bookTitle={metadata.title}
+          bookAuthor={metadata.author}
+          onSaved={() => setPdfProfileRevision((revision) => revision + 1)}
+        />
     </Tabs>
   );
 }

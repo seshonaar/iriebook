@@ -197,6 +197,25 @@ async getBookPdfProfile(bookPath: string) : Promise<Result<PdfProfileState, stri
     else return { status: "error", error: e  as any };
 }
 },
+async getBookPdfProfileDocument(bookPath: string) : Promise<Result<PdfProfileDocument, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_book_pdf_profile_document", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async getBookPdfProfileDefaults() : Promise<PdfProfileDocument> {
+    return await TAURI_INVOKE("get_book_pdf_profile_defaults");
+},
+async saveBookPdfProfileDocument(bookPath: string, document: PdfProfileDocument) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_book_pdf_profile_document", { bookPath, document }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async coverPanelState(bookPath: string, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_panel_state", { bookPath, profile }) };
@@ -1678,6 +1697,7 @@ reasoning_effort: string | null;
  * `present`, `absent` or `unavailable`. Never the secret itself.
  */
 credential: string }
+export type CopyrightRenderingConfig = { type: "standard" } | { type: "biblioteca_nationala_romaniei"; author_heading: string; title: string; title_suffix: string; isbn: string; catalog_number: string }
 export type CoverArtworkFileView = { path: string; file_name: string; width_px: number; height_px: number; byte_size: number;
 /**
  * True when `cover.jpg` is standing in for an absent raw front.
@@ -2241,6 +2261,9 @@ export type PdfPageProfile =
  */
 "bookbite"
 export type PdfPageProfileInfo = { profile: PdfPageProfile; label: string; width: string; height: string; identifier_display: IdentifierDisplayMode }
+export type PdfProfileDocument = { id: PdfPageProfile; label: string; page: PdfProfilePageDocument; title_page?: PdfProfileTitlePageDocument; render?: PdfProfileRenderDocument; copyright?: CopyrightRenderingConfig; identifier_display: IdentifierDisplayMode; readonly: boolean }
+export type PdfProfilePageDocument = { width: string; height: string }
+export type PdfProfileRenderDocument = { enabled?: boolean; font_family?: string; font_size?: string; line_spacing?: number; inner_margin?: string; outer_margin?: string; top_margin?: string; bottom_margin?: string; justified?: boolean; pdf_engine?: string }
 /**
  * The per-book view of the one globally selected PDF profile.
  *
@@ -2249,6 +2272,8 @@ export type PdfPageProfileInfo = { profile: PdfPageProfile; label: string; width
  * read or edited.
  */
 export type PdfProfileState = { active_profile: PdfPageProfile; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string }
+export type PdfProfileTitlePageDocument = { bottom_lines?: PdfProfileTitlePageLine[] }
+export type PdfProfileTitlePageLine = { text: string; style?: string | null }
 export type PlanKnowledgeView = {
 /**
  * The per-batch cap the plan reserved for knowledge.

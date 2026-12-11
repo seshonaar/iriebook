@@ -506,6 +506,27 @@ pub fn read_pdf_profile_document(
     Ok(Some(document))
 }
 
+/// Write the book's profile document, creating the profile directory when the
+/// editor is used on a book that has not materialised it yet.
+pub fn save_pdf_profile_document(
+    book_path: &Path,
+    profile: PdfPageProfile,
+    document: &PdfProfileDocument,
+) -> Result<()> {
+    let profile_path = get_pdf_profile_file(book_path, profile, "profile.json")?;
+    if let Some(parent) = profile_path.parent() {
+        fs::create_dir_all(parent).with_context(|| {
+            format!(
+                "Failed to create PDF profile directory: {}",
+                parent.display()
+            )
+        })?;
+    }
+    let content = serde_json::to_string_pretty(document)
+        .context("Failed to serialize PDF profile document")?;
+    write_file(&profile_path, &format!("{}\n", content))
+}
+
 /// Save metadata to metadata.yaml in book's root directory
 ///
 /// Validates before saving, uses atomic write pattern
@@ -904,6 +925,7 @@ pub fn delete_book_folder(book_path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use crate::utilities::types::PdfProfileTitlePageLine;
     use super::*;
     use serial_test::serial;
     use tempfile::TempDir;
@@ -1346,6 +1368,58 @@ identifier:
         assert!(content.contains(r#""render""#));
         assert!(content.contains(r#""copyright""#));
         assert!(!temp_dir.path().join("config.json").exists());
+        Ok(())
+    }
+
+    #[test]
+    fn save_pdf_profile_document_round_trips_the_editor_document() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let book_path = temp_dir.path().join("book.md");
+        fs::write(&book_path, "content")?;
+
+        let mut document = PdfProfileDocument::from(PdfPageProfile::Bookbite.output_profile());
+        document.render.font_family = "EB Garamond".to_string();
+        document.render.font_size = "12pt".to_string();
+        document.render.line_spacing = 1.35;
+        document.title_page.bottom_lines = vec![PdfProfileTitlePageLine {
+            text: "Example Press".to_string(),
+            style: None,
+        }];
+
+        save_pdf_profile_document(&book_path, PdfPageProfile::Bookbite, &document)?;
+
+        let path = temp_dir.path().join("profiles/pdf/bookbite/profile.json");
+        assert!(path.exists());
+        let content = fs::read_to_string(&path)?;
+        assert!(content.ends_with('\n'), "the artifact keeps its trailing newline");
+        let reloaded = read_pdf_profile_document(&book_path, PdfPageProfile::Bookbite)?
+            .expect("the saved document is readable");
+        assert_eq!(reloaded, document);
+
+        document.render.justified = false;
+        save_pdf_profile_document(&book_path, PdfPageProfile::Bookbite, &document)?;
+        let reloaded = read_pdf_profile_document(&book_path, PdfPageProfile::Bookbite)?
+            .expect("the overwritten document is readable");
+        assert!(!reloaded.render.justified);
+        Ok(())
+    }
+
+    #[test]
+    fn save_pdf_profile_document_creates_the_profile_directory() -> Result<()> {
+        let temp_dir = TempDir::new()?;
+        let book_path = temp_dir.path().join("nested/book.md");
+        fs::create_dir_all(book_path.parent().unwrap())?;
+        fs::write(&book_path, "content")?;
+
+        let document = PdfProfileDocument::from(PdfPageProfile::Draft2Digital.output_profile());
+        save_pdf_profile_document(&book_path, PdfPageProfile::Draft2Digital, &document)?;
+
+        assert!(
+            temp_dir
+                .path()
+                .join("nested/profiles/pdf/draft_2_digital/profile.json")
+                .exists()
+        );
         Ok(())
     }
 

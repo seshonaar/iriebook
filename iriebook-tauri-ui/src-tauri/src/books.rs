@@ -1,6 +1,7 @@
 //! Book-related commands: scanning, covers, metadata, processing, and CRUD operations
 
 use crate::state::AppStateHolder;
+use iriebook::utilities::types::PdfProfileDocument;
 use iriebook_ui_common::ui_state::{BookInfo, PublishEnabled, WordStatsEnabled};
 use iriebook_ui_common::{
     AddBookError, AddBookErrorCode, AddBookResult, AnalysisResponse, BatchProcessor, BookConfig,
@@ -8,7 +9,8 @@ use iriebook_ui_common::{
     CoverStatus, PdfProfileState, ProcessingUpdateEvent, add_book_with_rescan, book_scanner,
     change_book_with_rescan, check_for_duplicate, collect_distinct_authors,
     collect_distinct_series, delete_book_with_rescan, get_available_book_outputs,
-    get_pdf_profile_state, load_book_config, load_metadata, save_book_config, save_metadata,
+    get_pdf_profile_document, get_pdf_profile_state, load_book_config, load_metadata,
+    pdf_profile_defaults, save_book_config, save_metadata, save_pdf_profile_document,
 };
 use std::path::PathBuf;
 use tauri::State;
@@ -138,6 +140,38 @@ pub fn get_book_pdf_profile(
     let path = PathBuf::from(book_path);
     let profile = app_state_holder.publication_options().pdf_profile;
     get_pdf_profile_state(&path, profile)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_book_pdf_profile_document(
+    book_path: String,
+    app_state_holder: State<AppStateHolder>,
+) -> Result<PdfProfileDocument, String> {
+    let path = PathBuf::from(book_path);
+    let profile = app_state_holder.publication_options().pdf_profile;
+    get_pdf_profile_document(&path, profile)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_book_pdf_profile_defaults(
+    app_state_holder: State<AppStateHolder>,
+) -> PdfProfileDocument {
+    let profile = app_state_holder.publication_options().pdf_profile;
+    pdf_profile_defaults(profile)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn save_book_pdf_profile_document(
+    book_path: String,
+    document: PdfProfileDocument,
+    app_state_holder: State<AppStateHolder>,
+) -> Result<(), String> {
+    let path = PathBuf::from(book_path);
+    let profile = app_state_holder.publication_options().pdf_profile;
+    save_pdf_profile_document(&path, profile, &document)
 }
 
 // ============= BOOK VIEWING =============
