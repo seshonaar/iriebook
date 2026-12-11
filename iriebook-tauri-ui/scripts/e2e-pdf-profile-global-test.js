@@ -563,25 +563,16 @@ try {
 
   // ---- 4. The book's PDF Profile tab inherits the global choice ----------
   await openPdfProfileTab(driver);
-  const tabText = await bodyText(driver);
-  assert.match(tabText, /Bookbite \(148mm x 210mm\)/,
-    "tab: the PDF Profile tab should show the inherited Bookbite profile");
-  assert.match(tabText, /The PDF profile is chosen once for the whole library\./,
-    "tab: the PDF Profile tab should explain the global choice");
-  const edit = await driver.findElement(By.xpath(
-    "//button[contains(normalize-space(.), 'Edit profile.json')]"));
-  assert(await edit.isEnabled(), "tab: Edit profile.json should stay enabled");
-  const selectsInPanel = await driver.executeScript(`
-    const tab = [...document.querySelectorAll("button[role='tab']")]
-      .find(button => button.textContent.trim() === "PDF Profile");
-    const id = tab?.getAttribute("aria-controls");
-    const panel = id ? document.getElementById(id) : null;
-    return panel ? panel.querySelectorAll("select").length : -2;
-  `);
-  assert.equal(selectsInPanel, 0,
-    `tab: the per-book profile choice must be gone (selects: ${selectsInPanel})`);
-  // The retired picker was a dropdown trigger showing the active profile. The
-  // inherited value is now plain text, so the only control left is the editor.
+  const summary = await driver.findElement(By.css(byTestId("pdf-profile-summary")));
+  const summaryText = await summary.getText();
+  assert.match(summaryText, /Bookbite/,
+    "tab: the summary should name the inherited Bookbite profile");
+  assert.match(summaryText, /148mm\s*×\s*210mm/,
+    `tab: the summary should show the inherited dimensions, saw ${summaryText}`);
+  assert.match(summaryText, /The PDF profile is chosen once for the whole library\./,
+    "tab: the summary should explain the global choice");
+  const edit = await driver.findElement(By.css(byTestId("pdf-profile-edit-open")));
+  assert(await edit.isEnabled(), "tab: Edit PDF profile should be enabled");
   const panelButtons = await driver.executeScript(`
     const tab = [...document.querySelectorAll("button[role='tab']")]
       .find(button => button.textContent.trim() === "PDF Profile");
@@ -591,13 +582,30 @@ try {
       ? [...panel.querySelectorAll("button")].map(button => button.textContent.trim())
       : null;
   `);
-  assert.deepEqual(panelButtons, ["Edit profile.json"],
-    `tab: expected only the profile.json editor, saw ${JSON.stringify(panelButtons)}`);
+  assert.deepEqual(panelButtons, ["Edit PDF profile"],
+    `tab: expected only the friendly editor button, saw ${JSON.stringify(panelButtons)}`);
+  assert.equal((await driver.findElements(By.xpath(
+    "//button[contains(normalize-space(.), 'Edit profile.json')]"))).length, 0,
+  "tab: the old in-tab Edit profile.json button must be gone");
   const perBookOptions = await driver.findElements(
     By.css(byTestId("pdf-profile-option-draft_2_digital")));
   assert.equal(perBookOptions.length, 0,
     "tab: no per-book profile options should be present");
-  console.log("[EVIDENCE] tab: inherited Bookbite, Edit profile.json enabled, no per-book choice");
+
+  // The raw document action lives in the book-detail three-dots menu.
+  const moreLocator = By.xpath(
+    "//button[.//span[contains(normalize-space(.), 'More options')]]");
+  await clickControl(driver, moreLocator, "more options");
+  await driver.wait(until.elementLocated(By.css(byTestId("pdf-profile-edit-json"))), 10000,
+    "tab: the three-dots menu should expose Edit profile.json");
+  const rawEdit = await driver.findElement(By.css(byTestId("pdf-profile-edit-json")));
+  assert(await rawEdit.isEnabled(), "tab: Edit profile.json should be enabled");
+  await driver.executeScript(
+    "document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));");
+  await waitFor(async () =>
+    (await driver.findElements(By.css(byTestId("pdf-profile-edit-json")))).length === 0,
+  10000, "tab: the three-dots menu did not close");
+  console.log("[EVIDENCE] tab: summary shows Bookbite 148mm x 210mm, friendly editor enabled, raw JSON in the menu");
 
   // ---- 5. Google Docs single sync ----------------------------------------
   console.log("[EVIDENCE] single Google Docs sync...");
@@ -701,8 +709,12 @@ try {
     `restart: the saved selection should come back, saw ${restored}`);
   await viewBook(driver, books.publish_book);
   await openPdfProfileTab(driver);
-  assert.match(await bodyText(driver), /Bookbite \(148mm x 210mm\)/,
+  const restoredSummary = await (await driver.findElement(
+    By.css(byTestId("pdf-profile-summary")))).getText();
+  assert.match(restoredSummary, /Bookbite/,
     "restart: the book tab should still inherit Bookbite");
+  assert.match(restoredSummary, /148mm\s*×\s*210mm/,
+    "restart: the book tab should still show the inherited dimensions");
   console.log(`[EVIDENCE] restart: ${restored} restored from the session file`);
 
   console.log(`[SUCCESS] global PDF profile acceptance passed (workspace ${library})`);

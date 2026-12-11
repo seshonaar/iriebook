@@ -14,7 +14,8 @@
     "test:e2e:diff": "node scripts/e2e-diff-test.js",
     "test:e2e:google-auth": "node scripts/e2e-google-auth-test.js",
     "test:e2e:translation": "node scripts/e2e-translation-test.js",
-    "test:e2e:pdf-profile": "node scripts/e2e-pdf-profile-global-test.js"
+    "test:e2e:pdf-profile": "node scripts/e2e-pdf-profile-global-test.js",
+    "test:e2e:pdf-profile-editor": "node scripts/e2e-pdf-profile-editor-test.js"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.1",
