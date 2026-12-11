@@ -1,11 +1,11 @@
 # Per-book PDF profile editor
 
 Status: implemented 2026-12-11. Scoped decomposition seal covers `a9bbc7e` +
-`af196d2` + `c069fee` + `30df3a1`; scoped E2E/acceptance seal covers production
-`b37d405` with test-only `1761660` + `696b51b` + `5cacb3b` + `2fe5fd6` +
-`e851c49`. `e4177ce` is a test-only UTF-8 fixture fix. `30df3a1` restores the
-real imprint defaults after the identity purge: `Editura Celestium` /
-`Oradea | {year}`.
+`af196d2` + `c069fee` + `30df3a1` + `b37d405`; scoped E2E/acceptance seal
+covers production `b37d405` with test-only `1761660` + `696b51b` + `5cacb3b` +
+`2fe5fd6` + `e851c49`. `e4177ce` is a test-only UTF-8 fixture fix. `30df3a1`
+restores the real imprint defaults after the identity purge: `Editura
+Celestium` / `Oradea | {year}`.
 
 ## Why
 
@@ -129,12 +129,13 @@ deliberately, and **Reset to profile defaults** brings it back.
 
 Scoped decomposition seal: issued for `a9bbc7e` (parent `213c015`) and confirmed
 to carry to `af196d2` (identity guard at the core writer, ISBN hint),
-`c069fee` (placeholder scrub) and `30df3a1` (real imprint defaults restored after the purge).
-Coverage is `a9bbc7e` + `af196d2` + `c069fee` + `30df3a1` with contract docs
-`bf59c9b` -> `docs/pdf-profile-editor.md`. Evidence:
+`c069fee` (placeholder scrub), `30df3a1` (real imprint defaults restored after
+the purge) and `b37d405` (pinned dialog chrome). Coverage is `a9bbc7e` +
+`af196d2` + `c069fee` + `30df3a1` + `b37d405` with contract docs `bf59c9b` ->
+`docs/pdf-profile-editor.md`. Evidence:
 `../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md` (including the
-"Extension af196d2", "Extension c069fee", "Post-purge remap - e4177ce" and
-"Extension 30df3a1" sections). It covers the
+"Extension af196d2", "Extension c069fee", "Post-purge remap - e4177ce",
+"Extension 30df3a1" and "Extension b37d405" sections). It covers the
 stable/volatile split, reasons for change, dependency direction, orchestration
 versus presentation, validation ownership and replaceable adapters. It does not
 cover correctness or E2E acceptance and is not a milestone seal. The reviewer
@@ -208,6 +209,8 @@ move, and checks a refused save renders its problems in the fixed action bar
 while the body stays scrolled. Both journeys ran twice at `b37d405`. Evidence:
 `../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` and the
 `2026-12-11-pdf-profile-editor-{shell,global-shell}-b37d405-run1/run2` logs.
-The decomposition seal still covers `a9bbc7e + af196d2 + c069fee + 30df3a1`; a
-scoped re-review of `b37d405` is requested, with the handoff noted in
+The scoped decomposition seal carries to `b37d405` (presentation-only: same state,
+handlers and ownership; the pinned layout lives in the dialog shell and
+`PdfProfileEditor` plus its sections are untouched), so coverage is
+`a9bbc7e + af196d2 + c069fee + 30df3a1 + b37d405`. Handoff and dispositions:
 `../devlogs/2026-12-11-pdf-profile-editor-dialog-shell.md`.
