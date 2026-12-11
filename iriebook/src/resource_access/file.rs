@@ -1061,7 +1061,7 @@ mod tests {
         let temp_dir = TempDir::new()?;
         let file_path = temp_dir.path().join("romanian.md");
 
-        let content = "Example Book";
+        let content = "Țară și oraș";
         write_file(&file_path, content)?;
 
         let read_content = read_file(&file_path)?;
