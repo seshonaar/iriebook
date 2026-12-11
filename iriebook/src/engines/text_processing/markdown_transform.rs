@@ -2176,7 +2176,7 @@ More text.
         let copyright_config = CopyrightRenderingConfig::BibliotecaNationalaRomaniei {
             author_heading: "Doe, Jane".to_string(),
             title: "Example Book".to_string(),
-            title_suffix: " / Jane Doe. - Example City : Example Press, 2026".to_string(),
+            title_suffix: " / Jane Doe. - Oradea : Celestium, 2026".to_string(),
             isbn: "978-0-00-000000-2".to_string(),
             catalog_number: "821.0".to_string(),
         };
@@ -2189,7 +2189,7 @@ More text.
         assert!(page.contains("Descrierea CIP a Bibliotecii Naționale a României"));
         assert!(page.contains("Doe, Jane"));
         assert!(page.contains("Example Book"));
-        assert!(page.contains("/ Jane Doe. - Example City : Example Press, 2026"));
+        assert!(page.contains("/ Jane Doe. - Oradea : Celestium, 2026"));
         assert!(page.contains("ISBN 978-0-00-000000-2"));
         assert!(page.contains("821.0"));
         assert!(page.contains(r"\par\vfill"));

@@ -1157,7 +1157,7 @@ mod tests {
             crate::utilities::types::CopyrightRenderingConfig::BibliotecaNationalaRomaniei {
                 author_heading: "Doe, Jane".to_string(),
                 title: "Example Sequel".to_string(),
-                title_suffix: " / Jane Doe. - Example City : Example Press, 2026".to_string(),
+                title_suffix: " / Jane Doe. - Oradea : Celestium, 2026".to_string(),
                 isbn: "978-0-00-000000-9".to_string(),
                 catalog_number: "821.0".to_string(),
             };

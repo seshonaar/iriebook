@@ -20,7 +20,7 @@ function document(): PdfProfileDocument {
     id: "bookbite",
     label: "Bookbite",
     page: { width: "148mm", height: "210mm" },
-    title_page: { bottom_lines: [{ text: "Example Press" }] },
+    title_page: { bottom_lines: [{ text: "Editura Celestium" }] },
     render: {
       enabled: true,
       font_family: "Liberation Serif",

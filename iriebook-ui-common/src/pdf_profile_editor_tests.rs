@@ -41,7 +41,7 @@ fn defaults_are_the_pristine_profile_document() {
     );
     assert_eq!(
         defaults.title_page.bottom_lines[0].text,
-        "Example Press"
+        "Editura Celestium"
     );
 }
 

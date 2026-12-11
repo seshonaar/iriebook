@@ -358,11 +358,11 @@ pub fn default_pdf_profile_title_page(profile: PdfPageProfile) -> PdfProfileTitl
         PdfPageProfile::Bookbite => PdfProfileTitlePageDocument {
             bottom_lines: vec![
                 PdfProfileTitlePageLine {
-                    text: "Example Press".to_string(),
+                    text: "Editura Celestium".to_string(),
                     style: None,
                 },
                 PdfProfileTitlePageLine {
-                    text: format!("Example City | {}", chrono::Local::now().year()),
+                    text: format!("Oradea | {}", chrono::Local::now().year()),
                     style: None,
                 },
             ],
@@ -1115,7 +1115,7 @@ mod tests {
         let config = CopyrightRenderingConfig::BibliotecaNationalaRomaniei {
             author_heading: "Doe, Jane".to_string(),
             title: "Example Book".to_string(),
-            title_suffix: " / Jane Doe. - Example City : Example Press, 2026".to_string(),
+            title_suffix: " / Jane Doe. - Oradea : Celestium, 2026".to_string(),
             isbn: "978-0-00-000000-2".to_string(),
             catalog_number: "821.0".to_string(),
         };
@@ -1133,11 +1133,11 @@ mod tests {
 
         assert_eq!(
             document.title_page.bottom_lines[0].text,
-            "Example Press"
+            "Editura Celestium"
         );
         assert_eq!(
             document.title_page.bottom_lines[1].text,
-            format!("Example City | {}", chrono::Local::now().year())
+            format!("Oradea | {}", chrono::Local::now().year())
         );
         assert!(json.contains(r#""title_page""#));
         assert!(json.contains(r#""render""#));

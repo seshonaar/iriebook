@@ -11,7 +11,7 @@ function document(): PdfProfileDocument {
     label: "Bookbite",
     page: { width: "148mm", height: "210mm" },
     title_page: {
-      bottom_lines: [{ text: "Example Press" }, { text: "Example City | 2026" }],
+      bottom_lines: [{ text: "Editura Celestium" }, { text: "Oradea | 2026" }],
     },
     render: {
       enabled: true,
@@ -74,7 +74,7 @@ describe("PdfProfileEditor", () => {
     expect(screen.getByTestId("pdf-profile-advanced-section")).toBeInTheDocument();
     expect(screen.getByTestId("pdf-profile-preview")).toBeInTheDocument();
     expect(screen.getByTestId("pdf-profile-preview-title-lines")).toHaveTextContent(
-      "Example Press"
+      "Editura Celestium"
     );
   });
 
@@ -97,8 +97,8 @@ describe("PdfProfileEditor", () => {
     await user.type(screen.getByTestId("pdf-profile-title-line-2"), "A treia");
 
     expect(draft().title_page?.bottom_lines?.map((line) => line.text)).toEqual([
-      "Example Press",
-      "Example City | 2026",
+      "Editura Celestium",
+      "Oradea | 2026",
       "A treia",
     ]);
 
@@ -107,7 +107,7 @@ describe("PdfProfileEditor", () => {
 
     await user.click(screen.getByLabelText("pdfProfile.editor.titlePage.remove 3"));
     expect(draft().title_page?.bottom_lines?.map((line) => line.text)).toEqual([
-      "Example Press",
+      "Editura Celestium",
       "A treia",
     ]);
   });

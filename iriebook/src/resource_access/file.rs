@@ -1282,12 +1282,12 @@ identifier:
         assert_eq!(document.label, "Bookbite");
         assert_eq!(
             document.title_page.bottom_lines[0].text,
-            "Example Press"
+            "Editura Celestium"
         );
         assert!(
             document.title_page.bottom_lines[1]
                 .text
-                .starts_with("Example City | ")
+                .starts_with("Oradea | ")
         );
         assert!(
             temp_dir
@@ -1368,7 +1368,7 @@ identifier:
         assert!(document.render.enabled);
         assert_eq!(
             document.title_page.bottom_lines[0].text,
-            "Example Press"
+            "Editura Celestium"
         );
         let content = fs::read_to_string(profile_dir.join("profile.json"))?;
         assert!(content.contains(r#""title_page""#));
@@ -1389,7 +1389,7 @@ identifier:
         document.render.font_size = "12pt".to_string();
         document.render.line_spacing = 1.35;
         document.title_page.bottom_lines = vec![PdfProfileTitlePageLine {
-            text: "Example Press".to_string(),
+            text: "Editura Celestium".to_string(),
             style: None,
         }];
 

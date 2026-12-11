@@ -1554,11 +1554,11 @@ mod tests {
         let mut config = PdfConfig::default();
         config.title_page.bottom_lines = vec![
             crate::utilities::types::PdfProfileTitlePageLine {
-                text: "Example Press".to_string(),
+                text: "Editura Celestium".to_string(),
                 style: None,
             },
             crate::utilities::types::PdfProfileTitlePageLine {
-                text: "Example City|2026".to_string(),
+                text: "Oradea|2026".to_string(),
                 style: None,
             },
         ];
@@ -1569,8 +1569,8 @@ mod tests {
         let include = std::fs::read_to_string(include_path).unwrap();
 
         assert!(include.contains("\\irieRenderTitlePageBottom"));
-        assert!(include.contains("Example Press"));
-        assert!(include.contains("Example City|2026"));
+        assert!(include.contains("Editura Celestium"));
+        assert!(include.contains("Oradea|2026"));
         assert!(include.contains("\\vfill\n  \\irieRenderTitlePageBottom"));
     }
 

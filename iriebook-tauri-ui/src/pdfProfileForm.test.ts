@@ -17,7 +17,7 @@ function document(): PdfProfileDocument {
     id: "bookbite",
     label: "Bookbite",
     page: { width: "148mm", height: "210mm" },
-    title_page: { bottom_lines: [{ text: "Example Press" }] },
+    title_page: { bottom_lines: [{ text: "Editura Celestium" }] },
     render: { font_family: "Liberation Serif" },
     copyright: { type: "standard" },
     identifier_display: "biblioteca_nationala_romaniei",
@@ -72,8 +72,8 @@ describe("pdfProfileForm", () => {
     expect(updated.page).toEqual({ width: "148mm", height: "210mm" });
 
     const lines = withTitleLines(updated, [
-      { text: "Example Press" },
-      { text: "Example City | 2026" },
+      { text: "Editura Celestium" },
+      { text: "Oradea | 2026" },
     ]);
     expect(lines.title_page?.bottom_lines).toHaveLength(2);
     expect(lines.render).toBeDefined();
