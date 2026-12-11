@@ -125,7 +125,7 @@ deliberately, and **Reset to profile defaults** brings it back.
 
 Scoped decomposition seal: issued for `a9bbc7e` (parent `213c015`) and confirmed
 to carry to `af196d2` (identity guard at the core writer, ISBN hint),
-`c069fee` (placeholder scrub) and `30df3a1` (restored imprint constants).
+`c069fee` (placeholder scrub) and `30df3a1` (real imprint defaults restored after the purge).
 Coverage is `a9bbc7e` + `af196d2` + `c069fee` + `30df3a1` with contract docs
 `bf59c9b` -> `docs/pdf-profile-editor.md`. Evidence:
 `../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md` (including the
