@@ -1,7 +1,7 @@
 # Per-book PDF profile editor
 
-Status: implemented 2026-12-11; scoped decomposition seal covers `d9080b0` +
-`e9dc5b8`; E2E/acceptance pending.
+Status: implemented 2026-12-11; scoped decomposition and E2E/acceptance seals
+cover `d9080b0 + e9dc5b8`.
 
 ## Why
 
@@ -160,7 +160,18 @@ Contract-text amendment note: `docs/pdf-profile-global.md` and
 now carry a dated 2026-12-11 extension note pointing at this slice and the moved
 raw action.
 
-Scoped E2E/acceptance seal: pending at the final HEAD; the test-only revision and
-evidence will be named here once they land.
+Scoped E2E/acceptance seal: issued for `e9dc5b8` (feature `d9080b0` plus the
+identity-guard move) with the test-only commit
+`2f78969 test(e2e): accept the per-book PDF profile editor`. Two consecutive
+clean-worktree runs of the editor journey and the updated global-profile journey
+cover the summary card and three-dots raw action, all five cards and the live
+preview, the dirty state and durable save, reopening the saved values,
+Cancel/Discard/Reset leaving the artifact untouched, an unreadable measurement
+refused with the dialog open, another book and the global profile staying
+unchanged, and the editor disabling during a run. Evidence:
+`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` and the
+`2026-12-11-pdf-profile-editor-*-2f78969` logs. Supporting checks: React 88
+files / 438 tests, `tsc` clean, Rust 86 suites / 2112 tests. This seal does not
+replace the decomposition verdict and is not a milestone seal.
 
 Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
