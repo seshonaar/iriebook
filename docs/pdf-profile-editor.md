@@ -1,7 +1,8 @@
 # Per-book PDF profile editor
 
 Status: implemented 2026-12-11; scoped decomposition and E2E/acceptance seals
-cover `d9080b0 + e9dc5b8`.
+cover `d9080b0 + e9dc5b8`; extension for the placeholder scrub (`dd80d9b`)
+pending.
 
 ## Why
 
@@ -173,5 +174,13 @@ unchanged, and the editor disabling during a run. Evidence:
 `2026-12-11-pdf-profile-editor-*-2f78969` logs. Supporting checks: React 88
 files / 438 tests, `tsc` clean, Rust 86 suites / 2112 tests. This seal does not
 replace the decomposition verdict and is not a milestone seal.
+
+Follow-up `dd80d9b` (parent `9fea947`): the editor's placeholder hints had been
+copied from test fixtures and showed a real name, imprint and catalog values in
+the UI. They are now generic examples (`DOE, JANE`, ` / Jane Doe`,
+`978-0-00-000000-0`, `821.0`, `Example Press`), and the new editor tests use the
+same neutral values. Text-only: no locator, control, persistence, validation or
+layout change. Both scoped seals are being extended for it; the earlier fixture
+data elsewhere in the repository predates this slice and is tracked separately.
 
 Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
