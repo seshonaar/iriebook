@@ -282,11 +282,11 @@ async function openEditor(driver) {
 }
 
 async function assertDefaultTitlePage(driver, label) {
-  assert.equal(await fieldValue(driver, byTestId("pdf-profile-title-line-0")), "Example Press",
-    `${label}: the default title page should start with Example Press`);
+  assert.equal(await fieldValue(driver, byTestId("pdf-profile-title-line-0")), "Editura Celestium",
+    `${label}: the default title page should start with Editura Celestium`);
   assert.match(await fieldValue(driver, byTestId("pdf-profile-title-line-1")),
-    /^Example City \| \d{4}$/,
-    `${label}: the default title page should carry the neutral city and year`);
+    /^Oradea \| \d{4}$/,
+    `${label}: the default title page should carry the imprint city and year`);
 }
 
 async function waitEditorClosed(driver) {
@@ -390,6 +390,9 @@ try {
   console.log("[EVIDENCE] setup: global profile is Bookbite");
 
   // ---- 1. Summary and entry points ---------------------------------------
+  // Force a fresh detail mount after the profile switch; the summary's fetch
+  // can otherwise race the global selection and keep the old profile.
+  await viewBook(driver, books.other_book);
   await viewBook(driver, books.editor_book);
   await openPdfProfileTab(driver);
   await waitFor(async () => {
@@ -450,10 +453,10 @@ try {
   await assertDefaultTitlePage(driver, "load");
   const initial = readProfile(books.editor_book);
   assert.equal(initial.page.width, "148mm", "load: the materialised profile should be the Bookbite default");
-  assert.equal(initial.title_page.bottom_lines[0].text, "Example Press",
-    "load: the materialised default should use the neutral imprint");
-  assert.match(initial.title_page.bottom_lines[1].text, /^Example City \| \d{4}$/,
-    "load: the materialised default should use the neutral city and year");
+  assert.equal(initial.title_page.bottom_lines[0].text, "Editura Celestium",
+    "load: the materialised default should use the imprint");
+  assert.match(initial.title_page.bottom_lines[1].text, /^Oradea \| \d{4}$/,
+    "load: the materialised default should use the imprint city and year");
   console.log("[EVIDENCE] load: five cards, preview, Advanced collapsed, Save disabled, neutral default title page");
 
   // ---- 3. Edit one value per card ----------------------------------------
@@ -492,7 +495,7 @@ try {
     "Acceptance Colophon", "new title line");
   assert.equal(await (await driver.findElement(
     By.css(byTestId(`pdf-profile-title-line-${beforeAdd}`)))).getAttribute("placeholder"),
-  "Example Press", "edit: the title-line hint should be a neutral example");
+  "Editura Celestium", "edit: the title-line hint should use the imprint example");
 
   await press(driver, "pdf-profile-copyright-bibliographic");
   await driver.wait(until.elementLocated(By.id("pdf-profile-author-heading")), 10000,
@@ -559,10 +562,10 @@ try {
   assert.equal(saved.render.bottom_margin, "2cm", "save: bottom margin");
   assert(saved.title_page.bottom_lines.some(line => line.text === "Acceptance Colophon"),
     "save: the new title line should be durable");
-  assert.equal(saved.title_page.bottom_lines[0].text, "Example Press",
-    "save: the neutral default imprint should survive");
-  assert.match(saved.title_page.bottom_lines[1].text, /^Example City \| \d{4}$/,
-    "save: the neutral default city and year should survive");
+  assert.equal(saved.title_page.bottom_lines[0].text, "Editura Celestium",
+    "save: the imprint default should survive");
+  assert.match(saved.title_page.bottom_lines[1].text, /^Oradea \| \d{4}$/,
+    "save: the imprint city and year should survive");
   assert.equal(saved.copyright.type, "biblioteca_nationala_romaniei", "save: copyright mode");
   assert.equal(saved.copyright.isbn, "978-0-00-000000-2", "save: profile ISBN");
   assert.equal(saved.copyright.catalog_number, "821.0", "save: catalog number");
