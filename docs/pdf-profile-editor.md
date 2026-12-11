@@ -1,10 +1,10 @@
 # Per-book PDF profile editor
 
 Status: implemented 2026-12-11. Scoped decomposition seal covers `a9bbc7e` +
-`af196d2` + `c069fee`; scoped E2E/acceptance seal covers production `c069fee`
-with test-only `1761660` + `696b51b` + `5cacb3b` + `4c38a68`. `e4177ce` is a
-test-only UTF-8 fixture fix, and `30df3a1` restores the real imprint defaults
-after the identity purge; acceptance at `30df3a1` is pending.
+`af196d2` + `c069fee`; scoped E2E/acceptance seal covers production `30df3a1`
+with test-only `1761660` + `696b51b` + `5cacb3b` + `2fe5fd6`. `e4177ce` is a
+test-only UTF-8 fixture fix. `30df3a1` restores the real imprint defaults after
+the identity purge: `Editura Celestium` / `Oradea | {year}`.
 
 ## Why
 
@@ -165,28 +165,27 @@ Contract-text amendment note: `docs/pdf-profile-global.md` and
 now carry a dated 2026-12-11 extension note pointing at this slice and the moved
 raw action.
 
-Scoped E2E/acceptance seal: issued for `c069fee` (feature `a9bbc7e`, identity
-guard `af196d2`, placeholder scrub `c069fee`) with the test-only commits
-`1761660` (the editor and updated global-profile journeys), `696b51b` (direct
-neutral-placeholder assertions), `5cacb3b` (wait for the summary to settle
-before asserting it) and `4c38a68` (assert the neutral Bookbite default title
-page). Two consecutive clean-worktree runs at `c069fee` cover the summary card
-and three-dots raw action, all five cards and the live preview, the dirty state
-and durable save, reopening the saved values, Cancel/Discard/Reset leaving the
-artifact untouched, an unreadable measurement refused with the dialog open,
-another book and the global profile staying unchanged, the editor disabling
-during a run, the neutral `DOE, JANE` / ` / Jane Doe` / `978-0-00-000000-0` /
-`821.0` / `Example Press` placeholders, and the post-purge default title page
-`Example Press` / `Example City | {year}` in the materialised document, the
-editor fields and the reset draft. Evidence:
-`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md`, the
-`2026-12-11-pdf-profile-editor-*-c069fee` logs and the
-`2026-12-11-pdf-profile-editor-{default,global-postpurge}-c069fee-run1/run2`
-logs. `e4177ce` is the test-only UTF-8 fixture fix after the identity purge; it
-changes no production behaviour. The pre-purge runs at the old SHAs are not
-evidence for this tree; the seal rests on the post-rewrite `c069fee` runs above.
-Supporting checks: React 88 files / 438 tests, `tsc` clean, Rust 86 suites /
-2112 tests. This seal does not replace the decomposition verdict and is not a
-milestone seal.
+Scoped E2E/acceptance seal: issued for `30df3a1` (feature `a9bbc7e`, identity
+guard `af196d2`, placeholder scrub `c069fee`, restored imprint defaults
+`30df3a1`) with the test-only commits `1761660` (the editor and updated
+global-profile journeys), `696b51b` (direct neutral-placeholder assertions),
+`5cacb3b` (wait for the summary to settle before asserting it) and `2fe5fd6`
+(assert the real imprint defaults and force a fresh detail mount after the
+profile switch). Two consecutive clean-worktree runs at `30df3a1` cover the
+summary card and three-dots raw action, all five cards and the live preview, the
+dirty state and durable save, reopening the saved values, Cancel/Discard/Reset
+leaving the artifact untouched, an unreadable measurement refused with the
+dialog open, another book and the global profile staying unchanged, the editor
+disabling during a run, the neutral `DOE, JANE` / ` / Jane Doe` /
+`978-0-00-000000-0` / `821.0` placeholders, the `Editura Celestium` title-line
+hint, and the shipped Bookbite default title page `Editura Celestium` /
+`Oradea | {year}` in the materialised document, the editor fields, Reset and
+save. Evidence: `../devlogs/2026-12-11-pdf-profile-editor-acceptance.md`, the
+`2026-12-11-pdf-profile-editor-realimprint-30df3a1-run1/run2` and
+`2026-12-11-pdf-profile-editor-global-realimprint-30df3a1-run1/run2` logs. The
+pre-purge runs at the old SHAs are not evidence for this tree; the seal rests on
+the post-rewrite `30df3a1` runs above. Supporting checks: React 88 files / 438
+tests, `tsc` clean, Rust 86 suites / 2112 tests. This seal does not replace the
+decomposition verdict and is not a milestone seal.
 
 Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
