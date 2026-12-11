@@ -91,6 +91,9 @@ deliberately, and **Reset to profile defaults** brings it back.
   `onChange`, and composes the cards and preview. Sections own no persistence.
 - `PdfProfileEditorDialog` owns the draft, the dirty comparison, the load/save
   calls and the keyboard shortcut.
+- The dialog shell pins its header and action bar; only the form body scrolls
+  (`pdf-profile-editor-body`), so the title, the dirty badge and Save/Cancel stay
+  in reach on a long form. A refused save lists its problems in the fixed bar.
 - `PdfProfileSummary` is presentation only; `MetadataDisplay` owns the open
   state and refreshes the summary after a save.
 - `PdfLengthInput` and `ui/select` are the shared form primitives.
@@ -119,7 +122,7 @@ deliberately, and **Reset to profile defaults** brings it back.
   advanced disclosure, invalid measurement feedback, preview contents, dialog
   load/save/reset/discard/cancel/refusal, summary state, and the three-dots
   entry.
-- Frontend suite: 88 files / 438 tests green; `tsc --noEmit` clean.
+- Frontend suite: 88 files / 439 tests green; `tsc --noEmit` clean.
 
 ## Sign-off status
 
@@ -190,3 +193,12 @@ tests, `tsc` clean, Rust 86 suites / 2112 tests. This seal does not replace the
 decomposition verdict and is not a milestone seal.
 
 Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
+
+Extension 2026-12-11 — dialog scroll shell (`b37d405`): production moved past
+`30df3a1` for presentation only. `PdfProfileEditorDialog` now pins its header and
+action bar and scrolls only the form body; the draft, dirty check, load/save
+commands, validation and defaults are unchanged. React 88 files / 439 tests green
+(one new structure test), `tsc` clean; no Rust change. The decomposition and E2E
+seals above still cover `30df3a1`; scoped re-review and native acceptance of this
+shell are requested, with the handoff noted in
+`../devlogs/2026-12-11-pdf-profile-editor-dialog-shell.md`.
