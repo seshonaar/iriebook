@@ -1,9 +1,10 @@
 # Per-book PDF profile editor
 
-Status: implemented 2026-12-11; scoped decomposition and E2E/acceptance seals
-cover `a9bbc7e + af196d2`, extended through `c069fee` (E2E test-only `1761660` +
-`696b51b` + `5cacb3b` + `4c38a68`). `e4177ce` is the test-only UTF-8 fixture fix
-after the identity purge.
+Status: implemented 2026-12-11. Scoped decomposition seal covers `a9bbc7e` +
+`af196d2` + `c069fee`; scoped E2E/acceptance seal covers production `c069fee`
+with test-only `1761660` + `696b51b` + `5cacb3b` + `4c38a68`. `e4177ce` is a
+test-only UTF-8 fixture fix, and `30df3a1` restores the real imprint defaults
+after the identity purge; acceptance at `30df3a1` is pending.
 
 ## Why
 
@@ -123,10 +124,12 @@ deliberately, and **Reset to profile defaults** brings it back.
 ## Sign-off status
 
 Scoped decomposition seal: issued for `a9bbc7e` (parent `213c015`) and confirmed
-to carry to `af196d2` (identity guard at the core writer, ISBN hint). Coverage is
-`a9bbc7e` + `af196d2` with contract docs `bf59c9b` -> `docs/pdf-profile-editor.md`.
-Evidence: `../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md`
-(including the "Extension af196d2" section). It covers the
+to carry to `af196d2` (identity guard at the core writer, ISBN hint) and
+`c069fee` (placeholder scrub). Coverage is `a9bbc7e` + `af196d2` + `c069fee`
+with contract docs `bf59c9b` -> `docs/pdf-profile-editor.md`. Evidence:
+`../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md` (including the
+"Extension af196d2", "Extension c069fee" and "Post-purge remap - e4177ce"
+sections). It covers the
 stable/volatile split, reasons for change, dependency direction, orchestration
 versus presentation, validation ownership and replaceable adapters. It does not
 cover correctness or E2E acceptance and is not a milestone seal. The reviewer
