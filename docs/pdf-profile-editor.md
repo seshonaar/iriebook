@@ -2,9 +2,10 @@
 
 Status: implemented 2026-12-11. Scoped decomposition seal covers `a9bbc7e` +
 `af196d2` + `c069fee` + `30df3a1`; scoped E2E/acceptance seal covers production
-`30df3a1` with test-only `1761660` + `696b51b` + `5cacb3b` + `2fe5fd6`.
-`e4177ce` is a test-only UTF-8 fixture fix. `30df3a1` restores the real imprint
-defaults after the identity purge: `Editura Celestium` / `Oradea | {year}`.
+`b37d405` with test-only `1761660` + `696b51b` + `5cacb3b` + `2fe5fd6` +
+`e851c49`. `e4177ce` is a test-only UTF-8 fixture fix. `30df3a1` restores the
+real imprint defaults after the identity purge: `Editura Celestium` /
+`Oradea | {year}`.
 
 ## Why
 
@@ -198,7 +199,15 @@ Extension 2026-12-11 — dialog scroll shell (`b37d405`): production moved past
 `30df3a1` for presentation only. `PdfProfileEditorDialog` now pins its header and
 action bar and scrolls only the form body; the draft, dirty check, load/save
 commands, validation and defaults are unchanged. React 88 files / 439 tests green
-(one new structure test), `tsc` clean; no Rust change. The decomposition and E2E
-seals above still cover `30df3a1`; scoped re-review and native acceptance of this
-shell are requested, with the handoff noted in
+(one new structure test), `tsc` clean; no Rust change. The scoped E2E/acceptance
+seal now covers `b37d405` with the test-only commit
+`e851c49 test(e2e): accept the pinned PDF profile dialog shell`: the journey
+scrolls the form body to its end, checks the title and Save/Cancel/Reset/Discard
+remain visible and outside the body, checks the page behind the dialog does not
+move, and checks a refused save renders its problems in the fixed action bar
+while the body stays scrolled. Both journeys ran twice at `b37d405`. Evidence:
+`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` and the
+`2026-12-11-pdf-profile-editor-{shell,global-shell}-b37d405-run1/run2` logs.
+The decomposition seal still covers `a9bbc7e + af196d2 + c069fee + 30df3a1`; a
+scoped re-review of `b37d405` is requested, with the handoff noted in
 `../devlogs/2026-12-11-pdf-profile-editor-dialog-shell.md`.
