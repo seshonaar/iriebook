@@ -180,8 +180,10 @@ editor fields and the reset draft. Evidence:
 `2026-12-11-pdf-profile-editor-*-c069fee` logs and the
 `2026-12-11-pdf-profile-editor-{default,global-postpurge}-c069fee-run1/run2`
 logs. `e4177ce` is the test-only UTF-8 fixture fix after the identity purge; it
-changes no production behaviour. Supporting checks: React 88 files / 438 tests,
-`tsc` clean, Rust 86 suites / 2112 tests. This seal does not replace the
-decomposition verdict and is not a milestone seal.
+changes no production behaviour. The pre-purge runs at the old SHAs are not
+evidence for this tree; the seal rests on the post-rewrite `c069fee` runs above.
+Supporting checks: React 88 files / 438 tests, `tsc` clean, Rust 86 suites /
+2112 tests. This seal does not replace the decomposition verdict and is not a
+milestone seal.
 
 Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
