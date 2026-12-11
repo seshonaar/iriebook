@@ -470,14 +470,27 @@ try {
   await press(driver, "pdf-profile-title-line-add");
   await setInput(driver, By.css(byTestId(`pdf-profile-title-line-${beforeAdd}`)),
     "Acceptance Colophon", "new title line");
+  assert.equal(await (await driver.findElement(
+    By.css(byTestId(`pdf-profile-title-line-${beforeAdd}`)))).getAttribute("placeholder"),
+  "Example Press", "edit: the title-line hint should be a neutral example");
 
   await press(driver, "pdf-profile-copyright-bibliographic");
   await driver.wait(until.elementLocated(By.id("pdf-profile-author-heading")), 10000,
     "edit: bibliographic fields did not appear");
+  for (const [id, placeholder] of [
+    ["pdf-profile-author-heading", "DOE, JANE"],
+    ["pdf-profile-title-suffix", " / Jane Doe"],
+    ["pdf-profile-isbn", "978-0-00-000000-0"],
+    ["pdf-profile-catalog", "821.0"],
+  ]) {
+    assert.equal(await (await driver.findElement(By.id(id))).getAttribute("placeholder"),
+      placeholder, `edit: ${id} should use the neutral example ${placeholder}`);
+  }
   assert.equal(await fieldValue(driver, "#pdf-profile-author-heading"), "ACCEPTANCE AUTHOR",
     "edit: bibliographic mode should seed the author heading from metadata");
   assert.equal(await fieldValue(driver, "#pdf-profile-record-title"), "Editor Book",
     "edit: bibliographic mode should seed the title from metadata");
+  console.log("[EVIDENCE] edit: placeholder hints use neutral examples");
   await setInput(driver, By.id("pdf-profile-isbn"), "978-0-00-000000-2", "ISBN");
   await setInput(driver, By.id("pdf-profile-catalog"), "821.0", "catalog number");
 
