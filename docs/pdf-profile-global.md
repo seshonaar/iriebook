@@ -43,8 +43,9 @@ selection does not replace it.
   profile row. The component stays standalone, so it can move again without
   touching the backend or state.
 - The book's **PDF Profile** tab no longer offers a per-book choice. It shows the
-  inherited global profile and keeps **Edit profile.json**, which opens the
-  selected profile document inside that book.
+  inherited global profile and opens the friendly per-book editor
+  (`docs/pdf-profile-editor.md`), which writes that book's `profile.json`. The raw
+  **Edit profile.json** action now lives in the book detail three-dots menu.
 
 ## Edges
 
