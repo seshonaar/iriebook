@@ -121,11 +121,11 @@ describe("PdfProfileEditor", () => {
     const record = draft().copyright;
     expect(record).toMatchObject({
       type: "biblioteca_nationala_romaniei",
-      author_heading: "Jane Doe",
+      author_heading: "JANE DOE",
       title: "Example Book",
     });
     expect(screen.getByLabelText("pdfProfile.editor.copyright.authorHeading")).toHaveValue(
-      "Jane Doe"
+      "JANE DOE"
     );
 
     await user.click(screen.getByTestId("pdf-profile-copyright-standard"));

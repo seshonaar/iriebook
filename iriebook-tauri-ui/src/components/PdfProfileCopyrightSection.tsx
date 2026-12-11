@@ -99,7 +99,7 @@ export function PdfProfileCopyrightSection({
                 id="pdf-profile-author-heading"
                 value={current.author_heading}
                 onChange={(event) => field("author_heading")(event.target.value)}
-                placeholder="Doe, Jane"
+                placeholder="DOE, JANE"
               />
               <p className="text-xs text-muted-foreground">
                 {t("pdfProfile.editor.copyright.authorHeadingHint")}
@@ -134,7 +134,7 @@ export function PdfProfileCopyrightSection({
                 id="pdf-profile-isbn"
                 value={current.isbn}
                 onChange={(event) => field("isbn")(event.target.value)}
-                placeholder="978-0-00-000000-2"
+                placeholder="978-0-00-000000-0"
               />
               <p className="text-xs text-muted-foreground">
                 {t("pdfProfile.editor.copyright.isbnHint")}

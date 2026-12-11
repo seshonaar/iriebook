@@ -57,10 +57,10 @@ fn save_round_trips_the_edited_document() {
         style: Some("italic".to_string()),
     });
     document.copyright = CopyrightRenderingConfig::BibliotecaNationalaRomaniei {
-        author_heading: "Doe, Jane".to_string(),
+        author_heading: "DOE, JANE".to_string(),
         title: "Example Book".to_string(),
         title_suffix: " / Jane Doe".to_string(),
-        isbn: "978-0-00-000000-2".to_string(),
+        isbn: "978-0-00-000000-0".to_string(),
         catalog_number: "821.0".to_string(),
     };
 
