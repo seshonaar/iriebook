@@ -37,7 +37,6 @@
   "settings": {
     "open": "Publication settings",
     "title": "Publication settings",
-    "description": "Ebook formats, cover embedding and the shared PDF profile.",
     "format": {
       "title": "Ebook type",
       "description": "Choose what every publication generates. AZW3 always includes EPUB."

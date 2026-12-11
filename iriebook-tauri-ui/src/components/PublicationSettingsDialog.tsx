@@ -2,7 +2,6 @@ import { useTranslation } from "react-i18next";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
@@ -26,9 +25,6 @@ export function PublicationSettingsDialog({
       <DialogContent className="max-h-[85vh] max-w-xl overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("processing.settings.title")}</DialogTitle>
-          <DialogDescription>
-            {t("processing.settings.description")}
-          </DialogDescription>
         </DialogHeader>
         <div className="mt-2">
           <PublicationSettings />

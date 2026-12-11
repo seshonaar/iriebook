@@ -35,10 +35,6 @@ export function PublicationSettings() {
       className="flex flex-col gap-3"
       data-testid="publication-settings"
     >
-      <p className="text-sm text-muted-foreground">
-        {t("processing.settings.description")}
-      </p>
-
       <div className="rounded-lg border p-3">
         <p className="text-sm font-medium">{t("processing.settings.format.title")}</p>
         <p className="text-xs text-muted-foreground">
