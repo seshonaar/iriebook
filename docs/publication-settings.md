@@ -1,7 +1,7 @@
 # Publication settings
 
-Status: implemented 2026-12-10; scoped decomposition seal issued, E2E/acceptance
-pending.
+Status: implemented 2026-12-10; scoped decomposition and E2E/acceptance seals
+issued.
 
 ## Why
 
@@ -90,7 +90,17 @@ conventions are intentional and now stated in the contract; and
 "presentation only" is the accurate description of the panel, since the reusable
 pieces are the UI primitives it composes.
 
-Scoped E2E/acceptance seal: pending at the final HEAD; the test-only revision
-will be named here once it lands.
+Scoped E2E/acceptance seal: issued for `bd7116e` with the test-only commit
+`74ba1ce test(e2e): open publication settings before choosing formats`. Two
+consecutive clean-worktree runs of the global-profile journey and the
+build-results journey cover the gear placement, the removal of the inline row
+and menu-bar selector, the dialog's formats/embed-cover/profile controls, the
+AZW3-implies-EPUB rule, profile persistence across closing and reopening, the
+inherited per-book tab, the local and Google Docs publication outputs, the
+retired config key, legacy artwork, the saved-session restore, and the honest
+build-result dialogs and queue. Evidence:
+`../devlogs/2026-12-11-publication-settings-acceptance.md` and the
+`2026-12-11-publication-settings-*-bd7116e` logs. It does not replace the
+decomposition verdict and is not a milestone seal.
 
 Milestone decomposition seal remains `0aca2a5`. Nothing pushed or merged.
