@@ -1,7 +1,9 @@
 # Per-book PDF profile editor
 
 Status: implemented 2026-12-11; scoped decomposition and E2E/acceptance seals
-cover `a9bbc7e + af196d2`, extended through `c069fee`.
+cover `a9bbc7e + af196d2`, extended through `c069fee` (E2E test-only
+`1761660` + `696b51b`). The identity purge moved HEAD to `e4177ce` and changed
+the default Bookbite title page, so E2E re-acceptance at that HEAD is pending.
 
 ## Why
 
