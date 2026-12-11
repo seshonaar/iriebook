@@ -1,7 +1,7 @@
 # Per-book PDF profile editor
 
-Status: implemented 2026-12-11; scoped decomposition seal issued for `d9080b0`,
-extension to `e9dc5b8` requested; E2E/acceptance pending.
+Status: implemented 2026-12-11; scoped decomposition seal covers `d9080b0` +
+`e9dc5b8`; E2E/acceptance pending.
 
 ## Why
 
@@ -120,9 +120,11 @@ deliberately, and **Reset to profile defaults** brings it back.
 
 ## Sign-off status
 
-Scoped decomposition seal: issued for `d9080b0` (parent `5f02d54`) with contract
-docs `bdd1bfb` -> `docs/pdf-profile-editor.md`. Evidence:
-`../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md`. It covers the
+Scoped decomposition seal: issued for `d9080b0` (parent `5f02d54`) and confirmed
+to carry to `e9dc5b8` (identity guard at the core writer, ISBN hint). Coverage is
+`d9080b0` + `e9dc5b8` with contract docs `bdd1bfb` -> `docs/pdf-profile-editor.md`.
+Evidence: `../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md`
+(including the "Extension e9dc5b8" section). It covers the
 stable/volatile split, reasons for change, dependency direction, orchestration
 versus presentation, validation ownership and replaceable adapters. It does not
 cover correctness or E2E acceptance and is not a milestone seal. The reviewer
@@ -133,7 +135,9 @@ Six non-blocking observations and their disposition:
 1. The document/profile identity guard belonged with the artifact writer rather
    than the ui-common save seam. Moved into
    `resource_access::file::save_pdf_profile_document` in `e9dc5b8`, with a core
-   test; ui-common now validates and delegates. Extension requested.
+   test that also proves nothing is written on refusal; ui-common now validates
+   and delegates. Confirmed in the `e9dc5b8` extension: every caller inherits the
+   rule, matching how `get_pdf_profile_file` already owns the directory layout.
 2. Two measurement grammars: core accepts `mm/cm/in/pt/ex/em`, the form offers
    four. Accepted; the form is a visible subset and the backend is authoritative.
    Adding a unit means touching both or serving the list from the backend.
