@@ -145,6 +145,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     target: AssessmentNavigationTarget | MarkdownLineTarget;
   } | null>(null);
   const [activeOverlay, setActiveOverlay] = useState<OverlaySpan | null>(null);
+  // Findings the reviewer skipped. This is view state: the report stays intact on disk, and a
+  // dismissed finding is simply out of the queue until the review is reopened.
+  const [dismissedFindings, setDismissedFindings] = useState<ReadonlySet<string>>(() => new Set());
   const [translationPreview, setTranslationPreview] = useState<HTMLDivElement | null>(null);
   const [revealSelectionAt, setRevealSelectionAt] = useState(0);
   const revealSelection = useCallback(() => setRevealSelectionAt(value => value + 1), []);
@@ -286,13 +289,17 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const durablePaused = editor.recoveryPaused || editor.statusPaused || autoRunning;
   const sourceOverlays = overlays.view?.spans.filter(span => span.side === "source") ?? [];
   const translationOverlays = overlays.view?.spans.filter(span => span.side === "translation") ?? [];
-  const reviewFindings = translationOverlays.filter(span => span.kind === "finding");
-  const reviewIssues = translationOverlays.filter(span => span.kind === "finding" || span.kind === "quote");
+  const isDismissedFinding = (span: OverlaySpan) =>
+    span.kind === "finding" && span.finding_id !== null && dismissedFindings.has(span.finding_id);
+  const reviewFindings = translationOverlays.filter(span => span.kind === "finding" && !isDismissedFinding(span));
+  const reviewIssues = translationOverlays.filter(span =>
+    span.kind === "quote" || (span.kind === "finding" && !isDismissedFinding(span)));
   const visibleTranslationOverlays = reviewVisible
-    ? translationOverlays
+    ? translationOverlays.filter(span => !isDismissedFinding(span))
     : translationOverlays.filter(span => span.kind !== "finding" && span.kind !== "quote");
   const selectedFinding = reviewVisible
-    ? translationOverlays.find(span => span.id === activeOverlay?.id && span.kind === "finding")
+    ? translationOverlays.find(span =>
+      span.id === activeOverlay?.id && span.kind === "finding" && !isDismissedFinding(span))
     : undefined;
   const findingToolbar = chapterTab === "manuscript" && translationPreview && selectedFinding?.finding_id
     ? { previewHost: translationPreview, findingId: selectedFinding.finding_id }
@@ -335,7 +342,8 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     // Wait for the projection of the text that the apply saved, not the pre-apply ranges.
     if (view.translation_snapshot_id === pending.snapshot) return;
     pendingAdvance.current = null;
-    const fresh = view.spans.filter(span => span.side === "translation" && span.kind === "finding");
+    const fresh = view.spans.filter(span => span.side === "translation" && span.kind === "finding"
+      && !isDismissedFinding(span));
     const next = pending.order.map(id => fresh.find(span => span.id === id)).find(Boolean)
       ?? fresh.find(span => span.finding_id !== pending.applied)
       ?? fresh[0];
@@ -343,8 +351,38 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     setActiveOverlay(next);
     setManuscriptTarget({ chapterId: pending.chapterId, side: "translation",
       target: { from: next.start, to: next.end, label: overlayLabel(next, t) } });
-  }, [overlays.view, chapter, t]);
+  }, [overlays.view, chapter, t, dismissedFindings]);
   useEffect(() => { pendingAdvance.current = null; }, [chapter?.id]);
+  // Skipping is local and immediate: no text changes, so unlike apply there is no new projection
+  // to wait for. Move to the next finding in cyclic order, or close the bubble when none remain.
+  const dismissFinding = (findingId: string) => {
+    setDismissedFindings(previous => {
+      const next = new Set(previous);
+      next.add(findingId);
+      return next;
+    });
+    if (!chapter) return;
+    const index = reviewFindings.findIndex(span => span.finding_id === findingId);
+    if (index < 0) return;
+    let nextSpan: OverlaySpan | undefined;
+    for (let step = 1; step < reviewFindings.length; step += 1) {
+      const span = reviewFindings[(index + step) % reviewFindings.length];
+      if (span.finding_id !== null && !dismissedFindings.has(span.finding_id)) {
+        nextSpan = span;
+        break;
+      }
+    }
+    if (!nextSpan) {
+      setActiveOverlay(null);
+      setManuscriptTarget(null);
+      return;
+    }
+    setActiveOverlay(nextSpan);
+    setManuscriptTarget({
+      chapterId: chapter.id, side: "translation",
+      target: { from: nextSpan.start, to: nextSpan.end, label: overlayLabel(nextSpan, t) },
+    });
+  };
 
   const reviewToggle = reviewIssues.length > 0 && (
     <Button type="button" variant="ghost" size="icon" className={cn("h-7 w-7 shrink-0", !reviewVisible && "text-muted-foreground")}
@@ -933,6 +971,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                     <TranslationAssessmentPanel ref={assessmentActions} bookPath={bookPath} libraryPath={libraryPath!}
                       chapterId={chapter.id} currentText={currentText} revision={editor.view.revision}
                       toolbar={findingToolbar}
+                      dismissed={dismissedFindings}
+                      onDismiss={dismissFinding}
+                      onRestoreDismissed={() => setDismissedFindings(new Set())}
                       disabled={actionDisabled || editor.pending || draftRunning}
                       onNavigate={(target, findingId) => {
                         setReviewVisible(true);

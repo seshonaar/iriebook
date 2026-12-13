@@ -91,10 +91,11 @@ function workspace(): EditorWorkspace {
   };
 }
 
-function renderPanel(onNavigate = vi.fn(), onWorkspace = vi.fn()) {
+function renderPanel(onNavigate = vi.fn(), onWorkspace = vi.fn(), dismissed = new Set<string>()) {
   return render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
     chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
-    revision="revision-1" disabled={false} onNavigate={onNavigate} onNavigateLine={vi.fn()} onWorkspace={onWorkspace} />);
+    revision="revision-1" disabled={false} onNavigate={onNavigate} onNavigateLine={vi.fn()} onWorkspace={onWorkspace}
+    dismissed={dismissed} onDismiss={vi.fn()} onRestoreDismissed={vi.fn()} />);
 }
 
 describe("assessment panel", () => {
@@ -181,7 +182,8 @@ describe("assessment panel", () => {
     render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
       chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
       revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()}
-      onWorkspace={onWorkspace} onApplied={onApplied} />);
+      onWorkspace={onWorkspace} onApplied={onApplied} dismissed={new Set()} onDismiss={vi.fn()}
+      onRestoreDismissed={vi.fn()} />);
     const row = await screen.findByTestId("assessment-finding-finding-ready");
     fireEvent.click(within(row).getByText("translation.assessment.preview"));
     await screen.findByTestId("assessment-preview-finding-ready");
@@ -213,14 +215,16 @@ describe("assessment panel", () => {
     });
     const rendered = render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
       chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
-      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()} />);
+      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()}
+      dismissed={new Set()} onDismiss={vi.fn()} onRestoreDismissed={vi.fn()} />);
     const row = await screen.findByTestId("assessment-finding-finding-ready");
     fireEvent.click(within(row).getByText("translation.assessment.preview"));
     await screen.findByTestId("assessment-preview-finding-ready");
 
     rendered.rerender(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
       chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low. Pasted elsewhere.\n\nThree.\n"}
-      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()} />);
+      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()}
+      dismissed={new Set()} onDismiss={vi.fn()} onRestoreDismissed={vi.fn()} />);
 
     expect(screen.queryByTestId("assessment-preview-finding-ready")).not.toBeInTheDocument();
     expect(screen.queryByText("translation.assessment.apply")).not.toBeInTheDocument();
@@ -247,6 +251,32 @@ describe("assessment panel", () => {
     await waitFor(() => expect(row).toHaveAttribute("data-apply-state", "stale"));
     expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("translation.assessment.applyState.stale");
     expect(onWorkspace).not.toHaveBeenCalled();
+  });
+
+  it("dismisses a finding without applying its suggestion", async () => {
+    const onDismiss = vi.fn();
+    render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
+      chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
+      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()}
+      dismissed={new Set()} onDismiss={onDismiss} onRestoreDismissed={vi.fn()} />);
+    const row = await screen.findByTestId("assessment-finding-finding-ready");
+    fireEvent.click(within(row).getByText("translation.assessment.dismiss"));
+    expect(onDismiss).toHaveBeenCalledWith(finding.id);
+    expect(commands.translationAssessmentApply).not.toHaveBeenCalled();
+  });
+
+  it("keeps a dismissed finding out of the queue and restores the skipped ones on request", async () => {
+    const onRestore = vi.fn();
+    render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
+      chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
+      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()}
+      dismissed={new Set([finding.id])} onDismiss={vi.fn()} onRestoreDismissed={onRestore} />);
+    expect(await screen.findByTestId("assessment-finding-finding-ambiguous")).toBeVisible();
+    expect(screen.queryByTestId("assessment-finding-finding-ready")).not.toBeInTheDocument();
+    const skipped = screen.getByTestId("assessment-dismissed");
+    expect(skipped).toHaveTextContent("translation.assessment.dismissed");
+    fireEvent.click(within(skipped).getByText("translation.assessment.restoreDismissed"));
+    expect(onRestore).toHaveBeenCalledTimes(1);
   });
 
   it("shows the outdated banner with the facts that moved", async () => {

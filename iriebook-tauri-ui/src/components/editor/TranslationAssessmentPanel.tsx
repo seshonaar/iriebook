@@ -36,6 +36,9 @@ export function TranslationAssessmentPanel({
   onWorkspace,
   onApplied,
   onBubbleShown,
+  dismissed,
+  onDismiss,
+  onRestoreDismissed,
   toolbar,
 }: {
   ref?: Ref<TranslationAssessmentActions>;
@@ -52,6 +55,12 @@ export function TranslationAssessmentPanel({
   onApplied?: (findingId: string) => void;
   /** The correction bubble changed size or appeared; keep the selected text in view. */
   onBubbleShown?: () => void;
+  /** Findings the reviewer skipped. Their rows stay hidden and are not reviewed again. */
+  dismissed: ReadonlySet<string>;
+  /** Skip a finding without applying its suggestion. */
+  onDismiss: (findingId: string) => void;
+  /** Bring skipped findings back into the review queue. */
+  onRestoreDismissed: () => void;
   toolbar?: { previewHost: HTMLElement; findingId: string };
 }) {
   const { t } = useTranslation();
@@ -158,6 +167,10 @@ export function TranslationAssessmentPanel({
           onClick={() => void applyFinding(toolbarFinding)}>
           {t("translation.assessment.apply")}
         </Button>
+        <Button type="button" size="sm" variant="ghost" className="text-sm" disabled={disabled}
+          onClick={() => onDismiss(toolbarFinding.id)}>
+          {t("translation.assessment.dismiss")}
+        </Button>
         {toolbarFinding.applicability === "ready" && !previews[toolbarFinding.id]?.token && (
           <span role="status" className="text-sm text-muted-foreground">{t("translation.assessment.preparing")}</span>
         )}
@@ -178,12 +191,18 @@ export function TranslationAssessmentPanel({
     const actionDisabled = disabled || assessment.busy;
     return (
       <div className="flex flex-col items-start gap-2">
-        {canPreview && (
-          <Button type="button" size="sm" variant="outline" disabled={actionDisabled}
-            onClick={() => void previewFinding(finding)}>
-            {t("translation.assessment.preview")}
+        <div className="flex flex-wrap items-center gap-2">
+          {canPreview && (
+            <Button type="button" size="sm" variant="outline" disabled={actionDisabled}
+              onClick={() => void previewFinding(finding)}>
+              {t("translation.assessment.preview")}
+            </Button>
+          )}
+          <Button type="button" size="sm" variant="ghost" disabled={disabled}
+            onClick={() => onDismiss(finding.id)}>
+            {t("translation.assessment.dismiss")}
           </Button>
-        )}
+        </div>
         {canApply && (
           <div data-testid={`assessment-preview-${finding.id}`} className="rounded border p-2">
             <p>{t("translation.assessment.previewTitle")}</p>
@@ -202,6 +221,8 @@ export function TranslationAssessmentPanel({
     );
   };
   const reviewedBatches = report ? report.planned_batches - report.missing_batches.length : 0;
+  const visibleFindings = report?.findings.filter(finding => !dismissed.has(finding.id)) ?? [];
+  const dismissedHere = report ? report.findings.length - visibleFindings.length : 0;
 
   return (
     <section aria-label={t("translation.assessment.title")} data-testid="assessment-section" className="flex flex-col gap-3">
@@ -299,7 +320,7 @@ export function TranslationAssessmentPanel({
           <div role="status" className="flex flex-wrap gap-3">
             <span>{t("translation.assessment.coverage")}: {t(`translation.assessment.coverageState.${report.coverage}`)}</span>
             {report.verdict && <span data-testid="assessment-verdict">{t(`translation.assessment.verdict.${report.verdict}`)}</span>}
-            <span>{t("translation.assessment.findings", { count: report.findings.length })}</span>
+            <span>{t("translation.assessment.findings", { count: visibleFindings.length })}</span>
           </div>
           {report.coverage === "partial" && (
             <div data-testid="assessment-partial-coverage">
@@ -328,8 +349,17 @@ export function TranslationAssessmentPanel({
           {report.findings.length === 0 && <p>{t(report.coverage === "complete"
             ? "translation.assessment.noFindings"
             : "translation.assessment.noVerifiedFindings")}</p>}
+          {dismissedHere > 0 && (
+            <p data-testid="assessment-dismissed" className="text-sm text-muted-foreground">
+              {t("translation.assessment.dismissed", { count: dismissedHere })}{" "}
+              <Button type="button" variant="link" size="sm" className="h-auto p-0"
+                onClick={onRestoreDismissed}>
+                {t("translation.assessment.restoreDismissed")}
+              </Button>
+            </p>
+          )}
           <ul aria-label={t("translation.assessment.findingsList")} className="flex flex-col gap-2">
-            {report.findings.map(finding => {
+            {visibleFindings.map(finding => {
               const state = applyState(finding);
               const navigable = finding.applicability === "ready" || finding.applicability === "no-suggestion";
               return (

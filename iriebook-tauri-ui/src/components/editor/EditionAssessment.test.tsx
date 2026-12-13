@@ -239,6 +239,57 @@ describe("assessment apply in the mounted editor", () => {
     expect(commands.translationAssessmentApply).toHaveBeenCalledTimes(1);
   });
 
+  it("dismisses an unworthy finding and moves on without applying it", async () => {
+    const text = "One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n";
+    const firstStart = text.indexOf("The lantern burned low.");
+    const secondStart = text.indexOf("Three.");
+    const span = (id: string, findingId: string, start: number, end: number, detail: string): OverlaySpan => ({
+      id, side: "translation", kind: "finding", start, end, snapshot_id: "snapshot", detail,
+      suggested_text: null, finding_id: findingId, knowledge_id: null, category: "phrasing",
+      severity: "minor", target: id === "finding:first" ? "The lantern burned low." : "Three.",
+      applicability: "ready", source_term: null, preferred: null,
+      change_id: null, action: null, target_state: null,
+    });
+    const firstFinding = {
+      id: "first", category: "phrasing", severity: "minor", target: "The lantern burned low.",
+      rationale: "First issue.", suggestion: "The lantern guttered.", applicability: "ready",
+      range_start: firstStart, range_end: firstStart + 21, navigation_start: firstStart,
+      navigation_end: firstStart + 21, context_matches: true, snapshot_id: "snapshot",
+    };
+    const secondFinding = {
+      id: "second", category: "phrasing", severity: "minor", target: "Three.",
+      rationale: "Second issue.", suggestion: "Third.", applicability: "ready",
+      range_start: secondStart, range_end: secondStart + 6, navigation_start: secondStart,
+      navigation_end: secondStart + 6, context_matches: true, snapshot_id: "snapshot",
+    };
+    vi.mocked(commands.translationOverlays).mockResolvedValue({
+      status: "ok", data: { source_snapshot_id: "source", translation_snapshot_id: "snapshot", spans: [
+        span("finding:first", "first", firstStart, firstStart + 21, "First issue."),
+        span("finding:second", "second", secondStart, secondStart + 6, "Second issue."),
+      ] },
+    });
+    vi.mocked(commands.translationAssessmentView).mockResolvedValue({
+      status: "ok", data: assessment({ findings: [firstFinding, secondFinding] }),
+    });
+    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
+    const translation = await screen.findByRole("region", { name: "editor.translation" });
+    await waitFor(() => expect(document.querySelector("[data-overlay-id='finding:first']")).not.toBeNull());
+    fireEvent.change(within(translation).getByTestId("overlay-select-translation"),
+      { target: { value: "finding:first" } });
+    const bubble = await within(translation).findByTestId("correction-bubble");
+    expect(bubble).toHaveTextContent("First issue.");
+
+    fireEvent.click(within(bubble).getByRole("button", { name: "translation.assessment.dismiss" }));
+
+    await waitFor(() => expect(within(translation).getByTestId("overlay-select-translation"))
+      .toHaveValue("finding:second"));
+    expect(document.querySelector("[data-overlay-id='finding:first']")).toBeNull();
+    expect(await within(translation).findByTestId("correction-bubble")).toHaveTextContent("Second issue.");
+    expect(screen.getByTestId("assessment-dismissed")).toHaveTextContent("translation.assessment.dismissed");
+    expect(screen.queryByTestId("assessment-finding-first")).not.toBeInTheDocument();
+    expect(commands.translationAssessmentApply).not.toHaveBeenCalled();
+  });
+
   it("steps through findings and previews, applies, and undoes a correction from the translation toolbar", async () => {
     vi.mocked(commands.translationAssessmentView).mockResolvedValue({
       status: "ok", data: assessment({
