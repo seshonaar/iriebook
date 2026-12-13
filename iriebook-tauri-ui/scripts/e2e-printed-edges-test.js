@@ -1,12 +1,14 @@
 #!/usr/bin/env node
-// Native acceptance for printed edge artwork (production 17f28dc).
+// Native acceptance for printed edge artwork (production 97213be).
 //
 // Seeds a workspace with books that own a full wrap picture and three
 // solid-colour edge pictures, exports through the Cover tab, and reads the real
-// printed_edges.pdf: three PDF/X-1a pages, top/side/bottom geometry from the
-// resolved block thickness, the picture covering the bleed, independent profile
-// files, a best-effort failure that keeps the wrap and the previous edges, and
-// the no-wrap / partial-set gates. No production edit.
+// printed_edges.pdf: three PDF/X-1a pages, landscape top/bottom and portrait
+// fore-edge geometry from the resolved block thickness, the picture covering the
+// bleed, independent profile files, a best-effort failure that keeps the wrap
+// and the previous edges, and the no-wrap / partial-set gates. It also pins the
+// disposable edge proof "Generate wrap" writes beside the wrap without
+// recording or publishing anything. No production edit.
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
@@ -125,6 +127,7 @@ function seedBook({ key, profiles, withWrap = true, edges = ["top", "side", "bot
     manuscript: path.join(book, "novel.md"),
     edgeFile: Object.fromEntries(Object.entries(EDGE_FILE).map(([edge, name]) => [edge, path.join(book, name)])),
     edgePdf: profile => path.join(coverDir, "exports", profile, "printed_edges.pdf"),
+    edgeProofPdf: profile => path.join(coverDir, "previews", profile, "printed-edges-preview.pdf"),
     wrapPdf: profile => path.join(coverDir, "exports", profile, "wrap.pdf"),
     configPath: path.join(coverDir, "config.json"),
   };
@@ -561,12 +564,15 @@ try {
       `${edge} row must show the seeded picture`);
     const facts = await text(driver, `cover-artwork-facts-${edge}`);
     assert(facts.includes(EDGE_FILE[edge.split("_")[1]]), `${edge} facts must name the file: ${facts}`);
+    const source = (await driver.findElement(By.css(byTestId(`cover-artwork-image-${edge}`)))
+      .getAttribute("src")) ?? "";
+    assert.match(source, /\?v=\d+/, `${edge} tile must carry the picture revision: ${source}`);
     assert.equal((await driver.findElements(By.css(byTestId(`cover-artwork-choose-${edge}`)))).length, 1,
       `${edge} choose control must exist`);
     assert.equal((await driver.findElements(By.css(byTestId(`cover-artwork-remove-${edge}`)))).length, 1,
       `${edge} remove control must exist`);
   }
-  console.log("[EVIDENCE] UI: three edge rows with choose/remove controls and present pictures");
+  console.log("[EVIDENCE] UI: three edge rows with choose/remove controls, present pictures and revisioned tiles");
 
   await selectOutput(driver, "draft_2_digital");
   await waitPageCount(driver, 320, "edges draft initial");
@@ -576,13 +582,39 @@ try {
     "no printed edges path before an export");
   console.log("[EVIDENCE] UI: printed edges never exported before the first wrap export");
 
-  // ---- Preview never generates edges ---------------------------------------
+  // ---- Generate wrap writes a disposable edge proof, never the export ------
+  const draftTrim = { width: 139.7, height: 215.9 };
+  const draftBleed = 3.175;
+  const draftSpine20 = 32.0; // 320 pages x 0.1 mm
   await press(driver, "cover-wrap-preview");
   await driver.wait(until.elementLocated(By.css(byTestId("cover-wrap-preview-result"))), 120000,
     "wrap preview result missing");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-open-wrap-preview")))).length, 1,
+    "the wrap link must be offered beside the edge proof");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-open-printed-edges-preview")))).length, 1,
+    "a full wrap with all three edge pictures must offer the edge proof");
+  const draftProof = edgesBook.edgeProofPdf("draft_2_digital");
+  assert(existsSync(draftProof), "Generate wrap must write the disposable edge proof");
   assert.equal(existsSync(edgesBook.edgePdf("draft_2_digital")), false,
     "a wrap preview must not generate printed_edges.pdf");
-  console.log("[EVIDENCE] preview: wrap preview did not create printed_edges.pdf");
+  assert.equal(readConfig(edgesBook).pdf_profiles.draft_2_digital.last_printed_edges ?? null, null,
+    "a wrap preview must not record an edge export");
+  const draftProofFacts = pdfFacts(draftProof);
+  assert.equal(draftProofFacts.pageCount, 3, `the edge proof must have 3 pages: ${draftProofFacts.pageCount}`);
+  assert.equal(draftProofFacts.x1a, true, "the edge proof must report PDF/X-1:2003");
+  validateX1a(draftProof);
+  assertPageBox(draftProofFacts.pages[1], { trimWidth: draftSpine20, trimHeight: draftTrim.height, mediaWidth: draftSpine20 + 2 * draftBleed, mediaHeight: draftTrim.height + 2 * draftBleed, bleed: draftBleed }, "proof page 2 side");
+  const previewView = await panelState(driver, edgesBook.manuscript, "draft_2_digital");
+  assert.match(previewView.wrap_preview_path ?? "", /draft_2_digital\/wrap-preview\.pdf$/,
+    `the panel must expose the wrap preview: ${previewView.wrap_preview_path}`);
+  assert.match(previewView.wrap_edges_preview_path ?? "", /draft_2_digital\/printed-edges-preview\.pdf$/,
+    `the panel must expose the edge proof: ${previewView.wrap_edges_preview_path}`);
+  assert.equal(previewView.printed_edges_state, "never_exported",
+    `generating a proof must not touch the edge state: ${JSON.stringify(previewView)}`);
+  assert.equal(previewView.printed_edges_path, null, "a proof is not an exported edge artifact");
+  assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "never_exported",
+    "the panel must still read the edges as never exported after generate");
+  console.log("[EVIDENCE] preview: Generate wrap wrote a 3-page PDF/X-1a edge proof, no printed_edges.pdf, edge state still never_exported");
 
   // ---- 1. Profile success: geometry, order, bleed, PDF/X-1a ---------------
   await exportWrap(driver, edgesBook);
@@ -591,16 +623,13 @@ try {
   assert.equal(draftFacts.pageCount, 3, `printed_edges.pdf must have exactly 3 pages: ${draftFacts.pageCount}`);
   assert.equal(draftFacts.x1a, true, "printed_edges.pdf must report PDF/X-1:2003");
   validateX1a(draftPdf);
-  const draftTrim = { width: 139.7, height: 215.9 };
-  const draftBleed = 3.175;
-  const draftSpine20 = 32.0; // 320 pages x 0.1 mm
   assertPageBox(draftFacts.pages[0], { trimWidth: draftTrim.width, trimHeight: draftSpine20, mediaWidth: draftTrim.width + 2 * draftBleed, mediaHeight: draftSpine20 + 2 * draftBleed, bleed: draftBleed }, "page 1 top");
-  assertPageBox(draftFacts.pages[1], { trimWidth: draftTrim.height, trimHeight: draftSpine20, mediaWidth: draftTrim.height + 2 * draftBleed, mediaHeight: draftSpine20 + 2 * draftBleed, bleed: draftBleed }, "page 2 side");
+  assertPageBox(draftFacts.pages[1], { trimWidth: draftSpine20, trimHeight: draftTrim.height, mediaWidth: draftSpine20 + 2 * draftBleed, mediaHeight: draftTrim.height + 2 * draftBleed, bleed: draftBleed }, "page 2 side");
   assertPageBox(draftFacts.pages[2], { trimWidth: draftTrim.width, trimHeight: draftSpine20, mediaWidth: draftTrim.width + 2 * draftBleed, mediaHeight: draftSpine20 + 2 * draftBleed, bleed: draftBleed }, "page 3 bottom");
   const order = assertPageColours(draftPdf, temp, "draft");
   assert.deepEqual(order, ["top", "side", "bottom"], "page order must be top, side, bottom");
   console.log(`[EVIDENCE] draft 320: 3 pages PDF/X-1a, top ${draftTrim.width}x${draftSpine20} mm, `
-    + `side ${draftTrim.height}x${draftSpine20} mm, block 32.00 mm, colours top/side/bottom cover the bleed`);
+    + `side ${draftSpine20}x${draftTrim.height} mm portrait, block 32.00 mm, colours top/side/bottom cover the bleed`);
 
   const draftConfig = readConfig(edgesBook);
   const draftRecord = draftConfig.pdf_profiles.draft_2_digital.last_printed_edges;
@@ -647,7 +676,7 @@ try {
   const bookbiteTrim = { width: 148.0, height: 210.0 };
   const bookbiteBleed = 3.0;
   assertPageBox(bookbiteFacts.pages[0], { trimWidth: bookbiteTrim.width, trimHeight: bookbiteSpine, mediaWidth: bookbiteTrim.width + 2 * bookbiteBleed, mediaHeight: bookbiteSpine + 2 * bookbiteBleed, bleed: bookbiteBleed }, "bookbite page 1");
-  assertPageBox(bookbiteFacts.pages[1], { trimWidth: bookbiteTrim.height, trimHeight: bookbiteSpine, mediaWidth: bookbiteTrim.height + 2 * bookbiteBleed, mediaHeight: bookbiteSpine + 2 * bookbiteBleed, bleed: bookbiteBleed }, "bookbite page 2");
+  assertPageBox(bookbiteFacts.pages[1], { trimWidth: bookbiteSpine, trimHeight: bookbiteTrim.height, mediaWidth: bookbiteSpine + 2 * bookbiteBleed, mediaHeight: bookbiteTrim.height + 2 * bookbiteBleed, bleed: bookbiteBleed }, "bookbite page 2");
   assert.deepEqual(readFileSync(draftPdf), draftBytes320,
     "exporting the bookbite profile must not replace the draft edge file");
   assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "current",
@@ -670,7 +699,7 @@ try {
     `the global view must stay independent of profiles: ${JSON.stringify(globalAfterBookbite)}`);
   assert.equal(globalAfterBookbite.printed_edges_path, null,
     "the global view must not borrow a profile path");
-  console.log("[EVIDENCE] bookbite 320: independent 148x210 mm edge file, block 38.40 mm, own path; draft untouched");
+  console.log("[EVIDENCE] bookbite 320: independent 148x210 mm edge file, side 38.4x210 mm portrait, block 38.40 mm, own path; draft untouched");
   console.log("[EVIDENCE] views: bookbite and draft each current with their own path; global still never_exported");
 
   await selectOutput(driver, "draft_2_digital");
@@ -683,6 +712,7 @@ try {
   const draftFacts480 = pdfFacts(draftPdf);
   const draftSpine48 = 48.0;
   assertPageBox(draftFacts480.pages[0], { trimWidth: draftTrim.width, trimHeight: draftSpine48, mediaWidth: draftTrim.width + 2 * draftBleed, mediaHeight: draftSpine48 + 2 * draftBleed, bleed: draftBleed }, "480 page 1");
+  assertPageBox(draftFacts480.pages[1], { trimWidth: draftSpine48, trimHeight: draftTrim.height, mediaWidth: draftSpine48 + 2 * draftBleed, mediaHeight: draftTrim.height + 2 * draftBleed, bleed: draftBleed }, "480 page 2");
   assert.notEqual(draftFacts480.pages[0].media[3], draftFacts.pages[0].media[3],
     "changing the page count must change the block thickness on the next export");
   assert.deepEqual(readFileSync(bookbitePdf), bookbiteBytes320,
@@ -766,6 +796,12 @@ try {
   await openCoverPanel(driver, edgesBook);
   await selectOutput(driver, "draft_2_digital");
   const draftBytes480 = readFileSync(draftPdf);
+  // A proof from the complete set first, so the next generate has one to drop.
+  await press(driver, "cover-wrap-preview");
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-open-printed-edges-preview"))), 120000,
+    "the complete set must offer an edge proof before removal");
+  const removalProof = edgesBook.edgeProofPdf("draft_2_digital");
+  assert(existsSync(removalProof), "the complete set must write an edge proof before removal");
   await driver.executeScript("window.confirm = () => true;");
   await press(driver, "cover-artwork-remove-edge_top");
   await driver.wait(async () => (await readAttribute(driver, "cover-artwork-edge_top", "data-state")) === "absent",
@@ -776,12 +812,20 @@ try {
   await selectEbookOutput(driver);
   await selectOutput(driver, "draft_2_digital");
   await waitPageCount(driver, 480, "edges after removal");
+  await press(driver, "cover-wrap-preview");
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-wrap-preview-result"))), 120000,
+    "the wrap preview after removal is missing");
+  await driver.wait(async () => (await driver.findElements(
+    By.css(byTestId("cover-open-printed-edges-preview")))).length === 0,
+  20000, "the edge proof link must disappear once the set is partial");
+  assert.equal(existsSync(removalProof), false,
+    "a partial set must discard the proof left from the complete set");
   await exportWrap(driver, edgesBook);
   assert.deepEqual(readFileSync(draftPdf), draftBytes480,
     "removing an edge picture must not delete or replace the existing edge PDF");
   assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "out_of_date",
     "removing an edge picture must mark the edges out of date");
-  console.log("[EVIDENCE] remove: top picture cleared, existing edge PDF kept, state out_of_date, next export skipped edges");
+  console.log("[EVIDENCE] remove: top picture cleared, proof discarded on generate, existing edge PDF kept, state out_of_date, next export skipped edges");
 
   console.log(`[SUCCESS] printed edges acceptance passed (workspace ${library})`);
 } finally {
