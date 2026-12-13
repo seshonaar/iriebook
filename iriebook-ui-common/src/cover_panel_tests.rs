@@ -977,6 +977,64 @@ fn a_profile_edge_record_is_read_from_that_profile() {
 }
 
 #[test]
+fn a_changed_edge_picture_makes_a_profile_edge_export_out_of_date() {
+    use iriebook::resource_access::design_library::CoverDesignLibrary;
+    use iriebook::resource_access::edge_artwork;
+    use iriebook::utilities::cover_metadata::CoverMergeFields;
+    use iriebook::utilities::cover_storage::{
+        PrintedEdgesLastExport, PrintedEdgesSnapshot, cover_edges_path,
+    };
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    save_profile_setup(&book, directory.path(), Bookbite, &setup_input()).unwrap();
+    for name in [
+        "cover-edge-top.jpg",
+        "cover-edge-side.jpg",
+        "cover-edge-bottom.jpg",
+    ] {
+        std::fs::write(directory.path().join(name), b"old").unwrap();
+    }
+
+    let mut config = load_cover_config(&book).unwrap().expect("config");
+    let design_sha256 =
+        CoverDesignLibrary::new(directory.path()).digest("canonical").unwrap_or_default();
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let snapshot = PrintedEdgesSnapshot::from_inputs(
+        &config.pdf_profiles[&Bookbite].print_setup,
+        &design_sha256,
+        &edge_artwork::digests(&book),
+        320,
+        CoverMetadataSnapshot::from(&merge),
+    );
+    let path = cover_edges_path(Some(Bookbite));
+    config
+        .pdf_profiles
+        .get_mut(&Bookbite)
+        .unwrap()
+        .last_printed_edges = Some(PrintedEdgesLastExport {
+        path: path.clone(),
+        exported_at: "now".into(),
+        snapshot,
+    });
+    save_cover_config(&book, &config).unwrap();
+    let absolute = iriebook::resource_access::file::get_book_folder(&book).join(&path);
+    std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
+    std::fs::write(&absolute, b"%PDF-1.4\n").unwrap();
+
+    let current = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(current.printed_edges_state, "current");
+    assert!(current.printed_edges_path.is_some());
+
+    std::fs::write(directory.path().join("cover-edge-side.jpg"), b"new").unwrap();
+    let stale = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+    assert_eq!(stale.printed_edges_state, "out_of_date");
+    assert!(stale.printed_edges_path.is_some(), "the old file is still there");
+}
+
+#[test]
 fn printed_edges_are_never_exported_before_a_wrap_export() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
