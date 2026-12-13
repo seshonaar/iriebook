@@ -63,10 +63,18 @@ filesystem path belongs in a tracked file: always refer to it as `../devlogs/`, 
 absolute path or a path containing a home directory. Do not open new evidence files inside
 the repo; if one must stay local, add its pattern to `.gitignore` rather than committing it.
 
-Contracts and specifications stay in `docs/`. Milestone progress records stay in `docs/`
-too, because the rules below require a reader to find outstanding blockers and sign-off
-status after compaction. The split is: contracts and required progress records are
-versioned; observation logs are not.
+Contracts and specifications stay in `docs/`. A tracked doc may also carry one
+compact **Status** block of about 15 lines: the production revision covered,
+whether each scoped seal is issued, the `../devlogs/` evidence pointer, any open
+blocker or follow-up, and the push state. That is the only progress record that
+belongs in the repository.
+
+Do not commit work history. Seal narratives, review evidence, observation
+dispositions, carry confirmations, acceptance matrices, run summaries,
+`Extension <sha>` notes and superseded records stay in `../devlogs/`. The test:
+if a paragraph only makes sense to someone replaying the review rounds, it is a
+log, not a contract or a status. When a slice's status changes, edit its Status
+block; do not append a new round to it.
 
 ## Completion gates and compaction recovery
 
@@ -77,8 +85,9 @@ replace final sign-offs on the relevant integrated work. If later relevant chang
 invalidate reviewed evidence, request re-review. Do not force unnecessary native
 tests merely to obtain a seal; the E2E session must justify its coverage choice.
 
-Record each milestone's outstanding blockers, review scope/revision, evidence,
-explicit sign-off status, and next handoff in its progress documentation. After
-compaction, read these instructions and the active milestone's progress/acceptance
-documents before assigning work or claiming completion. Do not infer approval from
-silence, a clean tree, or a summary saying tests pass.
+Record each milestone's status as one compact block: production revision,
+decomposition and E2E seal state, outstanding blockers or follow-ups, the
+`../devlogs/` pointer, and the next handoff. Do not paste the review narrative
+into `docs/`. After compaction, read these instructions and the active
+milestone's status blocks before assigning work or claiming completion. Do not
+infer approval from silence, a clean tree, or a summary saying tests pass.
