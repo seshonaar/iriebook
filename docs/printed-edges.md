@@ -121,8 +121,9 @@ The export feature is best-effort about the wrap:
   not delete an existing exported file. A proof left from a complete set is
   discarded on the next generate, so the panel never offers edges the book no
   longer has.
-- A failed edge proof during generate leaves the wrap preview valid, reports the
-  failure in the panel, and records nothing.
+- A failed edge proof during generate leaves the wrap preview valid and reports
+  the failure in the panel. A failed proof regeneration keeps the previous proof
+  unchanged, so the panel offers it again; nothing is recorded.
 
 ## Freshness
 
