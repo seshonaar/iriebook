@@ -5,10 +5,10 @@ a691552 + 9073927`; test-only `fa8193d + 15c6a41`) was sealed by both scoped
 reviewers at production `9073927`. Revision `b19471f + 97213be` changes the
 contract: the fore-edge page is portrait, "Generate wrap" writes a disposable
 edge proof beside the wrap, the edge state moved into the wrap export card, and
-artwork tiles carry a revision. The scoped decomposition seal covers this
-revision (docs `9faeb2d`, devlog "Revision b19471f + 97213be - new scoped
-seal"). The earlier E2E/acceptance seal covers `9073927` only and is superseded
-for this revision until the native re-run is issued. Nothing is pushed.
+artwork tiles carry a revision. Both scoped seals now cover this revision: the
+scoped decomposition seal (docs `9faeb2d`) and the native E2E/acceptance seal
+(`d1881b0` test-only, recorded below). The earlier `9073927` seals are
+superseded for this revision. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -247,13 +247,47 @@ Six non-blocking observations, dispositioned for the next slice:
    1000 lines. The deferred split is due; scheduled as its own gardener slice
    after the seals, not inside this revision.
 
-### E2E — revision `b19471f + 97213be` (pending)
+### E2E — revision `b19471f + 97213be` (issued)
 
-The native journey must move the fore-edge geometry assertions to block
-thickness × trim height, assert that "Generate wrap" writes
-`previews/[profile/]printed-edges-preview.pdf` (never the exported artifact)
-with the edge state still `never_exported`, and see both links together. Until
-that run is issued, this revision is decomposition-sealed but not accepted.
+Sealed 2026-12-13 for production `b19471f + 97213be` with test-only
+`d1881b0 test(e2e): accept the portrait fore-edge and generated edge proof`.
+Two consecutive strict runs from a clean detached worktree at `97213be` with
+the real binary, the real `designcraft-cli` and the bundled starter design:
+
+- `../devlogs/2026-12-13-printed-edges-97213be-run1.log`
+- `../devlogs/2026-12-13-printed-edges-97213be-run2.log`
+
+The release delta covered by the run, on top of the matrix recorded below:
+
+- Page 2 is the portrait fore-edge, block thickness × trim height: draft 320 →
+  32.0 × 215.9 mm (media 38.35 × 222.25 mm), bookbite 320 → 38.4 × 210.0 mm
+  (media 44.4 × 216.0 mm), draft 480 → 48.0 × 215.9 mm. Pages 1 and 3 stay
+  trim width × thickness. The mixed-orientation document still validates
+  PDF/X-1a.
+- "Generate wrap" (label changed; the `cover-wrap-preview` test id is
+  unchanged) writes `previews/draft_2_digital/printed-edges-preview.pdf` and
+  offers both `cover-open-wrap-preview` and `cover-open-printed-edges-preview`.
+  The proof is a 3-page PDF/X-1a document with the same portrait page 2; the
+  exported `exports/draft_2_digital/printed_edges.pdf` stays absent,
+  `last_printed_edges` stays absent and the panel reads `never_exported`.
+- `cover-printed-edges-state` remains inside `cover-export-state`, still
+  carrying `data-state` and the Open printed edges link when a path exists.
+- Artwork tile URLs carry `?v=<revision>`, so replacing a picture at the same
+  name refreshes the bitmap instead of a cached one.
+- A proof from the complete set is discarded by the next generate once the top
+  picture is removed: the edge-proof link disappears and the file is gone,
+  while the exported edge PDF and snapshot stay and the state reads
+  `out_of_date`.
+
+The rest of the matrix (three-page order and bleed coverage, profile
+independence, best-effort failure, partial/front-only gates, removal) is
+unchanged and green in both runs. The `9073927` acceptance record below is
+superseded for this revision.
+
+A failed edge-proof regeneration is not asserted: production is frozen at
+`97213be`, where a failure leaves the previous proof on disk (decomposition
+observation 4), so the journey covers the successful proof and the partial-set
+discard, not the stale-proof-after-failure behaviour.
 
 ### Decomposition
 
@@ -298,7 +332,7 @@ Seven non-blocking observations and their disposition:
    follow-up (split the view projections and extract the artwork rows); this
    slice keeps the reviewed presentation shape.
 
-### E2E/acceptance
+### E2E/acceptance — `9073927` (superseded)
 
 Sealed 2026-12-13 for production `9073927` with test-only `1738b1f test(e2e):
 accept printed edge artwork` and `65d097c test(e2e): keep the profile and global
