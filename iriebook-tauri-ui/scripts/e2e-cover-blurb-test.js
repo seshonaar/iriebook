@@ -2,13 +2,15 @@
 // Native acceptance for merged cover blurb line breaking (production 491219e).
 //
 // Seeds one book with the bundled starter design and the Romanian blurb whose
-// "să-l" reaches a line end at the pre-fix behaviour. Drives a normal Generate
-// wrap and Export wrap, extracts the blurb block with pdftotext, and checks:
+// "să-l" reaches a line end at the pre-fix behaviour. The bind is bold-marked,
+// so the run also pins bold+No Break overlap. Drives a normal Generate wrap and
+// Export wrap, extracts the blurb block with pdftotext, and checks:
 //
 //   BLURB_EXPECT=broken  the pre-fix split is reproduced ("să-" / "l ...")
 //   BLURB_EXPECT=fixed   no blurb line ends in a hyphen, "să-l" stays whole,
-//                        the text layer is unchanged (no U+2011/U+2060/U+FEFF/
-//                        U+200B), and Generate wrap does not touch the export.
+//                        a bold "să-i" stays whole, the text layer is unchanged
+//                        (no U+2011/U+2060/U+FEFF/U+200B), and Generate wrap does
+//                        not touch the export.
 //
 // The same script at the parent proves the fixture reproduces the bug; at the
 // fix it proves the contract. No production edit.
@@ -36,7 +38,7 @@ const vitePort = 1420;
 assert(existsSync(nativeDriver), `Native acceptance requires WebKitWebDriver; missing ${nativeDriver}`);
 assert(existsSync(starter), `Bundled starter is missing: ${starter}`);
 assert(existsSync(coverFixture), `Cover fixture is missing: ${coverFixture}`);
-for (const tool of ["pdftotext", "designcraft-cli"]) {
+for (const tool of ["pdftotext", "pdftohtml", "pdffonts", "designcraft-cli"]) {
   const probe = spawnSync(tool, ["--version"], { encoding: "utf8" });
   assert(probe.error === undefined, `Native acceptance requires ${tool}`);
 }
@@ -55,19 +57,22 @@ const env = {
   XDG_DATA_HOME: isolatedData,
 };
 
-// The merged blurb the adapter receives. Plain text: no markup, so the merge
-// text and the expected PDF text are the same string after whitespace collapse.
-const BLURB = [
-  "Ea nu își mai dorește propriul nume.",
+// The markup the book provides. The adapter strips the bold markers, applies
+// bold to the marked words, and then applies No Break to the bind. The merged
+// plain text below is what the PDF text layer must preserve after whitespace
+// collapse.
+const BLURB_SOURCE = [
+  "**Ea** nu își mai dorește propriul nume.",
   "Vine dintr-o lume fără lumină, fără atingeri, fără cuvinte. A fost fragmentată până nu a mai rămas nimic din puterea ce ar fi trebuit să-i aparțină.",
   "Încă mai speră într-o lume mai bună. Și este hotărâtă să pornească pe un drum pe care nimeni nu a îndrăznit să-l străbată vreodată.",
-  "El este cel care nu mai are dreptul la identitate și cuvinte. Nici la alegeri.",
-  "Sub ghețurile Nordului, ea vine să-i aducă povești despre o lume pe care el nu a învățat niciodată să o vadă.",
+  "**El** este cel care nu mai are dreptul la identitate și cuvinte. Nici la alegeri.",
+  "Sub ghețurile Nordului, ea vine **să-i** aducă povești despre o lume pe care el nu a învățat niciodată să o vadă.",
   "",
   "Își pot câștiga ei numele?",
   "",
   "Al patrulea volum al seriei este o poveste despre identitate, libertate și redescoperirea sinelui.",
 ].join("\n");
+const BLURB = BLURB_SOURCE.replaceAll("**", "");
 
 const DESIGN_NAME = "IrieBook Starter";
 const DESIGN_SHA = createHash("sha256").update(readFileSync(starter)).digest("hex");
@@ -94,7 +99,7 @@ function seedBook() {
   writeFileSync(path.join(book, "novel.md"), "# One\n\nFirst synthetic chapter.\n\n# Two\n\nSecond synthetic chapter.\n");
   writeFileSync(path.join(book, "metadata.yaml"),
     "title: Cronicile Tăcerii\nauthor: Iulia Balint\nseries: Cronicile\nvolume: 4\nlanguage: ro\n");
-  writeFileSync(path.join(book, "blurb.md"), `${BLURB}\n`);
+  writeFileSync(path.join(book, "blurb.md"), `${BLURB_SOURCE}\n`);
   copyFileSync(coverFixture, path.join(book, "cover.jpg"));
   copyFileSync(coverFixture, path.join(book, "cover-wrap.jpg"));
 
@@ -353,8 +358,21 @@ function assertTextLayer(lines) {
   return text;
 }
 
+function assertBold(pdf) {
+  const fonts = spawnSync("pdffonts", [pdf], { encoding: "utf8", maxBuffer: 20 * 1024 * 1024 });
+  assert.equal(fonts.status, 0, `pdffonts failed: ${fonts.stderr}`);
+  assert.match(fonts.stdout, /NotoSerif-Bold/,
+    "the bold-marked blurb must use the bold Noto Serif face");
+  const xml = spawnSync("pdftohtml", ["-xml", "-hidden", "-stdout", pdf], {
+    encoding: "utf8", maxBuffer: 20 * 1024 * 1024,
+  });
+  assert.equal(xml.status, 0, `pdftohtml failed: ${xml.stderr}`);
+  return xml.stdout;
+}
+
 function assertBlurb(lines, pdf) {
   const text = assertTextLayer(lines);
+  const xml = assertBold(pdf);
   const block = normalized(text);
   if (expectation === "broken") {
     const split = lines.findIndex(line => /să-\s*$/.test(line));
@@ -371,7 +389,9 @@ function assertBlurb(lines, pdf) {
   assert(block.includes("să-l străbată"),
     `"să-l străbată" must stay whole in the text layer: ${block}`);
   assert.equal(block, normalized(BLURB), "the blurb text layer must be unchanged");
-  console.log(`[EVIDENCE] ${path.basename(pdf)}: no hyphen line endings, "să-l" whole, text layer unchanged`);
+  assert.match(xml, /<b>să-i<\/b>/,
+    "the bold bind must stay whole inside one bold span");
+  console.log(`[EVIDENCE] ${path.basename(pdf)}: no hyphen line endings, bold "să-i" whole, text layer unchanged`);
 }
 
 let driver;
