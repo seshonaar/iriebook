@@ -1415,10 +1415,9 @@ warnings.
 
 ## Status
 
-Production covered: `c8868dc` (docs `df6c30d`; earlier barcode seals `3547a30` +
-test-only `9228492`).
-Scoped decomposition seal: issued for `c8868dc`.
-Scoped E2E/acceptance seal: issued for `c8868dc` with test-only `0c486c9`.
-Evidence: `../devlogs/2026-12-08-profile-isbn-cover-decomposition-review.md`,
-`../devlogs/2026-12-08-isbn-profile-source-acceptance.md`.
+Production covered: `491219e` (blurb hard-hyphen line breaking; parent
+`58b2247`, production `97213be`).
+Scoped decomposition seal: issued for `491219e`.
+Scoped E2E/acceptance seal: issued for `491219e` with test-only `a5715bb`.
+Evidence: `../devlogs/2026-12-13-cover-blurb-acceptance.md`.
 Milestone `4db873c`; nothing pushed or merged.
