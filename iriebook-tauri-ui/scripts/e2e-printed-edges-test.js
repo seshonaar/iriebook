@@ -241,6 +241,15 @@ async function setInput(driver, id, value) {
   throw new Error(`input ${id} did not take ${value}`);
 }
 
+async function panelState(driver, bookPath, profile) {
+  return driver.executeAsyncScript(`
+    const done = arguments[arguments.length - 1];
+    window.__TAURI_INTERNALS__.invoke("cover_panel_state", { bookPath: arguments[0], profile: arguments[1] })
+      .then(value => done(value))
+      .catch(error => done({ error: String(error) }));
+  `, bookPath, profile);
+}
+
 async function openCoverPanel(driver, book) {
   await driver.wait(until.elementLocated(
     By.css(`li[data-book-path='${book.manuscript}']`)), 20000, `${book.key}: book row missing`);
@@ -612,7 +621,17 @@ try {
   const printedEdgesText = await text(driver, "cover-printed-edges-state");
   assert.match(printedEdgesText, /Open printed edges/i,
     `the printed edges path must be offered: ${printedEdgesText}`);
+  const draftView = await panelState(driver, edgesBook.manuscript, "draft_2_digital");
+  assert.equal(draftView.printed_edges_state, "current",
+    `the draft profile view must read its own record: ${JSON.stringify(draftView)}`);
+  assert.match(draftView.printed_edges_path ?? "", /draft_2_digital\/printed_edges\.pdf$/,
+    `the draft profile view must expose the draft path: ${draftView.printed_edges_path}`);
+  const globalView = await panelState(driver, edgesBook.manuscript, null);
+  assert.equal(globalView.printed_edges_state, "never_exported",
+    `the global view must not borrow a profile record: ${JSON.stringify(globalView)}`);
+  assert.equal(globalView.printed_edges_path, null, "the global view must not expose a profile path");
   console.log("[EVIDENCE] UI: printed edges state current with the open path; config records the profile snapshot");
+  console.log("[EVIDENCE] views: draft current with its path, global never_exported with no path");
 
   // ---- 5. Second profile and a page-count change --------------------------
   const draftBytes320 = readFileSync(draftPdf);
@@ -636,10 +655,28 @@ try {
   const bookbiteRecord = readConfig(edgesBook).pdf_profiles.bookbite.last_printed_edges;
   assert.equal(bookbiteRecord.snapshot.spine.thickness_per_page_mm, 0.12,
     "the bookbite profile must keep its own thickness per page");
+  const bookbiteView = await panelState(driver, edgesBook.manuscript, "bookbite");
+  assert.equal(bookbiteView.printed_edges_state, "current",
+    `the bookbite profile view must read its own record: ${JSON.stringify(bookbiteView)}`);
+  assert.match(bookbiteView.printed_edges_path ?? "", /bookbite\/printed_edges\.pdf$/,
+    `the bookbite profile view must expose the bookbite path: ${bookbiteView.printed_edges_path}`);
+  const draftAfterBookbite = await panelState(driver, edgesBook.manuscript, "draft_2_digital");
+  assert.equal(draftAfterBookbite.printed_edges_state, "current",
+    `the draft view must not borrow bookbite's record: ${JSON.stringify(draftAfterBookbite)}`);
+  assert.match(draftAfterBookbite.printed_edges_path ?? "", /draft_2_digital\/printed_edges\.pdf$/,
+    `the draft view must keep the draft path: ${draftAfterBookbite.printed_edges_path}`);
+  const globalAfterBookbite = await panelState(driver, edgesBook.manuscript, null);
+  assert.equal(globalAfterBookbite.printed_edges_state, "never_exported",
+    `the global view must stay independent of profiles: ${JSON.stringify(globalAfterBookbite)}`);
+  assert.equal(globalAfterBookbite.printed_edges_path, null,
+    "the global view must not borrow a profile path");
   console.log("[EVIDENCE] bookbite 320: independent 148x210 mm edge file, block 38.40 mm, own path; draft untouched");
+  console.log("[EVIDENCE] views: bookbite and draft each current with their own path; global still never_exported");
 
   await selectOutput(driver, "draft_2_digital");
   await waitPageCount(driver, 320, "edges draft before 480");
+  assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "current",
+    "switching back to draft must show the draft record, not the bookbite one");
   await setInput(driver, "cover-page-count", "480");
   await saveSetup(driver);
   await exportWrap(driver, edgesBook);
