@@ -347,6 +347,7 @@ fn panel_state_for(
             config.print_setup = wrap.print_setup;
             config.interior_page_count = wrap.interior_page_count;
             config.last_export = wrap.last_export;
+            config.last_printed_edges = wrap.last_printed_edges;
             Some(config)
         });
     }

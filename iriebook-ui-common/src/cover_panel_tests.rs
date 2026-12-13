@@ -903,7 +903,7 @@ fn choosing_all_three_edge_pictures_reports_them_without_touching_the_front() {
         .save(&source)
         .unwrap();
 
-    let state = set_artwork(&book, directory.path(), CoverArtworkSlot::EdgeTop, &source).unwrap();
+    set_artwork(&book, directory.path(), CoverArtworkSlot::EdgeTop, &source).unwrap();
     set_artwork(&book, directory.path(), CoverArtworkSlot::EdgeSide, &source).unwrap();
     let state = set_artwork(
         &book,
@@ -932,6 +932,48 @@ fn choosing_all_three_edge_pictures_reports_them_without_touching_the_front() {
     assert!(state.artwork.edge_top.is_none());
     assert!(state.artwork.edge_side.is_some());
     assert!(state.artwork.edge_bottom.is_some());
+}
+
+#[test]
+fn a_profile_edge_record_is_read_from_that_profile() {
+    use iriebook::utilities::cover_storage::{
+        PrintedEdgesLastExport, PrintedEdgesSnapshot, cover_edges_path,
+    };
+    use iriebook::utilities::printed_edges::PrintedEdgeDigests;
+    use iriebook::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    save_profile_setup(&book, directory.path(), Bookbite, &setup_input()).unwrap();
+
+    let mut config = load_cover_config(&book).unwrap().expect("config");
+    let path = cover_edges_path(Some(Bookbite));
+    let snapshot = PrintedEdgesSnapshot::from_inputs(
+        &config.pdf_profiles[&Bookbite].print_setup,
+        "",
+        &PrintedEdgeDigests::default(),
+        320,
+        CoverMetadataSnapshot::default(),
+    );
+    config
+        .pdf_profiles
+        .get_mut(&Bookbite)
+        .unwrap()
+        .last_printed_edges = Some(PrintedEdgesLastExport {
+        path: path.clone(),
+        exported_at: "now".into(),
+        snapshot,
+    });
+    save_cover_config(&book, &config).unwrap();
+    let absolute = iriebook::resource_access::file::get_book_folder(&book).join(&path);
+    std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
+    std::fs::write(&absolute, b"%PDF-1.4\n").unwrap();
+
+    let state = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
+
+    assert!(state.printed_edges_path.is_some());
+    assert_ne!(state.printed_edges_state, "never_exported");
 }
 
 #[test]
