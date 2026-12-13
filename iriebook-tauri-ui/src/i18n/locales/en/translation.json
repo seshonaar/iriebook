@@ -7,6 +7,7 @@
     "add": "Add a connection",
     "editing": "Editing a connection",
     "edit": "Edit",
+    "duplicate": "Duplicate",
     "remove": "Remove",
     "name": "Name",
     "kindLabel": "Kind",

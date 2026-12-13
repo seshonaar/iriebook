@@ -169,6 +169,9 @@ export function TranslationConnectionsSettings() {
                 <DropdownMenuItem onSelect={() => edit(connection.id)}>
                   {t("translation.connections.edit")}
                 </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => void connections.duplicate(connection.id)}>
+                  {t("translation.connections.duplicate")}
+                </DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => beginSecret(connection.id)}>
                   {t("translation.connections.storeSecret")}
                 </DropdownMenuItem>

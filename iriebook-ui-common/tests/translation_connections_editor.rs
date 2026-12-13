@@ -315,6 +315,151 @@ fn the_offline_kind_defaults_to_its_own_model() {
     assert_eq!(created.connections[0].model, "deterministic/echo");
 }
 
+/// One saved connection that declares every tunable setting, plus a stored secret, so a
+/// duplicate has something to copy.
+fn declared_connection(facade: &TranslationConnections) -> editor::ConnectionSettingsView {
+    let mut varied = draft("Primary");
+    varied.context_window = Some(128_000);
+    varied.reasoning_effort = Some("high".into());
+    varied.capabilities.cancellation = false;
+    varied.api_key = Some("sk-primary".into());
+    editor::upsert(facade, varied, &editor::load(facade).unwrap().revision).unwrap()
+}
+
+fn copy_of<'a>(
+    view: &'a editor::ConnectionSettingsView,
+    original: &str,
+) -> &'a editor::ConnectionView {
+    view.connections
+        .iter()
+        .find(|connection| connection.id != original)
+        .expect("the duplicate is in the returned view")
+}
+
+#[test]
+fn duplicating_keeps_every_declared_setting_under_a_new_identity() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let created = declared_connection(&facade);
+    let original = created.connections[0].clone();
+    let assigned =
+        editor::set_role(&facade, "translator", Some(&original.id), &created.revision).unwrap();
+
+    let duplicated = editor::duplicate(&facade, &original.id, &assigned.revision).unwrap();
+
+    assert_eq!(duplicated.connections.len(), 2);
+    let copy = copy_of(&duplicated, &original.id);
+    assert_ne!(copy.id, original.id);
+    assert_eq!(copy.name, "Primary (copy)");
+    assert_eq!(copy.kind, original.kind);
+    assert_eq!(copy.base_url, original.base_url);
+    assert_eq!(copy.model, original.model);
+    assert_eq!(copy.context_window, original.context_window);
+    assert_eq!(copy.reasoning_effort, original.reasoning_effort);
+    assert_eq!(
+        copy.capabilities.cancellation,
+        original.capabilities.cancellation
+    );
+    // The original is untouched, and the translator role still names it: a copy is a
+    // candidate, not a silent reassignment of assigned work.
+    assert_eq!(duplicated.connections[0].id, original.id);
+    assert_eq!(duplicated.roles.translator.as_deref(), Some(original.id.as_str()));
+    assert_ne!(duplicated.revision, assigned.revision);
+}
+
+#[test]
+fn duplicating_carries_the_stored_credential_to_the_copy() {
+    let root = tempfile::tempdir().unwrap();
+    let vault = Arc::new(MemoryVault::default());
+    let facade = facade_with(root.path(), vault.clone());
+    let created = declared_connection(&facade);
+    let original = created.connections[0].clone();
+    assert_eq!(original.credential, "present");
+
+    let duplicated = editor::duplicate(&facade, &original.id, &created.revision).unwrap();
+
+    let copy = copy_of(&duplicated, &original.id);
+    assert_eq!(copy.credential, "present");
+    // The secret stays in the vault, keyed by the new identity; it never enters the view.
+    assert_eq!(
+        vault
+            .secrets
+            .lock()
+            .unwrap()
+            .get(&copy.id)
+            .map(String::as_str),
+        Some("sk-primary")
+    );
+    assert_eq!(
+        facade.credential_state(original.id.as_str().try_into().unwrap()),
+        CredentialState::Present
+    );
+}
+
+#[test]
+fn duplicating_works_when_the_credential_store_cannot_answer() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(
+        root.path(),
+        Arc::new(MemoryVault {
+            broken: true,
+            ..Default::default()
+        }),
+    );
+    let mut plain = draft("Primary");
+    plain.context_window = Some(64_000);
+    let created = editor::upsert(&facade, plain, &editor::load(&facade).unwrap().revision).unwrap();
+    let original = created.connections[0].clone();
+    assert_eq!(original.credential, "unavailable");
+
+    let duplicated = editor::duplicate(&facade, &original.id, &created.revision).unwrap();
+
+    // Duplication already succeeded by the time the secret is copied, so an unavailable store
+    // must not describe a saved record as a failed command. The copy reports the same state.
+    let copy = copy_of(&duplicated, &original.id);
+    assert_eq!(copy.credential, "unavailable");
+    assert_eq!(copy.context_window, original.context_window);
+}
+
+#[test]
+fn duplicating_refuses_a_stale_revision_or_a_vanished_connection() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let created = declared_connection(&facade);
+    let original = created.connections[0].clone();
+
+    let stale = editor::duplicate(&facade, &original.id, "an-older-revision").unwrap_err();
+    assert!(stale.to_string().contains("reload before saving"), "{stale}");
+
+    let vanished =
+        iriebook::resource_access::translation_connections::ConnectionId::new().to_string();
+    let gone = editor::duplicate(&facade, &vanished, &created.revision).unwrap_err();
+    assert!(gone.to_string().contains("no longer exists"), "{gone}");
+
+    assert_eq!(editor::load(&facade).unwrap().connections.len(), 1);
+}
+
+#[test]
+fn repeated_duplicates_are_named_so_two_rows_can_be_told_apart() {
+    let root = tempfile::tempdir().unwrap();
+    let facade = facade_with(root.path(), Arc::new(MemoryVault::default()));
+    let created = declared_connection(&facade);
+    let original = created.connections[0].clone();
+
+    let second = editor::duplicate(&facade, &original.id, &created.revision).unwrap();
+    assert_eq!(copy_of(&second, &original.id).name, "Primary (copy)");
+    let third = editor::duplicate(&facade, &original.id, &second.revision).unwrap();
+
+    let names: Vec<&str> = third
+        .connections
+        .iter()
+        .map(|connection| connection.name.as_str())
+        .collect();
+    assert!(names.contains(&"Primary"));
+    assert!(names.contains(&"Primary (copy)"));
+    assert!(names.contains(&"Primary (copy 2)"));
+}
+
 #[test]
 fn a_reasoning_effort_outside_the_declared_set_is_refused_at_save() {
     let root = tempfile::tempdir().unwrap();

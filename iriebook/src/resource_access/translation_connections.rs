@@ -344,6 +344,20 @@ impl TranslationConnections {
             .map_err(anyhow::Error::msg)
     }
 
+    /// Copy one identity's credential onto another, so a duplicated connection reaches the same
+    /// account without the user retyping a secret this machine already holds. The secret never
+    /// leaves the facade.
+    ///
+    /// A store that cannot answer copies nothing and reports nothing: duplication already
+    /// succeeded, so failing here would describe a saved record as a failed command. The copy's
+    /// row then shows the same credential state as the original, which is the fact to act on.
+    pub fn copy_credential(&self, from: ConnectionId, to: ConnectionId) {
+        let Ok(Some(secret)) = self.vault.retrieve(&from.to_string()) else {
+            return;
+        };
+        let _ = self.vault.store(&to.to_string(), &secret);
+    }
+
     /// Resolve one connection into everything an adapter needs. The adapter receives this; it
     /// never reads the settings or the keyring itself.
     /// Resolve an explicit connection or one role default, then compose it. The role

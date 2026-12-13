@@ -678,6 +678,14 @@ async translationConnectionsRemove(id: string, expectedRevision: string) : Promi
     else return { status: "error", error: e  as any };
 }
 },
+async translationConnectionsDuplicate(id: string, expectedRevision: string) : Promise<Result<ConnectionSettingsView, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("translation_connections_duplicate", { id, expectedRevision }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async translationConnectionsSetRole(role: string, connection: string | null, expectedRevision: string) : Promise<Result<ConnectionSettingsView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_connections_set_role", { role, connection, expectedRevision }) };

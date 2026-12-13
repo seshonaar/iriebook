@@ -183,11 +183,11 @@ pub fn load(facade: &TranslationConnections) -> Result<ConnectionSettingsView> {
 
 /// Reload, verify the caller's revision, apply, save. The reload is what makes the revision
 /// check meaningful: a cached view would let two windows disagree silently.
-fn mutate(
+fn commit(
     facade: &TranslationConnections,
     expected_revision: &str,
     apply: impl FnOnce(&mut ConnectionSettings) -> Result<()>,
-) -> Result<ConnectionSettingsView> {
+) -> Result<ConnectionSettings> {
     let current = facade.load()?;
     ensure!(
         current.revision.to_string() == expected_revision,
@@ -195,7 +195,15 @@ fn mutate(
     );
     let mut updated = current.clone();
     apply(&mut updated)?;
-    let saved = facade.save(&current, &updated)?;
+    facade.save(&current, &updated)
+}
+
+fn mutate(
+    facade: &TranslationConnections,
+    expected_revision: &str,
+    apply: impl FnOnce(&mut ConnectionSettings) -> Result<()>,
+) -> Result<ConnectionSettingsView> {
+    let saved = commit(facade, expected_revision, apply)?;
     view(facade, &saved)
 }
 
@@ -271,6 +279,57 @@ pub fn upsert(
         return view(facade, &settings);
     }
     Ok(result)
+}
+
+/// A visible, distinct label for a copy. Duplicates are ordinary records; only the name keeps
+/// two rows telling the same story apart in the list and in the role pickers.
+fn copy_name(taken: &[ConnectionRecord], name: &str) -> String {
+    let free = |candidate: &str| !taken.iter().any(|existing| existing.name == candidate);
+    let first = format!("{name} (copy)");
+    if free(&first) {
+        return first;
+    }
+    let mut index = 2;
+    loop {
+        let candidate = format!("{name} (copy {index})");
+        if free(&candidate) {
+            return candidate;
+        }
+        index += 1;
+    }
+}
+
+/// Copy one connection into a new identity. The copy keeps every declared setting — endpoint,
+/// model, capabilities, window and effort — so a variant starts from the original rather than
+/// from the kind's defaults. Roles keep pointing at the original: a copy is a candidate, not a
+/// silent reassignment of the work already assigned.
+pub fn duplicate(
+    facade: &TranslationConnections,
+    id: &str,
+    expected_revision: &str,
+) -> Result<ConnectionSettingsView> {
+    let source_id = connection_id(id)?;
+    let mut copy_id: Option<ConnectionId> = None;
+    let saved = commit(facade, expected_revision, |settings| {
+        let source = settings
+            .find(source_id)
+            .context("That connection no longer exists; reload before saving")?
+            .clone();
+        let copy = ConnectionRecord {
+            id: ConnectionId::new(),
+            name: copy_name(&settings.connections, &source.name),
+            ..source
+        };
+        copy_id = Some(copy.id);
+        settings.connections.push(copy);
+        Ok(())
+    })?;
+    if let Some(copy_id) = copy_id {
+        // A credential is keyed by identity, so the copied record starts with none until the
+        // machine's stored secret is attached to the new identity.
+        facade.copy_credential(source_id, copy_id);
+    }
+    view(facade, &saved)
 }
 
 /// Discover models for an unsaved draft or an existing connection. A typed secret is used for

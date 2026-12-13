@@ -57,6 +57,17 @@ pub fn translation_connections_remove(
 
 #[tauri::command]
 #[specta::specta]
+pub fn translation_connections_duplicate(
+    state: State<'_, AppStateHolder>,
+    id: String,
+    expected_revision: String,
+) -> Result<ConnectionSettingsView, String> {
+    let connections = app_state(&state)?.translation_connections();
+    editor::duplicate(&connections, &id, &expected_revision).map_err(|error| format!("{error:#}"))
+}
+
+#[tauri::command]
+#[specta::specta]
 pub fn translation_connections_set_role(
     state: State<'_, AppStateHolder>,
     role: String,

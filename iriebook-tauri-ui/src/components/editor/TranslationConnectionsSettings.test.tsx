@@ -81,6 +81,34 @@ describe("TranslationConnectionsSettings", () => {
     expect(await screen.findByText("anthropic/claude-2")).toBeInTheDocument();
   });
 
+  it("duplicates a connection from its row menu and renders the copy the backend returns", async () => {
+    const source = settings().connections[0];
+    mocked.translationConnectionsDuplicate.mockResolvedValue({
+      status: "ok",
+      data: settings({
+        revision: "revision-2",
+        connections: [source, { ...source, id: "connection-2", name: "Primary (copy)" }],
+      }),
+    });
+    const user = userEvent.setup();
+    render(<TranslationConnectionsSettings />);
+    await screen.findByText("Primary", { selector: "strong" });
+
+    await user.click(screen.getByRole("button", { name: "translation.connections.menuFor" }));
+    await user.click(await screen.findByRole("menuitem", { name: "translation.connections.duplicate" }));
+
+    await waitFor(() =>
+      expect(mocked.translationConnectionsDuplicate).toHaveBeenCalledWith("connection-1", "revision-1"),
+    );
+    expect(await screen.findByText("Primary (copy)", { selector: "strong" })).toBeInTheDocument();
+    // The copy carries the original's declared settings and credential state as the backend
+    // reported them; the row does not invent a local draft for it.
+    expect(screen.getByTestId("credential-connection-2")).toHaveTextContent(
+      "translation.connections.credential.present",
+    );
+    expect(screen.getByLabelText("translation.connections.name")).toHaveValue("");
+  });
+
   it("refuses a stale revision and leaves the rendered view exactly as it was", async () => {
     mocked.translationConnectionsUpsert.mockResolvedValue({
       status: "error",
@@ -132,7 +160,7 @@ describe("TranslationConnectionsSettings", () => {
     await screen.findByText("Primary", { selector: "strong" });
 
     await user.click(screen.getByRole("button", { name: "translation.connections.menuFor" }));
-    for (const action of ["edit", "storeSecret", "clearSecret", "remove"]) {
+    for (const action of ["edit", "duplicate", "storeSecret", "clearSecret", "remove"]) {
       expect(await screen.findByRole("menuitem", { name: `translation.connections.${action}` })).toBeInTheDocument();
     }
     await user.click(screen.getByRole("menuitem", { name: "translation.connections.remove" }));

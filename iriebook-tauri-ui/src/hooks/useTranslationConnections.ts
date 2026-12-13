@@ -58,6 +58,8 @@ export function useTranslationConnections(enabled = true, refreshToken: unknown 
 
   const remove = useCallback((id: string) => write(revision => commands.translationConnectionsRemove(id, revision)), [write]);
 
+  const duplicate = useCallback((id: string) => write(revision => commands.translationConnectionsDuplicate(id, revision)), [write]);
+
   const setRole = useCallback(
     (role: string, connection: string | null) => write(revision => commands.translationConnectionsSetRole(role, connection, revision)),
     [write],
@@ -96,6 +98,7 @@ export function useTranslationConnections(enabled = true, refreshToken: unknown 
     reload,
     upsert,
     remove,
+    duplicate,
     setRole,
     storeSecret,
     clearSecret,
