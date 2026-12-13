@@ -11,8 +11,9 @@ use crate::utilities::printed_edges::{
 
 /// Build the top/side/bottom pages from a resolved wrap geometry.
 ///
-/// The block thickness is the wrap spine width. Top and bottom use the trim
-/// width; the fore-edge uses the trim height.
+/// The block thickness is the wrap spine width. Top and bottom are the trim
+/// width by the thickness; the fore-edge is the thickness by the trim height,
+/// so a portrait fore-edge picture keeps its natural orientation.
 pub fn printed_edges_plan(
     geometry: &PaperbackWrapGeometry,
 ) -> Result<PrintedEdgesPlan, PrintedEdgesError> {
@@ -27,8 +28,8 @@ pub fn printed_edges_plan(
         )?,
         page(
             PrintedEdge::Side,
-            geometry.trim.height_mm,
             thickness,
+            geometry.trim.height_mm,
             geometry,
         )?,
         page(

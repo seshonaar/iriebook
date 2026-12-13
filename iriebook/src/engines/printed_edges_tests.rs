@@ -30,8 +30,8 @@ fn the_three_edges_use_the_trim_and_the_block_thickness() {
     );
     assert_eq!(plan.page(PrintedEdge::Top).width_mm, 152.4);
     assert_eq!(plan.page(PrintedEdge::Top).height_mm, 20.0);
-    assert_eq!(plan.page(PrintedEdge::Side).width_mm, 228.6);
-    assert_eq!(plan.page(PrintedEdge::Side).height_mm, 20.0);
+    assert_eq!(plan.page(PrintedEdge::Side).width_mm, 20.0);
+    assert_eq!(plan.page(PrintedEdge::Side).height_mm, 228.6);
     assert_eq!(plan.page(PrintedEdge::Bottom).width_mm, 152.4);
     assert_eq!(plan.page(PrintedEdge::Bottom).height_mm, 20.0);
 }
@@ -44,8 +44,8 @@ fn bleed_wraps_every_page_and_leaves_the_trim_inside() {
 
     assert!((top.media_width_mm() - 158.4).abs() < 1e-9);
     assert!((top.media_height_mm() - 26.0).abs() < 1e-9);
-    assert!((side.media_width_mm() - 234.6).abs() < 1e-9);
-    assert!((side.media_height_mm() - 26.0).abs() < 1e-9);
+    assert!((side.media_width_mm() - 26.0).abs() < 1e-9);
+    assert!((side.media_height_mm() - 234.6).abs() < 1e-9);
 
     let frame = top.frame_bounds_points();
     assert!((frame[0] - mm_to_points(-3.0)).abs() < 1e-9);

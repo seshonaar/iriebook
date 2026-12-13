@@ -52,7 +52,7 @@ struct CapturedEdges {
     pages: usize,
     bleed_mm: f64,
     top_mm: f64,
-    side_mm: f64,
+    side_height_mm: f64,
 }
 
 #[derive(Default)]
@@ -74,7 +74,7 @@ impl DesignCraftPrintedEdgesRenderer for FakeEdgeRender {
             pages: plan.pages.len(),
             bleed_mm: plan.bleed_mm(),
             top_mm: plan.pages[0].height_mm,
-            side_mm: plan.pages[1].width_mm,
+            side_height_mm: plan.pages[1].height_mm,
         });
         if self.fail {
             return Err(IrieBookError::DesignCraftCommand(
@@ -620,7 +620,7 @@ fn a_full_wrap_with_all_three_edges_exports_printed_edges() {
     assert_eq!(captured.pages, 3);
     assert_eq!(captured.bleed_mm, 3.175);
     assert_eq!(captured.top_mm, 19.05);
-    assert_eq!(captured.side_mm, 228.6);
+    assert_eq!(captured.side_height_mm, 228.6);
 
     let config = load_cover_config(&book).unwrap().expect("config");
     let last = config.last_printed_edges.expect("edge record");
