@@ -5,9 +5,6 @@
 
 use crate::resource_access::cover_artwork::ArtworkSlot;
 use crate::resource_access::file;
-use crate::utilities::cover_storage::{
-    COVER_EDGE_BOTTOM_ARTWORK_PATH, COVER_EDGE_SIDE_ARTWORK_PATH, COVER_EDGE_TOP_ARTWORK_PATH,
-};
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
 use crate::utilities::printed_edges::{PrintedEdge, PrintedEdgeDigests};
@@ -62,11 +59,7 @@ pub const fn slot(edge: PrintedEdge) -> ArtworkSlot {
 }
 
 pub const fn file_name(edge: PrintedEdge) -> &'static str {
-    match edge {
-        PrintedEdge::Top => COVER_EDGE_TOP_ARTWORK_PATH,
-        PrintedEdge::Side => COVER_EDGE_SIDE_ARTWORK_PATH,
-        PrintedEdge::Bottom => COVER_EDGE_BOTTOM_ARTWORK_PATH,
-    }
+    slot(edge).file_name()
 }
 
 /// Resolve the book's three edge pictures without ancestor lookup or guesswork.
