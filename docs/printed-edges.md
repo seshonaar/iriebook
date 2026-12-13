@@ -287,8 +287,12 @@ The release delta covered by the run, on top of the matrix recorded below:
   the printed edges warning, keeps the previous proof byte-identical, and
   offers that proof again after re-opening the profile. No `printed_edges.pdf`
   and no `last_printed_edges` record appears, and the edge state stays
-  `never_exported`. The journey deliberately does not assert that a failure
-  removes the proof, matching the frozen `97213be` behaviour.
+  `never_exported`. This is the accepted behaviour for this revision (the
+  decomposition review left retention and discard both open; this run chooses
+  retention, matching the "never replace the previous good file" rule). The
+  journey deliberately does not assert that a failure removes the proof. A
+  later slice that discards the proof on failure, or hides a stale proof,
+  reopens acceptance and needs a fresh run.
 
 The rest of the matrix (three-page order and bleed coverage, profile
 independence, best-effort failure, partial/front-only gates, removal) is
