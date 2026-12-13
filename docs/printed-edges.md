@@ -1,9 +1,11 @@
 # Printed edge artwork
 
-Status: implemented 2026-12-13 (`17f28dc` + `4f668b5`). The second commit injects
-the capability through a port and gives the edge snapshot its own render
-contract version; it does not change the artifact. Scoped decomposition and
-E2E/acceptance seals are pending; nothing is pushed.
+Status: implemented 2026-12-13 (`17f28dc` + `4f668b5` + `a691552` + `9073927`).
+The later commits inject the capability through a port, give the edge snapshot
+its own render contract version, read the selected profile's edge record, and
+remove the duplicated edge-to-file table; none changes the artifact. A scoped
+decomposition seal was issued for `17f28dc`; its carry through the later
+commits is requested. E2E/acceptance is pending. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -174,7 +176,48 @@ Checks at `4f668b5`:
 
 ## Sign-off status
 
-Not yet reviewed. Scoped decomposition and E2E/acceptance seals are pending.
+### Decomposition
+
+Scoped decomposition seal issued for `17f28dc` (parent `ed427b0`), contract
+`5f0ba69` -> `docs/printed-edges.md`. Evidence:
+`../devlogs/2026-12-13-printed-edges-decomposition-review.md`. Coverage is the
+stable/volatile split, reasons for change, dependency direction, the
+engine/adapter boundary, orchestration placement, capability injection and the
+presentation-only UI. It does not cover correctness or E2E acceptance and is
+not a milestone seal.
+
+The seal was issued before `4f668b5` (capability port),
+`c13bfff` (edge render-contract version), `a691552` (profile edge record) and
+`9073927` (edge filename table). All four are within the reviewed boundary and
+answer the review's observations; carry through them is requested.
+
+Seven non-blocking observations and their disposition:
+
+1. The profile read path rebuilt the per-profile view from a hand-written field
+   list and dropped `last_printed_edges`. Fixed in `a691552`: the field is
+   copied with the rest and a ui-common test pins a profile edge record.
+2. The "requested" predicate is split between the caller's gate and the
+   exporter's `Incomplete` guard. Kept: the caller owns the full-wrap decision,
+   and the exporter's guard covers a picture that disappears after the gate.
+3. `CoverWorkflow` imported the concrete exporter. Resolved in `4f668b5` with
+   the `PrintedEdgesExport` capability and a `PrintedEdgesRequest` value; the
+   dependency stays single and leaf-ward.
+4. The neutral page boxes carry the adapter's origin and PDF boxes. Accepted as
+   the same precedent as `print_cover::bleed_bounds_points`.
+5. The edge-to-file table was duplicated. Fixed in `9073927`: `edge_artwork`
+   derives the name from `ArtworkSlot`.
+6. `PrintedEdgesPlan::page` uses an invariant `expect`. Kept: the plan is built
+   only by the engine with all three edges; the pre-existing profile-setup
+   expect was not part of this slice.
+7. `cover_panel.rs` and `CoverPanel.tsx` crossed 1000 lines. Deferred to a
+   follow-up (split the view projections and extract the artwork rows); this
+   slice keeps the reviewed presentation shape.
+
+### E2E/acceptance
+
+Pending. It is a separate verdict from the decomposition seal and must name the
+production revision and test-only commits it covers.
+
 The wrap and edge verdicts are separate: a decomposition approval does not
 accept the rendered artifact, and an acceptance run does not approve the
 boundary.
