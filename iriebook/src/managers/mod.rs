@@ -13,6 +13,7 @@ pub mod generation_locks;
 pub mod google_docs_sync;
 pub(crate) mod operation_runs;
 pub(crate) mod operation_surface;
+pub mod printed_edges;
 pub mod publication_attempt;
 pub mod publication_readiness;
 pub mod repository_manager;

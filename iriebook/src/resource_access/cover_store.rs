@@ -3,9 +3,10 @@
 use super::cover_artifacts;
 use super::state_write;
 use crate::resource_access::file;
-use crate::utilities::cover_storage::{COVER_CONFIG_PATH, CoverConfig};
+use crate::utilities::cover_storage::{COVER_CONFIG_PATH, CoverConfig, PrintedEdgesLastExport};
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
+use crate::utilities::types::PdfPageProfile;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -119,16 +120,18 @@ pub fn save_profile_wrap(
     let _lock = lock_cover_store(book_path)?;
     let mut config = load_cover_config(book_path)?
         .ok_or_else(|| IrieBookError::CoverStorage("Choose a cover design first".into()))?;
-    let last_export = config
-        .pdf_profiles
-        .remove(&profile)
-        .and_then(|wrap| wrap.last_export);
+    let previous = config.pdf_profiles.remove(&profile);
+    let last_export = previous.as_ref().and_then(|wrap| wrap.last_export.clone());
+    let last_printed_edges = previous
+        .as_ref()
+        .and_then(|wrap| wrap.last_printed_edges.clone());
     config.pdf_profiles.insert(
         profile,
         crate::utilities::cover_storage::ProfileWrap {
             print_setup,
             interior_page_count,
             last_export,
+            last_printed_edges,
         },
     );
     config.validate().map_err(IrieBookError::CoverStorage)?;
@@ -204,6 +207,45 @@ pub fn commit_wrap_export(
         source,
     })?;
     sync_parent(parent);
+    Ok(destination.to_path_buf())
+}
+
+/// Publish a validated `printed_edges.pdf` and record its own snapshot.
+///
+/// The wrap config was already written by the wrap commit. This takes the same
+/// lock, publishes the artifact, and updates only the edge record, so a
+/// concurrent setup save cannot be lost.
+pub fn commit_printed_edges(
+    book_path: &Path,
+    temporary: &Path,
+    destination: &Path,
+    profile: Option<PdfPageProfile>,
+    last: PrintedEdgesLastExport,
+) -> Result<PathBuf, IrieBookError> {
+    let _lock = lock_cover_store(book_path)?;
+    let mut config = load_cover_config(book_path)?.ok_or_else(|| {
+        IrieBookError::CoverStorage("cover config disappeared before the edge export".into())
+    })?;
+    match profile {
+        Some(profile) => {
+            let wrap = config.pdf_profiles.get_mut(&profile).ok_or_else(|| {
+                IrieBookError::CoverStorage(format!(
+                    "the {} print setup is missing before the edge export",
+                    profile.label()
+                ))
+            })?;
+            wrap.last_printed_edges = Some(last);
+        }
+        None => config.last_printed_edges = Some(last),
+    }
+    config.validate().map_err(IrieBookError::CoverStorage)?;
+    ensure_safe_under_book(book_path, temporary)?;
+    ensure_safe_under_book(book_path, destination)?;
+    cover_artifacts::publish_generated(book_path, temporary, destination)?;
+    write_cover_config_unlocked(book_path, &config)?;
+    if let Some(parent) = destination.parent() {
+        sync_parent(parent);
+    }
     Ok(destination.to_path_buf())
 }
 

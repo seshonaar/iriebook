@@ -6,6 +6,7 @@
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::hash::sha256_hex_bytes;
 use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
+use crate::utilities::printed_edges::PrintedEdgeDigests;
 use crate::utilities::wrap_pdf_standard::WrapPdfStandard;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -27,6 +28,11 @@ pub const COVER_WRAP_ARTWORK_PATH: &str = "cover-wrap.jpg";
 /// Effective ebook cover, and the legacy raw front.
 pub const COVER_EFFECTIVE_PATH: &str = "cover.jpg";
 pub const COVER_EXPORT_PATH: &str = ".iriebook/covers/exports/wrap.pdf";
+pub const COVER_PRINTED_EDGES_PATH: &str = ".iriebook/covers/exports/printed_edges.pdf";
+/// Raw pictures printed on the three cut edges of the text block.
+pub const COVER_EDGE_TOP_ARTWORK_PATH: &str = "cover-edge-top.jpg";
+pub const COVER_EDGE_SIDE_ARTWORK_PATH: &str = "cover-edge-side.jpg";
+pub const COVER_EDGE_BOTTOM_ARTWORK_PATH: &str = "cover-edge-bottom.jpg";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CoverDesignRef {
@@ -240,6 +246,59 @@ pub struct CoverLastExport {
     pub snapshot: CoverExportSnapshot,
 }
 
+/// The inputs that produce `printed_edges.pdf`. The wrap record stays separate
+/// so replacing an edge picture never marks the wrap itself out of date.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrintedEdgesSnapshot {
+    pub page_count: u32,
+    #[serde(flatten)]
+    pub setup: CoverPrintSetup,
+    pub pdf_standard: String,
+    pub geometry_version: u32,
+    pub render_contract_version: u32,
+    pub design_sha256: String,
+    pub metadata: CoverMetadataSnapshot,
+    #[serde(default)]
+    pub top_artwork_sha256: String,
+    #[serde(default)]
+    pub side_artwork_sha256: String,
+    #[serde(default)]
+    pub bottom_artwork_sha256: String,
+}
+
+impl PrintedEdgesSnapshot {
+    pub fn from_inputs(
+        setup: &CoverPrintSetup,
+        design_sha256: &str,
+        digests: &PrintedEdgeDigests,
+        page_count: u32,
+        metadata: CoverMetadataSnapshot,
+    ) -> Self {
+        Self {
+            page_count,
+            setup: CoverPrintSetup {
+                spine: setup.spine_for_page_count(page_count),
+                ..setup.clone()
+            },
+            pdf_standard: WrapPdfStandard::CURRENT.snapshot_key().to_string(),
+            geometry_version: COVER_GEOMETRY_VERSION,
+            render_contract_version: COVER_RENDER_CONTRACT_VERSION,
+            design_sha256: design_sha256.to_string(),
+            metadata,
+            top_artwork_sha256: digests.top_sha256.clone(),
+            side_artwork_sha256: digests.side_sha256.clone(),
+            bottom_artwork_sha256: digests.bottom_sha256.clone(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PrintedEdgesLastExport {
+    pub path: String,
+    pub exported_at: String,
+    pub snapshot: PrintedEdgesSnapshot,
+}
+
 /// A design name is a file stem, never a path.
 pub fn validate_design_name(name: &str) -> Result<(), String> {
     let invalid = name.is_empty()
@@ -273,6 +332,8 @@ pub struct CoverConfig {
     pub interior_page_count: Option<u32>,
     #[serde(default)]
     pub last_export: Option<CoverLastExport>,
+    #[serde(default)]
+    pub last_printed_edges: Option<PrintedEdgesLastExport>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub pdf_profiles: std::collections::BTreeMap<PdfPageProfile, ProfileWrap>,
 }
@@ -286,11 +347,23 @@ pub fn cover_wrap_path(profile: Option<PdfPageProfile>) -> String {
     }
 }
 
+pub fn cover_edges_path(profile: Option<PdfPageProfile>) -> String {
+    match profile {
+        Some(profile) => format!(
+            ".iriebook/covers/exports/{}/printed_edges.pdf",
+            profile.path_key()
+        ),
+        None => COVER_PRINTED_EDGES_PATH.to_string(),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProfileWrap {
     pub print_setup: CoverPrintSetup,
     pub interior_page_count: Option<u32>,
     pub last_export: Option<CoverLastExport>,
+    #[serde(default)]
+    pub last_printed_edges: Option<PrintedEdgesLastExport>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -340,6 +413,32 @@ pub fn cover_export_state(
     }
 }
 
+/// Freshness policy for `printed_edges.pdf`, independent of the wrap record.
+pub fn cover_printed_edges_state(
+    last: Option<&PrintedEdgesLastExport>,
+    current: &PrintedEdgesSnapshot,
+    export_exists: bool,
+) -> CoverExportState {
+    let Some(last) = last else {
+        return CoverExportState::NeverExported;
+    };
+    if !export_exists {
+        return CoverExportState::Missing;
+    }
+    if &last.snapshot == current {
+        return CoverExportState::Current;
+    }
+    let mut previous = last.snapshot.clone();
+    let mut next = current.clone();
+    previous.design_sha256.clear();
+    next.design_sha256.clear();
+    if previous == next {
+        CoverExportState::DesignChanged
+    } else {
+        CoverExportState::OutOfDate
+    }
+}
+
 impl CoverConfig {
     pub fn new(design: CoverDesignRef, print_setup: CoverPrintSetup) -> Self {
         Self {
@@ -349,6 +448,7 @@ impl CoverConfig {
             print_setup,
             interior_page_count: None,
             last_export: None,
+            last_printed_edges: None,
             pdf_profiles: Default::default(),
         }
     }
@@ -381,6 +481,20 @@ impl CoverConfig {
         {
             return Err("invalid legacy wrap export path".into());
         }
+        if self
+            .last_printed_edges
+            .as_ref()
+            .is_some_and(|last| last.path != COVER_PRINTED_EDGES_PATH)
+        {
+            return Err("invalid printed edges export path".into());
+        }
+        if self
+            .last_printed_edges
+            .as_ref()
+            .is_some_and(|last| last.snapshot.page_count == 0)
+        {
+            return Err("printed edges page count must be greater than zero".to_string());
+        }
         for (profile, wrap) in &self.pdf_profiles {
             wrap.print_setup.validate()?;
             let trim = profile.trim_mm();
@@ -399,6 +513,26 @@ impl CoverConfig {
                 .is_some_and(|last| last.path != cover_wrap_path(Some(*profile)))
             {
                 return Err(format!("invalid {} wrap export path", profile.label()));
+            }
+            if wrap
+                .last_printed_edges
+                .as_ref()
+                .is_some_and(|last| last.path != cover_edges_path(Some(*profile)))
+            {
+                return Err(format!(
+                    "invalid {} printed edges export path",
+                    profile.label()
+                ));
+            }
+            if wrap
+                .last_printed_edges
+                .as_ref()
+                .is_some_and(|last| last.snapshot.page_count == 0)
+            {
+                return Err(format!(
+                    "invalid {} printed edges page count",
+                    profile.label()
+                ));
             }
         }
         Ok(())

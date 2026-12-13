@@ -59,6 +59,7 @@ pub mod validation {
 
 pub mod barcode;
 pub mod print_cover;
+pub mod printed_edges;
 
 pub mod comparison {
     pub mod differ;

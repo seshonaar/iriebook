@@ -96,7 +96,8 @@
     "setupSaved": "Cover print setup saved.",
     "adopted": "Ebook cover adopted.",
     "exported": "Wrap export completed.",
-    "designAssociated": "Cover design selected."
+    "designAssociated": "Cover design selected.",
+    "printedEdgesFailed": "Wrap exported, but the printed edges failed: {{message}}"
   },
   "design": {
     "label": "Cover design",
@@ -124,7 +125,24 @@
     "wrapSet": "Wrap artwork updated.",
     "removed": "Artwork removed.",
     "removeFrontConfirm": "Remove the front artwork? cover.jpg stays as the fallback.",
-    "removeWrapConfirm": "Remove the wrap artwork?"
+    "removeWrapConfirm": "Remove the wrap artwork?",
+    "edgesTitle": "Printed edges",
+    "edgesHint": "Print the three cut edges of the text block. Needs a full wrap picture and all three edge pictures; the edge file uses this setup's trim, bleed and block thickness.",
+    "edgeTop": "Top edge artwork",
+    "edgeSide": "Side edge artwork",
+    "edgeBottom": "Bottom edge artwork",
+    "edgeTopHint": "Printed on the head edge; used only with a full wrap and all three edge pictures.",
+    "edgeSideHint": "Printed on the fore-edge; used only with a full wrap and all three edge pictures.",
+    "edgeBottomHint": "Printed on the tail edge; used only with a full wrap and all three edge pictures.",
+    "chooseEdgeTopTitle": "Choose top edge artwork",
+    "chooseEdgeSideTitle": "Choose side edge artwork",
+    "chooseEdgeBottomTitle": "Choose bottom edge artwork",
+    "edgeTopSet": "Top edge artwork updated.",
+    "edgeSideSet": "Side edge artwork updated.",
+    "edgeBottomSet": "Bottom edge artwork updated.",
+    "removeEdgeTopConfirm": "Remove the top edge artwork?",
+    "removeEdgeSideConfirm": "Remove the side edge artwork?",
+    "removeEdgeBottomConfirm": "Remove the bottom edge artwork?"
   },
   "variables": {
     "title": "Custom variables",
@@ -182,5 +200,9 @@
     "duplicated": "Design copied.",
     "renamed": "Design renamed.",
     "deleted": "Design deleted."
+  },
+  "printedEdges": {
+    "title": "Printed edges",
+    "open": "Open printed edges"
   }
 }

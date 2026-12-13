@@ -32,6 +32,7 @@ pub mod knowledge_import;
 pub mod knowledge_revision;
 pub mod print_cover;
 pub mod print_defaults;
+pub mod printed_edges;
 pub mod wrap_pdf_standard;
 pub mod publication_attempt;
 pub mod publication_context;

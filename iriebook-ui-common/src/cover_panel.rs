@@ -15,6 +15,7 @@ use iriebook::resource_access::cover_store::{
 };
 use iriebook::resource_access::pdf_pages;
 use iriebook::resource_access::design_library::CoverDesignLibrary;
+use iriebook::resource_access::edge_artwork;
 use iriebook::resource_access::file;
 use iriebook::utilities::cover_effective::{
     CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, project_effective_cover,
@@ -23,7 +24,7 @@ use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::print_defaults;
 use iriebook::utilities::cover_storage::{
     CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
-    CoverPrintSetup, cover_export_state,
+    CoverPrintSetup, PrintedEdgesSnapshot, cover_export_state, cover_printed_edges_state,
 };
 use iriebook::utilities::error::IrieBookError;
 use iriebook::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
@@ -123,14 +124,20 @@ pub struct CoverArtworkFileView {
 pub struct CoverArtworkView {
     pub front: Option<CoverArtworkFileView>,
     pub wrap: Option<CoverArtworkFileView>,
+    pub edge_top: Option<CoverArtworkFileView>,
+    pub edge_side: Option<CoverArtworkFileView>,
+    pub edge_bottom: Option<CoverArtworkFileView>,
 }
 
-/// The two pictures a book owns; distinct from the effective `cover.jpg`.
+/// The pictures a book owns; distinct from the effective `cover.jpg`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "snake_case")]
 pub enum CoverArtworkSlot {
     Front,
     Wrap,
+    EdgeTop,
+    EdgeSide,
+    EdgeBottom,
 }
 
 impl From<CoverArtworkSlot> for ArtworkSlot {
@@ -138,6 +145,9 @@ impl From<CoverArtworkSlot> for ArtworkSlot {
         match slot {
             CoverArtworkSlot::Front => ArtworkSlot::Front,
             CoverArtworkSlot::Wrap => ArtworkSlot::Wrap,
+            CoverArtworkSlot::EdgeTop => ArtworkSlot::EdgeTop,
+            CoverArtworkSlot::EdgeSide => ArtworkSlot::EdgeSide,
+            CoverArtworkSlot::EdgeBottom => ArtworkSlot::EdgeBottom,
         }
     }
 }
@@ -180,6 +190,17 @@ pub struct CoverPanelState {
     /// Last wrap preview PDF for the selected profile, when present on disk.
     pub wrap_preview_path: Option<String>,
     pub wrap_preview_revision: Option<String>,
+    /// Freshness of `printed_edges.pdf` for the selected setup.
+    pub printed_edges_state: String,
+    /// Absolute path of the edge PDF when it exists on disk.
+    pub printed_edges_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+pub struct CoverExportView {
+    pub panel: CoverPanelState,
+    /// Set when the wrap exported but the best-effort edge artwork did not.
+    pub printed_edges_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -259,6 +280,7 @@ fn artwork_view(book_path: &Path) -> CoverArtworkView {
             fallback,
         })
     };
+    let edges = edge_artwork::resolve(book_path);
     CoverArtworkView {
         front: resolved.front.as_ref().and_then(|front| {
             view(
@@ -267,6 +289,9 @@ fn artwork_view(book_path: &Path) -> CoverArtworkView {
             )
         }),
         wrap: resolved.wrap.as_deref().and_then(|path| view(path, false)),
+        edge_top: edges.top.as_deref().and_then(|path| view(path, false)),
+        edge_side: edges.side.as_deref().and_then(|path| view(path, false)),
+        edge_bottom: edges.bottom.as_deref().and_then(|path| view(path, false)),
     }
 }
 
@@ -356,6 +381,13 @@ fn panel_state_for(
         detected_page_count,
         profile,
     )?;
+    let (printed_edges_state, printed_edges_path) = printed_edges_state(
+        book_path,
+        workspace,
+        config.as_ref(),
+        detected_page_count,
+        profile,
+    )?;
     let projection = effective_cover(book_path);
     let preview = cover_root(book_path).join("previews").join("front.png");
     let preview_path = preview.is_file().then(|| path_string(&preview));
@@ -419,6 +451,8 @@ fn panel_state_for(
         preview_stale,
         wrap_preview_path,
         wrap_preview_revision,
+        printed_edges_state: printed_edges_state.as_str().to_string(),
+        printed_edges_path,
     })
 }
 
@@ -622,10 +656,13 @@ pub fn export_wrap(
     workflow: &CoverWorkflow,
     book_path: &Path,
     page_count: u32,
-) -> Result<CoverPanelState, CoverPanelFailure> {
+) -> Result<CoverExportView, CoverPanelFailure> {
     let merge = wrap_merge_fields(book_path, None)?;
-    workflow.export_wrap(book_path, &merge, Some(page_count))?;
-    panel_state(book_path, workflow.workspace())
+    let result = workflow.export_wrap(book_path, &merge, Some(page_count))?;
+    Ok(CoverExportView {
+        panel: panel_state(book_path, workflow.workspace())?,
+        printed_edges_error: result.printed_edges_error,
+    })
 }
 
 pub fn export_profile_wrap(
@@ -633,11 +670,14 @@ pub fn export_profile_wrap(
     book_path: &Path,
     profile: PdfPageProfile,
     page_count: u32,
-) -> Result<CoverPanelState, CoverPanelFailure> {
+) -> Result<CoverExportView, CoverPanelFailure> {
     let (page_count, _) = page_count_for_render(book_path, Some(profile), page_count);
     let merge = wrap_merge_fields(book_path, Some(profile))?;
-    workflow.export_wrap_for(book_path, &merge, Some(page_count), Some(profile))?;
-    profile_panel_state(book_path, workflow.workspace(), profile)
+    let result = workflow.export_wrap_for(book_path, &merge, Some(page_count), Some(profile))?;
+    Ok(CoverExportView {
+        panel: profile_panel_state(book_path, workflow.workspace(), profile)?,
+        printed_edges_error: result.printed_edges_error,
+    })
 }
 
 fn parse_setup(input: &CoverSetupInput) -> Result<CoverPrintSetup, CoverPanelFailure> {
@@ -836,6 +876,40 @@ fn export_state(
         metadata,
     );
     Ok(cover_export_state(config, &current, path.is_file()))
+}
+
+fn printed_edges_state(
+    book_path: &Path,
+    workspace: &Path,
+    config: Option<&CoverConfig>,
+    detected_page_count: Option<u32>,
+    profile: Option<PdfPageProfile>,
+) -> Result<(CoverExportState, Option<String>), CoverPanelFailure> {
+    let Some(config) = config else {
+        return Ok((CoverExportState::NeverExported, None));
+    };
+    let Some(last) = config.last_printed_edges.as_ref() else {
+        return Ok((CoverExportState::NeverExported, None));
+    };
+    let path = file::get_book_folder(book_path).join(&last.path);
+    let metadata = wrap_merge(book_path, profile)?
+        .map(|merge| CoverMetadataSnapshot::from(&merge))
+        .unwrap_or_default();
+    let design_sha256 = CoverDesignLibrary::new(workspace)
+        .digest(&config.design.name)
+        .unwrap_or_default();
+    let page_count = detected_page_count
+        .or(config.interior_page_count)
+        .unwrap_or(last.snapshot.page_count);
+    let current = PrintedEdgesSnapshot::from_inputs(
+        &config.print_setup,
+        &design_sha256,
+        &edge_artwork::digests(book_path),
+        page_count,
+        metadata,
+    );
+    let state = cover_printed_edges_state(Some(last), &current, path.is_file());
+    Ok((state, path.is_file().then(|| path_string(&path))))
 }
 
 fn effective_cover(book_path: &Path) -> EffectiveCoverProjection {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::managers::printed_edges::PrintedEdgesExporter;
 use crate::resource_access::barcode::{BarcodeRenderError, BarcodeRenderer, PngBarcodeRenderer};
 use crate::resource_access::cover_store::{config_path, cover_root, save_cover_config};
 use crate::resource_access::designcraft::{
@@ -6,10 +7,13 @@ use crate::resource_access::designcraft::{
     DesignCraftPreflight, DesignCraftPreflightIssue, DesignCraftVersion, DesignCraftWrapRender,
     DesignCraftWrapWarning, DesignCraftWrapWarningKind,
 };
+use crate::resource_access::edge_artwork::StagedEdgeArtwork;
+use crate::resource_access::printed_edges::DesignCraftPrintedEdgesRenderer;
+use crate::resource_access::printed_edges::PrintedEdgesRender;
 use crate::utilities::barcode::BarcodeTilePlan;
 use crate::utilities::cover_storage::{
     COVER_GEOMETRY_VERSION, COVER_RENDER_CONTRACT_VERSION, CoverConfig, CoverDesignRef,
-    CoverMetadataSnapshot, CoverPrintSetup,
+    CoverExportState, CoverMetadataSnapshot, CoverPrintSetup, cover_printed_edges_state,
 };
 use crate::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, TemplatePanelFact, TemplatePlaceholderAnchor, TemplatePlaceholderFact,
@@ -17,9 +21,95 @@ use crate::utilities::cover_template::{
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{Bleed, InteriorFacts, PanelRole, PaperTrim};
+use crate::utilities::printed_edges::PrintedEdgesPlan;
 use image::{Rgba, RgbaImage};
 use std::sync::{Arc, Mutex};
 use tempfile::TempDir;
+
+struct FakeEdges;
+
+impl DesignCraftPrintedEdgesRenderer for FakeEdges {
+    fn render_printed_edges_pdf(
+        &self,
+        _images: &StagedEdgeArtwork,
+        _plan: &PrintedEdgesPlan,
+        _output: &Path,
+        _title: &str,
+        _author: &str,
+    ) -> Result<PrintedEdgesRender, IrieBookError> {
+        Err(IrieBookError::DesignCraftCommand(
+            "no fake edge render configured".to_string(),
+        ))
+    }
+}
+
+fn edges_exporter() -> Arc<PrintedEdgesExporter> {
+    Arc::new(PrintedEdgesExporter::new(Arc::new(FakeEdges)))
+}
+
+#[derive(Clone, Debug, Default)]
+struct CapturedEdges {
+    pages: usize,
+    bleed_mm: f64,
+    top_mm: f64,
+    side_mm: f64,
+}
+
+#[derive(Default)]
+struct FakeEdgeRender {
+    fail: bool,
+    captured: Arc<Mutex<Option<CapturedEdges>>>,
+}
+
+impl DesignCraftPrintedEdgesRenderer for FakeEdgeRender {
+    fn render_printed_edges_pdf(
+        &self,
+        _images: &StagedEdgeArtwork,
+        plan: &PrintedEdgesPlan,
+        output: &Path,
+        _title: &str,
+        _author: &str,
+    ) -> Result<PrintedEdgesRender, IrieBookError> {
+        *self.captured.lock().unwrap() = Some(CapturedEdges {
+            pages: plan.pages.len(),
+            bleed_mm: plan.bleed_mm(),
+            top_mm: plan.pages[0].height_mm,
+            side_mm: plan.pages[1].width_mm,
+        });
+        if self.fail {
+            return Err(IrieBookError::DesignCraftCommand(
+                "edge render failed".to_string(),
+            ));
+        }
+        std::fs::write(output, b"%PDF-1.4\n").unwrap();
+        Ok(PrintedEdgesRender {
+            path: output.to_path_buf(),
+            pages: 3,
+            validation: DesignCraftPdfValidation {
+                standard: "PDF/X-1a:2003".into(),
+                valid: true,
+                issues: vec![],
+                warnings: vec![],
+            },
+        })
+    }
+}
+
+fn edges_exporter_with(render: FakeEdgeRender) -> Arc<PrintedEdgesExporter> {
+    Arc::new(PrintedEdgesExporter::new(Arc::new(render)))
+}
+
+fn install_full_wrap_and_edges(book: &std::path::Path) {
+    let root = std::path::Path::new(book).parent().unwrap();
+    std::fs::write(root.join("cover-wrap.jpg"), b"wrap").unwrap();
+    for (name, bytes) in [
+        ("cover-edge-top.jpg", b"top".as_slice()),
+        ("cover-edge-side.jpg", b"side".as_slice()),
+        ("cover-edge-bottom.jpg", b"bottom".as_slice()),
+    ] {
+        std::fs::write(root.join(name), bytes).unwrap();
+    }
+}
 
 fn inspection() -> DesignCraftInspection {
     DesignCraftInspection {
@@ -276,6 +366,7 @@ fn association_reports_a_missing_executable_distinctly() {
         Arc::new(FakeWrap::default()),
         Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
+        edges_exporter(),
         directory.path().to_path_buf(),
     );
 
@@ -358,6 +449,16 @@ fn workflow_with_front(
     front: FakeFront,
     wrap: FakeWrap,
 ) -> CoverWorkflow {
+    workflow_with_edges(workspace, inspection, front, wrap, edges_exporter())
+}
+
+fn workflow_with_edges(
+    workspace: &std::path::Path,
+    inspection: DesignCraftInspection,
+    front: FakeFront,
+    wrap: FakeWrap,
+    edges: Arc<PrintedEdgesExporter>,
+) -> CoverWorkflow {
     CoverWorkflow::new(
         Arc::new(FakeInspector(inspection)),
         Arc::new(FakePreflight::default()),
@@ -365,6 +466,7 @@ fn workflow_with_front(
         Arc::new(wrap),
         Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
+        edges,
         workspace.to_path_buf(),
     )
 }
@@ -381,6 +483,7 @@ fn workflow_with_preflight(
         Arc::new(wrap),
         Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
+        edges_exporter(),
         workspace.to_path_buf(),
     )
 }
@@ -485,6 +588,149 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
     );
     assert_eq!(first_snapshot.metadata, CoverMetadataSnapshot::from(&merge));
     assert!(config_path(&book).is_file());
+}
+
+#[test]
+fn a_full_wrap_with_all_three_edges_exports_printed_edges() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    install_full_wrap_and_edges(&book);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let render = FakeEdgeRender::default();
+    let captured = render.captured.clone();
+    let workflow = workflow_with_edges(
+        directory.path(),
+        inspection(),
+        FakeFront::default(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+        edges_exporter_with(render),
+    );
+
+    let result = workflow.export_wrap(&book, &merge, Some(320)).unwrap();
+
+    assert!(result.path.is_file());
+    assert!(result.printed_edges_error.is_none());
+    let edges_path = result.printed_edges.expect("edges exported");
+    assert!(edges_path.ends_with(".iriebook/covers/exports/printed_edges.pdf"));
+    assert!(edges_path.is_file());
+    let captured = captured.lock().unwrap().clone().expect("edge render ran");
+    assert_eq!(captured.pages, 3);
+    assert_eq!(captured.bleed_mm, 3.175);
+    assert_eq!(captured.top_mm, 19.05);
+    assert_eq!(captured.side_mm, 228.6);
+
+    let config = load_cover_config(&book).unwrap().expect("config");
+    let last = config.last_printed_edges.expect("edge record");
+    assert_eq!(last.path, ".iriebook/covers/exports/printed_edges.pdf");
+    assert_eq!(last.snapshot.page_count, 320);
+    assert_eq!(
+        last.snapshot.top_artwork_sha256,
+        crate::resource_access::edge_artwork::digests(&book).top_sha256
+    );
+    assert_eq!(
+        cover_printed_edges_state(Some(&last), &last.snapshot, true),
+        CoverExportState::Current
+    );
+}
+
+#[test]
+fn an_edge_failure_keeps_the_wrap_and_reports_the_failure() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    install_full_wrap_and_edges(&book);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow_with_edges(
+        directory.path(),
+        inspection(),
+        FakeFront::default(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+        edges_exporter_with(FakeEdgeRender {
+            fail: true,
+            ..Default::default()
+        }),
+    );
+
+    let result = workflow.export_wrap(&book, &merge, Some(320)).unwrap();
+
+    assert!(result.path.is_file(), "the wrap stays exported");
+    assert!(result.printed_edges.is_none());
+    assert!(result.printed_edges_error.is_some());
+    assert!(!cover_root(&book).join("exports/printed_edges.pdf").exists());
+    assert!(
+        load_cover_config(&book)
+            .unwrap()
+            .unwrap()
+            .last_printed_edges
+            .is_none()
+    );
+}
+
+#[test]
+fn a_front_only_wrap_does_not_request_edges() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let root = std::path::Path::new(&book).parent().unwrap();
+    for (name, bytes) in [
+        ("cover-edge-top.jpg", b"top".as_slice()),
+        ("cover-edge-side.jpg", b"side".as_slice()),
+        ("cover-edge-bottom.jpg", b"bottom".as_slice()),
+    ] {
+        std::fs::write(root.join(name), bytes).unwrap();
+    }
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let render = FakeEdgeRender::default();
+    let captured = render.captured.clone();
+    let workflow = workflow_with_edges(
+        directory.path(),
+        inspection(),
+        FakeFront::default(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+        edges_exporter_with(render),
+    );
+
+    let result = workflow.export_wrap(&book, &merge, Some(320)).unwrap();
+
+    assert!(result.printed_edges.is_none());
+    assert!(result.printed_edges_error.is_none());
+    assert!(captured.lock().unwrap().is_none());
+}
+
+#[test]
+fn a_partial_edge_set_is_not_an_edge_export() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let root = std::path::Path::new(&book).parent().unwrap();
+    std::fs::write(root.join("cover-wrap.jpg"), b"wrap").unwrap();
+    std::fs::write(root.join("cover-edge-top.jpg"), b"top").unwrap();
+    std::fs::write(root.join("cover-edge-side.jpg"), b"side").unwrap();
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let render = FakeEdgeRender::default();
+    let captured = render.captured.clone();
+    let workflow = workflow_with_edges(
+        directory.path(),
+        inspection(),
+        FakeFront::default(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+        edges_exporter_with(render),
+    );
+
+    let result = workflow.export_wrap(&book, &merge, Some(320)).unwrap();
+
+    assert!(result.printed_edges.is_none());
+    assert!(result.printed_edges_error.is_none());
+    assert!(captured.lock().unwrap().is_none());
 }
 
 #[test]
@@ -636,6 +882,7 @@ fn interior_trim_must_agree_with_the_saved_cover_trim() {
         }),
         Arc::new(PngBarcodeRenderer),
         Arc::new(MismatchedFacts),
+        edges_exporter(),
         directory.path().to_path_buf(),
     );
 
@@ -767,6 +1014,7 @@ fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() 
         Arc::new(ConflictWrap { book: book.clone() }),
         Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
+        edges_exporter(),
         directory.path().to_path_buf(),
     );
     let error = conflicting
@@ -972,6 +1220,7 @@ fn a_barcode_render_failure_keeps_the_previous_good_wrap() {
         }),
         Arc::new(FailingBarcode),
         Arc::new(OperatorInteriorFacts),
+        edges_exporter(),
         directory.path().to_path_buf(),
     );
     let error = failing.export_wrap(&book, &merge, Some(320)).unwrap_err();

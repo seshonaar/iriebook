@@ -1,0 +1,157 @@
+# Printed edge artwork
+
+Status: in progress 2026-12-13.
+
+Printed edge artwork is the picture printed on the three cut edges of the text
+block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
+uses the same printer setup and the same resolved block thickness. This contract
+adds it to the wrap export rather than creating a separate print job.
+
+## Why
+
+A paperback with printed edges needs three artworks sized from the finished
+book, not from a generic page. The wrap step already resolves the trim, the
+bleed and the spine width from the printer setup and the final page count. The
+edge pages are the only remaining print surface that can be derived from those
+same facts.
+
+## Inputs
+
+Three book-root pictures, installed through the existing artwork seam and
+normalised to JPEG like `cover-art.jpg` and `cover-wrap.jpg`:
+
+- `cover-edge-top.jpg` — head edge
+- `cover-edge-side.jpg` — fore-edge (opposite the spine)
+- `cover-edge-bottom.jpg` — tail edge
+
+A **full wrap picture** (`cover-wrap.jpg`) must also exist. Edges are part of a
+full-wrap export, never of a front-only cover or a wrap preview.
+
+The selected print setup supplies the trim, the bleed and the spine width (given,
+per page, or leaf caliper) exactly as it does for the wrap. The interior page
+count is the same value the wrap export receives.
+
+## Geometry
+
+Let `W × H` be the trim, `S` the resolved block thickness (the wrap spine width)
+and `B` the configured bleed.
+
+| Page | Edge | Artwork | Page (with bleed) |
+|---|---|---|---|
+| 1 | top / head | `W × S` | `(W + 2B) × (S + 2B)` |
+| 2 | side / fore-edge | `H × S` | `(H + 2B) × (S + 2B)` |
+| 3 | bottom / tail | `W × S` | `(W + 2B) × (S + 2B)` |
+
+The artwork covers the bleed; the trim is `B` inside the media. Page order is
+fixed: **top, side, bottom**.
+
+Orientation is the operator's responsibility in this contract. Each edge is a
+landscape strip of its exposed length by the block thickness, the supplied
+picture is placed square and cropped to fill (`fillProportionally`), and the
+pipeline does not rotate it. A printer that wants the fore-edge rotated supplies
+the artwork rotated or asks for a later per-edge rotation setting.
+
+Bleed is uniform. DesignCraft takes one bleed value for the whole document, so a
+non-uniform `Bleed` is refused for edges with a clear message rather than
+silently using one side.
+
+## Artifact
+
+One PDF with three pages, exported as `PDF/X-1a:2003` and validated with the
+same `validate-pdf --standard x1a` gate as the wrap. Each page carries:
+
+- `MediaBox` and `BleedBox`: the page size above
+- `TrimBox`: the edge face, inset by `B`
+
+Destinations:
+
+- default setup: `.iriebook/covers/exports/printed_edges.pdf`
+- PDF profile: `.iriebook/covers/exports/<profile>/printed_edges.pdf`
+
+The file is published atomically like `wrap.pdf`; a failed render never replaces
+the previous good file.
+
+## Rendering
+
+One transient DesignCraft document is created on the fly; no template is stored.
+
+1. `file.new` with three pages, print intent, the first edge's page size and the
+   uniform bleed.
+2. `layout.pageSize` for each page, giving the three sizes above.
+3. `frame.create` for each page over its bleed rectangle, then `file.place` of
+   the staged edge picture into the selected frame, then `object.fit`
+   `fillProportionally`.
+4. `file.exportPdf { pages: [1,2,3], bleed: true, standard: "x1a" }`.
+5. `validate-pdf` on the written file.
+
+The adapter reads only the final export result; commands that emit no JSON do
+not shift the result the adapter depends on. The document is never saved.
+
+## Trigger and failure
+
+Edges are generated only by a wrap **export** (never a preview), only when a full
+wrap picture exists, and only when all three edge pictures are present. A
+partial set does not generate a partial PDF.
+
+The feature is best-effort about the wrap:
+
+- The wrap is committed first.
+- Edges are then rendered, validated and published. A failure is returned in the
+  export outcome as a reportable message; the wrap stays exported.
+- A failed edge export leaves the previous `printed_edges.pdf` and its snapshot
+  untouched. The panel then reads the edges as out of date, so a stale edge file
+  is never presented as current.
+- Removing an edge picture stops the next export from generating edges; it does
+  not delete an existing file.
+
+## Freshness
+
+Edges have their own export record (`last_printed_edges`) instead of sharing the
+wrap record. The snapshot covers:
+
+- page count and the resolved print setup
+- PDF standard, geometry version and render contract version
+- the wrap design digest and the metadata digest
+- the three edge picture digests
+
+Changing an edge picture marks the edges out of date without claiming the wrap
+itself changed. The wrap record stays the single source for `wrap.pdf`.
+
+## Surfaces
+
+- core: `engines/printed_edges` computes the three page sizes from
+  `PaperbackWrapGeometry`; `utilities/printed_edges` owns the neutral plan.
+- resource access: the DesignCraft edge renderer and the edge picture staging.
+- manager: `CoverWorkflow` passes the already-computed wrap geometry to the
+  edge exporter after the wrap render; no geometry is recomputed.
+- ui-common: the three artwork slots, their panel view and the edge export state.
+- Tauri: the existing artwork set/clear commands gain three slot values; no new
+  command is needed for rendering.
+- React: three rows in the Cover tab's artwork section. Presentation only.
+
+## Edges
+
+- No wrap picture: no edges even when all three pictures exist.
+- One or two edge pictures: no edges; the panel says all three are needed.
+- Non-uniform bleed: wrap succeeds, edges report the refusal.
+- DesignCraft missing or too old: wrap succeeds, edges report the renderer error.
+- Corrupt edge picture: wrap succeeds, edges report the failure.
+- Profile switch: each profile owns its own edge file and record, using that
+  profile's print setup.
+- Page-count change: the next export resolves the new spine width and
+  regenerates the edges.
+- Edge picture replaced: edges read as out of date until the next export.
+
+## Tests
+
+- Engine: page sizes, bleed, order and invalid geometry from the wrap facts.
+- Adapter: command sequence and the final export result; a headless probe
+  against the real CLI when it is available.
+- Manager: gating (full wrap + all three), best-effort failure keeps the wrap,
+  profile routing, atomic publish, and the snapshot.
+- ui-common/React: install/clear for the three slots, panel state and edge
+  freshness, and the warning when an edge export failed.
+
+## Sign-off status
+
+Not yet reviewed. Scoped decomposition and E2E/acceptance seals are pending.

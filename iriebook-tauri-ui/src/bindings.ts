@@ -360,7 +360,7 @@ async coverPreviewWrap(bookPath: string, pageCount: number, profile: PdfPageProf
     else return { status: "error", error: e  as any };
 }
 },
-async coverExportWrap(bookPath: string, pageCount: number, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+async coverExportWrap(bookPath: string, pageCount: number, profile: PdfPageProfile | null) : Promise<Result<CoverExportView, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_export_wrap", { bookPath, pageCount, profile }) };
 } catch (e) {
@@ -1706,8 +1706,8 @@ fallback: boolean }
 /**
  * The two pictures a book owns; distinct from the effective `cover.jpg`.
  */
-export type CoverArtworkSlot = "front" | "wrap"
-export type CoverArtworkView = { front: CoverArtworkFileView | null; wrap: CoverArtworkFileView | null }
+export type CoverArtworkSlot = "front" | "wrap" | "edge_top" | "edge_side" | "edge_bottom"
+export type CoverArtworkView = { front: CoverArtworkFileView | null; wrap: CoverArtworkFileView | null; edge_top: CoverArtworkFileView | null; edge_side: CoverArtworkFileView | null; edge_bottom: CoverArtworkFileView | null }
 export type CoverDesignRow = { name: string; sha256: string; thumbnail_path: string | null;
 /**
  * Workspace-relative book folders naming this design.
@@ -1723,6 +1723,11 @@ sha256: string;
  */
 current_sha256: string; stale: boolean; present: boolean; problem: string | null }
 export type CoverDesignsState = { designs: CoverDesignRow[] }
+export type CoverExportView = { panel: CoverPanelState;
+/**
+ * Set when the wrap exported but the best-effort edge artwork did not.
+ */
+printed_edges_error: string | null }
 export type CoverLastExportView = { path: string; exported_at: string; pdf_standard: string; page_count: number; binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; spine_mode: string; spine_width_mm: number | null; design_sha256: string; metadata_title: string; metadata_author: string }
 export type CoverPanelFailure = { code: string; message: string }
 export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverArtworkView; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null;
@@ -1762,7 +1767,15 @@ preview_content_sha256: string | null; preview_stale: boolean;
 /**
  * Last wrap preview PDF for the selected profile, when present on disk.
  */
-wrap_preview_path: string | null; wrap_preview_revision: string | null }
+wrap_preview_path: string | null; wrap_preview_revision: string | null;
+/**
+ * Freshness of `printed_edges.pdf` for the selected setup.
+ */
+printed_edges_state: string;
+/**
+ * Absolute path of the edge PDF when it exists on disk.
+ */
+printed_edges_path: string | null }
 export type CoverPreviewView = { path: string; width_px: number; height_px: number; design_sha256: string; content_sha256: string; revision: string }
 /**
  * Event emitted when a cover should be reloaded

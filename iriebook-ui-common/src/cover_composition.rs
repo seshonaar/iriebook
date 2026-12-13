@@ -5,6 +5,7 @@
 //! supply an explicit path without touching the view adapter.
 
 use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
+use iriebook::managers::printed_edges::PrintedEdgesExporter;
 use iriebook::resource_access::barcode::PngBarcodeRenderer;
 use iriebook::resource_access::designcraft::{
     DEFAULT_EXECUTABLE, DesignCraftCli, DesignCraftThumbnailer,
@@ -25,6 +26,7 @@ pub fn workflow_with_executable(
     executable: impl Into<PathBuf>,
 ) -> CoverWorkflow {
     let cli = DesignCraftCli::new(executable);
+    let printed_edges = Arc::new(PrintedEdgesExporter::new(Arc::new(cli.clone())));
     CoverWorkflow::new(
         Arc::new(cli.clone()),
         Arc::new(cli.clone()),
@@ -32,6 +34,7 @@ pub fn workflow_with_executable(
         Arc::new(cli),
         Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
+        printed_edges,
         workspace.into(),
     )
 }

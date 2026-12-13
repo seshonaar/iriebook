@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CoverPanel } from "./CoverPanel";
+import { toast } from "sonner";
 import { commands, type CoverPanelState } from "../bindings";
 
 const mockedCommands = vi.mocked(commands);
@@ -35,7 +36,13 @@ const panelState: CoverPanelState = {
     page_count: 320,
     use_front_artwork_on_wrap: false,
   },
-  artwork: { front: null, wrap: null },
+  artwork: {
+    front: null,
+    wrap: null,
+    edge_top: null,
+    edge_side: null,
+    edge_bottom: null,
+  },
   export_state: "never_exported",
   last_export: null,
   custom_variables: [],
@@ -50,6 +57,8 @@ const panelState: CoverPanelState = {
   preview_stale: false,
   wrap_preview_path: null,
   wrap_preview_revision: null,
+  printed_edges_state: "never_exported",
+  printed_edges_path: null,
 };
 
 describe("CoverPanel", () => {
@@ -162,6 +171,80 @@ describe("CoverPanel", () => {
       "cover-art.jpg"
     );
     expect(screen.getByTestId("cover-artwork-remove-front")).toBeInTheDocument();
+  });
+
+  it("browses for top edge artwork and installs it", async () => {
+    const user = userEvent.setup();
+    mockedCommands.selectFile.mockResolvedValue({
+      status: "ok",
+      data: "/tmp/pictures/top.png",
+    });
+    mockedCommands.coverSetArtwork.mockResolvedValue({
+      status: "ok",
+      data: {
+        ...panelState,
+        artwork: {
+          ...panelState.artwork,
+          edge_top: {
+            path: "/tmp/book/cover-edge-top.jpg",
+            file_name: "cover-edge-top.jpg",
+            width_px: 3000,
+            height_px: 400,
+            byte_size: 120_000,
+            fallback: false,
+          },
+        },
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    await user.click(await screen.findByTestId("cover-artwork-choose-edge_top"));
+
+    expect(mockedCommands.selectFile).toHaveBeenCalledWith(
+      "cover.artwork.chooseEdgeTopTitle",
+      [["Images", ["jpg", "jpeg", "png", "webp"]]]
+    );
+    expect(mockedCommands.coverSetArtwork).toHaveBeenCalledWith(
+      "/tmp/book.md",
+      "edge_top",
+      "/tmp/pictures/top.png"
+    );
+    expect(await screen.findByTestId("cover-artwork-facts-edge_top")).toHaveTextContent(
+      "cover-edge-top.jpg"
+    );
+    expect(screen.getByTestId("cover-artwork-remove-edge_top")).toBeInTheDocument();
+  });
+
+  it("warns when the wrap exported but the printed edges failed", async () => {
+    const user = userEvent.setup();
+    const warning = vi.spyOn(toast, "warning").mockImplementation(() => "");
+    mockedCommands.coverExportWrap.mockResolvedValue({
+      status: "ok",
+      data: {
+        panel: panelState,
+        printed_edges_error: "the printed edges need a full wrap picture",
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    await user.selectOptions(
+      await screen.findByLabelText("cover.output.label"),
+      "bookbite"
+    );
+    await user.click(await screen.findByTestId("cover-wrap-export"));
+
+    await waitFor(() =>
+      expect(mockedCommands.coverExportWrap).toHaveBeenCalledWith(
+        "/tmp/book.md",
+        expect.any(Number),
+        "bookbite"
+      )
+    );
+    expect(warning).toHaveBeenCalledWith(
+      "cover.toasts.printedEdgesFailed"
+    );
   });
 
   it("shows cover.jpg as a fallback front without offering to remove it", async () => {

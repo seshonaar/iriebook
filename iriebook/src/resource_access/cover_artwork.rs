@@ -7,6 +7,7 @@
 
 use crate::resource_access::file;
 use crate::utilities::cover_storage::{
+    COVER_EDGE_BOTTOM_ARTWORK_PATH, COVER_EDGE_SIDE_ARTWORK_PATH, COVER_EDGE_TOP_ARTWORK_PATH,
     COVER_EFFECTIVE_PATH, COVER_FRONT_ARTWORK_PATH, COVER_WRAP_ARTWORK_PATH,
 };
 use crate::utilities::error::IrieBookError;
@@ -18,11 +19,14 @@ use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-/// The two pictures a book owns and the canonical file each one occupies.
+/// The pictures a book owns and the canonical file each one occupies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ArtworkSlot {
     Front,
     Wrap,
+    EdgeTop,
+    EdgeSide,
+    EdgeBottom,
 }
 
 impl ArtworkSlot {
@@ -30,6 +34,9 @@ impl ArtworkSlot {
         match self {
             Self::Front => COVER_FRONT_ARTWORK_PATH,
             Self::Wrap => COVER_WRAP_ARTWORK_PATH,
+            Self::EdgeTop => COVER_EDGE_TOP_ARTWORK_PATH,
+            Self::EdgeSide => COVER_EDGE_SIDE_ARTWORK_PATH,
+            Self::EdgeBottom => COVER_EDGE_BOTTOM_ARTWORK_PATH,
         }
     }
 }

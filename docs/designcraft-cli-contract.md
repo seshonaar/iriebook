@@ -166,3 +166,32 @@ images and did not match the publisher's CMYK artwork.
 The cover workflow manager will project these into the distinct UI error codes
 listed in the readiness contract; acceptance must assert the projected code, not
 parse prose.
+
+## Capability: printed edges export
+
+The three cut edges are one transient document with three pages of different
+sizes. No template is shipped and nothing is saved:
+
+```text
+designcraft-cli run \
+  --cmd 'file.new={"width":<pt>,"height":<pt>,"pages":3,"bleed":<pt>,"intent":"print","units":"points","facingPages":false}' \
+  --cmd 'layout.pageSize={"pages":[1],"width":<pt>,"height":<pt>}' \
+  --cmd 'frame.create={"spread":0,"rect":[x0,y0,x1,y1],"content":"graphic"}' \
+  --cmd 'file.place={"path":"<edge.jpg>"}' \
+  --cmd 'object.fit={"mode":"fillProportionally","ref":4}' \
+  ... repeated for pages 2 and 3 ...
+  --cmd 'file.exportPdf={"path":"<printed_edges.pdf>","pages":[1,2,3],"bleed":true,"standard":"x1a"}'
+```
+
+- `layout.pageSize` gives each page its own size, so one document holds the two
+  `trim × block` and one `height × block` page.
+- The frame rectangle includes the bleed outside the page. DesignCraft exports
+  the media box with that bleed and insets the trim box.
+- `file.place` without a frame fills the selected empty graphic frame, which is
+  the one `frame.create` just made. The adapter therefore never needs a
+  runtime-created id.
+- `object.fit` with no ids applies to that placed picture.
+- The export is validated with `validate-pdf --standard x1a` like the wrap.
+
+The adapter reads only the final `file.exportPdf` result; commands that emit no
+JSON do not shift the result it depends on.

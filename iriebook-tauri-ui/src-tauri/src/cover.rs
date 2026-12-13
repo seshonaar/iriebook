@@ -5,8 +5,8 @@ use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::AppState;
 use iriebook_ui_common::cover_designs_panel::{self, CoverDesignsState};
 use iriebook_ui_common::cover_panel::{
-    self, CoverArtworkSlot, CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput,
-    CoverVariableView, CoverWrapPreviewView,
+    self, CoverArtworkSlot, CoverExportView, CoverPanelFailure, CoverPanelState, CoverPreviewView,
+    CoverSetupInput, CoverVariableView, CoverWrapPreviewView,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -177,7 +177,7 @@ pub fn cover_export_wrap(
     book_path: String,
     page_count: u32,
     profile: Option<PdfPageProfile>,
-) -> Result<CoverPanelState, CoverPanelFailure> {
+) -> Result<CoverExportView, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
     let workflow = state.cover_workflow();
     let book = Path::new(&book_path);

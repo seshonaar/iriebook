@@ -10,6 +10,7 @@ use crate::engines::print_cover::{
     check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
     spine_frames_from_facts, wrap_transform_plan,
 };
+use crate::managers::printed_edges::PrintedEdgesExporter;
 use crate::resource_access::barcode::BarcodeRenderer;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_artwork::{self, StagedArtwork};
@@ -21,6 +22,7 @@ use crate::resource_access::designcraft::{
     DesignCraftFrontRenderer, DesignCraftInspection, DesignCraftInspector, DesignCraftPreflight,
     DesignCraftPreflightAccess, DesignCraftWrapRenderer, DesignCraftWrapWarningKind,
 };
+use crate::resource_access::edge_artwork;
 use crate::resource_access::file;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
@@ -31,8 +33,8 @@ use crate::utilities::cover_template::front_artwork;
 use crate::utilities::error::IrieBookError;
 use crate::utilities::isbn::Isbn;
 use crate::utilities::print_cover::{
-    Bleed, InteriorFacts, PaperTrim, PaperbackBinding, PaperbackWrapSpec, PrintCoverError,
-    SpineFrameProblemKind, SpineWidth, TemplateBaseline,
+    Bleed, InteriorFacts, PaperTrim, PaperbackBinding, PaperbackWrapGeometry, PaperbackWrapSpec,
+    PrintCoverError, SpineFrameProblemKind, SpineWidth, TemplateBaseline,
 };
 use crate::utilities::types::PdfPageProfile;
 use std::path::{Path, PathBuf};
@@ -57,6 +59,12 @@ pub struct CoverWrapPreview {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoverExportResult {
     pub path: PathBuf,
+    /// `Some` only when the three edge pictures existed and the edge export
+    /// succeeded. Edges are best-effort, so the wrap is still exported when
+    /// this is `None`.
+    pub printed_edges: Option<PathBuf>,
+    /// Set when edges were requested but could not be produced.
+    pub printed_edges_error: Option<String>,
 }
 
 /// First implementation of the interior-facts port: the caller resolves the
@@ -137,7 +145,18 @@ pub struct CoverWorkflow {
     wrap: Arc<dyn DesignCraftWrapRenderer>,
     barcode: Arc<dyn BarcodeRenderer>,
     interior_facts: Arc<dyn InteriorFactsSource>,
+    printed_edges: Arc<PrintedEdgesExporter>,
     workspace: PathBuf,
+}
+
+struct RenderedWrap {
+    config: CoverConfig,
+    interior: InteriorFacts,
+    temporary: PathBuf,
+    design_sha256: String,
+    front_artwork_sha256: String,
+    wrap_artwork_sha256: String,
+    geometry: PaperbackWrapGeometry,
 }
 
 struct LoadedDesign {
@@ -157,6 +176,7 @@ impl CoverWorkflow {
         wrap: Arc<dyn DesignCraftWrapRenderer>,
         barcode: Arc<dyn BarcodeRenderer>,
         interior_facts: Arc<dyn InteriorFactsSource>,
+        printed_edges: Arc<PrintedEdgesExporter>,
         workspace: PathBuf,
     ) -> Self {
         Self {
@@ -166,6 +186,7 @@ impl CoverWorkflow {
             wrap,
             barcode,
             interior_facts,
+            printed_edges,
             workspace,
         }
     }
@@ -282,11 +303,11 @@ impl CoverWorkflow {
         }
         .map_err(resource_error)?
         .join("wrap-preview.pdf");
-        let (_, _, temporary, _, _, _) =
-            self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
-        if let Err(error) = cover_artifacts::publish_generated(book_path, &temporary, &destination)
+        let rendered = self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
+        if let Err(error) =
+            cover_artifacts::publish_generated(book_path, &rendered.temporary, &destination)
         {
-            cover_artifacts::discard(&temporary);
+            cover_artifacts::discard(&rendered.temporary);
             return Err(resource_error(error));
         }
         Ok(CoverWrapPreview { path: destination })
@@ -314,14 +335,15 @@ impl CoverWorkflow {
         }
         .map_err(resource_error)?
         .join("wrap.pdf");
-        let (
+        let RenderedWrap {
             mut config,
             interior,
             temporary,
             design_sha256,
             front_artwork_sha256,
             wrap_artwork_sha256,
-        ) = self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
+            geometry,
+        } = self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         let expected = config.clone();
         let (setup, count, last_export) = match profile {
             Some(profile) => {
@@ -360,7 +382,63 @@ impl CoverWorkflow {
             cover_artifacts::discard(&temporary);
             return Err(commit_error(error));
         }
-        Ok(CoverExportResult { path: destination })
+        let (printed_edges, printed_edges_error) = self.export_printed_edges(
+            book_path,
+            profile,
+            &config,
+            &geometry,
+            merge,
+            &design_sha256,
+            interior.page_count,
+        );
+        Ok(CoverExportResult {
+            path: destination,
+            printed_edges,
+            printed_edges_error,
+        })
+    }
+
+    /// Best-effort edge export: the wrap is already committed, so a failure is
+    /// reported instead of rolled back. `None` on both sides means the book did
+    /// not ask for edges (no full wrap picture, or not all three edge pictures).
+    #[allow(clippy::too_many_arguments)]
+    fn export_printed_edges(
+        &self,
+        book_path: &Path,
+        profile: Option<PdfPageProfile>,
+        config: &CoverConfig,
+        geometry: &PaperbackWrapGeometry,
+        merge: &CoverMergeFields,
+        design_sha256: &str,
+        page_count: u32,
+    ) -> (Option<PathBuf>, Option<String>) {
+        if cover_artwork::resolve(book_path).wrap.is_none()
+            || !edge_artwork::resolve(book_path).all_present()
+        {
+            return (None, None);
+        }
+        let setup = match profile {
+            Some(profile) => {
+                &config
+                    .pdf_profiles
+                    .get(&profile)
+                    .expect("rendered profile setup")
+                    .print_setup
+            }
+            None => &config.print_setup,
+        };
+        match self.printed_edges.export(
+            book_path,
+            profile,
+            geometry,
+            setup,
+            merge,
+            design_sha256,
+            page_count,
+        ) {
+            Ok(export) => (Some(export.path), None),
+            Err(error) => (None, Some(error.to_string())),
+        }
     }
 
     fn render_wrap_to(
@@ -370,8 +448,7 @@ impl CoverWorkflow {
         page_count: Option<u32>,
         destination: &Path,
         profile: Option<PdfPageProfile>,
-    ) -> Result<(CoverConfig, InteriorFacts, PathBuf, String, String, String), CoverWorkflowError>
-    {
+    ) -> Result<RenderedWrap, CoverWorkflowError> {
         let loaded = self.load_design(book_path)?;
         let print_setup = match profile {
             Some(profile) => {
@@ -567,14 +644,15 @@ impl CoverWorkflow {
                     .unwrap_or_else(|| "PDF validation failed".to_string()),
             ));
         }
-        Ok((
-            loaded.config,
+        Ok(RenderedWrap {
+            config: loaded.config,
             interior,
             temporary,
-            loaded.staged.sha256,
+            design_sha256: loaded.staged.sha256,
             front_artwork_sha256,
             wrap_artwork_sha256,
-        ))
+            geometry,
+        })
     }
 
     fn load_design(&self, book_path: &Path) -> Result<LoadedDesign, CoverWorkflowError> {

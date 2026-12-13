@@ -1,10 +1,15 @@
 use super::*;
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
+use iriebook::managers::printed_edges::PrintedEdgesExporter;
 use iriebook::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftInspection, DesignCraftInspector, DesignCraftMergeSummary,
     DesignCraftPdfValidation, DesignCraftPngRender, DesignCraftPreflight,
     DesignCraftPreflightAccess, DesignCraftVersion, DesignCraftWrapRender, DesignCraftWrapRenderer,
     DesignCraftWrapWarning, DesignCraftWrapWarningKind,
+};
+use iriebook::resource_access::edge_artwork::StagedEdgeArtwork;
+use iriebook::resource_access::printed_edges::{
+    DesignCraftPrintedEdgesRenderer, PrintedEdgesRender,
 };
 use iriebook::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, TemplatePanelFact, TemplatePlaceholderAnchor, TemplatePlaceholderFact,
@@ -12,6 +17,7 @@ use iriebook::utilities::cover_template::{
 };
 use iriebook::utilities::error::IrieBookError;
 use iriebook::utilities::print_cover::PanelRole;
+use iriebook::utilities::printed_edges::PrintedEdgesPlan;
 use std::path::PathBuf;
 use tempfile::TempDir;
 
@@ -149,6 +155,23 @@ impl iriebook::resource_access::designcraft::DesignCraftFrontRenderer for FakeFr
     }
 }
 
+struct FakeEdges;
+
+impl DesignCraftPrintedEdgesRenderer for FakeEdges {
+    fn render_printed_edges_pdf(
+        &self,
+        _images: &StagedEdgeArtwork,
+        _plan: &PrintedEdgesPlan,
+        _output: &std::path::Path,
+        _title: &str,
+        _author: &str,
+    ) -> Result<PrintedEdgesRender, IrieBookError> {
+        Err(IrieBookError::DesignCraftCommand(
+            "no fake edge render configured".to_string(),
+        ))
+    }
+}
+
 struct FakeWrap {
     warnings: Vec<DesignCraftWrapWarning>,
 }
@@ -188,6 +211,7 @@ fn workflow(workspace: &std::path::Path, wrap: FakeWrap) -> CoverWorkflow {
         Arc::new(wrap),
         Arc::new(iriebook::resource_access::barcode::PngBarcodeRenderer),
         Arc::new(iriebook::managers::cover_workflow::OperatorInteriorFacts),
+        Arc::new(PrintedEdgesExporter::new(Arc::new(FakeEdges))),
         workspace.to_path_buf(),
     )
 }
@@ -362,8 +386,8 @@ fn export_records_freshness_and_saving_setup_preserves_it() {
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
     let exported = export_wrap(&workflow, &book, 320).unwrap();
-    assert_eq!(exported.export_state, "current");
-    let last = exported.last_export.as_ref().unwrap();
+    assert_eq!(exported.panel.export_state, "current");
+    let last = exported.panel.last_export.as_ref().unwrap();
     assert_eq!(last.page_count, 320);
     assert_eq!(last.metadata_title, "Synthetic Title");
     assert!(Path::new(&last.path).is_file());
@@ -467,11 +491,11 @@ fn pdf_profiles_save_and_export_independently() {
     let bookbite = save_profile_setup(&book, directory.path(), Bookbite, &input).unwrap();
     assert_eq!(bookbite.setup.unwrap().trim_width_mm, 148.0);
     let bookbite = export_profile_wrap(&workflow, &book, Bookbite, 240).unwrap();
-    assert_eq!(draft.export_state, "current");
-    assert_eq!(bookbite.export_state, "current");
+    assert_eq!(draft.panel.export_state, "current");
+    assert_eq!(bookbite.panel.export_state, "current");
     assert_ne!(
-        draft.last_export.unwrap().path,
-        bookbite.last_export.unwrap().path
+        draft.panel.last_export.unwrap().path,
+        bookbite.panel.last_export.unwrap().path
     );
     assert_eq!(
         profile_panel_state(&book, directory.path(), Draft2Digital)
@@ -508,8 +532,8 @@ fn changing_the_final_page_count_invalidates_an_export() {
     save_template_and_setup(&book, &directory);
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
     let exported = export_wrap(&workflow, &book, 320).unwrap();
-    assert_eq!(exported.export_state, "current");
-    assert_eq!(exported.setup.as_ref().unwrap().page_count, Some(320));
+    assert_eq!(exported.panel.export_state, "current");
+    assert_eq!(exported.panel.setup.as_ref().unwrap().page_count, Some(320));
 
     let mut change = setup_input();
     change.page_count = Some("340".into());
@@ -792,7 +816,10 @@ fn export_freshness_tracks_cover_yaml_and_blurb() {
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
     assert_eq!(
-        export_wrap(&workflow, &book, 320).unwrap().export_state,
+        export_wrap(&workflow, &book, 320)
+            .unwrap()
+            .panel
+            .export_state,
         "current"
     );
 
@@ -807,7 +834,10 @@ fn export_freshness_tracks_cover_yaml_and_blurb() {
     );
 
     assert_eq!(
-        export_wrap(&workflow, &book, 320).unwrap().export_state,
+        export_wrap(&workflow, &book, 320)
+            .unwrap()
+            .panel
+            .export_state,
         "current"
     );
     std::fs::write(directory.path().join("blurb.md"), "A changed blurb.").unwrap();
@@ -817,7 +847,10 @@ fn export_freshness_tracks_cover_yaml_and_blurb() {
     );
 
     assert_eq!(
-        export_wrap(&workflow, &book, 320).unwrap().export_state,
+        export_wrap(&workflow, &book, 320)
+            .unwrap()
+            .panel
+            .export_state,
         "current"
     );
     std::fs::remove_file(directory.path().join("cover.yaml")).unwrap();
@@ -859,6 +892,56 @@ fn choosing_a_wrap_picture_is_reported_separately_from_the_front() {
 
     assert!(state.artwork.front.is_none());
     assert_eq!(state.artwork.wrap.unwrap().file_name, "cover-wrap.jpg");
+}
+
+#[test]
+fn choosing_all_three_edge_pictures_reports_them_without_touching_the_front() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let source = directory.path().join("edge.png");
+    RgbaImage::from_pixel(64, 8, Rgba([200, 120, 60, 255]))
+        .save(&source)
+        .unwrap();
+
+    let state = set_artwork(&book, directory.path(), CoverArtworkSlot::EdgeTop, &source).unwrap();
+    set_artwork(&book, directory.path(), CoverArtworkSlot::EdgeSide, &source).unwrap();
+    let state = set_artwork(
+        &book,
+        directory.path(),
+        CoverArtworkSlot::EdgeBottom,
+        &source,
+    )
+    .unwrap();
+
+    assert!(state.artwork.front.is_none());
+    assert!(state.artwork.wrap.is_none());
+    assert_eq!(
+        state.artwork.edge_top.unwrap().file_name,
+        "cover-edge-top.jpg"
+    );
+    assert_eq!(
+        state.artwork.edge_side.unwrap().file_name,
+        "cover-edge-side.jpg"
+    );
+    assert_eq!(
+        state.artwork.edge_bottom.unwrap().file_name,
+        "cover-edge-bottom.jpg"
+    );
+
+    let state = clear_artwork(&book, directory.path(), CoverArtworkSlot::EdgeTop).unwrap();
+    assert!(state.artwork.edge_top.is_none());
+    assert!(state.artwork.edge_side.is_some());
+    assert!(state.artwork.edge_bottom.is_some());
+}
+
+#[test]
+fn printed_edges_are_never_exported_before_a_wrap_export() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let state = panel_state(&book, directory.path()).unwrap();
+
+    assert_eq!(state.printed_edges_state, "never_exported");
+    assert!(state.printed_edges_path.is_none());
 }
 
 #[test]
@@ -1104,7 +1187,7 @@ fn editing_the_print_profile_isbn_makes_its_wrap_export_out_of_date() {
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
     let exported = export_profile_wrap(&workflow, &book, Bookbite, 320).unwrap();
-    assert_eq!(exported.export_state, "current");
+    assert_eq!(exported.panel.export_state, "current");
 
     write_profile_isbn(&directory, Bookbite, "978-0-00-000000-9");
     let state = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
@@ -1225,7 +1308,7 @@ fn a_full_wrap_export_is_current_without_using_the_front_picture() {
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
     let exported = export_wrap(&workflow, &book, 320).unwrap();
-    assert_eq!(exported.export_state, "current");
+    assert_eq!(exported.panel.export_state, "current");
 
     let snapshot = load_cover_config(&book)
         .unwrap()
@@ -1301,7 +1384,7 @@ fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
         .clone();
 
     assert_eq!(snapshot.page_count, 17);
-    assert_eq!(exported.setup.unwrap().page_count, Some(17));
+    assert_eq!(exported.panel.setup.unwrap().page_count, Some(17));
 }
 
 #[test]
@@ -1336,7 +1419,7 @@ fn a_regenerated_profile_pdf_makes_the_export_out_of_date_without_saving() {
     write_pdf(&path, 17);
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
     let exported = export_profile_wrap(&workflow, &book, Bookbite, 17).unwrap();
-    assert_eq!(exported.export_state, "current");
+    assert_eq!(exported.panel.export_state, "current");
 
     write_pdf(&path, 23);
     let refreshed = profile_panel_state(&book, directory.path(), Bookbite).unwrap();

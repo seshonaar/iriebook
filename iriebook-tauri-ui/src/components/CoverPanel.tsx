@@ -105,6 +105,47 @@ function fileSize(bytes: number): string {
   return `${bytes} B`;
 }
 
+const ARTWORK_COPY: Record<
+  CoverArtworkSlot,
+  { title: string; hint: string; chooseTitle: string; removeConfirm: string; setToast: string }
+> = {
+  front: {
+    title: "cover.artwork.front",
+    hint: "cover.artwork.frontHint",
+    chooseTitle: "cover.artwork.chooseFrontTitle",
+    removeConfirm: "cover.artwork.removeFrontConfirm",
+    setToast: "cover.artwork.frontSet",
+  },
+  wrap: {
+    title: "cover.artwork.wrap",
+    hint: "cover.artwork.wrapHint",
+    chooseTitle: "cover.artwork.chooseWrapTitle",
+    removeConfirm: "cover.artwork.removeWrapConfirm",
+    setToast: "cover.artwork.wrapSet",
+  },
+  edge_top: {
+    title: "cover.artwork.edgeTop",
+    hint: "cover.artwork.edgeTopHint",
+    chooseTitle: "cover.artwork.chooseEdgeTopTitle",
+    removeConfirm: "cover.artwork.removeEdgeTopConfirm",
+    setToast: "cover.artwork.edgeTopSet",
+  },
+  edge_side: {
+    title: "cover.artwork.edgeSide",
+    hint: "cover.artwork.edgeSideHint",
+    chooseTitle: "cover.artwork.chooseEdgeSideTitle",
+    removeConfirm: "cover.artwork.removeEdgeSideConfirm",
+    setToast: "cover.artwork.edgeSideSet",
+  },
+  edge_bottom: {
+    title: "cover.artwork.edgeBottom",
+    hint: "cover.artwork.edgeBottomHint",
+    chooseTitle: "cover.artwork.chooseEdgeBottomTitle",
+    removeConfirm: "cover.artwork.removeEdgeBottomConfirm",
+    setToast: "cover.artwork.edgeBottomSet",
+  },
+};
+
 interface ArtworkRowProps {
   slot: CoverArtworkSlot;
   file: CoverArtworkFileView | null;
@@ -115,10 +156,9 @@ interface ArtworkRowProps {
 
 function ArtworkRow({ slot, file, busy, onChoose, onClear }: ArtworkRowProps) {
   const { t } = useTranslation();
-  const title = t(slot === "front" ? "cover.artwork.front" : "cover.artwork.wrap");
-  const hint = t(
-    slot === "front" ? "cover.artwork.frontHint" : "cover.artwork.wrapHint"
-  );
+  const copy = ARTWORK_COPY[slot];
+  const title = t(copy.title);
+  const hint = t(copy.hint);
   return (
     <div
       className="flex items-center gap-3"
@@ -311,7 +351,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
 
   const chooseArtwork = async (slot: CoverArtworkSlot) => {
     const selected = await commands.selectFile(
-      t(slot === "front" ? "cover.artwork.chooseFrontTitle" : "cover.artwork.chooseWrapTitle"),
+      t(ARTWORK_COPY[slot].chooseTitle),
       [["Images", ["jpg", "jpeg", "png", "webp"]]]
     );
     if (selected.status === "error") {
@@ -331,13 +371,11 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     setPreview(null);
     setWrapPreview(null);
     setAdoption("preview");
-    toast.success(t(slot === "front" ? "cover.artwork.frontSet" : "cover.artwork.wrapSet"));
+    toast.success(t(ARTWORK_COPY[slot].setToast));
   };
 
   const clearArtwork = async (slot: CoverArtworkSlot) => {
-    const question = t(
-      slot === "front" ? "cover.artwork.removeFrontConfirm" : "cover.artwork.removeWrapConfirm"
-    );
+    const question = t(ARTWORK_COPY[slot].removeConfirm);
     if (!window.confirm(question)) return;
     setError(null);
     setBusy(`artwork-${slot}`);
@@ -481,8 +519,15 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       fail(result.error);
       return;
     }
-    applyPanel(result.data);
+    applyPanel(result.data.panel);
     toast.success(t("cover.toasts.exported"));
+    if (result.data.printed_edges_error) {
+      toast.warning(
+        t("cover.toasts.printedEdgesFailed", {
+          message: result.data.printed_edges_error,
+        })
+      );
+    }
   };
 
   if (!panel && error) {
@@ -582,6 +627,33 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           onChoose={() => void chooseArtwork("wrap")}
           onClear={() => void clearArtwork("wrap")}
         />
+        <div className="space-y-2 border-t pt-3" data-testid="cover-edge-artwork">
+          <div>
+            <h4 className="text-sm font-medium">{t("cover.artwork.edgesTitle")}</h4>
+            <p className="text-xs text-muted-foreground">{t("cover.artwork.edgesHint")}</p>
+          </div>
+          <ArtworkRow
+            slot="edge_top"
+            file={panel?.artwork.edge_top ?? null}
+            busy={busy}
+            onChoose={() => void chooseArtwork("edge_top")}
+            onClear={() => void clearArtwork("edge_top")}
+          />
+          <ArtworkRow
+            slot="edge_side"
+            file={panel?.artwork.edge_side ?? null}
+            busy={busy}
+            onChoose={() => void chooseArtwork("edge_side")}
+            onClear={() => void clearArtwork("edge_side")}
+          />
+          <ArtworkRow
+            slot="edge_bottom"
+            file={panel?.artwork.edge_bottom ?? null}
+            busy={busy}
+            onChoose={() => void chooseArtwork("edge_bottom")}
+            onClear={() => void clearArtwork("edge_bottom")}
+          />
+        </div>
       </section>
 
       <CoverVariablesSection
@@ -951,6 +1023,27 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           data-state={panel?.export_state ?? "never_exported"}
         >
           {t(`cover.exportState.${panel?.export_state ?? "never_exported"}`)}
+        </div>
+        <div
+          className="rounded border bg-background/40 p-3 text-sm"
+          data-testid="cover-printed-edges-state"
+          data-state={panel?.printed_edges_state ?? "never_exported"}
+        >
+          <p className="font-medium">{t("cover.printedEdges.title")}</p>
+          <p className="text-xs text-muted-foreground">
+            {t(`cover.exportState.${panel?.printed_edges_state ?? "never_exported"}`)}
+          </p>
+          {panel?.printed_edges_path && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto px-0 text-sky-300 hover:text-sky-200"
+              onClick={() => void commands.openFile(panel.printed_edges_path!)}
+            >
+              {t("cover.printedEdges.open")}
+            </Button>
+          )}
         </div>
         <div className="rounded border bg-background/40 p-3 text-sm" data-testid="cover-export-facts">
           {lastExport ? (

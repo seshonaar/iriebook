@@ -16,6 +16,7 @@
 
 use iriebook::engines::print_cover::calculate_paperback_wrap;
 use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
+use iriebook::managers::printed_edges::PrintedEdgesExporter;
 use iriebook::resource_access::barcode::PngBarcodeRenderer;
 use iriebook::resource_access::cover_store::{
     commit_wrap_export, cover_root, ensure_cover_store, load_cover_config, save_cover_config,
@@ -265,7 +266,7 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
     );
 
     let exported = export_wrap(&workflow, &book_path, 320).unwrap();
-    assert_eq!(exported.export_state, "current");
+    assert_eq!(exported.panel.export_state, "current");
     let pdf = book_path
         .parent()
         .unwrap()
@@ -869,6 +870,7 @@ fn a_config_change_during_render_surfaces_export_conflict() {
         }),
         Arc::new(PngBarcodeRenderer),
         Arc::new(OperatorInteriorFacts),
+        Arc::new(PrintedEdgesExporter::new(Arc::new(cli.clone()))),
         workspace.clone(),
     );
     let failure = export_wrap(&workflow, &book_path, 320)
@@ -1412,8 +1414,8 @@ fn a_stale_requested_page_count_does_not_override_the_generated_pdf() {
 
     // Exporting with the same stale request records the PDF count.
     let exported = export_profile_wrap(&workflow, &book_path, profile, 320).unwrap();
-    assert_eq!(exported.detected_page_count, Some(23));
-    assert_eq!(exported.setup.unwrap().page_count, Some(23));
+    assert_eq!(exported.panel.detected_page_count, Some(23));
+    assert_eq!(exported.panel.setup.unwrap().page_count, Some(23));
     assert_eq!(saved_profile_page_count(&book_path, profile), Some(23));
     let config = load_cover_config(&book_path).unwrap().unwrap();
     let last = config
@@ -1440,8 +1442,8 @@ fn a_regenerated_profile_pdf_marks_the_export_out_of_date() {
     .unwrap();
     let pdf = write_profile_pdf(&book_path, profile, 17);
     let exported = export_profile_wrap(&workflow, &book_path, profile, 17).unwrap();
-    assert_eq!(exported.export_state, "current");
-    assert_eq!(exported.detected_page_count, Some(17));
+    assert_eq!(exported.panel.export_state, "current");
+    assert_eq!(exported.panel.detected_page_count, Some(17));
     assert_eq!(saved_profile_page_count(&book_path, profile), Some(17));
 
     // Regenerating the PDF changes the environment; freshness must notice it
@@ -1516,10 +1518,10 @@ fn draft2digital_and_bookbite_export_independent_pdfx1a_wraps() {
 
     let d2d_state =
         export_profile_wrap(&workflow, &book_path, PdfPageProfile::Draft2Digital, 320).unwrap();
-    assert_eq!(d2d_state.export_state, "current");
+    assert_eq!(d2d_state.panel.export_state, "current");
     let d2d_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Draft2Digital);
     assert_eq!(
-        d2d_state.last_export.as_ref().unwrap().path,
+        d2d_state.panel.last_export.as_ref().unwrap().path,
         d2d_pdf.display().to_string()
     );
     assert!(d2d_pdf.is_file());
@@ -1555,10 +1557,10 @@ fn draft2digital_and_bookbite_export_independent_pdfx1a_wraps() {
 
     let bookbite_state =
         export_profile_wrap(&workflow, &book_path, PdfPageProfile::Bookbite, 210).unwrap();
-    assert_eq!(bookbite_state.export_state, "current");
+    assert_eq!(bookbite_state.panel.export_state, "current");
     let bookbite_pdf = profile_wrap_pdf(&book_path, PdfPageProfile::Bookbite);
     assert_eq!(
-        bookbite_state.last_export.as_ref().unwrap().path,
+        bookbite_state.panel.last_export.as_ref().unwrap().path,
         bookbite_pdf.display().to_string()
     );
     assert!(bookbite_pdf.is_file());
@@ -1672,7 +1674,7 @@ fn profile_freshness_survives_reopening_and_the_legacy_ebook_export_stays_reacha
 
     // The EPUB view still offers the legacy wrap export, independent of the profiles.
     let epub = export_wrap(&workflow, &book_path, 300).unwrap();
-    assert_eq!(epub.export_state, "current");
+    assert_eq!(epub.panel.export_state, "current");
     let legacy_pdf = cover_root(&book_path).join("exports").join("wrap.pdf");
     assert!(legacy_pdf.is_file(), "legacy EPUB wrap export missing");
     validate_pdf(&legacy_pdf);
@@ -1715,6 +1717,7 @@ fn a_profile_wrap_with_the_wrong_trim_is_refused_without_a_write() {
             print_setup: wheel,
             interior_page_count: Some(320),
             last_export: None,
+            last_printed_edges: None,
         },
     );
 

@@ -539,7 +539,7 @@ impl DesignCraftCli {
         Self::new(DEFAULT_EXECUTABLE)
     }
 
-    fn ensure_supported(&self) -> Result<DesignCraftVersion, IrieBookError> {
+    pub(crate) fn ensure_supported(&self) -> Result<DesignCraftVersion, IrieBookError> {
         let version = self.executable_version()?;
         if !version.is_supported() {
             return Err(IrieBookError::DesignCraftUnavailable(format!(
@@ -577,7 +577,10 @@ impl DesignCraftCli {
         Ok((staging, staged, saved.warnings))
     }
 
-    fn validate_pdf(&self, path: &Path) -> Result<DesignCraftPdfValidation, IrieBookError> {
+    pub(crate) fn validate_pdf(
+        &self,
+        path: &Path,
+    ) -> Result<DesignCraftPdfValidation, IrieBookError> {
         let mut invocation = Command::new(&self.executable);
         command::remove_appimage_environment(&mut invocation);
         let output = invocation
@@ -643,19 +646,34 @@ impl DesignCraftCli {
         self.run_invocation(template, commands, Some((scale, export)))
     }
 
+    pub(crate) fn run_blank_commands(
+        &self,
+        commands: &[&str],
+    ) -> Result<Vec<Value>, IrieBookError> {
+        self.run_invocation_optional(None, commands, None)
+    }
+
     fn run_invocation(
         &self,
         template: &Path,
         commands: &[&str],
         export: Option<(u32, &Path)>,
     ) -> Result<Vec<Value>, IrieBookError> {
+        self.run_invocation_optional(Some(template), commands, export)
+    }
+
+    fn run_invocation_optional(
+        &self,
+        template: Option<&Path>,
+        commands: &[&str],
+        export: Option<(u32, &Path)>,
+    ) -> Result<Vec<Value>, IrieBookError> {
         let mut invocation = Command::new(&self.executable);
         command::remove_appimage_environment(&mut invocation);
-        invocation
-            .arg("run")
-            .arg("--in")
-            .arg(template)
-            .stdin(Stdio::null());
+        invocation.arg("run").stdin(Stdio::null());
+        if let Some(template) = template {
+            invocation.arg("--in").arg(template);
+        }
         for id in commands {
             invocation.arg("--cmd").arg(id);
         }
