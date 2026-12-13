@@ -175,10 +175,9 @@ a picture at the same path refreshes the tile instead of a cached bitmap.
 ## Status
 
 Contract revision `b19471f + 97213be` (production tip `97213be`). Decomposition
-seal at `7435bf5`; E2E/acceptance seal at `d1881b0` + `d149b4f` (docs
-`10a9c0f`). The `9073927` seals are superseded for this revision. Per-round
-notes, observations and run evidence live outside the repository in
-`../devlogs/`.
+seal at `7435bf5`; E2E/acceptance seal at `d1881b0` + `d149b4f`. The `9073927`
+seals are superseded for this revision. Per-round notes, observations and run
+evidence live outside the repository in `../devlogs/`.
 
 Open follow-ups (decomposition observations 1, 2, 3, 5, 6): a pure preview-path
 function in `utilities::cover_storage`, the proof DTO rename, a
