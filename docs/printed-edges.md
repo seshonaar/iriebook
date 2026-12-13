@@ -236,10 +236,11 @@ Six non-blocking observations, dispositioned for the next slice:
    Accepted with 2: a distinct `PrintedEdgesProof` newtype makes "not the
    export" structural.
 4. A failed proof regeneration leaves the previous proof on disk, so the panel
-   offers it again after the failure was reported. Accepted as behavioural and
-   deferred: production is frozen for the native run at `97213be`; the next
-   slice discards the destination on failure (or hides a stale proof) and the
-   E2E session decides the accepted behaviour.
+   offers it again after the failure was reported. Closed as accepted: the
+   native run asserts retention (previous proof byte-identical, link offered
+   again after reopening, wrap preview and warning intact) and matches "never
+   replace the previous good file". No production change; a future
+   discard-on-failure change would reopen acceptance.
 5. `export_printed_edges` and `preview_printed_edges` duplicate the request
    vocabulary. Accepted: one `edge_request` builder retires one
    `allow(too_many_arguments)`.
