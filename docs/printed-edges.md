@@ -5,7 +5,9 @@ Status: implemented 2026-12-13 (`17f28dc` + `4f668b5` + `c13bfff` + `a691552` +
 capability through a port, give the edge snapshot its own render contract
 version, read the selected profile's edge record, and remove the duplicated
 edge-to-file table; none changes the artifact. The scoped decomposition seal
-covers the full chain. E2E/acceptance is pending. Nothing is pushed.
+covers the full chain. The scoped E2E/acceptance seal covers production
+`9073927` with the implementation's test-only `fa8193d` + `15c6a41` and the
+acceptance test-only `1738b1f`. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -227,9 +229,49 @@ Seven non-blocking observations and their disposition:
 
 ### E2E/acceptance
 
-Pending. It is a separate verdict from the decomposition seal and must name the
-production revision and test-only commits it covers.
+Sealed 2026-12-13 for production `9073927` with test-only `1738b1f test(e2e):
+accept printed edge artwork`; the implementation's test-only `fa8193d` and
+`15c6a41` pin the profile read path. The docs tree is `e6f00b8`. The journey is
+`iriebook-tauri-ui/scripts/e2e-printed-edges-test.js`, run from a clean detached
+worktree at `9073927` with the real binary, the real `designcraft-cli`, and the
+bundled starter design. Two consecutive strict runs passed:
+
+- `../devlogs/2026-12-13-printed-edges-9073927-run1.log`
+- `../devlogs/2026-12-13-printed-edges-9073927-run2.log`
+
+Covered:
+
+- A profile wrap with a full wrap picture and all three edge pictures writes
+  exactly three pages, `PDF/X-1:2003`, validated with `validate-pdf --standard
+  x1a`. Page 1 is the head, page 2 the fore-edge and page 3 the tail: media and
+  trim boxes match trim + configured bleed and the resolved block thickness,
+  and rendered pixel samples at both bleed corners and the centre classify as
+  the supplied top/side/bottom pictures.
+- `draft_2_digital` at 320 pages resolves a 32 mm block (0.1 mm/page);
+  `bookbite` at 320 pages resolves 38.4 mm (0.12 mm/page) with its own 148 × 210
+  mm trim and its own file; raising draft to 480 pages resolves 48 mm on the
+  next export without touching the bookbite file.
+- A corrupt side picture after a good export leaves the wrap current, sets the
+  edge failure warning, keeps the previous `printed_edges.pdf` byte-identical
+  and its snapshot identical, and reads the edges out of date.
+- Two edge pictures produce no edge PDF, no record and no warning; a front-only
+  book with all three pictures does the same.
+- The Cover tab shows the three edge rows with choose/remove controls, the
+  current/out-of-date state and the open path, and the edge warning after a
+  successful wrap. Removing the top picture deletes the book picture, keeps the
+  existing edge PDF, makes the next export skip edges and reads out of date.
+
+The profile state/path assertions are the regression proof for the
+`a691552` fix: before it, the artifact and snapshot were correct while the
+profile view read `never_exported` and offered no path. The journey fails on
+that state at `17f28dc` and passes at `9073927`.
+
+Explicit gaps: the native file-picker selection behind Choose is not automated
+(the React test covers the `selectFile` seam); the default no-profile
+destination and the non-uniform-bleed / missing-renderer refusals remain
+manager/engine coverage; the UI has no print-profile export that omits the
+profile. No E2E claim is made for those paths.
 
 The wrap and edge verdicts are separate: a decomposition approval does not
 accept the rendered artifact, and an acceptance run does not approve the
-boundary.
+boundary. Milestone decomposition remains `4db873c`.
