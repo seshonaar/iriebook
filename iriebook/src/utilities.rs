@@ -21,6 +21,7 @@ pub mod cover_rich_text;
 pub mod cover_starter;
 pub mod cover_storage;
 pub mod cover_template;
+pub mod cover_text_breaks;
 pub mod diff_trimmer;
 pub mod editorial;
 pub mod editorial_drafts;

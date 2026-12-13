@@ -212,6 +212,19 @@ image density, and a 72 ppi placement can clip even when the same pixels look
 correct at 300 ppi. Check real templates with linked artwork for this. Do not store a temporary
 merge CSV or machine-specific renderer path as book data.
 
+Merged blurb text never breaks at a word-internal hyphen. DesignCraft offers a
+line break after every hard hyphen whatever the paragraph's hyphenation setting
+says, so the adapter applies a local No Break override to those hyphens after
+the merge. Romanian binds such as `să-l` stay whole; the override is character
+formatting, and the merged text itself is unchanged. The rule serves the blurb
+only, a deliberate product decision rather than an incomplete rollout: title,
+author, series and spine typography stay with the template. It covers hard
+hyphens, so it does not turn off dictionary hyphenation; a user design that
+enables hyphenation can still hyphenate the blurb, which is a known boundary
+rather than an oversight. A template that places the same treated field twice
+in one story is refused, because post-merge byte offsets are unresolved and
+formatting would land on the wrong characters.
+
 A template that has only placeholders and no data source returns no fields from
 `data.fields`; authoring should select a schema-only embedded source (display
 name plus base64 CSV) so Title/Author uses remain inspectable without a linked

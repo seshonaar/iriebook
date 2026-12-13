@@ -19,6 +19,7 @@ use crate::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, ISBN_BARCODE_FIELD, TemplateFacts, TemplateField, TemplatePanelFact,
     TemplatePlaceholderAnchor, TemplatePlaceholderFact, WRAP_ARTWORK_FIELD, panel_role_from_name,
 };
+use crate::utilities::cover_text_breaks::{NO_BREAK_FIELDS, no_break_spans};
 use crate::utilities::error::IrieBookError;
 use crate::utilities::print_cover::{PanelRole, WrapTransformPlan};
 use crate::utilities::wrap_pdf_standard::WrapPdfStandard;
@@ -278,6 +279,16 @@ struct PreparedMerge {
     rich_text: BTreeMap<String, RichText>,
 }
 
+impl PreparedMerge {
+    /// The plain text this merge hands a field, if the field is present.
+    ///
+    /// Artwork slots are always present but empty; callers that need text check
+    /// for a non-empty value themselves.
+    fn field_text(&self, field: &str) -> Option<&str> {
+        self.row.get("rows")?.get(0)?.get(field)?.as_str()
+    }
+}
+
 fn prepare_merge(merge: &CoverMergeFields) -> Result<PreparedMerge, IrieBookError> {
     let mut row = serde_json::Map::new();
     // Extras go in first so a caller-supplied colliding key can never replace
@@ -368,30 +379,54 @@ fn prepare_merge(merge: &CoverMergeFields) -> Result<PreparedMerge, IrieBookErro
     })
 }
 
+/// Text placeholder targets that a post-merge treatment can address.
+///
+/// Treatments work on the template's byte offsets, which stay exact only while
+/// a field has one placeholder in a story: a second placeholder of the same
+/// field shifts when the first one grows. Writing formatting at the old offset
+/// would hit unrelated characters and raise no error, so the adapter refuses
+/// the design instead of mis-anchoring.
+fn treatment_targets(
+    placeholders: &[TemplatePlaceholderFact],
+    field: &str,
+) -> Result<Vec<(u64, usize)>, IrieBookError> {
+    let mut targets: Vec<(u64, usize)> = Vec::new();
+    for placeholder in placeholders {
+        if placeholder.field != field {
+            continue;
+        }
+        let TemplatePlaceholderAnchor::Text { story, start, .. } = placeholder.anchor else {
+            continue;
+        };
+        if targets
+            .iter()
+            .any(|(known_story, known_start)| *known_story == story && *known_start != start)
+        {
+            return Err(IrieBookError::DesignCraftMerge(format!(
+                "the template places {field} more than once in story {story}; \
+                 post-merge text offsets are unresolved"
+            )));
+        }
+        if !targets.contains(&(story, start)) {
+            targets.push((story, start));
+        }
+    }
+    Ok(targets)
+}
+
 /// Turn parsed field ranges into DesignCraft selection and formatting commands.
 ///
 /// The placeholder's `start` is the field's base offset in its template story.
-/// Today only `Blurb` is rich and each story has one Blurb placeholder. A future
-/// field used twice in one story will need its post-merge base offsets resolved;
-/// keeping the base offset explicit here avoids baking Blurb into the formatter.
+/// Emphasis is emitted before any No Break patch, so overlapping attributes
+/// combine rather than replace: `type.char` only changes the attributes it
+/// names.
 fn rich_text_commands(
     placeholders: &[TemplatePlaceholderFact],
     rich_text: &BTreeMap<String, RichText>,
-) -> Vec<String> {
+) -> Result<Vec<String>, IrieBookError> {
     let mut commands = Vec::new();
     for (field, rich) in rich_text {
-        let mut targets: Vec<(u64, usize)> = Vec::new();
-        for placeholder in placeholders {
-            if placeholder.field != *field {
-                continue;
-            }
-            if let TemplatePlaceholderAnchor::Text { story, start, .. } = placeholder.anchor
-                && !targets.contains(&(story, start))
-            {
-                targets.push((story, start));
-            }
-        }
-        for (story, base_offset) in targets {
+        for (story, base_offset) in treatment_targets(placeholders, field)? {
             for paragraph in &rich.paragraphs {
                 let Some(alignment) = paragraph.alignment else {
                     continue;
@@ -425,7 +460,41 @@ fn rich_text_commands(
             }
         }
     }
-    commands
+    Ok(commands)
+}
+
+/// No Break overrides for merged fields that must not break at a hard hyphen.
+///
+/// DesignCraft offers a line break after a hyphen whatever the paragraph's
+/// hyphenation setting says, so the blurb can split a Romanian bind such as
+/// "să-l" between two lines. The override is local character formatting applied
+/// after the merge: it leaves the text untouched, and no design style can undo
+/// it. It patches the character attributes of the selection rather than
+/// replacing them, so a bold or italic hyphenated word keeps its emphasis.
+fn no_break_commands(
+    placeholders: &[TemplatePlaceholderFact],
+    prepared: &PreparedMerge,
+) -> Result<Vec<String>, IrieBookError> {
+    let mut commands = Vec::new();
+    for field in NO_BREAK_FIELDS {
+        let Some(text) = prepared.field_text(field) else {
+            continue;
+        };
+        for (story, base_offset) in treatment_targets(placeholders, field)? {
+            for span in no_break_spans(text) {
+                commands.push(format!(
+                    "text.select={}",
+                    json!({
+                        "story": story,
+                        "anchor": base_offset + span.start,
+                        "focus": base_offset + span.end
+                    })
+                ));
+                commands.push(format!("type.char={}", json!({"attrs": {"noBreak": true}})));
+            }
+        }
+    }
+    Ok(commands)
 }
 
 fn alignment_token(alignment: ParagraphAlignment) -> &'static str {
@@ -921,7 +990,12 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
         commands.extend(rich_text_commands(
             &archive.placeholders,
             &prepared.rich_text,
-        ));
+        )?);
+        // No Break is a merge-text rule, not a page special case: it belongs
+        // wherever merged text is rendered. No shipped front template places
+        // the blurb, so this is a no-op today, and a design that does place it
+        // on the front still gets the rule.
+        commands.extend(no_break_commands(&archive.placeholders, &prepared)?);
         let command_refs: Vec<&str> = commands.iter().map(String::as_str).collect();
         let merge_results = self.run_commands_with_export(&staged, &command_refs, scale, output)?;
         let raw: RawMergeResult = from_value(
@@ -983,7 +1057,8 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         commands.extend(rich_text_commands(
             &inspection.placeholders,
             &prepared.rich_text,
-        ));
+        )?);
+        commands.extend(no_break_commands(&inspection.placeholders, &prepared)?);
         commands.push(format!(
             "layout.documentSetup={}",
             json!({

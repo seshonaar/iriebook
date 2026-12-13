@@ -1147,7 +1147,8 @@ fn rich_text_commands_target_the_blurb_story_with_byte_offsets() {
     let commands = rich_text_commands(
         &placeholders,
         &BTreeMap::from([("Blurb".to_string(), rich)]),
-    );
+    )
+    .unwrap();
 
     assert!(
         commands
@@ -1194,13 +1195,216 @@ fn rich_text_commands_do_not_duplicate_the_same_placeholder_target() {
     let commands = rich_text_commands(
         &[placeholder.clone(), placeholder],
         &BTreeMap::from([("Blurb".to_string(), rich)]),
-    );
+    )
+    .unwrap();
     assert_eq!(
         commands
             .iter()
             .filter(|command| command.starts_with("type.align="))
             .count(),
         1
+    );
+}
+
+#[test]
+fn no_break_commands_target_merged_blurb_hyphens_at_their_story_offsets() {
+    let merge =
+        CoverMergeFields::new("Title", "Author").with_blurb("Încă mai speră să-l străbată.");
+    let prepared = prepare_merge(&merge).unwrap();
+    let placeholders = [TemplatePlaceholderFact {
+        field: "Blurb".to_string(),
+        role: TemplatePlaceholderRole::Text,
+        anchor: TemplatePlaceholderAnchor::Text {
+            story: 12,
+            start: 10,
+            end: 19,
+        },
+    }];
+
+    let commands = no_break_commands(&placeholders, &prepared).unwrap();
+
+    assert_eq!(commands.len(), 2, "{commands:?}");
+    let select: Value = commands[0]
+        .strip_prefix("text.select=")
+        .and_then(|json| serde_json::from_str(json).ok())
+        .expect("first command selects the hyphen");
+    assert_eq!(select["story"], 12);
+    assert_eq!(select["anchor"], 31);
+    assert_eq!(select["focus"], 32);
+    assert_eq!(commands[1], "type.char={\"attrs\":{\"noBreak\":true}}");
+}
+
+#[test]
+fn no_break_commands_ignore_fields_the_rule_does_not_cover() {
+    let merge = CoverMergeFields::new("Omul-Păianjen", "Andre-Rene").with_blurb("Fără bind.");
+    let prepared = prepare_merge(&merge).unwrap();
+    let placeholders = [
+        TemplatePlaceholderFact {
+            field: "Title".to_string(),
+            role: TemplatePlaceholderRole::Text,
+            anchor: TemplatePlaceholderAnchor::Text {
+                story: 20,
+                start: 0,
+                end: 13,
+            },
+        },
+        TemplatePlaceholderFact {
+            field: "Blurb".to_string(),
+            role: TemplatePlaceholderRole::Text,
+            anchor: TemplatePlaceholderAnchor::Text {
+                story: 12,
+                start: 0,
+                end: 9,
+            },
+        },
+    ];
+
+    assert!(
+        no_break_commands(&placeholders, &prepared)
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn no_break_commands_do_not_duplicate_the_same_placeholder_target() {
+    let merge = CoverMergeFields::new("Title", "Author").with_blurb("să-l");
+    let prepared = prepare_merge(&merge).unwrap();
+    let placeholder = TemplatePlaceholderFact {
+        field: "Blurb".to_string(),
+        role: TemplatePlaceholderRole::Text,
+        anchor: TemplatePlaceholderAnchor::Text {
+            story: 12,
+            start: 0,
+            end: 4,
+        },
+    };
+
+    let commands = no_break_commands(&[placeholder.clone(), placeholder], &prepared).unwrap();
+
+    assert_eq!(commands.len(), 2, "{commands:?}");
+}
+
+#[test]
+fn no_break_commands_anchor_on_the_hyphen_after_markup_is_stripped() {
+    // The merge row holds the dialect's plain text, so the anchor must land on
+    // the hyphen in "să-l", not on the markup that disappeared before it.
+    let merge = CoverMergeFields::new("Title", "Author").with_blurb("**să-l** străbată");
+    let prepared = prepare_merge(&merge).unwrap();
+    let placeholders = [TemplatePlaceholderFact {
+        field: "Blurb".to_string(),
+        role: TemplatePlaceholderRole::Text,
+        anchor: TemplatePlaceholderAnchor::Text {
+            story: 12,
+            start: 0,
+            end: 16,
+        },
+    }];
+
+    let commands = no_break_commands(&placeholders, &prepared).unwrap();
+
+    assert_eq!(commands.len(), 2, "{commands:?}");
+    let select: Value = commands[0]
+        .strip_prefix("text.select=")
+        .and_then(|json| serde_json::from_str(json).ok())
+        .expect("first command selects the hyphen");
+    assert_eq!(select["anchor"], 3);
+    assert_eq!(select["focus"], 4);
+}
+
+#[test]
+fn emphasis_and_no_break_combine_on_the_same_hyphenated_word() {
+    let merge = CoverMergeFields::new("Title", "Author").with_blurb("**să-l** străbată");
+    let prepared = prepare_merge(&merge).unwrap();
+    let placeholders = [TemplatePlaceholderFact {
+        field: "Blurb".to_string(),
+        role: TemplatePlaceholderRole::Text,
+        anchor: TemplatePlaceholderAnchor::Text {
+            story: 12,
+            start: 0,
+            end: 16,
+        },
+    }];
+
+    let emphasis = rich_text_commands(&placeholders, &prepared.rich_text).unwrap();
+    let no_break = no_break_commands(&placeholders, &prepared).unwrap();
+
+    assert!(
+        emphasis
+            .iter()
+            .any(|command| command == "type.bold={\"on\":true}"),
+        "{emphasis:?}"
+    );
+    let bold_at = emphasis
+        .iter()
+        .position(|command| command == "type.bold={\"on\":true}")
+        .unwrap();
+    let no_break_at = emphasis.len()
+        + no_break
+            .iter()
+            .position(|command| command.starts_with("type.char="))
+            .expect("no-break patch");
+    assert!(
+        bold_at < no_break_at,
+        "emphasis must run before the No Break patch: {emphasis:?} {no_break:?}"
+    );
+    // The two selections overlap: the whole word is bolded, the hyphen patched.
+    assert!(
+        emphasis.iter().any(|command| command
+            .strip_prefix("text.select=")
+            .and_then(|json| serde_json::from_str::<Value>(json).ok())
+            .is_some_and(|value| value["anchor"] == 0 && value["focus"] == 5)),
+        "{emphasis:?}"
+    );
+    assert!(
+        no_break.iter().any(|command| command
+            .strip_prefix("text.select=")
+            .and_then(|json| serde_json::from_str::<Value>(json).ok())
+            .is_some_and(|value| value["anchor"] == 3 && value["focus"] == 4)),
+        "{no_break:?}"
+    );
+}
+
+#[test]
+fn treatments_refuse_a_field_placed_twice_in_one_story() {
+    let placeholders = [
+        TemplatePlaceholderFact {
+            field: "Blurb".to_string(),
+            role: TemplatePlaceholderRole::Text,
+            anchor: TemplatePlaceholderAnchor::Text {
+                story: 12,
+                start: 0,
+                end: 9,
+            },
+        },
+        TemplatePlaceholderFact {
+            field: "Blurb".to_string(),
+            role: TemplatePlaceholderRole::Text,
+            anchor: TemplatePlaceholderAnchor::Text {
+                story: 12,
+                start: 40,
+                end: 49,
+            },
+        },
+    ];
+
+    let rich = BTreeMap::from([("Blurb".to_string(), parse_rich_text("[right] End").unwrap())]);
+    let rich_error = rich_text_commands(&placeholders, &rich).unwrap_err();
+    assert!(
+        rich_error
+            .to_string()
+            .contains("more than once in story 12"),
+        "{rich_error}"
+    );
+
+    let merge = CoverMergeFields::new("Title", "Author").with_blurb("să-l");
+    let prepared = prepare_merge(&merge).unwrap();
+    let no_break_error = no_break_commands(&placeholders, &prepared).unwrap_err();
+    assert!(
+        no_break_error
+            .to_string()
+            .contains("more than once in story 12"),
+        "{no_break_error}"
     );
 }
 
