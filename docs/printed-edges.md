@@ -1,12 +1,11 @@
 # Printed edge artwork
 
 Status: implemented 2026-12-13 (`17f28dc` + `4f668b5` + `c13bfff` + `a691552` +
-`9073927`; test-only `fa8193d`). The later commits inject the capability through
-a port, give the edge snapshot its own render contract version, read the
-selected profile's edge record, and remove the duplicated edge-to-file table;
-none changes the artifact. A scoped decomposition seal was issued for
-`17f28dc`; its carry through the later commits is requested. E2E/acceptance is
-pending. Nothing is pushed.
+`9073927`; test-only `fa8193d` + `15c6a41`). The later commits inject the
+capability through a port, give the edge snapshot its own render contract
+version, read the selected profile's edge record, and remove the duplicated
+edge-to-file table; none changes the artifact. The scoped decomposition seal
+covers the full chain. E2E/acceptance is pending. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -171,7 +170,7 @@ itself changed. The wrap record stays the single source for `wrap.pdf`.
 - React: the three edge rows, the top-edge install path, and the warning when a
   wrap exported but the edges failed.
 
-Checks at `fa8193d`:
+Checks at `15c6a41`:
 
 - `cargo test -p iriebook --lib` — 1190 passed, 9 ignored.
 - `cargo test -p iriebook-ui-common --lib` — 236 passed.
@@ -187,26 +186,28 @@ Checks at `fa8193d`:
 
 Scoped decomposition seal issued for `17f28dc` (parent `ed427b0`), contract
 `5f0ba69` -> `docs/printed-edges.md`; carry confirmed to `4f668b5`
-("Extension 4f668b5" in
-`../devlogs/2026-12-13-printed-edges-decomposition-review.md`). Coverage is
-`17f28dc + 4f668b5`, and the `c13bfff` edge render-contract version was part of
-that extension review. It covers the stable/volatile split, reasons for change,
+("Extension 4f668b5") and to `c13bfff + a691552 + 9073927`
+("Extension a691552 + 9073927") in
+`../devlogs/2026-12-13-printed-edges-decomposition-review.md`. Coverage is
+`17f28dc + 4f668b5 + c13bfff + a691552 + 9073927`. It covers the stable/volatile split, reasons for change,
 dependency direction, the engine/adapter boundary, orchestration placement,
 capability injection and the presentation-only UI. It does not cover
 correctness or E2E acceptance and is not a milestone seal.
 
-Two later commits answer the review's observations without changing the
+The later commits answer the review's observations without changing the
 reviewed boundary: `a691552` copies the selected profile's edge record
 (observation 1) and `9073927` derives the edge file name from `ArtworkSlot`
-(observation 5). Scoped confirmation that the seal carries through those two is
-requested. Test-only `fa8193d` pins the profile freshness read path.
+(observation 5). Both carry confirmations are recorded. Test-only `fa8193d`
+pins the profile freshness read path, and `15c6a41` asserts the exact
+`out_of_date` state for a record that is read but no longer matches.
 
 Seven non-blocking observations and their disposition:
 
 1. The profile read path rebuilt the per-profile view from a hand-written field
    list and dropped `last_printed_edges`. Fixed in `a691552`: the field is
    copied with the rest; test-only `fa8193d` pins the profile record reading
-   current and then out of date. Carry confirmation for the fix is requested.
+   current and then out of date, and `15c6a41` pins the exact non-current
+   state. Carry confirmed.
 2. The "requested" predicate is split between the caller's gate and the
    exporter's `Incomplete` guard. Kept: the caller owns the full-wrap decision,
    and the exporter's guard covers a picture that disappears after the gate.
