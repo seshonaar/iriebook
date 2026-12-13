@@ -973,7 +973,7 @@ fn a_profile_edge_record_is_read_from_that_profile() {
     let state = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
 
     assert!(state.printed_edges_path.is_some());
-    assert_ne!(state.printed_edges_state, "never_exported");
+    assert_eq!(state.printed_edges_state, "out_of_date");
 }
 
 #[test]
