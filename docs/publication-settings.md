@@ -78,47 +78,14 @@ the UI is a later slice.
   still pass.
 - `tsc --noEmit` is clean; the full React suite is green.
 
-## Sign-off status
+## Status
 
-Scoped decomposition seal: issued for `b3cb831` (parent `759111f`) and confirmed
-to carry to `b841423` (removal of the duplicated helper text). Coverage is
-`b3cb831` + `b841423` with contract docs `docs/publication-settings.md`.
-Evidence: `../devlogs/2026-12-10-publication-settings-decomposition-review.md`
-(including the "Extension b841423" section). It covers the stable/volatile
-split, reasons for change, dependency direction, orchestration versus
-presentation placement, and the replaceable dialog shell. It does not cover
-correctness or E2E acceptance and is not a milestone seal.
-
-The reviewer found no layer violation. Its three non-blocking observations:
-the AZW3/EPUB rule is mirrored in the panel (acceptable because the UI needs the
-immediate switch state and the backend stays authoritative); the two persistence
-conventions are intentional and now stated in the contract; and
-"presentation only" is the accurate description of the panel, since the reusable
-pieces are the UI primitives it composes.
-
-Record correction: an earlier draft of this seal-recording commit also bumped
-`iriebook-tauri-ui/src-tauri/tauri.conf.json` from `0.1.40` to `0.1.41`. That is
-packaging/app-version metadata, not code, dependency, placement or
-orchestration, so it does not affect either seal. It has been split into its own
-`bump version` commit so the E2E acceptance target stays unambiguous. The
-decomposition seal covers the code at `b3cb831` + `b841423` only.
-
-Scoped E2E/acceptance seal: issued for `b3cb831 + b841423` with the test-only
-commit `1171ef1 test(e2e): open publication settings before choosing formats`.
-Two consecutive clean-worktree runs of the global-profile journey and the
-build-results journey at `b3cb831` cover the gear placement, the removal of the
-inline row and menu-bar selector, the dialog's formats/embed-cover/profile
-controls, the AZW3-implies-EPUB rule, profile persistence across closing and
-reopening, the inherited per-book tab, the local and Google Docs publication
-outputs, the retired config key, legacy artwork, the saved-session restore, and
-the honest build-result dialogs and queue. The text-only `b841423` delta (both
-duplicated helper lines and the unused key removed) passed a smoke re-run of
-both journeys at that commit, plus 84 React files / 414 tests and a clean
-`tsc`. Evidence: `../devlogs/2026-12-11-publication-settings-acceptance.md`, the
-`2026-12-11-publication-settings-*-b3cb831` logs and the
-`2026-12-11-publication-settings-b841423-*` logs. The later `c5d4c96 bump
-version` only changes `tauri.conf.json` app-version metadata and is outside the
-acceptance target, matching the decomposition record. This seal does not
-replace the decomposition verdict and is not a milestone seal.
-
-Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
+Production covered: `b3cb831 + b841423`.
+Scoped decomposition seal: issued, carries to `b841423`.
+Scoped E2E/acceptance seal: issued with test-only `1171ef1`; both journeys
+re-ran green at `b841423`. The later `c5d4c96` app-version bump is outside both
+seals.
+Evidence: `../devlogs/2026-12-10-publication-settings-decomposition-review.md`,
+`../devlogs/2026-12-11-publication-settings-acceptance.md` and the `b3cb831` /
+`b841423` logs.
+Milestone `4db873c`; nothing pushed or merged.

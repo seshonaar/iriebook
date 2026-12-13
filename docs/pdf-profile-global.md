@@ -75,34 +75,12 @@ selection does not replace it.
   `setPdfProfile`, and survives a missing profile list; the book tab shows the
   inherited profile and the global note while keeping the editor.
 
-## Sign-off status
+## Status
 
-Scoped decomposition seal: issued for `63c367b` (feature) and confirmed to carry
-through `7789459` (persist-before-apply) and `ba3f0bb` (observation cleanups).
-Coverage is `63c367b` + `7789459` + `ba3f0bb` with contract docs
-`docs/pdf-profile-global.md`. Evidence:
-`../devlogs/2026-12-09-pdf-profile-global-decomposition-review.md` (including the
-"Extension 7789459" and "Extension ba3f0bb" sections). It covers the
-stable/volatile split, reasons for change, dependency direction, orchestration
-placement and boundary encapsulation. It does not cover correctness or E2E
-acceptance and is not a milestone seal.
-
-The reviewer's three non-blocking observations from the `63c367b` review were
-closed in `ba3f0bb`: one shared default constant, the dead
-`PdfProfileState.available_profiles` removed, and `MetadataEditor` no longer
-seeds a retired `pdf` key. The contract's "Why" line was also softened to match
-the cover wrap's own print-profile picker.
-
-Scoped E2E/acceptance seal: issued for the integrated production tree
-`ba3f0bb` with the test-only commit `89807c9 test(e2e): accept the global PDF
-profile`. Two clean-worktree runs at that test commit cover the fresh default,
-the Bookbite selection, a local publish that ignores a retired per-book
-`pdf.active_profile` and writes a 148 x 210 mm Bookbite PDF, the inherited book
-tab, single and two-book Google Docs syncs, byte-identical legacy profile
-artwork, the cover profile ISBN (existing ISBN journey re-run green), and a real
-relaunch restoring Bookbite from the saved session. Evidence:
-`../devlogs/2026-12-09-pdf-profile-global-acceptance.md` and the
-`2026-12-09-pdf-profile-global-*-89807c9` logs. It does not replace the
-decomposition verdict and is not a milestone seal.
-
-Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
+Production covered: `63c367b + 7789459 + ba3f0bb`.
+Scoped decomposition seal: issued, carries through `ba3f0bb`.
+Scoped E2E/acceptance seal: issued for `ba3f0bb` with test-only `89807c9`.
+All decomposition observations are closed; no open follow-ups.
+Evidence: `../devlogs/2026-12-09-pdf-profile-global-decomposition-review.md`,
+`../devlogs/2026-12-09-pdf-profile-global-acceptance.md` and the `89807c9` logs.
+Milestone `4db873c`; nothing pushed or merged.

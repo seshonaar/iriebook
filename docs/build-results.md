@@ -80,23 +80,11 @@ queue; no component decides what an outcome means or rescans the manuscript.
 - React: dialog copy and mark highlight, queued reports, sync and publish paths
   opening the dialog only when the build needs attention.
 
-## Sign-off status
+## Status
 
-Scoped decomposition seal: issued for the slice `0729a67` + `81f3016` +
-`326b8a8`, with docs `1ca1174`/`1307c08`. The `326b8a8` listener fix was
-re-viewed as a presentation-only delta and the seal carries to it. Evidence:
-`../devlogs/2026-12-08-build-results-decomposition-review.md` (including the
-"Extension 326b8a8" section). The seal covers the stable/volatile split,
-dependency direction, orchestration placement, trait boundary and boundary
-encapsulation. It does not cover correctness or E2E acceptance and is not a
-milestone seal.
-
-Scoped E2E/acceptance seal: issued for `326b8a8` plus test-only `20b9402`.
-Evidence: `../devlogs/2026-12-08-build-results-acceptance.md` and the two
-`326b8a8` strict logs. Two consecutive runs covered a local blocked build,
-multi-finding order under an H1, a single sync with the download confirmed and
-the build blocked, add-from-Docs, a four-book mixed batch (1 built, 2 not
-built, 1 download failed, with both blocked reports reachable), and a
-barcode-free ebook front. The test-only commit adds no production change.
-
-Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
+Production covered: `0729a67 + 81f3016 + 326b8a8` (docs `1ca1174`/`1307c08`).
+Scoped decomposition seal: issued, carries to `326b8a8`.
+Scoped E2E/acceptance seal: issued for `326b8a8` with test-only `20b9402`.
+Evidence: `../devlogs/2026-12-08-build-results-decomposition-review.md`,
+`../devlogs/2026-12-08-build-results-acceptance.md` and the `326b8a8` logs.
+Milestone `4db873c`; nothing pushed or merged.

@@ -125,92 +125,15 @@ deliberately, and **Reset to profile defaults** brings it back.
   entry.
 - Frontend suite: 88 files / 439 tests green; `tsc --noEmit` clean.
 
-## Sign-off status
+## Status
 
-Scoped decomposition seal: issued for `a9bbc7e` (parent `213c015`) and confirmed
-to carry to `af196d2` (identity guard at the core writer, ISBN hint),
-`c069fee` (placeholder scrub), `30df3a1` (real imprint defaults restored after
-the purge) and `b37d405` (pinned dialog chrome). Coverage is `a9bbc7e` +
-`af196d2` + `c069fee` + `30df3a1` + `b37d405` with contract docs `bf59c9b` ->
-`docs/pdf-profile-editor.md`. Evidence:
-`../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md` (including the
-"Extension af196d2", "Extension c069fee", "Post-purge remap - e4177ce",
-"Extension 30df3a1" and "Extension b37d405" sections). It covers the
-stable/volatile split, reasons for change, dependency direction, orchestration
-versus presentation, validation ownership and replaceable adapters. It does not
-cover correctness or E2E acceptance and is not a milestone seal. The reviewer
-found no layer violation.
-
-Six non-blocking observations and their disposition:
-
-1. The document/profile identity guard belonged with the artifact writer rather
-   than the ui-common save seam. Moved into
-   `resource_access::file::save_pdf_profile_document` in `af196d2`, with a core
-   test that also proves nothing is written on refusal; ui-common now validates
-   and delegates. Confirmed in the `af196d2` extension: every caller inherits the
-   rule, matching how `get_pdf_profile_file` already owns the directory layout.
-2. Two measurement grammars: core accepts `mm/cm/in/pt/ex/em`, the form offers
-   four. Accepted; the form is a visible subset and the backend is authoritative.
-   Adding a unit means touching both or serving the list from the backend.
-3. Defaults and vocabularies are mirrored in TypeScript (`DEFAULT_RENDER`,
-   `FONT_CHOICES`, `ENGINE_CHOICES`, spacing bounds). Accepted; core materialises
-   the loaded document and the dirty check normalises both sides, so drift cannot
-   fabricate a change. A hand-edited file omitting a field could show a stale
-   default; a generated table would remove the mirror if that becomes real.
-4. The bibliographic block prints only with an ISBN while validation required
-   only author heading and title. The card now states the print rule (`af196d2`)
-   instead of rejecting a record the author may intend to complete later.
-5. `render.enabled` is the pre-existing per-book override, now documented as an
-   AND with the library's PDF format.
-6. The advanced card duplicates a little section chrome and the eight
-   `pdf-profile` components sit flat in `components/`. Accepted as cosmetic; no
-   boundary change.
-
-Contract-text amendment note: `docs/pdf-profile-global.md` and
-`docs/publication-settings.md` were restored to their original sealed wording and
-now carry a dated 2026-12-11 extension note pointing at this slice and the moved
-raw action.
-
-Scoped E2E/acceptance seal: issued for `30df3a1` (feature `a9bbc7e`, identity
-guard `af196d2`, placeholder scrub `c069fee`, restored imprint defaults
-`30df3a1`) with the test-only commits `1761660` (the editor and updated
-global-profile journeys), `696b51b` (direct neutral-placeholder assertions),
-`5cacb3b` (wait for the summary to settle before asserting it) and `2fe5fd6`
-(assert the real imprint defaults and force a fresh detail mount after the
-profile switch). Two consecutive clean-worktree runs at `30df3a1` cover the
-summary card and three-dots raw action, all five cards and the live preview, the
-dirty state and durable save, reopening the saved values, Cancel/Discard/Reset
-leaving the artifact untouched, an unreadable measurement refused with the
-dialog open, another book and the global profile staying unchanged, the editor
-disabling during a run, the neutral `DOE, JANE` / ` / Jane Doe` /
-`978-0-00-000000-0` / `821.0` placeholders, the `Editura Celestium` title-line
-hint, and the shipped Bookbite default title page `Editura Celestium` /
-`Oradea | {year}` in the materialised document, the editor fields, Reset and
-save. Evidence: `../devlogs/2026-12-11-pdf-profile-editor-acceptance.md`, the
-`2026-12-11-pdf-profile-editor-realimprint-30df3a1-run1/run2` and
-`2026-12-11-pdf-profile-editor-global-realimprint-30df3a1-run1/run2` logs. The
-pre-purge runs at the old SHAs are not evidence for this tree; the seal rests on
-the post-rewrite `30df3a1` runs above. Supporting checks: React 88 files / 438
-tests, `tsc` clean, Rust 86 suites / 2112 tests. This seal does not replace the
-decomposition verdict and is not a milestone seal.
-
-Milestone decomposition seal remains `4db873c`. Nothing pushed or merged.
-
-Extension 2026-12-11 — dialog scroll shell (`b37d405`): production moved past
-`30df3a1` for presentation only. `PdfProfileEditorDialog` now pins its header and
-action bar and scrolls only the form body; the draft, dirty check, load/save
-commands, validation and defaults are unchanged. React 88 files / 439 tests green
-(one new structure test), `tsc` clean; no Rust change. The scoped E2E/acceptance
-seal now covers `b37d405` with the test-only commit
-`e851c49 test(e2e): accept the pinned PDF profile dialog shell`: the journey
-scrolls the form body to its end, checks the title and Save/Cancel/Reset/Discard
-remain visible and outside the body, checks the page behind the dialog does not
-move, and checks a refused save renders its problems in the fixed action bar
-while the body stays scrolled. Both journeys ran twice at `b37d405`. Evidence:
-`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md` and the
-`2026-12-11-pdf-profile-editor-{shell,global-shell}-b37d405-run1/run2` logs.
-The scoped decomposition seal carries to `b37d405` (presentation-only: same state,
-handlers and ownership; the pinned layout lives in the dialog shell and
-`PdfProfileEditor` plus its sections are untouched), so coverage is
-`a9bbc7e + af196d2 + c069fee + 30df3a1 + b37d405`. Handoff and dispositions:
-`../devlogs/2026-12-11-pdf-profile-editor-dialog-shell.md`.
+Production covered: `a9bbc7e + af196d2 + c069fee + 30df3a1 + b37d405`.
+Scoped decomposition seal: issued, carries to `b37d405`.
+Scoped E2E/acceptance seal: issued for `b37d405` with test-only `1761660`,
+`696b51b`, `5cacb3b`, `2fe5fd6` and `e851c49`.
+All six decomposition observations are closed or accepted; no open follow-ups.
+Evidence: `../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md`,
+`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md`,
+`../devlogs/2026-12-11-pdf-profile-editor-dialog-shell.md` and the `30df3a1` /
+`b37d405` logs.
+Milestone `4db873c`; nothing pushed or merged.
