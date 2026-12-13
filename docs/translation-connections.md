@@ -37,8 +37,8 @@ remove.
   kind, endpoint, model, capabilities, context window and reasoning effort.
 - The copy's name is derived so two rows stay distinguishable: `Primary (copy)`, then
   `Primary (copy 2)`, and so on.
-- The stored credential is copied onto the new identity when the machine can read it. The copy is
-  then usable for model discovery and generation without retyping the key.
+- The stored credential is copied onto the new identity when the machine can read it, so the copy
+  is usable for model discovery and generation without retyping the key.
 - Roles are untouched. Duplicating a connection never reassigns the translator, assessor or
   knowledge job; a copy is a candidate until someone selects it.
 - The copy is written immediately. Abandoning the idea leaves an unused record, removable like any
@@ -50,16 +50,30 @@ remove.
 
 - Duplication does not deduplicate. Two records may describe the same endpoint and model; only
   their names differ.
-- A credential store that cannot answer copies nothing. Duplication still succeeds, because it was
-  already saved; the copy's row reports the same credential state as the original.
+- A credential store that cannot answer copies nothing, and duplication still succeeds, because the
+  record was already saved. A copy that could not happen is not reported as a failed command; the
+  copy's own row carries the state to act on.
+- "The copy reports what the original reports" holds when the store cannot answer at all. If
+  reading succeeds and writing the new entry fails, the copy reads `absent` while the original
+  reads `present`. The boundary does not distinguish "nothing to copy" from "could not copy",
+  because no caller acts on that difference yet.
 - Copying a credential is not a shared reference. Forgetting the credential on the copy leaves the
   original's credential intact, and the reverse is also true.
+- Removing a connection removes the record, its role assignments and its place in the settings
+  file; it does not delete the credential entry. An identity's secret can outlive the identity, and
+  a duplicate adds a second entry of the same shape.
+- The `(copy)` suffix is saved record data, not rendered chrome. Changing the wording later is a
+  migration of stored names, not a translation-file edit.
 - Duplicate does not copy history: no generation operation, assessment or knowledge revision
   refers to a copy just because it referred to the original.
 
 ## Status
 
-Production covered: `ad06076` (duplicate a connection from its row menu).
-Scoped decomposition seal: pending.
+Production covered: `ad06076` (duplicate a connection from its row menu; docs `0c2df73`).
+Scoped decomposition seal: issued for `ad06076`; evidence in
+`../devlogs/2026-12-13-translation-connection-duplicate-decomposition-review.md`.
 Scoped E2E/acceptance seal: pending.
+Follow-ups, not part of this slice: report the credential-copy outcome
+(`copied`/`nothing`/`unavailable`) instead of collapsing it, and decide whether removing a
+connection should delete its credential entry.
 Milestone `4db873c`; nothing pushed or merged.
