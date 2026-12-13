@@ -1419,5 +1419,9 @@ Production covered: `491219e` (blurb hard-hyphen line breaking; parent
 `58b2247`, production `97213be`).
 Scoped decomposition seal: issued for `491219e`.
 Scoped E2E/acceptance seal: issued for `491219e` with test-only `a5715bb`.
+Earlier cover seals: ISBN profile source `c8868dc` with test-only `0c486c9`;
+barcode `3547a30` with test-only `9228492` (devlogs).
 Evidence: `../devlogs/2026-12-13-cover-blurb-acceptance.md`.
+Follow-up: split `resource_access/designcraft.rs` (1571 lines) and its tests
+(1573).
 Milestone `4db873c`; nothing pushed or merged.
