@@ -5,9 +5,10 @@ a691552 + 9073927`; test-only `fa8193d + 15c6a41`) was sealed by both scoped
 reviewers at production `9073927`. Revision `b19471f + 97213be` changes the
 contract: the fore-edge page is portrait, "Generate wrap" writes a disposable
 edge proof beside the wrap, the edge state moved into the wrap export card, and
-artwork tiles carry a revision. Both earlier seals describe the previous
-production tree and are superseded for this revision until the scoped
-re-review and native re-run are issued. Nothing is pushed.
+artwork tiles carry a revision. The scoped decomposition seal covers this
+revision (docs `9faeb2d`, devlog "Revision b19471f + 97213be - new scoped
+seal"). The earlier E2E/acceptance seal covers `9073927` only and is superseded
+for this revision until the native re-run is issued. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -208,19 +209,51 @@ Checks at `97213be`:
 
 ## Sign-off status
 
-### Revision `b19471f + 97213be` (seals pending)
+### Decomposition — revision `b19471f + 97213be` (issued)
 
-Production moved after both seals. This revision changes the fore-edge page
-orientation, adds the disposable edge proof to "Generate wrap", moves the edge
-state into the wrap export card, and stamps artwork tiles with a revision. The
-seals recorded below cover `9073927` and do not cover this revision. A scoped
-decomposition re-review and a native E2E re-run are requested; until both are
-issued, this revision is implementation-complete and tested but not sealed.
+Scoped decomposition seal issued for `b19471f + 97213be`, reviewed at HEAD
+`9faeb2d`; evidence in
+`../devlogs/2026-12-13-printed-edges-decomposition-review.md` ("Revision
+`b19471f + 97213be` - new scoped seal"). It covers the three reasons for
+change: the fore-edge page orientation (wrap geometry, so
+`engines::printed_edges` is the right owner), the capability's render/publish
+split (`render()` is the shared invariant; publish+record versus
+place-at-caller-path is policy, both behind the port, so preview cannot reach
+the record path), the shared gating helpers, and the presentation-only panel
+change. It is not a correctness, E2E or milestone seal.
 
-The native journey needs these contract updates: the fore-edge page is
-`block thickness × trim height`, the generate action writes
-`previews/[profile/]printed-edges-preview.pdf` (never the exported artifact),
-and the wrap result offers both links.
+Six non-blocking observations, dispositioned for the next slice:
+
+1. Preview filenames have two owners (`managers::printed_edges` and
+   `cover_panel::panel_state_for`, likewise `wrap-preview.pdf`). Accepted: add a
+   pure preview-path function in `utilities::cover_storage` beside
+   `cover_edges_path`; the manager keeps the directory creation.
+2. `CoverWrapPreviewView.printed_edges_path` and
+   `CoverPanelState.printed_edges_path` name two different artifacts. Accepted:
+   rename the proof field to `printed_edges_preview_path` (React's local
+   `edgesPath` is the smell).
+3. `preview` returns `PrintedEdgesArtifact`, the recorded artifact's type.
+   Accepted with 2: a distinct `PrintedEdgesProof` newtype makes "not the
+   export" structural.
+4. A failed proof regeneration leaves the previous proof on disk, so the panel
+   offers it again after the failure was reported. Accepted as behavioural and
+   deferred: production is frozen for the native run at `97213be`; the next
+   slice discards the destination on failure (or hides a stale proof) and the
+   E2E session decides the accepted behaviour.
+5. `export_printed_edges` and `preview_printed_edges` duplicate the request
+   vocabulary. Accepted: one `edge_request` builder retires one
+   `allow(too_many_arguments)`.
+6. `cover_panel.rs`, `CoverPanel.tsx` and `cover_workflow.rs` are near or past
+   1000 lines. The deferred split is due; scheduled as its own gardener slice
+   after the seals, not inside this revision.
+
+### E2E — revision `b19471f + 97213be` (pending)
+
+The native journey must move the fore-edge geometry assertions to block
+thickness × trim height, assert that "Generate wrap" writes
+`previews/[profile/]printed-edges-preview.pdf` (never the exported artifact)
+with the edge state still `never_exported`, and see both links together. Until
+that run is issued, this revision is decomposition-sealed but not accepted.
 
 ### Decomposition
 
