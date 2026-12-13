@@ -1,13 +1,13 @@
 # Printed edge artwork
 
-Status: implemented 2026-12-13 (`17f28dc` + `4f668b5` + `c13bfff` + `a691552` +
-`9073927`; test-only `fa8193d` + `15c6a41`). The later commits inject the
-capability through a port, give the edge snapshot its own render contract
-version, read the selected profile's edge record, and remove the duplicated
-edge-to-file table; none changes the artifact. The scoped decomposition seal
-covers the full chain. The scoped E2E/acceptance seal covers production
-`9073927` with the implementation's test-only `fa8193d` + `15c6a41` and the
-acceptance test-only `1738b1f` + `65d097c`. Nothing is pushed.
+Status: implemented 2026-12-13. The first slice (`17f28dc + 4f668b5 + c13bfff +
+a691552 + 9073927`; test-only `fa8193d + 15c6a41`) was sealed by both scoped
+reviewers at production `9073927`. Revision `b19471f + 97213be` changes the
+contract: the fore-edge page is portrait, "Generate wrap" writes a disposable
+edge proof beside the wrap, the edge state moved into the wrap export card, and
+artwork tiles carry a revision. Both earlier seals describe the previous
+production tree and are superseded for this revision until the scoped
+re-review and native re-run are issued. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -46,17 +46,21 @@ and `B` the configured bleed.
 | Page | Edge | Artwork | Page (with bleed) |
 |---|---|---|---|
 | 1 | top / head | `W × S` | `(W + 2B) × (S + 2B)` |
-| 2 | side / fore-edge | `H × S` | `(H + 2B) × (S + 2B)` |
+| 2 | side / fore-edge | `S × H` | `(S + 2B) × (H + 2B)` |
 | 3 | bottom / tail | `W × S` | `(W + 2B) × (S + 2B)` |
 
 The artwork covers the bleed; the trim is `B` inside the media. Page order is
 fixed: **top, side, bottom**.
 
-Orientation is the operator's responsibility in this contract. Each edge is a
-landscape strip of its exposed length by the block thickness, the supplied
-picture is placed square and cropped to fill (`fillProportionally`), and the
-pipeline does not rotate it. A printer that wants the fore-edge rotated supplies
-the artwork rotated or asks for a later per-edge rotation setting.
+The two trim-width strips are landscape and the fore-edge strip is portrait, so
+one document deliberately mixes page orientations. That is the fore-edge's
+natural orientation: a designer supplies the side picture portrait (the block
+thickness across, the trim height along) and the pipeline does not rotate
+anything. Top and bottom are supplied landscape. Each picture is placed square
+and cropped to fill (`fillProportionally`), so the long side of the strip is
+complete and the block-thickness side decides the crop. A printer that wants a
+different orientation supplies rotated artwork or asks for a later per-edge
+rotation setting.
 
 Bleed is uniform. DesignCraft takes one bleed value for the whole document, so a
 non-uniform `Bleed` is refused for edges with a clear message rather than
@@ -72,11 +76,14 @@ same `validate-pdf --standard x1a` gate as the wrap. Each page carries:
 
 Destinations:
 
-- default setup: `.iriebook/covers/exports/printed_edges.pdf`
-- PDF profile: `.iriebook/covers/exports/<profile>/printed_edges.pdf`
+- exported artifact: `.iriebook/covers/exports/[<profile>/]printed_edges.pdf`
+- disposable proof from "Generate wrap":
+  `.iriebook/covers/previews/[<profile>/]printed-edges-preview.pdf`
 
-The file is published atomically like `wrap.pdf`; a failed render never replaces
-the previous good file.
+The exported file is published atomically like `wrap.pdf`; a failed render never
+replaces the previous good file. The proof is never recorded and never confused
+with the export: it reuses the same render path but writes only to the previews
+folder, so generating a proof leaves the book's edge state untouched.
 
 ## Rendering
 
@@ -96,11 +103,13 @@ not shift the result the adapter depends on. The document is never saved.
 
 ## Trigger and failure
 
-Edges are generated only by a wrap **export** (never a preview), only when a full
-wrap picture exists, and only when all three edge pictures are present. A
-partial set does not generate a partial PDF.
+"Generate wrap" renders the wrap preview and, when the book has a full wrap
+picture and all three edge pictures, a disposable edge proof beside it; both
+links appear together and nothing is recorded. "Export wrap" publishes
+`wrap.pdf` and then `printed_edges.pdf`. Edges are never part of a front-only
+cover, and a partial edge set does not generate a partial PDF.
 
-The feature is best-effort about the wrap:
+The export feature is best-effort about the wrap:
 
 - The wrap is committed first.
 - Edges are then rendered, validated and published. A failure is returned in the
@@ -115,7 +124,11 @@ The feature is best-effort about the wrap:
   unchanged inputs leaves the previous artifact current and reports the failure
   separately, because that artifact still matches the book.
 - Removing an edge picture stops the next export from generating edges; it does
-  not delete an existing file.
+  not delete an existing exported file. A proof left from a complete set is
+  discarded on the next generate, so the panel never offers edges the book no
+  longer has.
+- A failed edge proof during generate leaves the wrap preview valid, reports the
+  failure in the panel, and records nothing.
 
 ## Freshness
 
@@ -136,11 +149,20 @@ itself changed. The wrap record stays the single source for `wrap.pdf`.
   `PaperbackWrapGeometry`; `utilities/printed_edges` owns the neutral plan.
 - resource access: the DesignCraft edge renderer and the edge picture staging.
 - manager: `CoverWorkflow` passes the already-computed wrap geometry to the
-  edge exporter after the wrap render; no geometry is recomputed.
-- ui-common: the three artwork slots, their panel view and the edge export state.
+  edge capability after the wrap render; no geometry is recomputed. The
+  `PrintedEdgesExport` capability exposes `export` (publish + record) and
+  `preview` (a disposable proof at a caller-chosen path).
+- ui-common: the three artwork slots, their panel view, the edge export state,
+  and the preview proof path.
 - Tauri: the existing artwork set/clear commands gain three slot values; no new
-  command is needed for rendering.
-- React: three rows in the Cover tab's artwork section. Presentation only.
+  command is needed for rendering or for the proof.
+- React: three rows in the Cover tab's artwork section. Presentation only. The
+  action is "Generate wrap" ("Generate cover" for the ebook front); the wrap and
+  edge-proof links sit together, and the edge state is a line inside the wrap
+  export card rather than a separate section.
+
+Each artwork tile carries a modification stamp in its URL (`?v=`), so replacing
+a picture at the same path refreshes the tile instead of a cached bitmap.
 
 ## Edges
 
@@ -157,32 +179,48 @@ itself changed. The wrap record stays the single source for `wrap.pdf`.
 
 ## Tests
 
-- Engine: page sizes, bleed, order and invalid geometry from the wrap facts
-  (`engines::printed_edges`).
+- Engine: page sizes (including the portrait fore-edge), bleed, order and
+  invalid geometry from the wrap facts (`engines::printed_edges`).
 - Adapter: command sequence and the final export result, plus an ignored
   headless probe (`the_real_cli_writes_three_pages_with_the_planned_sizes`)
   that writes a real PDF and checks each MediaBox with lopdf.
 - Manager: gating (full wrap + all three), best-effort failure keeps the wrap,
-  the isolated snapshot, and the edge errors (`managers::cover_workflow`).
+  the isolated snapshot, the edge errors, the disposable proof, and the proof
+  being dropped when the set becomes incomplete (`managers::cover_workflow`).
 - Edge artwork: complete-set staging and digests
   (`resource_access::edge_artwork`).
-- ui-common: install/clear for the three slots, the panel view, the
-  never-exported edge state, and the profile edge record reading current then
-  out of date after one picture changes.
-- React: the three edge rows, the top-edge install path, and the warning when a
-  wrap exported but the edges failed.
+- ui-common: install/clear for the three slots, the thumbnail revision changing
+  on replacement, the proof path in the panel view, the never-exported edge
+  state, and the profile edge record reading current then out of date after one
+  picture changes.
+- React: the three edge rows, the revision-suffixed tile URL, the top-edge
+  install path, "Generate wrap" showing the wrap and edge-proof links together,
+  the proof warning, and the warning when a wrap exported but the edges failed.
 
-Checks at `15c6a41`:
+Checks at `97213be`:
 
-- `cargo test -p iriebook --lib` — 1190 passed, 9 ignored.
-- `cargo test -p iriebook-ui-common --lib` — 236 passed.
-- `cargo test -p iriebook -p iriebook-ui-common` — every suite green.
+- `cargo test -p iriebook --lib` — 1193 passed, 9 ignored.
+- `cargo test -p iriebook-ui-common --lib` — 239 passed.
 - `cargo test -p iriebook --lib the_real_cli_writes_three_pages -- --ignored`
   — passed against `designcraft-cli 0.22.0`.
-- React 88 files / 441 tests, `tsc --noEmit` clean.
-- `cargo check --workspace` clean; clippy has no new warning from this slice.
+- React 88 files / 443 tests, `tsc --noEmit` clean.
+- `cargo check --workspace` clean.
 
 ## Sign-off status
+
+### Revision `b19471f + 97213be` (seals pending)
+
+Production moved after both seals. This revision changes the fore-edge page
+orientation, adds the disposable edge proof to "Generate wrap", moves the edge
+state into the wrap export card, and stamps artwork tiles with a revision. The
+seals recorded below cover `9073927` and do not cover this revision. A scoped
+decomposition re-review and a native E2E re-run are requested; until both are
+issued, this revision is implementation-complete and tested but not sealed.
+
+The native journey needs these contract updates: the fore-edge page is
+`block thickness × trim height`, the generate action writes
+`previews/[profile/]printed-edges-preview.pdf` (never the exported artifact),
+and the wrap result offers both links.
 
 ### Decomposition
 

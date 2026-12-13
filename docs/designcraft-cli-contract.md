@@ -183,8 +183,10 @@ designcraft-cli run \
   --cmd 'file.exportPdf={"path":"<printed_edges.pdf>","pages":[1,2,3],"bleed":true,"standard":"x1a"}'
 ```
 
-- `layout.pageSize` gives each page its own size, so one document holds the two
-  `trim × block` and one `height × block` page.
+- `layout.pageSize` gives each page its own size, so one document holds two
+  `trim width × block thickness` landscape pages and one `block thickness × trim
+  height` portrait page. Page orientation may differ inside one document; the
+  export keeps each page's own media box.
 - The frame rectangle includes the bleed outside the page. DesignCraft exports
   the media box with that bleed and insets the trim box.
 - `file.place` without a frame fills the selected empty graphic frame, which is
