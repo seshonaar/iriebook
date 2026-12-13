@@ -7,8 +7,8 @@
 use crate::engines::printed_edges::printed_edges_plan;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_store::commit_printed_edges;
-use crate::resource_access::edge_artwork;
 use crate::resource_access::printed_edges::DesignCraftPrintedEdgesRenderer;
+use crate::resource_access::edge_artwork;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
     CoverMetadataSnapshot, CoverPrintSetup, PrintedEdgesLastExport, PrintedEdgesSnapshot,
@@ -23,8 +23,28 @@ use std::sync::Arc;
 use thiserror::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PrintedEdgesExport {
+pub struct PrintedEdgesArtifact {
     pub path: PathBuf,
+}
+
+/// Everything the edge export needs from the wrap step. Passing one value keeps
+/// the wrap workflow and the exporter from growing parallel argument lists.
+pub struct PrintedEdgesRequest<'a> {
+    pub book_path: &'a Path,
+    pub profile: Option<PdfPageProfile>,
+    pub geometry: &'a PaperbackWrapGeometry,
+    pub setup: &'a CoverPrintSetup,
+    pub merge: &'a CoverMergeFields,
+    pub design_sha256: &'a str,
+    pub page_count: u32,
+}
+
+/// The wrap workflow depends on this capability, not on the concrete exporter.
+pub trait PrintedEdgesExport: Send + Sync {
+    fn export(
+        &self,
+        request: PrintedEdgesRequest<'_>,
+    ) -> Result<PrintedEdgesArtifact, PrintedEdgesExportError>;
 }
 
 #[derive(Debug, Error)]
@@ -49,40 +69,35 @@ impl PrintedEdgesExporter {
     pub fn new(renderer: Arc<dyn DesignCraftPrintedEdgesRenderer>) -> Self {
         Self { renderer }
     }
+}
 
+impl PrintedEdgesExport for PrintedEdgesExporter {
     /// Stage the three pictures, render and validate the PDF, then publish it
     /// and record its own freshness snapshot.
-    #[allow(clippy::too_many_arguments)]
-    pub fn export(
+    fn export(
         &self,
-        book_path: &Path,
-        profile: Option<PdfPageProfile>,
-        geometry: &PaperbackWrapGeometry,
-        setup: &CoverPrintSetup,
-        merge: &CoverMergeFields,
-        design_sha256: &str,
-        page_count: u32,
-    ) -> Result<PrintedEdgesExport, PrintedEdgesExportError> {
+        request: PrintedEdgesRequest<'_>,
+    ) -> Result<PrintedEdgesArtifact, PrintedEdgesExportError> {
         let staging = tempfile::Builder::new()
             .prefix("iriebook-edges-")
             .tempdir()
             .map_err(|error| PrintedEdgesExportError::Publish(error.to_string()))?;
-        let images = edge_artwork::stage(book_path, staging.path())
+        let images = edge_artwork::stage(request.book_path, staging.path())
             .map_err(|error| PrintedEdgesExportError::Publish(error.to_string()))?
             .ok_or(PrintedEdgesExportError::Incomplete)?;
 
-        let plan = printed_edges_plan(geometry)?;
-        let destination = destination(book_path, profile)
+        let plan = printed_edges_plan(request.geometry)?;
+        let destination = destination(request.book_path, request.profile)
             .map_err(|error| PrintedEdgesExportError::Publish(error.to_string()))?;
-        let temporary = cover_artifacts::temporary_sibling(book_path, &destination)
+        let temporary = cover_artifacts::temporary_sibling(request.book_path, &destination)
             .map_err(|error| PrintedEdgesExportError::Publish(error.to_string()))?;
 
         let render = match self.renderer.render_printed_edges_pdf(
             &images,
             &plan,
             &temporary,
-            &merge.title,
-            &merge.author,
+            &request.merge.title,
+            &request.merge.author,
         ) {
             Ok(render) => render,
             Err(error) => {
@@ -103,23 +118,28 @@ impl PrintedEdgesExporter {
         }
 
         let snapshot = PrintedEdgesSnapshot::from_inputs(
-            setup,
-            design_sha256,
+            request.setup,
+            request.design_sha256,
             &images.digests,
-            page_count,
-            CoverMetadataSnapshot::from(merge),
+            request.page_count,
+            CoverMetadataSnapshot::from(request.merge),
         );
         let last = PrintedEdgesLastExport {
-            path: cover_edges_path(profile),
+            path: cover_edges_path(request.profile),
             exported_at: chrono::Utc::now().to_rfc3339(),
             snapshot,
         };
-        if let Err(error) = commit_printed_edges(book_path, &temporary, &destination, profile, last)
-        {
+        if let Err(error) = commit_printed_edges(
+            request.book_path,
+            &temporary,
+            &destination,
+            request.profile,
+            last,
+        ) {
             cover_artifacts::discard(&temporary);
             return Err(PrintedEdgesExportError::Publish(error.to_string()));
         }
-        Ok(PrintedEdgesExport { path: destination })
+        Ok(PrintedEdgesArtifact { path: destination })
     }
 }
 

@@ -10,7 +10,7 @@ use crate::engines::print_cover::{
     check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
     spine_frames_from_facts, wrap_transform_plan,
 };
-use crate::managers::printed_edges::PrintedEdgesExporter;
+use crate::managers::printed_edges::{PrintedEdgesExport, PrintedEdgesRequest};
 use crate::resource_access::barcode::BarcodeRenderer;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_artwork::{self, StagedArtwork};
@@ -145,7 +145,7 @@ pub struct CoverWorkflow {
     wrap: Arc<dyn DesignCraftWrapRenderer>,
     barcode: Arc<dyn BarcodeRenderer>,
     interior_facts: Arc<dyn InteriorFactsSource>,
-    printed_edges: Arc<PrintedEdgesExporter>,
+    printed_edges: Arc<dyn PrintedEdgesExport>,
     workspace: PathBuf,
 }
 
@@ -169,6 +169,7 @@ struct LoadedDesign {
 }
 
 impl CoverWorkflow {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         inspector: Arc<dyn DesignCraftInspector>,
         preflight: Arc<dyn DesignCraftPreflightAccess>,
@@ -176,7 +177,7 @@ impl CoverWorkflow {
         wrap: Arc<dyn DesignCraftWrapRenderer>,
         barcode: Arc<dyn BarcodeRenderer>,
         interior_facts: Arc<dyn InteriorFactsSource>,
-        printed_edges: Arc<PrintedEdgesExporter>,
+        printed_edges: Arc<dyn PrintedEdgesExport>,
         workspace: PathBuf,
     ) -> Self {
         Self {
@@ -427,7 +428,7 @@ impl CoverWorkflow {
             }
             None => &config.print_setup,
         };
-        match self.printed_edges.export(
+        match self.printed_edges.export(PrintedEdgesRequest {
             book_path,
             profile,
             geometry,
@@ -435,7 +436,7 @@ impl CoverWorkflow {
             merge,
             design_sha256,
             page_count,
-        ) {
+        }) {
             Ok(export) => (Some(export.path), None),
             Err(error) => (None, Some(error.to_string())),
         }
