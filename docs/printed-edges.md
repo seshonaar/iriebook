@@ -1,11 +1,12 @@
 # Printed edge artwork
 
-Status: implemented 2026-12-13 (`17f28dc` + `4f668b5` + `a691552` + `9073927`).
-The later commits inject the capability through a port, give the edge snapshot
-its own render contract version, read the selected profile's edge record, and
-remove the duplicated edge-to-file table; none changes the artifact. A scoped
-decomposition seal was issued for `17f28dc`; its carry through the later
-commits is requested. E2E/acceptance is pending. Nothing is pushed.
+Status: implemented 2026-12-13 (`17f28dc` + `4f668b5` + `c13bfff` + `a691552` +
+`9073927`; test-only `fa8193d`). The later commits inject the capability through
+a port, give the edge snapshot its own render contract version, read the
+selected profile's edge record, and remove the duplicated edge-to-file table;
+none changes the artifact. A scoped decomposition seal was issued for
+`17f28dc`; its carry through the later commits is requested. E2E/acceptance is
+pending. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -164,15 +165,16 @@ itself changed. The wrap record stays the single source for `wrap.pdf`.
   the isolated snapshot, and the edge errors (`managers::cover_workflow`).
 - Edge artwork: complete-set staging and digests
   (`resource_access::edge_artwork`).
-- ui-common: install/clear for the three slots, the panel view, and the
-  never-exported edge state.
+- ui-common: install/clear for the three slots, the panel view, the
+  never-exported edge state, and the profile edge record reading current then
+  out of date after one picture changes.
 - React: the three edge rows, the top-edge install path, and the warning when a
   wrap exported but the edges failed.
 
-Checks at `4f668b5`:
+Checks at `fa8193d`:
 
 - `cargo test -p iriebook --lib` — 1190 passed, 9 ignored.
-- `cargo test -p iriebook-ui-common --lib` — 234 passed.
+- `cargo test -p iriebook-ui-common --lib` — 236 passed.
 - `cargo test -p iriebook -p iriebook-ui-common` — every suite green.
 - `cargo test -p iriebook --lib the_real_cli_writes_three_pages -- --ignored`
   — passed against `designcraft-cli 0.22.0`.
