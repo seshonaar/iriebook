@@ -8,7 +8,8 @@
 // bleed, independent profile files, a best-effort failure that keeps the wrap
 // and the previous edges, and the no-wrap / partial-set gates. It also pins the
 // disposable edge proof "Generate wrap" writes beside the wrap without
-// recording or publishing anything. No production edit.
+// recording or publishing anything, and that a failed proof keeps the wrap and
+// the last good proof. No production edit.
 import assert from "node:assert/strict";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { spawn, spawnSync } from "node:child_process";
@@ -128,6 +129,7 @@ function seedBook({ key, profiles, withWrap = true, edges = ["top", "side", "bot
     edgeFile: Object.fromEntries(Object.entries(EDGE_FILE).map(([edge, name]) => [edge, path.join(book, name)])),
     edgePdf: profile => path.join(coverDir, "exports", profile, "printed_edges.pdf"),
     edgeProofPdf: profile => path.join(coverDir, "previews", profile, "printed-edges-preview.pdf"),
+    wrapPreviewPdf: profile => path.join(coverDir, "previews", profile, "wrap-preview.pdf"),
     wrapPdf: profile => path.join(coverDir, "exports", profile, "wrap.pdf"),
     configPath: path.join(coverDir, "config.json"),
   };
@@ -147,6 +149,7 @@ function seedLibrary() {
     seedBook({ key: "failure", profiles: [draft(321)] }),
     seedBook({ key: "partial", profiles: [draft(322)], edges: ["top", "side"] }),
     seedBook({ key: "frontonly", profiles: [draft(323)], withWrap: false }),
+    seedBook({ key: "prooffail", profiles: [draft(324)] }),
   ];
 }
 
@@ -521,7 +524,7 @@ function assertPageColours(file, directory, label) {
 let driver;
 try {
   const books = seedLibrary();
-  const [edgesBook, failureBook, partialBook, frontOnlyBook] = books;
+  const [edgesBook, failureBook, partialBook, frontOnlyBook, proofFailBook] = books;
   await assertPortFree(`http://127.0.0.1:${vitePort}`, "Vite");
   await assertPortFree(`http://127.0.0.1:${port}/status`, "tauri-driver");
 
@@ -791,6 +794,46 @@ try {
   assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "never_exported",
     "a front-only wrap must read as never exported");
   console.log("[EVIDENCE] no wrap: all three edge pictures but no full wrap -> no edge PDF, no warning");
+
+  // ---- A failed edge proof keeps the wrap and the last good proof ---------
+  await openCoverPanel(driver, proofFailBook);
+  await selectOutput(driver, "draft_2_digital");
+  await waitPageCount(driver, proofFailBook.pageCount, proofFailBook.key);
+  await press(driver, "cover-wrap-preview");
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-open-printed-edges-preview"))), 120000,
+    "the proof-failure book must first generate an edge proof");
+  const proofFailPdf = proofFailBook.edgeProofPdf("draft_2_digital");
+  assert(existsSync(proofFailPdf), "the first generate must write an edge proof");
+  const goodProofBytes = readFileSync(proofFailPdf);
+  await waitForNoEdgeWarning(driver);
+  writeFileSync(proofFailBook.edgeFile.side, "this is not a JPEG\n");
+  await press(driver, "cover-wrap-preview");
+  const proofWarning = await waitForWarning(driver, proofFailBook);
+  assert.match(proofWarning, /printed edges failed/i, `expected the proof warning: ${proofWarning}`);
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-wrap-preview-result"))), 120000,
+    "the wrap preview must survive a failed edge proof");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-open-wrap-preview")))).length, 1,
+    "the wrap link must survive a failed edge proof");
+  assert(existsSync(proofFailBook.wrapPreviewPdf("draft_2_digital")),
+    "a failed edge proof must keep the wrap preview file");
+  assert.deepEqual(readFileSync(proofFailPdf), goodProofBytes,
+    "a failed edge proof must keep the previous proof file");
+  const proofFailView = await panelState(driver, proofFailBook.manuscript, "draft_2_digital");
+  assert.match(proofFailView.wrap_edges_preview_path ?? "", /printed-edges-preview\.pdf$/,
+    `the last good proof must still be on disk: ${proofFailView.wrap_edges_preview_path}`);
+  assert.equal(proofFailView.printed_edges_state, "never_exported",
+    `a failed proof must not touch the edge state: ${JSON.stringify(proofFailView)}`);
+  assert.equal(proofFailView.printed_edges_path, null, "a failed proof must not expose an exported artifact");
+  assert.equal(existsSync(proofFailBook.edgePdf("draft_2_digital")), false,
+    "a failed proof must not publish printed_edges.pdf");
+  assert.equal(readConfig(proofFailBook).pdf_profiles.draft_2_digital.last_printed_edges ?? null, null,
+    "a failed proof must not record an edge export");
+  // Re-open the profile: the retained proof is offered again from disk.
+  await selectEbookOutput(driver);
+  await selectOutput(driver, "draft_2_digital");
+  await driver.wait(until.elementLocated(By.css(byTestId("cover-open-printed-edges-preview"))), 20000,
+    "re-opening the panel must offer the retained proof again");
+  console.log("[EVIDENCE] proof failure: wrap preview survives, warning shown, previous proof kept and offered after reload, no edge PDF or record");
 
   // ---- Removing an edge picture stops the next export, keeps the file -----
   await openCoverPanel(driver, edgesBook);
