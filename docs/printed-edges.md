@@ -7,8 +7,8 @@ contract: the fore-edge page is portrait, "Generate wrap" writes a disposable
 edge proof beside the wrap, the edge state moved into the wrap export card, and
 artwork tiles carry a revision. Both scoped seals now cover this revision: the
 scoped decomposition seal (docs `9faeb2d`) and the native E2E/acceptance seal
-(`d1881b0` test-only, recorded below). The earlier `9073927` seals are
-superseded for this revision. Nothing is pushed.
+(`d1881b0 + d149b4f` test-only, recorded below). The earlier `9073927` seals
+are superseded for this revision. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -250,12 +250,17 @@ Six non-blocking observations, dispositioned for the next slice:
 ### E2E — revision `b19471f + 97213be` (issued)
 
 Sealed 2026-12-13 for production `b19471f + 97213be` with test-only
-`d1881b0 test(e2e): accept the portrait fore-edge and generated edge proof`.
-Two consecutive strict runs from a clean detached worktree at `97213be` with
-the real binary, the real `designcraft-cli` and the bundled starter design:
+`d1881b0 test(e2e): accept the portrait fore-edge and generated edge proof`
+and `d149b4f test(e2e): keep the last good edge proof when regeneration
+fails`. Two consecutive strict extended runs from a clean detached worktree at
+`97213be` with the real binary, the real `designcraft-cli` and the bundled
+starter design:
 
-- `../devlogs/2026-12-13-printed-edges-97213be-run1.log`
-- `../devlogs/2026-12-13-printed-edges-97213be-run2.log`
+- `../devlogs/2026-12-13-printed-edges-97213be-proof-run1.log`
+- `../devlogs/2026-12-13-printed-edges-97213be-proof-run2.log`
+
+The earlier `...-run1`/`...-run2` logs are the same production tree before the
+failed-proof row was added.
 
 The release delta covered by the run, on top of the matrix recorded below:
 
@@ -278,16 +283,17 @@ The release delta covered by the run, on top of the matrix recorded below:
   picture is removed: the edge-proof link disappears and the file is gone,
   while the exported edge PDF and snapshot stay and the state reads
   `out_of_date`.
+- A failed proof regeneration keeps the wrap preview file and its link, shows
+  the printed edges warning, keeps the previous proof byte-identical, and
+  offers that proof again after re-opening the profile. No `printed_edges.pdf`
+  and no `last_printed_edges` record appears, and the edge state stays
+  `never_exported`. The journey deliberately does not assert that a failure
+  removes the proof, matching the frozen `97213be` behaviour.
 
 The rest of the matrix (three-page order and bleed coverage, profile
 independence, best-effort failure, partial/front-only gates, removal) is
 unchanged and green in both runs. The `9073927` acceptance record below is
 superseded for this revision.
-
-A failed edge-proof regeneration is not asserted: production is frozen at
-`97213be`, where a failure leaves the previous proof on disk (decomposition
-observation 4), so the journey covers the successful proof and the partial-set
-discard, not the stale-proof-after-failure behaviour.
 
 ### Decomposition
 
