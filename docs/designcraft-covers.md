@@ -1400,11 +1400,12 @@ ui-common fallback and freshness tests
 full `iriebook` and `iriebook-ui-common` suites plus clippy with no new
 warnings.
 
-Sign-off status: both scoped seals now cover `c8868dc`. Decomposition sealed
-`c8868dc` production with docs `df6c30d` (devlog
-`../devlogs/2026-12-08-profile-isbn-cover-decomposition-review.md`); the E2E
-session sealed acceptance at `c8868dc` plus its test-only commit `0c486c9`,
-with evidence in `../devlogs/2026-12-08-isbn-profile-source-acceptance.md`.
-The earlier barcode seals remain `3547a30` + test-only `9228492`. Milestone
-seal remains `4db873c`. Nothing pushed or merged.
+## Status
 
+Production covered: `c8868dc` (docs `df6c30d`; earlier barcode seals `3547a30` +
+test-only `9228492`).
+Scoped decomposition seal: issued for `c8868dc`.
+Scoped E2E/acceptance seal: issued for `c8868dc` with test-only `0c486c9`.
+Evidence: `../devlogs/2026-12-08-profile-isbn-cover-decomposition-review.md`,
+`../devlogs/2026-12-08-isbn-profile-source-acceptance.md`.
+Milestone `4db873c`; nothing pushed or merged.
