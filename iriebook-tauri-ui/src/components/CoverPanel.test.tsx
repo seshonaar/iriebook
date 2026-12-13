@@ -57,6 +57,7 @@ const panelState: CoverPanelState = {
   preview_stale: false,
   wrap_preview_path: null,
   wrap_preview_revision: null,
+  wrap_edges_preview_path: null,
   printed_edges_state: "never_exported",
   printed_edges_path: null,
 };
@@ -146,6 +147,7 @@ describe("CoverPanel", () => {
             width_px: 1200,
             height_px: 1800,
             byte_size: 234_000,
+            revision: "1700000000000",
             fallback: false,
           },
         },
@@ -191,6 +193,7 @@ describe("CoverPanel", () => {
             width_px: 3000,
             height_px: 400,
             byte_size: 120_000,
+            revision: "1700000000000",
             fallback: false,
           },
         },
@@ -212,6 +215,10 @@ describe("CoverPanel", () => {
     );
     expect(await screen.findByTestId("cover-artwork-facts-edge_top")).toHaveTextContent(
       "cover-edge-top.jpg"
+    );
+    expect(screen.getByTestId("cover-artwork-image-edge_top")).toHaveAttribute(
+      "src",
+      "file:///tmp/book/cover-edge-top.jpg?v=1700000000000"
     );
     expect(screen.getByTestId("cover-artwork-remove-edge_top")).toBeInTheDocument();
   });
@@ -260,6 +267,7 @@ describe("CoverPanel", () => {
             width_px: 1200,
             height_px: 1800,
             byte_size: 1000,
+            revision: "1700000000000",
             fallback: true,
           },
         },
@@ -288,6 +296,7 @@ describe("CoverPanel", () => {
             width_px: 2700,
             height_px: 1800,
             byte_size: 4000,
+            revision: "1700000000000",
             fallback: false,
           },
         },
@@ -606,6 +615,8 @@ describe("CoverPanel", () => {
         data: {
           path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
           revision: "9",
+          printed_edges_path: null,
+          printed_edges_error: null,
           page_count: 320,
           detected_page_count: 320,
         },
@@ -616,6 +627,74 @@ describe("CoverPanel", () => {
       expect(screen.queryByTestId("cover-wrap-preview-loading")).not.toBeInTheDocument()
     );
     expect(screen.getByTestId("cover-wrap-preview")).toHaveAttribute("aria-busy", "false");
+  });
+
+  it("offers the edge proof beside the wrap when Generate wrap renders both", async () => {
+    const user = userEvent.setup();
+    mockedCommands.coverPreviewWrap.mockResolvedValue({
+      status: "ok",
+      data: {
+        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
+        revision: "9",
+        printed_edges_path:
+          "/tmp/book/.iriebook/covers/previews/draft_2_digital/printed-edges-preview.pdf",
+        printed_edges_error: null,
+        page_count: 320,
+        detected_page_count: 320,
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "cover.output.label" }),
+      "draft_2_digital"
+    );
+
+    const previewButton = await screen.findByTestId("cover-wrap-preview");
+    expect(previewButton).toHaveTextContent("cover.wrap.preview");
+    await user.click(previewButton);
+
+    const result = await screen.findByTestId("cover-wrap-preview-result");
+    expect(result).toHaveTextContent("cover.wrap.previewReady");
+    expect(screen.getByTestId("cover-open-wrap-preview")).toHaveTextContent(
+      "cover.wrap.openPreview"
+    );
+    const edges = screen.getByTestId("cover-open-printed-edges-preview");
+    expect(edges).toHaveTextContent("cover.printedEdges.openPreview");
+
+    await user.click(edges);
+    expect(mockedCommands.openFile).toHaveBeenCalledWith(
+      "/tmp/book/.iriebook/covers/previews/draft_2_digital/printed-edges-preview.pdf"
+    );
+  });
+
+  it("warns when Generate wrap rendered the wrap but the edge proof failed", async () => {
+    const user = userEvent.setup();
+    const warning = vi.spyOn(toast, "warning").mockImplementation(() => "");
+    mockedCommands.coverPreviewWrap.mockResolvedValue({
+      status: "ok",
+      data: {
+        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
+        revision: "9",
+        printed_edges_path: null,
+        printed_edges_error: "edge render failed",
+        page_count: 320,
+        detected_page_count: 320,
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "cover.output.label" }),
+      "draft_2_digital"
+    );
+    await user.click(await screen.findByTestId("cover-wrap-preview"));
+
+    await screen.findByTestId("cover-wrap-preview-result");
+    expect(screen.queryByTestId("cover-open-printed-edges-preview")).not.toBeInTheDocument();
+    expect(warning).toHaveBeenCalledWith("cover.toasts.printedEdgesFailed");
   });
 
   it("previews, adopts, and reports the adopted state", async () => {
@@ -749,6 +828,8 @@ describe("CoverPanel", () => {
       data: {
         path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
         revision: "7",
+        printed_edges_path: null,
+        printed_edges_error: null,
         page_count: 320,
         detected_page_count: 320,
       },
@@ -781,6 +862,8 @@ describe("CoverPanel", () => {
       data: {
         path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
         revision: "9",
+        printed_edges_path: null,
+        printed_edges_error: null,
         page_count: 342,
         detected_page_count: 342,
       },
@@ -830,6 +913,8 @@ describe("CoverPanel", () => {
       data: {
         path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
         revision: "10",
+        printed_edges_path: null,
+        printed_edges_error: null,
         page_count: 320,
         detected_page_count: null,
       },

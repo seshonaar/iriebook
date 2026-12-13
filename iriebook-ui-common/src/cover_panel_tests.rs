@@ -216,6 +216,44 @@ fn workflow(workspace: &std::path::Path, wrap: FakeWrap) -> CoverWorkflow {
     )
 }
 
+struct ReadyEdges;
+
+impl DesignCraftPrintedEdgesRenderer for ReadyEdges {
+    fn render_printed_edges_pdf(
+        &self,
+        _images: &StagedEdgeArtwork,
+        _plan: &PrintedEdgesPlan,
+        output: &std::path::Path,
+        _title: &str,
+        _author: &str,
+    ) -> Result<PrintedEdgesRender, IrieBookError> {
+        std::fs::write(output, b"%PDF-1.4\n").unwrap();
+        Ok(PrintedEdgesRender {
+            path: output.to_path_buf(),
+            pages: 3,
+            validation: DesignCraftPdfValidation {
+                standard: "PDF/X-1a:2003".into(),
+                valid: true,
+                issues: vec![],
+                warnings: vec![],
+            },
+        })
+    }
+}
+
+fn workflow_with_ready_edges(workspace: &std::path::Path, wrap: FakeWrap) -> CoverWorkflow {
+    CoverWorkflow::new(
+        Arc::new(FakeInspector(inspection())),
+        Arc::new(FakePreflight),
+        Arc::new(FakeFront),
+        Arc::new(wrap),
+        Arc::new(iriebook::resource_access::barcode::PngBarcodeRenderer),
+        Arc::new(iriebook::managers::cover_workflow::OperatorInteriorFacts),
+        Arc::new(PrintedEdgesExporter::new(Arc::new(ReadyEdges))),
+        workspace.to_path_buf(),
+    )
+}
+
 fn book(directory: &TempDir) -> PathBuf {
     let book = directory.path().join("book.md");
     std::fs::write(&book, "# Book").unwrap();
@@ -935,6 +973,46 @@ fn choosing_all_three_edge_pictures_reports_them_without_touching_the_front() {
 }
 
 #[test]
+fn replacing_an_edge_picture_changes_its_thumbnail_revision() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let source = directory.path().join("edge.png");
+    RgbaImage::from_pixel(64, 8, Rgba([200, 120, 60, 255]))
+        .save(&source)
+        .unwrap();
+
+    let first = set_artwork(&book, directory.path(), CoverArtworkSlot::EdgeSide, &source)
+        .unwrap()
+        .artwork
+        .edge_side
+        .expect("side picture installed")
+        .revision;
+    assert_ne!(first, "0", "the installed picture must carry a revision");
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    let replacement = directory.path().join("edge-replacement.png");
+    RgbaImage::from_pixel(64, 12, Rgba([30, 60, 200, 255]))
+        .save(&replacement)
+        .unwrap();
+    let second = set_artwork(
+        &book,
+        directory.path(),
+        CoverArtworkSlot::EdgeSide,
+        &replacement,
+    )
+    .unwrap()
+    .artwork
+    .edge_side
+    .expect("side picture replaced")
+    .revision;
+
+    assert_ne!(
+        first, second,
+        "the same file path must get a new revision, so the tile reloads"
+    );
+}
+
+#[test]
 fn a_profile_edge_record_is_read_from_that_profile() {
     use iriebook::utilities::cover_storage::{
         PrintedEdgesLastExport, PrintedEdgesSnapshot, cover_edges_path,
@@ -1535,4 +1613,60 @@ fn a_regenerated_profile_pdf_makes_the_export_out_of_date_without_saving() {
     let fallback = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
     assert_eq!(fallback.detected_page_count, None);
     assert_eq!(fallback.export_state, "current");
+}
+
+#[test]
+fn generate_wrap_reports_a_disposable_edge_proof_beside_the_wrap() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    std::fs::write(directory.path().join("cover-wrap.jpg"), b"wrap").unwrap();
+    for name in [
+        "cover-edge-top.jpg",
+        "cover-edge-side.jpg",
+        "cover-edge-bottom.jpg",
+    ] {
+        std::fs::write(directory.path().join(name), b"edge").unwrap();
+    }
+    let workflow = workflow_with_ready_edges(directory.path(), FakeWrap { warnings: vec![] });
+
+    let preview = preview_wrap(&workflow, &book, 320).unwrap();
+
+    assert!(preview.printed_edges_error.is_none());
+    let proof = preview.printed_edges_path.expect("edge proof rendered");
+    assert!(proof.contains("previews/printed-edges-preview.pdf"));
+    assert!(std::path::Path::new(&proof).is_file());
+
+    let state = panel_state(&book, directory.path()).unwrap();
+    assert_eq!(
+        state.printed_edges_state, "never_exported",
+        "a proof must not be mistaken for the exported artifact"
+    );
+    assert_eq!(state.wrap_edges_preview_path.as_deref(), Some(proof.as_str()));
+    assert!(!directory
+        .path()
+        .join(".iriebook/covers/exports/printed_edges.pdf")
+        .exists());
+}
+
+#[test]
+fn generate_wrap_reports_an_edge_proof_failure_without_losing_the_wrap() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    std::fs::write(directory.path().join("cover-wrap.jpg"), b"wrap").unwrap();
+    for name in [
+        "cover-edge-top.jpg",
+        "cover-edge-side.jpg",
+        "cover-edge-bottom.jpg",
+    ] {
+        std::fs::write(directory.path().join(name), b"edge").unwrap();
+    }
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+
+    let preview = preview_wrap(&workflow, &book, 320).unwrap();
+
+    assert!(std::path::Path::new(&preview.path).is_file());
+    assert!(preview.printed_edges_path.is_none());
+    assert!(preview.printed_edges_error.is_some());
 }

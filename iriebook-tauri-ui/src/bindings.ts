@@ -1700,11 +1700,16 @@ credential: string }
 export type CopyrightRenderingConfig = { type: "standard" } | { type: "biblioteca_nationala_romaniei"; author_heading: string; title: string; title_suffix: string; isbn: string; catalog_number: string }
 export type CoverArtworkFileView = { path: string; file_name: string; width_px: number; height_px: number; byte_size: number;
 /**
+ * Modification stamp the panel appends to the picture URL, so replacing a
+ * picture at the same path refreshes the tile instead of a cached bitmap.
+ */
+revision: string;
+/**
  * True when `cover.jpg` is standing in for an absent raw front.
  */
 fallback: boolean }
 /**
- * The two pictures a book owns; distinct from the effective `cover.jpg`.
+ * The pictures a book owns; distinct from the effective `cover.jpg`.
  */
 export type CoverArtworkSlot = "front" | "wrap" | "edge_top" | "edge_side" | "edge_bottom"
 export type CoverArtworkView = { front: CoverArtworkFileView | null; wrap: CoverArtworkFileView | null; edge_top: CoverArtworkFileView | null; edge_side: CoverArtworkFileView | null; edge_bottom: CoverArtworkFileView | null }
@@ -1769,6 +1774,10 @@ preview_content_sha256: string | null; preview_stale: boolean;
  */
 wrap_preview_path: string | null; wrap_preview_revision: string | null;
 /**
+ * Disposable edge proof written by "Generate wrap", when present on disk.
+ */
+wrap_edges_preview_path: string | null;
+/**
  * Freshness of `printed_edges.pdf` for the selected setup.
  */
 printed_edges_state: string;
@@ -1806,6 +1815,15 @@ export type CoverStatus =
 { type: "error"; message: string }
 export type CoverVariableView = { name: string; value: string }
 export type CoverWrapPreviewView = { path: string; revision: string;
+/**
+ * Disposable edge proof written by the same "Generate wrap" run, when the
+ * book had a full wrap and all three edge pictures.
+ */
+printed_edges_path: string | null;
+/**
+ * Set when the edge proof was requested but could not be produced.
+ */
+printed_edges_error: string | null;
 /**
  * Effective count the preview was rendered with (the profile PDF wins).
  */

@@ -21,8 +21,8 @@
   },
   "retry": "Retry",
   "preview": {
-    "renderingFront": "Rendering cover preview…",
-    "renderingWrap": "Rendering wrap preview…",
+    "renderingFront": "Generating cover…",
+    "renderingWrap": "Generating wrap…",
     "wait": "The renderer is working — this can take a moment."
   },
   "setup": {
@@ -61,7 +61,7 @@
   },
   "ebook": {
     "title": "Ebook cover",
-    "preview": "Preview ebook front",
+    "preview": "Generate cover",
     "openPreview": "Open full preview",
     "previewAlt": "Cropped ebook front preview"
   },
@@ -71,9 +71,9 @@
   },
   "wrap": {
     "title": "Paperback wrap",
-    "preview": "Preview wrap",
-    "previewReady": "Wrap preview is ready.",
-    "openPreview": "Open wrap preview",
+    "preview": "Generate wrap",
+    "previewReady": "Wrap generated.",
+    "openPreview": "Open wrap",
     "export": "Export wrap"
   },
   "exportState": {
@@ -203,6 +203,7 @@
   },
   "printedEdges": {
     "title": "Printed edges",
-    "open": "Open printed edges"
+    "open": "Open printed edges",
+    "openPreview": "Open edges proof"
   }
 }

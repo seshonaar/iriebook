@@ -637,6 +637,107 @@ fn a_full_wrap_with_all_three_edges_exports_printed_edges() {
 }
 
 #[test]
+fn a_wrap_preview_renders_a_disposable_edge_proof_without_recording_it() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    install_full_wrap_and_edges(&book);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let render = FakeEdgeRender::default();
+    let captured = render.captured.clone();
+    let workflow = workflow_with_edges(
+        directory.path(),
+        inspection(),
+        FakeFront::default(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+        edges_exporter_with(render),
+    );
+
+    let preview = workflow.preview_wrap(&book, &merge, Some(320)).unwrap();
+
+    assert!(preview.path.is_file());
+    assert!(preview.printed_edges_error.is_none());
+    let proof = preview.printed_edges.expect("edge proof rendered");
+    assert!(proof.ends_with(".iriebook/covers/previews/printed-edges-preview.pdf"));
+    assert!(proof.is_file());
+    assert!(
+        captured.lock().unwrap().is_some(),
+        "the proof renders the same three pages as the export"
+    );
+
+    let config = load_cover_config(&book).unwrap().expect("config");
+    assert!(
+        config.last_printed_edges.is_none(),
+        "a proof is never recorded as the export"
+    );
+    assert!(
+        !cover_root(&book).join("exports/printed_edges.pdf").exists(),
+        "a proof never writes the exported artifact"
+    );
+}
+
+#[test]
+fn a_wrap_preview_drops_an_old_edge_proof_when_the_set_is_incomplete() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    install_full_wrap_and_edges(&book);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow_with_edges(
+        directory.path(),
+        inspection(),
+        FakeFront::default(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+        edges_exporter_with(FakeEdgeRender::default()),
+    );
+    let proof_dir = cover_root(&book).join("previews");
+    std::fs::create_dir_all(&proof_dir).unwrap();
+    let stale_proof = proof_dir.join("printed-edges-preview.pdf");
+    std::fs::write(&stale_proof, b"%PDF-1.4\n").unwrap();
+    std::fs::remove_file(crate::resource_access::file::get_book_folder(&book).join("cover-edge-side.jpg"))
+        .unwrap();
+
+    let preview = workflow.preview_wrap(&book, &merge, Some(320)).unwrap();
+
+    assert!(preview.path.is_file());
+    assert!(preview.printed_edges.is_none());
+    assert!(preview.printed_edges_error.is_none());
+    assert!(!stale_proof.exists(), "the old proof must not outlive its inputs");
+}
+
+#[test]
+fn an_edge_proof_failure_keeps_the_wrap_preview_and_reports_it() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    install_full_wrap_and_edges(&book);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow_with_edges(
+        directory.path(),
+        inspection(),
+        FakeFront::default(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+        edges_exporter_with(FakeEdgeRender {
+            fail: true,
+            ..Default::default()
+        }),
+    );
+
+    let preview = workflow.preview_wrap(&book, &merge, Some(320)).unwrap();
+
+    assert!(preview.path.is_file());
+    assert!(preview.printed_edges.is_none());
+    assert!(preview.printed_edges_error.is_some());
+    assert!(!cover_root(&book).join("previews/printed-edges-preview.pdf").exists());
+}
+
+#[test]
 fn an_edge_failure_keeps_the_wrap_and_reports_the_failure() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);

@@ -10,7 +10,9 @@ use crate::engines::print_cover::{
     check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
     spine_frames_from_facts, wrap_transform_plan,
 };
-use crate::managers::printed_edges::{PrintedEdgesExport, PrintedEdgesRequest};
+use crate::managers::printed_edges::{
+    PrintedEdgesExport, PrintedEdgesRequest, printed_edges_preview_destination,
+};
 use crate::resource_access::barcode::BarcodeRenderer;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_artwork::{self, StagedArtwork};
@@ -54,6 +56,11 @@ pub struct CoverPreview {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoverWrapPreview {
     pub path: PathBuf,
+    /// `Some` only when the full wrap and all three edge pictures existed and
+    /// the disposable edge proof rendered. Never recorded as the export.
+    pub printed_edges: Option<PathBuf>,
+    /// Set when the edge proof was requested but could not be produced.
+    pub printed_edges_error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,7 +318,20 @@ impl CoverWorkflow {
             cover_artifacts::discard(&rendered.temporary);
             return Err(resource_error(error));
         }
-        Ok(CoverWrapPreview { path: destination })
+        let (printed_edges, printed_edges_error) = self.preview_printed_edges(
+            book_path,
+            profile,
+            &rendered.config,
+            &rendered.geometry,
+            merge,
+            &rendered.design_sha256,
+            rendered.interior.page_count,
+        );
+        Ok(CoverWrapPreview {
+            path: destination,
+            printed_edges,
+            printed_edges_error,
+        })
     }
 
     pub fn export_wrap(
@@ -413,31 +433,60 @@ impl CoverWorkflow {
         design_sha256: &str,
         page_count: u32,
     ) -> (Option<PathBuf>, Option<String>) {
-        if cover_artwork::resolve(book_path).wrap.is_none()
-            || !edge_artwork::resolve(book_path).all_present()
-        {
+        if !edge_pictures_ready(book_path) {
             return (None, None);
         }
-        let setup = match profile {
-            Some(profile) => {
-                &config
-                    .pdf_profiles
-                    .get(&profile)
-                    .expect("rendered profile setup")
-                    .print_setup
-            }
-            None => &config.print_setup,
-        };
         match self.printed_edges.export(PrintedEdgesRequest {
             book_path,
             profile,
             geometry,
-            setup,
+            setup: edge_setup(config, profile),
             merge,
             design_sha256,
             page_count,
         }) {
             Ok(export) => (Some(export.path), None),
+            Err(error) => (None, Some(error.to_string())),
+        }
+    }
+
+    /// The proof "Generate wrap" shows beside the wrap preview. It renders the
+    /// same pages as the export but never publishes or records them, so a
+    /// proof can never masquerade as the book's edge artifact.
+    #[allow(clippy::too_many_arguments)]
+    fn preview_printed_edges(
+        &self,
+        book_path: &Path,
+        profile: Option<PdfPageProfile>,
+        config: &CoverConfig,
+        geometry: &PaperbackWrapGeometry,
+        merge: &CoverMergeFields,
+        design_sha256: &str,
+        page_count: u32,
+    ) -> (Option<PathBuf>, Option<String>) {
+        let destination = match printed_edges_preview_destination(book_path, profile) {
+            Ok(path) => path,
+            Err(error) => return (None, Some(error.to_string())),
+        };
+        if !edge_pictures_ready(book_path) {
+            // Drop a proof left over from a previous, complete set so the panel
+            // never offers edges the book no longer has.
+            cover_artifacts::discard(&destination);
+            return (None, None);
+        }
+        match self.printed_edges.preview(
+            PrintedEdgesRequest {
+                book_path,
+                profile,
+                geometry,
+                setup: edge_setup(config, profile),
+                merge,
+                design_sha256,
+                page_count,
+            },
+            &destination,
+        ) {
+            Ok(preview) => (Some(preview.path), None),
             Err(error) => (None, Some(error.to_string())),
         }
     }
@@ -784,6 +833,26 @@ impl CoverWorkflow {
         };
         save_cover_config(book_path, &config).map_err(resource_error)?;
         Ok(config)
+    }
+}
+
+/// Edges need a full wrap picture plus all three edge pictures; a partial set
+/// is not a smaller edge job, it is no edge job.
+fn edge_pictures_ready(book_path: &Path) -> bool {
+    cover_artwork::resolve(book_path).wrap.is_some()
+        && edge_artwork::resolve(book_path).all_present()
+}
+
+fn edge_setup(config: &CoverConfig, profile: Option<PdfPageProfile>) -> &CoverPrintSetup {
+    match profile {
+        Some(profile) => {
+            &config
+                .pdf_profiles
+                .get(&profile)
+                .expect("rendered profile setup")
+                .print_setup
+        }
+        None => &config.print_setup,
     }
 }
 

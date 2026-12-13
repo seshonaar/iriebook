@@ -68,6 +68,7 @@ function storedPreview(state: CoverPanelState): {
 function storedWrapPreview(state: CoverPanelState): {
   path: string;
   revision: string;
+  edgesPath: string | null;
 } | null {
   if (!state.wrap_preview_path) {
     return null;
@@ -75,6 +76,7 @@ function storedWrapPreview(state: CoverPanelState): {
   return {
     path: state.wrap_preview_path,
     revision: state.wrap_preview_revision ?? "0",
+    edgesPath: state.wrap_edges_preview_path ?? null,
   };
 }
 
@@ -167,7 +169,7 @@ function ArtworkRow({ slot, file, busy, onChoose, onClear }: ArtworkRowProps) {
     >
       {file ? (
         <img
-          src={convertFileSrc(file.path)}
+          src={`${convertFileSrc(file.path)}?v=${file.revision}`}
           alt={title}
           className="h-20 w-14 rounded border object-cover"
           data-testid={`cover-artwork-image-${slot}`}
@@ -244,9 +246,11 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     contentSha256: string;
   } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [wrapPreview, setWrapPreview] = useState<{ path: string; revision: string } | null>(
-    null
-  );
+  const [wrapPreview, setWrapPreview] = useState<{
+    path: string;
+    revision: string;
+    edgesPath: string | null;
+  } | null>(null);
   const [error, setError] = useState<CoverPanelFailure | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [detectedPageCount, setDetectedPageCount] = useState<number | null>(null);
@@ -507,7 +511,18 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       ...previous,
       pageCount: String(result.data.page_count),
     }));
-    setWrapPreview({ path: result.data.path, revision: result.data.revision });
+    setWrapPreview({
+      path: result.data.path,
+      revision: result.data.revision,
+      edgesPath: result.data.printed_edges_path ?? null,
+    });
+    if (result.data.printed_edges_error) {
+      toast.warning(
+        t("cover.toasts.printedEdgesFailed", {
+          message: result.data.printed_edges_error,
+        })
+      );
+    }
   };
 
   const exportWrap = async () => {
@@ -1015,33 +1030,56 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             >
               {t("cover.wrap.openPreview")}
             </Button>
+            {wrapPreview.edgesPath && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto px-0 text-sky-300 hover:text-sky-200"
+                data-testid="cover-open-printed-edges-preview"
+                onClick={() => void commands.openFile(wrapPreview.edgesPath!)}
+              >
+                {t("cover.printedEdges.openPreview")}
+              </Button>
+            )}
           </div>
         )}
         <div
-          className="rounded border bg-background/40 p-3 text-sm"
+          className="space-y-2 rounded border bg-background/40 p-3 text-sm"
           data-testid="cover-export-state"
           data-state={panel?.export_state ?? "never_exported"}
         >
-          {t(`cover.exportState.${panel?.export_state ?? "never_exported"}`)}
-        </div>
-        <div
-          className="rounded border bg-background/40 p-3 text-sm"
-          data-testid="cover-printed-edges-state"
-          data-state={panel?.printed_edges_state ?? "never_exported"}
-        >
-          <p className="font-medium">{t("cover.printedEdges.title")}</p>
-          <p className="text-xs text-muted-foreground">
-            {t(`cover.exportState.${panel?.printed_edges_state ?? "never_exported"}`)}
-          </p>
-          {panel?.printed_edges_path && (
+          <p>{t(`cover.exportState.${panel?.export_state ?? "never_exported"}`)}</p>
+          <div
+            className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground"
+            data-testid="cover-printed-edges-state"
+            data-state={panel?.printed_edges_state ?? "never_exported"}
+          >
+            <span>
+              {t("cover.printedEdges.title")}:{" "}
+              {t(`cover.exportState.${panel?.printed_edges_state ?? "never_exported"}`)}
+            </span>
+            {panel?.printed_edges_path && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto px-0 text-sky-300 hover:text-sky-200"
+                onClick={() => void commands.openFile(panel.printed_edges_path!)}
+              >
+                {t("cover.printedEdges.open")}
+              </Button>
+            )}
+          </div>
+          {lastExport && panel?.export_state !== "missing" && (
             <Button
               type="button"
               variant="link"
               size="sm"
               className="h-auto px-0 text-sky-300 hover:text-sky-200"
-              onClick={() => void commands.openFile(panel.printed_edges_path!)}
+              onClick={() => void commands.openFile(lastExport.path)}
             >
-              {t("cover.printedEdges.open")}
+              {t("cover.output.openExport")}
             </Button>
           )}
         </div>
@@ -1071,17 +1109,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             <span>{t("cover.facts.none")}</span>
           )}
         </div>
-        {lastExport && panel?.export_state !== "missing" && (
-          <Button
-            type="button"
-            variant="link"
-            size="sm"
-            className="h-auto px-0 text-sky-300 hover:text-sky-200"
-            onClick={() => void commands.openFile(lastExport.path)}
-          >
-            {t("cover.output.openExport")}
-          </Button>
-        )}
       </section>}
 
       {error && (
