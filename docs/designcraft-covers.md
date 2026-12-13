@@ -1418,7 +1418,8 @@ warnings.
 Production covered: `491219e` (blurb hard-hyphen line breaking; parent
 `58b2247`, production `97213be`).
 Scoped decomposition seal: issued for `491219e`.
-Scoped E2E/acceptance seal: issued for `491219e` with test-only `a5715bb`.
+Scoped E2E/acceptance seal: issued for `491219e` with test-only `a5715bb` +
+`f87cdd1`.
 Earlier cover seals: ISBN profile source `c8868dc` with test-only `0c486c9`;
 barcode `3547a30` with test-only `9228492` (devlogs).
 Evidence: `../devlogs/2026-12-13-cover-blurb-acceptance.md`.
