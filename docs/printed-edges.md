@@ -107,6 +107,11 @@ The feature is best-effort about the wrap:
   snapshot untouched. If publication succeeds but recording the snapshot fails,
   the new file reads as out of date; the wrap is unaffected either way. The
   panel never presents a file without a matching snapshot as current.
+- The old artifact's state follows its inputs, not the failed attempt. A failure
+  caused by a changed edge picture leaves the old snapshot differing from the
+  current digests, so the panel reads out of date. A renderer-only failure with
+  unchanged inputs leaves the previous artifact current and reports the failure
+  separately, because that artifact still matches the book.
 - Removing an edge picture stops the next export from generating edges; it does
   not delete an existing file.
 
