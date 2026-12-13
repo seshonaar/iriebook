@@ -279,7 +279,7 @@ describe("assessment apply in the mounted editor", () => {
     const bubble = await within(translation).findByTestId("correction-bubble");
     expect(bubble).toHaveTextContent("First issue.");
 
-    fireEvent.click(within(bubble).getByRole("button", { name: "translation.assessment.dismiss" }));
+    fireEvent.click(within(bubble).getByRole("button", { name: /translation.assessment.dismissFinding/ }));
 
     await waitFor(() => expect(within(translation).getByTestId("overlay-select-translation"))
       .toHaveValue("finding:second"));

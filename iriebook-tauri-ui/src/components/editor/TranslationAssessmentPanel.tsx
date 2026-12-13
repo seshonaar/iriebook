@@ -113,7 +113,7 @@ export function TranslationAssessmentPanel({
   const applyState = (finding: AssessmentFindingView) => assessment.applyStates[finding.id]
     ?? { state: "idle" as const, message: null };
   const toolbarFinding = view?.chapter === chapterId
-    ? report?.findings.find(finding => finding.id === toolbar?.findingId)
+    ? report?.findings.find(finding => finding.id === toolbar?.findingId && !dismissed.has(finding.id))
     : undefined;
   const inFlight = useRef<string | null>(null);
   // Selecting a finding is the request for its correction: the bubble opens immediately and the
@@ -168,6 +168,9 @@ export function TranslationAssessmentPanel({
           {t("translation.assessment.apply")}
         </Button>
         <Button type="button" size="sm" variant="ghost" className="text-sm" disabled={disabled}
+          aria-label={t("translation.assessment.dismissFinding", {
+            target: toolbarFinding.target ?? toolbarFinding.id,
+          })}
           onClick={() => onDismiss(toolbarFinding.id)}>
           {t("translation.assessment.dismiss")}
         </Button>
@@ -199,6 +202,9 @@ export function TranslationAssessmentPanel({
             </Button>
           )}
           <Button type="button" size="sm" variant="ghost" disabled={disabled}
+            aria-label={t("translation.assessment.dismissFinding", {
+              target: finding.target ?? finding.id,
+            })}
             onClick={() => onDismiss(finding.id)}>
             {t("translation.assessment.dismiss")}
           </Button>

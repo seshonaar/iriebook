@@ -279,6 +279,23 @@ describe("assessment panel", () => {
     expect(onRestore).toHaveBeenCalledTimes(1);
   });
 
+  it("never opens a correction bubble for a finding its parent already dismissed", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    try {
+      render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
+        chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
+        revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()} onWorkspace={vi.fn()}
+        dismissed={new Set([finding.id])} onDismiss={vi.fn()} onRestoreDismissed={vi.fn()}
+        toolbar={{ previewHost: host, findingId: finding.id }} />);
+      await screen.findByTestId("assessment-finding-finding-ambiguous");
+      expect(host.querySelector("[data-testid='correction-bubble']")).toBeNull();
+      expect(commands.translationAssessmentPreview).not.toHaveBeenCalled();
+    } finally {
+      host.remove();
+    }
+  });
+
   it("shows the outdated banner with the facts that moved", async () => {
     vi.mocked(commands.translationAssessmentView).mockResolvedValue({
       status: "ok",

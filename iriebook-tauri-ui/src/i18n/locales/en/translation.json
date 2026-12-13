@@ -184,6 +184,7 @@
     "suggestion": "Suggestion",
     "apply": "Apply correction",
     "dismiss": "Dismiss",
+    "dismissFinding": "Dismiss finding: {{target}}",
     "dismissed": "Dismissed: {{count}}",
     "restoreDismissed": "Restore dismissed findings",
     "applicability": {

@@ -365,9 +365,11 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     const index = reviewFindings.findIndex(span => span.finding_id === findingId);
     if (index < 0) return;
     let nextSpan: OverlaySpan | undefined;
+    // The queue is already the dismissed set subtracted from the findings, so the only spans
+    // left to consider are eligible; the loop exists to skip the current one and wrap.
     for (let step = 1; step < reviewFindings.length; step += 1) {
       const span = reviewFindings[(index + step) % reviewFindings.length];
-      if (span.finding_id !== null && !dismissedFindings.has(span.finding_id)) {
+      if (span.finding_id !== null) {
         nextSpan = span;
         break;
       }
