@@ -1,6 +1,8 @@
 # Printed edge artwork
 
-Status: implemented 2026-12-13 (`17f28dc`). Scoped decomposition and
+Status: implemented 2026-12-13 (`17f28dc` + `4f668b5`). The second commit injects
+the capability through a port and gives the edge snapshot its own render
+contract version; it does not change the artifact. Scoped decomposition and
 E2E/acceptance seals are pending; nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
@@ -160,7 +162,7 @@ itself changed. The wrap record stays the single source for `wrap.pdf`.
 - React: the three edge rows, the top-edge install path, and the warning when a
   wrap exported but the edges failed.
 
-Checks at `17f28dc`:
+Checks at `4f668b5`:
 
 - `cargo test -p iriebook --lib` — 1190 passed, 9 ignored.
 - `cargo test -p iriebook-ui-common --lib` — 234 passed.
