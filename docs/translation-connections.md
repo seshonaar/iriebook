@@ -69,7 +69,8 @@ remove.
 
 ## Status
 
-Production covered: `ad06076` (duplicate a connection from its row menu; docs `0c2df73`).
+Production covered: `ad06076` (duplicate a connection from its row menu; contract `0c2df73`,
+credential edges `e3a0d46`).
 Scoped decomposition seal: issued for `ad06076`; evidence in
 `../devlogs/2026-12-13-translation-connection-duplicate-decomposition-review.md`.
 Scoped E2E/acceptance seal: issued for `ad06076` with test-only `4b729d3`;
