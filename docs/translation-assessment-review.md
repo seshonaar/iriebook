@@ -33,6 +33,8 @@ advisory: they never block accepting a chapter or publishing.
 ## Status
 
 Production covered: `1e6fc6b` (dismiss a review finding; slice base `78a60dd`).
-Scoped decomposition seal: pending for `1e6fc6b`.
+Scoped decomposition seal: issued for `1e6fc6b`.
 Scoped E2E/acceptance seal: pending for `1e6fc6b`.
+Follow-up: split `EditionEditor.tsx` (1108 lines) and give the dismissal queue its
+own `useDismissedFindings` hook when the component is split.
 Milestone `4db873c`; nothing pushed or merged.
