@@ -186,23 +186,27 @@ Checks at `fa8193d`:
 ### Decomposition
 
 Scoped decomposition seal issued for `17f28dc` (parent `ed427b0`), contract
-`5f0ba69` -> `docs/printed-edges.md`. Evidence:
-`../devlogs/2026-12-13-printed-edges-decomposition-review.md`. Coverage is the
-stable/volatile split, reasons for change, dependency direction, the
-engine/adapter boundary, orchestration placement, capability injection and the
-presentation-only UI. It does not cover correctness or E2E acceptance and is
-not a milestone seal.
+`5f0ba69` -> `docs/printed-edges.md`; carry confirmed to `4f668b5`
+("Extension 4f668b5" in
+`../devlogs/2026-12-13-printed-edges-decomposition-review.md`). Coverage is
+`17f28dc + 4f668b5`, and the `c13bfff` edge render-contract version was part of
+that extension review. It covers the stable/volatile split, reasons for change,
+dependency direction, the engine/adapter boundary, orchestration placement,
+capability injection and the presentation-only UI. It does not cover
+correctness or E2E acceptance and is not a milestone seal.
 
-The seal was issued before `4f668b5` (capability port),
-`c13bfff` (edge render-contract version), `a691552` (profile edge record) and
-`9073927` (edge filename table). All four are within the reviewed boundary and
-answer the review's observations; carry through them is requested.
+Two later commits answer the review's observations without changing the
+reviewed boundary: `a691552` copies the selected profile's edge record
+(observation 1) and `9073927` derives the edge file name from `ArtworkSlot`
+(observation 5). Scoped confirmation that the seal carries through those two is
+requested. Test-only `fa8193d` pins the profile freshness read path.
 
 Seven non-blocking observations and their disposition:
 
 1. The profile read path rebuilt the per-profile view from a hand-written field
    list and dropped `last_printed_edges`. Fixed in `a691552`: the field is
-   copied with the rest and a ui-common test pins a profile edge record.
+   copied with the rest; test-only `fa8193d` pins the profile record reading
+   current and then out of date. Carry confirmation for the fix is requested.
 2. The "requested" predicate is split between the caller's gate and the
    exporter's `Incomplete` guard. Kept: the caller owns the full-wrap decision,
    and the exporter's guard covers a picture that disappears after the gate.
