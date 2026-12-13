@@ -7,7 +7,7 @@ version, read the selected profile's edge record, and remove the duplicated
 edge-to-file table; none changes the artifact. The scoped decomposition seal
 covers the full chain. The scoped E2E/acceptance seal covers production
 `9073927` with the implementation's test-only `fa8193d` + `15c6a41` and the
-acceptance test-only `1738b1f`. Nothing is pushed.
+acceptance test-only `1738b1f` + `65d097c`. Nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -230,14 +230,18 @@ Seven non-blocking observations and their disposition:
 ### E2E/acceptance
 
 Sealed 2026-12-13 for production `9073927` with test-only `1738b1f test(e2e):
-accept printed edge artwork`; the implementation's test-only `fa8193d` and
-`15c6a41` pin the profile read path. The docs tree is `e6f00b8`. The journey is
+accept printed edge artwork` and `65d097c test(e2e): keep the profile and global
+edge views independent`; the implementation's test-only `fa8193d` and `15c6a41`
+pin the profile read path. The docs tree is `e6f00b8`. The journey is
 `iriebook-tauri-ui/scripts/e2e-printed-edges-test.js`, run from a clean detached
 worktree at `9073927` with the real binary, the real `designcraft-cli`, and the
-bundled starter design. Two consecutive strict runs passed:
+bundled starter design. Two consecutive strict extended runs passed:
 
-- `../devlogs/2026-12-13-printed-edges-9073927-run1.log`
-- `../devlogs/2026-12-13-printed-edges-9073927-run2.log`
+- `../devlogs/2026-12-13-printed-edges-9073927-ext-run1.log`
+- `../devlogs/2026-12-13-printed-edges-9073927-ext-run2.log`
+
+The earlier `...-run1`/`...-run2` logs are the same production tree before the
+global/profile independence check was added.
 
 Covered:
 
@@ -260,6 +264,12 @@ Covered:
   current/out-of-date state and the open path, and the edge warning after a
   successful wrap. Removing the top picture deletes the book picture, keeps the
   existing edge PDF, makes the next export skip edges and reads out of date.
+- After the draft export and again after the bookbite export, the real
+  `cover_panel_state` is read for draft, bookbite and the global setup. Each
+  profile reads its own current record and its own `printed_edges.pdf` path; the
+  global view stays `never_exported` with no path; switching the UI back to
+  draft shows the draft record, not bookbite's. This pins the profile read path
+  and proves the views do not borrow across records.
 
 The profile state/path assertions are the regression proof for the
 `a691552` fix: before it, the artifact and snapshot were correct while the
