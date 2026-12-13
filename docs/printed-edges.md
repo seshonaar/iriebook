@@ -1,6 +1,7 @@
 # Printed edge artwork
 
-Status: in progress 2026-12-13.
+Status: implemented 2026-12-13 (`17f28dc`). Scoped decomposition and
+E2E/acceptance seals are pending; nothing is pushed.
 
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
@@ -144,14 +145,33 @@ itself changed. The wrap record stays the single source for `wrap.pdf`.
 
 ## Tests
 
-- Engine: page sizes, bleed, order and invalid geometry from the wrap facts.
-- Adapter: command sequence and the final export result; a headless probe
-  against the real CLI when it is available.
+- Engine: page sizes, bleed, order and invalid geometry from the wrap facts
+  (`engines::printed_edges`).
+- Adapter: command sequence and the final export result, plus an ignored
+  headless probe (`the_real_cli_writes_three_pages_with_the_planned_sizes`)
+  that writes a real PDF and checks each MediaBox with lopdf.
 - Manager: gating (full wrap + all three), best-effort failure keeps the wrap,
-  profile routing, atomic publish, and the snapshot.
-- ui-common/React: install/clear for the three slots, panel state and edge
-  freshness, and the warning when an edge export failed.
+  the isolated snapshot, and the edge errors (`managers::cover_workflow`).
+- Edge artwork: complete-set staging and digests
+  (`resource_access::edge_artwork`).
+- ui-common: install/clear for the three slots, the panel view, and the
+  never-exported edge state.
+- React: the three edge rows, the top-edge install path, and the warning when a
+  wrap exported but the edges failed.
+
+Checks at `17f28dc`:
+
+- `cargo test -p iriebook --lib` — 1190 passed, 9 ignored.
+- `cargo test -p iriebook-ui-common --lib` — 234 passed.
+- `cargo test -p iriebook -p iriebook-ui-common` — every suite green.
+- `cargo test -p iriebook --lib the_real_cli_writes_three_pages -- --ignored`
+  — passed against `designcraft-cli 0.22.0`.
+- React 88 files / 441 tests, `tsc --noEmit` clean.
+- `cargo check --workspace` clean; clippy has no new warning from this slice.
 
 ## Sign-off status
 
 Not yet reviewed. Scoped decomposition and E2E/acceptance seals are pending.
+The wrap and edge verdicts are separate: a decomposition approval does not
+accept the rendered artifact, and an acceptance run does not approve the
+boundary.
