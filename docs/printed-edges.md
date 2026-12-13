@@ -99,9 +99,10 @@ The feature is best-effort about the wrap:
 - The wrap is committed first.
 - Edges are then rendered, validated and published. A failure is returned in the
   export outcome as a reportable message; the wrap stays exported.
-- A failed edge export leaves the previous `printed_edges.pdf` and its snapshot
-  untouched. The panel then reads the edges as out of date, so a stale edge file
-  is never presented as current.
+- A failed render or validation leaves the previous `printed_edges.pdf` and its
+  snapshot untouched. If publication succeeds but recording the snapshot fails,
+  the new file reads as out of date; the wrap is unaffected either way. The
+  panel never presents a file without a matching snapshot as current.
 - Removing an edge picture stops the next export from generating edges; it does
   not delete an existing file.
 
