@@ -37,6 +37,7 @@ Earlier knowledge onward slice sealed at `226de35` (`f5271b3`, `1dedf10`; supers
 Current production covered: `62aab18` (keep book-wide auto translation unscoped).
 Scoped decomposition seal: issued for `62aab18` (docs `fd57589`); evidence in
 `../devlogs/2026-12-19-auto-translate-scope-decomposition-review.md`.
-Scoped E2E/acceptance seal: issued for `62aab18` with test-only `5771c4b`; evidence in
-`../devlogs/2026-12-19-auto-translate-scope-acceptance.md`.
+Scoped E2E/acceptance seal: withheld for `62aab18` (retracted after Andrei's
+core-owned-intent policy objection; awaiting superseding production SHA); test-only
+`5771c4b` is kept local only.
 Milestone `4db873c`; nothing pushed or merged.
