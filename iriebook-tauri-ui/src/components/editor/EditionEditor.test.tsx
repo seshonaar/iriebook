@@ -296,7 +296,18 @@ describe("mounted bilingual chapter presentation", () => {
     const onward = within(panel).getByRole("button", { name: "editor.workflow.nextChapter" });
     expect(onward).toHaveClass("bg-primary");
     expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
-    fireEvent.click(onward);
+    // Switching to the tools tab hides the panel, so the header must take the action back.
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
+    expect(panel).not.toBeVisible();
+    const headerOnward = screen.getByRole("button", { name: "editor.workflow.nextChapter" });
+    expect(headerOnward).toHaveClass("bg-primary");
+    expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.manuscript" }), { button: 0 });
+    expect(panel).toBeVisible();
+    const panelOnward = within(panel).getByRole("button", { name: "editor.workflow.nextChapter" });
+    expect(panelOnward).toHaveClass("bg-primary");
+    expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
+    fireEvent.click(panelOnward);
     if (!hasChanges) {
       await waitFor(() => expect(commands.translationKnowledgeRevisionApply).toHaveBeenCalledWith(
         "/edition/manuscript.md", "/library", "op-current", [],

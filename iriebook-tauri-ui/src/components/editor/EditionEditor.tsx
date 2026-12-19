@@ -413,9 +413,11 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     || (acceptance !== null && skippedKnowledge === acceptance)));
   const emptyKnowledge = knowledgeRecord?.can_review && knowledgeRecord.changes.length === 0;
   const nextStepAvailable = knowledgeDone || emptyKnowledge;
-  // When the knowledge panel is open, the way onward lives at the end of that panel so the
-  // person finishing the review does not have to look back up in the header for it.
-  const continueInPanel = knowledgeOpen && nextStepAvailable && Boolean(nextChapter || emptyKnowledge);
+  // When the knowledge panel is open and visible, the way onward lives at the end of that
+  // panel so the person finishing the review does not have to look back up in the header.
+  // If the panel is hidden by another workspace tab, the header keeps the primary action.
+  const continueInPanel = knowledgeOpen && chapterTab === "manuscript" && nextStepAvailable
+    && Boolean(nextChapter || emptyKnowledge);
   const canSkipKnowledge = !emptyKnowledge || knowledge.error || knowledge.approval?.state === "conflict"
     || knowledge.approval?.state === "needs_reconciliation";
   const workflowStep = chapter?.retired ? 0 : !hasText ? 1 : !isAccepted ? 2 : knowledgeDone ? 5 : 4;
