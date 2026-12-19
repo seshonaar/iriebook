@@ -8,8 +8,10 @@ import {
 } from "../bindings";
 
 /**
- * The book-wide run is backend-owned. This hook only remembers the latest durable preview,
- * progress event, and terminal outcome; it never predicts a chapter's fate or drives a loop.
+ * The run is backend-owned. This hook only remembers the latest durable preview, progress
+ * event, and terminal outcome; it never predicts a chapter's fate or drives a loop. Passing
+ * `chapter` scopes the preview and start to that one chapter (Draft with AI); book-wide
+ * auto-translation must call it without a chapter scope.
  */
 export function useTranslationAuto(
   bookPath: string,

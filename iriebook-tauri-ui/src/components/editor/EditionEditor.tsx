@@ -438,8 +438,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const hasLibrary = Boolean(libraryPath);
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
-  const auto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", chapter?.id);
-  const draftRunning = auto.running || auto.busy;
+  const chapterAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", chapter?.id);
+  const bookAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "");
+  const draftRunning = chapterAuto.running || chapterAuto.busy || bookAuto.running || bookAuto.busy;
   const draftChapterHasText = (chapter?.text ?? "").trim().length > 0;
   const knowledgeToolsOpen = chapterTab === "tools" && toolTab === "knowledge";
   const knowledge = useKnowledgeRevision(bookPath, libraryPath ?? "", chapter?.id ?? "",
@@ -466,9 +467,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     if (!chapter) return;
     setChapterTab("manuscript");
     draftRequestedFor.current = chapter.id;
-    auto.chooseIncludeExisting(true);
+    chapterAuto.chooseIncludeExisting(true);
     // A saved draft is not an accepted translation: the editor still reviews and accepts it.
-    if (!await auto.start(false)) draftRequestedFor.current = null;
+    if (!await chapterAuto.start(false)) draftRequestedFor.current = null;
   };
   const requestDraft = async () => {
     if (!chapter) return;
@@ -769,21 +770,21 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                     {draftRunning ? <LoaderCircle aria-hidden="true" className="animate-spin" /> : <Sparkles aria-hidden="true" />}
                     {t(draftRunning ? "editor.draftWithAi.running" : "editor.draftWithAi.action")}
                   </Button>}
-                  {auto.running && (
-                    <Button type="button" size="sm" variant="outline" onClick={() => void auto.cancel()}>
+                  {chapterAuto.running && (
+                    <Button type="button" size="sm" variant="outline" onClick={() => void chapterAuto.cancel()}>
                       {t("editor.draftWithAi.stop")}
                     </Button>
                   )}
                   {draftRunning && (
                     <span role="status" data-testid="draft-progress" className="text-xs text-muted-foreground">
-                      {auto.progress
+                      {chapterAuto.progress
                         ? [
-                          t(`translation.auto.stage.${auto.progress.stage}`),
-                          auto.progress.heading,
-                          auto.progress.total_batches > 0
+                          t(`translation.auto.stage.${chapterAuto.progress.stage}`),
+                          chapterAuto.progress.heading,
+                          chapterAuto.progress.total_batches > 0
                             ? t("translation.auto.batch", {
-                              completed: auto.progress.completed_batches,
-                              total: auto.progress.total_batches,
+                              completed: chapterAuto.progress.completed_batches,
+                              total: chapterAuto.progress.total_batches,
                             })
                             : null,
                         ].filter(Boolean).join(" · ")
@@ -836,7 +837,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                       {nextChapter && <ArrowRight aria-hidden="true" />}
                     </Button>
                   )}
-                  {auto.error && <p role="alert" data-testid="draft-error" className="w-full text-sm text-destructive">{auto.error}</p>}
+                  {(chapterAuto.error ?? bookAuto.error) && <p role="alert" data-testid="draft-error" className="w-full text-sm text-destructive">{chapterAuto.error ?? bookAuto.error}</p>}
                   <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                       <Button type="button" variant="ghost" size="icon" data-testid="editor-actions-menu"
@@ -1095,7 +1096,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                 style={{ display: autoTranslationOpen ? "block" : "none" }}
                 className="fixed right-3 top-20 z-40 w-[min(42rem,calc(100vw-1.5rem))] max-h-[80dvh] overflow-auto">
                 <AutoTranslationPanel
-                  auto={auto}
+                  auto={bookAuto}
                   dirty={editor.view.dirty}
                   pending={editor.pending}
                   busy={editor.busy}

@@ -647,6 +647,28 @@ describe("mounted bilingual chapter presentation", () => {
     expect(screen.getByTestId("editor-saved")).toHaveTextContent("editor.pending");
   });
 
+  it("keeps the book-wide auto run unscoped while Draft with AI stays on the current chapter", async () => {
+    vi.mocked(commands.translationAutoStart).mockResolvedValue({ status: "ok", data: "run-book" });
+    const actions = createRef<EditionEditorActions>();
+    render(<EditionEditor ref={actions} bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    await screen.findByRole("textbox", { name: "editor.translation" });
+    await act(async () => actions.current?.openAutoTranslation());
+
+    const panel = await screen.findByTestId("auto-translation");
+    expect(panel).toBeVisible();
+    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith(
+      "/edition/manuscript.md", "/library", false, null,
+    ));
+    fireEvent.click(within(panel).getByRole("button", { name: "translation.auto.start" }));
+    await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      include_existing: false,
+      chapter: null,
+      accept: true,
+    }));
+  });
+
   it("offers the book-wide auto run and reloads after it settles", async () => {
     const finished: Array<(event: { payload: AutoTranslationOutcomeView }) => void> = [];
     (events.translationAutoFinishedEvent.listen as unknown as Mock).mockImplementation(
