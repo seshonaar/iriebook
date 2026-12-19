@@ -61,6 +61,43 @@ The methodology defines five architectural component types, each with a sacred d
 
 Together, they form a hierarchy. A flow. A system that bends with change rather than breaking beneath it.
 
+### The Law of Policy Authority
+
+The five guardians describe where code lives. They do not, by themselves, prevent a
+presentation layer from *deciding* what the core should do. One further law governs
+that boundary:
+
+> **The interface chooses intent; the manager owns policy.**
+
+- Presentation may name the goal the person asked for (**"Translate the rest of the
+  book"**, **"Draft this chapter"**) and pass explicit user choices (a selected item,
+  an overwrite checkbox, a confirmation). It must not calculate or supply business
+  policy: scope resolution, acceptance, defaults, sequencing conditions, or domain
+  invariants.
+- A manager exposes stable operations or closed intents, not mode switches or optional
+  fields that let callers assemble the operation. Two behaviors with different reasons
+  for change are two operations, not one request with flags. The core owns
+  `translate remaining chapters` and `draft one chapter`; a request shaped like
+  `{ chapter?: Id, accept: bool }` is a violation because presentation can attach a
+  chapter to a book run or decide whether machine text is accepted.
+- A canonical feature belongs to the core. Its orchestration, policy and public
+  contract live in core managers, not in a shared UI crate or an adapter DTO. A UI
+  common or transport layer may project views and translate gestures into a core
+  operation; it may not define what that operation means.
+- Make invalid policy combinations unrepresentable. If a GUI, TUI, CLI or web adapter
+  can construct a request the core considers illegal, the contract is already leaking
+  policy. Closed intent types or distinct operations are preferred over booleans and
+  nullable scope fields.
+- Tests follow ownership: manager-level tests pin policy (scope, acceptance, order,
+  invariants). Adapter tests pin that a gesture selects the right operation and passes
+  only explicit user inputs; they must not hand-build a policy-laden request that
+  bypasses the manager contract.
+
+This law is independent of dependency direction. A call can point down the layers,
+use only trait contracts, and still let presentation drive business behavior by
+submitting a pre-decided boolean. Dependency arrows show who calls whom; policy
+authority shows who is allowed to decide.
+
 ---
 
 ## Act II: The Implementation
@@ -96,6 +133,13 @@ pub fn run() -> Result<(), IrieBookError> {
 ```
 
 **Zero business logic.** Zero transformation. Zero knowledge of what lies beneath.
+
+The flags in this example are explicit user choices (`dry_run`) or identities of what
+the person selected—not policy decisions. A presentation layer may ask the manager to
+perform an operation; it may not supply pre-computed workflow decisions such as scope,
+acceptance, defaults or invariants. `enable_word_stats` is a preference; a boolean that
+means "accept machine output" or an optional scope that means "this is actually a
+book-wide run" is a policy leak (see the Law of Policy Authority).
 
 The Client's volatility? Interface patterns—how users interact, what they see, where arguments come from. When the CLI must become a web API or a graphical interface, only this thin layer changes. The rest of the system remains undisturbed, like bedrock beneath shifting sands.
 
@@ -396,8 +440,14 @@ Watch as a request flows through the system:
 3. No upward dependencies—ever
 4. Engines and Resource Access accessed only through trait abstractions
 5. Utilities available to all, owned by none
+6. Policy authority flows downward: presentation selects a core intent and explicit
+   user choices; managers resolve scope, acceptance, defaults, sequencing and
+   invariants. Scope or policy booleans computed by an adapter are forbidden.
 
-The compiler enforces these laws. Violation is impossible.
+The compiler can enforce the dependency and type laws; it cannot by itself enforce
+law 6, because a compiler does not know that a boolean was chosen by a screen. Policy
+authority is enforced by contract shape—operations and closed intents instead of mode
+fields—and by decomposition review.
 
 ---
 
@@ -625,6 +675,21 @@ fn test_publish_workflow_without_external_tools() {
 - Conditional paths verified independently
 - Fast, deterministic, repeatable
 
+#### Contract-Boundary Testing: Proving Policy Does Not Leak
+
+Isolated tests prove each component works when given valid inputs. They do not prove
+that the real adapter constructs a valid request. Every manager operation needs a test
+at the boundary where presentation invokes it: assert the operation named and the
+explicit user inputs, and assert that no policy field crosses the boundary.
+
+- Do not hand-build a request in a test that the production adapter never constructs;
+  that proves a hypothetical caller, not the shipped contract.
+- If a contract permits an invalid policy combination, fix the contract instead of
+  warning callers not to use it.
+- A test of an isolated presentation widget with a mocked command is not proof of the
+  core boundary. The composition that chooses which operation to call belongs in the
+  contract test too.
+
 #### Resource Access Testing: Boundary Mocking
 
 Test without external dependencies:
@@ -646,6 +711,36 @@ Test without external dependencies:
 **Total test execution time** measured in seconds, not minutes
 
 This is the power of volatility-based decomposition: testability as a natural consequence of proper encapsulation.
+
+---
+
+## Act VII: The Policy Authority Audit
+
+### A Decomposition Review Gate
+
+Before approving a slice, inspect every code path from a presentation gesture to a core
+manager and answer:
+
+1. **Intent or policy?** Is each UI-supplied value a goal or explicit user choice, or
+   a business decision (scope, acceptance, defaults, sequencing conditions,
+   invariants)?
+2. **Who computes it?** If an adapter, hook, component or shared UI service computes a
+   policy value from current state, the value belongs in the core manager.
+3. **Is the contract operational?** Can two distinct core behaviors be expressed as
+   combinations of optional fields or booleans on one request? Split them into
+   operations or closed intents.
+4. **Are illegal states unrepresentable?** Can an adapter construct a request the
+   manager would have to reject or silently override? If so, reshape the contract.
+5. **Where does a core feature live?** Manager orchestration, policy and public
+   contracts belong in core managers, not in a UI-common façade or adapter DTO shaped
+   by screens. UI-common may project a view or translate a gesture; it may not decide.
+6. **Do the tests guard the boundary?** Manager tests pin policy for each operation;
+   adapter/composition tests pin that a gesture selects the right operation and passes
+   only explicit user inputs.
+
+A clean dependency direction does not pass this audit by itself. "Thin wrapper" means
+the adapter translates a gesture into a core intent—not that it passes the screen's
+policy decisions down as parameters.
 
 ---
 

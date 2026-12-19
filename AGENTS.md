@@ -23,10 +23,19 @@ is for urgent corrections. Send distinct, bounded assignments appropriate to eac
 `iriebook/docs/volatility-based-design.md` (Righting Software): reasons for change,
 volatility containment, components that change together, orchestration versus
 algorithms, external-boundary encapsulation, stable utilities, dependency direction,
-trait boundaries/injection, and replaceable thin presentation adapters. This is NOT
-a general correctness, concurrency, crash-recovery, data-integrity, or E2E review.
-Mention those subjects here only to identify a concrete decomposition violation and
-its coupled reasons for change. Its seal is decomposition approval, nothing broader.
+trait boundaries/injection, replaceable thin presentation adapters, and **policy
+authority** (the Law of Policy Authority and Policy Authority Audit). Presentation
+selects core intents and explicit user choices; managers own scope resolution,
+acceptance, defaults, sequencing and invariants. Core features keep orchestration,
+policy and public contracts in core managers, not in UI-common/adapter DTOs shaped by
+screens. Request contracts must express operations or closed intents rather than
+policy booleans, mode switches or optional scope fields that let presentation assemble
+an operation or construct illegal states. Contract-boundary tests must guard manager
+policy and intent selection, not merely isolated widgets with hand-built requests.
+This is NOT a general correctness, concurrency, crash-recovery, data-integrity, or E2E
+review. Mention those subjects here only to identify a concrete decomposition
+violation and its coupled reasons for change. Its seal is decomposition approval,
+nothing broader.
 
 **E2E session:** owns IMPLEMENTING, RUNNING, DEBUGGING, and COMMITTING necessary E2E
 tests, as well as acceptance evidence and its independent milestone seal. It does not
@@ -53,6 +62,10 @@ back here or substitute this session's green checks for the E2E session's eviden
   pixels. Keep clean saved reopening distinct from explicit dirty-checkpoint resume.
 - Tailor each milestone's acceptance matrix to its scope; M2's specific controls and
   five journeys are not a fixed checklist for every later milestone.
+- Manager policy tests exercise core-owned operations and intents; adapter tests assert
+  the gesture selects the right operation and passes only explicit user inputs. Do not
+  accept UI-supplied policy booleans or optional scope fields as "just parameters", and
+  do not hand-build requests in tests that production adapters never construct.
 
 ## Where logs live
 

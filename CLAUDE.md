@@ -164,6 +164,24 @@ This allows mocking external dependencies in tests.
 
 ## Architectural Guidelines
 
+**Policy Authority (Mandatory):**
+
+- Presentation chooses an intent — for example "translate remaining chapters" or
+  "draft this chapter" — and passes explicit user choices such as a selected item or
+  an overwrite checkbox. Core managers own scope resolution, acceptance, defaults,
+  sequencing conditions and invariants.
+- No UI-facing request may carry policy booleans or derived scope fields (for example
+  `accept: bool` or `chapter: Option` on a book-wide operation). Expose distinct core
+  operations or closed intents so presentation cannot assemble an operation or build
+  an illegal state.
+- Core features keep orchestration, policy and public contracts in core managers;
+  `iriebook-ui-common` and Tauri commands only project views and translate gestures
+  into core operations.
+- Test policy at manager level and test intent selection at the adapter/composition
+  boundary. Never hand-build a request in tests that production adapters do not
+  construct. See the Law of Policy Authority in
+  `iriebook/docs/volatility-based-design.md`.
+
 **Strict Separation of Concerns:**
 - **iriebook-tauri-ui**:
   - **Frontend (src/)**: ONLY React/TypeScript UI components and i18n. No business logic.
