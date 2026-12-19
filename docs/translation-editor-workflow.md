@@ -41,7 +41,8 @@ opening a chapter again restores whichever step is still unfinished.
 Earlier knowledge onward slice sealed at `226de35` (`f5271b3`, `1dedf10`).
 Current production covered: `777a3e5` (closed manager intent for auto-translation;
 supersedes the withdrawn `62aab18` scope-only fix).
-Scoped decomposition seal: pending for `777a3e5`.
+Scoped decomposition seal: issued for `777a3e5` (docs `9390125`); evidence in
+`../devlogs/2026-12-19-auto-translation-intent-decomposition-review.md`.
 Scoped E2E/acceptance seal: pending for `777a3e5` (prior test-only `5771c4b` kept
 local and superseded by the intent contract).
 Milestone `4db873c`; nothing pushed or merged.
