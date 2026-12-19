@@ -69,11 +69,18 @@ that boundary:
 
 > **The interface chooses intent; the manager owns policy.**
 
-- Presentation may name the goal the person asked for (**"Translate the rest of the
-  book"**, **"Draft this chapter"**) and pass explicit user choices (a selected item,
-  an overwrite checkbox, a confirmation). It must not calculate or supply business
-  policy: scope resolution, acceptance, defaults, sequencing conditions, or domain
-  invariants.
+- **Framework-specific UI code never decides business behavior — never.** Tauri command
+  wrappers, React/TypeScript components and hooks, and any other UI-toolkit adapter
+  (TUI framework, CLI parser, web framework) may only name the goal the person asked
+  for (**"Translate the rest of the book"**, **"Draft this chapter"**) and pass explicit
+  user choices (a selected item, an overwrite checkbox, a confirmation). They must not
+  calculate or supply business policy: scope resolution, acceptance, defaults,
+  sequencing conditions, or domain invariants — not even as a boolean, a default
+  parameter, or an optional field.
+- **UI-agnostic shared code is core/application, not a UI framework.** Framework-agnostic
+  crates such as `iriebook-ui-common` are valid homes for managers, orchestration,
+  policy and contracts because they remain reusable across every UI. The prohibition
+  targets framework-specific adapters, not shared application code.
 - A manager exposes stable operations or closed intents, not mode switches or optional
   fields that let callers assemble the operation. Two behaviors with different reasons
   for change are two operations, not one request with flags. The core owns
@@ -83,9 +90,9 @@ that boundary:
 - A canonical feature belongs to the core/application side. Its orchestration, policy
   and public contract live in managers there—including framework-agnostic shared
   crates such as `iriebook-ui-common`—not in a presentation framework adapter or a
-  transport DTO shaped by screens. A presentation adapter (Tauri/React, a TUI, a CLI)
-  may project views and translate gestures into a core operation; it may not define
-  what that operation means.
+  transport DTO shaped by screens. A framework-specific adapter (Tauri/React, a TUI
+  toolkit, a CLI parser) may project views and translate gestures into a core
+  operation; it may never define or decide what that operation means.
 - Make invalid policy combinations unrepresentable. If a GUI, TUI, CLI or web adapter
   can construct a request the core considers illegal, the contract is already leaking
   policy. Closed intent types or distinct operations are preferred over booleans and

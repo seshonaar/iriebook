@@ -166,16 +166,18 @@ This allows mocking external dependencies in tests.
 
 **Policy Authority (Mandatory):**
 
-- Presentation chooses an intent — for example "translate remaining chapters" or
-  "draft this chapter" — and passes explicit user choices such as a selected item or
-  an overwrite checkbox. Core managers own scope resolution, acceptance, defaults,
-  sequencing conditions and invariants.
+- Framework-specific UI code — Tauri command wrappers, React/TypeScript components and
+  hooks, or any UI-toolkit adapter — never decides business behavior, not even via a
+  boolean, a default parameter or an optional scope field. It chooses only an intent —
+  for example "translate remaining chapters" or "draft this chapter" — and passes
+  explicit user choices such as a selected item or an overwrite checkbox. Core managers
+  own scope resolution, acceptance, defaults, sequencing conditions and invariants.
 - No UI-facing request may carry policy booleans or derived scope fields (for example
   `accept: bool` or `chapter: Option` on a book-wide operation). Expose distinct core
   operations or closed intents so presentation cannot assemble an operation or build
   an illegal state.
 - Core features keep orchestration, policy and public contracts on the core/application
-  side — `iriebook` managers and framework-agnostic shared crates such as
+  side — `iriebook` managers and framework-agnostic, UI-agnostic shared crates such as
   `iriebook-ui-common` are both valid homes. Tauri commands and React/TS only project
   views and translate gestures into those operations.
 - Test policy at manager level and test intent selection at the adapter/composition
