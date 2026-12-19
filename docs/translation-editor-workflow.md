@@ -18,12 +18,23 @@ opening a chapter again restores whichever step is still unfinished.
   arrow stays available only while knowledge is still pending or the chapter is retired,
   so browsing chapters never silently implies the review is done.
 
+## Draft with AI and book-wide auto-translation
+
+- **Draft with AI** in the chapter header runs the generation machinery scoped to the
+  current chapter with `include_existing` enabled and `accept` false; the saved draft
+  still waits for a person to review and accept it.
+- **Auto-translate the rest** is book-wide: its preview and start carry no chapter scope,
+  so the backend walks every remaining chapter through draft, accept and the next
+  chapter in one run. It keeps its own plan, overwrite option and outcome, and is not
+  narrowed to whichever chapter is open in the editor.
+- Both surfaces observe the same live run events; progress and stop remain available
+  wherever the active run is shown.
+
 ## Status
 
-Production covered: `226de35` (Next chapter in the finished knowledge panel; offers
-Finish knowledge review on the last chapter; supersedes `a3d913a` and `e7a7d80`).
-Scoped decomposition seal: issued for `226de35` (docs `f5271b3`); evidence in
-`../devlogs/2026-12-19-knowledge-next-chapter-decomposition-review.md`.
-Scoped E2E/acceptance seal: issued for `226de35` with test-only `1dedf10`; evidence in
-`../devlogs/2026-12-19-knowledge-next-chapter-acceptance.md`.
+Earlier knowledge onward slice sealed at `226de35` (`f5271b3`, `1dedf10`; superseded
+`a3d913a` and `e7a7d80`).
+Current production covered: `62aab18` (keep book-wide auto translation unscoped).
+Scoped decomposition seal: pending for `62aab18`.
+Scoped E2E/acceptance seal: pending for `62aab18`.
 Milestone `4db873c`; nothing pushed or merged.
