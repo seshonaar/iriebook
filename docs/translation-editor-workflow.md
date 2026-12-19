@@ -35,7 +35,8 @@ opening a chapter again restores whichever step is still unfinished.
 Earlier knowledge onward slice sealed at `226de35` (`f5271b3`, `1dedf10`; superseded
 `a3d913a` and `e7a7d80`).
 Current production covered: `62aab18` (keep book-wide auto translation unscoped).
-Scoped decomposition seal: issued for `62aab18` (docs `fd57589`); evidence in
+Scoped decomposition seal: withdrawn for `62aab18` (retracted after Andrei's
+core-owned-intent policy objection; awaiting superseding production SHA); evidence in
 `../devlogs/2026-12-19-auto-translate-scope-decomposition-review.md`.
 Scoped E2E/acceptance seal: withheld for `62aab18` (retracted after Andrei's
 core-owned-intent policy objection; awaiting superseding production SHA); test-only
