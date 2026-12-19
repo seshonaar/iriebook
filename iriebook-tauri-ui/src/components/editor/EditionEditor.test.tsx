@@ -325,6 +325,44 @@ describe("mounted bilingual chapter presentation", () => {
     expect(await screen.findByRole("button", { name: "editor.workflow.nextChapter" })).toBeVisible();
   });
 
+  it("offers Finish knowledge review on the last chapter after knowledge is applied with changes", async () => {
+    const accepted = fixture();
+    accepted.chapters = [accepted.chapters[0]];
+    Object.assign(accepted.chapters[0], {
+      text: "Accepted wording.", saved_text: "Accepted wording.", accepted: true,
+      acceptances: [{ id: "current", accepted_at: "", source_manuscript: "", source: "", translation: "" }],
+    });
+    vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: accepted } });
+    const applied: KnowledgeRevisionRecordView = {
+      revision: "k2", operation: "op-current", acceptance: "current", status: "applied",
+      baseline_knowledge_revision: null,
+      changes: [{
+        id: "voice-1", action: "add", category: "authorial_voice", text: "Keep the formal register.",
+        source_term: null, preferred: null, rationale: "This wording preserves the tone.", targets: [],
+      }],
+      decisions: [], applied_knowledge_revision: null, reconciled: false, can_review: false,
+    };
+    vi.mocked(commands.translationKnowledgeRevisionView).mockResolvedValue({
+      status: "ok", data: { chapter: "c0", operations: [], latest: applied, before_available: true },
+    });
+    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
+    await screen.findByRole("textbox", { name: "editor.source" });
+
+    const headerFinish = await screen.findByRole("button", { name: "editor.workflow.finishKnowledge" });
+    expect(headerFinish).toHaveClass("bg-primary");
+    const workflow = screen.getByRole("list", { name: "editor.workflow.title" });
+    fireEvent.click(within(workflow).getByRole("button", { name: "editor.workflow.knowledge" }));
+    const panel = screen.getByTestId("knowledge-flow-panel");
+    await waitFor(() => expect(panel).toBeVisible());
+    expect(within(panel).getByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveClass("bg-primary");
+    expect(screen.getAllByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveLength(1);
+
+    fireEvent.click(within(panel).getByRole("button", { name: "editor.workflow.backToTranslation" }));
+    await waitFor(() => expect(panel).not.toBeVisible());
+    expect(screen.getByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveClass("bg-primary");
+    expect(screen.getAllByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveLength(1);
+  });
+
   it("lets the editor skip knowledge and generate it later after going back", async () => {
     const accepted = fixture();
     Object.assign(accepted.chapters[0], {
