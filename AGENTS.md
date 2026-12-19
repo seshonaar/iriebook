@@ -27,8 +27,9 @@ trait boundaries/injection, replaceable thin presentation adapters, and **policy
 authority** (the Law of Policy Authority and Policy Authority Audit). Presentation
 selects core intents and explicit user choices; managers own scope resolution,
 acceptance, defaults, sequencing and invariants. Core features keep orchestration,
-policy and public contracts in core managers, not in UI-common/adapter DTOs shaped by
-screens. Request contracts must express operations or closed intents rather than
+policy and public contracts on the core/application side—including framework-agnostic
+shared crates such as `iriebook-ui-common`—not in presentation-framework adapters or
+DTOs shaped by screens. Request contracts must express operations or closed intents rather than
 policy booleans, mode switches or optional scope fields that let presentation assemble
 an operation or construct illegal states. Contract-boundary tests must guard manager
 policy and intent selection, not merely isolated widgets with hand-built requests.

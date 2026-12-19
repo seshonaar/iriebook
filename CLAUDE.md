@@ -174,9 +174,10 @@ This allows mocking external dependencies in tests.
   `accept: bool` or `chapter: Option` on a book-wide operation). Expose distinct core
   operations or closed intents so presentation cannot assemble an operation or build
   an illegal state.
-- Core features keep orchestration, policy and public contracts in core managers;
-  `iriebook-ui-common` and Tauri commands only project views and translate gestures
-  into core operations.
+- Core features keep orchestration, policy and public contracts on the core/application
+  side — `iriebook` managers and framework-agnostic shared crates such as
+  `iriebook-ui-common` are both valid homes. Tauri commands and React/TS only project
+  views and translate gestures into those operations.
 - Test policy at manager level and test intent selection at the adapter/composition
   boundary. Never hand-build a request in tests that production adapters do not
   construct. See the Law of Policy Authority in

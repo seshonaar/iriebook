@@ -80,10 +80,12 @@ that boundary:
   `translate remaining chapters` and `draft one chapter`; a request shaped like
   `{ chapter?: Id, accept: bool }` is a violation because presentation can attach a
   chapter to a book run or decide whether machine text is accepted.
-- A canonical feature belongs to the core. Its orchestration, policy and public
-  contract live in core managers, not in a shared UI crate or an adapter DTO. A UI
-  common or transport layer may project views and translate gestures into a core
-  operation; it may not define what that operation means.
+- A canonical feature belongs to the core/application side. Its orchestration, policy
+  and public contract live in managers there—including framework-agnostic shared
+  crates such as `iriebook-ui-common`—not in a presentation framework adapter or a
+  transport DTO shaped by screens. A presentation adapter (Tauri/React, a TUI, a CLI)
+  may project views and translate gestures into a core operation; it may not define
+  what that operation means.
 - Make invalid policy combinations unrepresentable. If a GUI, TUI, CLI or web adapter
   can construct a request the core considers illegal, the contract is already leaking
   policy. Closed intent types or distinct operations are preferred over booleans and
@@ -732,8 +734,10 @@ manager and answer:
 4. **Are illegal states unrepresentable?** Can an adapter construct a request the
    manager would have to reject or silently override? If so, reshape the contract.
 5. **Where does a core feature live?** Manager orchestration, policy and public
-   contracts belong in core managers, not in a UI-common façade or adapter DTO shaped
-   by screens. UI-common may project a view or translate a gesture; it may not decide.
+   contracts belong on the core/application side—including framework-agnostic shared
+   crates such as `iriebook-ui-common`—not in a presentation framework adapter or a
+   transport DTO shaped by screens. A presentation adapter may project a view or
+   translate a gesture; it may not decide.
 6. **Do the tests guard the boundary?** Manager tests pin policy for each operation;
    adapter/composition tests pin that a gesture selects the right operation and passes
    only explicit user inputs.
