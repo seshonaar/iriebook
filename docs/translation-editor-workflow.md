@@ -10,8 +10,9 @@ opening a chapter again restores whichever step is still unfinished.
   its approval in one place so the reviewer does not have to hunt in the header.
 - When knowledge is finished (`applied` or `no_change`), or when the review proposed no
   changes and needs only completion, the primary **Next chapter** action appears at the
-  end of the open knowledge panel. The header keeps its own primary action for when the
-  panel is closed; only one is shown at a time.
+  end of the open knowledge panel while the manuscript tab is visible. The header keeps
+  its own primary action whenever the panel is closed or hidden by another workspace tab;
+  exactly one is shown at a time.
 - On the last chapter the action reads **Finish knowledge review**.
 - Skipping knowledge remains an explicit secondary action. The header's compact next
   arrow stays available only while knowledge is still pending or the chapter is retired,
@@ -19,7 +20,8 @@ opening a chapter again restores whichever step is still unfinished.
 
 ## Status
 
-Production covered: `e7a7d80` (Next chapter in the finished knowledge panel).
-Scoped decomposition seal: pending.
-Scoped E2E/acceptance seal: pending.
+Production covered: `a3d913a` (Next chapter in the finished knowledge panel; supersedes
+`e7a7d80`).
+Scoped decomposition seal: pending for `a3d913a`.
+Scoped E2E/acceptance seal: pending for `a3d913a`.
 Milestone `4db873c`; nothing pushed or merged.
