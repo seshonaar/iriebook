@@ -46,7 +46,8 @@ Current production covered: `cda05dc` (stay on the applied correction before mov
 supersedes the automatic post-apply advance).
 Scoped decomposition seal: issued for `cda05dc` (docs `f12f671`); evidence in
 `../devlogs/2026-12-19-assessment-apply-stay-decomposition-review.md`.
-Scoped E2E/acceptance seal: pending for `cda05dc`.
+Scoped E2E/acceptance seal: issued for `cda05dc` with test-only `837c4d4`; evidence in
+`../devlogs/2026-12-19-assessment-apply-stay-acceptance.md`.
 Follow-up: split `EditionEditor.tsx` and give the dismissal queue its own
 `useDismissedFindings` hook when the component is split.
 Milestone `4db873c`; nothing pushed or merged.
