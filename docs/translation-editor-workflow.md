@@ -43,6 +43,7 @@ Current production covered: `777a3e5` (closed manager intent for auto-translatio
 supersedes the withdrawn `62aab18` scope-only fix).
 Scoped decomposition seal: issued for `777a3e5` (docs `9390125`); evidence in
 `../devlogs/2026-12-19-auto-translation-intent-decomposition-review.md`.
-Scoped E2E/acceptance seal: pending for `777a3e5` (prior test-only `5771c4b` kept
-local and superseded by the intent contract).
+Scoped E2E/acceptance seal: issued for `777a3e5` with test-only `824193d`; evidence in
+`../devlogs/2026-12-19-auto-translation-intent-acceptance.md` (supersedes local
+`5771c4b` and the withdrawn `62aab18`).
 Milestone `4db873c`; nothing pushed or merged.
