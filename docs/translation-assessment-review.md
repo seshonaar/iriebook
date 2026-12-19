@@ -44,7 +44,8 @@ advisory: they never block accepting a chapter or publishing.
 Earlier dismiss slice sealed at `1e6fc6b` (`7eb0577`).
 Current production covered: `cda05dc` (stay on the applied correction before moving on;
 supersedes the automatic post-apply advance).
-Scoped decomposition seal: pending for `cda05dc`.
+Scoped decomposition seal: issued for `cda05dc` (docs `f12f671`); evidence in
+`../devlogs/2026-12-19-assessment-apply-stay-decomposition-review.md`.
 Scoped E2E/acceptance seal: pending for `cda05dc`.
 Follow-up: split `EditionEditor.tsx` and give the dismissal queue its own
 `useDismissedFindings` hook when the component is split.
