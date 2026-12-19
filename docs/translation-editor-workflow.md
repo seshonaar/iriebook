@@ -24,5 +24,6 @@ Production covered: `226de35` (Next chapter in the finished knowledge panel; off
 Finish knowledge review on the last chapter; supersedes `a3d913a` and `e7a7d80`).
 Scoped decomposition seal: issued for `226de35` (docs `f5271b3`); evidence in
 `../devlogs/2026-12-19-knowledge-next-chapter-decomposition-review.md`.
-Scoped E2E/acceptance seal: pending for `226de35`.
+Scoped E2E/acceptance seal: issued for `226de35` with test-only `1dedf10`; evidence in
+`../devlogs/2026-12-19-knowledge-next-chapter-acceptance.md`.
 Milestone `4db873c`; nothing pushed or merged.
