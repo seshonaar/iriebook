@@ -290,7 +290,13 @@ describe("mounted bilingual chapter presentation", () => {
       expect(commands.translationKnowledgeRevisionApply).not.toHaveBeenCalled();
     }
     expect(screen.getByRole("textbox", { name: "editor.translation" })).toBeVisible();
-    fireEvent.click(await screen.findByRole("button", { name: "editor.workflow.nextChapter" }));
+    // Finishing knowledge must offer the onward action where the review happened, not only
+    // as an icon in the header. The primary button lives in the open knowledge panel.
+    const panel = screen.getByTestId("knowledge-flow-panel");
+    const onward = within(panel).getByRole("button", { name: "editor.workflow.nextChapter" });
+    expect(onward).toHaveClass("bg-primary");
+    expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
+    fireEvent.click(onward);
     if (!hasChanges) {
       await waitFor(() => expect(commands.translationKnowledgeRevisionApply).toHaveBeenCalledWith(
         "/edition/manuscript.md", "/library", "op-current", [],

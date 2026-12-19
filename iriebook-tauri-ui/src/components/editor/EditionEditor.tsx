@@ -413,6 +413,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     || (acceptance !== null && skippedKnowledge === acceptance)));
   const emptyKnowledge = knowledgeRecord?.can_review && knowledgeRecord.changes.length === 0;
   const nextStepAvailable = knowledgeDone || emptyKnowledge;
+  // When the knowledge panel is open, the way onward lives at the end of that panel so the
+  // person finishing the review does not have to look back up in the header for it.
+  const continueInPanel = knowledgeOpen && nextStepAvailable && Boolean(nextChapter || emptyKnowledge);
   const canSkipKnowledge = !emptyKnowledge || knowledge.error || knowledge.approval?.state === "conflict"
     || knowledge.approval?.state === "needs_reconciliation";
   const workflowStep = chapter?.retired ? 0 : !hasText ? 1 : !isAccepted ? 2 : knowledgeDone ? 5 : 4;
@@ -784,7 +787,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                       </Button>}
                     </>
                   )}
-                  {!chapter.retired && nextStepAvailable && (nextChapter || emptyKnowledge) && (
+                  {!chapter.retired && nextStepAvailable && (nextChapter || emptyKnowledge) && !continueInPanel && (
                     <Button type="button" size="sm" disabled={navigationDisabled} onClick={() => void finishAndContinue()}>
                       {t(nextChapter ? "editor.workflow.nextChapter" : "editor.workflow.finishKnowledge")}
                       {nextChapter && <ArrowRight aria-hidden="true" />}
@@ -892,6 +895,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
 
               {knowledgeMounted && !chapter.retired && (
                 <div key={acceptance} ref={knowledgePanelRef} tabIndex={-1} hidden={!knowledgeOpen}
+                  data-testid="knowledge-flow-panel"
                   className={cn("native-actions shrink-0", fullscreen && "max-h-[42dvh] overflow-y-auto")}>
                   <div className="mb-2 flex flex-wrap gap-2">
                     <Button type="button" size="sm" variant="outline" onClick={reviewTranslation}>
@@ -900,6 +904,14 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                   </div>
                   <TranslationKnowledgeRevision revision={knowledge} chapter={chapter.id} acceptance={acceptance}
                     guided disabled={actionDisabled || draftRunning} />
+                  {continueInPanel && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      <Button type="button" size="sm" disabled={navigationDisabled} onClick={() => void finishAndContinue()}>
+                        {t(nextChapter ? "editor.workflow.nextChapter" : "editor.workflow.finishKnowledge")}
+                        {nextChapter && <ArrowRight aria-hidden="true" />}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
 
