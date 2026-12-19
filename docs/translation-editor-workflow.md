@@ -20,25 +20,28 @@ opening a chapter again restores whichever step is still unfinished.
 
 ## Draft with AI and book-wide auto-translation
 
-- **Draft with AI** in the chapter header runs the generation machinery scoped to the
-  current chapter with `include_existing` enabled and `accept` false; the saved draft
-  still waits for a person to review and accept it.
-- **Auto-translate the rest** is book-wide: its preview and start carry no chapter scope,
-  so the backend walks every remaining chapter through draft, accept and the next
-  chapter in one run. It keeps its own plan, overwrite option and outcome, and is not
-  narrowed to whichever chapter is open in the editor.
-- Both surfaces observe the same live run events; progress and stop remain available
-  wherever the active run is shown.
+- Auto-translation lives in `iriebook-ui-common` (framework-agnostic shared core) and
+  accepts one closed `AutoTranslationRequest` for both preview and start:
+  `AutoTranslationIntent::TranslateRemaining { include_existing }` or
+  `AutoTranslationIntent::DraftChapter { chapter }`. There is no `accept` field and
+  no top-level chapter scope.
+- **TranslateRemaining** is the book-wide intent: the manager walks every remaining
+  chapter in publication order, accepts manuscript chapters, drafts metadata without
+  accepting it, and carries the explicit overwrite checkbox as `include_existing`.
+- **DraftChapter** is the single-chapter Draft with AI intent: the manager targets only
+  that chapter, allows replacing its text for review, never accepts it, and records the
+  knowledge-before version.
+- The manager resolves scope, acceptance, overwrite and knowledge policy; Tauri commands
+  and React/TS hooks only choose the intent and expose explicit user choices. Both
+  surfaces observe the same live run events; progress and stop remain available wherever
+  the active run is shown.
 
 ## Status
 
-Earlier knowledge onward slice sealed at `226de35` (`f5271b3`, `1dedf10`; superseded
-`a3d913a` and `e7a7d80`).
-Current production covered: `62aab18` (keep book-wide auto translation unscoped).
-Scoped decomposition seal: withdrawn for `62aab18` (retracted after Andrei's
-core-owned-intent policy objection; awaiting superseding production SHA); evidence in
-`../devlogs/2026-12-19-auto-translate-scope-decomposition-review.md`.
-Scoped E2E/acceptance seal: withheld for `62aab18` (retracted after Andrei's
-core-owned-intent policy objection; awaiting superseding production SHA); test-only
-`5771c4b` is kept local only.
+Earlier knowledge onward slice sealed at `226de35` (`f5271b3`, `1dedf10`).
+Current production covered: `777a3e5` (closed manager intent for auto-translation;
+supersedes the withdrawn `62aab18` scope-only fix).
+Scoped decomposition seal: pending for `777a3e5`.
+Scoped E2E/acceptance seal: pending for `777a3e5` (prior test-only `5771c4b` kept
+local and superseded by the intent contract).
 Milestone `4db873c`; nothing pushed or merged.
