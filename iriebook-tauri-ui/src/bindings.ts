@@ -794,9 +794,9 @@ async translationGenerationSetKnowledgeBefore(bookPath: string, chapter: string)
     else return { status: "error", error: e  as any };
 }
 },
-async translationAutoPreview(bookPath: string, libraryPath: string, includeExisting: boolean, chapter: string | null) : Promise<Result<AutoTranslationPreviewView, string>> {
+async translationAutoPreview(request: AutoTranslationRequest) : Promise<Result<AutoTranslationPreviewView, string>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_auto_preview", { bookPath, libraryPath, includeExisting, chapter }) };
+    return { status: "ok", data: await TAURI_INVOKE("translation_auto_preview", { request }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -806,7 +806,7 @@ async translationAutoPreview(bookPath: string, libraryPath: string, includeExist
  * Start a detached run. The command returns as soon as the run is scheduled; progress and the
  * final outcome arrive as events, so leaving the screen cannot abort a dispatched provider call.
  */
-async translationAutoStart(request: AutoTranslationStartRequest) : Promise<Result<string, string>> {
+async translationAutoStart(request: AutoTranslationRequest) : Promise<Result<string, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_auto_start", { request }) };
 } catch (e) {
@@ -1540,6 +1540,21 @@ acceptance: string; has_text: boolean; source_empty: boolean; operation: string 
  * use this only for the detail it cannot infer.
  */
 detail: string | null }
+/**
+ * What the person asked auto-translation to do. Presentation chooses one of these
+ * intents; the manager owns scope, acceptance and every other policy derived from it.
+ */
+export type AutoTranslationIntent =
+/**
+ * Walk every remaining chapter in publication order and accept manuscript chapters.
+ * Metadata is still drafted but never auto-accepted.
+ */
+{ kind: "translate_remaining"; include_existing: boolean } |
+/**
+ * Draft only this chapter. The draft is applied for review and never accepted, so
+ * learned knowledge is never taught by machine text alone.
+ */
+{ kind: "draft_chapter"; chapter: string }
 export type AutoTranslationOutcomeView = { run_id: string; book_path: string;
 /**
  * `completed | cancelled | failed`
@@ -1572,21 +1587,7 @@ chapter_index: number; total_candidates: number; processed: number;
  * Chapters applied so far, whether or not this run also accepted them.
  */
 accepted: number; skipped: number; failed: number; total_batches: number; completed_batches: number; operation: string | null; message: string | null }
-export type AutoTranslationStartRequest = { book_path: string; library_path: string;
-/**
- * Explicit opt-in to replace saved text that is not a completed, matching generation
- * result. The default keeps every existing or edited chapter untouched.
- */
-include_existing: boolean;
-/**
- * Restrict the run to one chapter. Absent means the whole book's remaining chapters.
- */
-chapter: string | null;
-/**
- * Whether an applied draft also becomes the accepted translation. A scoped draft leaves
- * acceptance to the editor, so learned knowledge is never taught by machine text alone.
- */
-accept: boolean }
+export type AutoTranslationRequest = { book_path: string; library_path: string; intent: AutoTranslationIntent }
 export type BatchKnowledgeView = { selected_tokens: number; terminology_included: number; terminology_omitted: number; terminology_irrelevant: number }
 /**
  * Book-local operational settings stored in config.json.

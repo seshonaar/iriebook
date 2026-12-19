@@ -438,8 +438,8 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const hasLibrary = Boolean(libraryPath);
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
-  const chapterAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", chapter?.id);
-  const bookAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "");
+  const chapterAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && chapter), editor.view?.revision ?? "", { kind: "chapter_draft", chapter: chapter?.id ?? "" });
+  const bookAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", { kind: "book" });
   const draftRunning = chapterAuto.running || chapterAuto.busy || bookAuto.running || bookAuto.busy;
   const draftChapterHasText = (chapter?.text ?? "").trim().length > 0;
   const knowledgeToolsOpen = chapterTab === "tools" && toolTab === "knowledge";
@@ -467,9 +467,8 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     if (!chapter) return;
     setChapterTab("manuscript");
     draftRequestedFor.current = chapter.id;
-    chapterAuto.chooseIncludeExisting(true);
     // A saved draft is not an accepted translation: the editor still reviews and accepts it.
-    if (!await chapterAuto.start(false)) draftRequestedFor.current = null;
+    if (!await chapterAuto.start()) draftRequestedFor.current = null;
   };
   const requestDraft = async () => {
     if (!chapter) return;

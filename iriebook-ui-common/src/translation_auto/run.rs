@@ -11,7 +11,10 @@ use iriebook::{utilities::editorial::AcceptanceState, utilities::translation_cha
 use std::sync::{Arc, atomic::Ordering};
 
 use super::{
-    service::{ApplyOutcome, AutoRun, TranslationAutoService, metadata_is_untranslated},
+    service::{
+        ApplyOutcome, AutoRun, AutoTranslationPolicy, TranslationAutoService,
+        metadata_is_untranslated, resolve_intent,
+    },
     types::*,
 };
 
@@ -31,7 +34,7 @@ enum PlanDecision {
 impl TranslationAutoService {
     pub(super) async fn drive(
         self: Arc<Self>,
-        request: AutoTranslationStartRequest,
+        request: AutoTranslationRequest,
         run: Arc<AutoRun>,
         preview: AutoTranslationPreviewView,
         connection: String,
@@ -43,6 +46,7 @@ impl TranslationAutoService {
             .filter(|chapter| chapter.action == "blocked" || is_candidate_label(&chapter.action))
             .cloned()
             .collect();
+        let policy = resolve_intent(&request.intent);
         let total = order.len() as u32;
         let mut accepted = Vec::new();
         let mut skipped = Vec::new();
@@ -138,6 +142,7 @@ impl TranslationAutoService {
             match self
                 .run_chapter(
                     &request,
+                    &policy,
                     &run,
                     &progress,
                     &chapter,
@@ -306,7 +311,8 @@ impl TranslationAutoService {
     #[allow(clippy::too_many_arguments)]
     async fn run_chapter(
         &self,
-        request: &AutoTranslationStartRequest,
+        request: &AutoTranslationRequest,
+        policy: &AutoTranslationPolicy,
         run: &Arc<AutoRun>,
         progress: &AutoProgressSink,
         chapter: &AutoTranslationChapterView,
@@ -398,7 +404,7 @@ impl TranslationAutoService {
         // A named chapter the operator asked to redraft is a replacement, not a no-op. Its old
         // acceptance is not carried over: the new draft is applied and stays unaccepted.
         let redo_current =
-            request.chapter.as_deref() == Some(chapter.id.as_str()) && request.include_existing;
+            policy.chapter.as_deref() == Some(chapter.id.as_str()) && policy.include_existing;
         if acceptance == AcceptanceState::Current && !redo_current {
             return Ok(ChapterStep::Skipped(chapter_result(
                 chapter,
@@ -447,14 +453,14 @@ impl TranslationAutoService {
                     &request.book_path,
                     id,
                     &assembled.text,
-                    request.include_existing,
-                    request.accept,
+                    policy.include_existing,
+                    policy.accept,
                     redo_current,
                 )?;
                 Ok(applied_step(outcome, chapter))
             }
             "resume" | "plan" => {
-                if !request.include_existing && has_existing_text {
+                if !policy.include_existing && has_existing_text {
                     bail!(
                         "Chapter '{}' now contains saved text; refusing to overwrite it",
                         chapter.heading.as_deref().unwrap_or(&chapter.id)
@@ -551,8 +557,8 @@ impl TranslationAutoService {
                             &request.book_path,
                             id,
                             &assembled.text,
-                            request.include_existing,
-                            request.accept,
+                            policy.include_existing,
+                            policy.accept,
                             redo_current,
                         )?;
                         Ok(applied_step(applied, chapter))
@@ -586,7 +592,7 @@ impl TranslationAutoService {
 
     fn plan_chapter(
         &self,
-        request: &AutoTranslationStartRequest,
+        request: &AutoTranslationRequest,
         chapter: &AutoTranslationChapterView,
         connection: &str,
     ) -> Result<PlanDecision> {
@@ -619,7 +625,7 @@ impl TranslationAutoService {
     #[allow(clippy::too_many_arguments)]
     async fn run_operation(
         &self,
-        request: &AutoTranslationStartRequest,
+        request: &AutoTranslationRequest,
         run: &Arc<AutoRun>,
         progress: &AutoProgressSink,
         chapter: &AutoTranslationChapterView,

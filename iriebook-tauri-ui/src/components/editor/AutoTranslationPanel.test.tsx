@@ -98,7 +98,7 @@ let finishedListener: ((event: { payload: AutoTranslationOutcomeView }) => void)
 let failedListener: ((event: { payload: { book_path: string; error: string } }) => void) | null = null;
 
 function Host() {
-  const auto = useTranslationAuto("/edition/manuscript.md", "/library", true, "revision-1");
+  const auto = useTranslationAuto("/edition/manuscript.md", "/library", true, "revision-1", { kind: "book" });
   return <AutoTranslationPanel auto={auto} dirty={false} pending={false} busy={false} />;
 }
 
@@ -146,9 +146,7 @@ describe("AutoTranslationPanel", () => {
     await waitFor(() => expect(mocked.translationAutoStart).toHaveBeenCalledWith({
       book_path: "/edition/manuscript.md",
       library_path: "/library",
-      include_existing: false,
-      chapter: null,
-      accept: true,
+      intent: { kind: "translate_remaining", include_existing: false },
     }));
   });
 
@@ -156,12 +154,11 @@ describe("AutoTranslationPanel", () => {
     const user = userEvent.setup();
     panel();
     await user.click(await screen.findByRole("checkbox"));
-    await waitFor(() => expect(mocked.translationAutoPreview).toHaveBeenCalledWith(
-      "/edition/manuscript.md",
-      "/library",
-      true,
-      null,
-    ));
+    await waitFor(() => expect(mocked.translationAutoPreview).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      intent: { kind: "translate_remaining", include_existing: true },
+    }));
   });
 
   it("renders live progress and stops the active run", async () => {

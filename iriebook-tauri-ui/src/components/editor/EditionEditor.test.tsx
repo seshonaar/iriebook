@@ -74,9 +74,7 @@ describe("mounted bilingual chapter presentation", () => {
     await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
       book_path: "/edition/manuscript.md",
       library_path: "/library",
-      include_existing: true,
-      chapter: "meta",
-      accept: false,
+      intent: { kind: "draft_chapter", chapter: "meta" },
     }));
   });
 
@@ -511,9 +509,7 @@ describe("mounted bilingual chapter presentation", () => {
     await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
       book_path: "/edition/manuscript.md",
       library_path: "/library",
-      include_existing: true,
-      chapter: "c0",
-      accept: false,
+      intent: { kind: "draft_chapter", chapter: "c0" },
     }));
   });
 
@@ -547,9 +543,7 @@ describe("mounted bilingual chapter presentation", () => {
     await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
       book_path: "/edition/manuscript.md",
       library_path: "/library",
-      include_existing: true,
-      chapter: "c0",
-      accept: false,
+      intent: { kind: "draft_chapter", chapter: "c0" },
     }));
     expect(screen.queryByText("editor.draftWithAi.confirmTitle")).not.toBeInTheDocument();
   });
@@ -656,16 +650,16 @@ describe("mounted bilingual chapter presentation", () => {
 
     const panel = await screen.findByTestId("auto-translation");
     expect(panel).toBeVisible();
-    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith(
-      "/edition/manuscript.md", "/library", false, null,
-    ));
+    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      intent: { kind: "translate_remaining", include_existing: false },
+    }));
     fireEvent.click(within(panel).getByRole("button", { name: "translation.auto.start" }));
     await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
       book_path: "/edition/manuscript.md",
       library_path: "/library",
-      include_existing: false,
-      chapter: null,
-      accept: true,
+      intent: { kind: "translate_remaining", include_existing: false },
     }));
   });
 

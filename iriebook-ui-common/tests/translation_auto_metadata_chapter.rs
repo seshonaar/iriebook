@@ -21,7 +21,7 @@ use iriebook::{
 };
 use iriebook_ui_common::{
     editorial_sessions::{EditorialIntent, EditorialSessions},
-    translation_auto::{AutoTranslationStartRequest, TranslationAutoService},
+    translation_auto::{AutoTranslationIntent, AutoTranslationRequest, TranslationAutoService},
     translation_generation::{TranslationGenerationService, production_manager},
 };
 use std::sync::{Arc, Mutex};
@@ -169,18 +169,19 @@ impl Fixture {
             .clone()
     }
 
-    fn request(
-        &self,
-        include_existing: bool,
-        chapter: Option<String>,
-        accept: bool,
-    ) -> AutoTranslationStartRequest {
-        AutoTranslationStartRequest {
+    fn book_request(&self, include_existing: bool) -> AutoTranslationRequest {
+        AutoTranslationRequest {
             book_path: self.book(),
             library_path: self.library(),
-            include_existing,
-            chapter,
-            accept,
+            intent: AutoTranslationIntent::TranslateRemaining { include_existing },
+        }
+    }
+
+    fn draft_request(&self, chapter: String) -> AutoTranslationRequest {
+        AutoTranslationRequest {
+            book_path: self.book(),
+            library_path: self.library(),
+            intent: AutoTranslationIntent::DraftChapter { chapter },
         }
     }
 }
@@ -189,10 +190,7 @@ impl Fixture {
 fn a_book_wide_preview_includes_the_untranslated_metadata_chapter() {
     let fixture = Fixture::new();
     let metadata_id = fixture.metadata().to_string();
-    let preview = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
 
     assert_eq!(preview.total_chapters, 3, "{preview:?}");
     assert_eq!(preview.candidates, 3, "{preview:?}");
@@ -239,7 +237,7 @@ async fn a_book_wide_run_drafts_metadata_and_never_accepts_it() {
     fixture
         .auto
         .start(
-            fixture.request(true, None, true),
+            fixture.book_request(true),
             Arc::new(|_| {}),
             Box::new(move |result| {
                 let _ = sender.send(result);
@@ -293,12 +291,7 @@ async fn a_scoped_metadata_draft_runs_only_that_chapter_and_stays_unaccepted() {
     let metadata_id = fixture.metadata().to_string();
     let preview = fixture
         .auto
-        .preview(
-            &fixture.book(),
-            &fixture.library(),
-            true,
-            Some(&metadata_id),
-        )
+        .preview(&fixture.draft_request(metadata_id.clone()))
         .unwrap();
     assert_eq!(preview.total_chapters, 1, "{preview:?}");
     assert_eq!(preview.candidates, 1, "{preview:?}");
@@ -308,7 +301,7 @@ async fn a_scoped_metadata_draft_runs_only_that_chapter_and_stays_unaccepted() {
     fixture
         .auto
         .start(
-            fixture.request(true, Some(metadata_id.clone()), false),
+            fixture.draft_request(metadata_id.clone()),
             Arc::new(|_| {}),
             Box::new(move |result| {
                 let _ = sender.send(result);

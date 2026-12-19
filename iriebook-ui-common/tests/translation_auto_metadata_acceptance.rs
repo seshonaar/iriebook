@@ -35,7 +35,8 @@ use iriebook::{
 use iriebook_ui_common::{
     editorial_sessions::{EditorialIntent, EditorialSessions},
     translation_auto::{
-        AutoTranslationOutcomeView, AutoTranslationStartRequest, TranslationAutoService,
+        AutoTranslationIntent, AutoTranslationOutcomeView, AutoTranslationRequest,
+        TranslationAutoService,
     },
     translation_generation::{TranslationGenerationService, production_manager},
 };
@@ -211,18 +212,19 @@ impl Fixture {
             .acceptance_state()
     }
 
-    fn request(
-        &self,
-        include_existing: bool,
-        chapter: Option<String>,
-        accept: bool,
-    ) -> AutoTranslationStartRequest {
-        AutoTranslationStartRequest {
+    fn book_request(&self, include_existing: bool) -> AutoTranslationRequest {
+        AutoTranslationRequest {
             book_path: self.book(),
             library_path: self.library(),
-            include_existing,
-            chapter,
-            accept,
+            intent: AutoTranslationIntent::TranslateRemaining { include_existing },
+        }
+    }
+
+    fn draft_request(&self, chapter: String) -> AutoTranslationRequest {
+        AutoTranslationRequest {
+            book_path: self.book(),
+            library_path: self.library(),
+            intent: AutoTranslationIntent::DraftChapter { chapter },
         }
     }
 
@@ -267,10 +269,7 @@ impl Fixture {
     }
 }
 
-async fn run(
-    fixture: &Fixture,
-    request: AutoTranslationStartRequest,
-) -> AutoTranslationOutcomeView {
+async fn run(fixture: &Fixture, request: AutoTranslationRequest) -> AutoTranslationOutcomeView {
     let (sender, receiver) = tokio::sync::oneshot::channel();
     fixture
         .auto
@@ -318,10 +317,7 @@ fn assert_draft_is_metadata_projection(fixture: &Fixture) {
 fn a_book_wide_preview_counts_the_metadata_chapter_as_a_candidate() {
     let fixture = Fixture::new();
     let metadata = fixture.metadata().to_string();
-    let preview = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
 
     assert_eq!(preview.total_chapters, 3, "{preview:?}");
     assert_eq!(preview.candidates, 3, "{preview:?}");
@@ -348,7 +344,7 @@ async fn a_book_wide_run_drafts_metadata_and_never_accepts_it() {
     let before = fixture.publication_files();
     assert_eq!(fixture.metadata_acceptance(), AcceptanceState::NotAccepted);
 
-    let outcome = run(&fixture, fixture.request(false, None, true)).await;
+    let outcome = run(&fixture, fixture.book_request(false)).await;
     assert_eq!(outcome.state, "completed", "{outcome:?}");
     assert_eq!(
         outcome.accepted_count, 2,
@@ -389,26 +385,21 @@ async fn a_book_wide_run_drafts_metadata_and_never_accepts_it() {
 }
 
 #[tokio::test]
-async fn a_scoped_metadata_run_is_the_only_work_and_accept_true_is_still_not_acceptance() {
+async fn a_metadata_chapter_draft_is_the_only_work_and_is_never_acceptance() {
     let fixture = Fixture::new();
     let metadata = fixture.metadata().to_string();
     let before = fixture.publication_files();
 
     let preview = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), false, Some(&metadata))
+        .preview(&fixture.draft_request(metadata.clone()))
         .unwrap();
     assert_eq!(preview.total_chapters, 1, "{preview:?}");
     assert_eq!(preview.candidates, 1, "{preview:?}");
     assert_eq!(preview.chapters[0].id, metadata);
 
-    // The editor's Draft with AI sends accept=false, but the service must not
-    // publish metadata files even if a caller asks to accept.
-    let outcome = run(
-        &fixture,
-        fixture.request(false, Some(metadata.clone()), true),
-    )
-    .await;
+    // DraftChapter never accepts, and metadata files remain unpublished.
+    let outcome = run(&fixture, fixture.draft_request(metadata.clone())).await;
     assert_eq!(outcome.state, "completed", "{outcome:?}");
     assert_eq!(outcome.accepted_count, 0, "{outcome:?}");
     assert_eq!(outcome.applied_count, 1, "{outcome:?}");
@@ -430,10 +421,7 @@ async fn a_human_metadata_draft_survives_unless_the_run_opts_in() {
     fixture.save_metadata(human.clone());
     let before = fixture.publication_files();
 
-    let preview = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
     let row = preview
         .chapters
         .iter()
@@ -442,7 +430,7 @@ async fn a_human_metadata_draft_survives_unless_the_run_opts_in() {
     assert_eq!(row.action, "skip_existing", "{row:?}");
     assert!(row.has_text, "{row:?}");
 
-    let outcome = run(&fixture, fixture.request(false, None, true)).await;
+    let outcome = run(&fixture, fixture.book_request(false)).await;
     assert_eq!(outcome.state, "completed", "{outcome:?}");
     assert_eq!(outcome.accepted_count, 2, "{outcome:?}");
     assert_eq!(outcome.applied_count, 0, "{outcome:?}");
@@ -465,7 +453,7 @@ async fn a_human_metadata_draft_survives_unless_the_run_opts_in() {
     assert_publication_files_unchanged(&fixture, &before);
 
     // Explicitly opting in may replace the draft, but still does not accept it.
-    let outcome = run(&fixture, fixture.request(true, None, true)).await;
+    let outcome = run(&fixture, fixture.book_request(true)).await;
     assert_eq!(outcome.state, "completed", "{outcome:?}");
     assert_eq!(outcome.applied_count, 1, "{outcome:?}");
     assert_eq!(fixture.metadata_acceptance(), AcceptanceState::NotAccepted);
@@ -479,7 +467,7 @@ async fn accepting_the_metadata_draft_by_hand_still_publishes_all_four_files() {
     let metadata = fixture.metadata().to_string();
     let before = fixture.publication_files();
 
-    let outcome = run(&fixture, fixture.request(true, Some(metadata), false)).await;
+    let outcome = run(&fixture, fixture.draft_request(metadata)).await;
     assert_eq!(outcome.state, "completed", "{outcome:?}");
     assert_eq!(outcome.applied_count, 1, "{outcome:?}");
     assert_eq!(fixture.metadata_acceptance(), AcceptanceState::NotAccepted);

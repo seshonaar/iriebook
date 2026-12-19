@@ -37,6 +37,30 @@ struct PreviewTarget<'a> {
     source_projection: bool,
 }
 
+/// Core-owned policy for one auto-translation intent. Preview, start and the chapter loop
+/// all read these resolved decisions; presentation never supplies them.
+#[derive(Debug, Clone)]
+pub(super) struct AutoTranslationPolicy {
+    pub(super) chapter: Option<String>,
+    pub(super) include_existing: bool,
+    pub(super) accept: bool,
+}
+
+pub(super) fn resolve_intent(intent: &AutoTranslationIntent) -> AutoTranslationPolicy {
+    match intent {
+        AutoTranslationIntent::TranslateRemaining { include_existing } => AutoTranslationPolicy {
+            chapter: None,
+            include_existing: *include_existing,
+            accept: true,
+        },
+        AutoTranslationIntent::DraftChapter { chapter } => AutoTranslationPolicy {
+            chapter: Some(chapter.clone()),
+            include_existing: true,
+            accept: false,
+        },
+    }
+}
+
 pub(super) struct AutoRun {
     pub(super) run_id: String,
     pub(super) book_path: String,
@@ -107,13 +131,10 @@ impl TranslationAutoService {
 
     /// Read the edition and its attempts without changing anything. This opens the shared
     /// editor session if needed, so the counts and the run see the same checkpoint.
-    pub fn preview(
-        &self,
-        book_path: &str,
-        library_path: &str,
-        include_existing: bool,
-        chapter: Option<&str>,
-    ) -> Result<AutoTranslationPreviewView> {
+    pub fn preview(&self, request: &AutoTranslationRequest) -> Result<AutoTranslationPreviewView> {
+        let book_path = request.book_path.as_str();
+        let library_path = request.library_path.as_str();
+        let policy = resolve_intent(&request.intent);
         self.ensure_active_library(library_path)?;
         let edition = edition_folder(book_path)?;
         let session = self.sessions.open(&edition)?;
@@ -124,7 +145,11 @@ impl TranslationAutoService {
         // One neutral target list; manuscript and metadata differ only in the facts below.
         let mut targets = Vec::new();
         for (index, text) in session.saved.chapters.iter().enumerate() {
-            if chapter.is_some_and(|scope| scope != text.id.to_string()) {
+            if policy
+                .chapter
+                .as_deref()
+                .is_some_and(|scope| scope != text.id.to_string())
+            {
                 continue;
             }
             let record = session
@@ -152,7 +177,11 @@ impl TranslationAutoService {
             session.saved.metadata.as_ref(),
         ) {
             let id = record.id.to_string();
-            if chapter.is_none() || chapter == Some(id.as_str()) {
+            if policy
+                .chapter
+                .as_deref()
+                .is_none_or(|scope| scope == id.as_str())
+            {
                 targets.push(PreviewTarget {
                     id: record.id,
                     heading: Some("Metadata".to_owned()),
@@ -212,8 +241,8 @@ impl TranslationAutoService {
             };
             let action = chapter_action(
                 &fact,
-                include_existing,
-                chapter.is_some_and(|scope| scope == id),
+                policy.include_existing,
+                policy.chapter.as_deref() == Some(id.as_str()),
             );
             let action_label = action.label();
             match action {
@@ -337,16 +366,11 @@ impl TranslationAutoService {
     /// sequence, cancellation, and durable reads.
     pub fn start(
         self: &Arc<Self>,
-        request: AutoTranslationStartRequest,
+        request: AutoTranslationRequest,
         progress: AutoProgressSink,
         finish: AutoFinishSink,
     ) -> Result<String> {
-        let preview = self.preview(
-            &request.book_path,
-            &request.library_path,
-            request.include_existing,
-            request.chapter.as_deref(),
-        )?;
+        let preview = self.preview(&request)?;
         ensure!(
             preview.can_start,
             preview

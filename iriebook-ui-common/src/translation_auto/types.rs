@@ -103,19 +103,29 @@ pub struct AutoTranslationOutcomeView {
     pub error: Option<String>,
 }
 
+/// What the person asked auto-translation to do. Presentation chooses one of these
+/// intents; the manager owns scope, acceptance and every other policy derived from it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AutoTranslationIntent {
+    /// Walk every remaining chapter in publication order and accept manuscript chapters.
+    /// Metadata is still drafted but never auto-accepted.
+    TranslateRemaining {
+        /// Explicit user opt-in to replace saved text that is not a completed, matching
+        /// generation result. The default keeps every existing or edited chapter untouched.
+        include_existing: bool,
+    },
+    /// Draft only this chapter. The draft is applied for review and never accepted, so
+    /// learned knowledge is never taught by machine text alone.
+    DraftChapter { chapter: String },
+}
+
 #[derive(Debug, Clone, Deserialize, Type)]
 #[serde(deny_unknown_fields)]
-pub struct AutoTranslationStartRequest {
+pub struct AutoTranslationRequest {
     pub book_path: String,
     pub library_path: String,
-    /// Explicit opt-in to replace saved text that is not a completed, matching generation
-    /// result. The default keeps every existing or edited chapter untouched.
-    pub include_existing: bool,
-    /// Restrict the run to one chapter. Absent means the whole book's remaining chapters.
-    pub chapter: Option<String>,
-    /// Whether an applied draft also becomes the accepted translation. A scoped draft leaves
-    /// acceptance to the editor, so learned knowledge is never taught by machine text alone.
-    pub accept: bool,
+    pub intent: AutoTranslationIntent,
 }
 
 #[derive(Debug, Clone, Serialize, Type, Event)]

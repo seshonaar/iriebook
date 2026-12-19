@@ -2,24 +2,43 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
   events,
+  type AutoTranslationIntent,
   type AutoTranslationOutcomeView,
   type AutoTranslationPreviewView,
   type AutoTranslationProgressView,
 } from "../bindings";
 
+/** The two presentation gestures that select a core auto-translation intent. */
+export type AutoTranslationScope =
+  | { kind: "book" }
+  | { kind: "chapter_draft"; chapter: string };
+
+function intentFor(
+  kind: AutoTranslationScope["kind"],
+  chapter: string | null,
+  includeExisting: boolean,
+): AutoTranslationIntent | null {
+  if (kind === "book") {
+    return { kind: "translate_remaining", include_existing: includeExisting };
+  }
+  return chapter ? { kind: "draft_chapter", chapter } : null;
+}
+
 /**
  * The run is backend-owned. This hook only remembers the latest durable preview, progress
- * event, and terminal outcome; it never predicts a chapter's fate or drives a loop. Passing
- * `chapter` scopes the preview and start to that one chapter (Draft with AI); book-wide
- * auto-translation must call it without a chapter scope.
+ * event, and terminal outcome; it never predicts a chapter's fate or drives a loop. The
+ * caller selects one of the two closed intents; acceptance, scope resolution and every
+ * other policy are decided by the manager, never here.
  */
 export function useTranslationAuto(
   bookPath: string,
   libraryPath: string,
   enabled: boolean,
   revision: string,
-  chapter?: string,
+  scope: AutoTranslationScope,
 ) {
+  const scopeKind = scope.kind;
+  const chapterId = scope.kind === "chapter_draft" ? scope.chapter : null;
   const [preview, setPreview] = useState<AutoTranslationPreviewView | null>(null);
   const [progress, setProgress] = useState<AutoTranslationProgressView | null>(null);
   const [outcome, setOutcome] = useState<AutoTranslationOutcomeView | null>(null);
@@ -34,8 +53,14 @@ export function useTranslationAuto(
   includeExistingRef.current = includeExisting;
 
   const loadPreview = useCallback(async (overwrite: boolean) => {
+    const intent = intentFor(scopeKind, chapterId, overwrite);
+    if (!intent) return null;
     const sequence = ++previewSequence.current;
-    const result = await commands.translationAutoPreview(bookPath, libraryPath, overwrite, chapter ?? null);
+    const result = await commands.translationAutoPreview({
+      book_path: bookPath,
+      library_path: libraryPath,
+      intent,
+    });
     if (sequence !== previewSequence.current) return null;
     if (result.status === "error") {
       setError(result.error);
@@ -44,7 +69,7 @@ export function useTranslationAuto(
     setError(null);
     setPreview(result.data);
     return result.data;
-  }, [bookPath, libraryPath, chapter]);
+  }, [bookPath, libraryPath, scopeKind, chapterId]);
 
   useEffect(() => {
     if (!enabled || !libraryPath || running) return;
@@ -109,7 +134,9 @@ export function useTranslationAuto(
     };
   }, [bookPath, enabled, loadPreview]);
 
-  const start = useCallback(async (accept = true) => {
+  const start = useCallback(async () => {
+    const intent = intentFor(scopeKind, chapterId, includeExistingRef.current);
+    if (!intent) return null;
     setBusy(true);
     setError(null);
     setOutcome(null);
@@ -117,9 +144,7 @@ export function useTranslationAuto(
     const result = await commands.translationAutoStart({
       book_path: bookPath,
       library_path: libraryPath,
-      include_existing: includeExistingRef.current,
-      chapter: chapter ?? null,
-      accept,
+      intent,
     });
     setBusy(false);
     if (result.status === "error") {
@@ -134,7 +159,7 @@ export function useTranslationAuto(
       setRunning(true);
     }
     return result.data;
-  }, [bookPath, libraryPath, chapter]);
+  }, [bookPath, libraryPath, scopeKind, chapterId]);
 
   const cancel = useCallback(async () => {
     if (!runId.current) return;
@@ -143,11 +168,12 @@ export function useTranslationAuto(
   }, [bookPath]);
 
   const chooseIncludeExisting = useCallback((value: boolean) => {
+    if (scopeKind !== "book") return;
     includeExistingRef.current = value;
     setIncludeExisting(value);
     setOutcome(null);
     void loadPreview(value);
-  }, [loadPreview]);
+  }, [loadPreview, scopeKind]);
 
   return {
     preview,

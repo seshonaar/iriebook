@@ -5,7 +5,7 @@
 
 use crate::state::AppStateHolder;
 use iriebook_ui_common::translation_auto::{
-    AutoTranslationPreviewView, AutoTranslationProgressView, AutoTranslationStartRequest,
+    AutoTranslationPreviewView, AutoTranslationProgressView, AutoTranslationRequest,
     TranslationAutoFailedEvent, TranslationAutoFinishedEvent, TranslationAutoProgressEvent,
 };
 use tauri::State;
@@ -23,19 +23,11 @@ fn app_state(
 #[specta::specta]
 pub fn translation_auto_preview(
     state: State<'_, AppStateHolder>,
-    book_path: String,
-    library_path: String,
-    include_existing: bool,
-    chapter: Option<String>,
+    request: AutoTranslationRequest,
 ) -> Result<AutoTranslationPreviewView, String> {
     app_state(&state)?
         .translation_auto()
-        .preview(
-            &book_path,
-            &library_path,
-            include_existing,
-            chapter.as_deref(),
-        )
+        .preview(&request)
         .map_err(|error| format!("{error:#}"))
 }
 
@@ -46,7 +38,7 @@ pub fn translation_auto_preview(
 pub async fn translation_auto_start(
     app: tauri::AppHandle,
     state: State<'_, AppStateHolder>,
-    request: AutoTranslationStartRequest,
+    request: AutoTranslationRequest,
 ) -> Result<String, String> {
     let service = app_state(&state)?.translation_auto();
     let book_path = request.book_path.clone();

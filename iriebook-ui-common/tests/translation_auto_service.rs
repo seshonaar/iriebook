@@ -16,7 +16,7 @@ use iriebook::{
 };
 use iriebook_ui_common::{
     editorial_sessions::{EditorialIntent, EditorialSessions},
-    translation_auto::{AutoTranslationStartRequest, TranslationAutoService},
+    translation_auto::{AutoTranslationIntent, AutoTranslationRequest, TranslationAutoService},
     translation_generation::{
         GenerationStartRequest, TranslationGenerationService, production_manager,
     },
@@ -182,13 +182,19 @@ impl Fixture {
         );
     }
 
-    fn request(&self) -> AutoTranslationStartRequest {
-        AutoTranslationStartRequest {
+    fn book_request(&self, include_existing: bool) -> AutoTranslationRequest {
+        AutoTranslationRequest {
             book_path: self.book(),
             library_path: self.library(),
-            include_existing: false,
-            chapter: None,
-            accept: true,
+            intent: AutoTranslationIntent::TranslateRemaining { include_existing },
+        }
+    }
+
+    fn draft_request(&self, chapter: String) -> AutoTranslationRequest {
+        AutoTranslationRequest {
+            book_path: self.book(),
+            library_path: self.library(),
+            intent: AutoTranslationIntent::DraftChapter { chapter },
         }
     }
 }
@@ -196,10 +202,7 @@ impl Fixture {
 #[test]
 fn preview_plans_empty_unaccepted_chapters() {
     let fixture = Fixture::new();
-    let preview = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
     assert!(preview.can_start, "{preview:?}");
     assert_eq!(preview.total_chapters, 2);
     assert_eq!(preview.candidates, 2);
@@ -213,10 +216,7 @@ fn preview_plans_empty_unaccepted_chapters() {
 fn accepted_chapters_are_not_candidates() {
     let fixture = Fixture::new();
     fixture.accept_chapter(0, "## One\nAccepted first chapter.\n");
-    let preview = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
     assert_eq!(preview.accepted_current, 1);
     assert_eq!(preview.candidates, 1);
     assert_eq!(preview.needs_plan, 1);
@@ -228,19 +228,13 @@ fn existing_text_is_preserved_until_the_operator_opts_in() {
     fixture.accept_chapter(0, "## One\nAccepted first chapter.\n");
     fixture.save_chapter(1, "## Two\nA human draft that must survive.\n");
 
-    let safe = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let safe = fixture.auto.preview(&fixture.book_request(false)).unwrap();
     assert_eq!(safe.skipped_existing, 1);
     assert_eq!(safe.candidates, 0);
     assert!(!safe.can_start);
     assert_eq!(safe.block_code.as_deref(), Some("nothing"));
 
-    let overwrite = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), true, None)
-        .unwrap();
+    let overwrite = fixture.auto.preview(&fixture.book_request(true)).unwrap();
     assert_eq!(overwrite.skipped_existing, 0);
     assert_eq!(overwrite.candidates, 1);
     assert_eq!(overwrite.needs_plan, 1);
@@ -261,10 +255,7 @@ fn unsaved_editor_input_blocks_the_run() {
         )
         .unwrap();
 
-    let preview = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
     assert!(preview.dirty);
     assert!(!preview.can_start);
     assert_eq!(preview.block_code.as_deref(), Some("dirty"));
@@ -277,7 +268,7 @@ async fn a_book_wide_run_plans_translates_applies_and_accepts() {
     let run_id = fixture
         .auto
         .start(
-            fixture.request(),
+            fixture.book_request(false),
             Arc::new(|_| {}),
             Box::new(move |result| {
                 let _ = sender.send(result);
@@ -300,21 +291,18 @@ async fn a_book_wide_run_plans_translates_applies_and_accepts() {
                 == iriebook::utilities::editorial::AcceptanceState::Current),
         "both chapters must be current after the run"
     );
-    let preview = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
     assert_eq!(preview.accepted_current, 2);
     assert_eq!(preview.candidates, 0);
 }
 
 #[tokio::test]
-async fn a_scoped_run_drafts_only_the_requested_chapter() {
+async fn a_chapter_draft_applies_only_the_requested_chapter_without_accepting() {
     let fixture = Fixture::new();
     let chapter = fixture.chapter(0).to_string();
     let preview = fixture
         .auto
-        .preview(&fixture.book(), &fixture.library(), true, Some(&chapter))
+        .preview(&fixture.draft_request(chapter.clone()))
         .unwrap();
     assert_eq!(preview.total_chapters, 1, "{preview:?}");
     assert_eq!(preview.candidates, 1);
@@ -325,10 +313,7 @@ async fn a_scoped_run_drafts_only_the_requested_chapter() {
     fixture
         .auto
         .start(
-            AutoTranslationStartRequest {
-                chapter: Some(chapter.clone()),
-                ..fixture.request()
-            },
+            fixture.draft_request(chapter.clone()),
             Arc::new(|_| {}),
             Box::new(move |result| {
                 let _ = sender.send(result);
@@ -337,7 +322,8 @@ async fn a_scoped_run_drafts_only_the_requested_chapter() {
         .unwrap();
     let outcome = receiver.await.unwrap().unwrap();
     assert_eq!(outcome.state, "completed", "{outcome:?}");
-    assert_eq!(outcome.accepted_count, 1, "{outcome:?}");
+    assert_eq!(outcome.applied_count, 1, "{outcome:?}");
+    assert_eq!(outcome.accepted_count, 0, "{outcome:?}");
 
     let view = fixture.sessions.open(&fixture.edition).unwrap();
     let acceptance = |index: usize| {
@@ -349,7 +335,7 @@ async fn a_scoped_run_drafts_only_the_requested_chapter() {
             .unwrap()
             .acceptance_state()
     };
-    assert_eq!(
+    assert_ne!(
         acceptance(0),
         iriebook::utilities::editorial::AcceptanceState::Current
     );
@@ -368,12 +354,7 @@ async fn a_scoped_draft_replaces_an_accepted_chapter_without_carrying_acceptance
     fixture
         .auto
         .start(
-            AutoTranslationStartRequest {
-                chapter: Some(chapter),
-                accept: false,
-                include_existing: true,
-                ..fixture.request()
-            },
+            fixture.draft_request(chapter),
             Arc::new(|_| {}),
             Box::new(move |result| {
                 let _ = sender.send(result);
@@ -431,10 +412,7 @@ async fn a_completed_attempt_is_reused_before_planning_again() {
         1
     );
 
-    let preview = fixture
-        .auto
-        .preview(&fixture.book(), &fixture.library(), false, None)
-        .unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
     assert_eq!(preview.reusable_completed, 1);
     assert_eq!(preview.needs_plan, 1);
     assert_eq!(preview.candidates, 2);
@@ -443,7 +421,7 @@ async fn a_completed_attempt_is_reused_before_planning_again() {
     fixture
         .auto
         .start(
-            fixture.request(),
+            fixture.book_request(false),
             Arc::new(|_| {}),
             Box::new(move |result| {
                 let _ = sender.send(result);
