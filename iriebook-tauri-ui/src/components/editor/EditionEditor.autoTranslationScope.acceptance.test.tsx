@@ -11,10 +11,12 @@ import {
 import { EditionEditor, type EditionEditorActions } from "./EditionEditor";
 
 /**
- * Acceptance for `62aab18` (book-wide auto translation stays unscoped while Draft
- * with AI remains chapter-scoped), contract docs/translation-editor-workflow.md
- * (`fd57589`). Headless UI acceptance against the real EditionEditor: command
- * fixtures pin the regression that sent chapter: currentChapter to the book panel.
+ * Acceptance for `777a3e5` (closed auto-translation manager intents), contract
+ * docs/translation-editor-workflow.md (`9390125`): the book panel selects
+ * translate_remaining with only the explicit overwrite choice, Draft with AI selects
+ * draft_chapter for the current chapter, and no request carries accept or top-level
+ * chapter scope. Supersedes the withdrawn `62aab18`/`5771c4b` scope-only check.
+ * Headless UI acceptance against the real EditionEditor with command fixtures.
  */
 
 function workspace(): EditorWorkspace {
@@ -140,19 +142,21 @@ describe("auto-translation scope acceptance", () => {
     vi.unstubAllGlobals();
   });
 
-  it("previews and starts the book-wide panel unscoped with every chapter, even on the second chapter", async () => {
+  it("previews and starts the book-wide panel as translate_remaining with every chapter, even on the second chapter", async () => {
     const scopedOnly = preview([chapterPlan("c1", "Two", 2)]);
     const entireBook = preview();
-    vi.mocked(commands.translationAutoPreview).mockImplementation(async (_book, _library, _overwrite, chapter) => ({
-      status: "ok", data: chapter === null ? entireBook : scopedOnly,
+    vi.mocked(commands.translationAutoPreview).mockImplementation(async request => ({
+      status: "ok", data: request.intent.kind === "translate_remaining" ? entireBook : scopedOnly,
     }));
     const actions = await renderEditor();
     fireEvent.click(screen.getByRole("button", { name: "Two" }));
     const panel = await openAutoPanel(actions);
 
-    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith(
-      "/edition/manuscript.md", "/library", false, null,
-    ));
+    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      intent: { kind: "translate_remaining", include_existing: false },
+    }));
     const plan = await within(panel).findByTestId("auto-translation-plan");
     expect(plan).toHaveTextContent("One");
     expect(plan).toHaveTextContent("Two");
@@ -161,49 +165,49 @@ describe("auto-translation scope acceptance", () => {
     await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
       book_path: "/edition/manuscript.md",
       library_path: "/library",
-      include_existing: false,
-      chapter: null,
-      accept: true,
+      intent: { kind: "translate_remaining", include_existing: false },
     }));
   });
 
-  it("keeps the overwrite option unscoped and carries it into the book-wide start", async () => {
+  it("keeps the overwrite option in the translate_remaining intent carried into the book-wide start", async () => {
     const actions = await renderEditor();
     const panel = await openAutoPanel(actions);
-    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith(
-      "/edition/manuscript.md", "/library", false, null,
-    ));
+    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      intent: { kind: "translate_remaining", include_existing: false },
+    }));
 
     fireEvent.click(within(panel).getByRole("checkbox"));
-    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith(
-      "/edition/manuscript.md", "/library", true, null,
-    ));
+    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      intent: { kind: "translate_remaining", include_existing: true },
+    }));
     await waitFor(() => expect(within(panel).getByRole("button", { name: "translation.auto.start" })).toBeEnabled());
     fireEvent.click(within(panel).getByRole("button", { name: "translation.auto.start" }));
     await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
       book_path: "/edition/manuscript.md",
       library_path: "/library",
-      include_existing: true,
-      chapter: null,
-      accept: true,
+      intent: { kind: "translate_remaining", include_existing: true },
     }));
   });
 
-  it("keeps Draft with AI scoped to the selected chapter with include_existing draft semantics", async () => {
+  it("keeps Draft with AI selecting the draft_chapter intent for the selected chapter", async () => {
     const actions = await renderEditor();
     fireEvent.click(screen.getByRole("button", { name: "Two" }));
+    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith({
+      book_path: "/edition/manuscript.md",
+      library_path: "/library",
+      intent: { kind: "draft_chapter", chapter: "c1" },
+    }));
     fireEvent.click(await screen.findByRole("button", { name: "editor.draftWithAi.action" }));
 
     await waitFor(() => expect(commands.translationAutoStart).toHaveBeenCalledWith({
       book_path: "/edition/manuscript.md",
       library_path: "/library",
-      include_existing: true,
-      chapter: "c1",
-      accept: false,
+      intent: { kind: "draft_chapter", chapter: "c1" },
     }));
-    await waitFor(() => expect(commands.translationAutoPreview).toHaveBeenCalledWith(
-      "/edition/manuscript.md", "/library", true, "c1",
-    ));
     expect(commands.translationAutoStart).toHaveBeenCalledTimes(1);
     expect(actions.current).not.toBeNull();
   });

@@ -4,9 +4,10 @@ import { commands, type EditorWorkspace } from "../../bindings";
 import { EditionEditor } from "./EditionEditor";
 
 /**
- * Acceptance for the visible half of `a263c32`: the Metadata chapter offers
- * Draft with AI, sends a scoped draft that cannot accept, and still presents
- * the explicit Accept action instead of the manuscript assessment tools.
+ * Acceptance for the visible metadata half of `a263c32`, updated for closed
+ * auto-translation intents at `777a3e5`: Draft with AI selects draft_chapter for the
+ * Metadata chapter; manager policy owns acceptance, while the explicit Accept action
+ * stays present and manuscript-only tools stay hidden.
  */
 function workspaceWithMetadata(): EditorWorkspace {
   const metadataText = [
@@ -105,9 +106,7 @@ describe("metadata AI drafting acceptance", () => {
       expect(commands.translationAutoStart).toHaveBeenCalledWith({
         book_path: "/edition/manuscript.md",
         library_path: "/library",
-        include_existing: true,
-        chapter: "meta",
-        accept: false,
+        intent: { kind: "draft_chapter", chapter: "meta" },
       }),
     );
   });
