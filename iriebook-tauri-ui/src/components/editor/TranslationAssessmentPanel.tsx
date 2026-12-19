@@ -35,11 +35,14 @@ export function TranslationAssessmentPanel({
   onNavigateLine,
   onWorkspace,
   onApplied,
+  onUndo,
+  onNextFinding,
   onBubbleShown,
   dismissed,
   onDismiss,
   onRestoreDismissed,
   toolbar,
+  previewHost,
 }: {
   ref?: Ref<TranslationAssessmentActions>;
   bookPath: string;
@@ -51,8 +54,12 @@ export function TranslationAssessmentPanel({
   onNavigate: (target: AssessmentNavigationTarget, findingId: string) => void;
   onNavigateLine: (side: "source" | "translation", target: MarkdownLineTarget) => void;
   onWorkspace: (workspace: EditorWorkspace, refused: boolean) => void;
-  /** Called after a correction was saved, so the surface can move to the next finding. */
-  onApplied?: (findingId: string) => void;
+  /** Called after a correction was saved, with the applied replacement's range in the new text. */
+  onApplied?: (findingId: string, target: AssessmentNavigationTarget | null) => void;
+  /** Undo the last applied correction through the editor's own history. */
+  onUndo?: () => void;
+  /** Move to the next finding only when the reviewer asks for it. */
+  onNextFinding?: () => void;
   /** The correction bubble changed size or appeared; keep the selected text in view. */
   onBubbleShown?: () => void;
   /** Findings the reviewer skipped. Their rows stay hidden and are not reviewed again. */
@@ -62,6 +69,8 @@ export function TranslationAssessmentPanel({
   /** Bring skipped findings back into the review queue. */
   onRestoreDismissed: () => void;
   toolbar?: { previewHost: HTMLElement; findingId: string };
+  /** Mount point for the applied-confirmation card while the correction bubble is closed. */
+  previewHost?: HTMLElement;
 }) {
   const { t } = useTranslation();
   const assessment = useTranslationAssessment(bookPath, libraryPath, chapterId, currentText, revision, !disabled);
@@ -73,12 +82,23 @@ export function TranslationAssessmentPanel({
     || latest?.status === "running"
     || latest?.status === "cancel_requested";
   const [previews, setPreviews] = useState<Record<string, AssessmentPreviewView>>({});
+  const [applied, setApplied] = useState<{ findingId: string; textAfter: string } | null>(null);
   // A preview describes one exact text. Once the editor buffer changes, the token must not be
   // offered for apply: the user previews again against what they are now looking at.
   useEffect(() => {
     setPreviews({});
     inFlight.current = null;
   }, [currentText]);
+  useEffect(() => {
+    setApplied(previous => previous && previous.textAfter !== currentText ? null : previous);
+  }, [currentText]);
+  useEffect(() => {
+    setApplied(null);
+  }, [chapterId]);
+  useEffect(() => {
+    if (!toolbar?.findingId) return;
+    setApplied(previous => previous && previous.findingId !== toolbar.findingId ? null : previous);
+  }, [toolbar?.findingId]);
   const start = useCallback(() => {
     if (!disabled && !assessment.busy && !running) void assessment.start();
   }, [assessment.start, assessment.busy, disabled, running]);
@@ -101,7 +121,16 @@ export function TranslationAssessmentPanel({
       const saved = result.workspace.chapters.find(chapter => chapter.id === chapterId);
       onWorkspace(result.workspace, result.state === "refused");
       if (saved) void assessment.reload(saved.text);
-      if (result.state === "applied") onApplied?.(finding.id);
+      if (result.state === "applied") {
+        const start = preview.navigation_start;
+        const replacement = preview.replacement;
+        const target = saved && start !== null && replacement !== null
+          && saved.text.slice(start, start + replacement.length) === replacement
+          ? { from: start, to: start + replacement.length, label: finding.target ?? finding.id }
+          : null;
+        if (saved) setApplied({ findingId: finding.id, textAfter: saved.text });
+        onApplied?.(finding.id, target);
+      }
     }
     setPreviews(previous => {
       const next = { ...previous };
@@ -229,10 +258,30 @@ export function TranslationAssessmentPanel({
   const reviewedBatches = report ? report.planned_batches - report.missing_batches.length : 0;
   const visibleFindings = report?.findings.filter(finding => !dismissed.has(finding.id)) ?? [];
   const dismissedHere = report ? report.findings.length - visibleFindings.length : 0;
+  const appliedCard = applied && previewHost && !toolbarFinding && createPortal(
+    <div data-testid="correction-applied-card"
+      className="mx-2 mt-2 rounded-lg border border-border bg-background p-3 text-base leading-relaxed text-foreground shadow-sm">
+      <p role="status" data-testid="correction-applied-state" data-apply-state="applied" className="font-medium">
+        {t("translation.assessment.applyState.applied")}
+      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <Button type="button" size="sm" variant="outline" className="text-sm" disabled={disabled}
+          onClick={() => { setApplied(null); onUndo?.(); }}>
+          {t("translation.assessment.undoCorrection")}
+        </Button>
+        {onNextFinding && visibleFindings.some(finding => finding.id !== applied.findingId) && (
+          <Button type="button" size="sm" className="text-sm" disabled={disabled}
+            onClick={() => { setApplied(null); onNextFinding(); }}>
+            {t("translation.assessment.nextFinding")}
+          </Button>
+        )}
+      </div>
+    </div>, previewHost);
 
   return (
     <section aria-label={t("translation.assessment.title")} data-testid="assessment-section" className="flex flex-col gap-3">
       {correctionBubble}
+      {appliedCard}
       <h3>{t("translation.assessment.forChapter")}</h3>
       {assessment.error && <p role="alert" className="text-destructive">{assessment.error}</p>}
 

@@ -39,12 +39,14 @@ interface MarkdownEditorProps {
   clearSelectionAt?: number;
   /** Incrementing value scrolls the current selection back into view after a layout shift. */
   revealSelectionAt?: number;
+  /** Incrementing value runs the editor's own undo command for an applied external edit. */
+  undoRequestAt?: number;
   toolbarPreviewRef?: Ref<HTMLDivElement>;
   scrollContainerRef?: Ref<HTMLElement | null>;
 }
 
 /** Replaceable Markdown widget. Persistence and chapter workflows stay in Rust. */
-export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, activeOverlayId, onOverlayActivate, reviewToggle, clearSelectionAt = 0, revealSelectionAt = 0, toolbarPreviewRef, scrollContainerRef }: MarkdownEditorProps) {
+export function MarkdownEditor({ documentKey, initialText, label, className, readOnly = false, paragraphNumbers = false, placeholder, onChange, target, externalText, overlays = [], overlaySide, activeOverlayId, onOverlayActivate, reviewToggle, clearSelectionAt = 0, revealSelectionAt = 0, undoRequestAt = 0, toolbarPreviewRef, scrollContainerRef }: MarkdownEditorProps) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
@@ -154,6 +156,16 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
       effects: clearMarkdownTarget.of(null),
     });
   }, [clearSelectionAt]);
+
+  const undoneAt = useRef(undoRequestAt);
+  useLayoutEffect(() => {
+    if (undoRequestAt === 0 || undoRequestAt === undoneAt.current) return;
+    undoneAt.current = undoRequestAt;
+    const editor = view.current;
+    if (!editor) return;
+    editor.focus();
+    undo(editor);
+  }, [undoRequestAt]);
 
   useLayoutEffect(() => {
     if (!view.current) return;

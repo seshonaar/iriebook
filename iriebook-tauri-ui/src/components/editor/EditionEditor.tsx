@@ -153,7 +153,14 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const revealSelection = useCallback(() => setRevealSelectionAt(value => value + 1), []);
   const [reviewVisible, setReviewVisible] = useState(readReviewVisible);
   const [reviewClearedAt, setReviewClearedAt] = useState(0);
-  const pendingAdvance = useRef<{ chapterId: string; snapshot: string; order: string[]; applied: string } | null>(null);
+  const [undoRequestAt, setUndoRequestAt] = useState(0);
+  const pendingApplied = useRef<{
+    chapterId: string;
+    snapshot: string;
+    target: AssessmentNavigationTarget | null;
+  } | null>(null);
+  const appliedQueue = useRef<{ chapterId: string; findingId: string; order: string[] } | null>(null);
+  const appliedNextRequested = useRef(false);
   const toggleReview = () => {
     const next = !reviewVisible;
     setReviewVisible(next);
@@ -322,37 +329,72 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
       {overlayDetail.suggested_text && <p>{t("editor.overlay.suggestion", { suggestion: overlayDetail.suggested_text })}</p>}
     </div>
   );
-  const advanceAfterApply = (findingId: string) => {
+  const selectNextAfterApplied = (spans?: OverlaySpan[]) => {
+    if (!chapter) return false;
+    const queue = appliedQueue.current;
+    if (!queue || queue.chapterId !== chapter.id) return false;
+    const fresh = (spans ?? overlays.view?.spans ?? []).filter(span =>
+      span.side === "translation" && span.kind === "finding" && !isDismissedFinding(span));
+    const next = queue.order.map(id => fresh.find(span => span.id === id)).find(Boolean)
+      ?? fresh.find(span => span.finding_id !== queue.findingId)
+      ?? fresh[0];
+    appliedQueue.current = null;
+    if (!next) return false;
+    setActiveOverlay(next);
+    setManuscriptTarget({ chapterId: chapter.id, side: "translation",
+      target: { from: next.start, to: next.end, label: overlayLabel(next, t) } });
+    return true;
+  };
+  const recordAppliedCorrection = (findingId: string, target: AssessmentNavigationTarget | null) => {
     if (!chapter) return;
     const index = reviewFindings.findIndex(span => span.finding_id === findingId);
     const order = index >= 0
       ? [...reviewFindings.slice(index + 1), ...reviewFindings.slice(0, index)].map(span => span.id)
       : reviewFindings.filter(span => span.finding_id !== findingId).map(span => span.id);
-    pendingAdvance.current = {
+    appliedQueue.current = { chapterId: chapter.id, findingId, order };
+    appliedNextRequested.current = false;
+    pendingApplied.current = {
       chapterId: chapter.id,
       snapshot: overlays.view?.translation_snapshot_id ?? "",
-      order,
-      applied: findingId,
+      target,
     };
+    setActiveOverlay(null);
   };
   useEffect(() => {
-    const pending = pendingAdvance.current;
+    const pending = pendingApplied.current;
     const view = overlays.view;
     if (!pending || !view || !chapter || chapter.id !== pending.chapterId) return;
     // Wait for the projection of the text that the apply saved, not the pre-apply ranges.
     if (view.translation_snapshot_id === pending.snapshot) return;
-    pendingAdvance.current = null;
-    const fresh = view.spans.filter(span => span.side === "translation" && span.kind === "finding"
-      && !isDismissedFinding(span));
-    const next = pending.order.map(id => fresh.find(span => span.id === id)).find(Boolean)
-      ?? fresh.find(span => span.finding_id !== pending.applied)
-      ?? fresh[0];
-    if (!next) return;
-    setActiveOverlay(next);
-    setManuscriptTarget({ chapterId: pending.chapterId, side: "translation",
-      target: { from: next.start, to: next.end, label: overlayLabel(next, t) } });
+    pendingApplied.current = null;
+    if (appliedNextRequested.current) {
+      appliedNextRequested.current = false;
+      if (selectNextAfterApplied(view.spans)) return;
+    }
+    setActiveOverlay(null);
+    if (pending.target) {
+      setManuscriptTarget({ chapterId: pending.chapterId, side: "translation", target: pending.target });
+    }
   }, [overlays.view, chapter, t, dismissedFindings]);
-  useEffect(() => { pendingAdvance.current = null; }, [chapter?.id]);
+  const requestNextFinding = () => {
+    if (!chapter) return;
+    if (pendingApplied.current) {
+      appliedNextRequested.current = true;
+      return;
+    }
+    selectNextAfterApplied();
+  };
+  const undoAppliedCorrection = () => {
+    pendingApplied.current = null;
+    appliedQueue.current = null;
+    appliedNextRequested.current = false;
+    setUndoRequestAt(value => value + 1);
+  };
+  useEffect(() => {
+    pendingApplied.current = null;
+    appliedQueue.current = null;
+    appliedNextRequested.current = false;
+  }, [chapter?.id]);
   // Skipping is local and immediate: no text changes, so unlike apply there is no new projection
   // to wait for. Move to the next finding in cyclic order, or close the bubble when none remain.
   const dismissFinding = (findingId: string) => {
@@ -944,6 +986,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                          reviewToggle={item.id === chapter.id ? reviewToggle : undefined}
                          clearSelectionAt={item.id === chapter.id ? reviewClearedAt : undefined}
                          revealSelectionAt={item.id === chapter.id ? revealSelectionAt : undefined}
+                         undoRequestAt={item.id === chapter.id ? undoRequestAt : undefined}
                          toolbarPreviewRef={item.id === chapter.id ? setTranslationPreview : undefined} />
                     </div>
                   </div>
@@ -998,7 +1041,10 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                         if (span) setActiveOverlay(span);
                         showManuscriptTarget(target, chapter.id);
                       }}
-                      onApplied={advanceAfterApply}
+                      onApplied={recordAppliedCorrection}
+                      onUndo={undoAppliedCorrection}
+                      onNextFinding={requestNextFinding}
+                      previewHost={translationPreview ?? undefined}
                       onBubbleShown={revealSelection}
                       onNavigateLine={(side, target) => showManuscriptTarget(target, chapter.id, side)}
                       onWorkspace={(workspace, refused) => {

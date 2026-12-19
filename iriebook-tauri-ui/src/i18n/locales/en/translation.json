@@ -184,6 +184,8 @@
     "after": "After",
     "suggestion": "Suggestion",
     "apply": "Apply correction",
+    "undoCorrection": "Undo correction",
+    "nextFinding": "Next finding",
     "dismiss": "Dismiss",
     "dismissFinding": "Dismiss finding: {{target}}",
     "dismissed": "Dismissed: {{count}}",

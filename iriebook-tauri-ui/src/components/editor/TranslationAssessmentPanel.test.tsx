@@ -12,10 +12,10 @@ const finding = {
   suggestion: "The lantern guttered.",
   applicability: "ready",
   target: "The lantern burned low.",
-  range_start: 23,
-  range_end: 45,
-  navigation_start: 23,
-  navigation_end: 45,
+  range_start: 21,
+  range_end: 44,
+  navigation_start: 21,
+  navigation_end: 44,
   context_matches: true,
   snapshot_id: "snapshot-current",
 };
@@ -163,14 +163,14 @@ describe("assessment panel", () => {
     expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("");
 
     fireEvent.click(within(ready).getByText("translation.assessment.navigate"));
-    expect(onNavigate).toHaveBeenCalledWith({ from: 23, to: 45, label: "The lantern burned low." }, "finding-ready");
+    expect(onNavigate).toHaveBeenCalledWith({ from: 21, to: 44, label: "The lantern burned low." }, "finding-ready");
   });
 
   it("previews an opaque token, applies through the returned workspace, records applied and offers the next item", async () => {
     vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
       status: "ok",
       data: { finding_id: finding.id, report_operation: "operation-1", state: "ready", token: "opaque-token", target: finding.target,
-        replacement: finding.suggestion, range_start: 23, range_end: 45, navigation_start: 23, navigation_end: 45,
+        replacement: finding.suggestion, range_start: 21, range_end: 44, navigation_start: 21, navigation_end: 44,
         context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
     });
     const saved = workspace();
@@ -179,38 +179,91 @@ describe("assessment panel", () => {
     });
     const onWorkspace = vi.fn();
     const onApplied = vi.fn();
-    render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
-      chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
-      revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()}
-      onWorkspace={onWorkspace} onApplied={onApplied} dismissed={new Set()} onDismiss={vi.fn()}
-      onRestoreDismissed={vi.fn()} />);
-    const row = await screen.findByTestId("assessment-finding-finding-ready");
-    fireEvent.click(within(row).getByText("translation.assessment.preview"));
-    await screen.findByTestId("assessment-preview-finding-ready");
-    fireEvent.click(screen.getByText("translation.assessment.apply"));
+    const onUndo = vi.fn();
+    const onNextFinding = vi.fn();
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    try {
+      render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
+        chapterId="chapter-1" currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"}
+        revision="revision-1" disabled={false} onNavigate={vi.fn()} onNavigateLine={vi.fn()}
+        onWorkspace={onWorkspace} onApplied={onApplied} onUndo={onUndo}
+        onNextFinding={onNextFinding} previewHost={host}
+        dismissed={new Set()} onDismiss={vi.fn()} onRestoreDismissed={vi.fn()} />);
+      const row = await screen.findByTestId("assessment-finding-finding-ready");
+      fireEvent.click(within(row).getByText("translation.assessment.preview"));
+      await screen.findByTestId("assessment-preview-finding-ready");
+      fireEvent.click(screen.getByText("translation.assessment.apply"));
 
-    await waitFor(() => expect(row).toHaveAttribute("data-apply-state", "applied"));
-    expect(onApplied).toHaveBeenCalledWith("finding-ready");
-    expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("translation.assessment.applyState.applied");
-    expect(commands.translationAssessmentApply).toHaveBeenCalledWith(
-      "/library/edition/manuscript.md",
-      "finding-ready",
-      "opaque-token",
-      "revision-1",
-      "One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n",
-    );
-    expect(onWorkspace).toHaveBeenCalledWith(saved, false);
-    await waitFor(() => expect(commands.translationAssessmentView).toHaveBeenLastCalledWith(
-      "/library/edition/manuscript.md", "/library", "chapter-1",
-      "One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n",
-    ));
+      await waitFor(() => expect(row).toHaveAttribute("data-apply-state", "applied"));
+      expect(onApplied).toHaveBeenCalledWith("finding-ready", { from: 21, to: 42, label: "The lantern burned low." });
+      expect(screen.getByTestId("assessment-finding-finding-ready-apply-state")).toHaveTextContent("translation.assessment.applyState.applied");
+      expect(commands.translationAssessmentApply).toHaveBeenCalledWith(
+        "/library/edition/manuscript.md",
+        "finding-ready",
+        "opaque-token",
+        "revision-1",
+        "One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n",
+      );
+      expect(onWorkspace).toHaveBeenCalledWith(saved, false);
+      expect(within(host).getByTestId("correction-applied-card"))
+        .toHaveTextContent("translation.assessment.applyState.applied");
+      expect(within(host).getByRole("button", { name: "translation.assessment.nextFinding" })).toBeVisible();
+      fireEvent.click(within(host).getByRole("button", { name: "translation.assessment.undoCorrection" }));
+      expect(onUndo).toHaveBeenCalledTimes(1);
+      expect(within(host).queryByTestId("correction-applied-card")).not.toBeInTheDocument();
+      await waitFor(() => expect(commands.translationAssessmentView).toHaveBeenLastCalledWith(
+        "/library/edition/manuscript.md", "/library", "chapter-1",
+        "One quiet sentence.\n\nThe lantern guttered.\n\nThree.\n",
+      ));
+    } finally {
+      host.remove();
+    }
+  });
+
+  it("keeps the confirmation while text arrives, hides Next finding when none remain, and clears on later edits", async () => {
+    vi.mocked(commands.translationAssessmentView).mockResolvedValue({ status: "ok", data: assessment({ findings: [finding] }) });
+    vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
+      status: "ok",
+      data: { finding_id: finding.id, report_operation: "operation-1", state: "ready", token: "opaque-token", target: finding.target,
+        replacement: finding.suggestion, range_start: 21, range_end: 44, navigation_start: 21, navigation_end: 44,
+        context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
+    });
+    vi.mocked(commands.translationAssessmentApply).mockResolvedValue({
+      status: "ok", data: { finding_id: finding.id, state: "applied", message: null, workspace: workspace() },
+    });
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const props = {
+      bookPath: "/library/edition/manuscript.md", libraryPath: "/library", chapterId: "chapter-1",
+      revision: "revision-1", disabled: false, onNavigate: vi.fn(), onNavigateLine: vi.fn(),
+      onWorkspace: vi.fn(), onUndo: vi.fn(), onNextFinding: vi.fn(), dismissed: new Set<string>(),
+      onDismiss: vi.fn(), onRestoreDismissed: vi.fn(), previewHost: host,
+    };
+    try {
+      const rendered = render(<TranslationAssessmentPanel {...props}
+        currentText={"One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"} />);
+      const row = await screen.findByTestId("assessment-finding-finding-ready");
+      fireEvent.click(within(row).getByText("translation.assessment.preview"));
+      await screen.findByTestId("assessment-preview-finding-ready");
+      fireEvent.click(screen.getByText("translation.assessment.apply"));
+      expect(await within(host).findByTestId("correction-applied-card"))
+        .toHaveTextContent("translation.assessment.applyState.applied");
+      expect(within(host).queryByRole("button", { name: "translation.assessment.nextFinding" })).not.toBeInTheDocument();
+
+      rendered.rerender(<TranslationAssessmentPanel {...props}
+        currentText={"One quiet sentence.\n\nThe lantern guttered. Edited.\n\nThree.\n"} />);
+      expect(within(host).queryByTestId("correction-applied-card")).not.toBeInTheDocument();
+    } finally {
+      host.remove();
+    }
   });
 
   it("drops a preview when the text changes so apply always matches what is on screen", async () => {
     vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
       status: "ok",
       data: { finding_id: finding.id, report_operation: "operation-1", state: "ready", token: "opaque-token", target: finding.target,
-        replacement: finding.suggestion, range_start: 23, range_end: 45, navigation_start: 23, navigation_end: 45,
+        replacement: finding.suggestion, range_start: 21, range_end: 44, navigation_start: 21, navigation_end: 44,
         context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
     });
     const rendered = render(<TranslationAssessmentPanel bookPath="/library/edition/manuscript.md" libraryPath="/library"
@@ -235,7 +288,7 @@ describe("assessment panel", () => {
     vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
       status: "ok",
       data: { finding_id: finding.id, report_operation: "operation-1", state: "ready", token: "opaque-token", target: finding.target,
-        replacement: finding.suggestion, range_start: 23, range_end: 45, navigation_start: 23, navigation_end: 45,
+        replacement: finding.suggestion, range_start: 21, range_end: 44, navigation_start: 21, navigation_end: 44,
         context_matches: true, before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current" },
     });
     vi.mocked(commands.translationAssessmentApply).mockResolvedValue({

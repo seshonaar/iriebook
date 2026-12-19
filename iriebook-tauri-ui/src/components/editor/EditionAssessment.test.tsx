@@ -167,7 +167,7 @@ describe("assessment apply in the mounted editor", () => {
     expect(view.state.sliceDoc()).toBe("One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n");
   });
 
-  it("moves to the next finding after a correction is applied", async () => {
+  it("stays on the applied correction and offers the next finding explicitly", async () => {
     const text = "One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n";
     const firstStart = text.indexOf("The lantern burned low.");
     const appliedText = text.replace("The lantern burned low.", "The lantern guttered.");
@@ -231,12 +231,50 @@ describe("assessment apply in the mounted editor", () => {
     fireEvent.click(await within(translation).findByRole("button", { name: "translation.assessment.apply" }));
     expect(commands.translationAssessmentPreview).toHaveBeenCalledTimes(1);
 
+    const view = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!;
+    await waitFor(() => expect(view.state.sliceDoc()).toBe(appliedText));
+    await waitFor(() => expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to))
+      .toBe("The lantern guttered."));
+    expect(view.state.selection.main.from).toBe(firstStart);
+    expect(within(translation).queryByTestId("correction-bubble")).not.toBeInTheDocument();
+    const card = await within(translation).findByTestId("correction-applied-card");
+    expect(card).toHaveTextContent("translation.assessment.applyState.applied");
+    expect(within(translation).getByTestId("overlay-select-translation")).not.toHaveValue("finding:second");
+    expect(commands.translationAssessmentApply).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(card).getByRole("button", { name: "translation.assessment.nextFinding" }));
     await waitFor(() => expect(within(translation).getByTestId("overlay-select-translation"))
       .toHaveValue("finding:second"));
-    const view = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!;
     expect(view.state.sliceDoc(view.state.selection.main.from, view.state.selection.main.to)).toBe("Three.");
     expect(await within(translation).findByTestId("correction-bubble")).toHaveTextContent("Second issue.");
-    expect(commands.translationAssessmentApply).toHaveBeenCalledTimes(1);
+    expect(within(translation).queryByTestId("correction-applied-card")).not.toBeInTheDocument();
+  });
+
+  it("undoes an applied correction from its confirmation card", async () => {
+    vi.mocked(commands.translationAssessmentPreview).mockResolvedValue({
+      status: "ok", data: {
+        finding_id: "finding-1", report_operation: "operation-1", state: "ready", token: "opaque-token",
+        target: "The lantern burned low.", replacement: "The lantern guttered.", range_start: 21,
+        range_end: 44, navigation_start: 21, navigation_end: 44, context_matches: true,
+        before: "The ", after: "\n\nThree.", snapshot_id: "snapshot-current",
+      },
+    });
+    render(<EditionEditor bookPath="/library/edition/manuscript.md" libraryPath="/library" active />);
+    fireEvent.mouseDown(await screen.findByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.toolsTab.assess" }), { button: 0 });
+    const row = await screen.findByTestId("assessment-finding-finding-1");
+    fireEvent.click(within(row).getByText("translation.assessment.preview"));
+    await screen.findByTestId("assessment-preview-finding-1");
+    fireEvent.click(screen.getByText("translation.assessment.apply"));
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.manuscript" }), { button: 0 });
+
+    const translation = screen.getByRole("region", { name: "editor.translation" });
+    const view = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!;
+    const card = await within(translation).findByTestId("correction-applied-card");
+    await waitFor(() => expect(view.state.sliceDoc()).toContain("The lantern guttered."));
+    fireEvent.click(within(card).getByRole("button", { name: "translation.assessment.undoCorrection" }));
+    await waitFor(() => expect(view.state.sliceDoc()).toBe("One quiet sentence.\n\nThe lantern burned low.\n\nThree.\n"));
+    expect(within(translation).queryByTestId("correction-applied-card")).not.toBeInTheDocument();
   });
 
   it("dismisses an unworthy finding and moves on without applying it", async () => {
