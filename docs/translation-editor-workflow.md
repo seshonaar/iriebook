@@ -22,6 +22,7 @@ opening a chapter again restores whichever step is still unfinished.
 
 Production covered: `226de35` (Next chapter in the finished knowledge panel; offers
 Finish knowledge review on the last chapter; supersedes `a3d913a` and `e7a7d80`).
-Scoped decomposition seal: pending for `226de35` (issued for superseded `a3d913a`).
+Scoped decomposition seal: issued for `226de35` (docs `f5271b3`); evidence in
+`../devlogs/2026-12-19-knowledge-next-chapter-decomposition-review.md`.
 Scoped E2E/acceptance seal: pending for `226de35`.
 Milestone `4db873c`; nothing pushed or merged.
