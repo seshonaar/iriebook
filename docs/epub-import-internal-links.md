@@ -35,15 +35,3 @@ alive in the imported manuscript and every later publication artifact.
 - Image extraction and rewriting are unchanged.
 - The acceptance check is that every internal fragment link in the imported manuscript
   and in the EPUB published from it has a matching target id.
-
-## Status
-
-Earlier link-preservation slice sealed at `899c7f4` (`9a3f486`, test-only `3aad9ed`);
-superseded after real-source paragraph anchors exposed the pre-Pandoc loss.
-Current production covered: `f0865f2` (preserve block-level anchor ids before Pandoc
-and clear linked-image CSS classes during import).
-Scoped decomposition seal: issued for `f0865f2` (docs `5d95ffe`); evidence in
-`../devlogs/2026-12-20-epub-import-p-ids-decomposition-review.md`.
-Scoped E2E/acceptance seal: issued for `f0865f2` with test-only `bb37931`; evidence in
-`../devlogs/2026-12-20-epub-import-p-ids-acceptance.md`.
-Milestone `4db873c`; nothing pushed or merged.

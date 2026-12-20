@@ -124,16 +124,3 @@ deliberately, and **Reset to profile defaults** brings it back.
   load/save/reset/discard/cancel/refusal, summary state, and the three-dots
   entry.
 - Frontend suite: 88 files / 439 tests green; `tsc --noEmit` clean.
-
-## Status
-
-Production covered: `a9bbc7e + af196d2 + c069fee + 30df3a1 + b37d405`.
-Scoped decomposition seal: issued, carries to `b37d405`.
-Scoped E2E/acceptance seal: issued for `b37d405` with test-only `1761660`,
-`696b51b`, `5cacb3b`, `2fe5fd6` and `e851c49`.
-All six decomposition observations are closed or accepted; no open follow-ups.
-Evidence: `../devlogs/2026-12-11-pdf-profile-editor-decomposition-review.md`,
-`../devlogs/2026-12-11-pdf-profile-editor-acceptance.md`,
-`../devlogs/2026-12-11-pdf-profile-editor-dialog-shell.md` and the `30df3a1` /
-`b37d405` logs.
-Milestone `4db873c`; nothing pushed or merged.

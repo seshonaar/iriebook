@@ -1,8 +1,5 @@
 # Printed edge artwork
 
-Status: implemented 2026-12-13. Current contract revision, scoped seals and
-open follow-ups are recorded in [Status](#status).
-
 Printed edge artwork is the picture printed on the three cut edges of the text
 block (head, fore-edge, tail). It is a physical-book artifact like the wrap: it
 uses the same printer setup and the same resolved block thickness. This contract
@@ -171,17 +168,3 @@ a picture at the same path refreshes the tile instead of a cached bitmap.
 - Page-count change: the next export resolves the new spine width and
   regenerates the edges.
 - Edge picture replaced: edges read as out of date until the next export.
-
-## Status
-
-Printed-edge contract revision `b19471f + 97213be`. Decomposition seal at
-`7435bf5`; E2E/acceptance seal at `d1881b0` + `d149b4f`, scoped to `97213be`.
-The `9073927` seals are superseded for that revision. Current production tip is
-`491219e`; the printed-edge seal does not extend across the later wrap-renderer
-command change. Per-round notes and run evidence live outside the repository in
-`../devlogs/`.
-
-Open follow-ups (decomposition observations 1, 2, 3, 5, 6): a pure preview-path
-function in `utilities::cover_storage`, the proof DTO rename, a
-`PrintedEdgesProof` newtype, one `edge_request` builder, and the `cover_panel` /
-`CoverPanel` split. None blocks the printed-edge revision. Nothing is pushed.

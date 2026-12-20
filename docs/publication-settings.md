@@ -77,15 +77,3 @@ the UI is a later slice.
   and closes from its dismiss control. Existing selector and menu-bar tests
   still pass.
 - `tsc --noEmit` is clean; the full React suite is green.
-
-## Status
-
-Production covered: `b3cb831 + b841423`.
-Scoped decomposition seal: issued, carries to `b841423`.
-Scoped E2E/acceptance seal: issued with test-only `1171ef1`; both journeys
-re-ran green at `b841423`. The later `c5d4c96` app-version bump is outside both
-seals.
-Evidence: `../devlogs/2026-12-10-publication-settings-decomposition-review.md`,
-`../devlogs/2026-12-11-publication-settings-acceptance.md` and the `b3cb831` /
-`b841423` logs.
-Milestone `4db873c`; nothing pushed or merged.

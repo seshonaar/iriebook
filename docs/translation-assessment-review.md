@@ -38,16 +38,3 @@ advisory: they never block accepting a chapter or publishing.
 - Dismissal does not change assessment coverage. A partial report stays partial, and the
   dismissed count is a view count, not a report fact.
 - The durable report remains authoritative: it still lists a finding the reviewer skipped.
-
-## Status
-
-Earlier dismiss slice sealed at `1e6fc6b` (`7eb0577`).
-Current production covered: `cda05dc` (stay on the applied correction before moving on;
-supersedes the automatic post-apply advance).
-Scoped decomposition seal: issued for `cda05dc` (docs `f12f671`); evidence in
-`../devlogs/2026-12-19-assessment-apply-stay-decomposition-review.md`.
-Scoped E2E/acceptance seal: issued for `cda05dc` with test-only `837c4d4`; evidence in
-`../devlogs/2026-12-19-assessment-apply-stay-acceptance.md`.
-Follow-up: split `EditionEditor.tsx` and give the dismissal queue its own
-`useDismissedFindings` hook when the component is split.
-Milestone `4db873c`; nothing pushed or merged.

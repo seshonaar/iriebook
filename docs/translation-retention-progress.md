@@ -4,17 +4,6 @@ State document for the retention slice at production `4331e19`, above `1ae5a6d`.
 maintenance slice, not a milestone seal. The translation storage model stays portable and
 content-addressed; this slice only releases versions no durable record names.
 
-## Status
-
-Implementation and headless tests are green. A pass was run against a copied real edition:
-36 draft heads became 2, 236 snapshots became 55, snapshot bytes fell from 7,741,565 to
-2,232,109, and the report reclaimed 5,954,042 bytes. The copied edition's state and both
-remaining checkpoints still read.
-
-Independent acceptance: **PASS at production `4331e19`**, test-only evidence commit `a42e94c`,
-report `../devlogs/2026-12-01-editorial-retention-acceptance.md`. Core/manager **3/3**, shared
-open path **2/2**. Decomposition review is pending. Nothing is pushed.
-
 ## Why
 
 Opening a clean edition creates a fresh editor branch head so two processes never share a

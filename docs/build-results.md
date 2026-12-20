@@ -79,12 +79,3 @@ queue; no component decides what an outcome means or rescans the manuscript.
   counted as not built, downloaded vs download failed, import report.
 - React: dialog copy and mark highlight, queued reports, sync and publish paths
   opening the dialog only when the build needs attention.
-
-## Status
-
-Production covered: `0729a67 + 81f3016 + 326b8a8` (docs `1ca1174`/`1307c08`).
-Scoped decomposition seal: issued, carries to `326b8a8`.
-Scoped E2E/acceptance seal: issued for `326b8a8` with test-only `20b9402`.
-Evidence: `../devlogs/2026-12-08-build-results-decomposition-review.md`,
-`../devlogs/2026-12-08-build-results-acceptance.md` and the `326b8a8` logs.
-Milestone `4db873c`; nothing pushed or merged.

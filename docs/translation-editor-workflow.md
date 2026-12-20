@@ -35,15 +35,3 @@ opening a chapter again restores whichever step is still unfinished.
   and React/TS hooks only choose the intent and expose explicit user choices. Both
   surfaces observe the same live run events; progress and stop remain available wherever
   the active run is shown.
-
-## Status
-
-Earlier knowledge onward slice sealed at `226de35` (`f5271b3`, `1dedf10`).
-Current production covered: `777a3e5` (closed manager intent for auto-translation;
-supersedes the withdrawn `62aab18` scope-only fix).
-Scoped decomposition seal: issued for `777a3e5` (docs `9390125`); evidence in
-`../devlogs/2026-12-19-auto-translation-intent-decomposition-review.md`.
-Scoped E2E/acceptance seal: issued for `777a3e5` with test-only `824193d`; evidence in
-`../devlogs/2026-12-19-auto-translation-intent-acceptance.md` (supersedes local
-`5771c4b` and the withdrawn `62aab18`).
-Milestone `4db873c`; nothing pushed or merged.

@@ -74,13 +74,3 @@ selection does not replace it.
 - React: the selector renders the shared value, persists a change through
   `setPdfProfile`, and survives a missing profile list; the book tab shows the
   inherited profile and the global note while keeping the editor.
-
-## Status
-
-Production covered: `63c367b + 7789459 + ba3f0bb`.
-Scoped decomposition seal: issued, carries through `ba3f0bb`.
-Scoped E2E/acceptance seal: issued for `ba3f0bb` with test-only `89807c9`.
-All decomposition observations are closed; no open follow-ups.
-Evidence: `../devlogs/2026-12-09-pdf-profile-global-decomposition-review.md`,
-`../devlogs/2026-12-09-pdf-profile-global-acceptance.md` and the `89807c9` logs.
-Milestone `4db873c`; nothing pushed or merged.

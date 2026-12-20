@@ -66,16 +66,3 @@ remove.
   migration of stored names, not a translation-file edit.
 - Duplicate does not copy history: no generation operation, assessment or knowledge revision
   refers to a copy just because it referred to the original.
-
-## Status
-
-Production covered: `ad06076` (duplicate a connection from its row menu; contract `0c2df73`,
-credential edges `e3a0d46`).
-Scoped decomposition seal: issued for `ad06076`; evidence in
-`../devlogs/2026-12-13-translation-connection-duplicate-decomposition-review.md`.
-Scoped E2E/acceptance seal: issued for `ad06076` with test-only `4b729d3`;
-evidence in `../devlogs/2026-12-13-translation-connection-duplicate-acceptance.md`.
-Follow-ups, not part of this slice: report the credential-copy outcome
-(`copied`/`nothing`/`unavailable`) instead of collapsing it, and decide whether removing a
-connection should delete its credential entry.
-Milestone `4db873c`; nothing pushed or merged.
