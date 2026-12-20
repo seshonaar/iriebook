@@ -42,6 +42,7 @@ Earlier link-preservation slice sealed at `899c7f4` (`9a3f486`, test-only `3aad9
 superseded after real-source paragraph anchors exposed the pre-Pandoc loss.
 Current production covered: `f0865f2` (preserve block-level anchor ids before Pandoc
 and clear linked-image CSS classes during import).
-Scoped decomposition seal: pending for `f0865f2`.
+Scoped decomposition seal: issued for `f0865f2` (docs `5d95ffe`); evidence in
+`../devlogs/2026-12-20-epub-import-p-ids-decomposition-review.md`.
 Scoped E2E/acceptance seal: pending for `f0865f2`.
 Milestone `4db873c`; nothing pushed or merged.
