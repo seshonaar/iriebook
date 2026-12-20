@@ -8,6 +8,7 @@ use crate::engines::epub_styles::EpubStyleFacts;
 use crate::resource_access::epub_package::{EpubPackage, EpubTocEntry};
 use anyhow::Result;
 use serde_json::{Value, json};
+use std::collections::{BTreeSet, HashSet};
 use std::path::{Component, Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,12 +143,30 @@ impl EpubMarkdownTransformer {
             };
             missing_images.extend(find_missing_image_placeholders(&filtered));
             filtered = apply_import_styles(filtered, styles, &style_document_path);
+            if let Some(marker) = marker
+                && !filtered.is_empty()
+            {
+                // Cross-file links target the source spine marker; keep its anchor ahead of
+                // the chapter content instead of consuming it with the segment split.
+                prepend_anchor(&mut filtered, marker);
+            }
             kept.push(filtered);
         }
         let mut kept = kept.into_iter().flatten().collect::<Vec<_>>();
 
         if let Some(target) = cover_target {
             remove_image_targets(&mut kept, &target);
+        }
+
+        let defined_ids = collect_defined_ids(&kept);
+        let mut missing_links = BTreeSet::new();
+        for block in &mut kept {
+            sanitize_internal_links(block, &defined_ids, &mut missing_links);
+        }
+        for target in missing_links {
+            warnings.push(format!(
+                "Internal link target {target} was not found; kept as plain text"
+            ));
         }
 
         let mut body_images = Vec::new();
@@ -253,8 +272,17 @@ fn filter_block(block: Value, opening: &mut bool, dropped: &mut Vec<String>) -> 
             if classes.iter().any(|class| is_opening_class(class)) {
                 *opening = true;
             }
+            let id = block
+                .get("c")
+                .and_then(|c| c.get(0))
+                .and_then(|attr| attr.get(0))
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
             let children = block.get("c")?.get(1)?.as_array()?.clone();
-            Some(filter_blocks(children, opening, dropped))
+            let mut filtered = filter_blocks(children, opening, dropped);
+            prepend_anchor(&mut filtered, &id);
+            Some(filtered)
         }
         Some("Header") => {
             let empty = block
@@ -289,6 +317,123 @@ fn filter_block(block: Value, opening: &mut bool, dropped: &mut Vec<String>) -> 
             (!empty).then_some(vec![block])
         }
         _ => Some(vec![block]),
+    }
+}
+
+fn anchor_paragraph(id: &str) -> Value {
+    json!({
+        "t": "Para",
+        "c": [{"t": "Span", "c": [[id, [], []], []]}]
+    })
+}
+
+fn prepend_anchor(blocks: &mut Vec<Value>, id: &str) {
+    if id.is_empty() {
+        return;
+    }
+    if let Some(first) = blocks.first_mut() {
+        let inlines = match first.get("t").and_then(Value::as_str) {
+            Some("Para" | "Plain") => first.get_mut("c").and_then(Value::as_array_mut),
+            Some("Header") => first
+                .get_mut("c")
+                .and_then(|c| c.get_mut(2))
+                .and_then(Value::as_array_mut),
+            _ => None,
+        };
+        if let Some(inlines) = inlines {
+            inlines.insert(0, json!({"t": "Span", "c": [[id, [], []], []]}));
+            return;
+        }
+    }
+    blocks.insert(0, anchor_paragraph(id));
+}
+
+fn collect_defined_ids(blocks: &[Value]) -> HashSet<String> {
+    fn walk(value: &Value, ids: &mut HashSet<String>) {
+        if let Value::Array(items) = value {
+            for item in items {
+                walk(item, ids);
+            }
+            return;
+        }
+        let Value::Object(map) = value else {
+            return;
+        };
+        let attribute = match map.get("t").and_then(Value::as_str) {
+            Some("Header") => map.get("c").and_then(|c| c.get(1)),
+            Some("Span" | "Div" | "Link" | "Image" | "Code" | "CodeBlock" | "Figure" | "Table") => {
+                map.get("c").and_then(|c| c.get(0))
+            }
+            _ => None,
+        };
+        if let Some(id) = attribute
+            .and_then(Value::as_array)
+            .and_then(|attr| attr.first())
+            .and_then(Value::as_str)
+            && !id.is_empty()
+        {
+            ids.insert(id.to_string());
+        }
+        if let Some(children) = map.get("c") {
+            walk(children, ids);
+        }
+    }
+    let mut ids = HashSet::new();
+    for block in blocks {
+        walk(block, &mut ids);
+    }
+    ids
+}
+
+/// Broken internal fragment links would remain dead in every published artifact. Keep their
+/// visible text but drop the Link wrapper so the manuscript never promises a missing target.
+fn sanitize_internal_links(
+    value: &mut Value,
+    defined: &HashSet<String>,
+    missing: &mut BTreeSet<String>,
+) {
+    if let Value::Array(items) = value {
+        for item in items {
+            sanitize_internal_links(item, defined, missing);
+        }
+        return;
+    }
+    let broken_target = (value.get("t").and_then(Value::as_str) == Some("Link"))
+        .then(|| {
+            value
+                .get("c")
+                .and_then(|c| c.get(2))
+                .and_then(|target| target.get(0))
+                .and_then(Value::as_str)
+        })
+        .flatten()
+        .filter(|target| target.starts_with('#') && target.len() > 1)
+        .filter(|target| !defined.contains(&target[1..]))
+        .map(str::to_string);
+    if let Some(target) = broken_target {
+        let mut node = std::mem::take(value);
+        let id = node
+            .get("c")
+            .and_then(|c| c.get(0))
+            .and_then(|attr| attr.get(0))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let mut content = node
+            .get_mut("c")
+            .and_then(|c| c.get_mut(1))
+            .map(std::mem::take)
+            .unwrap_or_else(|| Value::Array(Vec::new()));
+        sanitize_internal_links(&mut content, defined, missing);
+        let content = content.as_array().cloned().unwrap_or_default();
+        missing.insert(target);
+        *value = json!({"t": "Span", "c": [[id, [], []], content]});
+        return;
+    }
+    if let Value::Object(map) = value {
+        for child in map.values_mut() {
+            sanitize_internal_links(child, defined, missing);
+        }
     }
 }
 

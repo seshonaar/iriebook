@@ -149,17 +149,24 @@ fn rewrite_inlines(inlines: &mut [Value], styles: &EpubStyleFacts) {
 fn rewrite_inline(mut value: Value, styles: &EpubStyleFacts) -> Value {
     match value.get("t").and_then(Value::as_str) {
         Some("Span") => {
+            let mut id = String::new();
             let mut italic = false;
             let mut bold = false;
-            if let Some(classes) = value
+            if let Some(attribute) = value
                 .get("c")
                 .and_then(|c| c.get(0))
-                .and_then(|attr| attr.get(1))
                 .and_then(Value::as_array)
             {
-                for class in classes.iter().filter_map(Value::as_str) {
-                    italic |= styles.italic_classes.contains(class);
-                    bold |= styles.bold_classes.contains(class);
+                id = attribute
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                if let Some(classes) = attribute.get(1).and_then(Value::as_array) {
+                    for class in classes.iter().filter_map(Value::as_str) {
+                        italic |= styles.italic_classes.contains(class);
+                        bold |= styles.bold_classes.contains(class);
+                    }
                 }
             }
             let mut content = value
@@ -170,9 +177,14 @@ fn rewrite_inline(mut value: Value, styles: &EpubStyleFacts) -> Value {
                 .unwrap_or_default();
             rewrite_inlines(&mut content, styles);
             if !italic && !bold {
-                // A plain span has no semantic Markdown representation; leaving an
-                // attribute-free span inside an inline array would be flattened by Pandoc.
-                return json!({"t": "Span", "c": [["", [], []], content]});
+                // Preserve an anchor id while dropping CSS classes. A plain, attribute-free
+                // span writes as plain text, so only carry an id when there is one.
+                let attribute = if id.is_empty() {
+                    json!(["", [], []])
+                } else {
+                    json!([id, [], []])
+                };
+                return json!({"t": "Span", "c": [attribute, content]});
             }
             let mut styled = content;
             if bold {
@@ -181,10 +193,15 @@ fn rewrite_inline(mut value: Value, styles: &EpubStyleFacts) -> Value {
             if italic {
                 styled = vec![json!({"t": "Emph", "c": styled})];
             }
-            styled
+            let styled = styled
                 .into_iter()
                 .next()
-                .unwrap_or_else(|| json!({"t": "Str", "c": ""}))
+                .unwrap_or_else(|| json!({"t": "Str", "c": ""}));
+            if id.is_empty() {
+                styled
+            } else {
+                json!({"t": "Span", "c": [[id, [], []], [styled]]})
+            }
         }
         Some("Emph" | "Strong" | "SmallCaps" | "Strikeout" | "Superscript" | "Subscript") => {
             if let Some(content) = value.get_mut("c").and_then(Value::as_array_mut) {
@@ -193,6 +210,18 @@ fn rewrite_inline(mut value: Value, styles: &EpubStyleFacts) -> Value {
             value
         }
         Some("Link") => {
+            if let Some(attribute) = value
+                .get_mut("c")
+                .and_then(|c| c.get_mut(0))
+                .and_then(Value::as_array_mut)
+            {
+                let id = attribute
+                    .first()
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                *attribute = vec![json!(id), json!([]), json!([])];
+            }
             if let Some(content) = nested_array_mut(&mut value, &[1]) {
                 rewrite_inlines(content, styles);
             }
@@ -422,7 +451,12 @@ fn clear_header_attributes(blocks: &mut [Value]) {
         if block.get("t").and_then(Value::as_str) == Some("Header")
             && let Some(attribute) = block.get_mut("c").and_then(|c| c.get_mut(1))
         {
-            *attribute = json!(["", [], []]);
+            let id = attribute
+                .get(0)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            *attribute = json!([id, [], []]);
         }
         recurse_block_children(block, &mut |children| clear_header_attributes(children));
     }
@@ -455,7 +489,7 @@ fn apply_image_styles(blocks: &mut [Value], styles: &EpubStyleFacts) {
 }
 
 fn nested_array_mut<'a>(value: &'a mut Value, path: &[usize]) -> Option<&'a mut Vec<Value>> {
-    let mut current = value;
+    let mut current = value.get_mut("c")?;
     for index in path {
         current = current.get_mut(*index)?;
     }

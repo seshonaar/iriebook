@@ -616,18 +616,21 @@ fn drops_spine_documents_by_toc_title_before_chapter_counting() {
 }
 
 #[test]
-fn clears_css_classes_from_imported_headers() {
+fn clears_css_classes_from_imported_headers_but_keeps_the_anchor() {
     let package = package(&[], &[], false);
     let result = transform(
         &ast(vec![json!({
             "t": "Header",
-            "c": [1, ["", ["heading_s4r"], []], inlines("Prolog")]
+            "c": [1, ["heading-1", ["heading_s4r"], []], inlines("Prolog")]
         })]),
         &package,
     );
     let transformed: Value = serde_json::from_str(&result.ast_json).unwrap();
 
-    assert_eq!(transformed["blocks"][0]["c"][1], json!(["", [], []]));
+    assert_eq!(
+        transformed["blocks"][0]["c"][1],
+        json!(["heading-1", [], []])
+    );
     assert!(!result.ast_json.contains("heading_s4r"));
 }
 
@@ -721,12 +724,206 @@ fn drops_the_declared_nav_document_even_without_a_toc_title_match() {
 fn unknown_spans_are_unwrapped_without_leaking_css_classes() {
     let package = package(&[], &[], false);
     let result = transform(
-        &ast(vec![inline_para(vec![styled_span("class_s2vk", "Gray text")])]),
+        &ast(vec![inline_para(vec![styled_span(
+            "class_s2vk",
+            "Gray text",
+        )])]),
         &package,
     );
 
     assert!(text_of_placeholder(&result.ast_json).contains("Gray text"));
     assert!(!result.ast_json.contains("class_s2vk"));
+}
+
+#[test]
+fn inline_anchor_ids_survive_span_style_cleanup() {
+    let package = package(&[], &[], false);
+    let result = transform_with_styles(
+        &ast(vec![inline_para(vec![
+            styled_span_with_id("note-target", "class_s2vk", "Gray text"),
+            json!({"t": "Space"}),
+            styled_span_with_id("bold-target", "bold", "Important"),
+        ])]),
+        &package,
+        &styles(),
+    );
+    let transformed: Value = serde_json::from_str(&result.ast_json).unwrap();
+    let blocks = transformed["blocks"].as_array().unwrap();
+
+    assert!(text_of(blocks).contains("Gray text"));
+    assert!(text_of(blocks).contains("Important"));
+    assert_eq!(
+        span_ids(blocks),
+        BTreeSet::from(["note-target".to_string(), "bold-target".to_string()])
+    );
+    assert!(!result.ast_json.contains("class_s2vk"));
+    assert!(!result.ast_json.contains("\"bold\""));
+}
+
+#[test]
+fn link_content_is_rewritten_without_losing_anchor_ids_or_leaking_classes() {
+    let package = package(&[], &[], false);
+    let linked = json!({
+        "t": "Link",
+        "c": [
+            ["link-anchor", ["class_s3u1"], []],
+            [styled_span_with_id("inside-link", "class_s3u2", "1")],
+            ["#inside-link", ""]
+        ]
+    });
+    let result = transform(&ast(vec![inline_para(vec![linked])]), &package);
+    let transformed: Value = serde_json::from_str(&result.ast_json).unwrap();
+    let link = find_node(&transformed["blocks"], "Link").expect("the link survives");
+
+    assert_eq!(link["c"][0], json!(["link-anchor", [], []]));
+    assert_eq!(link["c"][2][0], json!("#inside-link"));
+    assert_eq!(
+        span_ids(std::slice::from_ref(link)),
+        BTreeSet::from(["inside-link".to_string()])
+    );
+    assert!(!result.ast_json.contains("class_s3u1"));
+    assert!(!result.ast_json.contains("class_s3u2"));
+}
+
+#[test]
+fn divider_and_spine_anchor_ids_survive_flattening_for_internal_links() {
+    let package = package(
+        &["EPUB/text/ch001.xhtml", "EPUB/text/ch002.xhtml"],
+        &[],
+        false,
+    );
+    let cross_file = json!({
+        "t": "Link",
+        "c": [["", [], []], [{"t": "Str", "c": "Next"}], ["#ch002.xhtml", ""]]
+    });
+    let anchored_div = json!({
+        "t": "Div",
+        "c": [
+            ["div-anchor", ["section"], []],
+            [header(1, "Chapter One"), inline_para(vec![cross_file])]
+        ]
+    });
+    let result = transform(
+        &ast(vec![
+            span("ch001.xhtml"),
+            anchored_div,
+            span("ch002.xhtml"),
+            header(1, "Chapter Two"),
+            para("Second body."),
+        ]),
+        &package,
+    );
+    let transformed: Value = serde_json::from_str(&result.ast_json).unwrap();
+    let blocks = transformed["blocks"].as_array().unwrap();
+    let ids = all_ids(blocks);
+    let link = find_node(&transformed["blocks"], "Link").expect("the cross-file link survives");
+
+    assert!(ids.contains("ch001.xhtml"), "{ids:?}");
+    assert!(ids.contains("ch002.xhtml"), "{ids:?}");
+    assert!(ids.contains("div-anchor"), "{ids:?}");
+    assert_eq!(link["c"][2][0], json!("#ch002.xhtml"));
+    assert!(!result.ast_json.contains("\"section\""));
+}
+
+#[test]
+fn unresolved_internal_fragment_links_become_plain_text_instead_of_broken_links() {
+    let package = package(&[], &[], false);
+    let broken = json!({
+        "t": "Link",
+        "c": [["", [], []], [{"t": "Str", "c": "Missing"}], ["#gone", ""]]
+    });
+    let result = transform(&ast(vec![inline_para(vec![broken])]), &package);
+    let transformed: Value = serde_json::from_str(&result.ast_json).unwrap();
+    let blocks = transformed["blocks"].as_array().unwrap();
+
+    assert!(text_of(blocks).contains("Missing"));
+    assert!(find_node(&transformed["blocks"], "Link").is_none());
+    assert!(!result.ast_json.contains("#gone"));
+    assert!(
+        result
+            .warnings
+            .iter()
+            .any(|warning| warning.contains("gone")),
+        "{:?}",
+        result.warnings
+    );
+}
+
+fn styled_span_with_id(id: &str, class: &str, text: &str) -> Value {
+    json!({
+        "t": "Span",
+        "c": [[id, [class], []], [{"t": "Str", "c": text}]]
+    })
+}
+
+fn find_node<'a>(value: &'a Value, kind: &str) -> Option<&'a Value> {
+    if let Some(array) = value.as_array() {
+        return array.iter().find_map(|child| find_node(child, kind));
+    }
+    if value.get("t").and_then(Value::as_str) == Some(kind) {
+        return Some(value);
+    }
+    value.get("c").and_then(|child| find_node(child, kind))
+}
+
+fn span_ids(blocks: &[Value]) -> BTreeSet<String> {
+    fn walk(value: &Value, ids: &mut BTreeSet<String>) {
+        if let Some(array) = value.as_array() {
+            for child in array {
+                walk(child, ids);
+            }
+            return;
+        }
+        if value.get("t").and_then(Value::as_str) == Some("Span")
+            && let Some(id) = value
+                .get("c")
+                .and_then(|c| c.get(0))
+                .and_then(|attr| attr.get(0))
+                .and_then(Value::as_str)
+            && !id.is_empty()
+        {
+            ids.insert(id.to_string());
+        }
+        if let Some(children) = value.get("c") {
+            walk(children, ids);
+        }
+    }
+    let mut ids = BTreeSet::new();
+    for block in blocks {
+        walk(block, &mut ids);
+    }
+    ids
+}
+
+fn all_ids(blocks: &[Value]) -> BTreeSet<String> {
+    fn walk(value: &Value, ids: &mut BTreeSet<String>) {
+        if let Some(array) = value.as_array() {
+            for child in array {
+                walk(child, ids);
+            }
+            return;
+        }
+        let attr = match value.get("t").and_then(Value::as_str) {
+            Some("Header") => value.get("c").and_then(|c| c.get(1)),
+            Some("Span" | "Div" | "Link" | "CodeBlock" | "Code" | "Figure") => {
+                value.get("c").and_then(|c| c.get(0))
+            }
+            _ => None,
+        };
+        if let Some(id) = attr.and_then(|attr| attr.get(0)).and_then(Value::as_str)
+            && !id.is_empty()
+        {
+            ids.insert(id.to_string());
+        }
+        if let Some(children) = value.get("c") {
+            walk(children, ids);
+        }
+    }
+    let mut ids = BTreeSet::new();
+    for block in blocks {
+        walk(block, &mut ids);
+    }
+    ids
 }
 
 fn text_of_placeholder(ast_json: &str) -> String {
