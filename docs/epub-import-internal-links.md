@@ -44,5 +44,6 @@ Current production covered: `f0865f2` (preserve block-level anchor ids before Pa
 and clear linked-image CSS classes during import).
 Scoped decomposition seal: issued for `f0865f2` (docs `5d95ffe`); evidence in
 `../devlogs/2026-12-20-epub-import-p-ids-decomposition-review.md`.
-Scoped E2E/acceptance seal: pending for `f0865f2`.
+Scoped E2E/acceptance seal: issued for `f0865f2` with test-only `bb37931`; evidence in
+`../devlogs/2026-12-20-epub-import-p-ids-acceptance.md`.
 Milestone `4db873c`; nothing pushed or merged.
