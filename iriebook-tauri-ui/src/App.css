@@ -228,7 +228,64 @@ body {
   color: inherit;
 }
 
-.manuscript-old-book .cm-panels {
-  background-color: var(--accent);
+/* CodeMirror's find/replace panel and controls otherwise use its own light
+   palette because the editor does not opt into CodeMirror's dark theme. Drive
+   them from the active manuscript tokens so they follow both the app palette
+   and the Old Book parchment palette. */
+.manuscript-editor .cm-editor .cm-panels {
+  background-color: var(--secondary);
+  color: var(--secondary-foreground);
+  border-color: var(--border);
+}
+
+.manuscript-editor .cm-editor .cm-panels-top {
+  border-bottom: 1px solid var(--border);
+}
+
+.manuscript-editor .cm-editor .cm-panels-bottom {
+  border-top: 1px solid var(--border);
+}
+
+.manuscript-editor .cm-editor .cm-panels .cm-textfield {
+  border: 1px solid var(--input);
+  background-color: var(--background);
   color: var(--foreground);
+}
+
+.manuscript-editor .cm-editor .cm-panels .cm-textfield::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+
+.manuscript-editor .cm-editor .cm-panels .cm-textfield:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 1px;
+}
+
+.manuscript-editor .cm-editor .cm-panels .cm-button {
+  border: 1px solid var(--input);
+  background-image: none;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+.manuscript-editor .cm-editor .cm-panels .cm-button:hover,
+.manuscript-editor .cm-editor .cm-panels .cm-button:active {
+  background-image: none;
+  background-color: color-mix(in srgb, var(--foreground) 18%, var(--background));
+  color: var(--foreground);
+}
+
+.manuscript-editor .cm-editor .cm-panels .cm-button:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+
+.manuscript-editor .cm-editor .cm-panels input[type="checkbox"] {
+  accent-color: var(--status-blue);
+}
+
+.manuscript-editor .cm-editor .cm-panels [name="close"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }
