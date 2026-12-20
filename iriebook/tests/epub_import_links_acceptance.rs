@@ -26,6 +26,13 @@ use tempfile::TempDir;
 use zip::write::FileOptions;
 
 fn build_source_epub(folder: &TempDir) -> PathBuf {
+    const FIXTURE_PNG: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x04, 0x00, 0x00, 0x00, 0xb5,
+        0x1c, 0x0c, 0x02, 0x00, 0x00, 0x00, 0x0b, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0x64,
+        0xf8, 0x0f, 0x00, 0x01, 0x05, 0x01, 0x01, 0x27, 0x18, 0xe3, 0x66, 0x00, 0x00, 0x00, 0x00,
+        0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
     let path = folder.path().join("fixture-links.epub");
     let file = File::create(&path).unwrap();
     let mut zip = zip::ZipWriter::new(file);
@@ -56,6 +63,7 @@ fn build_source_epub(folder: &TempDir) -> PathBuf {
   <manifest>
     <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
     <item id="css" href="styles.css" media-type="text/css"/>
+    <item id="img" href="images/fixture.png" media-type="image/png"/>
     <item id="c1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
     <item id="c2" href="text/ch2.xhtml" media-type="application/xhtml+xml"/>
   </manifest>
@@ -72,6 +80,7 @@ fn build_source_epub(folder: &TempDir) -> PathBuf {
 .fixture-heading { color: red; }
 .fixture-ext { color: gray; }
 .fixture-body { margin: 0; }
+.fixture-image { width: 29.297%; color: orange; }
 "#,
         ),
         (
@@ -93,13 +102,17 @@ fn build_source_epub(folder: &TempDir) -> PathBuf {
 <a href="ch2.xhtml#second" class="fixture-ref">next <span id="nested-anchor" class="fixture-css">nested</span> heading</a>,
 <a id="file-link" href="ch2.xhtml" class="fixture-ref">next file</a>,
 <a href="#div-anchor" class="fixture-ref">div anchor</a>,
-<a href="#bold-anchor" class="fixture-ref">bold anchor</a>, and
-<a href="#styled-anchor" class="fixture-ref">styled anchor</a>.
+<a href="#bold-anchor" class="fixture-ref">bold anchor</a>,
+<a href="#styled-anchor" class="fixture-ref">styled anchor</a>,
+<a href="#quote-anchor" class="fixture-ref">quote anchor</a>, and
+<a href="#emphasis-anchor" class="fixture-ref">emphasis anchor</a>.
 <a href="ch2.xhtml#missing-target" class="fixture-ref">Dangling target text</a>.
 <a href="https://example.com/reference" class="fixture-ext">external reference</a>.</p>
-<p><span id="note-one">Note one</span></p>
+<p><a href="https://example.com/banner-target" class="fixture-ext"><img src="../images/fixture.png" class="fixture-image" alt="Fixture banner"/></a></p>
+<p id="note-one">Note one</p>
 <p><span id="styled-anchor" class="fixture-italic">Styled word</span> stays.</p>
-<p><span id="bold-anchor" class="fixture-bold">Bold word</span> stays.</p>
+<p><span id="bold-anchor" class="fixture-bold">Bold word</span> stays and <em id="emphasis-anchor">emphasis target</em>.</p>
+<blockquote id="quote-anchor"><p>Quoted passage.</p></blockquote>
 <div id="div-anchor"><p>Div content</p></div>
 </body></html>"##,
         ),
@@ -109,7 +122,7 @@ fn build_source_epub(folder: &TempDir) -> PathBuf {
 <head><link rel="stylesheet" href="../styles.css" type="text/css"/></head>
 <body>
 <h1 id="second" class="fixture-heading">Chapter Two</h1>
-<p><span id="note-two">Note two</span> and <a href="ch1.xhtml#ref-one" class="fixture-ref">back</a>
+<p id="note-two">Note two and <a href="ch1.xhtml#ref-one" class="fixture-ref">back</a>
 to <a href="ch1.xhtml#start" class="fixture-ref">start</a>,
 <a href="ch1.xhtml#file-link" class="fixture-ref">file link id</a>,
 <a href="ch1.xhtml#nested-anchor" class="fixture-ref">nested anchor</a> and
@@ -122,6 +135,8 @@ to <a href="ch1.xhtml#start" class="fixture-ref">start</a>,
         zip.start_file(*entry_name, deflated).unwrap();
         zip.write_all(text.as_bytes()).unwrap();
     }
+    zip.start_file("EPUB/images/fixture.png", deflated).unwrap();
+    zip.write_all(FIXTURE_PNG).unwrap();
     zip.finish().unwrap();
     path
 }
@@ -191,10 +206,16 @@ fn imported_epub_links_resolve_in_manuscript_and_published_epub() {
     let library = temp.path().join("library");
     fs::create_dir_all(&library).unwrap();
     let source = build_source_epub(&temp);
+    let source_bytes = fs::read(&source).unwrap();
 
     let imported = EpubImportManager::default()
         .import(&source, &library)
         .expect("fixture EPUB imports");
+    assert_eq!(
+        fs::read(&source).unwrap(),
+        source_bytes,
+        "source EPUB must stay untouched"
+    );
     assert_eq!(imported.chapter_count, 2);
     let markdown = fs::read_to_string(&imported.book_path).unwrap();
 
@@ -209,6 +230,8 @@ fn imported_epub_links_resolve_in_manuscript_and_published_epub() {
         "ch1.xhtml_div-anchor",
         "ch1.xhtml_bold-anchor",
         "ch1.xhtml_styled-anchor",
+        "ch1.xhtml_quote-anchor",
+        "ch1.xhtml_emphasis-anchor",
         "ch1.xhtml_start",
     ]
     .into_iter()
@@ -226,6 +249,10 @@ fn imported_epub_links_resolve_in_manuscript_and_published_epub() {
     assert!(markdown.contains("*Styled word*") || markdown.contains("_Styled word_"));
     assert!(markdown.contains("Bold word"));
     assert!(markdown.contains("**Bold word**") || markdown.contains("__Bold word__"));
+    assert!(markdown.contains("emphasis target"));
+    assert!(markdown.contains("Fixture banner"));
+    assert!(markdown.contains("https://example.com/banner-target"));
+    assert!(markdown.contains("29.297%"));
     assert!(markdown.contains("Dangling target text"));
     assert!(!markdown.contains("missing-target"));
     assert!(markdown.contains("https://example.com/reference"));
@@ -237,10 +264,21 @@ fn imported_epub_links_resolve_in_manuscript_and_published_epub() {
         "fixture-heading",
         "fixture-ext",
         "fixture-body",
+        "fixture-image",
     ] {
         assert!(
             !markdown.contains(class),
             "{class} leaked into:\n{markdown}"
+        );
+    }
+    for target in ["note-one", "note-two", "quote-anchor", "emphasis-anchor"] {
+        assert!(
+            !imported
+                .warnings
+                .iter()
+                .any(|warning| warning.contains(target)),
+            "block-level anchor warning for {target}: {:?}",
+            imported.warnings
         );
     }
     assert!(
@@ -335,6 +373,7 @@ fn imported_epub_links_resolve_in_manuscript_and_published_epub() {
             "fixture-heading",
             "fixture-ext",
             "fixture-body",
+            "fixture-image",
         ] {
             assert!(!xml.contains(class), "{name}: {class} leaked into EPUB");
         }
@@ -367,6 +406,12 @@ fn imported_epub_links_resolve_in_manuscript_and_published_epub() {
             .iter()
             .any(|(_, xml)| is_inside_anchor(xml, "Dangling target text")),
         "unresolved reference must become plain text"
+    );
+    assert!(all_xml.contains("Fixture banner"));
+    assert!(all_xml.contains("https://example.com/banner-target"));
+    assert!(
+        all_xml.contains("href=\"https://example.com/banner-target\""),
+        "linked image target was dropped"
     );
     assert!(all_xml.contains("https://example.com/reference"));
     assert!(
