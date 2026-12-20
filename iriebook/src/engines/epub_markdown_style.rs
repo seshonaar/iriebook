@@ -536,18 +536,16 @@ fn recurse_block_children(block: &mut Value, visit: &mut impl FnMut(&mut Vec<Val
 }
 
 fn walk_images_mut(value: &mut Value, visit: &mut impl FnMut(&mut Value)) {
+    if let Value::Array(values) = value {
+        for child in values {
+            walk_images_mut(child, visit);
+        }
+        return;
+    }
     if value.get("t").and_then(Value::as_str) == Some("Image") {
         visit(value);
     }
     if let Some(children) = value.get_mut("c") {
-        match children {
-            Value::Array(values) => {
-                for child in values {
-                    walk_images_mut(child, visit);
-                }
-            }
-            Value::Object(_) => walk_images_mut(children, visit),
-            _ => {}
-        }
+        walk_images_mut(children, visit);
     }
 }

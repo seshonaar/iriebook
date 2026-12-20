@@ -500,6 +500,26 @@ fn rewrites_images_inside_link_labels() {
 }
 
 #[test]
+fn linked_image_styles_are_cleared_too() {
+    let package = package(&[], &[], false);
+    let linked = json!({
+        "t": "Link",
+        "c": [
+            ["", [], []],
+            [{
+                "t": "Image",
+                "c": [["", ["ornament"], []], [], ["https://example.com/banner.jpg", ""]]
+            }],
+            ["https://example.com", ""]
+        ]
+    });
+    let result = transform_with_styles(&ast(vec![inline_para(vec![linked])]), &package, &styles());
+
+    assert!(!result.ast_json.contains("ornament"), "{}", result.ast_json);
+    assert!(result.ast_json.contains("29.297%"), "{}", result.ast_json);
+}
+
+#[test]
 fn applies_css_italic_spans_and_paragraph_styles() {
     let package = package(&[], &[], false);
     let result = transform_with_styles(

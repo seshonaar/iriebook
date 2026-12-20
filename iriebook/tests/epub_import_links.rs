@@ -60,7 +60,7 @@ fn build_epub(folder: &TempDir, name: &str) -> PathBuf {
 <a href="ch2.xhtml#note-two" class="class_ref">2</a>,
 <a href="ch2.xhtml#second" class="class_ref">next chapter heading</a>, and
 <a id="file-link" href="ch2.xhtml" class="class_ref">next</a>.</p>
-<p><span id="note-one">Note one</span></p>
+<p id="note-one">Note one</p>
 <p><span class="class_css" id="styled-anchor">Styled word</span> stays.</p>
 </body></html>"##,
         ),
@@ -68,7 +68,7 @@ fn build_epub(folder: &TempDir, name: &str) -> PathBuf {
             "EPUB/text/ch2.xhtml",
             r##"<html xmlns="http://www.w3.org/1999/xhtml"><body>
 <h1 id="second">Chapter Two</h1>
-<p><span id="note-two">Note two</span> and <a href="ch1.xhtml#ref-one">back</a> to <a href="ch1.xhtml#start">start</a>.</p>
+<p id="note-two">Note two and <a href="ch1.xhtml#ref-one">back</a> to <a href="ch1.xhtml#start">start</a>.</p>
 </body></html>"##,
         ),
     ];
