@@ -35,6 +35,7 @@ alive in the imported manuscript and every later publication artifact.
 ## Status
 
 Production covered: `899c7f4` (preserve internal anchors and links during EPUB import).
-Scoped decomposition seal: pending for `899c7f4`.
+Scoped decomposition seal: issued for `899c7f4` (docs `9a3f486`); evidence in
+`../devlogs/2026-12-20-epub-import-links-decomposition-review.md`.
 Scoped E2E/acceptance seal: pending for `899c7f4`.
 Milestone `4db873c`; nothing pushed or merged.
