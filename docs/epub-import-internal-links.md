@@ -6,6 +6,10 @@ alive in the imported manuscript and every later publication artifact.
 
 ## What import preserves
 
+- Block-level source element ids that Pandoc's EPUB reader would discard before AST
+  normalization (notably `<p id>` endnote targets and other non-attribute-slot
+  elements) are moved into inline `<span id>` anchors in a temporary EPUB before
+  Pandoc runs. The source archive is never modified.
 - Inline anchors (`Span` identifiers, including identifiers inside `Link` content and
   styled spans) keep their id while CSS-only classes and key/value attributes are
   removed. Bold/italic style semantics still become `Strong`/`Emph`, wrapped in an id
