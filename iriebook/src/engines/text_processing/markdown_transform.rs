@@ -634,6 +634,33 @@ fn parse_chapter_content(rest: &str) -> (String, Option<String>) {
     (rest.to_string(), None)
 }
 
+/// Heading text carrying an explicit anchor or attribute block marks a structural
+/// heading (for example imported EPUB sections) and must not be read as a subtitle.
+fn has_explicit_heading_identity(text: &str) -> bool {
+    text.contains("{#")
+}
+
+/// Extract a chapter subtitle from an H3 immediately following its H2 heading.
+/// Italics wrapping the whole heading are presentation only and are stripped.
+fn paired_h3_subtitle(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() || has_explicit_heading_identity(trimmed) {
+        return None;
+    }
+
+    let stripped = if trimmed.starts_with('*') && trimmed.ends_with('*') && trimmed.len() > 2 {
+        trimmed[1..trimmed.len() - 1].trim()
+    } else {
+        trimmed
+    };
+    let cleaned = clean_subtitle(stripped);
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
 /// Tokenize the input content into classified tokens with line numbers
 fn tokenize(content: &str) -> Vec<Token> {
     // Normalize line endings
@@ -715,10 +742,30 @@ fn parse_tokens(tokens: Vec<Token>) -> Vec<ContentItem> {
             TokenKind::H2Line => {
                 // Parse chapter heading: "## Chapter 1 - Subtitle"
                 let rest = &token.content[3..]; // Skip "## "
-                let (title, subtitle) = parse_chapter_content(rest);
+                let (title, mut subtitle) = parse_chapter_content(rest);
+                let mut consumed = 1;
+
+                // An H3 immediately following the chapter heading (blank lines allowed)
+                // is the subtitle when the heading does not already carry a dash subtitle.
+                if subtitle.is_none() {
+                    let mut next = i + 1;
+                    while next < tokens.len() && matches!(tokens[next].kind, TokenKind::BlankLine) {
+                        next += 1;
+                    }
+                    if next < tokens.len() && tokens[next].kind == TokenKind::H3Line {
+                        let h3_text = tokens[next]
+                            .content
+                            .strip_prefix("### ")
+                            .unwrap_or(&tokens[next].content);
+                        if let Some(paired_subtitle) = paired_h3_subtitle(h3_text) {
+                            subtitle = Some(paired_subtitle);
+                            consumed = next - i + 1;
+                        }
+                    }
+                }
 
                 items.push(ContentItem::Chapter { title, subtitle });
-                i += 1;
+                i += consumed;
             }
             TokenKind::H1Line => {
                 // H1 header
