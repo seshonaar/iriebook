@@ -426,7 +426,6 @@ fn write_pdf_latex_header(
 \setlength{{\parskip}}{{0pt}}
 \hyphenpenalty=10000
 \exhyphenpenalty=10000
-\pretolerance=10000
 \tolerance=2000
 \emergencystretch=2em
 \pagestyle{{empty}}
@@ -1957,3 +1956,7 @@ mod tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "pandoc_line_breaking_tests.rs"]
+mod line_breaking_tests;
