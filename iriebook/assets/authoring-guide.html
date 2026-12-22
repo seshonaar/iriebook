@@ -254,10 +254,10 @@ hr { border: 0; border-top: 1px solid var(--soft-rule); margin: 2.2em 0; }
 <h3>Other heading levels</h3>
 <ul>
     <li><strong>[H1]</strong> is for front matter and structural breaks. IrieBook automatically strips the document title that Google Docs injects as a tab heading.</li>
-    <li><strong>[H3]</strong> is an ordinary in-chapter sub-section header, unless its entire content is italic, in which case it becomes a <a href="#dedications">dedication</a>.</li>
+    <li><strong>[H3]</strong> is an ordinary in-chapter sub-section header. An H3 immediately after an H2 chapter heading is that chapter's <a href="#chapter-subtitles">subtitle</a> (blank lines allowed; italics are ignored). Otherwise, an H3 whose entire content is italic becomes a <a href="#dedications">dedication</a>.</li>
 </ul>
 <blockquote><p><strong>Google Docs tab heading caveat:</strong> Google Docs can export an automatic <code>Tab</code> heading before the real manuscript. IrieBook strips the English <code>Tab</code> heading today. The Romanian label <code>Fila</code> is not stripped yet, so it may appear incorrectly in the generated book until that language-specific cleanup is fixed.</p></blockquote>
-<p>A regular H3 is not promoted to a chapter, does not start a new page, and does not get IrieBook-specific HTML. Internally it stays as <code>### Heading text</code>, so Pandoc and the reading app render it as a normal third-level heading inside the current chapter.</p>
+<p>A regular H3 is not promoted to a chapter, does not start a new page, and does not get IrieBook-specific HTML. Internally it stays as <code>### Heading text</code>, so Pandoc and the reading app render it as a normal third-level heading inside the current chapter. The one exception is an H3 immediately after an H2 chapter heading, which is treated as a subtitle. An H3 with an explicit anchor or attribute block (for example <code>{#id}</code> or <code>[]{#id}</code>) stays a structural heading so imported EPUB anchors and table-of-contents entries survive.</p>
 <div class="example-pair">
     <div class="source-card">
         <p class="example-label">In your Google Doc</p>
@@ -281,7 +281,7 @@ Strigoi refers to a restless spirit in old village stories.</code></pre>
 </div>
 
 <h2 id="chapter-subtitles">3. Chapter Titles with Subtitles</h2>
-<p>A subtitle renders as an <strong>italic, centered paragraph</strong> tucked just under the heading. Separate the title from the subtitle on the <strong>same line</strong> with a dash.</p>
+<p>A subtitle renders as an <strong>italic, centered paragraph</strong> tucked just under the heading. There are two ways to give a chapter a subtitle: separate the title and subtitle on the <strong>same line</strong> with a dash, or put the subtitle in an <strong>[H3] immediately after the [H2] chapter heading</strong>.</p>
 <div class="example-pair">
     <div class="source-card">
         <p class="example-label">In your Google Doc</p>
@@ -296,6 +296,34 @@ Strigoi refers to a restless spirit in old village stories.</code></pre>
         </section>
     </div>
 </div>
+<h3>H2 + H3 subtitle</h3>
+<p>Write the chapter title as <strong>[H2]</strong> and the subtitle as the very next <strong>[H3]</strong>. Blank lines between them are allowed. Italics on the H3 are ignored, so <code>[H3] The Beginning</code> and <code>[H3] *The Beginning*</code> produce the same centered italic subtitle.</p>
+<div class="example-pair">
+    <div class="source-card">
+        <p class="example-label">In your Google Doc</p>
+        <pre><code>[H2] Chapter 1
+
+[H3] The Beginning
+
+The first paragraph begins here...</code></pre>
+    </div>
+    <div class="rendering-example">
+        <p class="example-label">Rendered in the ebook</p>
+        <section class="ebook-page">
+            <h3 class="ebook-chapter-title">Chapter 1</h3>
+            <p class="ebook-subtitle">The Beginning</p>
+            <p>The first paragraph begins here...</p>
+        </section>
+    </div>
+</div>
+<p>Rules for the H2 + H3 form:</p>
+<ul>
+    <li>Only the first H3 immediately after the chapter heading is the subtitle. Once prose starts, later H3s remain ordinary subsections.</li>
+    <li>If the H2 already carries a dash subtitle, a following H3 stays a structural subsection.</li>
+    <li>An H3 with an explicit anchor or attribute block (<code>{#id}</code> or <code>[]{#id}</code>) stays a structural heading, not a subtitle. This protects imported EPUB section headings and their link targets.</li>
+    <li>An explicit H3 subtitle accepts sentence punctuation such as commas.</li>
+    <li>An italic H3 that is not paired with a chapter heading still becomes a <a href="#dedications">dedication</a>.</li>
+</ul>
 <h3>Supported dash separators</h3>
 <table>
     <thead><tr><th>Separator</th><th>In Google Docs write...</th></tr></thead>
@@ -412,6 +440,7 @@ with all my heart
 <p>Rules:</p>
 <ul>
     <li>The whole heading content must be italic. A partially italic heading like <code>[H3] Some *italic* word</code> is treated as an ordinary H3, <strong>not</strong> a dedication.</li>
+    <li>An italic H3 immediately after an <code>[H2]</code> chapter heading is that chapter's subtitle, not a dedication. Place dedications before the first chapter (or away from a chapter heading).</li>
     <li><strong>Consecutive</strong> dedication lines, optionally separated by blank lines, are merged into a single dedication page with multiple paragraphs.</li>
 </ul>
 
@@ -768,7 +797,7 @@ identifier:
     <thead><tr><th>To produce...</th><th>In Google Docs write...</th></tr></thead>
     <tbody>
         <tr><td>Chapter heading</td><td><code>[H2] Chapter 1</code> or <code>[H2] Capitolul 5</code></td></tr>
-        <tr><td>Chapter with subtitle</td><td><code>[H2] Chapter 1 - Title</code></td></tr>
+        <tr><td>Chapter with subtitle</td><td><code>[H2] Chapter 1 - Title</code>, or <code>[H2] Chapter 1</code> followed by <code>[H3] Title</code></td></tr>
         <tr><td>Prologue / Epilogue</td><td><code>[H2] Prologue</code> or <code>[H2] Epilogue</code> (no number)</td></tr>
         <tr><td>Dedication page</td><td><code>[H3] For someone</code>, with the whole H3 italicized in Google Docs</td></tr>
         <tr><td>Scene break</td><td><code>#</code> on its own line in Google Docs; <code>#***#</code> or <code>#❧#</code> for a custom ornament; automatic at long-prose boundaries</td></tr>
