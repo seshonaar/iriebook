@@ -358,23 +358,22 @@ impl EbookPublicationManager {
                 .markdown_transformer
                 .generate_pdf_only_copyright_block(&pdf_profile.copyright);
 
-            // Prepend generated front matter before the manuscript content.
+            // Transform the manuscript only: generated front matter is already Markdown
+            // and must keep its paragraph and list structure for Pandoc.
+            let formatted_manuscript = self
+                .markdown_transformer
+                .transform(&replacement_result.content)?;
             let has_copyright_page = copyright_page.is_some();
-            let content_with_front_matter = [
+            let formatted_text = [
                 copyright_page.as_deref(),
                 previous_books_outcome.rendered(),
                 pdf_only_copyright_block.as_deref(),
-                Some(replacement_result.content.as_str()),
+                Some(formatted_manuscript.as_str()),
             ]
             .into_iter()
             .flatten()
             .collect::<Vec<_>>()
             .join("\n\n");
-
-            // Transform markdown structure
-            let formatted_text = self
-                .markdown_transformer
-                .transform(&content_with_front_matter)?;
 
             // Image targets are relative to the book folder, not to the staged fixed.md.
             // Fail before writing or running Pandoc so a missing asset cannot disappear quietly.

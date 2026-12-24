@@ -486,7 +486,7 @@ fn write_pdf_latex_header(
   {{\par\endgroup}}
 
 \newenvironment{{irieCopyrightDisclaimer}}
-  {{\par\small\setlength{{\parindent}}{{0pt}}}}
+  {{\par\small\setlength{{\parindent}}{{0pt}}\setlength{{\parskip}}{{0.5em}}}}
   {{\par}}
 
 \makeatletter
@@ -1960,3 +1960,7 @@ mod tests {
 #[cfg(test)]
 #[path = "pandoc_line_breaking_tests.rs"]
 mod line_breaking_tests;
+
+#[cfg(test)]
+#[path = "pandoc_copyright_tests.rs"]
+mod copyright_tests;
