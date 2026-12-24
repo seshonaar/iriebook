@@ -162,6 +162,12 @@ template vocabulary.
 - `cover-wrap.jpg` is artwork, not a finished wrap; a finished wrap remains a
   separate import. Artwork only makes sense at the trim it was drawn for, so a
   book that also has a front picture keeps a trim-independent EPUB front.
+- A spine-width change at the authored trim moves the front by the delta, moves
+  the spine by half the delta, and moves the spine fold guide. A trim change scales
+  the back, front, and spine groups by the same uniform trim scale. The spine group
+  is centred in the requested spine width rather than stretched across it, so
+  rotated spine lettering keeps its natural proportions and centreline. The spine
+  safety check applies the same transform before checking the frames.
 
 EPUB still renders the page and crops the authored front; a wrap-only book
 therefore yields the front region of its full picture. The print plan treats

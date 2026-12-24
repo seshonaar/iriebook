@@ -87,12 +87,14 @@ supplied full image was installed via `cover_artwork::install`; its original
 small JPEG profile is stripped by that path, which also avoids a DesignCraft
 X-4 rejection. Probe artifacts are outside the repository.
 
-Narrow spines exposed two engine mistakes (`9ab0685`): when the trim changed,
-the spine fit used the authored spine scaled by the trim ratio instead of the
-requested spine width; and a pure spine-width change shifted the rendered
-frames without shifting the frames the safety check inspected. The fit now
-targets `fold_guides` directly and `fit_spine_frames` applies the spine shift
-before its fit, in renderer order. The default fold safety is 2.5 mm because
+A pure spine-width change moves the front by the delta, moves the spine by half
+the delta, and moves the spine fold guide; `fit_spine_frames` applies the same
+shift before its fit, in renderer order, so the safety check inspects the
+rectangles the renderer produces. A trim change scales the back, front, and
+spine groups by the same uniform trim scale and centres them on `fold_guides`;
+the spine group is centred inside the requested spine width rather than
+stretched across it, so rotated spine lettering keeps its natural proportions
+and centreline. The default fold safety is 2.5 mm because
 the starter's frames already carry their own margins. Re-probe of the 300-page
 Romanian edition: 15.5 mm spine, PDF/X-4 900 × 612.283 pt (317.5 × 216 mm),
 valid; the same setup at 5 mm fold safety is refused with the frame overflow
