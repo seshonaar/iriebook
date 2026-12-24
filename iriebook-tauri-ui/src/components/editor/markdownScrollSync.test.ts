@@ -19,6 +19,7 @@ interface Layout {
   scrollTop?: number;
   clientHeight?: number;
   paddingTop?: number;
+  lineHeight?: number;
 }
 
 /** JSDOM has no layout engine, so pin explicit line geometry for these checks. */
@@ -47,6 +48,10 @@ function makeView(text: string, layout: Layout): EditorView {
   Object.defineProperty(view, "documentPadding", {
     configurable: true,
     value: { top: padding, bottom: padding },
+  });
+  Object.defineProperty(view, "defaultLineHeight", {
+    configurable: true,
+    value: layout.lineHeight ?? 20,
   });
   Object.defineProperty(view.scrollDOM, "clientHeight", {
     configurable: true,
@@ -85,6 +90,33 @@ describe("paragraph-aligned Markdown scroll sync", () => {
     // Only trailing blank space remains visible.
     view.scrollDOM.scrollTop = 175;
     expect(firstVisibleMarkdownParagraph(view)).toBeNull();
+  });
+
+  it("anchors a paragraph about one line below the top edge, ignoring an earlier paragraph's top sliver", () => {
+    const view = makeView("P1\n\nP2", {
+      heights: [100, 10, 40],
+      paddingTop: 16,
+      clientHeight: 100,
+      lineHeight: 20,
+    });
+    // Viewport content top is 95: P1 still has a sliver visible, while P2 starts
+    // 15px below the top edge (within one line).
+    view.scrollDOM.scrollTop = 111;
+
+    expect(firstVisibleMarkdownParagraph(view)).toBe(2);
+  });
+
+  it("keeps a one-line paragraph anchored when its top is exactly at the viewport top", () => {
+    const view = makeView("P1\n\nP2\n\nP3", {
+      heights: [50, 10, 20, 10, 50],
+      paddingTop: 16,
+      clientHeight: 80,
+      lineHeight: 20,
+    });
+    // P2 sits at the top edge and is exactly one line tall.
+    view.scrollDOM.scrollTop = 50 + 16;
+
+    expect(firstVisibleMarkdownParagraph(view)).toBe(2);
   });
 
   it("returns no paragraph when the pane has no numbered paragraphs", () => {

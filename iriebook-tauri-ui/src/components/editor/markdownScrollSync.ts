@@ -3,6 +3,9 @@ import { markdownParagraphCount, markdownParagraphLine } from "./markdownParagra
 
 // Ignore sub-pixel overlaps at line boundaries when deciding visibility.
 const VISIBILITY_EPSILON = 0.5;
+// Let a paragraph become the anchor once it is within about one line of the top
+// edge, instead of requiring its top edge to touch the viewport top exactly.
+const TOP_ANCHOR_OFFSET_LINES = 1;
 
 function paragraphBlock(view: EditorView, paragraph: number) {
   const lineNumber = markdownParagraphLine(view.state, paragraph);
@@ -15,8 +18,9 @@ export function firstVisibleMarkdownParagraph(view: EditorView): number | null {
   const count = markdownParagraphCount(view.state);
   if (count === 0) return null;
   const scroller = view.scrollDOM;
-  const top = scroller.scrollTop - view.documentPadding.top;
-  const bottom = top + scroller.clientHeight;
+  const viewportTop = scroller.scrollTop - view.documentPadding.top;
+  const top = viewportTop + view.defaultLineHeight * TOP_ANCHOR_OFFSET_LINES;
+  const bottom = viewportTop + scroller.clientHeight;
   let low = 1;
   let high = count;
   let first: number | null = null;
@@ -24,7 +28,7 @@ export function firstVisibleMarkdownParagraph(view: EditorView): number | null {
     const middle = (low + high) >> 1;
     const block = paragraphBlock(view, middle);
     if (!block) break;
-    if (block.bottom > top + VISIBILITY_EPSILON) {
+    if (block.bottom >= top - VISIBILITY_EPSILON) {
       first = middle;
       high = middle - 1;
     } else {
