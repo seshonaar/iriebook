@@ -2,8 +2,9 @@
 
 ## Contract
 
-The Assess surface projects findings from the verified, durable assessment report. Findings are
-advisory: they never block accepting a chapter or publishing.
+The Assess surface projects findings from the local assessment report. Findings are
+advisory: they never block accepting a chapter or publishing, and missing or cleared local
+assessment history is simply no report rather than a publication gate.
 
 - **Apply correction** is the only finding action that changes the manuscript. It writes one
   suggested replacement through the shared editorial save path and adopts the returned
@@ -38,4 +39,4 @@ advisory: they never block accepting a chapter or publishing.
 - Dismissal is not durable. It records no review decision and does not survive an app restart.
 - Dismissal does not change assessment coverage. A partial report stays partial, and the
   dismissed count is a view count, not a report fact.
-- The durable report remains authoritative: it still lists a finding the reviewer skipped.
+- The stored local report remains authoritative: it still lists a finding the reviewer skipped.

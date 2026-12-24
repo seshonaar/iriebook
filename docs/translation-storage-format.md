@@ -9,6 +9,7 @@ future work; these formats do not imply those features are implemented.
 - Original book: `.iriebook/translations/project.json`
 - Translation edition: `.iriebook/translation/edition.json`
 - Local writer lock and ignore rules: `.iriebook/.write.lock`, `.iriebook/.gitignore`
+- Local-only review history: `.iriebook/local/translation/` (ignored by Git)
 
 An original keeps its existing Markdown filename. `project.json` records
 `format_version`, a UUID `source_id`, and that folder-relative `manuscript` filename.
@@ -65,8 +66,9 @@ excluded; arbitrary JSON/config files and Google sync links are not copied.
   cannot change through the edition-save API.
 - Source and edition roles are mutually exclusive within one book folder.
 - Incomplete `.tmp-*` files are never authoritative and are not silently deleted.
-- Scoped Git ignore rules exclude local locks and temporary files, not manifests or
-  future editorial snapshots. Existing scoped ignore rules are preserved.
+- Scoped Git ignore rules exclude local locks, temporary files, `local/`, draft heads and
+  legacy sidecar paths. Existing scoped ignore rules are preserved. Only the committed
+  translation state and the current snapshots it names travel through Git.
 - Reject symlinked storage components, manifests, and lock files. This is defensive
   path validation, not a sandbox against hostile concurrent filesystem replacement.
 
@@ -93,6 +95,8 @@ Additional files inside an edition's `.iriebook/translation/`:
 - `snapshots/<sha256>.md`: exact UTF-8 content, without newline normalization or
   Markdown reserialization. References are strictly lowercase 64-digit SHA-256 hashes,
   not arbitrary relative paths. Identical source/draft/acceptance content is deduplicated.
+  The portable folder retains only snapshots named by the current editorial state; every
+  other snapshot is staged under the local cache below.
 - `pending-editorial.json`: a durable prepared transaction containing `format_version`,
   `previous` (null for initialization), and `next` chapter states. It is normally removed
   after commit. It is not the M1 edition-creation `pending.json` marker.
@@ -126,13 +130,17 @@ not before locking. A normal save holds that same per-book OS lock through all p
 1. Compare the complete loaded chapter state and canonical manuscript with their
    expected baselines. Refuse stale writers, external edits, or an existing pending
    intent. Validate edition lineage and reject malformed/unsupported state.
-2. Publish every missing immutable snapshot atomically and sync it. Never replace an
-   existing snapshot; verify its content hash instead. Validate full source partition,
-   working-text concatenation, and every referenced acceptance snapshot.
+2. Publish every missing immutable snapshot for the transition into the local text cache
+   atomically and sync it. Never replace an existing snapshot; verify its content hash
+   instead. Validate full source partition, working-text concatenation, and every
+   referenced acceptance snapshot.
 3. Atomically publish the prepared transaction intent.
 4. Atomically replace the ordinary manuscript with the prepared manuscript snapshot.
 5. Atomically publish `chapters.json` last, then remove the completed intent and sync
-   the directory. Old immutable outputs are never automatically pruned.
+   the directory. When the state commits, snapshots named by that state are promoted into
+   the portable `snapshots/` folder and any previously portable snapshot no longer named
+   by it is moved into the local cache. Old immutable outputs are never automatically
+   deleted from local history.
 
 `EditorialManager::prepare_save` and `recover_interrupted_save` expose the real
 interruption boundaries, not testing-only production mocks. They orchestrate policy
@@ -153,13 +161,49 @@ below provides explicit competing-revision preservation and resolution. Callers 
 checkpoint newer pending text before attempting canonical writes. Do not treat the
 low-level save API as a completed desktop autosave/Refresh workflow.
 
-Immutable snapshots and committed durable records travel through Git. Branch heads under
-`drafts/` are local mutable working state and stay excluded, together with locks and
-temporary files; the saved manuscript and its working snapshots already carry the text.
-A pending intent is also durable and portable when an interrupted operation is shared.
-The UI must flush and settle saves before invoking the existing Save to GitHub action;
-that UI orchestration is not wired by this storage slice. No credentials, connection
-configuration, absolute book paths, or AI request payloads are stored here.
+## Lean portable state and local review history
+
+Only the translation itself is portable. The edition manifest, metadata/publication
+inputs, `knowledge.json`, `chapters.json`, the saved manuscript and the snapshots named by
+the current editorial state travel through Git. They are sufficient to reopen, edit,
+accept and publish the translation on another machine.
+
+Review and generation history is local-only under `.iriebook/local/translation/`:
+
+- `snapshots/<sha256>.md`: all staged or historical snapshot text not named by the current
+  editorial state (draft edits, operation inputs/outputs, assessment evidence, old
+  working versions);
+- `operations/`: durable generation operation records and batch outputs;
+- `assessments/`: local assessment reports; assessment findings are advisory and never a
+  publication or acceptance gate;
+- `knowledge-revisions/`: knowledge-review proposals and decisions;
+- `knowledge-before-<chapter>.json`: explicit pre-edit baseline records;
+- `refresh-reviews/`: immutable Refresh captures.
+
+These files are ignored by Git. A clone or another machine may have none of them.
+Missing local review history is an absent feature, not a corrupt workspace: opening,
+editing, accepting, saving and publishing the translation never require it. The active
+`knowledge.json` entries remain durable and portable. Snapshot reads check the portable
+`snapshots/` folder first and then the local cache; immutable writes remain hash-verified
+in either location.
+
+A pending editorial intent remains in the portable translation folder while a save is in
+progress, but its newly staged snapshot bytes live in the local cache. Recovery of an
+unfinished local save therefore relies on that machine's cache; a clone does not carry a
+half-finished operation or another machine's active review session.
+
+### Lazy migration from portable history
+
+Opening an older edition lazily moves its legacy history out of the portable tree under
+the writer lease. Unreferenced `snapshots/` entries and legacy `operations/`,
+`assessments/`, `knowledge-revisions/`, `knowledge-before-*.json` and `refresh-reviews/`
+move into `.iriebook/local/translation/` preserving their contents. The active
+`chapters.json`, manuscript and metadata are not rewritten, and moved snapshots remain
+readable through the local fallback, so dirty checkpoints keep working. Migration is
+idempotent, rejects symlinked history without moving it, and does not overwrite an
+existing local file with different bytes. The scoped `.gitignore` gains the local and
+legacy ignore rules; a Git commit then records the removal of those historical paths from
+the portable tree.
 
 ## Editor checkpoints and explicit Refresh (M2)
 
@@ -174,15 +218,16 @@ New portable version-1 records inside `.iriebook/translation/`:
   excludes `drafts/`, because a fresh head on every clean open would otherwise add and
   retire files in Git without any wording change. Old snapshots remain immutable and are
   kept only while a retained record names them (see History retention below).
-- `refresh-reviews/<uuid>.json`: immutable evidence containing the exact local
-  checkpoint, observed saved chapter state, external manuscript snapshot, and external
-  source snapshot. Merely recording or reopening a review changes no manuscript,
-  chapter acceptance, or source coverage.
+- `.iriebook/local/translation/refresh-reviews/<uuid>.json`: immutable local evidence
+  containing the exact local checkpoint, observed saved chapter state, external manuscript
+  snapshot, and external source snapshot. Merely recording or reopening a review changes
+  no manuscript, chapter acceptance, or source coverage. Refresh reviews stay on the
+  machine that observed them and do not travel through Git.
 
 Each submitted editor edit writes its text snapshot and checkpoint **before** attempting
 canonical autosave. A conflicting external file or failed canonical save therefore
 leaves the newest successfully checkpointed local text recoverable on restart. A clone
-carries the saved manuscript and its state-referenced snapshots, but not the local branch
+carries the saved manuscript and its state-referenced snapshots, but not the local draft
 head, so resume-unsubmitted-work across machines is not claimed.
 An I/O failure before checkpoint publication still requires the widget to retain its
 input and show the error; persistence cannot guarantee a write to an unavailable disk.
@@ -197,21 +242,22 @@ old versions accumulate unless a retention pass releases the ones no record name
 One best-effort pass runs when a clean edition opens, before the new clean head is
 created. A long editing session repeats it after a successful save or acceptance, at most
 once every ten minutes. The pass holds the book's writer lock, validates the current
-editorial state first, and skips entirely when `pending-editorial.json` exists. It keeps:
+editorial state first, and skips entirely when `pending-editorial.json` exists. It
+operates only on the local cache and draft heads — never on snapshots named by the
+portable editorial state. It keeps:
 
 - every dirty checkpoint, because it contains wording not yet saved;
 - every checkpoint named by immutable Refresh evidence;
 - the newest two clean checkpoints, so a second idle editor instance is not surprised;
-- every snapshot named by the current state, any retained checkpoint, acceptance,
+- every local snapshot named by the current state, any retained checkpoint, acceptance,
   operation, assessment, knowledge record, before record, Refresh evidence, pending
-  intent, or any other state file under `.iriebook` that contains a content hash.
+  intent, or any other local record that contains a content hash.
 
-It removes only unreferenced clean checkpoints and snapshots no retained record names.
-Retiring a local draft head never changes Git status because `drafts/` is ignored.
-Snapshot deletion is a working-tree operation: if snapshots were committed, earlier Git
-history still carries the removed versions. The pass never deletes Refresh evidence,
-operation records, assessment reports, knowledge records, acceptances, or the saved
-manuscript.
+It removes only unreferenced clean checkpoints and local snapshots no retained local
+record names. Retiring a local draft head or local snapshot never changes Git status
+because `local/` and `drafts/` are ignored. The pass never deletes Refresh evidence,
+operation records, assessment reports, knowledge records, knowledge.json, acceptances,
+portable state snapshots, or the saved manuscript.
 
 Explicit Refresh flushes a pending branch only when both saved state and canonical
 manuscript still match its baseline. Otherwise it captures the competing revisions
@@ -230,11 +276,11 @@ New raw source wording is captured as evidence, not silently adopted as source c
 
 ### Knowledge review baseline and explicit "before" text (M4/M5)
 
-- `knowledge-before-<chapter>.json`: the chapter's declared pre-edit target text, with
-  the source snapshot it belongs to and a snapshot reference. It is written when a
-  completed generated draft is explicitly set as before, and automatically for a scoped
-  one-click draft. Generation itself never treats an accepted or generated translation
-  as input. A record whose source snapshot no
+- `knowledge-before-<chapter>.json` (under the local cache): the chapter's declared
+  pre-edit target text, with the source snapshot it belongs to and a snapshot reference.
+  It is written when a completed generated draft is explicitly set as before, and
+  automatically for a scoped one-click draft. Generation itself never treats an accepted
+  or generated translation as input. A record whose source snapshot no
   longer matches the accepted chapter is ignored rather than applied to different prose.
 - Knowledge review reads that record when the caller supplies no proposal, and freezes
   the referenced snapshot into the review baseline. Later replacements therefore cannot
@@ -328,8 +374,8 @@ Managers compose those two engine calls under the existing resource-owned lease,
 use snapshots → intent → manuscript → manifest → checkpoint advancement. Stores see
 the flat engine-computed chapter order and hash-verified references, not retention rules.
 The existing three crash windows and stale-checkpoint recovery contract apply unchanged.
-Immutable Refresh records retain earlier choices/baselines; retention keeps the snapshots
-those records name.
+Immutable local Refresh records retain earlier choices/baselines; local retention keeps
+the local snapshots those records name.
 
 Optional fields are omitted from untouched legacy records, which reopen unchanged.
 New readers validate both shapes; older builds reject the unfamiliar fields rather than
