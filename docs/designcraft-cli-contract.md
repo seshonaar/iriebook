@@ -17,8 +17,11 @@ data.
 - Every operation is a separate `designcraft-cli run` process.
 - `--in <template>` opens the template by path. The adapter validates the archive
   envelope before launch.
-- With multiple `--cmd` arguments, stdout contains one compact JSON result per line,
-  in command order. A single command produces one JSON value.
+- With multiple `--cmd` arguments, stdout contains compact JSON result lines in
+  command order. Commands that emit no JSON produce no line, and a command may emit
+  more than one result line (for example `file.saveACopy` and `file.exportPdf` report
+  a path result and a wrote result). Commands must therefore be associated by their
+  result fields, not by fixed offsets.
 - Exit 0 means the command sequence succeeded. A non-zero exit, empty stdout, or
   malformed JSON is an error; stderr is surfaced in the diagnostic.
 - The adapter never passes a merge CSV path. Merge rows are inline JSON.
@@ -116,11 +119,11 @@ designcraft-cli run --in <master-template> \
   --cmd 'file.saveACopy={"path":"<staging>/staged.designcraft","embedLinks":true}'
 ```
 
-- The first result is ignored; it removes the authoring CSV link while preserving
-  data-merge placeholders.
-- The second result is `{bytes, path, warnings}`.
-- The staged file must exist after the command. A failure is reported; the master
-  is never saved.
+- `data.source.remove` clears the authoring CSV link while preserving data-merge
+  placeholders and emits no JSON.
+- `file.saveACopy` writes the copy and reports its result; the adapter reads `warnings`
+  from the final result line. The staged file must exist after the command. A failure
+  is reported; the master is never saved.
 
 ### 2. Merge and export
 
@@ -151,6 +154,10 @@ designcraft-cli validate-pdf <file.pdf> --standard x1a
 The X-1a export flattens transparency at 300 ppi and converts to CMYK with a
 FOGRA39 output intent. It replaces the earlier X-4 export, which kept RGB
 images and did not match the publisher's CMYK artwork.
+
+`story.get` results are matched to `document.inspect` story ids by the returned
+`id`, so preceding transform output and multi-line export results do not shift
+the association.
 
 ## Error mapping
 
