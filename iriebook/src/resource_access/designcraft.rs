@@ -423,8 +423,32 @@ fn treatment_targets(
 fn rich_text_commands(
     placeholders: &[TemplatePlaceholderFact],
     rich_text: &BTreeMap<String, RichText>,
+    first_command_index: usize,
 ) -> Result<Vec<String>, IrieBookError> {
     let mut commands = Vec::new();
+    let mut colors: Vec<String> = Vec::new();
+    for rich in rich_text.values() {
+        for span in &rich.spans {
+            if let Some(color) = &span.color
+                && !colors.contains(color)
+            {
+                colors.push(color.clone());
+            }
+        }
+    }
+    let mut color_references = BTreeMap::new();
+    for color in colors {
+        // DesignCraft's type.char fill names an existing swatch. The transient
+        // swatch lives only in the staged render; `$N.name` resolves the actual
+        // unique name so a design swatch collision cannot pick the wrong color.
+        let command_index = first_command_index + commands.len();
+        let swatch_name = format!("IrieBook blurb {}", color.trim_start_matches('#'));
+        commands.push(format!(
+            "swatch.create={}",
+            json!({"name": swatch_name, "color": color})
+        ));
+        color_references.insert(color, format!("${command_index}.name"));
+    }
     for (field, rich) in rich_text {
         for (story, base_offset) in treatment_targets(placeholders, field)? {
             for paragraph in &rich.paragraphs {
@@ -456,6 +480,16 @@ fn rich_text_commands(
                 }
                 if span.italic {
                     commands.push(format!("type.italic={}", json!({"on": true})));
+                }
+                if span.color.is_some() || span.size_pt.is_some() {
+                    let mut attrs = serde_json::Map::new();
+                    if let Some(color) = &span.color {
+                        attrs.insert("fill".to_string(), json!(color_references[color]));
+                    }
+                    if let Some(size_pt) = span.size_pt {
+                        attrs.insert("size".to_string(), json!(size_pt));
+                    }
+                    commands.push(format!("type.char={}", json!({"attrs": attrs})));
                 }
             }
         }
@@ -990,6 +1024,7 @@ impl DesignCraftFrontRenderer for DesignCraftCli {
         commands.extend(rich_text_commands(
             &archive.placeholders,
             &prepared.rich_text,
+            1,
         )?);
         // No Break is a merge-text rule, not a page special case: it belongs
         // wherever merged text is rendered. No shipped front template places
@@ -1057,6 +1092,7 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
         commands.extend(rich_text_commands(
             &inspection.placeholders,
             &prepared.rich_text,
+            1,
         )?);
         commands.extend(no_break_commands(&inspection.placeholders, &prepared)?);
         commands.push(format!(

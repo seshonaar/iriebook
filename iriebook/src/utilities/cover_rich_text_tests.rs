@@ -4,7 +4,7 @@ fn parsed(value: &str) -> RichText {
     parse(value).unwrap()
 }
 
-fn span_text<'a>(rich: &'a RichText, span: RichTextSpan) -> &'a str {
+fn span_text<'a>(rich: &'a RichText, span: &RichTextSpan) -> &'a str {
     &rich.plain_text[span.start_byte..span.end_byte]
 }
 
@@ -94,10 +94,10 @@ fn bold_and_italic_are_byte_ranges_in_the_plain_text() {
         Some(ParagraphAlignment::Right)
     );
     assert_eq!(rich.spans.len(), 2);
-    assert_eq!(span_text(&rich, rich.spans[0]), "Bold");
+    assert_eq!(span_text(&rich, &rich.spans[0]), "Bold");
     assert!(rich.spans[0].bold);
     assert!(!rich.spans[0].italic);
-    assert_eq!(span_text(&rich, rich.spans[1]), "italic");
+    assert_eq!(span_text(&rich, &rich.spans[1]), "italic");
     assert!(!rich.spans[1].bold);
     assert!(rich.spans[1].italic);
 }
@@ -113,6 +113,8 @@ fn triple_markers_make_bold_italics() {
             end_byte: 4,
             bold: true,
             italic: true,
+            color: None,
+            size_pt: None,
         }]
     );
 }
@@ -128,6 +130,8 @@ fn adjacent_emphasis_with_the_same_flags_is_merged() {
             end_byte: 2,
             bold: true,
             italic: false,
+            color: None,
+            size_pt: None,
         }]
     );
 }
@@ -139,7 +143,7 @@ fn byte_offsets_cover_romanian_diacritics() {
     assert_eq!(rich.spans.len(), 1);
     assert_eq!(rich.spans[0].start_byte, 2);
     assert_eq!(rich.spans[0].end_byte, 4);
-    assert_eq!(span_text(&rich, rich.spans[0]), "î");
+    assert_eq!(span_text(&rich, &rich.spans[0]), "î");
 }
 
 #[test]
@@ -217,4 +221,152 @@ fn empty_input_is_one_empty_paragraph() {
 fn explicit_alignment_counts_as_formatting() {
     let rich = parsed("[left] Text");
     assert!(rich.has_formatting());
+}
+
+#[test]
+fn span_sets_color_and_font_size_by_byte_range() {
+    let rich =
+        parsed("[justify] A <span style=\"color: #FBC83C; font-size: 18pt\">gold big</span> line");
+    assert_eq!(rich.plain_text, "A gold big line");
+    assert_eq!(
+        rich.spans,
+        [RichTextSpan {
+            start_byte: 2,
+            end_byte: 10,
+            bold: false,
+            italic: false,
+            color: Some("#fbc83c".into()),
+            size_pt: Some(18.0),
+        }]
+    );
+    assert_eq!(span_text(&rich, &rich.spans[0]), "gold big");
+}
+
+#[test]
+fn span_accepts_single_quotes_and_css_color_names() {
+    let rich = parsed("a <span style='font-size:12.5pt;color:red'>hot</span> b");
+    assert_eq!(rich.plain_text, "a hot b");
+    assert_eq!(
+        rich.spans,
+        [RichTextSpan {
+            start_byte: 2,
+            end_byte: 5,
+            bold: false,
+            italic: false,
+            color: Some("#ff0000".into()),
+            size_pt: Some(12.5),
+        }]
+    );
+}
+
+#[test]
+fn nested_spans_override_and_restore_style() {
+    let rich = parsed(
+        "x <span style=\"color: #ff0000; font-size: 20pt\">red \
+         <span style=\"color:#0000ff; font-size:12pt\">blue</span> red</span> z",
+    );
+    assert_eq!(rich.plain_text, "x red blue red z");
+    assert_eq!(
+        rich.spans,
+        [
+            RichTextSpan {
+                start_byte: 2,
+                end_byte: 6,
+                bold: false,
+                italic: false,
+                color: Some("#ff0000".into()),
+                size_pt: Some(20.0),
+            },
+            RichTextSpan {
+                start_byte: 6,
+                end_byte: 10,
+                bold: false,
+                italic: false,
+                color: Some("#0000ff".into()),
+                size_pt: Some(12.0),
+            },
+            RichTextSpan {
+                start_byte: 10,
+                end_byte: 14,
+                bold: false,
+                italic: false,
+                color: Some("#ff0000".into()),
+                size_pt: Some(20.0),
+            },
+        ]
+    );
+}
+
+#[test]
+fn emphasis_combines_with_span_color_and_size() {
+    let rich = parsed("**<span style=\"color:#fbc83c;font-size:14pt\">bold gold</span>**");
+    assert_eq!(rich.plain_text, "bold gold");
+    assert_eq!(
+        rich.spans,
+        [RichTextSpan {
+            start_byte: 0,
+            end_byte: 9,
+            bold: true,
+            italic: false,
+            color: Some("#fbc83c".into()),
+            size_pt: Some(14.0),
+        }]
+    );
+}
+
+#[test]
+fn adjacent_identical_spans_merge() {
+    let rich =
+        parsed("<span style=\"color:#ff0000\">a</span><span style=\"color:#ff0000\">b</span>");
+    assert_eq!(rich.plain_text, "ab");
+    assert_eq!(
+        rich.spans,
+        [RichTextSpan {
+            start_byte: 0,
+            end_byte: 2,
+            bold: false,
+            italic: false,
+            color: Some("#ff0000".into()),
+            size_pt: None,
+        }]
+    );
+}
+
+#[test]
+fn escaped_span_tag_stays_literal() {
+    let rich = parsed(r#"a \<span style="color:red">literal\</span> b"#);
+    assert_eq!(
+        rich.plain_text,
+        "a <span style=\"color:red\">literal</span> b"
+    );
+    assert!(rich.spans.is_empty());
+    assert!(!rich.has_formatting());
+}
+
+#[test]
+fn malformed_spans_are_errors_with_paragraph_number() {
+    let unknown = parse("ok\n<span style=\"font-weight: bold\">x</span>").unwrap_err();
+    assert_eq!(unknown.paragraph, 2);
+    assert!(unknown.message.contains("font-weight"), "{unknown}");
+
+    let bad_color = parse("<span style=\"color: pinkish\">x</span>").unwrap_err();
+    assert_eq!(bad_color.paragraph, 1);
+    assert!(bad_color.message.contains("color"), "{bad_color}");
+
+    let bad_size = parse("<span style=\"font-size: 14\">x</span>").unwrap_err();
+    assert_eq!(bad_size.paragraph, 1);
+    assert!(bad_size.message.contains("font-size"), "{bad_size}");
+    assert!(bad_size.message.contains("pt"), "{bad_size}");
+
+    let too_big = parse("<span style=\"font-size: 2000pt\">x</span>").unwrap_err();
+    assert!(too_big.message.contains("font-size"), "{too_big}");
+
+    let missing_style = parse("<span>x</span>").unwrap_err();
+    assert!(missing_style.message.contains("style"), "{missing_style}");
+
+    let extra_close = parse("a</span>b").unwrap_err();
+    assert!(extra_close.message.contains("</span>"), "{extra_close}");
+
+    let unclosed = parse("a<span style=\"color:#ff0000\">b").unwrap_err();
+    assert!(unclosed.message.contains("unclosed"), "{unclosed}");
 }

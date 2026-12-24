@@ -643,7 +643,10 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
     )
     .unwrap();
     let merge = CoverMergeFields::new("A Book", "An Author")
-        .with_blurb("[justify] A short **bold** blurb.\n[right] The end.")
+        .with_blurb(
+            "[justify] A short **bold** \
+             <span style=\"color: #dc2626; font-size: 15pt\">red</span> blurb.\n[right] The end.",
+        )
         .with_isbn("978-0-306-40615-7")
         .with_isbn_barcode(&barcode);
     for profile in PdfPageProfile::ALL {
@@ -1122,6 +1125,19 @@ fn prepare_merge_strips_blurb_markup_and_keeps_other_fields_literal() {
 }
 
 #[test]
+fn prepare_merge_strips_span_markup_from_the_blurb() {
+    let merge = CoverMergeFields::new("Title", "Author")
+        .with_blurb("<span style=\"color: #ff0000; font-size: 18pt\">Red gold</span> plain");
+    let prepared = prepare_merge(&merge).unwrap();
+    let row = &prepared.row["rows"][0];
+    assert_eq!(row["Blurb"], "Red gold plain");
+    let rich = prepared.rich_text.get("Blurb").unwrap();
+    assert_eq!(rich.spans.len(), 1);
+    assert_eq!(rich.spans[0].color.as_deref(), Some("#ff0000"));
+    assert_eq!(rich.spans[0].size_pt, Some(18.0));
+}
+
+#[test]
 fn prepare_merge_reports_invalid_blurb_markup() {
     let merge = CoverMergeFields::new("Title", "Author").with_blurb("**open");
     let error = prepare_merge(&merge).unwrap_err();
@@ -1147,6 +1163,7 @@ fn rich_text_commands_target_the_blurb_story_with_byte_offsets() {
     let commands = rich_text_commands(
         &placeholders,
         &BTreeMap::from([("Blurb".to_string(), rich)]),
+        0,
     )
     .unwrap();
 
@@ -1181,6 +1198,53 @@ fn rich_text_commands_target_the_blurb_story_with_byte_offsets() {
 }
 
 #[test]
+fn rich_text_commands_create_swatches_and_apply_color_and_size() {
+    let rich = parse_rich_text(
+        "<span style=\"color:#ff0000;font-size:18pt\">hot</span>          <span style=\"color:#0000ff\">cool</span>          <span style=\"font-size:12pt\">small</span>",
+    )
+    .unwrap();
+    let placeholders = [TemplatePlaceholderFact {
+        field: "Blurb".to_string(),
+        role: TemplatePlaceholderRole::Text,
+        anchor: TemplatePlaceholderAnchor::Text {
+            story: 12,
+            start: 5,
+            end: 20,
+        },
+    }];
+    let commands = rich_text_commands(
+        &placeholders,
+        &BTreeMap::from([("Blurb".to_string(), rich)]),
+        1,
+    )
+    .unwrap();
+
+    let swatches: Vec<Value> = commands
+        .iter()
+        .filter_map(|command| command.strip_prefix("swatch.create="))
+        .map(|json| serde_json::from_str(json).unwrap())
+        .collect();
+    assert_eq!(swatches.len(), 2);
+    assert_eq!(swatches[0]["color"], "#ff0000");
+    assert_eq!(swatches[0]["name"], "IrieBook blurb ff0000");
+    assert_eq!(swatches[1]["color"], "#0000ff");
+    assert_eq!(swatches[1]["name"], "IrieBook blurb 0000ff");
+
+    let characters: Vec<Value> = commands
+        .iter()
+        .filter_map(|command| command.strip_prefix("type.char="))
+        .map(|json| serde_json::from_str(json).unwrap())
+        .collect();
+    assert_eq!(characters.len(), 3);
+    assert_eq!(characters[0]["attrs"]["fill"], "$1.name");
+    assert_eq!(characters[0]["attrs"]["size"], 18.0);
+    assert_eq!(characters[1]["attrs"]["fill"], "$2.name");
+    assert!(characters[1]["attrs"].get("size").is_none());
+    assert!(characters[2]["attrs"].get("fill").is_none());
+    assert_eq!(characters[2]["attrs"]["size"], 12.0);
+}
+
+#[test]
 fn rich_text_commands_do_not_duplicate_the_same_placeholder_target() {
     let rich = parse_rich_text("[right] End").unwrap();
     let placeholder = TemplatePlaceholderFact {
@@ -1195,6 +1259,7 @@ fn rich_text_commands_do_not_duplicate_the_same_placeholder_target() {
     let commands = rich_text_commands(
         &[placeholder.clone(), placeholder],
         &BTreeMap::from([("Blurb".to_string(), rich)]),
+        0,
     )
     .unwrap();
     assert_eq!(
@@ -1326,7 +1391,7 @@ fn emphasis_and_no_break_combine_on_the_same_hyphenated_word() {
         },
     }];
 
-    let emphasis = rich_text_commands(&placeholders, &prepared.rich_text).unwrap();
+    let emphasis = rich_text_commands(&placeholders, &prepared.rich_text, 0).unwrap();
     let no_break = no_break_commands(&placeholders, &prepared).unwrap();
 
     assert!(
@@ -1389,7 +1454,7 @@ fn treatments_refuse_a_field_placed_twice_in_one_story() {
     ];
 
     let rich = BTreeMap::from([("Blurb".to_string(), parse_rich_text("[right] End").unwrap())]);
-    let rich_error = rich_text_commands(&placeholders, &rich).unwrap_err();
+    let rich_error = rich_text_commands(&placeholders, &rich, 0).unwrap_err();
     assert!(
         rich_error
             .to_string()
