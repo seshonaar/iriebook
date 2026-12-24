@@ -202,5 +202,8 @@ designcraft-cli run \
 - `object.fit` with no ids applies to that placed picture.
 - The export is validated with `validate-pdf --standard x1a` like the wrap.
 
-The adapter reads only the final `file.exportPdf` result; commands that emit no
-JSON do not shift the result it depends on.
+The adapter reads the exported page count from the final `file.exportPdf` result;
+commands that emit no JSON do not shift the result it depends on. `file.exportPdf`
+may emit more than one result line (a `path` result and a `wrote` result); both
+carry `pages`, and the adapter requires only that page count from the final line.
+The exported PDF path is the path requested by the adapter.
