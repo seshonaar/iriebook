@@ -375,8 +375,11 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     setActiveOverlay(null);
     if (pending.target) {
       setManuscriptTarget({ chapterId: pending.chapterId, side: "translation", target: pending.target });
+      // The applied card replaces the correction bubble, so reveal the replacement again after
+      // that layout change, centered rather than merely at the viewport edge.
+      revealSelection();
     }
-  }, [overlays.view, chapter, t, dismissedFindings]);
+  }, [overlays.view, chapter, t, dismissedFindings, revealSelection]);
   const requestNextFinding = () => {
     if (!chapter) return;
     if (pendingApplied.current) {

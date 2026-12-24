@@ -141,7 +141,7 @@ export function MarkdownEditor({ documentKey, initialText, label, className, rea
     requestAnimationFrame(() => {
       const editor = view.current;
       if (!editor) return;
-      editor.dispatch({ effects: EditorView.scrollIntoView(editor.state.selection.main.head, { y: "center" }) });
+      editor.dispatch({ effects: EditorView.scrollIntoView(editor.state.selection.main, { y: "center" }) });
     });
   }, [revealSelectionAt]);
 
