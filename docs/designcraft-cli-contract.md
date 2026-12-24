@@ -158,6 +158,10 @@ images and did not match the publisher's CMYK artwork.
 `story.get` results are matched to `document.inspect` story ids by the returned
 `id`, so preceding transform output and multi-line export results do not shift
 the association.
+Rich-text blurb spans may create transient `swatch.create` commands before
+`type.char`; the following `type.char.fill` uses `$N.name` so the created
+swatch resolves to its actual unique name. Those swatches exist only in the
+staged render and are never saved to the master design.
 
 ## Error mapping
 

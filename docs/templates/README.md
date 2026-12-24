@@ -46,9 +46,12 @@ the selected edition and the book's `cover.yaml`:
   needed for ordinary prose. It is the only field with rich-text
   markup today: start a paragraph with `[left]`, `[center]`, `[right]`, or
   `[justify]` to override the default, and use `**bold**` or `*italic*` inside
-  it. Pressing Enter starts a new paragraph, which is also the alignment unit;
-  let a justified paragraph wrap naturally instead of inserting hard line
-  breaks. Escape literal markers as `\[right]` or `\*`.
+  it. Inline `<span style="color: #fbc83c; font-size: 16pt">text</span>` sets a
+  colour and point size; colour accepts `#rgb`/`#rrggbb` or a common CSS colour
+  name, and `font-size` uses `pt`. Pressing Enter starts a new paragraph, which
+  is also the alignment unit; let a justified paragraph wrap naturally instead
+  of inserting hard line breaks. Escape literal markers as `\[right]`, `\*`,
+  or `\<span`.
 - **VolumeDisplay** is the volume line the front shows. It falls back to the
   raw **Volume** when no override is present.
 - **SideVolumeDisplay** is the short volume line the spine shows. An explicit

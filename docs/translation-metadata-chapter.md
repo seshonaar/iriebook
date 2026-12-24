@@ -64,11 +64,13 @@ refused. A value may not contain a line starting with `## `. This is strict on
 purpose: a typo cannot silently write a value to a different file.
 
 The blurb keeps the cover rich-text dialect. `[left]`, `[center]`, `[right]`
-and `[justify]` must appear exactly as in the source, `**bold**` and `*italic*`
-may move with the translated words, and the accepted value is parsed with the
-same parser the cover renderer uses. The square-bracket sequence is compared
-against the source, so translating or dropping a marker fails with the field
-name and the expected markers.
+and `[justify]` must appear exactly as in the source, `**bold**`, `*italic*`,
+and inline `<span style="color: ...; font-size: ...">` spans may move with the
+translated words, and the accepted value is parsed with the same parser the
+cover renderer uses. The square-bracket sequence is compared against the
+source, so translating or dropping a marker fails with the field name and the
+expected markers; malformed colour or size spans fail with the paragraph
+number.
 
 `parse_translation` also refuses to empty a field that had a source value.
 Deleting a translation is not the same as translating it.

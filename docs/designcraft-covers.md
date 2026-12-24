@@ -1060,17 +1060,26 @@ the design's paragraph style. `[justify]` maps to DesignCraft's
 stays natural. A one-line paragraph therefore cannot show visible justification.
 
 Inside a paragraph, `**bold**`, `*italic*`, and `***bold italic***` are
-supported. A literal marker can be escaped: `\[right]` and `\*` stay text.
-An unknown line-start marker, or an unmatched emphasis marker, fails the render
-with a paragraph number instead of silently producing the wrong cover.
+supported. Inline HTML spans set colour and point size using the inline-HTML
+form that Markdown accepts:
+`<span style="color: #fbc83c; font-size: 18pt">text</span>`. Colour accepts
+`#rgb`, `#rrggbb`, or a common CSS colour name; `font-size` uses `pt` from 0.1
+to 1296. Spans nest and inherit, and combine with bold and italic. A literal
+marker can be escaped: `\[right]`, `\*`, and `\<span` stay text. An unknown
+line-start marker, an unmatched emphasis marker, or an unsupported, malformed,
+unclosed, or unmatched span fails the render with a paragraph number instead of
+silently producing the wrong cover.
 
 The merge receives plain text. After `data.merge`, the adapter uses
 DesignCraft's own `text.select` with UTF-8 byte offsets, then `type.align`,
-`type.bold`, and `type.italic`. The design still owns fonts, sizes, leading,
-margins, and spacing; the text owns only alignment and emphasis. The same
-commands run for the front PNG and the wrap PDF, so preview and export cannot
-diverge. Because `CoverMetadataSnapshot` hashes the raw blurb, changing a marker
-stales a stored preview just like changing the words.
+`type.bold`, and `type.italic`. A span colour creates one transient
+`swatch.create` in the staged render (never in the master design) and a span
+size or colour uses `type.char`; the design still owns fonts, leading, margins,
+and spacing, while the text owns alignment, emphasis, and explicit colour or
+size overrides. The same commands run for the front PNG and the wrap PDF, so
+preview and export cannot diverge. Because `CoverMetadataSnapshot` hashes the
+raw blurb, changing a marker stales a stored preview just like changing the
+words.
 
 The parser tests cover all four alignments, per-paragraph defaults, bold,
 italic, bold-italic, escapes, Romanian diacritics and byte offsets, CRLF input,
