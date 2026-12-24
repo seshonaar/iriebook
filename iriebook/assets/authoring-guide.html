@@ -539,7 +539,9 @@ Target: René</code></pre>
 <ul>
     <li>The owner line: the copyright symbol, the current year, and the author.</li>
     <li>The <code>rights</code> field from metadata, with any leading copyright-year prefix stripped.</li>
-    <li>The full contents of <code>copyright.txt</code> as the disclaimer block.</li>
+    <li>The full contents of <code>copyright.txt</code> as the disclaimer block, interpreted as Markdown.</li>
+    <li>Standard Markdown works there: a blank line separates paragraphs, wrapped source lines join within a paragraph, and emphasis, links, and lists render normally.</li>
+    <li>Raw HTML is not portable to PDF (for example <code>&lt;br&gt;</code> renders in EPUB but is dropped in PDF); use separate paragraphs or Markdown line breaks instead.</li>
     <li>The ISBN / identifier, when present.</li>
     <li>The IrieBook revision stamp, when published from a git repo.</li>
 </ul>
