@@ -1193,34 +1193,39 @@ impl DesignCraftWrapRenderer for DesignCraftCli {
             let command_refs: Vec<&str> = commands.iter().map(String::as_str).collect();
             results = self.run_commands(&merged_path, &command_refs)?;
         }
-        let mut overset_details = Vec::new();
-        // Some transform commands emit no JSON. The story results are the
-        // contiguous block immediately before the final PDF export result.
-        let story_results_start = results
-            .len()
-            .checked_sub(inspection.story_ids.len() + 1)
-            .ok_or_else(|| IrieBookError::DesignCraftCommand("missing wrap results".into()))?;
-        for (index, story) in inspection.story_ids.iter().enumerate() {
-            let raw: RawStory = from_value(
-                results.get(story_results_start + index).ok_or_else(|| {
-                    IrieBookError::DesignCraftCommand(format!(
-                        "story.get for story {story} returned no result"
-                    ))
-                })?,
-                "story.get",
-            )?;
-            if raw.id != *story {
+        let mut returned_stories = BTreeMap::new();
+        for value in &results {
+            let is_story =
+                value.get("id").and_then(Value::as_u64).is_some() && value.get("frames").is_some();
+            if !is_story {
+                continue;
+            }
+            let raw: RawStory = from_value(value, "story.get")?;
+            let story_id = raw.id;
+            if returned_stories.insert(story_id, raw).is_some() {
                 return Err(IrieBookError::DesignCraftCommand(format!(
-                    "story.get returned story {} instead of {story}",
-                    raw.id
+                    "story.get returned story {story_id} more than once"
                 )));
             }
+        }
+        let mut overset_details = Vec::new();
+        for story in &inspection.story_ids {
+            let raw = returned_stories.remove(story).ok_or_else(|| {
+                IrieBookError::DesignCraftCommand(format!(
+                    "story.get for story {story} returned no result"
+                ))
+            })?;
             if raw.overset.is_some() {
                 overset_details.push(format!(
                     "story {story}: {} character(s) do not fit",
                     raw.overset_chars.unwrap_or_default()
                 ));
             }
+        }
+        if let Some(extra) = returned_stories.keys().next() {
+            return Err(IrieBookError::DesignCraftCommand(format!(
+                "story.get returned unexpected story {extra}"
+            )));
         }
         let overset_stories = if inspection.story_ids.is_empty() {
             merged.overset_stories
@@ -1569,3 +1574,7 @@ struct RawPreflightIssue {
 #[cfg(test)]
 #[path = "designcraft_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "designcraft_wrap_results_tests.rs"]
+mod wrap_results_tests;
