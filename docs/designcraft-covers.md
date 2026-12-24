@@ -1060,33 +1060,36 @@ the design's paragraph style. `[justify]` maps to DesignCraft's
 stays natural. A one-line paragraph therefore cannot show visible justification.
 
 Inside a paragraph, `**bold**`, `*italic*`, and `***bold italic***` are
-supported. Inline HTML spans set colour and point size using the inline-HTML
-form that Markdown accepts:
-`<span style="color: #fbc83c; font-size: 18pt">text</span>`. Colour accepts
-`#rgb`, `#rrggbb`, or a common CSS colour name; `font-size` uses `pt` from 0.1
-to 1296. Spans nest and inherit, and combine with bold and italic. A literal
-marker can be escaped: `\[right]`, `\*`, and `\<span` stay text. An unknown
-line-start marker, an unmatched emphasis marker, or an unsupported, malformed,
-unclosed, or unmatched span fails the render with a paragraph number instead of
-silently producing the wrong cover.
+supported. Inline HTML spans set colour, point size, and letter case using the
+inline-HTML form that Markdown accepts:
+`<span style="color: #fbc83c; font-size: 18pt; text-transform: uppercase">text</span>`.
+Colour accepts `#rgb`, `#rrggbb`, or a common CSS colour name; `font-size` uses
+`pt` from 0.1 to 1296; `text-transform` accepts `none`, `uppercase`, `lowercase`,
+or `capitalize`. Spans nest and inherit, and combine with bold and italic. A
+literal marker can be escaped: `\[right]`, `\*`, and `\<span` stay text. An
+unknown line-start marker, an unmatched emphasis marker, or an unsupported,
+malformed, unclosed, or unmatched span fails the render with a paragraph number
+instead of silently producing the wrong cover.
 
-The merge receives plain text. After `data.merge`, the adapter uses
-DesignCraft's own `text.select` with UTF-8 byte offsets, then `type.align`,
-`type.bold`, and `type.italic`. A span colour creates one transient
-`swatch.create` in the staged render (never in the master design) and a span
-size or colour uses `type.char`; the design still owns fonts, leading, margins,
-and spacing, while the text owns alignment, emphasis, and explicit colour or
-size overrides. The same commands run for the front PNG and the wrap PDF, so
-preview and export cannot diverge. Because `CoverMetadataSnapshot` hashes the
-raw blurb, changing a marker stales a stored preview just like changing the
-words.
+The merge receives plain text with `text-transform` already resolved into the
+merged characters, so wrap and reflow cannot change case differently from the
+displayed style. After `data.merge`, the adapter uses DesignCraft's own
+`text.select` with UTF-8 byte offsets, then `type.align`, `type.bold`, and
+`type.italic`. A span colour creates one transient `swatch.create` in the
+staged render (never in the master design) and a span size or colour uses
+`type.char`; the design still owns fonts, leading, margins, and spacing, while
+the text owns alignment, emphasis, case, and explicit colour or size overrides.
+The same commands run for the front PNG and the wrap PDF, so preview and export
+cannot diverge. Because `CoverMetadataSnapshot` hashes the raw blurb, changing a
+marker stales a stored preview just like changing the words.
 
 The parser tests cover all four alignments, per-paragraph defaults, bold,
 italic, bold-italic, escapes, Romanian diacritics and byte offsets, CRLF input,
-blank paragraphs, and malformed marker errors. The adapter tests cover stripping
-Blurb markers while leaving `Tagline`/`Title` literal, invalid-markup
-propagation, command offsets against a non-zero placeholder anchor, duplicate
-placeholder targets, and the front render command order.
+blank paragraphs, text-transform inheritance and errors, and malformed marker
+errors. The adapter tests cover stripping Blurb markers while leaving
+`Tagline`/`Title` literal, case-transformed text before span offsets,
+invalid-markup propagation, command offsets against a non-zero placeholder
+anchor, duplicate placeholder targets, and the front render command order.
 
 ## Default blurb style (2026-12-04)
 
