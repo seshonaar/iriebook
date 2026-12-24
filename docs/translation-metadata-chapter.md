@@ -14,6 +14,7 @@ chapter.
 | Author | `metadata.yaml` `author` |
 | Series | `metadata.yaml` `belongs-to-collection` |
 | Rights notice | `metadata.yaml` `rights` |
+| Previous books heading | `metadata.yaml` `previous-books-heading` |
 | Back-cover blurb | `blurb.md` |
 | Copyright page | `copyright.txt` |
 | Cover text: `<name>` | `cover.yaml` field `<name>` |
@@ -26,6 +27,11 @@ present. ISBNs, identifiers, the cover-image path, language and the numeric
 series position stay factual and are never offered for translation. Author is
 included because an intentional localized spelling is a valid translation
 decision; leaving it unchanged is equally valid.
+
+`Previous books heading` appears only when the book's style options store a
+`previous-books-heading` override. Accepting its translation updates that key
+while preserving the book's other style keys such as the series star, default
+scene break and previous-books enable switch.
 
 ## The document
 
