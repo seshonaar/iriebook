@@ -344,6 +344,75 @@ fn escaped_span_tag_stays_literal() {
 }
 
 #[test]
+fn text_transform_uppercases_and_lowercases_the_staged_text() {
+    let upper =
+        parsed("[center] <span style=\"text-transform: uppercase\">cafe \\* au lait</span>");
+    assert_eq!(upper.plain_text, "CAFE * AU LAIT");
+    assert!(upper.spans.is_empty());
+    assert!(upper.has_formatting());
+
+    let lower = parsed("<span style='text-transform:LOWERCASE'>MiXeD Ăî</span>");
+    assert_eq!(lower.plain_text, "mixed ăî");
+}
+
+#[test]
+fn text_transform_capitalize_starts_each_word_at_its_first_letter() {
+    let rich =
+        parsed("<span style=\"text-transform: capitalize\">hello-world it's 1st 'quoted'</span>");
+    assert_eq!(rich.plain_text, "Hello-World It's 1st 'Quoted'");
+}
+
+#[test]
+fn nested_text_transform_overrides_and_restores() {
+    let rich = parsed(
+        "<span style=\"text-transform: lowercase\">ONE <span style=\"text-transform: uppercase\">two <span style=\"text-transform: none\">Three</span> four</span> five</span>",
+    );
+    assert_eq!(rich.plain_text, "one TWO Three FOUR five");
+}
+
+#[test]
+fn text_transform_combines_with_color_size_and_emphasis() {
+    let rich = parsed(
+        "**<span style=\"color:#fbc83c;font-size:14pt;text-transform:uppercase\">gold bold</span>**",
+    );
+    assert_eq!(rich.plain_text, "GOLD BOLD");
+    assert_eq!(
+        rich.spans,
+        [RichTextSpan {
+            start_byte: 0,
+            end_byte: 9,
+            bold: true,
+            italic: false,
+            color: Some("#fbc83c".into()),
+            size_pt: Some(14.0),
+        }]
+    );
+}
+
+#[test]
+fn escaped_span_tag_is_literal_text_under_text_transform() {
+    let rich = parsed("<span style=\"text-transform: uppercase\">\\<span literal</span>");
+    assert_eq!(rich.plain_text, "<SPAN LITERAL");
+}
+
+#[test]
+fn malformed_text_transform_spans_are_errors_with_paragraph_number() {
+    let bad = parse("ok\n<span style=\"text-transform: full-width\">x</span>").unwrap_err();
+    assert_eq!(bad.paragraph, 2);
+    assert!(bad.message.contains("text-transform"), "{bad}");
+    assert!(bad.message.contains("uppercase"), "{bad}");
+
+    let repeated =
+        parse("<span style=\"text-transform: uppercase; text-transform: lowercase\">x</span>")
+            .unwrap_err();
+    assert_eq!(repeated.paragraph, 1);
+    assert!(repeated.message.contains("repeats"), "{repeated}");
+
+    let empty = parse("<span style=\"color: ; text-transform: uppercase\">x</span>").unwrap_err();
+    assert!(empty.message.contains("color"), "{empty}");
+}
+
+#[test]
 fn malformed_spans_are_errors_with_paragraph_number() {
     let unknown = parse("ok\n<span style=\"font-weight: bold\">x</span>").unwrap_err();
     assert_eq!(unknown.paragraph, 2);

@@ -645,7 +645,7 @@ fn bundled_starter_renders_both_pdf_profile_trims() {
     let merge = CoverMergeFields::new("A Book", "An Author")
         .with_blurb(
             "[justify] A short **bold** \
-             <span style=\"color: #dc2626; font-size: 15pt\">red</span> blurb.\n[right] The end.",
+             <span style=\"color: #dc2626; font-size: 15pt; text-transform: uppercase\">red loud</span> blurb.\n[right] The end.",
         )
         .with_isbn("978-0-306-40615-7")
         .with_isbn_barcode(&barcode);
@@ -1135,6 +1135,29 @@ fn prepare_merge_strips_span_markup_from_the_blurb() {
     assert_eq!(rich.spans.len(), 1);
     assert_eq!(rich.spans[0].color.as_deref(), Some("#ff0000"));
     assert_eq!(rich.spans[0].size_pt, Some(18.0));
+}
+
+#[test]
+fn prepare_merge_transforms_blurb_case_before_offsetting_color_spans() {
+    let merge = CoverMergeFields::new("Title", "Author")
+        .with_blurb("<span style=\"color:#ff0000;text-transform:uppercase\">straße</span> plain");
+    let prepared = prepare_merge(&merge).unwrap();
+    let row = &prepared.row["rows"][0];
+    assert_eq!(row["Blurb"], "STRASSE plain");
+    let rich = prepared.rich_text.get("Blurb").unwrap();
+    assert_eq!(rich.spans.len(), 1);
+    assert_eq!(rich.spans[0].start_byte, 0);
+    assert_eq!(rich.spans[0].end_byte, "STRASSE".len());
+    assert_eq!(rich.spans[0].color.as_deref(), Some("#ff0000"));
+}
+
+#[test]
+fn prepare_merge_applies_text_transform_without_formatting_commands() {
+    let merge = CoverMergeFields::new("Title", "Author")
+        .with_blurb("<span style=\"text-transform:lowercase\">LOUD</span> words");
+    let prepared = prepare_merge(&merge).unwrap();
+    assert_eq!(prepared.row["rows"][0]["Blurb"], "loud words");
+    assert!(!prepared.rich_text.contains_key("Blurb"));
 }
 
 #[test]

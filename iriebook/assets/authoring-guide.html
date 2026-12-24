@@ -699,7 +699,7 @@ The Rider's Rebellion
         <tr><td><code>[justify]</code></td><td>Justified paragraph</td></tr>
     </tbody>
 </table>
-<p>Without a tag, a paragraph is justified by default. Use <code>**bold**</code> and <code>*italic*</code> inside the blurb. Inline HTML sets colour and point size: <code>&lt;span style="color: #fbc83c; font-size: 16pt"&gt;text&lt;/span&gt;</code>. Colour accepts <code>#rgb</code>, <code>#rrggbb</code>, or a common CSS colour name; size uses <code>pt</code>. Spans nest, inherit, and combine with bold and italic. Press Enter to start a new paragraph; each paragraph is its own alignment unit. Let a justified paragraph wrap naturally instead of inserting hard line breaks. To print a literal tag, escape it with a backslash: <code>\[right]</code>, <code>\*</code>, or <code>\&lt;span</code>.</p>
+<p>Without a tag, a paragraph is justified by default. Use <code>**bold**</code> and <code>*italic*</code> inside the blurb. Inline HTML sets colour, point size, and letter case: <code>&lt;span style="color: #fbc83c; font-size: 16pt; text-transform: uppercase"&gt;text&lt;/span&gt;</code>. Colour accepts <code>#rgb</code>, <code>#rrggbb</code>, or a common CSS colour name; size uses <code>pt</code>; <code>text-transform</code> accepts <code>none</code>, <code>uppercase</code>, <code>lowercase</code>, or <code>capitalize</code>. Spans nest, inherit, and combine with bold and italic. Press Enter to start a new paragraph; each paragraph is its own alignment unit. Let a justified paragraph wrap naturally instead of inserting hard line breaks. To print a literal tag, escape it with a backslash: <code>\[right]</code>, <code>\*</code>, or <code>\&lt;span</code>.</p>
 <div class="example-pair">
     <div class="source-card">
         <p class="example-label">Back-cover blurb</p>
@@ -829,7 +829,7 @@ identifier:
         <tr><td>Build a cover</td><td><strong>Cover designs</strong> → create or import, then <strong>Cover</strong> → <strong>Design here</strong> → <strong>Preview ebook front</strong> → <strong>Use as ebook cover</strong></td></tr>
         <tr><td>Use a finished cover image</td><td><strong>Cover</strong> → <strong>I already have one</strong> → <strong>Change cover</strong></td></tr>
         <tr><td>Export a print wrap</td><td><strong>Cover output</strong> → <strong>Draft2Digital</strong> or <strong>Bookbite</strong> → <strong>Preview wrap</strong> → <strong>Export wrap</strong></td></tr>
-        <tr><td>Format a blurb</td><td>Start each paragraph with <code>[left]</code>, <code>[center]</code>, <code>[right]</code>, or <code>[justify]</code>; use <code>**bold**</code>, <code>*italic*</code>, and <code>&lt;span style="color: ...; font-size: ..."&gt;</code> for colour or size</td></tr>
+        <tr><td>Format a blurb</td><td>Start each paragraph with <code>[left]</code>, <code>[center]</code>, <code>[right]</code>, or <code>[justify]</code>; use <code>**bold**</code>, <code>*italic*</code>, and <code>&lt;span style="color: ...; font-size: ...; text-transform: ..."&gt;</code> for colour, size, or case</td></tr>
     </tbody>
 </table>
 </main>

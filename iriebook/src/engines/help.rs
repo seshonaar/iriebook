@@ -161,6 +161,7 @@ mod tests {
         assert!(html.contains("**bold**"));
         assert!(html.contains("*italic*"));
         assert!(html.contains("font-size"));
+        assert!(html.contains("text-transform"));
         assert!(html.contains("color: #fbc83c"));
         assert!(html.contains("justified by default") || html.contains("justified"));
     }

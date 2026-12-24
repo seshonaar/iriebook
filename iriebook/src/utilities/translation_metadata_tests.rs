@@ -137,6 +137,24 @@ fn blurb_color_and_size_spans_are_validated_like_the_cover_parser() {
 }
 
 #[test]
+fn blurb_text_transform_spans_are_validated_like_the_cover_parser() {
+    let source = bundle();
+    let translated = render(&source).replace(
+        "**un călăreț**",
+        "<span style=\"text-transform: uppercase\">**un călăreț**</span>",
+    );
+    assert!(parse_translation(&translated, &source).is_ok());
+
+    let broken = render(&source).replace(
+        "**un călăreț**",
+        "<span style=\"text-transform: shout\">un călăreț</span>",
+    );
+    let error = parse_translation(&broken, &source).unwrap_err().to_string();
+    assert!(error.contains("Back-cover blurb"), "{error}");
+    assert!(error.contains("text-transform"), "{error}");
+}
+
+#[test]
 fn bracket_tokens_ignore_escaped_and_unclosed_brackets() {
     assert_eq!(
         bracket_tokens(r"[left] A \[literal] [right] B"),

@@ -3,8 +3,9 @@
 //! The dialect is deliberately paragraph-oriented: every newline starts a new
 //! paragraph, an optional marker chooses that paragraph's alignment, and
 //! `**bold**` / `*italic*` choose emphasis inside it. Inline
-//! `<span style="color: ...; font-size: ...">...</span>` runs set colour and
-//! point size using the inline-HTML form that Markdown accepts. The parser
+//! `<span style="color: ...; font-size: ...; text-transform: ...">...</span>`
+//! runs set colour, point size, and letter case using the inline-HTML form
+//! that Markdown accepts. The parser
 //! returns plain merge text plus byte ranges so a renderer can apply the
 //! formatting after a DesignCraft data merge. It knows nothing about field
 //! names; the enablement policy below decides which fields use the dialect.
@@ -165,10 +166,31 @@ fn parse_alignment(
     Ok((Some(alignment), after.trim_start_matches([' ', '\t'])))
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TextTransform {
+    None,
+    Uppercase,
+    Lowercase,
+    Capitalize,
+}
+
+impl TextTransform {
+    fn parse(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "none" => Some(Self::None),
+            "uppercase" => Some(Self::Uppercase),
+            "lowercase" => Some(Self::Lowercase),
+            "capitalize" => Some(Self::Capitalize),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 struct SpanStyle {
     color: Option<String>,
     size_pt: Option<f64>,
+    text_transform: Option<TextTransform>,
 }
 
 enum SpanTag {
@@ -188,7 +210,9 @@ fn parse_inline(
     let mut italic = false;
     let mut active_color: Option<String> = None;
     let mut active_size: Option<f64> = None;
-    let mut span_stack: Vec<(Option<String>, Option<f64>)> = Vec::new();
+    let mut active_transform = TextTransform::None;
+    let mut span_stack: Vec<(Option<String>, Option<f64>, TextTransform)> = Vec::new();
+    let mut at_word_start = true;
     let mut run_start = plain.len();
 
     while index < characters.len() {
@@ -197,11 +221,11 @@ fn parse_inline(
                 if let Some(next) = characters.get(index + 1).copied()
                     && matches!(next, '\\' | '*' | '[' | ']' | '<')
                 {
-                    plain.push(next);
+                    push_styled_char(plain, next, active_transform, &mut at_word_start);
                     index += 2;
                     continue;
                 }
-                plain.push('\\');
+                push_styled_char(plain, '\\', active_transform, &mut at_word_start);
                 index += 1;
             }
             '<' => {
@@ -217,16 +241,19 @@ fn parse_inline(
                     );
                     match tag {
                         SpanTag::Open(style) => {
-                            span_stack.push((active_color.clone(), active_size));
+                            span_stack.push((active_color.clone(), active_size, active_transform));
                             if style.color.is_some() {
                                 active_color = style.color;
                             }
                             if style.size_pt.is_some() {
                                 active_size = style.size_pt;
                             }
+                            if let Some(transform) = style.text_transform {
+                                active_transform = transform;
+                            }
                         }
                         SpanTag::Close => {
-                            let (previous_color, previous_size) =
+                            let (previous_color, previous_size, previous_transform) =
                                 span_stack.pop().ok_or_else(|| {
                                     RichTextError::new(
                                         number,
@@ -235,13 +262,14 @@ fn parse_inline(
                                 })?;
                             active_color = previous_color;
                             active_size = previous_size;
+                            active_transform = previous_transform;
                         }
                     }
                     run_start = plain.len();
                     index = next;
                     continue;
                 }
-                plain.push('<');
+                push_styled_char(plain, '<', active_transform, &mut at_word_start);
                 index += 1;
             }
             '*' if characters.get(index + 1) == Some(&'*') => {
@@ -273,7 +301,7 @@ fn parse_inline(
                 index += 1;
             }
             character => {
-                plain.push(character);
+                push_styled_char(plain, character, active_transform, &mut at_word_start);
                 index += 1;
             }
         }
@@ -444,7 +472,7 @@ fn parse_span_tag(
     let style = style.ok_or_else(|| {
         RichTextError::new(
             number,
-            "<span> needs a style attribute with color or font-size",
+            "<span> needs a style attribute with color, font-size, or text-transform",
         )
     })?;
     Ok(Some((SpanTag::Open(style), cursor)))
@@ -453,6 +481,7 @@ fn parse_span_tag(
 fn parse_span_style(value: &str, number: usize) -> Result<SpanStyle, RichTextError> {
     let mut color = None;
     let mut size_pt = None;
+    let mut text_transform = None;
     for declaration in value.split(';') {
         let declaration = declaration.trim();
         if declaration.is_empty() {
@@ -491,21 +520,72 @@ fn parse_span_style(value: &str, number: usize) -> Result<SpanStyle, RichTextErr
                 }
                 size_pt = Some(parse_font_size(raw_value, number)?);
             }
+            "text-transform" => {
+                if text_transform.is_some() {
+                    return Err(RichTextError::new(
+                        number,
+                        "span style repeats the text-transform property",
+                    ));
+                }
+                text_transform = Some(parse_text_transform(raw_value, number)?);
+            }
             _ => {
                 return Err(RichTextError::new(
                     number,
-                    format!("unsupported span style property {property:?}; use color or font-size"),
+                    format!(
+                        "unsupported span style property {property:?}; use color, font-size, or text-transform"
+                    ),
                 ));
             }
         }
     }
-    if color.is_none() && size_pt.is_none() {
+    if color.is_none() && size_pt.is_none() && text_transform.is_none() {
         return Err(RichTextError::new(
             number,
-            "span style must set color or font-size",
+            "span style must set color, font-size, or text-transform",
         ));
     }
-    Ok(SpanStyle { color, size_pt })
+    Ok(SpanStyle {
+        color,
+        size_pt,
+        text_transform,
+    })
+}
+
+fn parse_text_transform(value: &str, number: usize) -> Result<TextTransform, RichTextError> {
+    TextTransform::parse(value).ok_or_else(|| {
+        RichTextError::new(
+            number,
+            format!(
+                "unsupported text-transform {value:?}; use none, uppercase, lowercase, or capitalize"
+            ),
+        )
+    })
+}
+
+fn push_styled_char(
+    plain: &mut String,
+    character: char,
+    transform: TextTransform,
+    at_word_start: &mut bool,
+) {
+    match transform {
+        TextTransform::None => plain.push(character),
+        TextTransform::Uppercase => plain.extend(character.to_uppercase()),
+        TextTransform::Lowercase => plain.extend(character.to_lowercase()),
+        TextTransform::Capitalize => {
+            if *at_word_start && character.is_alphabetic() {
+                plain.extend(character.to_uppercase());
+            } else {
+                plain.push(character);
+            }
+        }
+    }
+    if character.is_alphanumeric() {
+        *at_word_start = false;
+    } else if character != '\'' && character != '\u{2019}' {
+        *at_word_start = true;
+    }
 }
 
 fn parse_color(value: &str, number: usize) -> Result<String, RichTextError> {
