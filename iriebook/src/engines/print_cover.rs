@@ -197,14 +197,11 @@ pub fn wrap_transform_plan(
         }
         for (role, from, to) in fit_targets {
             let target_ids = transform_move_ids(panels, role)?;
-            // Front and back follow the trim scale. A spine's width follows
-            // the page count, not the trim; scaling it with the trim leaves a
-            // narrow book's spine group wider than its safe area.
-            let half_width = if role == PanelRole::Spine {
-                (to[1] - to[0]) / 2.0
-            } else {
-                (from[1] - from[0]) * scale / 2.0
-            };
+            // Every role follows the trim scale uniformly. The spine is
+            // centred inside the requested spine width instead of being
+            // stretched across it, so rotated spine lettering keeps its
+            // natural proportions and centreline.
+            let half_width = (from[1] - from[0]) * scale / 2.0;
             let center = (to[0] + to[1]) / 2.0;
             plan.fits.push(crate::utilities::print_cover::PanelFit {
                 role,

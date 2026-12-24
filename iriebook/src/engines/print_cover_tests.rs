@@ -1007,9 +1007,9 @@ fn the_barcode_is_placed_absolutely_after_a_trim_fit() {
 }
 
 #[test]
-fn a_trim_change_sizes_the_spine_fit_to_the_requested_spine() {
+fn a_trim_change_scales_the_spine_uniformly_and_centers_it_in_the_requested_spine() {
     let baseline = read_template_baseline(six_by_nine(), 918.0, 648.0, &[432.0, 486.0]).unwrap();
-    let mut settings = spec(SpineWidth::Direct { width_mm: 15.5 });
+    let mut settings = spec(SpineWidth::Direct { width_mm: 28.28 });
     settings.trim = PaperTrim {
         width_mm: 148.0,
         height_mm: 210.0,
@@ -1050,22 +1050,44 @@ fn a_trim_change_sizes_the_spine_fit_to_the_requested_spine() {
             is_group: true,
             is_authored: true,
             role: Some(PanelRole::Spine),
-            bounds_pt: Some([442.0, 68.0, 476.0, 643.0]),
+            bounds_pt: Some([444.0, 6.0, 474.0, 645.0]),
         },
     ];
 
+    let scale = (148.0_f64 / 152.4).min(210.0_f64 / 228.6);
+    let target_center = mm_to_points(geometry.spine_panel.left + geometry.spine_width_mm / 2.0);
     let plan = wrap_transform_plan(&baseline, &geometry, &panels, None).unwrap();
     let spine = plan
         .fits
         .iter()
         .find(|fit| fit.role == PanelRole::Spine)
         .expect("spine fit");
+    let fit_width = spine.to_pt[2] - spine.to_pt[0];
+    let fit_height = spine.to_pt[3] - spine.to_pt[1];
 
-    close(spine.to_pt[2] - spine.to_pt[0], mm_to_points(15.5));
+    close(fit_width, 54.0 * scale);
+    close(fit_height, 648.0 * scale);
+    close(fit_width / fit_height, 54.0 / 648.0);
+    close((spine.to_pt[0] + spine.to_pt[2]) / 2.0, target_center);
+    assert!(fit_width < mm_to_points(geometry.spine_width_mm));
+
+    let mut frames = vec![SpineFrame {
+        name: "Spine Title".into(),
+        rect: Rect {
+            left: points_to_mm(444.0),
+            top: points_to_mm(6.0),
+            right: points_to_mm(474.0),
+            bottom: points_to_mm(346.0),
+        },
+    }];
+    fit_spine_frames(&mut frames, &plan);
+    let title = frames[0].rect;
     close(
-        (spine.to_pt[0] + spine.to_pt[2]) / 2.0,
-        mm_to_points(geometry.spine_panel.left + 15.5 / 2.0),
+        (title.left + title.right) / 2.0,
+        geometry.spine_panel.left + geometry.spine_width_mm / 2.0,
     );
+    close(title.right - title.left, points_to_mm(30.0) * scale);
+    close(title.bottom - title.top, points_to_mm(340.0) * scale);
 }
 
 #[test]
@@ -1112,6 +1134,81 @@ fn a_spine_shift_moves_frames_into_the_safe_area_before_checking() {
         },
     }];
     assert_eq!(check_spine_frames(&geometry, &frames).len(), 1);
+
+    fit_spine_frames(&mut frames, &plan);
+
+    assert!(check_spine_frames(&geometry, &frames).is_empty());
+}
+
+#[test]
+fn a_trim_change_keeps_narrow_spine_frames_inside_the_safe_area() {
+    let baseline = read_template_baseline(six_by_nine(), 918.0, 648.0, &[432.0, 486.0]).unwrap();
+    let mut settings = spec(SpineWidth::Direct { width_mm: 15.5 });
+    settings.trim = PaperTrim {
+        width_mm: 148.0,
+        height_mm: 210.0,
+    };
+    settings.fold_safety_mm = 2.5;
+    let geometry = calculate_paperback_wrap(&settings).unwrap();
+    let panels = [
+        TemplatePanelFact {
+            id: Some(8),
+            name: "background".into(),
+            kind: "rectangle".into(),
+            is_group: false,
+            is_authored: true,
+            role: Some(PanelRole::Background),
+            bounds_pt: Some([-9.0, -9.0, 927.0, 657.0]),
+        },
+        TemplatePanelFact {
+            id: Some(9),
+            name: "back".into(),
+            kind: "group".into(),
+            is_group: true,
+            is_authored: true,
+            role: Some(PanelRole::Back),
+            bounds_pt: Some([0.0, 0.0, 432.0, 648.0]),
+        },
+        TemplatePanelFact {
+            id: Some(10),
+            name: "front".into(),
+            kind: "group".into(),
+            is_group: true,
+            is_authored: true,
+            role: Some(PanelRole::Front),
+            bounds_pt: Some([486.0, 0.0, 918.0, 648.0]),
+        },
+        TemplatePanelFact {
+            id: Some(20),
+            name: "spine".into(),
+            kind: "group".into(),
+            is_group: true,
+            is_authored: true,
+            role: Some(PanelRole::Spine),
+            bounds_pt: Some([444.0, 6.0, 474.0, 645.0]),
+        },
+    ];
+    let plan = wrap_transform_plan(&baseline, &geometry, &panels, None).unwrap();
+    let mut frames = vec![
+        SpineFrame {
+            name: "Spine Title".into(),
+            rect: Rect {
+                left: points_to_mm(444.0),
+                top: points_to_mm(6.0),
+                right: points_to_mm(474.0),
+                bottom: points_to_mm(346.0),
+            },
+        },
+        SpineFrame {
+            name: "Spine Author".into(),
+            rect: Rect {
+                left: points_to_mm(445.0),
+                top: points_to_mm(444.0),
+                right: points_to_mm(473.0),
+                bottom: points_to_mm(644.0),
+            },
+        },
+    ];
 
     fit_spine_frames(&mut frames, &plan);
 
