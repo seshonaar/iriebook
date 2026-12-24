@@ -1,6 +1,9 @@
 use super::*;
 use image::{Rgb, RgbImage, Rgba, RgbaImage};
 use iriebook::managers::printed_edges::PrintedEdgesExporter;
+use iriebook::resource_access::cover_store::{
+    load_cover_receipts, load_cover_state, save_cover_receipts,
+};
 use iriebook::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftInspection, DesignCraftInspector, DesignCraftMergeSummary,
     DesignCraftPdfValidation, DesignCraftPngRender, DesignCraftPreflight,
@@ -389,9 +392,10 @@ fn overset_and_wrap_preview_surface_codes_without_recording_an_export() {
     let preview = preview_wrap(&clean, &book, 320).unwrap();
     assert!(Path::new(&preview.path).is_file());
     assert!(
-        load_cover_config(&book)
+        load_cover_state(&book)
             .unwrap()
             .unwrap()
+            .receipts
             .last_export
             .is_none()
     );
@@ -408,9 +412,10 @@ fn overset_and_wrap_preview_surface_codes_without_recording_an_export() {
     let failure = export_wrap(&blocked, &book, 320).unwrap_err();
     assert_eq!(failure.code, "overset");
     assert!(
-        load_cover_config(&book)
+        load_cover_state(&book)
             .unwrap()
             .unwrap()
+            .receipts
             .last_export
             .is_none()
     );
@@ -1025,7 +1030,7 @@ fn a_profile_edge_record_is_read_from_that_profile() {
     save_template_and_setup(&book, &directory);
     save_profile_setup(&book, directory.path(), Bookbite, &setup_input()).unwrap();
 
-    let mut config = load_cover_config(&book).unwrap().expect("config");
+    let config = load_cover_config(&book).unwrap().expect("config");
     let path = cover_edges_path(Some(Bookbite));
     let snapshot = PrintedEdgesSnapshot::from_inputs(
         &config.pdf_profiles[&Bookbite].print_setup,
@@ -1034,16 +1039,17 @@ fn a_profile_edge_record_is_read_from_that_profile() {
         320,
         CoverMetadataSnapshot::default(),
     );
-    config
+    let mut receipts = load_cover_receipts(&book).unwrap();
+    receipts
         .pdf_profiles
-        .get_mut(&Bookbite)
-        .unwrap()
+        .entry(Bookbite)
+        .or_default()
         .last_printed_edges = Some(PrintedEdgesLastExport {
         path: path.clone(),
         exported_at: "now".into(),
         snapshot,
     });
-    save_cover_config(&book, &config).unwrap();
+    save_cover_receipts(&book, &receipts).unwrap();
     let absolute = iriebook::resource_access::file::get_book_folder(&book).join(&path);
     std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
     std::fs::write(&absolute, b"%PDF-1.4\n").unwrap();
@@ -1076,9 +1082,10 @@ fn a_changed_edge_picture_makes_a_profile_edge_export_out_of_date() {
         std::fs::write(directory.path().join(name), b"old").unwrap();
     }
 
-    let mut config = load_cover_config(&book).unwrap().expect("config");
-    let design_sha256 =
-        CoverDesignLibrary::new(directory.path()).digest("canonical").unwrap_or_default();
+    let config = load_cover_config(&book).unwrap().expect("config");
+    let design_sha256 = CoverDesignLibrary::new(directory.path())
+        .digest("canonical")
+        .unwrap_or_default();
     let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
     let snapshot = PrintedEdgesSnapshot::from_inputs(
         &config.pdf_profiles[&Bookbite].print_setup,
@@ -1088,16 +1095,17 @@ fn a_changed_edge_picture_makes_a_profile_edge_export_out_of_date() {
         CoverMetadataSnapshot::from(&merge),
     );
     let path = cover_edges_path(Some(Bookbite));
-    config
+    let mut receipts = load_cover_receipts(&book).unwrap();
+    receipts
         .pdf_profiles
-        .get_mut(&Bookbite)
-        .unwrap()
+        .entry(Bookbite)
+        .or_default()
         .last_printed_edges = Some(PrintedEdgesLastExport {
         path: path.clone(),
         exported_at: "now".into(),
         snapshot,
     });
-    save_cover_config(&book, &config).unwrap();
+    save_cover_receipts(&book, &receipts).unwrap();
     let absolute = iriebook::resource_access::file::get_book_folder(&book).join(&path);
     std::fs::create_dir_all(absolute.parent().unwrap()).unwrap();
     std::fs::write(&absolute, b"%PDF-1.4\n").unwrap();
@@ -1109,7 +1117,10 @@ fn a_changed_edge_picture_makes_a_profile_edge_export_out_of_date() {
     std::fs::write(directory.path().join("cover-edge-side.jpg"), b"new").unwrap();
     let stale = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
     assert_eq!(stale.printed_edges_state, "out_of_date");
-    assert!(stale.printed_edges_path.is_some(), "the old file is still there");
+    assert!(
+        stale.printed_edges_path.is_some(),
+        "the old file is still there"
+    );
 }
 
 #[test]
@@ -1488,9 +1499,10 @@ fn a_full_wrap_export_is_current_without_using_the_front_picture() {
     let exported = export_wrap(&workflow, &book, 320).unwrap();
     assert_eq!(exported.panel.export_state, "current");
 
-    let snapshot = load_cover_config(&book)
+    let snapshot = load_cover_state(&book)
         .unwrap()
         .unwrap()
+        .receipts
         .last_export
         .unwrap()
         .snapshot;
@@ -1553,8 +1565,8 @@ fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
     assert_eq!(preview.detected_page_count, Some(17));
 
     let exported = export_profile_wrap(&workflow, &book, Bookbite, 320).unwrap();
-    let config = load_cover_config(&book).unwrap().unwrap();
-    let snapshot = config.pdf_profiles[&Bookbite]
+    let state = load_cover_state(&book).unwrap().unwrap();
+    let snapshot = state.receipts.pdf_profiles[&Bookbite]
         .last_export
         .as_ref()
         .unwrap()
@@ -1642,11 +1654,16 @@ fn generate_wrap_reports_a_disposable_edge_proof_beside_the_wrap() {
         state.printed_edges_state, "never_exported",
         "a proof must not be mistaken for the exported artifact"
     );
-    assert_eq!(state.wrap_edges_preview_path.as_deref(), Some(proof.as_str()));
-    assert!(!directory
-        .path()
-        .join(".iriebook/covers/exports/printed_edges.pdf")
-        .exists());
+    assert_eq!(
+        state.wrap_edges_preview_path.as_deref(),
+        Some(proof.as_str())
+    );
+    assert!(
+        !directory
+            .path()
+            .join(".iriebook/covers/exports/printed_edges.pdf")
+            .exists()
+    );
 }
 
 #[test]

@@ -23,6 +23,8 @@ pub const COVER_RENDER_CONTRACT_VERSION: u32 = 2;
 /// Bumped when the edge page rendering changes independently of the wrap.
 pub const PRINTED_EDGES_RENDER_CONTRACT_VERSION: u32 = 1;
 pub const COVER_CONFIG_PATH: &str = ".iriebook/covers/config.json";
+/// Local export receipts beside the ignored exports; never tracked.
+pub const COVER_RECEIPTS_PATH: &str = ".iriebook/covers/exports/receipts.json";
 /// Raw front artwork; falls back to the effective `cover.jpg` when absent.
 pub const COVER_FRONT_ARTWORK_PATH: &str = "cover-art.jpg";
 /// Raw full artwork with no spine trace.
@@ -322,6 +324,103 @@ pub fn validate_design_name(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Local export receipts: the snapshots of generated artifacts on this machine.
+///
+/// These are derived observations about ignored PDFs, not book data. They live
+/// in the ignored `exports/receipts.json`, never in the versioned config.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct CoverReceipts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_export: Option<CoverLastExport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_printed_edges: Option<PrintedEdgesLastExport>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pdf_profiles: BTreeMap<PdfPageProfile, ProfileReceipts>,
+}
+
+impl CoverReceipts {
+    pub fn is_empty(&self) -> bool {
+        self.last_export.is_none()
+            && self.last_printed_edges.is_none()
+            && self.pdf_profiles.values().all(|profile| {
+                profile.last_export.is_none() && profile.last_printed_edges.is_none()
+            })
+    }
+
+    pub fn validate(&self) -> Result<(), String> {
+        if self
+            .last_export
+            .as_ref()
+            .is_some_and(|last| last.path != COVER_EXPORT_PATH)
+        {
+            return Err("invalid legacy wrap export path".into());
+        }
+        if self
+            .last_printed_edges
+            .as_ref()
+            .is_some_and(|last| last.path != COVER_PRINTED_EDGES_PATH)
+        {
+            return Err("invalid printed edges export path".into());
+        }
+        if self
+            .last_printed_edges
+            .as_ref()
+            .is_some_and(|last| last.snapshot.page_count == 0)
+        {
+            return Err("printed edges page count must be greater than zero".to_string());
+        }
+        for (profile, receipts) in &self.pdf_profiles {
+            if receipts
+                .last_export
+                .as_ref()
+                .is_some_and(|last| last.path != cover_wrap_path(Some(*profile)))
+            {
+                return Err(format!("invalid {} wrap export path", profile.label()));
+            }
+            if receipts
+                .last_printed_edges
+                .as_ref()
+                .is_some_and(|last| last.path != cover_edges_path(Some(*profile)))
+            {
+                return Err(format!(
+                    "invalid {} printed edges export path",
+                    profile.label()
+                ));
+            }
+            if receipts
+                .last_printed_edges
+                .as_ref()
+                .is_some_and(|last| last.snapshot.page_count == 0)
+            {
+                return Err(format!(
+                    "invalid {} printed edges page count",
+                    profile.label()
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ProfileReceipts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_export: Option<CoverLastExport>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_printed_edges: Option<PrintedEdgesLastExport>,
+}
+
+/// Durable settings together with this machine's local export receipts.
+///
+/// Only `config` is stored in the versioned `config.json`; `receipts` is stored
+/// beside the ignored exports. Keeping the combined in-memory value lets the
+/// freshness policy compare both without making presentation read two files.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CoverState {
+    pub config: CoverConfig,
+    pub receipts: CoverReceipts,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CoverConfig {
     pub format: String,
@@ -332,12 +431,8 @@ pub struct CoverConfig {
     /// notice a changed count before the next export.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub interior_page_count: Option<u32>,
-    #[serde(default)]
-    pub last_export: Option<CoverLastExport>,
-    #[serde(default)]
-    pub last_printed_edges: Option<PrintedEdgesLastExport>,
-    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub pdf_profiles: std::collections::BTreeMap<PdfPageProfile, ProfileWrap>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub pdf_profiles: BTreeMap<PdfPageProfile, ProfileWrap>,
 }
 
 use crate::utilities::types::PdfPageProfile;
@@ -363,9 +458,6 @@ pub fn cover_edges_path(profile: Option<PdfPageProfile>) -> String {
 pub struct ProfileWrap {
     pub print_setup: CoverPrintSetup,
     pub interior_page_count: Option<u32>,
-    pub last_export: Option<CoverLastExport>,
-    #[serde(default)]
-    pub last_printed_edges: Option<PrintedEdgesLastExport>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -391,11 +483,11 @@ impl CoverExportState {
 
 /// Pure export-freshness policy. The UI displays this result; it never compares fields.
 pub fn cover_export_state(
-    config: &CoverConfig,
+    last: Option<&CoverLastExport>,
     current: &CoverExportSnapshot,
     export_exists: bool,
 ) -> CoverExportState {
-    let Some(last) = &config.last_export else {
+    let Some(last) = last else {
         return CoverExportState::NeverExported;
     };
     if !export_exists {
@@ -449,8 +541,6 @@ impl CoverConfig {
             design,
             print_setup,
             interior_page_count: None,
-            last_export: None,
-            last_printed_edges: None,
             pdf_profiles: Default::default(),
         }
     }
@@ -476,27 +566,6 @@ impl CoverConfig {
             return Err("interior page count must be greater than zero".to_string());
         }
         self.print_setup.validate()?;
-        if self
-            .last_export
-            .as_ref()
-            .is_some_and(|last| last.path != COVER_EXPORT_PATH)
-        {
-            return Err("invalid legacy wrap export path".into());
-        }
-        if self
-            .last_printed_edges
-            .as_ref()
-            .is_some_and(|last| last.path != COVER_PRINTED_EDGES_PATH)
-        {
-            return Err("invalid printed edges export path".into());
-        }
-        if self
-            .last_printed_edges
-            .as_ref()
-            .is_some_and(|last| last.snapshot.page_count == 0)
-        {
-            return Err("printed edges page count must be greater than zero".to_string());
-        }
         for (profile, wrap) in &self.pdf_profiles {
             wrap.print_setup.validate()?;
             let trim = profile.trim_mm();
@@ -506,33 +575,6 @@ impl CoverConfig {
             {
                 return Err(format!(
                     "invalid {} wrap trim or page count",
-                    profile.label()
-                ));
-            }
-            if wrap
-                .last_export
-                .as_ref()
-                .is_some_and(|last| last.path != cover_wrap_path(Some(*profile)))
-            {
-                return Err(format!("invalid {} wrap export path", profile.label()));
-            }
-            if wrap
-                .last_printed_edges
-                .as_ref()
-                .is_some_and(|last| last.path != cover_edges_path(Some(*profile)))
-            {
-                return Err(format!(
-                    "invalid {} printed edges export path",
-                    profile.label()
-                ));
-            }
-            if wrap
-                .last_printed_edges
-                .as_ref()
-                .is_some_and(|last| last.snapshot.page_count == 0)
-            {
-                return Err(format!(
-                    "invalid {} printed edges page count",
                     profile.label()
                 ));
             }

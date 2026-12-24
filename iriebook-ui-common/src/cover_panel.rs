@@ -11,23 +11,24 @@ use iriebook::resource_access::cover_artifacts;
 use iriebook::resource_access::cover_artwork::{self, ArtworkOrigin, ArtworkSlot};
 use iriebook::resource_access::cover_fields;
 use iriebook::resource_access::cover_store::{
-    self, cover_root, load_cover_config, save_cover_config,
+    self, cover_root, load_cover_config, load_cover_state, save_cover_config,
 };
-use iriebook::resource_access::pdf_pages;
 use iriebook::resource_access::design_library::CoverDesignLibrary;
 use iriebook::resource_access::edge_artwork;
 use iriebook::resource_access::file;
+use iriebook::resource_access::pdf_pages;
 use iriebook::utilities::cover_effective::{
     CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, project_effective_cover,
 };
 use iriebook::utilities::cover_metadata::CoverMergeFields;
-use iriebook::utilities::print_defaults;
 use iriebook::utilities::cover_storage::{
     CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
-    CoverPrintSetup, PrintedEdgesSnapshot, cover_export_state, cover_printed_edges_state,
+    CoverPrintSetup, CoverReceipts, CoverState, PrintedEdgesSnapshot, cover_export_state,
+    cover_printed_edges_state,
 };
 use iriebook::utilities::error::IrieBookError;
 use iriebook::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
+use iriebook::utilities::print_defaults;
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::collections::BTreeMap;
@@ -350,25 +351,37 @@ fn panel_state_for(
         ),
         Err(error) => (Vec::new(), Some(error.to_string())),
     };
-    let mut config = load_cover_config(book_path).map_err(config_failure)?;
-    let design = config.as_ref().map(|config| design_view(workspace, config));
+    let mut state = load_cover_state(book_path).map_err(config_failure)?;
+    let design = state
+        .as_ref()
+        .map(|state| design_view(workspace, &state.config));
     if let Some(profile) = profile {
-        config = config.and_then(|mut config| {
-            let wrap = config.pdf_profiles.remove(&profile)?;
-            config.print_setup = wrap.print_setup;
-            config.interior_page_count = wrap.interior_page_count;
-            config.last_export = wrap.last_export;
-            config.last_printed_edges = wrap.last_printed_edges;
-            Some(config)
+        state = state.and_then(|mut state| {
+            let wrap = state.config.pdf_profiles.remove(&profile)?;
+            state.config.print_setup = wrap.print_setup;
+            state.config.interior_page_count = wrap.interior_page_count;
+            let receipts = state
+                .receipts
+                .pdf_profiles
+                .remove(&profile)
+                .unwrap_or_default();
+            state.receipts = CoverReceipts {
+                last_export: receipts.last_export,
+                last_printed_edges: receipts.last_printed_edges,
+                pdf_profiles: Default::default(),
+            };
+            Some(state)
         });
     }
-    let setup = config
+    let setup = state
         .as_ref()
-        .map(|config| {
+        .map(|state| {
+            let config = &state.config;
             let page_count = detected_page_count
                 .or(config.interior_page_count)
                 .or_else(|| {
-                    config
+                    state
+                        .receipts
                         .last_export
                         .as_ref()
                         .map(|last| last.snapshot.page_count)
@@ -382,21 +395,21 @@ fn panel_state_for(
                 setup_view(&setup, detected_page_count)
             })
         });
-    let last_export = config
+    let last_export = state
         .as_ref()
-        .and_then(|config| config.last_export.as_ref())
+        .and_then(|state| state.receipts.last_export.as_ref())
         .map(|last| last_export_view(book_path, last));
     let export_state = export_state(
         book_path,
         workspace,
-        config.as_ref(),
+        state.as_ref(),
         detected_page_count,
         profile,
     )?;
     let (printed_edges_state, printed_edges_path) = printed_edges_state(
         book_path,
         workspace,
-        config.as_ref(),
+        state.as_ref(),
         detected_page_count,
         profile,
     )?;
@@ -406,12 +419,13 @@ fn panel_state_for(
     let preview_revision = preview_path
         .as_ref()
         .map(|_| cover_artifacts::preview_revision(&preview).unwrap_or_else(|_| "0".to_string()));
-    let preview_content_sha256 = preview_path.as_ref().and_then(|_| {
-        cover_artifacts::preview_content_sha256(&preview).ok()
-    });
-    let preview_stale = match (preview_path.is_some(), config.as_ref()) {
+    let preview_content_sha256 = preview_path
+        .as_ref()
+        .and_then(|_| cover_artifacts::preview_content_sha256(&preview).ok());
+    let preview_stale = match (preview_path.is_some(), state.as_ref()) {
         (false, _) => false,
-        (true, Some(config)) => {
+        (true, Some(state)) => {
+            let config = &state.config;
             let current = CoverDesignLibrary::new(workspace)
                 .digest(&config.design.name)
                 .unwrap_or_default();
@@ -442,7 +456,9 @@ fn panel_state_for(
         cover_artifacts::preview_revision(&wrap_preview).unwrap_or_else(|_| "0".to_string())
     });
     let wrap_edges_preview = wrap_preview_dir.join("printed-edges-preview.pdf");
-    let wrap_edges_preview_path = wrap_edges_preview.is_file().then(|| path_string(&wrap_edges_preview));
+    let wrap_edges_preview_path = wrap_edges_preview
+        .is_file()
+        .then(|| path_string(&wrap_edges_preview));
 
     Ok(CoverPanelState {
         design,
@@ -859,14 +875,15 @@ fn wrap_merge_fields(
 fn export_state(
     book_path: &Path,
     workspace: &Path,
-    config: Option<&CoverConfig>,
+    state: Option<&CoverState>,
     detected_page_count: Option<u32>,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverExportState, CoverPanelFailure> {
-    let Some(config) = config else {
+    let Some(state) = state else {
         return Ok(CoverExportState::NeverExported);
     };
-    let Some(last) = config.last_export.as_ref() else {
+    let config = &state.config;
+    let Some(last) = state.receipts.last_export.as_ref() else {
         return Ok(CoverExportState::NeverExported);
     };
     let path = file::get_book_folder(book_path).join(&last.path);
@@ -886,24 +903,28 @@ fn export_state(
         &current_sha256,
         &front_artwork_sha256,
         &wrap_artwork_sha256,
-        detected_page_count
-            .unwrap_or_else(|| config.interior_page_count.unwrap_or(last.snapshot.page_count)),
+        detected_page_count.unwrap_or_else(|| {
+            config
+                .interior_page_count
+                .unwrap_or(last.snapshot.page_count)
+        }),
         metadata,
     );
-    Ok(cover_export_state(config, &current, path.is_file()))
+    Ok(cover_export_state(Some(last), &current, path.is_file()))
 }
 
 fn printed_edges_state(
     book_path: &Path,
     workspace: &Path,
-    config: Option<&CoverConfig>,
+    state: Option<&CoverState>,
     detected_page_count: Option<u32>,
     profile: Option<PdfPageProfile>,
 ) -> Result<(CoverExportState, Option<String>), CoverPanelFailure> {
-    let Some(config) = config else {
+    let Some(state) = state else {
         return Ok((CoverExportState::NeverExported, None));
     };
-    let Some(last) = config.last_printed_edges.as_ref() else {
+    let config = &state.config;
+    let Some(last) = state.receipts.last_printed_edges.as_ref() else {
         return Ok((CoverExportState::NeverExported, None));
     };
     let path = file::get_book_folder(book_path).join(&last.path);

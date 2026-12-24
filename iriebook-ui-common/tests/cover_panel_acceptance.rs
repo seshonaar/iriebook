@@ -19,7 +19,8 @@ use iriebook::managers::cover_workflow::{CoverWorkflow, OperatorInteriorFacts};
 use iriebook::managers::printed_edges::PrintedEdgesExporter;
 use iriebook::resource_access::barcode::PngBarcodeRenderer;
 use iriebook::resource_access::cover_store::{
-    commit_wrap_export, cover_root, ensure_cover_store, load_cover_config, save_cover_config,
+    commit_wrap_export, cover_root, ensure_cover_store, load_cover_config, load_cover_state,
+    receipts_path, save_cover_config, save_cover_receipts,
 };
 use iriebook::resource_access::designcraft::{
     DesignCraftCli, DesignCraftInspection, DesignCraftWrapRender, DesignCraftWrapRenderer,
@@ -27,7 +28,8 @@ use iriebook::resource_access::designcraft::{
 use iriebook::utilities::cover_effective::EffectiveEbookCover;
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
-    COVER_EXPORT_PATH, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
+    COVER_EXPORT_PATH, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, CoverReceipts,
+    CoverState,
 };
 use iriebook::utilities::print_cover::WrapTransformPlan;
 use iriebook::utilities::print_cover::{
@@ -305,15 +307,16 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
         cover_root(&book_path).join("exports")
     );
     // Last-good consistency: the published PDF and the recorded snapshot describe the same export.
-    let loaded = iriebook::resource_access::cover_store::load_cover_config(&book_path)
+    let loaded = iriebook::resource_access::cover_store::load_cover_state(&book_path)
         .unwrap()
-        .expect("config");
+        .expect("state");
     let last = loaded
+        .receipts
         .last_export
         .expect("an export must record its snapshot");
     assert_eq!(last.path, ".iriebook/covers/exports/wrap.pdf");
     assert_eq!(last.snapshot.page_count, 320);
-    assert_eq!(last.snapshot.design_sha256, loaded.design.sha256);
+    assert_eq!(last.snapshot.design_sha256, loaded.config.design.sha256);
     assert!(
         book_path.parent().unwrap().join(&last.path).is_file(),
         "the recorded snapshot must point at the published PDF"
@@ -563,10 +566,10 @@ fn a_failed_export_preserves_the_last_good_file() {
         .join(".iriebook/covers/exports/wrap.pdf");
     let good = fs::read(&pdf).unwrap();
     let cover = cover_bytes(&book_path);
-    let config_path = iriebook::resource_access::cover_store::config_path(&book_path);
-    let good_config: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
-    let good_snapshot = good_config["last_export"].clone();
+    let receipts_file = receipts_path(&book_path);
+    let good_receipts: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipts_file).unwrap()).unwrap();
+    let good_snapshot = good_receipts["last_export"].clone();
     let sentinel = sentinel_bytes(&book_path);
 
     // Removing the associated design fails the next export without touching the last good one.
@@ -580,13 +583,16 @@ fn a_failed_export_preserves_the_last_good_file() {
         good,
         "the last good export must survive"
     );
-    let failed_config: serde_json::Value =
-        serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    let failed_receipts: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipts_file).unwrap()).unwrap();
     assert_eq!(
-        failed_config["last_export"], good_snapshot,
+        failed_receipts["last_export"], good_snapshot,
         "a failed export must keep the previous export snapshot"
     );
-    assert_eq!(failed_config["last_export"]["snapshot"]["page_count"], 320);
+    assert_eq!(
+        failed_receipts["last_export"]["snapshot"]["page_count"],
+        320
+    );
     assert_eq!(
         cover_bytes(&book_path),
         cover,
@@ -655,9 +661,16 @@ fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
     export_wrap(&workflow, &book_path, 320).unwrap();
 
     let config_path = iriebook::resource_access::cover_store::config_path(&book_path);
-    let text = fs::read_to_string(&config_path).unwrap();
-    let value: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let last = &value["last_export"];
+    let config_value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&config_path).unwrap()).unwrap();
+    assert!(
+        config_value.get("last_export").is_none(),
+        "local receipts must stay out of the versioned config"
+    );
+    let receipts_file = receipts_path(&book_path);
+    let receipts_value: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&receipts_file).unwrap()).unwrap();
+    let last = &receipts_value["last_export"];
     for absent in [
         "pdf_standard",
         "geometry_version",
@@ -683,16 +696,21 @@ fn export_snapshot_keeps_version_facts_only_in_the_snapshot() {
         "a new wrap export must record the CMYK X-1a standard"
     );
 
-    // An older seeded config that repeats those fields at last_export still parses.
-    let mut legacy = value.clone();
+    // An older seeded config with inline receipts repeating those fields still parses.
+    let mut legacy = config_value.clone();
+    legacy["last_export"] = receipts_value["last_export"].clone();
     legacy["last_export"]["pdf_standard"] = serde_json::json!("pdf_x_4");
     legacy["last_export"]["geometry_version"] = serde_json::json!(1);
     legacy["last_export"]["render_contract_version"] = serde_json::json!(1);
+    fs::remove_file(&receipts_file).unwrap();
     fs::write(&config_path, serde_json::to_string_pretty(&legacy).unwrap()).unwrap();
-    let loaded = iriebook::resource_access::cover_store::load_cover_config(&book_path)
+    let loaded = iriebook::resource_access::cover_store::load_cover_state(&book_path)
         .unwrap()
         .expect("legacy config must parse");
-    assert_eq!(loaded.last_export.unwrap().snapshot.page_count, 320);
+    assert_eq!(
+        loaded.receipts.last_export.unwrap().snapshot.page_count,
+        320
+    );
 }
 
 #[test]
@@ -729,6 +747,7 @@ fn cover_store_keeps_config_trackable_and_ignores_generated_files() {
         &[
             "check-ignore",
             ".iriebook/covers/exports/wrap.pdf",
+            ".iriebook/covers/exports/receipts.json",
             ".iriebook/covers/previews/front.png",
             ".iriebook/covers/.write.lock",
         ],
@@ -749,40 +768,48 @@ fn a_concurrent_setup_save_refuses_the_export_and_keeps_the_newer_setup() {
     ensure_cover_store(&book_path).unwrap();
     save(&book_path, &input("19.05", "5.0")).unwrap();
 
-    // An approved export exists: publish its PDF and snapshot the config the manager would keep.
+    // An approved export exists: publish its PDF and record the state the manager would keep.
     let begun = load_cover_config(&book_path)
         .unwrap()
         .expect("seeded config");
-    let mut approved = begun.clone();
-    approved.interior_page_count = Some(320);
-    approved.last_export = Some(CoverLastExport {
-        path: COVER_EXPORT_PATH.to_string(),
-        exported_at: "2026-12-01T00:00:00Z".to_string(),
-        snapshot: CoverExportSnapshot::from_inputs(
-            &begun.print_setup,
-            &begun.design.sha256,
-            // This row creates no artwork, so both artwork digests are empty.
-            "",
-            "",
-            320,
-            CoverMetadataSnapshot {
-                title: "Synthetic cover title".to_string(),
-                series: String::new(),
-                volume: String::new(),
-                author: "Cover Acceptance".to_string(),
-                blurb: String::new(),
-                ..Default::default()
-            },
-        ),
-    });
-    save_cover_config(&book_path, &approved).unwrap();
+    let mut approved_config = begun.clone();
+    approved_config.interior_page_count = Some(320);
+    let approved_receipts = CoverReceipts {
+        last_export: Some(CoverLastExport {
+            path: COVER_EXPORT_PATH.to_string(),
+            exported_at: "2026-12-01T00:00:00Z".to_string(),
+            snapshot: CoverExportSnapshot::from_inputs(
+                &begun.print_setup,
+                &begun.design.sha256,
+                // This row creates no artwork, so both artwork digests are empty.
+                "",
+                "",
+                320,
+                CoverMetadataSnapshot {
+                    title: "Synthetic cover title".to_string(),
+                    series: String::new(),
+                    volume: String::new(),
+                    author: "Cover Acceptance".to_string(),
+                    blurb: String::new(),
+                    ..Default::default()
+                },
+            ),
+        }),
+        ..Default::default()
+    };
+    let approved = CoverState {
+        config: approved_config,
+        receipts: approved_receipts,
+    };
+    save_cover_config(&book_path, &approved.config).unwrap();
+    save_cover_receipts(&book_path, &approved.receipts).unwrap();
     let exports = cover_root(&book_path).join("exports");
     fs::create_dir_all(&exports).unwrap();
     let destination = exports.join("wrap.pdf");
     fs::write(&destination, b"first wrap").unwrap();
 
     // A newer setup is saved while an export is in flight: the export's captured config is stale.
-    let mut newer = approved.clone();
+    let mut newer = approved.config.clone();
     newer.print_setup.printer = "Newer printer".to_string();
     save_cover_config(&book_path, &newer).unwrap();
 
@@ -1417,11 +1444,12 @@ fn a_stale_requested_page_count_does_not_override_the_generated_pdf() {
     assert_eq!(exported.panel.detected_page_count, Some(23));
     assert_eq!(exported.panel.setup.unwrap().page_count, Some(23));
     assert_eq!(saved_profile_page_count(&book_path, profile), Some(23));
-    let config = load_cover_config(&book_path).unwrap().unwrap();
-    let last = config
+    let state = load_cover_state(&book_path).unwrap().unwrap();
+    let last = state
+        .receipts
         .pdf_profiles
         .get(&profile)
-        .and_then(|wrap| wrap.last_export.as_ref())
+        .and_then(|receipts| receipts.last_export.as_ref())
         .expect("the export records a snapshot");
     assert_eq!(last.snapshot.page_count, 23);
 }
@@ -1716,8 +1744,6 @@ fn a_profile_wrap_with_the_wrong_trim_is_refused_without_a_write() {
         iriebook::utilities::cover_storage::ProfileWrap {
             print_setup: wheel,
             interior_page_count: Some(320),
-            last_export: None,
-            last_printed_edges: None,
         },
     );
 

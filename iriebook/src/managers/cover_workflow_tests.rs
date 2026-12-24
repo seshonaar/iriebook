@@ -1,7 +1,9 @@
 use super::*;
 use crate::managers::printed_edges::PrintedEdgesExporter;
 use crate::resource_access::barcode::{BarcodeRenderError, BarcodeRenderer, PngBarcodeRenderer};
-use crate::resource_access::cover_store::{config_path, cover_root, save_cover_config};
+use crate::resource_access::cover_store::{
+    config_path, cover_root, load_cover_state, save_cover_config,
+};
 use crate::resource_access::designcraft::{
     DesignCraftArchive, DesignCraftMergeSummary, DesignCraftPdfValidation, DesignCraftPngRender,
     DesignCraftPreflight, DesignCraftPreflightIssue, DesignCraftVersion, DesignCraftWrapRender,
@@ -554,8 +556,8 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
     let result = successful.export_wrap(&book, &merge, Some(320)).unwrap();
     assert!(result.path.is_file());
     let first = std::fs::read(&result.path).unwrap();
-    let config = load_cover_config(&book).unwrap().expect("config");
-    let first_snapshot = config.last_export.unwrap().snapshot;
+    let state = load_cover_state(&book).unwrap().expect("state");
+    let first_snapshot = state.receipts.last_export.unwrap().snapshot;
 
     let failing = workflow(
         directory.path(),
@@ -572,9 +574,10 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
     assert_eq!(error.code(), "overset");
     assert_eq!(std::fs::read(&result.path).unwrap(), first);
     assert_eq!(
-        load_cover_config(&book)
+        load_cover_state(&book)
             .unwrap()
             .unwrap()
+            .receipts
             .last_export
             .unwrap()
             .snapshot,
@@ -622,8 +625,8 @@ fn a_full_wrap_with_all_three_edges_exports_printed_edges() {
     assert_eq!(captured.top_mm, 19.05);
     assert_eq!(captured.side_height_mm, 228.6);
 
-    let config = load_cover_config(&book).unwrap().expect("config");
-    let last = config.last_printed_edges.expect("edge record");
+    let state = load_cover_state(&book).unwrap().expect("state");
+    let last = state.receipts.last_printed_edges.expect("edge record");
     assert_eq!(last.path, ".iriebook/covers/exports/printed_edges.pdf");
     assert_eq!(last.snapshot.page_count, 320);
     assert_eq!(
@@ -667,9 +670,9 @@ fn a_wrap_preview_renders_a_disposable_edge_proof_without_recording_it() {
         "the proof renders the same three pages as the export"
     );
 
-    let config = load_cover_config(&book).unwrap().expect("config");
+    let state = load_cover_state(&book).unwrap().expect("state");
     assert!(
-        config.last_printed_edges.is_none(),
+        state.receipts.last_printed_edges.is_none(),
         "a proof is never recorded as the export"
     );
     assert!(
@@ -698,15 +701,20 @@ fn a_wrap_preview_drops_an_old_edge_proof_when_the_set_is_incomplete() {
     std::fs::create_dir_all(&proof_dir).unwrap();
     let stale_proof = proof_dir.join("printed-edges-preview.pdf");
     std::fs::write(&stale_proof, b"%PDF-1.4\n").unwrap();
-    std::fs::remove_file(crate::resource_access::file::get_book_folder(&book).join("cover-edge-side.jpg"))
-        .unwrap();
+    std::fs::remove_file(
+        crate::resource_access::file::get_book_folder(&book).join("cover-edge-side.jpg"),
+    )
+    .unwrap();
 
     let preview = workflow.preview_wrap(&book, &merge, Some(320)).unwrap();
 
     assert!(preview.path.is_file());
     assert!(preview.printed_edges.is_none());
     assert!(preview.printed_edges_error.is_none());
-    assert!(!stale_proof.exists(), "the old proof must not outlive its inputs");
+    assert!(
+        !stale_proof.exists(),
+        "the old proof must not outlive its inputs"
+    );
 }
 
 #[test]
@@ -734,7 +742,11 @@ fn an_edge_proof_failure_keeps_the_wrap_preview_and_reports_it() {
     assert!(preview.path.is_file());
     assert!(preview.printed_edges.is_none());
     assert!(preview.printed_edges_error.is_some());
-    assert!(!cover_root(&book).join("previews/printed-edges-preview.pdf").exists());
+    assert!(
+        !cover_root(&book)
+            .join("previews/printed-edges-preview.pdf")
+            .exists()
+    );
 }
 
 #[test]
@@ -764,9 +776,10 @@ fn an_edge_failure_keeps_the_wrap_and_reports_the_failure() {
     assert!(result.printed_edges_error.is_some());
     assert!(!cover_root(&book).join("exports/printed_edges.pdf").exists());
     assert!(
-        load_cover_config(&book)
+        load_cover_state(&book)
             .unwrap()
             .unwrap()
+            .receipts
             .last_printed_edges
             .is_none()
     );
@@ -873,8 +886,8 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
     let preview = workflow.preview_wrap(&book, &merge, Some(320)).unwrap();
     assert!(preview.path.is_file());
     assert_eq!(preview.path.file_name().unwrap(), "wrap-preview.pdf");
-    let config = load_cover_config(&book).unwrap().unwrap();
-    assert!(config.last_export.is_none());
+    let state = load_cover_state(&book).unwrap().unwrap();
+    assert!(state.receipts.last_export.is_none());
 
     let blocked = workflow_with(
         directory.path(),
@@ -891,9 +904,10 @@ fn wrap_preview_is_gated_but_never_records_an_export() {
     let error = blocked.preview_wrap(&book, &merge, Some(320)).unwrap_err();
     assert_eq!(error.code(), "overset");
     assert!(
-        load_cover_config(&book)
+        load_cover_state(&book)
             .unwrap()
             .unwrap()
+            .receipts
             .last_export
             .is_none()
     );
@@ -1101,9 +1115,10 @@ fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() 
     .export_wrap(&book, &merge, Some(320))
     .unwrap();
     let good_pdf = std::fs::read(&good.path).unwrap();
-    let good_snapshot = load_cover_config(&book)
+    let good_snapshot = load_cover_state(&book)
         .unwrap()
         .unwrap()
+        .receipts
         .last_export
         .unwrap()
         .snapshot;
@@ -1124,9 +1139,12 @@ fn setup_saved_during_export_surfaces_export_conflict_and_preserves_last_good() 
     assert_eq!(error.code(), "export_conflict");
 
     assert_eq!(std::fs::read(&good.path).unwrap(), good_pdf);
-    let current = load_cover_config(&book).unwrap().unwrap();
-    assert_eq!(current.print_setup.printer, "Concurrent printer");
-    assert_eq!(current.last_export.unwrap().snapshot, good_snapshot);
+    let current = load_cover_state(&book).unwrap().unwrap();
+    assert_eq!(current.config.print_setup.printer, "Concurrent printer");
+    assert_eq!(
+        current.receipts.last_export.unwrap().snapshot,
+        good_snapshot
+    );
     assert!(!cover_root(&book).join("exports/.wrap.pending").exists());
     assert!(
         !cover_root(&book)
@@ -1199,9 +1217,10 @@ fn a_full_wrap_prints_alone_unless_the_front_is_opted_in() {
     );
 
     workflow.export_wrap(&book, &merge, Some(320)).unwrap();
-    let snapshot = load_cover_config(&book)
+    let snapshot = load_cover_state(&book)
         .unwrap()
         .unwrap()
+        .receipts
         .last_export
         .unwrap()
         .snapshot;
@@ -1231,9 +1250,10 @@ fn a_full_wrap_prints_alone_unless_the_front_is_opted_in() {
         "front.jpg"
     );
     assert_eq!(second_merge.wrap.unwrap().file_name().unwrap(), "wrap.jpg");
-    let snapshot = load_cover_config(&book)
+    let snapshot = load_cover_state(&book)
         .unwrap()
         .unwrap()
+        .receipts
         .last_export
         .unwrap()
         .snapshot;
@@ -1281,9 +1301,10 @@ fn wrap_renders_the_barcode_only_when_the_merge_has_an_isbn() {
     assert_eq!(path.file_name().unwrap(), "isbn-barcode.png");
     assert_eq!(captured.barcode_size, Some((920, 480)));
 
-    let snapshot = load_cover_config(&book)
+    let snapshot = load_cover_state(&book)
         .unwrap()
         .unwrap()
+        .receipts
         .last_export
         .unwrap()
         .snapshot;

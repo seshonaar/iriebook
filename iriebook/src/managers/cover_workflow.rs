@@ -17,7 +17,7 @@ use crate::resource_access::barcode::BarcodeRenderer;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_artwork::{self, StagedArtwork};
 use crate::resource_access::cover_store::{
-    commit_wrap_export, load_cover_config, save_cover_config,
+    commit_wrap_export, load_cover_config, load_cover_state, save_cover_config,
 };
 use crate::resource_access::design_library::{CoverDesignLibrary, StagedDesign};
 use crate::resource_access::designcraft::{
@@ -29,7 +29,7 @@ use crate::resource_access::file;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
     CoverConfig, CoverDesignRef, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
-    CoverPrintSetup, cover_wrap_path,
+    CoverPrintSetup, CoverState, cover_wrap_path,
 };
 use crate::utilities::cover_template::front_artwork;
 use crate::utilities::error::IrieBookError;
@@ -157,7 +157,7 @@ pub struct CoverWorkflow {
 }
 
 struct RenderedWrap {
-    config: CoverConfig,
+    state: CoverState,
     interior: InteriorFacts,
     temporary: PathBuf,
     design_sha256: String,
@@ -167,7 +167,7 @@ struct RenderedWrap {
 }
 
 struct LoadedDesign {
-    config: CoverConfig,
+    state: CoverState,
     _staging: tempfile::TempDir,
     staged: StagedDesign,
     artwork: StagedArtwork,
@@ -321,7 +321,7 @@ impl CoverWorkflow {
         let (printed_edges, printed_edges_error) = self.preview_printed_edges(
             book_path,
             profile,
-            &rendered.config,
+            &rendered.state.config,
             &rendered.geometry,
             merge,
             &rendered.design_sha256,
@@ -357,7 +357,7 @@ impl CoverWorkflow {
         .map_err(resource_error)?
         .join("wrap.pdf");
         let RenderedWrap {
-            mut config,
+            mut state,
             interior,
             temporary,
             design_sha256,
@@ -365,40 +365,53 @@ impl CoverWorkflow {
             wrap_artwork_sha256,
             geometry,
         } = self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
-        let expected = config.clone();
-        let (setup, count, last_export) = match profile {
+        let expected = state.clone();
+        let setup = match profile {
+            Some(profile) => state
+                .config
+                .pdf_profiles
+                .get(&profile)
+                .expect("rendered profile setup")
+                .print_setup
+                .clone(),
+            None => state.config.print_setup.clone(),
+        };
+        match profile {
             Some(profile) => {
-                let wrap = config
+                let wrap = state
+                    .config
                     .pdf_profiles
                     .get_mut(&profile)
                     .expect("rendered profile setup");
-                (
-                    &wrap.print_setup,
-                    &mut wrap.interior_page_count,
-                    &mut wrap.last_export,
-                )
+                wrap.interior_page_count = Some(interior.page_count);
             }
-            None => (
-                &config.print_setup,
-                &mut config.interior_page_count,
-                &mut config.last_export,
-            ),
-        };
-        *count = Some(interior.page_count);
-        *last_export = Some(CoverLastExport {
+            None => state.config.interior_page_count = Some(interior.page_count),
+        }
+        let last_export = CoverLastExport {
             path: cover_wrap_path(profile),
             exported_at: chrono::Utc::now().to_rfc3339(),
             snapshot: CoverExportSnapshot::from_inputs(
-                setup,
+                &setup,
                 &design_sha256,
                 &front_artwork_sha256,
                 &wrap_artwork_sha256,
                 interior.page_count,
                 CoverMetadataSnapshot::from(merge),
             ),
-        });
+        };
+        match profile {
+            Some(profile) => {
+                state
+                    .receipts
+                    .pdf_profiles
+                    .entry(profile)
+                    .or_default()
+                    .last_export = Some(last_export);
+            }
+            None => state.receipts.last_export = Some(last_export),
+        }
         if let Err(error) =
-            commit_wrap_export(book_path, &temporary, &destination, &expected, &config)
+            commit_wrap_export(book_path, &temporary, &destination, &expected, &state)
         {
             cover_artifacts::discard(&temporary);
             return Err(commit_error(error));
@@ -406,7 +419,7 @@ impl CoverWorkflow {
         let (printed_edges, printed_edges_error) = self.export_printed_edges(
             book_path,
             profile,
-            &config,
+            &state.config,
             &geometry,
             merge,
             &design_sha256,
@@ -503,6 +516,7 @@ impl CoverWorkflow {
         let print_setup = match profile {
             Some(profile) => {
                 &loaded
+                    .state
                     .config
                     .pdf_profiles
                     .get(&profile)
@@ -514,7 +528,7 @@ impl CoverWorkflow {
                     })?
                     .print_setup
             }
-            None => &loaded.config.print_setup,
+            None => &loaded.state.config.print_setup,
         };
         let interior = self
             .interior_facts
@@ -695,7 +709,7 @@ impl CoverWorkflow {
             ));
         }
         Ok(RenderedWrap {
-            config: loaded.config,
+            state: loaded.state,
             interior,
             temporary,
             design_sha256: loaded.staged.sha256,
@@ -706,11 +720,11 @@ impl CoverWorkflow {
     }
 
     fn load_design(&self, book_path: &Path) -> Result<LoadedDesign, CoverWorkflowError> {
-        let config = load_cover_config(book_path)
+        let state = load_cover_state(book_path)
             .map_err(resource_error)?
             .ok_or(CoverWorkflowError::NoDesign)?;
         let library = CoverDesignLibrary::new(&self.workspace);
-        if !library.exists(&config.design.name) {
+        if !library.exists(&state.config.design.name) {
             return Err(CoverWorkflowError::MissingDesign);
         }
         let staging = tempfile::Builder::new()
@@ -718,7 +732,7 @@ impl CoverWorkflow {
             .tempdir()
             .map_err(resource_error)?;
         let staged = library
-            .stage(&config.design.name, staging.path())
+            .stage(&state.config.design.name, staging.path())
             .map_err(design_error)?;
         let artwork =
             cover_artwork::stage(book_path, &staging.path().join("artwork")).map_err(|error| {
@@ -739,7 +753,7 @@ impl CoverWorkflow {
             return Err(CoverWorkflowError::InvalidDesign(problem.to_string()));
         }
         Ok(LoadedDesign {
-            config,
+            state,
             _staging: staging,
             staged,
             artwork,

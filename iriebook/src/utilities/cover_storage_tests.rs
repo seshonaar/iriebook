@@ -116,97 +116,105 @@ fn snapshot_setup_stays_flattened_in_the_version_one_json_shape() {
 }
 
 #[test]
+fn durable_config_never_contains_local_export_receipts() {
+    let config = config();
+    let value = serde_json::to_value(&config).unwrap();
+    assert!(value.get("last_export").is_none());
+    assert!(value.get("last_printed_edges").is_none());
+}
+
+#[test]
 fn last_export_keeps_version_facts_only_in_its_snapshot() {
-    let mut config = config();
-    config.last_export = Some(CoverLastExport {
-        path: COVER_EXPORT_PATH.to_string(),
-        exported_at: "2026-12-01T12:00:00Z".to_string(),
-        snapshot: snapshot(),
-    });
-    let mut value = serde_json::to_value(&config).unwrap();
+    let receipts = CoverReceipts {
+        last_export: Some(CoverLastExport {
+            path: COVER_EXPORT_PATH.to_string(),
+            exported_at: "2026-12-01T12:00:00Z".to_string(),
+            snapshot: snapshot(),
+        }),
+        ..Default::default()
+    };
+    let mut value = serde_json::to_value(&receipts).unwrap();
     assert!(value["last_export"].get("pdf_standard").is_none());
     assert_eq!(value["last_export"]["snapshot"]["pdf_standard"], "pdf_x_1a");
 
-    // Version-1 files written before the duplicate removal still parse.
+    // Version-1 records written before the duplicate removal still parse.
     value["last_export"]["pdf_standard"] = serde_json::json!("pdf_x_1a");
     value["last_export"]["geometry_version"] = serde_json::json!(COVER_GEOMETRY_VERSION);
     value["last_export"]["render_contract_version"] =
         serde_json::json!(COVER_RENDER_CONTRACT_VERSION);
-    let decoded: CoverConfig = serde_json::from_value(value).unwrap();
-    assert_eq!(decoded, config);
+    let decoded: CoverReceipts = serde_json::from_value(value).unwrap();
+    assert_eq!(decoded, receipts);
     let reserialized = serde_json::to_value(decoded).unwrap();
     assert!(reserialized["last_export"].get("pdf_standard").is_none());
+}
+
+fn last_export() -> CoverLastExport {
+    CoverLastExport {
+        path: COVER_EXPORT_PATH.to_string(),
+        exported_at: "2026-12-01T12:00:00Z".to_string(),
+        snapshot: snapshot(),
+    }
 }
 
 #[test]
 fn no_export_is_never_exported() {
     assert_eq!(
-        cover_export_state(&config(), &snapshot(), false),
+        cover_export_state(None, &snapshot(), false),
         CoverExportState::NeverExported
     );
 }
 
 #[test]
 fn deleted_export_is_missing_even_when_the_snapshot_matches() {
-    let mut config = config();
-    config.last_export = Some(CoverLastExport {
-        path: COVER_EXPORT_PATH.to_string(),
-        exported_at: "2026-12-01T12:00:00Z".to_string(),
-        snapshot: snapshot(),
-    });
+    let last = last_export();
     assert_eq!(
-        cover_export_state(&config, &snapshot(), false),
+        cover_export_state(Some(&last), &snapshot(), false),
         CoverExportState::Missing
     );
     assert_eq!(
-        cover_export_state(&config, &snapshot(), true),
+        cover_export_state(Some(&last), &snapshot(), true),
         CoverExportState::Current
     );
 }
 
 #[test]
 fn any_snapshot_change_is_out_of_date() {
-    let mut config = config();
-    config.last_export = Some(CoverLastExport {
-        path: COVER_EXPORT_PATH.to_string(),
-        exported_at: "2026-12-01T12:00:00Z".to_string(),
-        snapshot: snapshot(),
-    });
+    let last = last_export();
     let mut changed = snapshot();
     changed.setup.binding = PaperbackBinding::Hinged;
     assert_eq!(
-        cover_export_state(&config, &changed, true),
+        cover_export_state(Some(&last), &changed, true),
         CoverExportState::OutOfDate
     );
 
     let mut changed = snapshot();
     changed.setup.printer = "Another printer".to_string();
     assert_eq!(
-        cover_export_state(&config, &changed, true),
+        cover_export_state(Some(&last), &changed, true),
         CoverExportState::OutOfDate
     );
     let mut changed = snapshot();
     changed.setup.use_front_artwork_on_wrap = true;
     assert_eq!(
-        cover_export_state(&config, &changed, true),
+        cover_export_state(Some(&last), &changed, true),
         CoverExportState::OutOfDate
     );
     let mut changed = snapshot();
     changed.pdf_standard = "pdf_x_4".to_string();
     assert_eq!(
-        cover_export_state(&config, &changed, true),
+        cover_export_state(Some(&last), &changed, true),
         CoverExportState::OutOfDate
     );
     let mut changed = snapshot();
     changed.geometry_version += 1;
     assert_eq!(
-        cover_export_state(&config, &changed, true),
+        cover_export_state(Some(&last), &changed, true),
         CoverExportState::OutOfDate
     );
     let mut changed = snapshot();
     changed.render_contract_version += 1;
     assert_eq!(
-        cover_export_state(&config, &changed, true),
+        cover_export_state(Some(&last), &changed, true),
         CoverExportState::OutOfDate
     );
     assert_eq!(CoverExportState::NeverExported.as_str(), "never_exported");

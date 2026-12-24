@@ -22,7 +22,8 @@ path, the DesignCraft executable path, or a temporary merge CSV.
 
 | Path | Tracked | Purpose |
 |---|---|---|
-| `.iriebook/covers/config.json` | yes | Versioned settings, design identity, last-export snapshot |
+| `.iriebook/covers/config.json` | yes | Versioned settings and design identity; never export receipts |
+| `.iriebook/covers/exports/receipts.json` | generated | Local last-export records for wrap and printed edges; ignored |
 | `.iriebook/covers/exports/<profile>/wrap.pdf` | generated | Last good paperback wrap for the selected PDF profile |
 | `.iriebook/covers/exports/wrap.pdf` | generated | Legacy unscoped wrap; remains accessible |
 | `.iriebook/covers/previews/` | generated | Ephemeral PNG previews; may be deleted at any time |
@@ -30,10 +31,12 @@ path, the DesignCraft executable path, or a temporary merge CSV.
 | `.iriebook/covers/.write.lock` | no | Writer lock owned by `cover_store` for config writes |
 | `.iriebook/covers/.gitignore` | yes | Local ignore rules for generated artifacts and lock/temporary files |
 
-Generated exports, previews, and stages are book-local transient artifacts. They
-are not the ebook cover and are not written to `cover.jpg` or any legacy PDF
-profile artwork. The config is the portable, versioned book data; the design is
-portable through the workspace.
+Generated exports, previews, stages, and local export receipts are book-local
+transient artifacts. They are not the ebook cover and are not written to
+`cover.jpg` or any legacy PDF profile artwork. The config is the portable,
+versioned book data; the design is portable through the workspace. Receipts
+describe a generated artifact on this machine and live beside the ignored
+exports, so they never dirty the versioned config or travel to another clone.
 `cover_store` acquires `.write.lock` for config writes and writes the
 local `.gitignore` on the first cover-folder use, covering `exports/`,
 `previews/`, `stages/`, the lock, and temporary files. A second cooperating
@@ -43,15 +46,19 @@ translation storage; covers supply only their own transient rules, so no
 translation-specific rules leak into cover state.
 Current front rendering stages in the operating-system temp directory, never in
 book data; any future book-local staging must use `stages/` and remain ignored.
-The last-export record remains meaningful if a generated file is later removed:
-the missing file makes the export stale rather than silently current. Output
-standard and geometry/render-contract versions live only inside the snapshot;
-older version-1 files that repeated them on the last-export record still parse.
+The local last-export receipt remains meaningful if a generated file is later
+removed: the missing file makes the export stale rather than silently current.
+Output standard and geometry/render-contract versions live only inside the
+snapshot; older version-1 records that repeated them on the last-export record
+still parse. Older version-2 configs that stored receipts inline remain readable
+and migrate to `exports/receipts.json` on the next durable config write; when
+both exist, the ignored receipts file is authoritative.
 
 The optional `pdf_profiles` map uses the existing profile IDs `draft_2_digital`
-and `bookbite`. Each entry has its own `print_setup`, `interior_page_count`,
-and `last_export`, using the corresponding shapes below. The profile supplies
-the trim. An absent entry means its print setup has not been saved; the panel
+and `bookbite`. Each config entry has its own `print_setup` and
+`interior_page_count`; the matching local receipt entry holds that profile's
+`last_export` and `last_printed_edges`, using the corresponding shapes below.
+The profile supplies the trim. An absent entry means its print setup has not been saved; the panel
 shows industry defaults without writing an entry until the operator saves. The
 top-level print fields remain for compatibility with unscoped exports; they
 are not used by the EPUB crop or by either profile. All outputs share the
@@ -80,7 +87,18 @@ single top-level design reference.
     "spine": { "kind": "given", "width_mm": 12.7 },
     "use_front_artwork_on_wrap": false
   },
-  "interior_page_count": 320,
+  "interior_page_count": 320
+}
+```
+
+`config.json` contains no `last_export`, `last_printed_edges`, `exported_at`, or
+other render receipts. Profile entries contain only `print_setup` and
+`interior_page_count`.
+
+## `exports/receipts.json`
+
+```json
+{
   "last_export": {
     "path": ".iriebook/covers/exports/wrap.pdf",
     "exported_at": "2026-12-01T12:00:00Z",
@@ -117,8 +135,14 @@ single top-level design reference.
 }
 ```
 
-`last_export` is `null` before the first successful export. Optional metadata is
-stored as an explicit empty string, matching the render contract. `isbn` holds
+`last_printed_edges` has the same `path`, `exported_at`, and `snapshot` shape,
+carrying a `PrintedEdgesSnapshot`. The optional `pdf_profiles` map has one entry
+per profile, each with those same `last_export` and `last_printed_edges` keys.
+The receipt keys are omitted until recorded. A missing `receipts.json` or
+missing key means this machine has no recorded export, not a change to the
+versioned book data. An unreadable or invalid receipt file is an actionable
+storage error rather than a silent reset. Optional metadata is stored as an
+explicit empty string, matching the render contract. `isbn` holds
 the validated ISBN-13 display form, or an empty string; the serde default keeps
 older snapshots parseable. `extras` is a serde-defaulted map of scalar
 `cover.yaml` fields; older version-1 snapshots without it parse as empty. Both
@@ -168,34 +192,40 @@ never stores GSM or infers thickness from paper weight.
   and refuse a symlink or a resolved path outside it. An unknown name is
   `missing_design`; a design that cannot be read or lacks a slot is
   `invalid_design`.
-- Config writes hold the book-local writer lock. Design writes belong to the
-  workspace library, not to a book. Generated artifacts remain transient and are
-  not serialized by this lock.
+- Config and local-receipt writes hold the book-local writer lock. Design writes
+  belong to the workspace library, not to a book. Rendered previews and exported
+  PDFs remain transient artifacts and are not serialized by this lock.
 - Writes are atomic: write a temporary sibling, sync it, rename, and sync the
   parent folder on Unix. Config, design, and raw-picture writes share
   `resource_access::atomic_write`; book-root containment
   (`ensure_safe_under_book`) is passed as its guard. A failed write never
   replaces a valid config, design, or picture.
 - A successful wrap export replaces the last good export only after PDF
-  validation and an expected-config check under the writer lock. If the config
+  validation and an expected-state check under the writer lock. The expected
+  state includes both the durable config and the local receipts; if either
   changed while the render was running, the export is refused before publication
-  with `export_conflict`. A failed render, validation, or config write leaves the
-  previous export and its snapshot intact.
-- Publication writes `.iriebook/covers/exports/.wrap.pending` before replacing
-  the PDF and removes it after the snapshot is written. If a process dies in that
-  window, the next commit restores the previous PDF (or removes a first-export
-  orphan) before proceeding. This is a recovery guarantee, not two-file
-  crash-atomicity: between the PDF rename and the snapshot write, a crash can
-  leave the new PDF with the old snapshot until the next commit reconciles from
-  `.wrap.pending`. A publish/sync failure with no previous PDF — including the
-  staged-file and parent syncs inside publication — is rolled back by the checked
-  rollback helper, so no orphan is left. The trailing best-effort parent sync
-  after the snapshot write is outside that rollback promise. `exports/wrap.pdf` is
-  generated and not portable; after a clone or deletion, the config snapshot
-  remains and freshness reports `missing`.
-- Generated exports, previews, stages, the writer lock, and temporary siblings
-  are ignored through the local `.gitignore`. The portable book data is the
-  versioned config; the design is portable through the workspace.
+  with `export_conflict`. A failed render, validation, or state write leaves the
+  previous export, config, and receipts intact.
+- Publication writes `.iriebook/covers/exports/.wrap.pending` with the committed
+  combined-state digest and the previous config/receipts before replacing the
+  PDF, then removes it after both state files are written. If a process dies in
+  that window, the next lock acquisition restores the previous PDF (or removes a
+  first-export orphan) and the previous config/receipts unless both state files
+  match the committed digest, in which case the new PDF is authoritative. This
+  reconciles the PDF, config, and receipts across a crash; a crash between the
+  PDF rename and the state write can leave the new PDF with the old state only
+  until the next lock acquisition recovers it. A publish/sync failure with no
+  previous PDF — including the staged-file and parent syncs inside publication —
+  is rolled back by the checked rollback helper, so no orphan is left. The
+  trailing best-effort parent sync after the state write is outside that
+  rollback promise. `exports/wrap.pdf` is generated and not portable; after a
+  clone the local receipts are absent too, so freshness reports `never_exported`
+  for that clone. Deleting an exported PDF on a machine that still has its
+  receipt reports `missing`.
+- Generated exports, previews, stages, local receipts, the writer lock, and
+  temporary siblings are ignored through the local `.gitignore`. The portable
+  book data is the versioned config; the design is portable through the
+  workspace and export receipts stay with the machine that rendered them.
 - `interior_page_count` persists the operator's final count for direct spine
   sources too, so changing it alone makes the previous export out of date. It is
   optional in version 1: older configs parse as `null` and fall back to the last
@@ -206,7 +236,7 @@ never stores GSM or infers thickness from paper weight.
   count plus the detected marker, and Refresh re-reads it for display. Only a
   detected count makes the field read-only. No print-setup save is required.
   A successful export records the detected count in `interior_page_count` and
-  the snapshot. Export freshness also uses the detected count, so regenerating
+  the local snapshot. Export freshness also uses the detected count, so regenerating
   the PDF marks the previous export out of date; without a readable PDF the
   recorded count remains the fallback.
 - `use_front_artwork_on_wrap` is false by default. A book with both
@@ -247,12 +277,12 @@ print setup, PDF standard,
 ## Freshness
 
 Freshness is computed, not stored as a boolean. A pure policy compares the current
-typed inputs with `last_export.snapshot`:
+typed inputs with the local receipt's `last_export.snapshot`:
 
 - missing export file → `missing`;
 - snapshot equal apart from the design digest → `design_changed`;
 - any other difference (design digest included) → `out_of_date`;
-- no export or no valid snapshot → `never_exported`;
+- no local receipt or no valid snapshot → `never_exported`;
 - all fields equal and the file present → `current`.
 
 The design digest difference is reported only when everything else matches; a

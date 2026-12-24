@@ -106,8 +106,8 @@ The export feature is best-effort about the wrap:
 - Edges are then rendered, validated and published. A failure is returned in the
   export outcome as a reportable message; the wrap stays exported.
 - A failed render or validation leaves the previous `printed_edges.pdf` and its
-  snapshot untouched. If publication succeeds but recording the snapshot fails,
-  the new file reads as out of date; the wrap is unaffected either way. The
+  local receipt untouched. If publication succeeds but recording the receipt
+  fails, the previous receipt remains; the wrap is unaffected either way. The
   panel never presents a file without a matching snapshot as current.
 - The old artifact's state follows its inputs, not the failed attempt. A failure
   caused by a changed edge picture leaves the old snapshot differing from the
@@ -125,7 +125,9 @@ The export feature is best-effort about the wrap:
 ## Freshness
 
 Edges have their own export record (`last_printed_edges`) instead of sharing the
-wrap record. The snapshot covers:
+wrap record. It is stored with the wrap receipt in the ignored
+`.iriebook/covers/exports/receipts.json`, never in the versioned `config.json`.
+The snapshot covers:
 
 - page count and the resolved print setup
 - PDF standard, geometry version and render contract version

@@ -7,7 +7,7 @@ use iriebook::managers::cover_workflow::CoverWorkflow;
 use iriebook::managers::printed_edges::PrintedEdgesExporter;
 use iriebook::resource_access::DesignCraftCli;
 use iriebook::resource_access::barcode::PngBarcodeRenderer;
-use iriebook::resource_access::cover_store::{load_cover_config, save_cover_config};
+use iriebook::resource_access::cover_store::{load_cover_state, save_cover_config};
 use iriebook::resource_access::designcraft::DesignCraftInspector;
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use std::fs;
@@ -127,9 +127,9 @@ fn real_designcraft_wrap_with_story_checks_previews_and_exports() {
     assert!(preview.printed_edges.is_none());
     assert!(preview.printed_edges_error.is_none());
     let preview_bytes = assert_pdf(&preview.path);
-    let after_preview = load_cover_config(&book).unwrap().unwrap();
+    let after_preview = load_cover_state(&book).unwrap().unwrap();
     assert!(
-        after_preview.last_export.is_none(),
+        after_preview.receipts.last_export.is_none(),
         "preview must not record an export"
     );
 
@@ -142,9 +142,10 @@ fn real_designcraft_wrap_with_story_checks_previews_and_exports() {
     let export_bytes = assert_pdf(&export.path);
     assert!(preview.path.exists(), "export must not remove the preview");
 
-    let after_export = load_cover_config(&book).unwrap().unwrap();
-    assert_eq!(after_export.interior_page_count, Some(320));
+    let after_export = load_cover_state(&book).unwrap().unwrap();
+    assert_eq!(after_export.config.interior_page_count, Some(320));
     let last_export = after_export
+        .receipts
         .last_export
         .expect("wrap export should record its last export");
     assert_eq!(last_export.snapshot.page_count, 320);

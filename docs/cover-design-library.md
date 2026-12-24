@@ -25,7 +25,7 @@ serves and its edits are reviewed in the workspace's own history.
 | Workspace | `designs/<name>.designcraft` |
 | Book | `cover-art.jpg` (raw front), `cover-wrap.jpg` (raw full artwork), metadata, `cover.yaml` |
 | Book | `cover.jpg` (effective ebook cover, and raw-front fallback when `cover-art.jpg` is absent) |
-| Book | `.iriebook/covers/config.json` (design name, print setup, snapshots) |
+| Book | `.iriebook/covers/config.json` (design name, print setup; local export receipts stay in ignored `exports/receipts.json`) |
 | Book | rendered artifacts (`cover.jpg` adoption, profile `wrap.pdf` files) |
 
 No migration tooling: the book-local template feature has not shipped. Existing

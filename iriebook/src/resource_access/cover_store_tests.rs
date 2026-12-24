@@ -1,6 +1,8 @@
 use super::*;
 use crate::utilities::cover_storage::{
-    COVER_FORMAT, COVER_VERSION, CoverConfig, CoverDesignRef, CoverPrintSetup,
+    COVER_EXPORT_PATH, COVER_FORMAT, COVER_VERSION, CoverConfig, CoverDesignRef,
+    CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot, CoverPrintSetup, CoverReceipts,
+    CoverState,
 };
 use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
 use tempfile::TempDir;
@@ -32,6 +34,28 @@ fn config() -> CoverConfig {
         },
         print_setup(),
     )
+}
+
+fn last_export() -> CoverLastExport {
+    CoverLastExport {
+        path: COVER_EXPORT_PATH.to_string(),
+        exported_at: "2026-12-01T12:00:00Z".to_string(),
+        snapshot: CoverExportSnapshot::from_inputs(
+            &print_setup(),
+            &"a".repeat(64),
+            "",
+            &"b".repeat(64),
+            320,
+            CoverMetadataSnapshot::default(),
+        ),
+    }
+}
+
+fn state(config: CoverConfig) -> CoverState {
+    CoverState {
+        config,
+        receipts: CoverReceipts::default(),
+    }
 }
 
 #[test]
@@ -109,10 +133,21 @@ fn portable_config_is_trackable_while_generated_artifacts_are_ignored() {
     let book = directory.path().join("book.md");
     std::fs::write(&book, "# Book").unwrap();
     save_cover_config(&book, &config()).unwrap();
+    let receipts = CoverReceipts {
+        last_export: Some(last_export()),
+        ..Default::default()
+    };
+    save_cover_receipts(&book, &receipts).unwrap();
+
+    let config_json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(config_path(&book)).unwrap()).unwrap();
+    assert!(config_json.get("last_export").is_none());
+    assert!(config_json.get("last_printed_edges").is_none());
 
     let root = cover_root(&book);
     for generated in [
         "exports/wrap.pdf",
+        "exports/receipts.json",
         "previews/front.png",
         "stages/staged.designcraft",
     ] {
@@ -140,12 +175,14 @@ fn portable_config_is_trackable_while_generated_artifacts_are_ignored() {
 
     assert!(status.contains(".iriebook/covers/config.json"));
     assert!(!status.contains("exports/wrap.pdf"));
+    assert!(!status.contains("exports/receipts.json"));
     assert!(!status.contains("previews/front.png"));
     assert!(!status.contains("stages/staged.designcraft"));
     assert!(!status.contains(".write.lock"));
 
     for ignored in [
         ".iriebook/covers/exports/wrap.pdf",
+        ".iriebook/covers/exports/receipts.json",
         ".iriebook/covers/previews/front.png",
         ".iriebook/covers/stages/staged.designcraft",
         ".iriebook/covers/.write.lock",
@@ -185,16 +222,25 @@ fn failed_config_write_restores_the_previous_wrap_export() {
     let temporary = exports.join(".wrap.tmp-test.pdf");
     std::fs::write(&temporary, b"new wrap").unwrap();
 
+    let expected = state(config.clone());
+    let mut next = expected.clone();
+    next.receipts.last_export = Some(last_export());
+
     let covers = cover_root(&book);
     let original_mode = std::fs::metadata(&covers).unwrap().permissions().mode();
     std::fs::set_permissions(&covers, std::fs::Permissions::from_mode(0o555)).unwrap();
-    let error = commit_wrap_export(&book, &temporary, &destination, &config, &config).unwrap_err();
+    let error = commit_wrap_export(&book, &temporary, &destination, &expected, &next).unwrap_err();
     std::fs::set_permissions(&covers, std::fs::Permissions::from_mode(original_mode)).unwrap();
 
     assert!(error.to_string().contains("Permission denied"), "{error}");
     assert_eq!(std::fs::read(&destination).unwrap(), b"old wrap");
     assert!(!exports.join(".wrap.previous.pdf").exists());
     assert!(!temporary.exists());
+    let loaded = load_cover_state(&book).unwrap().unwrap();
+    assert_eq!(
+        loaded, expected,
+        "failed export must restore the previous state"
+    );
 }
 
 #[test]
@@ -216,8 +262,9 @@ fn changed_config_refuses_the_export_before_publishing() {
     changed.print_setup.printer = "Another printer".to_string();
     save_cover_config(&book, &changed).unwrap();
 
+    let expected = state(original.clone());
     let error =
-        commit_wrap_export(&book, &temporary, &destination, &original, &original).unwrap_err();
+        commit_wrap_export(&book, &temporary, &destination, &expected, &expected).unwrap_err();
     assert!(error.to_string().contains("changed since the export began"));
     assert_eq!(std::fs::read(&destination).unwrap(), b"old wrap");
     assert!(
@@ -243,7 +290,8 @@ fn interrupted_first_export_is_cleaned_before_the_next_commit() {
 
     let temporary = exports.join(".wrap.tmp-next.pdf");
     std::fs::write(&temporary, b"next wrap").unwrap();
-    commit_wrap_export(&book, &temporary, &destination, &config, &config).unwrap();
+    let expected = state(config.clone());
+    commit_wrap_export(&book, &temporary, &destination, &expected, &expected).unwrap();
 
     assert_eq!(std::fs::read(&destination).unwrap(), b"next wrap");
     assert!(!exports.join(".wrap.pending").exists());
@@ -256,8 +304,11 @@ fn interrupted_recovery_keeps_the_new_pdf_when_the_snapshot_committed() {
     let directory = TempDir::new().unwrap();
     let book = directory.path().join("book.md");
     std::fs::write(&book, "# Book").unwrap();
-    let committed = config();
-    save_cover_config(&book, &committed).unwrap();
+    let previous = state(config());
+    let mut committed = previous.clone();
+    committed.receipts.last_export = Some(last_export());
+    save_cover_config(&book, &committed.config).unwrap();
+    save_cover_receipts(&book, &committed.receipts).unwrap();
     let exports = cover_root(&book).join("exports");
     std::fs::create_dir_all(&exports).unwrap();
     let destination = exports.join("wrap.pdf");
@@ -265,24 +316,30 @@ fn interrupted_recovery_keeps_the_new_pdf_when_the_snapshot_committed() {
     let pending = exports.join(".wrap.pending");
     std::fs::write(&destination, b"new wrap").unwrap();
     std::fs::write(&backup, b"old wrap").unwrap();
-    write_pending(&pending, &pending_contents(&committed, true).unwrap()).unwrap();
+    write_pending(
+        &pending,
+        &pending_contents(&previous, &committed, true).unwrap(),
+    )
+    .unwrap();
 
     recover_interrupted_export(&book, &destination, &backup, &pending).unwrap();
 
     assert_eq!(std::fs::read(&destination).unwrap(), b"new wrap");
     assert!(!backup.exists());
     assert!(!pending.exists());
+    assert_eq!(load_cover_state(&book).unwrap().unwrap(), committed);
 }
 
 #[test]
-fn interrupted_recovery_restores_the_old_pdf_when_the_snapshot_did_not_commit() {
+fn interrupted_recovery_restores_the_old_pdf_and_state_when_a_torn_commit_is_detected() {
     let directory = TempDir::new().unwrap();
     let book = directory.path().join("book.md");
     std::fs::write(&book, "# Book").unwrap();
-    let old = config();
-    save_cover_config(&book, &old).unwrap();
+    let old = state(config());
+    save_cover_config(&book, &old.config).unwrap();
     let mut newer = old.clone();
-    newer.print_setup.printer = "newer".to_string();
+    newer.config.print_setup.printer = "newer".to_string();
+    newer.receipts.last_export = Some(last_export());
     let exports = cover_root(&book).join("exports");
     std::fs::create_dir_all(&exports).unwrap();
     let destination = exports.join("wrap.pdf");
@@ -290,19 +347,56 @@ fn interrupted_recovery_restores_the_old_pdf_when_the_snapshot_did_not_commit() 
     let pending = exports.join(".wrap.pending");
     std::fs::write(&destination, b"new wrap").unwrap();
     std::fs::write(&backup, b"old wrap").unwrap();
-    write_pending(&pending, &pending_contents(&newer, true).unwrap()).unwrap();
+    // Simulate a crash after only the config half of the new state landed.
+    save_cover_config(&book, &newer.config).unwrap();
+    write_pending(&pending, &pending_contents(&old, &newer, true).unwrap()).unwrap();
 
     recover_interrupted_export(&book, &destination, &backup, &pending).unwrap();
 
     assert_eq!(std::fs::read(&destination).unwrap(), b"old wrap");
     assert!(!backup.exists());
     assert!(!pending.exists());
+    assert_eq!(load_cover_state(&book).unwrap().unwrap(), old);
+}
+
+#[test]
+fn a_legacy_pending_marker_keeps_the_new_pdf_only_when_its_config_hash_committed() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let old = state(config());
+    save_cover_config(&book, &old.config).unwrap();
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let backup = exports.join(".wrap.previous.pdf");
+    let pending = exports.join(".wrap.pending");
+
+    let mut committed = old.clone();
+    committed.receipts.last_export = Some(last_export());
+    save_cover_config(&book, &committed.config).unwrap();
+    save_cover_receipts(&book, &committed.receipts).unwrap();
+    let committed_digest = legacy_state_digest(&committed).unwrap();
+    std::fs::write(&destination, b"new wrap").unwrap();
+    std::fs::write(&backup, b"old wrap").unwrap();
+    write_pending(&pending, &format!("{committed_digest}\n1")).unwrap();
+
+    recover_interrupted_export(&book, &destination, &backup, &pending).unwrap();
+
+    assert_eq!(std::fs::read(&destination).unwrap(), b"new wrap");
+    assert!(!backup.exists());
+    assert!(!pending.exists());
+    assert_eq!(load_cover_state(&book).unwrap().unwrap(), committed);
 }
 
 #[test]
 fn rollback_removes_a_first_export_orphan_and_marker() {
     let directory = TempDir::new().unwrap();
-    let exports = directory.path().join("exports");
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let previous = state(config());
+    save_cover_config(&book, &previous.config).unwrap();
+    let exports = cover_root(&book).join("exports");
     std::fs::create_dir_all(&exports).unwrap();
     let destination = exports.join("wrap.pdf");
     let backup = exports.join(".wrap.previous.pdf");
@@ -310,16 +404,25 @@ fn rollback_removes_a_first_export_orphan_and_marker() {
     std::fs::write(&destination, b"orphan").unwrap();
     std::fs::write(&pending, b"marker").unwrap();
 
-    rollback_export(&destination, &backup, &pending, false).unwrap();
+    rollback_commit(&book, &destination, &backup, &pending, false, &previous).unwrap();
 
     assert!(!destination.exists());
     assert!(!pending.exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn rollback_failure_keeps_the_recovery_marker() {
+    use std::os::unix::fs::PermissionsExt;
+
     let directory = TempDir::new().unwrap();
-    let exports = directory.path().join("exports");
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let current = state(config());
+    save_cover_config(&book, &current.config).unwrap();
+    let mut previous = current.clone();
+    previous.config.print_setup.printer = "previous".to_string();
+    let exports = cover_root(&book).join("exports");
     std::fs::create_dir_all(&exports).unwrap();
     let destination = exports.join("wrap.pdf");
     let backup = exports.join(".wrap.previous.pdf");
@@ -327,14 +430,104 @@ fn rollback_failure_keeps_the_recovery_marker() {
     std::fs::write(&destination, b"new").unwrap();
     std::fs::write(&pending, b"marker").unwrap();
 
-    let error = rollback_export(&destination, &backup, &pending, true).unwrap_err();
+    let covers = cover_root(&book);
+    let original_mode = std::fs::metadata(&covers).unwrap().permissions().mode();
+    std::fs::set_permissions(&covers, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let error =
+        rollback_commit(&book, &destination, &backup, &pending, false, &previous).unwrap_err();
+    std::fs::set_permissions(&covers, std::fs::Permissions::from_mode(original_mode)).unwrap();
 
-    assert!(error.to_string().contains("rollback") || !error.to_string().is_empty());
+    assert!(!error.to_string().is_empty());
     assert!(
         pending.exists(),
         "failed rollback must keep the recovery marker"
     );
-    assert_eq!(std::fs::read(&destination).unwrap(), b"new");
+}
+
+#[test]
+fn legacy_inline_receipts_load_and_migrate_to_the_ignored_sidecar() {
+    use crate::utilities::cover_storage::{ProfileWrap, cover_wrap_path};
+    use crate::utilities::types::PdfPageProfile::Bookbite;
+
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let mut config = config();
+    let mut profile_setup = print_setup();
+    profile_setup.trim_mm = PaperTrim {
+        width_mm: 148.0,
+        height_mm: 210.0,
+    };
+    config.pdf_profiles.insert(
+        Bookbite,
+        ProfileWrap {
+            print_setup: profile_setup,
+            interior_page_count: Some(320),
+        },
+    );
+    let mut value = serde_json::to_value(&config).unwrap();
+    value["last_export"] = serde_json::to_value(last_export()).unwrap();
+    let mut profile_wrap = last_export();
+    profile_wrap.path = cover_wrap_path(Some(Bookbite));
+    value["pdf_profiles"]["bookbite"]["last_export"] = serde_json::to_value(&profile_wrap).unwrap();
+    std::fs::create_dir_all(config_path(&book).parent().unwrap()).unwrap();
+    std::fs::write(
+        config_path(&book),
+        serde_json::to_vec_pretty(&value).unwrap(),
+    )
+    .unwrap();
+    assert!(!receipts_path(&book).exists());
+
+    let loaded = load_cover_state(&book).unwrap().expect("legacy state");
+    assert_eq!(loaded.receipts.last_export, Some(last_export()));
+    assert_eq!(
+        loaded.receipts.pdf_profiles[&Bookbite].last_export,
+        Some(profile_wrap)
+    );
+
+    save_cover_config(&book, &loaded.config).unwrap();
+
+    assert!(receipts_path(&book).is_file());
+    let persisted: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(config_path(&book)).unwrap()).unwrap();
+    assert!(persisted.get("last_export").is_none());
+    assert!(
+        persisted["pdf_profiles"]["bookbite"]
+            .get("last_export")
+            .is_none()
+    );
+    assert_eq!(load_cover_state(&book).unwrap().unwrap(), loaded);
+}
+
+#[test]
+fn a_receipts_change_refuses_a_stale_export_commit() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let config = config();
+    save_cover_config(&book, &config).unwrap();
+    let expected = state(config.clone());
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    std::fs::write(&destination, b"old wrap").unwrap();
+    let temporary = exports.join(".wrap.tmp-conflict.pdf");
+    std::fs::write(&temporary, b"new wrap").unwrap();
+
+    let mut changed = expected.receipts.clone();
+    changed.last_export = Some(last_export());
+    save_cover_receipts(&book, &changed).unwrap();
+
+    let mut next = expected.clone();
+    next.receipts.last_export = Some(last_export());
+    let error = commit_wrap_export(&book, &temporary, &destination, &expected, &next).unwrap_err();
+
+    assert!(error.to_string().contains("changed since the export began"));
+    assert_eq!(std::fs::read(&destination).unwrap(), b"old wrap");
+    assert!(
+        temporary.is_file(),
+        "a refused conflict must not discard the render"
+    );
 }
 
 #[test]
