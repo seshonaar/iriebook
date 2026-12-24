@@ -24,9 +24,10 @@ opening a chapter again restores whichever step is still unfinished.
   by paragraph number rather than by proportional pixel offset. Paragraphs are the
   numbered non-blank Markdown lines shown in each pane's gutter.
 - The pane being scrolled is the anchor: its first numbered paragraph intersecting the
-  visible viewport determines the target paragraph number. When the scrolled viewport
-  shows only blank lines or the document has no numbered paragraphs, the other pane
-  does not move.
+  visible viewport determines the target paragraph number, measured with a top offset of
+  about one line so a paragraph becomes the anchor as it approaches the top edge rather
+  than only when its top edge touches it. When the scrolled viewport shows only blank
+  lines or the document has no numbered paragraphs, the other pane does not move.
 - The other pane scrolls so the paragraph with the same number starts at the top of its
   viewport. If that number is beyond the paragraphs available in the other pane, it
   clamps to the last paragraph and the scroll limit. Differing paragraph heights make the
