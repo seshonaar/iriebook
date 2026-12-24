@@ -23,7 +23,7 @@ pub const ASSESSMENT_FORMAT_VERSION: u32 = 1;
 
 /// Identity of the assessment prompt policy. Recorded with a report, so a report made under an
 /// older policy is distinguishable from one made under the current rules.
-pub const ASSESSMENT_PROMPT: &str = "assessment_prompt/v1";
+pub const ASSESSMENT_PROMPT: &str = "assessment_prompt/v2";
 
 /// How much current text is recorded or shown on either side of a resolved target. Bytes, not
 /// characters: the same window is used by the recorded anchor and the application preview.

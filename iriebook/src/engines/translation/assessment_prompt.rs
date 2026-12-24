@@ -27,6 +27,11 @@ pub fn messages(prompt: &AssessmentPrompt<'_>) -> Vec<Message> {
     let mut system = format!(
         "You are an independent reviewer of a literary translation from {} into {}. Assess the \
          translation against its source. You do not rewrite the text.\n\nRules:\n\
+         - Both the source and the translation are Markdown. Assess the prose represented by \
+           the Markdown: markup and valid backslash escapes (such as `\\*`, `\\_`, `\\[`, `\\]` \
+           and `\\\\`) are formatting, not prose, and are not errors. Do not report valid \
+           Markdown syntax or escapes, or suggest removing them, unless the escape changes the \
+           meaning or is malformed.\n\
          - Quote the target exactly as it appears in the translation, and only text that occurs \
            exactly once in the batch. If you cannot quote a unique target, omit the finding.\n\
          - One finding per issue. Do not repeat the same issue for different passages.\n\
