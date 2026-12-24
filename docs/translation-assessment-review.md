@@ -8,12 +8,13 @@ advisory: they never block accepting a chapter or publishing.
 - **Apply correction** is the only finding action that changes the manuscript. It writes one
   suggested replacement through the shared editorial save path and adopts the returned
   workspace.
-- After an applied correction the editor stays on the replacement: the replacement range is
-  selected, focused and scrolled into view so the applied wording can be read and edited
-  freely. A confirmation card shows **Applied and saved** with **Undo correction** and, when
-  another finding remains, **Next finding**. Nothing advances automatically. Undo uses the
-  editor's own history, and editing the applied text or selecting another finding clears the
-  card. If no other finding remains, Next finding is not offered.
+- After an applied correction the editor stays on the replacement: the full replacement range is
+  selected, focused, and centered in the visible editor viewport once the applied confirmation
+  card replaces the correction bubble, including in fullscreen. A confirmation card shows
+  **Applied and saved** with **Undo correction** and, when another finding remains,
+  **Next finding**. Nothing advances automatically. Undo uses the editor's own history, and
+  editing the applied text or selecting another finding clears the card. If no other finding
+  remains, Next finding is not offered.
 - **Dismiss** skips a finding without applying anything. It is view state only: the assessment
   report, coverage, verdict and stored findings are not modified, and the finding is not marked
   applied or rejected.
