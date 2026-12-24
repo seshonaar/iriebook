@@ -513,7 +513,7 @@ async fn a_bad_quote_does_not_hide_verified_findings_from_its_batch() {
 
     // Simulate the immutable report written by older builds for the same saved response.
     let path = f.edition.join(format!(
-        ".iriebook/translation/assessments/{}.json",
+        ".iriebook/local/translation/assessments/{}.json",
         operation.id
     ));
     let mut old: serde_json::Value =
@@ -928,7 +928,7 @@ async fn discovery_propagates_an_unreadable_operation_instead_of_claiming_absenc
         .unwrap();
     let record = f
         .edition
-        .join(".iriebook/translation/operations")
+        .join(".iriebook/local/translation/operations")
         .join(operation.id.to_string())
         .join("operation.json");
     fs::write(&record, "not a record").unwrap();

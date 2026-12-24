@@ -53,7 +53,7 @@ impl Fixture {
 
     fn folder(&self, operation: &ChapterOperation) -> PathBuf {
         self.edition
-            .join(".iriebook/translation/operations")
+            .join(".iriebook/local/translation/operations")
             .join(operation.id.to_string())
     }
 }
@@ -142,7 +142,7 @@ fn waiting_lease_absorbs_a_transient_writer() {
 #[test]
 fn listing_skips_a_plan_folder_whose_record_is_not_published_yet() {
     let f = Fixture::new();
-    let operations = f.edition.join(".iriebook/translation/operations");
+    let operations = f.edition.join(".iriebook/local/translation/operations");
     fs::create_dir_all(operations.join(uuid::Uuid::new_v4().to_string())).unwrap();
     assert!(f.store().list().unwrap().is_empty());
 }

@@ -6,7 +6,7 @@
 
 use super::{
     editorial_store::EditorialLease,
-    translation_store::{read_manifest, state_folder},
+    translation_store::{local_folder, read_manifest, state_folder},
 };
 use crate::utilities::{
     editorial::SnapshotId,
@@ -41,9 +41,17 @@ impl EditorialLease<'_> {
         let _ = self.inspect()?;
 
         let checkpoints = self.retention_checkpoints(&translation)?;
-        let snapshots = retention_snapshots(&translation)?;
-        let external_snapshot_refs = external_snapshot_refs(&translation)?;
-        let referenced_checkpoints = reviewed_checkpoints(&translation)?;
+        let local = local_folder(self.edition, &[], false)?;
+        let snapshots = local
+            .as_deref()
+            .map(retention_snapshots)
+            .transpose()?
+            .unwrap_or_default();
+        let mut external_snapshot_refs = external_snapshot_refs(&translation)?;
+        if let Some(local) = &local {
+            scan_references(local, &mut external_snapshot_refs)?;
+        }
+        let referenced_checkpoints = reviewed_checkpoints(local.as_deref())?;
 
         Ok(RetentionFacts {
             checkpoints,
@@ -60,18 +68,21 @@ impl EditorialLease<'_> {
         if plan.is_noop() {
             return Ok(());
         }
-        let translation = state_folder(self.edition, TRANSLATION, false)?
+        let _translation = state_folder(self.edition, TRANSLATION, false)?
             .context("Edition translation storage is missing")?;
-        let drafts = translation.join(DRAFTS);
+        let drafts = state_folder(self.edition, &[".iriebook", "translation", DRAFTS], false)?
+            .context("Editor checkpoint storage is missing")?;
         for checkpoint in &plan.delete_checkpoints {
             remove_if_present(&drafts.join(format!("{}.json", checkpoint.id)))?;
         }
         sync_directory(&drafts)?;
-        let snapshots = translation.join(SNAPSHOTS);
-        for snapshot in &plan.delete_snapshots {
-            remove_if_present(&snapshots.join(format!("{}.md", snapshot.id.as_str())))?;
+        if let Some(local) = local_folder(self.edition, &[], false)? {
+            let snapshots = local.join(SNAPSHOTS);
+            for snapshot in &plan.delete_snapshots {
+                remove_if_present(&snapshots.join(format!("{}.md", snapshot.id.as_str())))?;
+            }
+            sync_directory(&snapshots)?;
         }
-        sync_directory(&snapshots)?;
         Ok(())
     }
 
@@ -204,8 +215,10 @@ fn is_lower_hex(byte: u8) -> bool {
     byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
 }
 
-fn reviewed_checkpoints(translation: &Path) -> Result<HashSet<EditorialToken>> {
-    let folder = translation.join(REFRESH_REVIEWS);
+fn reviewed_checkpoints(local: Option<&Path>) -> Result<HashSet<EditorialToken>> {
+    let Some(folder) = local.map(|local| local.join(REFRESH_REVIEWS)) else {
+        return Ok(HashSet::new());
+    };
     if !folder.try_exists()? {
         return Ok(HashSet::new());
     }

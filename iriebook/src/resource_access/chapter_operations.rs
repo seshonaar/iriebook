@@ -1,7 +1,7 @@
 //! Durable translation operation storage.
 //!
 //! Plans, write-ahead dispatch markers and immutable outputs live under the edition's
-//! portable `.iriebook/translation/operations` folder. Ordering is the whole point of
+//! local `.iriebook/local/translation/operations` folder. Ordering is the whole point of
 //! this adapter: the intent to dispatch is durable before a request can leave, and a
 //! completed output is durable before a batch is marked complete.
 
@@ -9,8 +9,8 @@ use crate::{
     resource_access::{
         editorial_store::EditorialStore,
         translation_store::{
-            TranslationLockBusy, TranslationWriteLock, atomic_write, lock_tagged, read_manifest,
-            state_folder,
+            TranslationLockBusy, TranslationWriteLock, atomic_write, local_folder, lock_tagged,
+            read_manifest, state_folder,
         },
     },
     utilities::{
@@ -27,7 +27,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const PARTS: &[&str] = &[".iriebook", "translation", "operations"];
+const PARTS: &[&str] = &["operations"];
 const RECORD: &str = "operation.json";
 const PENDING: &str = "pending-dispatch.json";
 
@@ -149,7 +149,7 @@ impl OperationStore {
     }
 
     fn root(&self, create: bool) -> Result<Option<PathBuf>> {
-        state_folder(&self.edition, PARTS, create)
+        local_folder(&self.edition, PARTS, create)
     }
 
     fn folder(&self, id: OperationId, create: bool) -> Result<Option<PathBuf>> {

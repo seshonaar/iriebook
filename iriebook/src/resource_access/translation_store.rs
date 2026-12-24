@@ -169,6 +169,15 @@ pub(super) fn state_folder(book: &Path, parts: &[&str], create: bool) -> Result<
     Ok(Some(folder))
 }
 
+/// Local-only translation storage: transient review, operation and history evidence that never
+/// travels through Git. The folder lives beside the portable translation state and is ignored by
+/// its scoped `.gitignore`.
+pub(super) fn local_folder(book: &Path, parts: &[&str], create: bool) -> Result<Option<PathBuf>> {
+    let mut path_parts = vec![".iriebook", "local", "translation"];
+    path_parts.extend_from_slice(parts);
+    state_folder(book, &path_parts, create)
+}
+
 /// The writer lease is held by another cooperating operation. This is a typed, retryable
 /// condition, not a storage failure; readers and writers both currently take the same lease.
 #[derive(Debug)]
@@ -196,7 +205,16 @@ pub(super) fn lock(folder: &Path) -> Result<TranslationWriteLock> {
 
 pub(super) fn lock_tagged(folder: &Path, tag: &str) -> Result<TranslationWriteLock> {
     tracing::info!(tag, path = %folder.display(), "translation write lock acquiring for {}", tag);
-    let lock = state_write::lock_state_folder(folder, &["drafts/"]).map_err(|error| match error {
+    const TRANSIENT_RULES: &[&str] = &[
+        "drafts/",
+        "local/",
+        "translation/operations/",
+        "translation/assessments/",
+        "translation/knowledge-revisions/",
+        "translation/refresh-reviews/",
+        "translation/knowledge-before-*.json",
+    ];
+    let lock = state_write::lock_state_folder(folder, TRANSIENT_RULES).map_err(|error| match error {
         state_write::StateWriteError::Busy { path } => {
             tracing::info!(tag, path = %path.display(), "translation write lock busy for {}", tag);
             anyhow::Error::new(TranslationLockBusy { path })

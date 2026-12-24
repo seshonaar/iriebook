@@ -360,7 +360,7 @@ fn future_review_format_is_rejected_without_rewriting_its_evidence() {
     let mut f = Fixture::new();
     let review_id = f.refresh("## One\nChanged source\n");
     let path = f.edition.join(format!(
-        ".iriebook/translation/refresh-reviews/{review_id}.json"
+        ".iriebook/local/translation/refresh-reviews/{review_id}.json"
     ));
     let mut review = EditorialDraftStore::load_review(&f.edition, review_id).unwrap();
     review.format_version = 999;
@@ -420,7 +420,7 @@ fn saved_revision_change_and_missing_snapshot_block_structure_review() {
         .unwrap()
         .external_source;
     fs::remove_file(f.edition.join(format!(
-        ".iriebook/translation/snapshots/{}.md",
+        ".iriebook/local/translation/snapshots/{}.md",
         source_id.as_str()
     )))
     .unwrap();
@@ -553,13 +553,9 @@ fn structure_correspondence_rebuilds_after_real_git_clone_without_local_heads() 
         ],
     );
     let edition = clone.join("english");
-    // The capture is immutable evidence and travels; the local pending head does not.
-    let stored_review = EditorialDraftStore::load_review(&edition, review_id).unwrap();
-    assert_eq!(stored_review.checkpoint, f.draft);
-    assert_eq!(
-        EditorialStore::read_snapshot(&edition, &stored_review.external_manuscript).unwrap(),
-        "Competing external wording"
-    );
+    // Refresh captures and local draft heads are local-only; the committed
+    // translation state and manuscript travel.
+    assert!(EditorialDraftStore::load_review(&edition, review_id).is_err());
     assert!(
         !edition
             .join(format!(".iriebook/translation/drafts/{}.json", f.draft.id))

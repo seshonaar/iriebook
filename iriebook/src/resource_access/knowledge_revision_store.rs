@@ -8,7 +8,7 @@
 
 use crate::{
     resource_access::translation_store::{
-        VersionedFile, atomic_write, lock, read_manifest, state_folder,
+        VersionedFile, atomic_write, local_folder, lock, read_manifest, state_folder,
     },
     utilities::{
         chapter_operations::OperationId,
@@ -18,7 +18,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::path::PathBuf;
 
-const PARTS: &[&str] = &[".iriebook", "translation", "knowledge-revisions"];
+const PARTS: &[&str] = &["knowledge-revisions"];
 
 impl VersionedFile for KnowledgeRevisionRecord {
     const FORMAT_VERSION: u32 = KNOWLEDGE_REVISION_FORMAT_VERSION;
@@ -36,7 +36,7 @@ impl KnowledgeRevisionStore {
     }
 
     fn read_path(&self, operation: OperationId) -> Result<Option<KnowledgeRevisionRecord>> {
-        let Some(folder) = state_folder(&self.edition, PARTS, false)? else {
+        let Some(folder) = local_folder(&self.edition, PARTS, false)? else {
             return Ok(None);
         };
         let Some(record) =
@@ -64,7 +64,7 @@ impl KnowledgeRevisionStore {
     /// path; later transitions use [`Self::save`].
     pub fn publish(&self, record: &KnowledgeRevisionRecord) -> Result<()> {
         record.validate()?;
-        let folder = state_folder(&self.edition, PARTS, true)?
+        let folder = local_folder(&self.edition, PARTS, true)?
             .context("Knowledge revision storage is unavailable")?;
         let root = state_folder(&self.edition, &[".iriebook"], false)?
             .context("Edition storage is missing")?;
@@ -94,7 +94,7 @@ impl KnowledgeRevisionStore {
             "A knowledge revision transition must name a fresh revision"
         );
         next.validate()?;
-        let folder = state_folder(&self.edition, PARTS, true)?
+        let folder = local_folder(&self.edition, PARTS, true)?
             .context("Knowledge revision storage is unavailable")?;
         let root = state_folder(&self.edition, &[".iriebook"], false)?
             .context("Edition storage is missing")?;
@@ -114,7 +114,7 @@ impl KnowledgeRevisionStore {
             &state_folder(&self.edition, &[".iriebook"], false)?
                 .context("Edition storage is missing")?,
         )?;
-        let Some(folder) = state_folder(&self.edition, PARTS, false)? else {
+        let Some(folder) = local_folder(&self.edition, PARTS, false)? else {
             return Ok(Vec::new());
         };
         let mut records = Vec::new();
@@ -263,6 +263,7 @@ mod tests {
         store.publish(&record).unwrap();
         let folder = edition
             .join(".iriebook")
+            .join("local")
             .join("translation")
             .join("knowledge-revisions");
         let copy = folder.join(format!("{}.json", OperationId::new()));

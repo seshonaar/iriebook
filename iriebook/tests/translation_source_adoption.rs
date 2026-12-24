@@ -610,10 +610,9 @@ fn adopted_state_and_next_correspondence_rebuild_after_real_git_clone_without_lo
         ],
     );
     let edition = clone.join("edition");
-    // Adopted source structure and immutable Refresh evidence travel; the adopted
-    // branch head itself does not.
-    let stored_review = EditorialDraftStore::load_review(&edition, next_review).unwrap();
-    assert_eq!(stored_review.checkpoint, adopted);
+    // Adopted source structure travels; local Refresh evidence and the adopted
+    // branch head stay on the machine that observed them.
+    assert!(EditorialDraftStore::load_review(&edition, next_review).is_err());
     assert!(
         !edition
             .join(format!(".iriebook/translation/drafts/{}.json", adopted.id))

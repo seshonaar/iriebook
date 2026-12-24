@@ -188,6 +188,13 @@ impl EditorialSessions {
 
     pub fn inspect_open(&self, edition: &Path) -> Result<EditorialOpeningState> {
         let (edition, source) = self.resolve_paths(edition)?;
+        if let Err(error) = self.editorial.migrate_local_history(&edition) {
+            tracing::warn!(
+                edition = %edition.display(),
+                error = %format!("{error:#}"),
+                "Local history migration was skipped"
+            );
+        }
         let mut sessions = self.lock()?;
         if self.editorial.recovery_required(&edition)? {
             return Ok(EditorialOpeningState::RecoveryRequired);

@@ -368,7 +368,7 @@ fn incomplete_snapshots_cannot_be_committed_by_recovery() {
     let previous = f.initialize();
     let next = prepare_interrupted(&f, &previous, "Prepared draft");
     let snapshot = f.edition.join(format!(
-        ".iriebook/translation/snapshots/{}.md",
+        ".iriebook/local/translation/snapshots/{}.md",
         next.manuscript.as_str()
     ));
     fs::remove_file(snapshot).unwrap();

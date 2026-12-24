@@ -3,7 +3,9 @@
 
 use super::{
     editorial_store::{EditorialLease, EditorialStore, edition_manifest, validate_state},
-    translation_store::{TranslationWriteLock, atomic_write, lock, read_manifest, state_folder},
+    translation_store::{
+        TranslationWriteLock, atomic_write, local_folder, lock, read_manifest, state_folder,
+    },
 };
 use crate::utilities::{
     editorial::Snapshot,
@@ -172,7 +174,11 @@ fn book_lock(edition: &Path) -> Result<TranslationWriteLock> {
 }
 
 fn subfolder(edition: &Path, name: &str, create: bool) -> Result<Option<PathBuf>> {
-    state_folder(edition, &[".iriebook", "translation", name], create)
+    if name == "refresh-reviews" {
+        local_folder(edition, &[name], create)
+    } else {
+        state_folder(edition, &[".iriebook", "translation", name], create)
+    }
 }
 
 fn draft_path(edition: &Path, id: EditorialToken) -> Result<PathBuf> {

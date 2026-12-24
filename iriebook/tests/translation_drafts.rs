@@ -534,15 +534,16 @@ fn refresh_evidence_survives_real_git_clone_but_local_draft_heads_do_not() {
         ],
     );
     let edition = clone.join("english");
-    // The immutable Refresh review and the snapshots it names travel through Git;
-    // the mutable draft head is local working state and stays behind.
-    let stored_review = EditorialDraftStore::load_review(&edition, review.id).unwrap();
-    assert_eq!(stored_review, review);
-    assert_eq!(stored_review.checkpoint, local);
-    assert_eq!(
-        EditorialStore::read_snapshot(&edition, &stored_review.external_manuscript).unwrap(),
-        "Portable external revision"
-    );
+    // Immutable Refresh evidence and the local draft head are local-only and do not
+    // travel through Git; the committed translation state and manuscript do.
+    assert!(EditorialDraftStore::load_review(&edition, review.id).is_err());
+    assert!(!matches!(
+        EditorialStore::read_snapshot_optional(
+            &edition,
+            &SnapshotId::for_text("Portable external revision")
+        ),
+        Ok(Some(_))
+    ));
     assert!(
         !edition
             .join(format!(".iriebook/translation/drafts/{}.json", local.id))

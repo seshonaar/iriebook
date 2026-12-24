@@ -51,6 +51,13 @@ impl EditorialManager {
         }
     }
 
+    /// Move legacy portable history sidecars and unreferenced snapshots into the local cache
+    /// under the edition writer lease. The active translation state is left untouched.
+    pub fn migrate_local_history(&self, edition: &Path) -> Result<()> {
+        let lease = EditorialStore::lease(edition)?;
+        EditorialStore::migrate_local_history_locked(&lease)
+    }
+
     pub fn initialize(&self, source: &Path, edition: &Path) -> Result<EditorialWorkspace> {
         let text = EditorialStore::initial_source(source, edition)?;
         let lease = EditorialStore::lease(edition)?;

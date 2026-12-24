@@ -39,6 +39,7 @@ pub mod edge_artwork;
 mod edition_deletion;
 pub mod edition_files;
 pub mod editorial_drafts;
+pub mod editorial_migration;
 pub mod editorial_retention;
 pub mod editorial_store;
 pub mod embedded_config;

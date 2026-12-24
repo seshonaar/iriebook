@@ -64,8 +64,8 @@ impl Fixture {
     }
 
     fn snapshot_path(&self, id: &SnapshotId) -> PathBuf {
-        self.translation()
-            .join("snapshots")
+        self.edition
+            .join(".iriebook/local/translation/snapshots")
             .join(format!("{}.md", id.as_str()))
     }
 

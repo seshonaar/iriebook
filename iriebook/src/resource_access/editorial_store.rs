@@ -7,7 +7,7 @@
 
 use super::translation_store::{
     TranslationStore, TranslationWriteLock, VersionedFile, atomic_write, atomic_write_bytes,
-    ensure_regular_file, lock, read_manifest, state_folder,
+    ensure_regular_file, local_folder, lock, read_manifest, state_folder,
 };
 use crate::utilities::{
     editorial::{EditorialState, PendingEditorialWrite, Snapshot, SnapshotContents, SnapshotId},
@@ -37,8 +37,15 @@ impl VersionedFile for KnowledgeBefore {
     const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
 }
 
-fn before_path(edition: &Path, chapter: ChapterId) -> Result<PathBuf> {
-    Ok(folder(edition)?.join(format!("knowledge-before-{chapter}.json")))
+fn before_path(edition: &Path, chapter: ChapterId, create: bool) -> Result<PathBuf> {
+    let name = format!("knowledge-before-{chapter}.json");
+    if let Some(folder) = local_folder(edition, &[], create)? {
+        let current = folder.join(&name);
+        if current.try_exists()? || create {
+            return Ok(current);
+        }
+    }
+    Ok(folder(edition)?.join(name))
 }
 
 pub struct EditorialStore;
@@ -57,7 +64,8 @@ impl EditorialStore {
         chapter: ChapterId,
         source: &SnapshotId,
     ) -> Result<Option<String>> {
-        let before: Option<KnowledgeBefore> = read_manifest(&before_path(edition, chapter)?)?;
+        let before: Option<KnowledgeBefore> =
+            read_manifest(&before_path(edition, chapter, false)?)?;
         before
             .filter(|before| &before.source == source)
             .map(|before| Self::read_snapshot(edition, &before.translation))
@@ -137,21 +145,21 @@ impl EditorialStore {
     /// refuse on a missing snapshot (the assessment gate) must not turn a permission or
     /// corruption error into "it is gone".
     pub fn read_snapshot_optional(edition: &Path, id: &SnapshotId) -> Result<Option<String>> {
-        let Some(snapshots) =
-            state_folder(edition, &[".iriebook", "translation", "snapshots"], false)?
-        else {
-            return Ok(None);
-        };
-        let path = snapshots.join(format!("{}.md", id.as_str()));
-        if !path.try_exists()? {
-            return Ok(None);
+        let tracked = state_folder(edition, &[".iriebook", "translation", "snapshots"], false)?;
+        let local = local_folder(edition, &["snapshots"], false)?;
+        for snapshots in [tracked, local].into_iter().flatten() {
+            let path = snapshots.join(format!("{}.md", id.as_str()));
+            if !path.try_exists()? {
+                continue;
+            }
+            let text = read_text(&path)?;
+            ensure!(
+                SnapshotId::for_text(&text) == *id,
+                "Editorial snapshot content hash does not match; preserve files and resolve externally"
+            );
+            return Ok(Some(text));
         }
-        let text = read_text(&path)?;
-        ensure!(
-            SnapshotId::for_text(&text) == *id,
-            "Editorial snapshot content hash does not match; preserve files and resolve externally"
-        );
-        Ok(Some(text))
+        Ok(None)
     }
 
     pub(super) fn prepare_locked(
@@ -212,31 +220,95 @@ impl EditorialStore {
             }
             atomic_write(&folder.join(STATE), &intent.next, current.is_some())?;
         }
+        Self::reconcile_tracked_snapshots(edition, &intent.next)?;
         fs::remove_file(folder.join(PENDING))?;
         #[cfg(unix)]
         fs::File::open(folder)?.sync_all()?;
         Ok(intent.next)
     }
 
+    /// Persist immutable text locally while a state transition or session evidence is being
+    /// prepared. Only snapshots named by the committed editorial state are published into the
+    /// portable edition store; all other history stays in the local cache.
     pub(super) fn write_snapshots_locked(edition: &Path, snapshots: &[Snapshot]) -> Result<()> {
-        let folder =
-            state_folder(edition, &[".iriebook", "translation", "snapshots"], true)?.unwrap();
         for snapshot in snapshots {
             ensure!(
                 snapshot.id == SnapshotId::for_text(&snapshot.text),
                 "Snapshot payload does not match its reference"
             );
-            let path = folder.join(format!("{}.md", snapshot.id.as_str()));
-            match fs::symlink_metadata(&path) {
-                Ok(_) => ensure!(
-                    Self::read_snapshot(edition, &snapshot.id)? == snapshot.text,
+            if let Some(existing) = Self::read_snapshot_optional(edition, &snapshot.id)? {
+                ensure!(
+                    existing == snapshot.text,
                     "Immutable snapshot cannot be replaced"
-                ),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                    atomic_write_bytes(&path, snapshot.text.as_bytes(), false)?
-                }
-                Err(e) => return Err(e.into()),
+                );
+                continue;
             }
+            let folder = local_folder(edition, &["snapshots"], true)?.unwrap();
+            let path = folder.join(format!("{}.md", snapshot.id.as_str()));
+            atomic_write_bytes(&path, snapshot.text.as_bytes(), false)?;
+        }
+        Ok(())
+    }
+
+    fn reconcile_tracked_snapshots(edition: &Path, state: &EditorialState) -> Result<()> {
+        let referenced: HashSet<SnapshotId> =
+            state.snapshot_references().into_iter().cloned().collect();
+        let tracked =
+            state_folder(edition, &[".iriebook", "translation", "snapshots"], true)?.unwrap();
+        let local = local_folder(edition, &["snapshots"], true)?.unwrap();
+        for id in &referenced {
+            let path = tracked.join(format!("{}.md", id.as_str()));
+            let local_path = local.join(format!("{}.md", id.as_str()));
+            if !path.try_exists()? {
+                let text = Self::read_snapshot(edition, id)?;
+                atomic_write_bytes(&path, text.as_bytes(), false)?;
+            } else {
+                let text = read_text(&path)?;
+                ensure!(
+                    SnapshotId::for_text(&text) == *id,
+                    "Editorial snapshot content hash does not match; preserve files and resolve externally"
+                );
+            }
+            if local_path.try_exists()? {
+                let local_text = read_text(&local_path)?;
+                ensure!(
+                    SnapshotId::for_text(&local_text) == *id,
+                    "Editorial snapshot content hash does not match; preserve files and resolve externally"
+                );
+                fs::remove_file(&local_path)?;
+            }
+        }
+        let mut removed = false;
+        for entry in fs::read_dir(&tracked)? {
+            let entry = entry?;
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            let Some(stem) = name.strip_suffix(".md") else {
+                continue;
+            };
+            let Ok(id) = SnapshotId::try_from(stem.to_owned()) else {
+                continue;
+            };
+            if referenced.contains(&id) {
+                continue;
+            }
+            let text = read_text(&path)?;
+            ensure!(
+                SnapshotId::for_text(&text) == id,
+                "Editorial snapshot content hash does not match; preserve files and resolve externally"
+            );
+            let destination = local.join(format!("{}.md", id.as_str()));
+            if !destination.try_exists()? {
+                atomic_write_bytes(&destination, text.as_bytes(), false)?;
+            }
+            fs::remove_file(&path)?;
+            removed = true;
+        }
+        if removed {
+            #[cfg(unix)]
+            fs::File::open(&tracked)?.sync_all()?;
         }
         Ok(())
     }
@@ -263,7 +335,7 @@ impl EditorialLease<'_> {
     ) -> Result<()> {
         let snapshot = Snapshot::new(text);
         self.stage(std::slice::from_ref(&snapshot))?;
-        let path = before_path(self.edition, chapter)?;
+        let path = before_path(self.edition, chapter, true)?;
         let existing: Option<KnowledgeBefore> = read_manifest(&path)?;
         atomic_write(
             &path,
@@ -277,6 +349,13 @@ impl EditorialLease<'_> {
     }
 
     pub fn load(&self) -> Result<Option<EditorialState>> {
+        if let Err(error) = super::editorial_migration::migrate_local_history(self.edition) {
+            tracing::warn!(
+                edition = %self.edition.display(),
+                error = %format!("{error:#}"),
+                "Local history migration was skipped"
+            );
+        }
         read_current(self.edition)
     }
 

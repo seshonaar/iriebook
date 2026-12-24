@@ -63,10 +63,7 @@ impl Fixture {
     }
 
     fn set_modified(&self, id: uuid::Uuid, seconds: u64) {
-        let path = self
-            .translation()
-            .join("drafts")
-            .join(format!("{id}.json"));
+        let path = self.translation().join("drafts").join(format!("{id}.json"));
         let file = fs::File::options().write(true).open(path).unwrap();
         file.set_times(
             fs::FileTimes::new()
@@ -87,8 +84,8 @@ fn clean_history_is_bounded_and_orphaned_snapshots_are_removed() {
     }
     let orphan = SnapshotId::for_text("orphaned wording");
     let orphan_path = f
-        .translation()
-        .join("snapshots")
+        .edition
+        .join(".iriebook/local/translation/snapshots")
         .join(format!("{}.md", orphan.as_str()));
     fs::write(&orphan_path, "orphaned wording").unwrap();
 
@@ -98,10 +95,16 @@ fn clean_history_is_bounded_and_orphaned_snapshots_are_removed() {
     assert_eq!(report.deleted_snapshots, 1, "{report:?}");
     assert!(report.reclaimed_bytes > 0, "{report:?}");
     assert_eq!(f.draft_count(), 2, "clean history must stay bounded");
-    assert!(!orphan_path.exists(), "the unreferenced snapshot must be removed");
+    assert!(
+        !orphan_path.exists(),
+        "the unreferenced snapshot must be removed"
+    );
     assert!(f.drafts.resume_checkpoint(&f.edition, ids[3]).is_ok());
     assert!(f.drafts.resume_checkpoint(&f.edition, ids[4]).is_ok());
-    assert!(EditorialStore::read_state(&f.edition).is_ok(), "current state must remain readable");
+    assert!(
+        EditorialStore::read_state(&f.edition).is_ok(),
+        "current state must remain readable"
+    );
 }
 
 #[test]
@@ -120,7 +123,10 @@ fn dirty_work_survives_and_pending_work_skips_the_pass() {
     let report = EditorialRetentionManager.cleanup(&f.edition).unwrap();
     assert_eq!(report.deleted_checkpoints, 1, "{report:?}");
     assert!(
-        f.drafts.resume_checkpoint(&f.edition, dirty.id).unwrap().is_dirty(),
+        f.drafts
+            .resume_checkpoint(&f.edition, dirty.id)
+            .unwrap()
+            .is_dirty(),
         "dirty work must remain resumable"
     );
 
@@ -128,7 +134,11 @@ fn dirty_work_survives_and_pending_work_skips_the_pass() {
     let before = f.draft_count();
     let skipped = EditorialRetentionManager.cleanup(&f.edition).unwrap();
     assert!(skipped.skipped.is_some(), "{skipped:?}");
-    assert_eq!(f.draft_count(), before, "pending work must not be cleaned around");
+    assert_eq!(
+        f.draft_count(),
+        before,
+        "pending work must not be cleaned around"
+    );
 }
 
 #[test]
@@ -146,5 +156,9 @@ fn a_symlink_in_editorial_state_refuses_without_deleting_history() {
         .cleanup(&f.edition)
         .expect_err("a symlink in editorial state must refuse the pass");
     assert!(format!("{error:#}").contains("symlink"), "{error:#}");
-    assert_eq!(f.draft_count(), before, "a refused pass must not delete history");
+    assert_eq!(
+        f.draft_count(),
+        before,
+        "a refused pass must not delete history"
+    );
 }

@@ -6,7 +6,7 @@
 
 use crate::{
     resource_access::translation_store::{
-        VersionedFile, atomic_write, lock, read_manifest, state_folder,
+        VersionedFile, atomic_write, local_folder, lock, read_manifest, state_folder,
     },
     utilities::assessment::{ASSESSMENT_FORMAT_VERSION, AssessmentReport},
     utilities::chapter_operations::OperationId,
@@ -14,7 +14,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use std::path::PathBuf;
 
-const PARTS: &[&str] = &[".iriebook", "translation", "assessments"];
+const PARTS: &[&str] = &["assessments"];
 
 impl VersionedFile for AssessmentReport {
     const FORMAT_VERSION: u32 = ASSESSMENT_FORMAT_VERSION;
@@ -35,7 +35,7 @@ impl AssessmentStore {
     /// replaced: immutability is enforced by refusing the write rather than by convention.
     pub fn publish(&self, report: &AssessmentReport) -> Result<()> {
         report.validate()?;
-        let folder = state_folder(&self.edition, PARTS, true)?
+        let folder = local_folder(&self.edition, PARTS, true)?
             .context("Assessment storage is unavailable")?;
         let root = state_folder(&self.edition, &[".iriebook"], false)?
             .context("Book storage is missing")?;
@@ -49,7 +49,7 @@ impl AssessmentStore {
     }
 
     pub fn read(&self, operation: OperationId) -> Result<Option<AssessmentReport>> {
-        let Some(folder) = state_folder(&self.edition, PARTS, false)? else {
+        let Some(folder) = local_folder(&self.edition, PARTS, false)? else {
             return Ok(None);
         };
         let Some(report) =
@@ -68,7 +68,7 @@ impl AssessmentStore {
     /// Every readable report, oldest first. An unreadable report is an error, not silently
     /// skipped: a directory that cannot be interpreted must not look empty.
     pub fn list(&self) -> Result<Vec<AssessmentReport>> {
-        let Some(folder) = state_folder(&self.edition, PARTS, false)? else {
+        let Some(folder) = local_folder(&self.edition, PARTS, false)? else {
             return Ok(Vec::new());
         };
         let mut reports = Vec::new();
