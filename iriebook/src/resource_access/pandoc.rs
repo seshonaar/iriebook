@@ -1099,7 +1099,7 @@ fn inject_title_page_series(
     let mut top_block = String::new();
     top_block.push_str(&format!(
         "\n  <p class=\"titlepage-top-stars\">{}</p>",
-        top_stars
+        escape_xml_text(&top_stars)
     ));
 
     let mut series_block = String::new();
@@ -1128,10 +1128,7 @@ fn build_top_star_group(series_position: Option<u32>, series_star: Option<&str>)
         .filter(|value| !value.is_empty())
         .unwrap_or(DEFAULT_TITLE_PAGE_SERIES_STAR);
 
-    (0..count)
-        .map(|_| escape_xml_text(star))
-        .collect::<Vec<_>>()
-        .join(" ")
+    (0..count).map(|_| star).collect::<Vec<_>>().join(" ")
 }
 
 fn escape_xml_text(value: &str) -> String {

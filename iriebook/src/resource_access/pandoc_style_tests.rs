@@ -76,6 +76,29 @@ fn pdf_title_page_uses_configured_series_star() {
 }
 
 #[test]
+fn pdf_title_page_escapes_configured_series_star_once_for_latex() {
+    let temp_dir = TempDir::new().unwrap();
+    let output_pdf = temp_dir.path().join("book.pdf");
+
+    let include_path = write_pdf_latex_header(
+        &output_pdf,
+        None,
+        &PdfConfig::default(),
+        &PdfTitlePageMetadata {
+            style: None,
+            series_name: Some("Saga".to_string()),
+            series_position: Some(2),
+            series_star: Some("&".to_string()),
+        },
+    )
+    .unwrap();
+    let include = std::fs::read_to_string(include_path).unwrap();
+
+    assert!(include.contains("\\& \\&"), "{include}");
+    assert!(!include.contains("amp;"), "{include}");
+}
+
+#[test]
 fn epub_title_page_uses_configured_series_star_and_escapes_xml() {
     let (_temp_dir, epub_path) = epub_with_title_page();
 
