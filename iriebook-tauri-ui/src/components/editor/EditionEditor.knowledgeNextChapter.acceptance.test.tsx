@@ -9,11 +9,11 @@ import {
 import { EditionEditor } from "./EditionEditor";
 
 /**
- * Acceptance for `a3d913a` (Next chapter in the finished knowledge panel), contract
+ * Acceptance for the chapter-header knowledge onward action, contract
  * docs/translation-editor-workflow.md. Presentation-only: these tests render the real
- * EditionEditor and pin where the single primary onward action lives, its label, and
- * the compact-arrow/skip behaviour left unchanged. Commands are fixtures, not the path
- * under test; no Rust or Tauri boundary moved in this slice.
+ * EditionEditor and pin that the single primary onward action lives in the chapter header
+ * ribbon, along with its label and the compact-arrow/skip behaviour. Commands are fixtures,
+ * not the path under test; no Rust or Tauri boundary moved in this slice.
  */
 
 const change = {
@@ -129,7 +129,7 @@ function header() {
   return document.querySelector("header")!;
 }
 
-describe("knowledge panel onward action acceptance", () => {
+describe("chapter header onward action acceptance", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -139,29 +139,24 @@ describe("knowledge panel onward action acceptance", () => {
   });
 
   it.each(["applied", "no_change"] as const)(
-    "places the single primary Next chapter at the end of the open panel when knowledge is %s",
+    "keeps the single primary Next chapter in the header ribbon when knowledge is %s",
     async status => {
       const ws = workspace();
       serveKnowledge(record({ status, changes: [change], can_review: false }), ws);
       render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
       await screen.findByRole("textbox", { name: "editor.source" });
 
-      // Closed panel: the header owns the sole primary action.
-      const closed = await screen.findByRole("button", { name: "editor.workflow.nextChapter" });
-      expect(closed).toHaveClass("bg-primary");
-      expect(header()).toContainElement(closed);
+      const onward = await screen.findByRole("button", { name: "editor.workflow.nextChapter" });
+      expect(onward).toHaveClass("bg-primary");
+      expect(header()).toContainElement(onward);
       expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
       expect(screen.queryByRole("button", { name: "editor.nextChapter" })).not.toBeInTheDocument();
 
       const panel = await openKnowledgeFromRibbon();
-      const review = within(panel).getByTestId("knowledge-revision");
-      const onward = within(panel).getByRole("button", { name: "editor.workflow.nextChapter" });
-      expect(onward).toHaveClass("bg-primary");
-      expect(onward).toBeVisible();
+      expect(within(panel).getByTestId("knowledge-revision")).toBeVisible();
+      expect(within(panel).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
+      expect(within(header()).getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(onward);
       expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
-      expect(header()).not.toContainElement(onward);
-      expect(within(header()).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
-      expect(review.compareDocumentPosition(onward) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(screen.queryByRole("button", { name: "editor.nextChapter" })).not.toBeInTheDocument();
 
       fireEvent.click(onward);
@@ -170,7 +165,7 @@ describe("knowledge panel onward action acceptance", () => {
     },
   );
 
-  it("offers the primary action at the end of the panel for zero suggestions and completes on click", async () => {
+  it("offers the primary action in the header ribbon for zero suggestions and completes on click", async () => {
     const ws = workspace();
     const proposed = record({ status: "proposed", changes: [], can_review: true, revision: "k1" });
     const finished = record({ status: "no_change", changes: [], can_review: false, revision: "k2" });
@@ -200,43 +195,39 @@ describe("knowledge panel onward action acceptance", () => {
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     await screen.findByRole("textbox", { name: "editor.source" });
 
-    const closed = await screen.findByRole("button", { name: "editor.workflow.nextChapter" });
-    expect(closed).toHaveClass("bg-primary");
-    expect(header()).toContainElement(closed);
+    const ribbon = await screen.findByRole("button", { name: "editor.workflow.nextChapter" });
+    expect(ribbon).toHaveClass("bg-primary");
+    expect(header()).toContainElement(ribbon);
 
     const panel = await openKnowledgeFromRibbon();
-    const review = within(panel).getByTestId("knowledge-revision");
-    const onward = within(panel).getByRole("button", { name: "editor.workflow.nextChapter" });
-    expect(onward).toHaveClass("bg-primary");
+    expect(within(panel).getByTestId("knowledge-revision")).toBeVisible();
+    expect(within(panel).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
+    expect(within(header()).getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(ribbon);
     expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
-    expect(within(header()).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
-    expect(review.compareDocumentPosition(onward) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    fireEvent.click(onward);
+    fireEvent.click(ribbon);
     await waitFor(() => expect(commands.translationKnowledgeRevisionApply).toHaveBeenCalledWith(
       "/edition/manuscript.md", "/library", "op-current", [],
     ));
     await waitFor(() => expect(screen.getByRole("button", { name: "Two" })).toHaveAttribute("aria-current", "page"));
   });
 
-  it("labelling the last-chapter action Finish knowledge review in the panel and restoring it to the header when closed", async () => {
+  it("labels the last-chapter action Finish knowledge review in the header ribbon while the panel is open", async () => {
     const ws = workspace([chapter("c0", "Only")]);
     const proposed = record({ status: "proposed", changes: [], can_review: true, revision: "k1" });
     serveKnowledge(proposed, ws);
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     await screen.findByRole("textbox", { name: "editor.source" });
 
-    const closed = await screen.findByRole("button", { name: "editor.workflow.finishKnowledge" });
-    expect(closed).toHaveClass("bg-primary");
-    expect(header()).toContainElement(closed);
+    const ribbon = await screen.findByRole("button", { name: "editor.workflow.finishKnowledge" });
+    expect(ribbon).toHaveClass("bg-primary");
+    expect(header()).toContainElement(ribbon);
     expect(screen.queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
 
     const panel = await openKnowledgeFromRibbon();
-    const finish = within(panel).getByRole("button", { name: "editor.workflow.finishKnowledge" });
-    expect(finish).toHaveClass("bg-primary");
+    expect(within(panel).queryByRole("button", { name: "editor.workflow.finishKnowledge" })).not.toBeInTheDocument();
+    expect(within(header()).getByRole("button", { name: "editor.workflow.finishKnowledge" })).toBe(ribbon);
     expect(screen.getAllByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveLength(1);
-    expect(within(header()).queryByRole("button", { name: "editor.workflow.finishKnowledge" })).not.toBeInTheDocument();
-    expect(within(panel).getByTestId("knowledge-revision").compareDocumentPosition(finish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     fireEvent.click(within(panel).getByRole("button", { name: "editor.workflow.backToTranslation" }));
     await waitFor(() => expect(panel).not.toBeVisible());
@@ -248,7 +239,7 @@ describe("knowledge panel onward action acceptance", () => {
   });
 
   it.each(["applied", "no_change"] as const)(
-    "offers Finish knowledge review at the end of the open panel on the last chapter when knowledge is %s with changes",
+    "offers Finish knowledge review in the header ribbon on the last chapter when knowledge is %s with changes",
     async status => {
       const ws = workspace([chapter("c0", "Only")]);
       serveKnowledge(record({ status, changes: [change], can_review: false }), ws);
@@ -256,13 +247,14 @@ describe("knowledge panel onward action acceptance", () => {
       await screen.findByRole("textbox", { name: "editor.source" });
       await waitFor(() => expect(screen.getByTestId("chapter-workflow-hint")).toHaveTextContent("editor.workflow.done"));
 
-      const panel = await openKnowledgeFromRibbon();
-      const review = within(panel).getByTestId("knowledge-revision");
-      const finish = within(panel).getByRole("button", { name: "editor.workflow.finishKnowledge" });
+      const finish = await screen.findByRole("button", { name: "editor.workflow.finishKnowledge" });
       expect(finish).toHaveClass("bg-primary");
+      expect(header()).toContainElement(finish);
+      const panel = await openKnowledgeFromRibbon();
+      expect(within(panel).getByTestId("knowledge-revision")).toBeVisible();
+      expect(within(panel).queryByRole("button", { name: "editor.workflow.finishKnowledge" })).not.toBeInTheDocument();
+      expect(within(header()).getByRole("button", { name: "editor.workflow.finishKnowledge" })).toBe(finish);
       expect(screen.getAllByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveLength(1);
-      expect(within(header()).queryByRole("button", { name: "editor.workflow.finishKnowledge" })).not.toBeInTheDocument();
-      expect(review.compareDocumentPosition(finish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       fireEvent.click(within(panel).getByRole("button", { name: "editor.workflow.backToTranslation" }));
       await waitFor(() => expect(panel).not.toBeVisible());
@@ -274,27 +266,28 @@ describe("knowledge panel onward action acceptance", () => {
     },
   );
 
-  it("returns the single primary action to the header whenever another workspace tab hides the panel", async () => {
+  it("keeps the single primary action in the header ribbon whenever another workspace tab hides the panel", async () => {
     const ws = workspace();
     serveKnowledge(record({ status: "applied", changes: [change] }), ws);
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     await screen.findByRole("textbox", { name: "editor.source" });
-    await screen.findByRole("button", { name: "editor.workflow.nextChapter" });
+    const onward = await screen.findByRole("button", { name: "editor.workflow.nextChapter" });
+    expect(onward).toHaveClass("bg-primary");
+    expect(header()).toContainElement(onward);
 
     const panel = await openKnowledgeFromRibbon();
-    expect(within(panel).getByRole("button", { name: "editor.workflow.nextChapter" })).toHaveClass("bg-primary");
+    expect(within(panel).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
+    expect(within(header()).getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(onward);
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
     await waitFor(() => expect(panel).not.toBeVisible());
-    const inHeader = screen.getByRole("button", { name: "editor.workflow.nextChapter" });
-    expect(inHeader).toHaveClass("bg-primary");
-    expect(header()).toContainElement(inHeader);
+    expect(within(header()).getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(onward);
     expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.manuscript" }), { button: 0 });
     await waitFor(() => expect(panel).toBeVisible());
-    const inPanel = within(panel).getByRole("button", { name: "editor.workflow.nextChapter" });
-    expect(inPanel).toHaveClass("bg-primary");
+    expect(within(header()).getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(onward);
+    expect(within(panel).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
   });
 

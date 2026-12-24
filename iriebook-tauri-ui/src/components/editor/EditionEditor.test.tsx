@@ -288,24 +288,23 @@ describe("mounted bilingual chapter presentation", () => {
       expect(commands.translationKnowledgeRevisionApply).not.toHaveBeenCalled();
     }
     expect(screen.getByRole("textbox", { name: "editor.translation" })).toBeVisible();
-    // Finishing knowledge must offer the onward action where the review happened, not only
-    // as an icon in the header. The primary button lives in the open knowledge panel.
+    // The onward action stays in the top header ribbon; the open knowledge panel never
+    // hosts or duplicates it.
     const panel = screen.getByTestId("knowledge-flow-panel");
-    const onward = within(panel).getByRole("button", { name: "editor.workflow.nextChapter" });
+    const onward = screen.getByRole("button", { name: "editor.workflow.nextChapter" });
     expect(onward).toHaveClass("bg-primary");
+    expect(onward.closest("header")).not.toBeNull();
+    expect(within(panel).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
-    // Switching to the tools tab hides the panel, so the header must take the action back.
     fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
     expect(panel).not.toBeVisible();
-    const headerOnward = screen.getByRole("button", { name: "editor.workflow.nextChapter" });
-    expect(headerOnward).toHaveClass("bg-primary");
+    expect(screen.getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(onward);
     expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.manuscript" }), { button: 0 });
     expect(panel).toBeVisible();
-    const panelOnward = within(panel).getByRole("button", { name: "editor.workflow.nextChapter" });
-    expect(panelOnward).toHaveClass("bg-primary");
-    expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
-    fireEvent.click(panelOnward);
+    expect(screen.getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(onward);
+    expect(within(panel).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
+    fireEvent.click(onward);
     if (!hasChanges) {
       await waitFor(() => expect(commands.translationKnowledgeRevisionApply).toHaveBeenCalledWith(
         "/edition/manuscript.md", "/library", "op-current", [],
@@ -352,12 +351,14 @@ describe("mounted bilingual chapter presentation", () => {
     fireEvent.click(within(workflow).getByRole("button", { name: "editor.workflow.knowledge" }));
     const panel = screen.getByTestId("knowledge-flow-panel");
     await waitFor(() => expect(panel).toBeVisible());
-    expect(within(panel).getByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveClass("bg-primary");
+    expect(within(panel).queryByRole("button", { name: "editor.workflow.finishKnowledge" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "editor.workflow.finishKnowledge" })).toBe(headerFinish);
+    expect(headerFinish).toHaveClass("bg-primary");
     expect(screen.getAllByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveLength(1);
 
     fireEvent.click(within(panel).getByRole("button", { name: "editor.workflow.backToTranslation" }));
     await waitFor(() => expect(panel).not.toBeVisible());
-    expect(screen.getByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveClass("bg-primary");
+    expect(screen.getByRole("button", { name: "editor.workflow.finishKnowledge" })).toBe(headerFinish);
     expect(screen.getAllByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveLength(1);
   });
 

@@ -457,10 +457,8 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     || (acceptance !== null && skippedKnowledge === acceptance)));
   const emptyKnowledge = knowledgeRecord?.can_review && knowledgeRecord.changes.length === 0;
   const nextStepAvailable = knowledgeDone || emptyKnowledge;
-  // When the knowledge panel is open and visible, the way onward lives at the end of that
-  // panel so the person finishing the review does not have to look back up in the header.
-  // If the panel is hidden by another workspace tab, the header keeps the primary action.
-  const continueInPanel = knowledgeOpen && chapterTab === "manuscript" && nextStepAvailable;
+  // The onward action belongs in the chapter header ribbon as a first-class action; never
+  // buried in the knowledge panel where a long review can push it out of view.
   const canSkipKnowledge = !emptyKnowledge || knowledge.error || knowledge.approval?.state === "conflict"
     || knowledge.approval?.state === "needs_reconciliation";
   const workflowStep = chapter?.retired ? 0 : !hasText ? 1 : !isAccepted ? 2 : knowledgeDone ? 5 : 4;
@@ -824,7 +822,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                       </Button>}
                     </>
                   )}
-                  {!chapter.retired && nextStepAvailable && !continueInPanel && (
+                  {!chapter.retired && nextStepAvailable && (
                     <Button type="button" size="sm" disabled={navigationDisabled} onClick={() => void finishAndContinue()}>
                       {t(nextChapter ? "editor.workflow.nextChapter" : "editor.workflow.finishKnowledge")}
                       {nextChapter && <ArrowRight aria-hidden="true" />}
@@ -941,14 +939,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                   </div>
                   <TranslationKnowledgeRevision revision={knowledge} chapter={chapter.id} acceptance={acceptance}
                     guided disabled={actionDisabled || draftRunning} />
-                  {continueInPanel && (
-                    <div className="mt-2 flex flex-wrap gap-2">
-                      <Button type="button" size="sm" disabled={navigationDisabled} onClick={() => void finishAndContinue()}>
-                        {t(nextChapter ? "editor.workflow.nextChapter" : "editor.workflow.finishKnowledge")}
-                        {nextChapter && <ArrowRight aria-hidden="true" />}
-                      </Button>
-                    </div>
-                  )}
                 </div>
               )}
 
