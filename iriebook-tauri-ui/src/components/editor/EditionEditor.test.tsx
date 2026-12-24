@@ -381,45 +381,6 @@ describe("mounted bilingual chapter presentation", () => {
     expect(screen.getByTestId("editor-accepted")).toHaveTextContent("editor.accepted");
   });
 
-  it("links vertical scroll positions proportionally in both directions only when enabled", async () => {
-    render(<EditionEditor bookPath="/edition/manuscript.md" active />);
-    const source = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "editor.source" }))!.scrollDOM;
-    const translation = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!.scrollDOM;
-    Object.defineProperties(source, { scrollHeight: { value: 1000 }, clientHeight: { value: 200 } });
-    Object.defineProperties(translation, {
-      scrollHeight: { value: 450, configurable: true },
-      clientHeight: { value: 250 },
-    });
-    const scroll = (pane: HTMLElement, top: number) => {
-      pane.scrollTop = top;
-      fireEvent.scroll(pane);
-    };
-
-    expect(screen.queryByRole("switch", { name: "editor.syncScroll" })).not.toBeInTheDocument();
-    act(() => setScrollSync(false));
-    scroll(source, 400);
-    expect(translation.scrollTop).toBe(0);
-
-    act(() => setScrollSync(true));
-    scroll(source, 600);
-    expect(translation.scrollTop).toBe(150);
-    fireEvent.scroll(translation);
-    expect(source.scrollTop).toBe(600);
-    scroll(translation, 50);
-    expect(source.scrollTop).toBe(200);
-    scroll(source, 1000);
-    expect(translation.scrollTop).toBe(200);
-
-    Object.defineProperty(translation, "scrollHeight", { value: 250 });
-    scroll(translation, 0);
-    expect(source.scrollTop).toBe(1000);
-
-    Object.defineProperty(translation, "scrollHeight", { value: 450 });
-    act(() => setScrollSync(false));
-    scroll(translation, 80);
-    expect(source.scrollTop).toBe(1000);
-  });
-
   it("keeps both chapter tabs and the same editor in fullscreen, and reopens with saved appearance preferences", async () => {
     const storage = new Map<string, string>();
     vi.stubGlobal("localStorage", {

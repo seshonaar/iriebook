@@ -52,6 +52,7 @@ import { useTranslationConnections } from "../../hooks/useTranslationConnections
 import { isKnowledgeRevisionFinished, knowledgeReviewForAcceptance, useKnowledgeRevision } from "../../hooks/useKnowledgeRevision";
 import { overlayLabel } from "./overlayText";
 import { useManuscriptFontSize, useManuscriptTheme, useScrollSync } from "./manuscriptPreferences";
+import { syncMarkdownScroll } from "./markdownScrollSync";
 
 const REVIEW_VISIBLE_KEY = "iriebook.review-highlights";
 
@@ -620,14 +621,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     // The browser also emits a scroll event for the mirrored pane.
     if (mirroredScroll.current.get(scrolled) === top) return;
     mirroredScroll.current.delete(scrolled);
-    const range = scrolled.scrollHeight - scrolled.clientHeight;
-    const otherRange = other.scrollHeight - other.clientHeight;
-    if (range <= 0 || otherRange <= 0) return;
-    const progress = Math.min(1, Math.max(0, top / range));
-    const position = Math.round(progress * otherRange);
-    if (other.scrollTop === position) return;
-    other.scrollTop = position;
-    mirroredScroll.current.set(other, other.scrollTop);
+    syncMarkdownScroll(scrolled, other, mirroredScroll.current);
   };
 
   return (
