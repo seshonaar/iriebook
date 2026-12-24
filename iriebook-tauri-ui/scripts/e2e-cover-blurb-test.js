@@ -130,6 +130,7 @@ function seedBook() {
     key: "blurb",
     manuscript: path.join(book, "novel.md"),
     configPath: path.join(coverDir, "config.json"),
+    receiptsPath: path.join(coverDir, "exports", "receipts.json"),
     previewPdf: path.join(coverDir, "previews", "bookbite", "wrap-preview.pdf"),
     exportPdf: path.join(coverDir, "exports", "bookbite", "wrap.pdf"),
   };
@@ -278,10 +279,15 @@ async function waitPageCount(driver, expected, label) {
   throw new Error(`${label}: page count did not show ${expected}`);
 }
 
+function readReceipts(book) {
+  if (!existsSync(book.receiptsPath)) return null;
+  return JSON.parse(readFileSync(book.receiptsPath, "utf8"));
+}
+
 function exportStamp(book) {
   try {
-    const config = JSON.parse(readFileSync(book.configPath, "utf8"));
-    return config.pdf_profiles?.bookbite?.last_export?.exported_at ?? null;
+    const receipts = readReceipts(book);
+    return receipts?.pdf_profiles?.bookbite?.last_export?.exported_at ?? null;
   } catch {
     return null;
   }
@@ -444,6 +450,18 @@ try {
   await exportWrap(driver, book);
   assert(existsSync(book.exportPdf), "Export wrap must write wrap.pdf");
   assertBlurb(blurbBlock(book.exportPdf), book.exportPdf);
+  const config = JSON.parse(readFileSync(book.configPath, "utf8"));
+  assert.equal("last_export" in config, false, "config.json must not store last_export");
+  assert.equal("last_printed_edges" in config, false, "config.json must not store last_printed_edges");
+  assert.equal("last_export" in (config.pdf_profiles?.bookbite ?? {}), false,
+    "profile config must not store last_export");
+  assert.equal("last_printed_edges" in (config.pdf_profiles?.bookbite ?? {}), false,
+    "profile config must not store last_printed_edges");
+  const receipts = readReceipts(book);
+  assert(receipts, "Export wrap must write the ignored exports/receipts.json sidecar");
+  assert.match(receipts.pdf_profiles?.bookbite?.last_export?.exported_at ?? "", /\d{4}-\d{2}-\d{2}T/,
+    "the sidecar must record the bookbite wrap export");
+  console.log("[EVIDENCE] export wrote the ignored receipts sidecar and left versioned config free of receipts");
 
   // Generate again after the export: the exported artifact must stay untouched.
   const exportedBytes = readFileSync(book.exportPdf);

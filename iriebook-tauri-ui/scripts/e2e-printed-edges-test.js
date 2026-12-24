@@ -132,6 +132,7 @@ function seedBook({ key, profiles, withWrap = true, edges = ["top", "side", "bot
     wrapPreviewPdf: profile => path.join(coverDir, "previews", profile, "wrap-preview.pdf"),
     wrapPdf: profile => path.join(coverDir, "exports", profile, "wrap.pdf"),
     configPath: path.join(coverDir, "config.json"),
+    receiptsPath: path.join(coverDir, "exports", "receipts.json"),
   };
 }
 
@@ -344,11 +345,11 @@ async function saveSetup(driver) {
 
 function exportStamp(book) {
   try {
-    const config = JSON.parse(readFileSync(book.configPath, "utf8"));
+    const receipts = readReceipts(book);
     const profiles = Object.fromEntries(
-      Object.entries(config.pdf_profiles ?? {}).map(([key, value]) => [key, value.last_export?.exported_at ?? ""])
+      Object.entries(receipts?.pdf_profiles ?? {}).map(([key, value]) => [key, value.last_export?.exported_at ?? ""])
     );
-    return JSON.stringify({ top: config.last_export?.exported_at ?? "", profiles });
+    return JSON.stringify({ top: receipts?.last_export?.exported_at ?? "", profiles });
   } catch {
     return null;
   }
@@ -426,6 +427,27 @@ async function waitForWarning(driver, book, timeout = 120000) {
 
 function readConfig(book) {
   return JSON.parse(readFileSync(book.configPath, "utf8"));
+}
+
+function readReceipts(book) {
+  if (!existsSync(book.receiptsPath)) return null;
+  return JSON.parse(readFileSync(book.receiptsPath, "utf8"));
+}
+
+function readProfileReceipt(book, profile) {
+  return readReceipts(book)?.pdf_profiles?.[profile] ?? null;
+}
+
+function assertConfigHasNoLocalReceipts(book, label) {
+  const config = readConfig(book);
+  const assertClean = (value, where) => {
+    assert.equal(value.last_export, undefined, `${label}: ${where} must not store last_export`);
+    assert.equal(value.last_printed_edges, undefined, `${label}: ${where} must not store last_printed_edges`);
+  };
+  assertClean(config, "config");
+  for (const [profile, entry] of Object.entries(config.pdf_profiles ?? {})) {
+    assertClean(entry, `config profile ${profile}`);
+  }
 }
 
 function pdfFacts(file) {
@@ -600,7 +622,7 @@ try {
   assert(existsSync(draftProof), "Generate wrap must write the disposable edge proof");
   assert.equal(existsSync(edgesBook.edgePdf("draft_2_digital")), false,
     "a wrap preview must not generate printed_edges.pdf");
-  assert.equal(readConfig(edgesBook).pdf_profiles.draft_2_digital.last_printed_edges ?? null, null,
+  assert.equal(readProfileReceipt(edgesBook, "draft_2_digital")?.last_printed_edges ?? null, null,
     "a wrap preview must not record an edge export");
   const draftProofFacts = pdfFacts(draftProof);
   assert.equal(draftProofFacts.pageCount, 3, `the edge proof must have 3 pages: ${draftProofFacts.pageCount}`);
@@ -634,9 +656,10 @@ try {
   console.log(`[EVIDENCE] draft 320: 3 pages PDF/X-1a, top ${draftTrim.width}x${draftSpine20} mm, `
     + `side ${draftSpine20}x${draftTrim.height} mm portrait, block 32.00 mm, colours top/side/bottom cover the bleed`);
 
-  const draftConfig = readConfig(edgesBook);
-  const draftRecord = draftConfig.pdf_profiles.draft_2_digital.last_printed_edges;
-  assert(draftRecord, "the profile must record last_printed_edges");
+  assertConfigHasNoLocalReceipts(edgesBook, "after draft export");
+  assert(existsSync(edgesBook.receiptsPath), "the export must write the ignored receipts sidecar");
+  const draftRecord = readProfileReceipt(edgesBook, "draft_2_digital")?.last_printed_edges;
+  assert(draftRecord, "the profile must record last_printed_edges in the ignored receipts sidecar");
   assert.equal(draftRecord.path, ".iriebook/covers/exports/draft_2_digital/printed_edges.pdf",
     `unexpected edges path ${draftRecord.path}`);
   assert.equal(draftRecord.snapshot.page_count, 320, "the edge snapshot must record the page count");
@@ -662,7 +685,7 @@ try {
   assert.equal(globalView.printed_edges_state, "never_exported",
     `the global view must not borrow a profile record: ${JSON.stringify(globalView)}`);
   assert.equal(globalView.printed_edges_path, null, "the global view must not expose a profile path");
-  console.log("[EVIDENCE] UI: printed edges state current with the open path; config records the profile snapshot");
+  console.log("[EVIDENCE] UI: printed edges state current with the open path; ignored receipts sidecar records the profile snapshot while versioned config stays clean");
   console.log("[EVIDENCE] views: draft current with its path, global never_exported with no path");
 
   // ---- 5. Second profile and a page-count change --------------------------
@@ -684,7 +707,8 @@ try {
     "exporting the bookbite profile must not replace the draft edge file");
   assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "current",
     "the bookbite profile must read its own edges as current");
-  const bookbiteRecord = readConfig(edgesBook).pdf_profiles.bookbite.last_printed_edges;
+  const bookbiteRecord = readProfileReceipt(edgesBook, "bookbite")?.last_printed_edges;
+  assert(bookbiteRecord, "the bookbite profile must record last_printed_edges in the ignored receipts sidecar");
   assert.equal(bookbiteRecord.snapshot.spine.thickness_per_page_mm, 0.12,
     "the bookbite profile must keep its own thickness per page");
   const bookbiteView = await panelState(driver, edgesBook.manuscript, "bookbite");
@@ -720,7 +744,9 @@ try {
     "changing the page count must change the block thickness on the next export");
   assert.deepEqual(readFileSync(bookbitePdf), bookbiteBytes320,
     "the bookbite file stays independent");
-  const draftRecord480 = readConfig(edgesBook).pdf_profiles.draft_2_digital.last_printed_edges;
+  assertConfigHasNoLocalReceipts(edgesBook, "after bookbite export");
+  const draftRecord480 = readProfileReceipt(edgesBook, "draft_2_digital")?.last_printed_edges;
+  assert(draftRecord480, "the draft profile must keep its printed edges receipt after the page-count export");
   assert.equal(draftRecord480.snapshot.page_count, 480,
     "the draft edge snapshot must record the new page count");
   assert.equal(draftRecord480.snapshot.spine.page_count, 480,
@@ -735,7 +761,7 @@ try {
   const failurePdf = failureBook.edgePdf("draft_2_digital");
   assert(existsSync(failurePdf), "the failure book must first export edges");
   const goodEdgeBytes = readFileSync(failurePdf);
-  const beforeFailure = readConfig(failureBook).pdf_profiles.draft_2_digital.last_printed_edges;
+  const beforeFailure = readProfileReceipt(failureBook, "draft_2_digital")?.last_printed_edges;
   assert(beforeFailure, "the first failure-book export must record edges");
   writeFileSync(failureBook.edgeFile.side, "this is not a JPEG\n");
   console.log("[EVIDENCE] failure: corrupted cover-edge-side.jpg, exporting again...");
@@ -753,7 +779,7 @@ try {
     "the wrap artifact must still exist after the edge failure");
   assert.deepEqual(readFileSync(failurePdf), goodEdgeBytes,
     "a failed edge export must not replace the previous printed_edges.pdf");
-  assert.deepEqual(readConfig(failureBook).pdf_profiles.draft_2_digital.last_printed_edges, beforeFailure,
+  assert.deepEqual(readProfileReceipt(failureBook, "draft_2_digital")?.last_printed_edges, beforeFailure,
     "a failed edge export must not replace the previous edge snapshot");
   assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "out_of_date",
     "after a failed edge export the panel must read the edges as out of date");
@@ -771,7 +797,7 @@ try {
   await exportWrap(driver, partialBook);
   assert.equal(existsSync(partialBook.edgePdf("draft_2_digital")), false,
     "two edge pictures must not generate a partial printed_edges.pdf");
-  assert.equal(readConfig(partialBook).pdf_profiles.draft_2_digital.last_printed_edges ?? null, null,
+  assert.equal(readProfileReceipt(partialBook, "draft_2_digital")?.last_printed_edges ?? null, null,
     "a partial set must not record an edge export");
   assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "never_exported",
     "a partial set must read as never exported");
@@ -789,7 +815,7 @@ try {
   await exportWrap(driver, frontOnlyBook);
   assert.equal(existsSync(frontOnlyBook.edgePdf("draft_2_digital")), false,
     "a front-only wrap must not generate printed_edges.pdf");
-  assert.equal(readConfig(frontOnlyBook).pdf_profiles.draft_2_digital.last_printed_edges ?? null, null,
+  assert.equal(readProfileReceipt(frontOnlyBook, "draft_2_digital")?.last_printed_edges ?? null, null,
     "a front-only wrap must not record an edge export");
   assert.equal(await readAttribute(driver, "cover-printed-edges-state", "data-state"), "never_exported",
     "a front-only wrap must read as never exported");
@@ -826,7 +852,7 @@ try {
   assert.equal(proofFailView.printed_edges_path, null, "a failed proof must not expose an exported artifact");
   assert.equal(existsSync(proofFailBook.edgePdf("draft_2_digital")), false,
     "a failed proof must not publish printed_edges.pdf");
-  assert.equal(readConfig(proofFailBook).pdf_profiles.draft_2_digital.last_printed_edges ?? null, null,
+  assert.equal(readProfileReceipt(proofFailBook, "draft_2_digital")?.last_printed_edges ?? null, null,
     "a failed proof must not record an edge export");
   // Re-open the profile: the retained proof is offered again from disk.
   await selectEbookOutput(driver);
