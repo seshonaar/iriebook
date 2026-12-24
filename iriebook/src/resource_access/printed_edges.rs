@@ -138,8 +138,6 @@ fn printed_edges_commands(
 #[derive(Debug, Deserialize)]
 struct RawPrintedEdgesExport {
     pages: u32,
-    #[allow(dead_code)]
-    path: String,
 }
 
 #[cfg(test)]

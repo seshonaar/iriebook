@@ -91,6 +91,26 @@ fn one_blank_document_gets_three_pages_with_the_plan_sizes() {
 }
 
 #[test]
+fn multi_line_export_results_are_accepted_when_the_final_line_omits_path() {
+    let directory = TempDir::new().unwrap();
+    let args = directory.path().join("args.txt");
+    let cli = DesignCraftCli::new(fake_cli(
+        &directory,
+        &args,
+        "{\"bytes\":10,\"pages\":3,\"path\":\"out.pdf\",\"warnings\":[]}\n\
+         {\"bytes\":10,\"pages\":3,\"warnings\":[],\"wrote\":\"out.pdf\"}",
+    ));
+    let output = directory.path().join("printed_edges.pdf");
+
+    let render = cli
+        .render_printed_edges_pdf(&images(&directory), &plan(), &output, "Title", "Author")
+        .unwrap();
+
+    assert_eq!(render.pages, 3);
+    assert!(render.validation.valid);
+}
+
+#[test]
 fn an_export_with_the_wrong_page_count_is_refused() {
     let directory = TempDir::new().unwrap();
     let args = directory.path().join("args.txt");
