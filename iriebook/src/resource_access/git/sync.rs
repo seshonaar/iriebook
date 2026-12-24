@@ -1,4 +1,6 @@
-//! Non-destructive Git synchronization. Never guess that locks or recovery state are stale.
+//! Native Git synchronization, staging, and commits.
+//!
+//! Non-destructive: never guess that locks or recovery state are stale.
 
 use crate::utilities::error::IrieBookError;
 use base64::Engine;
@@ -71,6 +73,32 @@ pub(super) fn has_uncommitted_changes(repo_path: &Path) -> Result<bool, IrieBook
         &["status", "--porcelain=v1", "-z", "--untracked-files=all"],
     )?;
     Ok(!output.stdout.is_empty())
+}
+
+pub(super) fn add_all(repo_path: &Path) -> Result<(), IrieBookError> {
+    ensure_idle(repo_path)?;
+    checked(repo_path, &["add", "-A"])?;
+    Ok(())
+}
+
+pub(super) fn commit(repo_path: &Path, message: &str) -> Result<String, IrieBookError> {
+    ensure_idle(repo_path)?;
+    let staged = run(repo_path, &["diff", "--cached", "--quiet"])?;
+    match staged.status.code() {
+        Some(0) => return Err(IrieBookError::Git("Nothing to commit".into())),
+        Some(1) => {}
+        _ => {
+            return Err(IrieBookError::Git(format!(
+                "Failed to inspect staged changes: {}",
+                String::from_utf8_lossy(&staged.stderr).trim()
+            )));
+        }
+    }
+    checked(repo_path, &["commit", "-m", message])?;
+    let head = checked(repo_path, &["rev-parse", "HEAD"])?;
+    String::from_utf8(head.stdout)
+        .map(|hash| hash.trim().to_string())
+        .map_err(|_| IrieBookError::Git("Commit hash is not UTF-8".into()))
 }
 
 pub(super) fn prepare(repo_path: &Path) -> Result<(), IrieBookError> {
