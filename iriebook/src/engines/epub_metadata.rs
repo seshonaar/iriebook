@@ -66,6 +66,11 @@ impl EpubMetadataMapper {
             rights,
             cover_image: package.cover.as_ref().map(|_| "cover.jpg".to_string()),
             identifier: (!identifiers.is_empty()).then_some(identifiers),
+            title_page_style: None,
+            title_page_series_star: None,
+            scene_break: None,
+            previous_books_enabled: None,
+            previous_books_heading: None,
         }
     }
 }

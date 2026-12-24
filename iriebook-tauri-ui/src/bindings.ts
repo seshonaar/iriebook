@@ -165,6 +165,22 @@ async saveBookConfigFile(bookPath: string, config: BookConfig) : Promise<Result<
     else return { status: "error", error: e  as any };
 }
 },
+async getBookStyleOptions(bookPath: string) : Promise<Result<BookStyleOptions, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("get_book_style_options", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async saveBookStyleOptions(bookPath: string, options: BookStyleOptions) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_book_style_options", { bookPath, options }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getAutocompleteAuthors(books: BookInfo[]) : Promise<Result<string[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_autocomplete_authors", { books }) };
@@ -1611,7 +1627,7 @@ export type BookListView = { indices: number[]; languages: string[] }
 /**
  * Book metadata from YAML frontmatter
  */
-export type BookMetadata = { title?: string; author?: string; "belongs-to-collection"?: string | null; "group-position"?: number | null; language?: string | null; rights?: string | null; "cover-image"?: string | null; identifier?: Identifier[] | null }
+export type BookMetadata = { title?: string; author?: string; "belongs-to-collection"?: string | null; "group-position"?: number | null; language?: string | null; rights?: string | null; "cover-image"?: string | null; identifier?: Identifier[] | null; "title-page-style"?: string | null; "title-page-series-star"?: string | null; "scene-break"?: string | null; "previous-books-enabled"?: boolean | null; "previous-books-heading"?: string | null }
 export type BookOutputFormat = "epub" | "pdf" | "azw3"
 export type BookOutputLink = { format: BookOutputFormat; path: string; display_name: string }
 /**
@@ -1619,6 +1635,10 @@ export type BookOutputLink = { format: BookOutputFormat; path: string; display_n
  */
 export type BookPath = string
 export type BookSatelliteFile = { file_name: string; label: string }
+/**
+ * Resolved style options shown to the operator and returned by the style tab.
+ */
+export type BookStyleOptions = { title_page_series_star: string; scene_break: string; previous_books_enabled: boolean; previous_books_heading: string }
 export type BuildFindingKindView = "unmatched_double_quote" | "unmatched_single_quote"
 export type BuildFindingRoleView = "opening" | "closing"
 /**

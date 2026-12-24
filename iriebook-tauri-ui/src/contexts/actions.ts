@@ -101,7 +101,7 @@ export const setActiveTab = (tab: string) => ({
   payload: tab,
 });
 
-export type BookDetailTab = "metadata" | "cover" | "pdf-profile";
+export type BookDetailTab = "metadata" | "cover" | "pdf-profile" | "style";
 
 export const setBookDetailTab = (tab: BookDetailTab) => ({
   type: "SET_BOOK_DETAIL_TAB" as const,

@@ -351,7 +351,16 @@ pub trait MarkdownTransformEngine: Send + Sync {
     /// # Returns
     /// * `Ok(String)` containing the transformed markdown
     /// * `Err(IrieBookError)` if transformation fails
-    fn transform(&self, content: &str) -> Result<String, IrieBookError>;
+    fn transform(&self, content: &str) -> Result<String, IrieBookError> {
+        self.transform_with_default_scene_break(content, None)
+    }
+
+    /// Transforms markdown using the book's explicit default scene-break ornament.
+    fn transform_with_default_scene_break(
+        &self,
+        content: &str,
+        default_scene_break: Option<&str>,
+    ) -> Result<String, IrieBookError>;
 
     /// Generates a copyright page from metadata and optional copyright.txt file
     ///
@@ -382,6 +391,17 @@ pub trait MarkdownTransformEngine: Send + Sync {
         &self,
         book_folder: &std::path::Path,
         labels: PublicationLabels,
+        previous_books: &[SeriesBook],
+    ) -> Result<PreviousBooksOutcome, IrieBookError> {
+        self.generate_previous_books_page_with_heading(book_folder, labels, None, previous_books)
+    }
+
+    /// Generates the previous-books page with an optional book-specific heading.
+    fn generate_previous_books_page_with_heading(
+        &self,
+        book_folder: &std::path::Path,
+        labels: PublicationLabels,
+        heading_override: Option<&str>,
         previous_books: &[SeriesBook],
     ) -> Result<PreviousBooksOutcome, IrieBookError>;
 }

@@ -120,6 +120,11 @@ export function MetadataEditor({
         rights: metadata.rights,
         "cover-image": metadata["cover-image"],
         identifier: metadata.identifier,
+        "title-page-style": metadata["title-page-style"],
+        "title-page-series-star": metadata["title-page-series-star"],
+        "scene-break": metadata["scene-break"],
+        "previous-books-enabled": metadata["previous-books-enabled"],
+        "previous-books-heading": metadata["previous-books-heading"],
       };
 
       const result = await commands.saveBookMetadata(bookPath, updatedMetadata);

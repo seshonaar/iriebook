@@ -26,6 +26,7 @@ const TITLE_LABEL: &str = "Title";
 const AUTHOR_LABEL: &str = "Author";
 const SERIES_LABEL: &str = "Series";
 const RIGHTS_LABEL: &str = "Rights notice";
+const PREVIOUS_BOOKS_HEADING_LABEL: &str = "Previous books heading";
 const BLURB_LABEL: &str = "Back-cover blurb";
 const COPYRIGHT_LABEL: &str = "Copyright page";
 const COVER_PREFIX: &str = "Cover text: ";
@@ -38,6 +39,7 @@ pub enum MetadataFieldKey {
     Author,
     Series,
     Rights,
+    PreviousBooksHeading,
     Blurb,
     Copyright,
     Cover(String),
@@ -50,6 +52,7 @@ impl MetadataFieldKey {
             Self::Author => AUTHOR_LABEL.to_owned(),
             Self::Series => SERIES_LABEL.to_owned(),
             Self::Rights => RIGHTS_LABEL.to_owned(),
+            Self::PreviousBooksHeading => PREVIOUS_BOOKS_HEADING_LABEL.to_owned(),
             Self::Blurb => BLURB_LABEL.to_owned(),
             Self::Copyright => COPYRIGHT_LABEL.to_owned(),
             Self::Cover(name) => format!("{COVER_PREFIX}{name}"),
@@ -62,6 +65,7 @@ impl MetadataFieldKey {
             AUTHOR_LABEL => return Ok(Self::Author),
             SERIES_LABEL => return Ok(Self::Series),
             RIGHTS_LABEL => return Ok(Self::Rights),
+            PREVIOUS_BOOKS_HEADING_LABEL => return Ok(Self::PreviousBooksHeading),
             BLURB_LABEL => return Ok(Self::Blurb),
             COPYRIGHT_LABEL => return Ok(Self::Copyright),
             _ => {}
@@ -139,6 +143,10 @@ impl MetadataBundle {
 
     pub fn rights(&self) -> Option<&str> {
         self.get(&MetadataFieldKey::Rights)
+    }
+
+    pub fn previous_books_heading(&self) -> Option<&str> {
+        self.get(&MetadataFieldKey::PreviousBooksHeading)
     }
 
     pub fn blurb(&self) -> Option<&str> {

@@ -201,6 +201,20 @@ vi.mock("../bindings", () => ({
     saveBookMetadata: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: null })
     ),
+    getBookStyleOptions: vi.fn(() =>
+      Promise.resolve({
+        status: "ok" as const,
+        data: {
+          title_page_series_star: "✦",
+          scene_break: "❦",
+          previous_books_enabled: true,
+          previous_books_heading: "Cărțile anterioare",
+        },
+      })
+    ),
+    saveBookStyleOptions: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: null })
+    ),
     selectFolder: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: null })
     ),

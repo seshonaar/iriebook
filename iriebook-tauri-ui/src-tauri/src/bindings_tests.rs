@@ -43,6 +43,12 @@ fn export_typescript_bindings() {
             "Missing generated publication command {command}"
         );
     }
+    for command in ["getBookStyleOptions", "saveBookStyleOptions"] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated style command {command}"
+        );
+    }
     for command in [
         "coverPanelState",
         "coverAssociateDesign",

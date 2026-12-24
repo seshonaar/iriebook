@@ -22,6 +22,7 @@ import { useAppContext } from "../contexts/AppContext";
 import { openDiffTab, setBookDetailTab, setCoverStatus } from "../contexts/actions";
 import { CoverImage } from "./CoverImage";
 import { BookCoverTab } from "./BookCoverTab";
+import { BookStyleTab } from "./BookStyleTab";
 import { PdfProfileSummary } from "./PdfProfileSummary";
 import { PdfProfileEditorDialog } from "./PdfProfileEditorDialog";
 
@@ -254,7 +255,12 @@ export function MetadataDisplay({
   };
 
   const selectBookDetailTab = (value: string) => {
-    if (value === "metadata" || value === "cover" || value === "pdf-profile") {
+    if (
+      value === "metadata" ||
+      value === "cover" ||
+      value === "pdf-profile" ||
+      value === "style"
+    ) {
       void dispatch(setBookDetailTab(value));
     }
   };
@@ -297,6 +303,9 @@ export function MetadataDisplay({
             {t("cover.open")}
           </TabsTrigger>
           <TabsTrigger value="pdf-profile">PDF Profile</TabsTrigger>
+          <TabsTrigger value="style" data-testid="style-tab-open">
+            {t("style.tab")}
+          </TabsTrigger>
         </TabsList>
 
         {/* Three-dots dropdown menu */}
@@ -413,6 +422,9 @@ export function MetadataDisplay({
             onEdit={() => setPdfProfileEditorOpen(true)}
             disabled={state.isProcessing}
           />
+        </TabsContent>
+        <TabsContent value="style">
+          <BookStyleTab key={bookPath} bookPath={bookPath} />
         </TabsContent>
 
         <PdfProfileEditorDialog

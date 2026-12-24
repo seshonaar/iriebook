@@ -291,7 +291,15 @@ pub struct MarkdownTransformer;
 
 impl MarkdownTransformEngine for MarkdownTransformer {
     fn transform(&self, content: &str) -> Result<String, IrieBookError> {
-        Ok(transform_impl(content))
+        self.transform_with_default_scene_break(content, None)
+    }
+
+    fn transform_with_default_scene_break(
+        &self,
+        content: &str,
+        default_scene_break: Option<&str>,
+    ) -> Result<String, IrieBookError> {
+        Ok(transform_impl(content, default_scene_break))
     }
 
     fn generate_copyright_page(
@@ -371,13 +379,27 @@ impl MarkdownTransformEngine for MarkdownTransformer {
         labels: PublicationLabels,
         previous_books: &[SeriesBook],
     ) -> Result<PreviousBooksOutcome, IrieBookError> {
+        self.generate_previous_books_page_with_heading(book_folder, labels, None, previous_books)
+    }
+
+    fn generate_previous_books_page_with_heading(
+        &self,
+        book_folder: &Path,
+        labels: PublicationLabels,
+        heading_override: Option<&str>,
+        previous_books: &[SeriesBook],
+    ) -> Result<PreviousBooksOutcome, IrieBookError> {
         if previous_books.is_empty() {
             return Ok(PreviousBooksOutcome::NotNeeded);
         }
 
+        let heading_override = heading_override
+            .map(str::trim)
+            .filter(|heading| !heading.is_empty());
+        let has_labels = labels.previous_books.is_some() || heading_override.is_some();
         let template_path = book_folder.join(PREVIOUS_BOOKS_TEMPLATE_FILE);
         if !template_path.exists() {
-            if labels.previous_books.is_none() {
+            if !has_labels {
                 return Ok(PreviousBooksOutcome::SkippedNoLabels);
             }
             std::fs::write(&template_path, DEFAULT_PREVIOUS_BOOKS_TEMPLATE).map_err(|source| {
@@ -397,7 +419,7 @@ impl MarkdownTransformEngine for MarkdownTransformer {
         // The generated default keeps placeholders so a later language change is applied
         // at render time. A user-edited template is still rendered, not overwritten.
         let generated_default = is_generated_default(&template);
-        if generated_default && labels.previous_books.is_none() {
+        if generated_default && !has_labels {
             return Ok(PreviousBooksOutcome::SkippedNoLabels);
         }
         let template = if generated_default {
@@ -407,7 +429,7 @@ impl MarkdownTransformEngine for MarkdownTransformer {
         };
 
         Ok(PreviousBooksOutcome::Rendered(
-            render_previous_books_template(template, labels, previous_books),
+            render_previous_books_template(template, labels, heading_override, previous_books),
         ))
     }
 }
@@ -431,15 +453,19 @@ fn legacy_generated_default(labels: PreviousBooksLabels) -> String {
 fn render_previous_books_template(
     template: &str,
     labels: PublicationLabels,
+    heading_override: Option<&str>,
     previous_books: &[SeriesBook],
 ) -> String {
-    let (singular, plural) = labels
-        .previous_books
-        .map(|labels| (labels.singular, labels.plural))
-        .unwrap_or(("", ""));
+    let (singular, plural) = match heading_override {
+        Some(heading) => (heading.to_owned(), heading.to_owned()),
+        None => labels
+            .previous_books
+            .map(|labels| (labels.singular.to_owned(), labels.plural.to_owned()))
+            .unwrap_or_default(),
+    };
     let template = template
-        .replace("{{previous_books_heading_singular}}", singular)
-        .replace("{{previous_books_heading_plural}}", plural);
+        .replace("{{previous_books_heading_singular}}", &singular)
+        .replace("{{previous_books_heading_plural}}", &plural);
     let template = render_previous_books_conditionals(&template, previous_books.len());
     let Some(block_start) = template.find("{{#books}}") else {
         return template;
@@ -980,7 +1006,10 @@ fn merge_dedications(items: Vec<ContentItem>) -> Vec<ContentItem> {
 }
 
 /// Render ContentItems back to markdown string
-fn render_items(items: Vec<ContentItem>) -> String {
+fn render_items(items: Vec<ContentItem>, default_scene_break: Option<&str>) -> String {
+    let default_scene_break = default_scene_break
+        .map(str::trim)
+        .filter(|value| !value.is_empty());
     let items = merge_dedications(items);
     let mut lines = Vec::new();
 
@@ -1026,7 +1055,7 @@ fn render_items(items: Vec<ContentItem>) -> String {
             }
             ContentItem::SceneBreak(content) => {
                 lines.push(String::new()); // Blank line before scene break (for Pandoc to close preceding paragraph)
-                if let Some(content) = content {
+                if let Some(content) = content.as_deref().or(default_scene_break) {
                     lines.push(format!(
                         "<div class='scene-break custom-scene-break'>{}</div>",
                         escape_html_text(content)
@@ -1078,12 +1107,12 @@ fn render_items(items: Vec<ContentItem>) -> String {
 /// 3. Renumber: Consolidate chapter numbers sequentially
 /// 4. Transformer: Apply business rules (scene breaks, spacing)
 /// 5. Renderer: Convert AST back to markdown string
-fn transform_impl(content: &str) -> String {
+fn transform_impl(content: &str, default_scene_break: Option<&str>) -> String {
     let tokens = tokenize(content);
     let items = parse_tokens(tokens);
     let items = renumber_chapters(items);
     let items = transform_items(items);
-    render_items(items)
+    render_items(items, default_scene_break)
 }
 
 pub(crate) fn strip_leading_markdown_h1(markdown: &str) -> String {
@@ -2561,3 +2590,7 @@ More text.
         assert!(page.contains("II. Al doilea volum"));
     }
 }
+
+#[cfg(test)]
+#[path = "markdown_style_tests.rs"]
+mod style_tests;

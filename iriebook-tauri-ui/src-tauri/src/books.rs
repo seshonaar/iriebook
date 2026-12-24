@@ -5,9 +5,9 @@ use iriebook::utilities::types::PdfProfileDocument;
 use iriebook_ui_common::ui_state::{BookInfo, PublishEnabled, WordStatsEnabled};
 use iriebook_ui_common::{
     AddBookError, AddBookErrorCode, AddBookResult, AnalysisResponse, BatchProcessor, BookConfig,
-    BookListChangedEvent, BookMetadata, BookOutputLink, ChangeBookResult, CoverReloadEvent,
-    CoverStatus, PdfProfileState, ProcessingUpdateEvent, add_book_with_rescan, book_scanner,
-    change_book_with_rescan, check_for_duplicate, collect_distinct_authors,
+    BookListChangedEvent, BookMetadata, BookOutputLink, BookStyleOptions, ChangeBookResult,
+    CoverReloadEvent, CoverStatus, PdfProfileState, ProcessingUpdateEvent, add_book_with_rescan,
+    book_scanner, change_book_with_rescan, check_for_duplicate, collect_distinct_authors,
     collect_distinct_series, delete_book_with_rescan, get_available_book_outputs,
     get_pdf_profile_document, get_pdf_profile_state, load_book_config, load_metadata,
     pdf_profile_defaults, save_book_config, save_metadata, save_pdf_profile_document,
@@ -108,6 +108,20 @@ pub fn load_book_config_file(book_path: String) -> Result<BookConfig, String> {
 pub fn save_book_config_file(book_path: String, config: BookConfig) -> Result<(), String> {
     let path = PathBuf::from(book_path);
     save_book_config(&path, &config).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn get_book_style_options(book_path: String) -> Result<BookStyleOptions, String> {
+    let path = PathBuf::from(book_path);
+    iriebook_ui_common::get_book_style_options(&path)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn save_book_style_options(book_path: String, options: BookStyleOptions) -> Result<(), String> {
+    let path = PathBuf::from(book_path);
+    iriebook_ui_common::save_book_style_options(&path, &options)
 }
 
 #[tauri::command]

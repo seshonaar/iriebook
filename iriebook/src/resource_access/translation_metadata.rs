@@ -51,6 +51,11 @@ pub fn source_bundle(edition: &Path) -> Result<MetadataBundle> {
     push_scalar(&mut fields, MetadataFieldKey::Rights, scalar("rights"));
     push_scalar(
         &mut fields,
+        MetadataFieldKey::PreviousBooksHeading,
+        scalar("previous-books-heading"),
+    );
+    push_scalar(
+        &mut fields,
         MetadataFieldKey::Blurb,
         read_optional(edition, BLURB_FILE)?.map(|text| text.trim_end().to_owned()),
     );
@@ -162,6 +167,11 @@ fn write_metadata(edition: &Path, bundle: &MetadataBundle) -> Result<()> {
     set_scalar(map, "author", bundle.author());
     set_series(map, bundle.series());
     set_scalar(map, "rights", bundle.rights());
+    set_scalar(
+        map,
+        "previous-books-heading",
+        bundle.previous_books_heading(),
+    );
     let text = serde_yaml::to_string(&value)?;
     safe_write(&path, edition, text.as_bytes())
 }
@@ -289,3 +299,7 @@ fn safe_write(path: &Path, edition: &Path, bytes: &[u8]) -> Result<()> {
 #[cfg(test)]
 #[path = "translation_metadata_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "translation_metadata_style_tests.rs"]
+mod style_tests;

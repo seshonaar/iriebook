@@ -62,7 +62,7 @@ describe("MetadataDisplay", () => {
     expect(screen.queryByText("books.viewer.viewBook")).not.toBeInTheDocument();
   });
 
-  it("places the tabs in the same toolbar in Metadata, Cover, PDF Profile order", async () => {
+  it("places the tabs in the same toolbar in Metadata, Cover, PDF Profile, Style order", async () => {
     await renderDisplay();
 
     const tablist = screen.getByRole("tablist");
@@ -75,7 +75,7 @@ describe("MetadataDisplay", () => {
       within(tablist)
         .getAllByRole("tab")
         .map((tab) => tab.textContent)
-    ).toEqual(["Metadata", "cover.open", "PDF Profile"]);
+    ).toEqual(["Metadata", "cover.open", "PDF Profile", "style.tab"]);
   });
 
   it("puts the metadata pencil in the metadata view and calls onEdit", async () => {
@@ -101,6 +101,23 @@ describe("MetadataDisplay", () => {
 
     await user.click(screen.getByRole("tab", { name: "cover.open" }));
     expect(screen.getByTestId("book-cover-tab")).toBeInTheDocument();
+  });
+
+  it("keeps the style tab reachable from the compact toolbar", async () => {
+    const user = userEvent.setup();
+    vi.mocked(commands.getBookStyleOptions).mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        title_page_series_star: "✦",
+        scene_break: "❦",
+        previous_books_enabled: true,
+        previous_books_heading: "Cărțile anterioare",
+      },
+    });
+    await renderDisplay();
+
+    await user.click(screen.getByRole("tab", { name: "style.tab" }));
+    expect(await screen.findByTestId("style-options")).toBeInTheDocument();
   });
 
   it("shows the friendly PDF profile summary and opens the editor", async () => {

@@ -1,0 +1,34 @@
+{
+  "tab": "Style",
+  "title": "Style options",
+  "description": "Reader-facing ornaments and front-matter choices for this book.",
+  "fields": {
+    "seriesStar": {
+      "label": "Series star character",
+      "description": "Repeated above the title on the title page to show the book's place in its series."
+    },
+    "sceneBreak": {
+      "label": "Default scene break",
+      "description": "Used when the manuscript asks for a scene break without custom text and when automatic breaks are added."
+    },
+    "previousBooksEnabled": {
+      "label": "Show previous books in series",
+      "description": "Generate the previous-books page for books earlier in this series."
+    },
+    "previousBooksHeading": {
+      "label": "Previous books heading",
+      "description": "Overrides the publication-language heading for the previous-books page."
+    }
+  },
+  "actions": {
+    "save": "Save style",
+    "saving": "Saving..."
+  },
+  "messages": {
+    "saved": "Style options saved"
+  },
+  "errors": {
+    "load": "Failed to load style options",
+    "save": "Failed to save style options"
+  }
+}

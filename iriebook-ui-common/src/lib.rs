@@ -12,6 +12,7 @@ pub mod book_catalog;
 pub mod book_reconciliation;
 pub mod book_satellites;
 pub mod book_scanner;
+pub mod book_style;
 pub mod book_viewing;
 pub mod build_report;
 pub mod collection_management;
@@ -69,6 +70,7 @@ pub use book_satellites::{
     known_book_satellite_files,
 };
 pub use book_scanner::scan_for_books;
+pub use book_style::{get_book_style_options, save_book_style_options};
 pub use book_viewing::{BookOutputFormat, BookOutputLink, get_available_book_outputs};
 pub use build_report::{
     BuildFindingKindView, BuildFindingRoleView, BuildFindingView, BuildFormatView,
@@ -102,6 +104,7 @@ pub use image_loading::{
 pub use iriebook::resource_access::file::{
     load_book_config, load_metadata, replace_cover_image, save_book_config, save_metadata,
 };
+pub use iriebook::utilities::book_style::BookStyleOptions;
 pub use iriebook::utilities::types::{BookConfig, BookMetadata, ReplacePair};
 pub use managers::{
     BookUIManager, CoverLoadingEngine, CoverStatus, DefaultCoverLoadingEngine,

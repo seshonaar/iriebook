@@ -50,10 +50,11 @@ async function renderDisplay() {
 }
 
 /// Labels may arrive translated or as i18n keys depending on test load order;
-/// the stable facts are three tabs with the cover trigger second.
+/// the stable facts are four tabs with the cover trigger second.
 function assertOrder(tabs: HTMLElement[]) {
-  expect(tabs).toHaveLength(3);
+  expect(tabs).toHaveLength(4);
   expect(tabs[1]).toBe(screen.getByTestId("cover-panel-open"));
+  expect(tabs[3]).toBe(screen.getByTestId("style-tab-open"));
   expect(tabs[0].textContent?.toLowerCase()).toContain("metadata");
   expect(tabs[2].textContent?.toLowerCase()).toContain("pdf");
 }
@@ -118,7 +119,7 @@ describe("MetadataDisplay toolbar acceptance", () => {
     expect(bindingsSource).not.toContain("PdfProfileImageKind");
   });
 
-  it("switches Metadata, Cover, and PDF Profile panes in the toolbar order", async () => {
+  it("switches Metadata, Cover, PDF Profile, and Style panes in the toolbar order", async () => {
     const user = userEvent.setup();
     await renderDisplay();
 
@@ -137,6 +138,10 @@ describe("MetadataDisplay toolbar acceptance", () => {
     expect(screen.queryByText("Print cover")).not.toBeInTheDocument();
     expect(screen.queryByTestId("pdf-cover-note")).not.toBeInTheDocument();
     expect(screen.queryAllByTestId("cover-image")).toHaveLength(0);
+
+    await user.click(tabs[3]);
+    expect(await screen.findByTestId("style-options")).toBeInTheDocument();
+    expect(screen.queryByTestId("pdf-profile-summary")).not.toBeInTheDocument();
 
     await user.click(tabs[0]);
     expect(screen.getByTestId("metadata-view")).toBeInTheDocument();

@@ -26,6 +26,7 @@ use crate::engines::translation::series_selection::select_series_previous_books;
 use crate::resource_access::series_catalog::SeriesCandidateProvider;
 use crate::resource_access::traits::{ArchiveAccess, CalibreAccess, GitAccess, PandocAccess};
 use crate::resource_access::{config, file};
+use crate::utilities::book_style;
 use crate::utilities::publication_context::PublicationContext;
 use crate::utilities::publication_findings::ValidationFinding;
 use crate::utilities::publication_language::PublicationLanguageSummary;
@@ -349,11 +350,16 @@ impl EbookPublicationManager {
             let selection = self.evaluate_series(context);
             let previous_books = series_books(&selection);
             series_selection = Some(selection);
-            previous_books_outcome = self.markdown_transformer.generate_previous_books_page(
-                &book_folder,
-                context.language.labels(),
-                &previous_books,
-            )?;
+            if book_style::previous_books_enabled(metadata) {
+                previous_books_outcome = self
+                    .markdown_transformer
+                    .generate_previous_books_page_with_heading(
+                        &book_folder,
+                        context.language.labels(),
+                        book_style::previous_books_heading_override(metadata),
+                        &previous_books,
+                    )?;
+            }
             let pdf_only_copyright_block = self
                 .markdown_transformer
                 .generate_pdf_only_copyright_block(&pdf_profile.copyright);
@@ -362,7 +368,10 @@ impl EbookPublicationManager {
             // and must keep its paragraph and list structure for Pandoc.
             let formatted_manuscript = self
                 .markdown_transformer
-                .transform(&replacement_result.content)?;
+                .transform_with_default_scene_break(
+                    &replacement_result.content,
+                    book_style::scene_break_ornament(metadata),
+                )?;
             let has_copyright_page = copyright_page.is_some();
             let formatted_text = [
                 copyright_page.as_deref(),
@@ -1648,3 +1657,7 @@ mod analysis_tests;
 #[cfg(test)]
 #[path = "ebook_publication_quote_tests.rs"]
 mod quote_tests;
+
+#[cfg(test)]
+#[path = "ebook_publication_style_tests.rs"]
+mod style_tests;

@@ -115,6 +115,8 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             books::save_book_metadata,
             books::load_book_config_file,
             books::save_book_config_file,
+            books::get_book_style_options,
+            books::save_book_style_options,
             books::get_autocomplete_authors,
             books::get_autocomplete_series,
             books::replace_cover_image,

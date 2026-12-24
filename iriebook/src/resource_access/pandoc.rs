@@ -6,6 +6,7 @@
 use crate::resource_access::config::PdfConfig;
 use crate::resource_access::traits::PandocAccess;
 use crate::resource_access::{command, file};
+use crate::utilities::book_style::DEFAULT_TITLE_PAGE_SERIES_STAR;
 use crate::utilities::error::IrieBookError;
 use image::GenericImageView;
 use regex::Regex;
@@ -129,8 +130,13 @@ fn convert_to_epub_impl(
     if let Some((series_name, series_position)) =
         read_title_page_series_from_metadata(&metadata_path)?
     {
-        let series_added =
-            apply_title_page_series_to_epub(output_epub, &series_name, series_position)?;
+        let series_star = read_title_page_series_star_from_metadata(&metadata_path)?;
+        let series_added = apply_title_page_series_to_epub(
+            output_epub,
+            &series_name,
+            series_position,
+            series_star.as_deref(),
+        )?;
         if series_added {
             output.push_str(" | injected series info on title page");
         }
@@ -789,6 +795,7 @@ struct PdfTitlePageMetadata {
     style: Option<String>,
     series_name: Option<String>,
     series_position: Option<u32>,
+    series_star: Option<String>,
 }
 
 fn read_pdf_title_page_metadata(
@@ -796,6 +803,7 @@ fn read_pdf_title_page_metadata(
 ) -> Result<PdfTitlePageMetadata, IrieBookError> {
     let style = read_title_page_style_from_metadata(metadata_path)?;
     let series = read_title_page_series_from_metadata(metadata_path)?;
+    let series_star = read_title_page_series_star_from_metadata(metadata_path)?;
 
     let (series_name, series_position) = match series {
         Some((name, position)) => (Some(name), position),
@@ -806,6 +814,7 @@ fn read_pdf_title_page_metadata(
         style,
         series_name,
         series_position,
+        series_star,
     })
 }
 
@@ -835,7 +844,7 @@ fn build_pdf_title_page_commands(
     let top_stars = metadata
         .series_name
         .as_ref()
-        .map(|_| build_top_star_group(metadata.series_position));
+        .map(|_| build_top_star_group(metadata.series_position, metadata.series_star.as_deref()));
     let render_top_stars = if let Some(stars) = top_stars {
         format!(
             "{{\\irieTitlePageTopStarsStyle {}\\par}}\\vspace{{1.4em}}",
@@ -900,6 +909,26 @@ fn escape_latex_text(value: &str) -> String {
         }
     }
     escaped
+}
+
+fn read_title_page_series_star_from_metadata(
+    metadata_path: &Path,
+) -> Result<Option<String>, IrieBookError> {
+    let yaml_value = read_metadata_yaml_value(metadata_path)?;
+
+    let star = yaml_value
+        .as_mapping()
+        .and_then(|mapping| {
+            mapping.get(serde_yaml::Value::String(
+                "title-page-series-star".to_string(),
+            ))
+        })
+        .and_then(|value| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(ToString::to_string);
+
+    Ok(star)
 }
 
 fn read_title_page_style_from_metadata(
@@ -1000,6 +1029,7 @@ fn apply_title_page_series_to_epub(
     epub_path: &Path,
     series_name: &str,
     series_position: Option<u32>,
+    series_star: Option<&str>,
 ) -> Result<bool, IrieBookError> {
     let mut entries = read_epub_entries(epub_path)?;
 
@@ -1018,7 +1048,7 @@ fn apply_title_page_series_to_epub(
     })?;
 
     let Some(updated_title_page) =
-        inject_title_page_series(&title_page, series_name, series_position)
+        inject_title_page_series(&title_page, series_name, series_position, series_star)
     else {
         return Ok(false);
     };
@@ -1058,12 +1088,13 @@ fn inject_title_page_series(
     title_page_xhtml: &str,
     series_name: &str,
     series_position: Option<u32>,
+    series_star: Option<&str>,
 ) -> Option<String> {
     let title_re = Regex::new(r#"(<h1\b[^>]*\bclass="[^"]*\btitle\b[^"]*"[^>]*>.*?</h1>)"#).ok()?;
     let title_match = title_re.find(title_page_xhtml)?;
     let title_block = &title_page_xhtml[title_match.start()..title_match.end()];
 
-    let top_stars = build_top_star_group(series_position);
+    let top_stars = build_top_star_group(series_position, series_star);
 
     let mut top_block = String::new();
     top_block.push_str(&format!(
@@ -1087,13 +1118,29 @@ fn inject_title_page_series(
     add_class_to_titlepage_section(&updated, "titlepage-has-series-stars")
 }
 
-fn build_top_star_group(series_position: Option<u32>) -> String {
+fn build_top_star_group(series_position: Option<u32>, series_star: Option<&str>) -> String {
     let count = series_position
         .and_then(|value| usize::try_from(value).ok())
         .filter(|value| *value > 0)
         .unwrap_or(1);
+    let star = series_star
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_TITLE_PAGE_SERIES_STAR);
 
-    (0..count).map(|_| "✦").collect::<Vec<_>>().join(" ")
+    (0..count)
+        .map(|_| escape_xml_text(star))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn escape_xml_text(value: &str) -> String {
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&apos;")
 }
 
 fn add_class_to_titlepage_section(title_page_xhtml: &str, class_name: &str) -> Option<String> {
@@ -1806,6 +1853,7 @@ mod tests {
                 style: Some("ornate".to_string()),
                 series_name: Some("Saga".to_string()),
                 series_position: Some(3),
+                series_star: None,
             }
         );
     }
@@ -1823,6 +1871,7 @@ mod tests {
                 style: None,
                 series_name: Some("Saga".to_string()),
                 series_position: Some(3),
+                series_star: None,
             },
         )
         .unwrap();
@@ -1846,6 +1895,7 @@ mod tests {
                 style: Some("ornate".to_string()),
                 series_name: None,
                 series_position: None,
+                series_star: None,
             },
         )
         .unwrap();
@@ -1926,7 +1976,7 @@ mod tests {
         zip.write_all(title_page.as_bytes()).unwrap();
         zip.finish().unwrap();
 
-        let changed = apply_title_page_series_to_epub(&epub_path, "Saga", Some(3)).unwrap();
+        let changed = apply_title_page_series_to_epub(&epub_path, "Saga", Some(3), None).unwrap();
         assert!(changed, "Expected title page series info to be injected");
 
         let file = std::fs::File::open(&epub_path).unwrap();
@@ -1964,3 +2014,7 @@ mod line_breaking_tests;
 #[cfg(test)]
 #[path = "pandoc_copyright_tests.rs"]
 mod copyright_tests;
+
+#[cfg(test)]
+#[path = "pandoc_style_tests.rs"]
+mod style_tests;

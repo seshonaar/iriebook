@@ -161,6 +161,11 @@ fn prepare_google_docs_book(
             rights: None,
             cover_image: None,
             identifier: None,
+            title_page_style: None,
+            title_page_series_star: None,
+            scene_break: None,
+            previous_books_enabled: None,
+            previous_books_heading: None,
         };
         file::save_metadata(&book_path, &metadata)?;
     }

@@ -72,7 +72,7 @@ export interface AppState {
   openDiffTabs: DiffTab[];
   activeDiffTabId: string | null;
   activeTab: string; // "books", "translations", "history", "analysis", or a diff tab ID
-  bookDetailTab: BookDetailTab; // Metadata / Cover / PDF Profile, kept across book selection
+  bookDetailTab: BookDetailTab; // Metadata / Cover / PDF Profile / Style, kept across book selection
   libraryRecoveryOpen: boolean; // Help > Inspect active library, on demand
   lastActiveStaticTab: string; // Static tab restored when closing diff tabs
 

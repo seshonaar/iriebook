@@ -845,6 +845,11 @@ pub fn add_book_to_workspace(workspace_root: &Path, source_md: &Path) -> Result<
             rights: None,
             cover_image: None,
             identifier: None,
+            title_page_style: None,
+            title_page_series_star: None,
+            scene_break: None,
+            previous_books_enabled: None,
+            previous_books_heading: None,
         };
         save_metadata(&book_path, &default_metadata)?;
     }
@@ -1491,6 +1496,7 @@ identifier:
             rights: None,
             cover_image: None,
             identifier: None,
+            ..Default::default()
         };
 
         save_metadata(&book_path, &metadata)?;
@@ -1523,6 +1529,7 @@ identifier:
             rights: None,
             cover_image: None,
             identifier: None,
+            ..Default::default()
         };
 
         save_metadata(&book_path, &metadata)?;
@@ -1565,6 +1572,7 @@ identifier:
             rights: None,
             cover_image: None,
             identifier: None,
+            ..Default::default()
         };
 
         save_metadata_exact(&book_path, &metadata)?;
@@ -1744,6 +1752,7 @@ identifier:
             rights: Some("© 2026 Jane Doe".to_string()),
             cover_image: Some("custom_cover.jpg".to_string()),
             identifier: None,
+            ..Default::default()
         };
         save_metadata(&book_path, &custom_metadata)?;
 

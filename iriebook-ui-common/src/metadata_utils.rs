@@ -76,6 +76,11 @@ impl MetadataEditState {
             rights: self.original.rights.clone(),
             cover_image: self.original.cover_image.clone(),
             identifier: self.original.identifier.clone(),
+            title_page_style: self.original.title_page_style.clone(),
+            title_page_series_star: self.original.title_page_series_star.clone(),
+            scene_break: self.original.scene_break.clone(),
+            previous_books_enabled: self.original.previous_books_enabled,
+            previous_books_heading: self.original.previous_books_heading.clone(),
         };
 
         // Validate the metadata
@@ -101,6 +106,7 @@ mod tests {
             rights: None,
             cover_image: None,
             identifier: None,
+            ..Default::default()
         }
     }
 

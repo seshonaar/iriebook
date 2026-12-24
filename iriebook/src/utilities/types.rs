@@ -106,6 +106,36 @@ pub struct BookMetadata {
     pub cover_image: Option<String>,
     #[serde(default)]
     pub identifier: Option<Vec<Identifier>>,
+    #[serde(
+        rename = "title-page-style",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub title_page_style: Option<String>,
+    #[serde(
+        rename = "title-page-series-star",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub title_page_series_star: Option<String>,
+    #[serde(
+        rename = "scene-break",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub scene_break: Option<String>,
+    #[serde(
+        rename = "previous-books-enabled",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub previous_books_enabled: Option<bool>,
+    #[serde(
+        rename = "previous-books-heading",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub previous_books_heading: Option<String>,
 }
 
 /// Book-local operational settings stored in config.json.
@@ -571,6 +601,11 @@ impl BookMetadata {
             rights: Some(format!("© {} All Rights Reserved", current_year)),
             cover_image: Some("cover.jpg".to_string()),
             identifier: None,
+            title_page_style: None,
+            title_page_series_star: None,
+            scene_break: None,
+            previous_books_enabled: None,
+            previous_books_heading: None,
         }
     }
 
@@ -859,6 +894,7 @@ mod tests {
             rights: None,
             cover_image: None,
             identifier: None,
+            ..Default::default()
         };
         assert!(metadata.validate().is_err());
     }
@@ -874,6 +910,7 @@ mod tests {
             rights: None,
             cover_image: None,
             identifier: None,
+            ..Default::default()
         };
         assert!(metadata.validate().is_err());
     }
@@ -889,6 +926,7 @@ mod tests {
             rights: None,
             cover_image: None,
             identifier: None,
+            ..Default::default()
         };
         assert!(metadata.validate().is_ok());
     }
@@ -907,6 +945,7 @@ mod tests {
                 scheme: Some("ISBN-13".to_string()),
                 text: Some("978-0-123456-78-9".to_string()),
             }]),
+            ..Default::default()
         };
 
         let yaml = serde_yaml::to_string(&metadata).unwrap();
@@ -934,6 +973,7 @@ mod tests {
             rights: None,
             cover_image: None,
             identifier: None,
+            ..Default::default()
         };
 
         let with_defaults = metadata.with_predefined_defaults();
@@ -961,6 +1001,7 @@ mod tests {
             rights: Some("Custom rights".to_string()),
             cover_image: Some("custom.jpg".to_string()),
             identifier: None,
+            ..Default::default()
         };
 
         let with_defaults = metadata.with_predefined_defaults();
