@@ -1,8 +1,9 @@
 //! Acceptance for the Cover tab field editor integrated into `CoverPanel`:
-//! core rows and defaults reach the panel, the pencil popup edits multiline
-//! values whose newlines stay raw in the draft and save payload but flatten
-//! only in the single-line previews, custom rows add/remove, standard blanks
-//! revert, and the invalid-file repair escape hatch recovers by reload.
+//! core rows, defaults, and formatting views reach the panel; the pencil popup
+//! edits multiline values and core-owned Markdown/Uppercase switches whose
+//! returned views drive the switches and save payload; custom rows add/remove;
+//! blank standards revert; invalid files repair and reload; and saves lock the
+//! editor while in flight.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -16,35 +17,51 @@ import userEvent from "@testing-library/user-event";
 import { CoverPanel } from "./CoverPanel";
 import {
   commands,
+  type CoverFieldFormattingChoice,
   type CoverFieldRowView,
   type CoverPanelState,
 } from "../bindings";
 
 const mockedCommands = vi.mocked(commands);
 
-function standardFields(overrides: Record<string, string> = {}): CoverFieldRowView[] {
-  const defaults: Array<[string, string]> = [
-    ["Title", "Synthetic Title"],
-    ["Series", "Synthetic Series"],
-    ["Volume", "7"],
-    ["SideVolume", "VII"],
-    ["Author", "Synthetic Author"],
-    ["Blurb", "Derived blurb.\nSecond line."],
+function formatting(choice: CoverFieldFormattingChoice) {
+  return {
+    choice,
+    markdown: choice !== "literal",
+    uppercase: choice === "uppercase",
+  };
+}
+
+function standardFields(
+  overrides: Record<string, string> = {},
+  choices: Partial<Record<string, CoverFieldFormattingChoice>> = {}
+): CoverFieldRowView[] {
+  const defaults: Array<[string, string, CoverFieldFormattingChoice]> = [
+    ["Title", "Synthetic Title", "literal"],
+    ["Series", "Synthetic Series", "literal"],
+    ["Volume", "7", "literal"],
+    ["SideVolume", "VII", "literal"],
+    ["Author", "Synthetic Author", "literal"],
+    ["Blurb", "Derived blurb.\nSecond line.", "markdown"],
   ];
-  return defaults.map(([name, defaultValue]) => ({
+  return defaults.map(([name, defaultValue, defaultChoice]) => ({
     name,
     kind: "standard" as const,
     value: overrides[name] ?? "",
     default_value: defaultValue,
+    formatting: formatting(choices[name] ?? defaultChoice),
   }));
 }
 
-function customRows(rows: Array<[string, string]>): CoverFieldRowView[] {
-  return rows.map(([name, value]) => ({
+function customRows(
+  rows: Array<[string, string, CoverFieldFormattingChoice?]>
+): CoverFieldRowView[] {
+  return rows.map(([name, value, choice]) => ({
     name,
     kind: "custom" as const,
     value,
     default_value: "",
+    formatting: formatting(choice ?? "literal"),
   }));
 }
 
@@ -91,6 +108,7 @@ function panelState(
     export_state: "never_exported",
     last_export: null,
     fields,
+    new_custom_formatting: formatting("literal"),
     custom_variables: fields
       .filter((field) => field.kind === "custom")
       .map((field) => ({ name: field.name, value: field.value })),
@@ -157,7 +175,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("CoverPanel field editor acceptance", () => {
-  it("edits multiline values in the pencil popup and saves the raw draft through coverSaveFields", async () => {
+  it("edits multiline values in the pencil popup and saves raw drafts with formatting choices", async () => {
     const user = userEvent.setup();
     const initial = panelState([
       ...standardFields({ Volume: "Cartea I" }),
@@ -210,6 +228,8 @@ describe("CoverPanel field editor acceptance", () => {
     expect(textarea.tagName).toBe("TEXTAREA");
     expect(textarea).toHaveValue("");
     expect(textarea).toHaveAttribute("placeholder", "Synthetic Title");
+    expect(screen.getByTestId("cover-field-popup-markdown")).not.toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
     fireEvent.change(textarea, {
       target: { value: "Override line one\nOverride line two" },
     });
@@ -261,17 +281,19 @@ describe("CoverPanel field editor acceptance", () => {
           {
             name: "Title",
             value: "Override line one\nOverride line two",
+            formatting: "literal",
           },
-          { name: "Series", value: "" },
-          { name: "Volume", value: "Cartea I" },
-          { name: "SideVolume", value: "" },
-          { name: "Author", value: "" },
-          { name: "Blurb", value: "" },
+          { name: "Series", value: "", formatting: "literal" },
+          { name: "Volume", value: "Cartea I", formatting: "literal" },
+          { name: "SideVolume", value: "", formatting: "literal" },
+          { name: "Author", value: "", formatting: "literal" },
+          { name: "Blurb", value: "", formatting: "markdown" },
           {
             name: "Tagline",
             value: "Edited line one\nEdited line two",
+            formatting: "literal",
           },
-          { name: "Imprint", value: "Editura" },
+          { name: "Imprint", value: "Editura", formatting: "literal" },
         ]
       )
     );
@@ -290,13 +312,16 @@ describe("CoverPanel field editor acceptance", () => {
     );
   });
 
-  it("adds and removes custom rows and sends a blank standard value as a revert", async () => {
+  it("adds and removes custom rows using core new-row formatting and sends a blank standard value as a revert", async () => {
     const user = userEvent.setup();
     arrangePanel(
-      panelState([
-        ...standardFields({ Series: "Existing Series" }),
-        ...customRows([["Tagline", "Old Tagline"]]),
-      ])
+      panelState(
+        [
+          ...standardFields({ Series: "Existing Series" }),
+          ...customRows([["Tagline", "Old Tagline"]]),
+        ],
+        { new_custom_formatting: formatting("markdown") }
+      )
     );
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
@@ -321,6 +346,8 @@ describe("CoverPanel field editor acceptance", () => {
       "placeholder",
       "cover.variables.valuePlaceholder"
     );
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
     fireEvent.change(textarea, {
       target: { value: "A short\nmotto" },
     });
@@ -343,7 +370,7 @@ describe("CoverPanel field editor acceptance", () => {
 
     const saved = panelState([
       ...standardFields(),
-      ...customRows([["Epigraph", "A short\nmotto"]]),
+      ...customRows([["Epigraph", "A short\nmotto", "markdown"]]),
     ]);
     mockedCommands.coverSaveFields.mockResolvedValue({
       status: "ok",
@@ -354,13 +381,17 @@ describe("CoverPanel field editor acceptance", () => {
       expect(mockedCommands.coverSaveFields).toHaveBeenCalledWith(
         "/tmp/book.md",
         [
-          { name: "Title", value: "" },
-          { name: "Series", value: "" },
-          { name: "Volume", value: "" },
-          { name: "SideVolume", value: "" },
-          { name: "Author", value: "" },
-          { name: "Blurb", value: "" },
-          { name: "Epigraph", value: "A short\nmotto" },
+          { name: "Title", value: "", formatting: "literal" },
+          { name: "Series", value: "", formatting: "literal" },
+          { name: "Volume", value: "", formatting: "literal" },
+          { name: "SideVolume", value: "", formatting: "literal" },
+          { name: "Author", value: "", formatting: "literal" },
+          { name: "Blurb", value: "", formatting: "markdown" },
+          {
+            name: "Epigraph",
+            value: "A short\nmotto",
+            formatting: "markdown",
+          },
         ]
       )
     );
@@ -381,6 +412,108 @@ describe("CoverPanel field editor acceptance", () => {
     expect(
       screen.getByTestId("cover-field-value-standard-Series")
     ).toHaveAttribute("placeholder", "Synthetic Series");
+  });
+
+  it("updates popup switches from core toggle responses and saves each returned formatting choice", async () => {
+    const user = userEvent.setup();
+    arrangePanel(panelState(standardFields()));
+    mockedCommands.coverToggleFieldFormatting
+      .mockResolvedValueOnce(formatting("uppercase"))
+      .mockResolvedValueOnce(formatting("markdown"))
+      .mockResolvedValueOnce(formatting("literal"));
+    const savedUppercase = panelState(
+      standardFields({}, { Title: "uppercase" })
+    );
+    const savedLiteral = panelState(standardFields());
+    mockedCommands.coverSaveFields
+      .mockResolvedValueOnce({ status: "ok", data: savedUppercase })
+      .mockResolvedValueOnce({ status: "ok", data: savedLiteral });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    await screen.findByTestId("cover-field-row-standard-Title");
+    await user.click(screen.getByTestId("cover-field-pencil-standard-Title"));
+    expect(screen.getByTestId("cover-field-popup-markdown")).not.toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
+
+    await user.click(screen.getByTestId("cover-field-popup-uppercase"));
+    await waitFor(() =>
+      expect(mockedCommands.coverToggleFieldFormatting).toHaveBeenNthCalledWith(
+        1,
+        "literal",
+        "uppercase"
+      )
+    );
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).toBeChecked();
+    expect(screen.getByTestId("cover-variables-dirty")).toBeInTheDocument();
+    await user.click(screen.getByTestId("cover-field-popup-done"));
+    await user.click(screen.getByTestId("cover-save-variables"));
+    await waitFor(() =>
+      expect(mockedCommands.coverSaveFields).toHaveBeenNthCalledWith(
+        1,
+        "/tmp/book.md",
+        [
+          { name: "Title", value: "", formatting: "uppercase" },
+          { name: "Series", value: "", formatting: "literal" },
+          { name: "Volume", value: "", formatting: "literal" },
+          { name: "SideVolume", value: "", formatting: "literal" },
+          { name: "Author", value: "", formatting: "literal" },
+          { name: "Blurb", value: "", formatting: "markdown" },
+        ]
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("cover-variables-dirty")
+      ).not.toBeInTheDocument()
+    );
+
+    // The returned core view reopens with both switches on.
+    await user.click(screen.getByTestId("cover-field-pencil-standard-Title"));
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).toBeChecked();
+    // Uppercase off leaves Markdown on; Markdown off falls back to literal.
+    await user.click(screen.getByTestId("cover-field-popup-uppercase"));
+    await waitFor(() =>
+      expect(mockedCommands.coverToggleFieldFormatting).toHaveBeenNthCalledWith(
+        2,
+        "uppercase",
+        "uppercase"
+      )
+    );
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
+    await user.click(screen.getByTestId("cover-field-popup-markdown"));
+    await waitFor(() =>
+      expect(mockedCommands.coverToggleFieldFormatting).toHaveBeenNthCalledWith(
+        3,
+        "markdown",
+        "markdown"
+      )
+    );
+    expect(screen.getByTestId("cover-field-popup-markdown")).not.toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
+    await user.click(screen.getByTestId("cover-field-popup-done"));
+    await user.click(screen.getByTestId("cover-save-variables"));
+    await waitFor(() =>
+      expect(mockedCommands.coverSaveFields).toHaveBeenNthCalledWith(
+        2,
+        "/tmp/book.md",
+        [
+          { name: "Title", value: "", formatting: "literal" },
+          { name: "Series", value: "", formatting: "literal" },
+          { name: "Volume", value: "", formatting: "literal" },
+          { name: "SideVolume", value: "", formatting: "literal" },
+          { name: "Author", value: "", formatting: "literal" },
+          { name: "Blurb", value: "", formatting: "markdown" },
+        ]
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("cover-variables-dirty")
+      ).not.toBeInTheDocument()
+    );
   });
 
   it("shows the invalid-file repair escape hatch and recovers on reload", async () => {

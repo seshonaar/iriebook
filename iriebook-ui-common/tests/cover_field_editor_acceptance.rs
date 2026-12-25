@@ -1,18 +1,22 @@
-//! Independent acceptance for the Cover tab field editor's panel contract.
+//! Independent acceptance for the Cover tab field editor's panel and save
+//! contract, including formatting choices and toggle states.
 //!
-//! Drives the production `panel_state`, `save_fields`, and compatibility
-//! `save_custom_variables` seams over real files in a temporary book folder:
-//! standard rows and derived defaults, custom row order and formatting-only
-//! entries, explicit editor saves that preserve formatting, blank standard
-//! reverts without persisting defaults, shared custom-name validation, and
-//! refused saves leaving `cover.yaml` untouched.
+//! Drives the production `panel_state`, `save_fields`, legacy
+//! `save_custom_variables`, and `toggle_field_formatting` seams over real
+//! files in a temporary book folder: standard rows with derived defaults and
+//! formatting views, custom row ordering, explicit formatting choice saves
+//! (exact sparse `text-transform: uppercase`, default omission), core toggle
+//! transitions, trimmed-name classification, shared validation, and refused
+//! saves leaving `cover.yaml` untouched.
 
 use iriebook::resource_access::cover_fields;
-use iriebook::utilities::cover_field_config::STANDARD_COVER_FIELDS;
+use iriebook::utilities::cover_field_config::{
+    CoverFieldFormattingChoice, CoverFieldFormattingToggle, STANDARD_COVER_FIELDS,
+};
 use iriebook::utilities::cover_style::TextTransform;
 use iriebook_ui_common::cover_panel::{
-    CoverFieldInput, CoverFieldKind, CoverPanelState, CoverVariableView, panel_state,
-    save_custom_variables, save_fields,
+    CoverFieldFormattingView, CoverFieldInput, CoverFieldKind, CoverPanelState, CoverVariableView,
+    panel_state, save_custom_variables, save_fields, toggle_field_formatting,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -54,12 +58,21 @@ impl Fixture {
     }
 }
 
+fn formatting(choice: CoverFieldFormattingChoice) -> CoverFieldFormattingView {
+    CoverFieldFormattingView {
+        choice,
+        markdown: choice.markdown(),
+        uppercase: choice.uppercase(),
+    }
+}
+
 fn standard_inputs() -> Vec<CoverFieldInput> {
     STANDARD_COVER_FIELDS
         .iter()
         .map(|name| CoverFieldInput {
             name: (*name).to_string(),
             value: String::new(),
+            formatting: CoverFieldFormattingChoice::default_for(name),
         })
         .collect()
 }
@@ -72,11 +85,24 @@ fn set_value(inputs: &mut [CoverFieldInput], name: &str, value: &str) {
         .value = value.to_string();
 }
 
-fn custom(name: &str, value: &str) -> CoverFieldInput {
+fn set_formatting(inputs: &mut [CoverFieldInput], name: &str, choice: CoverFieldFormattingChoice) {
+    inputs
+        .iter_mut()
+        .find(|field| field.name == name)
+        .unwrap_or_else(|| panic!("missing standard input {name}"))
+        .formatting = choice;
+}
+
+fn custom_with(name: &str, value: &str, formatting: CoverFieldFormattingChoice) -> CoverFieldInput {
     CoverFieldInput {
         name: name.to_string(),
         value: value.to_string(),
+        formatting,
     }
+}
+
+fn custom(name: &str, value: &str) -> CoverFieldInput {
+    custom_with(name, value, CoverFieldFormattingChoice::Literal)
 }
 
 fn row<'a>(
@@ -91,7 +117,7 @@ fn row<'a>(
 }
 
 #[test]
-fn panel_state_lists_standard_rows_with_derived_defaults_and_sorted_custom_rows() {
+fn panel_state_lists_standard_rows_with_defaults_formatting_and_sorted_custom_rows() {
     let fixture = Fixture::new(
         Some(METADATA),
         Some(BLURB),
@@ -115,6 +141,7 @@ fn panel_state_lists_standard_rows_with_derived_defaults_and_sorted_custom_rows(
                 row.kind,
                 row.value.as_str(),
                 row.default_value.as_str(),
+                row.formatting.clone(),
             )
         })
         .collect();
@@ -125,28 +152,71 @@ fn panel_state_lists_standard_rows_with_derived_defaults_and_sorted_custom_rows(
                 "Title",
                 CoverFieldKind::Standard,
                 "Override Title",
-                "Synthetic Title"
+                "Synthetic Title",
+                formatting(CoverFieldFormattingChoice::Literal)
             ),
-            ("Series", CoverFieldKind::Standard, "", "Synthetic Series"),
-            ("Volume", CoverFieldKind::Standard, "Cartea VII", "7"),
-            ("SideVolume", CoverFieldKind::Standard, "", "VII"),
-            ("Author", CoverFieldKind::Standard, "", "Synthetic Author"),
+            (
+                "Series",
+                CoverFieldKind::Standard,
+                "",
+                "Synthetic Series",
+                formatting(CoverFieldFormattingChoice::Uppercase)
+            ),
+            (
+                "Volume",
+                CoverFieldKind::Standard,
+                "Cartea VII",
+                "7",
+                formatting(CoverFieldFormattingChoice::Literal)
+            ),
+            (
+                "SideVolume",
+                CoverFieldKind::Standard,
+                "",
+                "VII",
+                formatting(CoverFieldFormattingChoice::Literal)
+            ),
+            (
+                "Author",
+                CoverFieldKind::Standard,
+                "",
+                "Synthetic Author",
+                formatting(CoverFieldFormattingChoice::Literal)
+            ),
             (
                 "Blurb",
                 CoverFieldKind::Standard,
                 "",
-                "Derived blurb.\nSecond line."
+                "Derived blurb.\nSecond line.",
+                formatting(CoverFieldFormattingChoice::Markdown)
             ),
-            ("Alpha", CoverFieldKind::Custom, "One", ""),
-            ("FormatOnly", CoverFieldKind::Custom, "", ""),
+            (
+                "Alpha",
+                CoverFieldKind::Custom,
+                "One",
+                "",
+                formatting(CoverFieldFormattingChoice::Literal)
+            ),
+            (
+                "FormatOnly",
+                CoverFieldKind::Custom,
+                "",
+                "",
+                formatting(CoverFieldFormattingChoice::Lowercase)
+            ),
             (
                 "Tagline",
                 CoverFieldKind::Custom,
                 "First line\nSecond line",
-                ""
+                "",
+                formatting(CoverFieldFormattingChoice::Capitalize)
             ),
         ],
-        "standard rows come first in catalog order with defaults, then custom rows in name order including formatting-only entries"
+        "standard rows carry core formatting views, then custom rows in name order including formatting-only entries"
+    );
+    assert_eq!(
+        state.new_custom_formatting,
+        formatting(CoverFieldFormattingChoice::Literal)
     );
     assert_eq!(
         state.custom_variables,
@@ -193,25 +263,61 @@ fn panel_state_surfaces_malformed_cover_yaml_and_keeps_standard_defaults_for_rep
                 row.kind,
                 row.value.as_str(),
                 row.default_value.as_str(),
+                row.formatting.choice,
             )
         })
         .collect();
     assert_eq!(
         rows,
         [
-            ("Title", CoverFieldKind::Standard, "", "Synthetic Title"),
-            ("Series", CoverFieldKind::Standard, "", "Synthetic Series"),
-            ("Volume", CoverFieldKind::Standard, "", "7"),
-            ("SideVolume", CoverFieldKind::Standard, "", "VII"),
-            ("Author", CoverFieldKind::Standard, "", "Synthetic Author"),
+            (
+                "Title",
+                CoverFieldKind::Standard,
+                "",
+                "Synthetic Title",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "Series",
+                CoverFieldKind::Standard,
+                "",
+                "Synthetic Series",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "Volume",
+                CoverFieldKind::Standard,
+                "",
+                "7",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "SideVolume",
+                CoverFieldKind::Standard,
+                "",
+                "VII",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "Author",
+                CoverFieldKind::Standard,
+                "",
+                "Synthetic Author",
+                CoverFieldFormattingChoice::Literal
+            ),
             (
                 "Blurb",
                 CoverFieldKind::Standard,
                 "",
-                "Derived blurb.\nSecond line."
+                "Derived blurb.\nSecond line.",
+                CoverFieldFormattingChoice::Markdown
             ),
         ],
-        "a broken file still leaves the standard rows and their defaults visible for repair"
+        "a broken file still leaves standard rows, defaults, and default formatting visible for repair"
+    );
+    assert_eq!(
+        state.new_custom_formatting,
+        formatting(CoverFieldFormattingChoice::Literal)
     );
     assert!(state.custom_variables.is_empty());
 }
@@ -223,24 +329,61 @@ fn panel_state_keeps_standard_rows_when_metadata_and_blurb_are_absent() {
     let rows: Vec<_> = state
         .fields
         .iter()
-        .map(|row| (row.name.as_str(), row.kind, row.default_value.as_str()))
+        .map(|row| {
+            (
+                row.name.as_str(),
+                row.kind,
+                row.default_value.as_str(),
+                row.formatting.choice,
+            )
+        })
         .collect();
     assert_eq!(
         rows,
         [
-            ("Title", CoverFieldKind::Standard, ""),
-            ("Series", CoverFieldKind::Standard, ""),
-            ("Volume", CoverFieldKind::Standard, ""),
-            ("SideVolume", CoverFieldKind::Standard, ""),
-            ("Author", CoverFieldKind::Standard, ""),
-            ("Blurb", CoverFieldKind::Standard, ""),
+            (
+                "Title",
+                CoverFieldKind::Standard,
+                "",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "Series",
+                CoverFieldKind::Standard,
+                "",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "Volume",
+                CoverFieldKind::Standard,
+                "",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "SideVolume",
+                CoverFieldKind::Standard,
+                "",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "Author",
+                CoverFieldKind::Standard,
+                "",
+                CoverFieldFormattingChoice::Literal
+            ),
+            (
+                "Blurb",
+                CoverFieldKind::Standard,
+                "",
+                CoverFieldFormattingChoice::Markdown
+            ),
         ]
     );
     assert!(state.custom_variables.is_empty());
 }
 
 #[test]
-fn save_fields_preserves_formatting_clears_blank_standards_and_never_writes_defaults() {
+fn save_fields_applies_explicit_choices_sparse_formatting_and_never_writes_defaults() {
     let fixture = Fixture::new(
         Some(METADATA),
         Some(BLURB),
@@ -257,35 +400,83 @@ fn save_fields_preserves_formatting_clears_blank_standards_and_never_writes_defa
 
     let mut inputs = standard_inputs();
     set_value(&mut inputs, "Title", "New Title\nSecond line");
+    set_formatting(&mut inputs, "Title", CoverFieldFormattingChoice::Uppercase);
     set_value(&mut inputs, "Series", "");
+    set_formatting(&mut inputs, "Series", CoverFieldFormattingChoice::Literal);
     set_value(&mut inputs, "Volume", "Cartea II");
     set_value(&mut inputs, "SideVolume", "   ");
+    set_formatting(
+        &mut inputs,
+        "SideVolume",
+        CoverFieldFormattingChoice::Markdown,
+    );
     set_value(&mut inputs, "Author", "");
+    set_formatting(&mut inputs, "Author", CoverFieldFormattingChoice::Literal);
     set_value(&mut inputs, "Blurb", "New blurb\nwith two lines");
-    inputs.push(custom(" Tagline ", "New Tagline"));
+    set_formatting(&mut inputs, "Blurb", CoverFieldFormattingChoice::Uppercase);
+    inputs.push(custom_with(
+        " Tagline ",
+        "New Tagline",
+        CoverFieldFormattingChoice::Markdown,
+    ));
     inputs.push(custom("Imprint", "Editura"));
-    inputs.push(custom("FormatOnly", ""));
+    inputs.push(custom_with(
+        "FormatOnly",
+        "",
+        CoverFieldFormattingChoice::Uppercase,
+    ));
     inputs.push(custom("", ""));
 
     let state = save_fields(&fixture.book, fixture.workspace(), &inputs).unwrap();
     assert_eq!(row(&state, "Title").value, "New Title\nSecond line");
     assert_eq!(row(&state, "Title").default_value, "Synthetic Title");
+    assert_eq!(
+        row(&state, "Title").formatting,
+        formatting(CoverFieldFormattingChoice::Uppercase)
+    );
     assert_eq!(row(&state, "Series").value, "");
     assert_eq!(row(&state, "Series").default_value, "Synthetic Series");
+    assert_eq!(
+        row(&state, "Series").formatting,
+        formatting(CoverFieldFormattingChoice::Literal)
+    );
     assert_eq!(row(&state, "Volume").value, "Cartea II");
     assert_eq!(row(&state, "Volume").default_value, "7");
     assert_eq!(row(&state, "SideVolume").value, "");
     assert_eq!(row(&state, "SideVolume").default_value, "VII");
+    assert_eq!(
+        row(&state, "SideVolume").formatting,
+        formatting(CoverFieldFormattingChoice::Markdown)
+    );
     assert_eq!(row(&state, "Author").value, "");
-    assert_eq!(row(&state, "Author").default_value, "Synthetic Author");
+    assert_eq!(
+        row(&state, "Author").formatting,
+        formatting(CoverFieldFormattingChoice::Literal)
+    );
     assert_eq!(row(&state, "Blurb").value, "New blurb\nwith two lines");
     assert_eq!(
         row(&state, "Blurb").default_value,
         "Derived blurb.\nSecond line."
     );
+    assert_eq!(
+        row(&state, "Blurb").formatting,
+        formatting(CoverFieldFormattingChoice::Uppercase)
+    );
     assert_eq!(row(&state, "FormatOnly").value, "");
+    assert_eq!(
+        row(&state, "FormatOnly").formatting,
+        formatting(CoverFieldFormattingChoice::Uppercase)
+    );
     assert_eq!(row(&state, "Imprint").value, "Editura");
+    assert_eq!(
+        row(&state, "Imprint").formatting,
+        formatting(CoverFieldFormattingChoice::Literal)
+    );
     assert_eq!(row(&state, "Tagline").value, "New Tagline");
+    assert_eq!(
+        row(&state, "Tagline").formatting,
+        formatting(CoverFieldFormattingChoice::Markdown)
+    );
     assert!(state.fields.iter().all(|row| row.name != "Obsolete"));
     let custom_names: Vec<_> = state
         .fields
@@ -302,25 +493,29 @@ fn save_fields_preserves_formatting_clears_blank_standards_and_never_writes_defa
     assert_eq!(title.style.text_transform, Some(TextTransform::Uppercase));
     assert_eq!(stored.standard_override("Series"), None);
     assert!(stored.get("Series").is_none());
-    assert_eq!(stored.standard_override("Volume"), Some("Cartea II"));
+    let volume = stored.get("Volume").unwrap();
+    assert_eq!(volume.value.as_deref(), Some("Cartea II"));
+    assert_eq!(volume.markdown, None);
+    assert_eq!(volume.style.text_transform, None);
+    assert!(stored.get("SideVolume").is_some());
+    let side_volume = stored.get("SideVolume").unwrap();
+    assert_eq!(side_volume.value, None);
+    assert_eq!(side_volume.markdown, Some(true));
+    assert_eq!(side_volume.style.text_transform, None);
     assert_eq!(stored.standard_override("SideVolume"), None);
     assert_eq!(stored.standard_override("Author"), None);
-    let author = stored.get("Author").unwrap();
-    assert_eq!(author.value, None);
-    assert_eq!(author.markdown, Some(true));
-    assert_eq!(author.style.text_transform, Some(TextTransform::Capitalize));
-    assert_eq!(
-        stored.standard_override("Blurb"),
-        Some("New blurb\nwith two lines")
+    assert!(
+        stored.get("Author").is_none(),
+        "explicit Literal for Author removes the old formatting deviation"
     );
-    assert_eq!(
-        stored.get("Blurb").unwrap().style.text_transform,
-        Some(TextTransform::Lowercase)
-    );
+    let blurb = stored.get("Blurb").unwrap();
+    assert_eq!(blurb.value.as_deref(), Some("New blurb\nwith two lines"));
+    assert_eq!(blurb.markdown, None);
+    assert_eq!(blurb.style.text_transform, Some(TextTransform::Uppercase));
     let tagline = stored.get("Tagline").unwrap();
     assert_eq!(tagline.value.as_deref(), Some("New Tagline"));
     assert_eq!(tagline.markdown, Some(true));
-    assert_eq!(tagline.style.text_transform, Some(TextTransform::Lowercase));
+    assert_eq!(tagline.style.text_transform, None);
     assert_eq!(
         stored
             .get("Imprint")
@@ -328,7 +523,8 @@ fn save_fields_preserves_formatting_clears_blank_standards_and_never_writes_defa
         Some("Editura")
     );
     let format_only = stored.get("FormatOnly").unwrap();
-    assert_eq!(format_only.value.as_deref().unwrap_or_default(), "");
+    assert_eq!(format_only.value.as_deref(), Some(""));
+    assert_eq!(format_only.markdown, Some(true));
     assert_eq!(
         format_only.style.text_transform,
         Some(TextTransform::Uppercase)
@@ -336,7 +532,7 @@ fn save_fields_preserves_formatting_clears_blank_standards_and_never_writes_defa
     assert!(stored.get("Obsolete").is_none());
 
     let text = fs::read_to_string(&fixture.cover_yaml).unwrap();
-    for default in [
+    for stale in [
         "Synthetic Title",
         "Synthetic Series",
         "Synthetic Author",
@@ -347,10 +543,14 @@ fn save_fields_preserves_formatting_clears_blank_standards_and_never_writes_defa
         "Old Blurb",
         "Old Tagline",
         "Gone",
+        "text-transform: lowercase",
+        "text-transform: capitalize",
+        "uppercase: true",
+        "markdown: false",
     ] {
         assert!(
-            !text.contains(default),
-            "saving cover fields must never persist default or stale text {default:?}: {text}"
+            !text.contains(stale),
+            "saving cover fields must never persist default, stale, or boolean formatting {stale:?}: {text}"
         );
     }
     for expected in [
@@ -358,27 +558,30 @@ fn save_fields_preserves_formatting_clears_blank_standards_and_never_writes_defa
         "Cartea II",
         "New blurb",
         "New Tagline",
-        "Imprint",
         "Editura",
         "markdown: true",
         "text-transform: uppercase",
-        "text-transform: lowercase",
-        "text-transform: capitalize",
     ] {
         assert!(text.contains(expected), "missing {expected:?}: {text}");
     }
 
-    // Clearing every standard row and omitting custom rows removes overrides
-    // and custom entries while keeping standard formatting-only entries.
+    // Returning every standard field to blank default choices leaves no
+    // overrides, no custom entries, and no formatting deviations in the file.
     let cleared = save_fields(&fixture.book, fixture.workspace(), &standard_inputs()).unwrap();
     assert_eq!(row(&cleared, "Title").value, "");
     assert_eq!(row(&cleared, "Title").default_value, "Synthetic Title");
-    assert_eq!(row(&cleared, "Volume").value, "");
-    assert_eq!(row(&cleared, "Volume").default_value, "7");
-    assert_eq!(row(&cleared, "SideVolume").default_value, "VII");
     assert_eq!(
-        row(&cleared, "Blurb").default_value,
-        "Derived blurb.\nSecond line."
+        row(&cleared, "Title").formatting,
+        formatting(CoverFieldFormattingChoice::Literal)
+    );
+    assert_eq!(row(&cleared, "Volume").value, "");
+    assert_eq!(
+        row(&cleared, "Volume").formatting,
+        formatting(CoverFieldFormattingChoice::Literal)
+    );
+    assert_eq!(
+        row(&cleared, "Blurb").formatting,
+        formatting(CoverFieldFormattingChoice::Markdown)
     );
     assert!(
         cleared
@@ -386,45 +589,377 @@ fn save_fields_preserves_formatting_clears_blank_standards_and_never_writes_defa
             .iter()
             .all(|row| row.kind == CoverFieldKind::Standard)
     );
+    let cleared_config = cover_fields::load(&fixture.book).unwrap();
+    assert!(
+        cleared_config.is_empty(),
+        "all-default choices and blank values leave an empty cover config: {cleared_config:?}"
+    );
     let cleared_text = fs::read_to_string(&fixture.cover_yaml).unwrap();
-    for default in [
+    for omitted in [
+        "Title",
+        "Series",
+        "Volume",
+        "SideVolume",
+        "Author",
+        "Blurb",
+        "Tagline",
+        "Imprint",
+        "Synthetic",
+        "Derived",
+        "text-transform",
+        "markdown",
+        "uppercase",
+    ] {
+        assert!(
+            !cleared_text.contains(omitted),
+            "cleared save must not retain {omitted:?}: {cleared_text}"
+        );
+    }
+}
+
+#[test]
+fn save_fields_classifies_trimmed_names_and_accepts_padded_standard_and_custom_rows() {
+    let fixture = Fixture::new(
+        Some(METADATA),
+        Some(BLURB),
+        Some("Title: Old Title\nTagline:\n  value: Old Tagline\n  markdown: true\n"),
+    );
+    let mut inputs = standard_inputs();
+    for field in &mut inputs {
+        if field.name == "Title" {
+            field.name = "  Title  ".into();
+            field.value = "New Title".into();
+            field.formatting = CoverFieldFormattingChoice::Markdown;
+        }
+    }
+    inputs.push(custom_with(
+        "  Tagline  ",
+        "New Tagline",
+        CoverFieldFormattingChoice::Uppercase,
+    ));
+    inputs.push(custom("Imprint", "Editura"));
+
+    let state = save_fields(&fixture.book, fixture.workspace(), &inputs).unwrap();
+    assert_eq!(row(&state, "Title").value, "New Title");
+    assert_eq!(row(&state, "Title").default_value, "Synthetic Title");
+    assert_eq!(
+        row(&state, "Title").formatting,
+        formatting(CoverFieldFormattingChoice::Markdown)
+    );
+    assert_eq!(row(&state, "Tagline").value, "New Tagline");
+    assert_eq!(
+        row(&state, "Tagline").formatting,
+        formatting(CoverFieldFormattingChoice::Uppercase)
+    );
+    assert_eq!(row(&state, "Imprint").value, "Editura");
+    let stored = cover_fields::load(&fixture.book).unwrap();
+    let title = stored.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("New Title"));
+    assert_eq!(title.markdown, Some(true));
+    assert_eq!(title.style.text_transform, None);
+    let tagline = stored.get("Tagline").unwrap();
+    assert_eq!(tagline.value.as_deref(), Some("New Tagline"));
+    assert_eq!(tagline.markdown, Some(true));
+    assert_eq!(
+        tagline.style.text_transform,
+        Some(TextTransform::Uppercase),
+        "custom formatting follows the trimmed custom name"
+    );
+    assert_eq!(
+        stored
+            .get("Imprint")
+            .and_then(|entry| entry.value.as_deref()),
+        Some("Editura")
+    );
+    let text = fs::read_to_string(&fixture.cover_yaml).unwrap();
+    assert!(!text.contains("Synthetic Title"));
+    assert!(!text.contains("Old Title"));
+    assert!(!text.contains("Old Tagline"));
+    assert!(!text.contains("uppercase: true"));
+    assert!(text.contains("text-transform: uppercase"));
+}
+
+#[test]
+fn toggle_views_follow_core_policy_and_save_fields_stores_exact_sparse_uppercase() {
+    use CoverFieldFormattingChoice::{Capitalize, Literal, Lowercase, Markdown, Uppercase};
+    let transitions = [
+        (Literal, CoverFieldFormattingToggle::Markdown, Markdown),
+        (Markdown, CoverFieldFormattingToggle::Markdown, Literal),
+        (Uppercase, CoverFieldFormattingToggle::Markdown, Literal),
+        (Lowercase, CoverFieldFormattingToggle::Markdown, Literal),
+        (Capitalize, CoverFieldFormattingToggle::Markdown, Literal),
+        (Literal, CoverFieldFormattingToggle::Uppercase, Uppercase),
+        (Markdown, CoverFieldFormattingToggle::Uppercase, Uppercase),
+        (Lowercase, CoverFieldFormattingToggle::Uppercase, Uppercase),
+        (Capitalize, CoverFieldFormattingToggle::Uppercase, Uppercase),
+        (Uppercase, CoverFieldFormattingToggle::Uppercase, Markdown),
+    ];
+    for (from, toggle, expected) in transitions {
+        assert_eq!(
+            toggle_field_formatting(from, toggle),
+            formatting(expected),
+            "{from:?} + {toggle:?}"
+        );
+    }
+    assert_eq!(
+        formatting(Uppercase),
+        CoverFieldFormattingView {
+            choice: Uppercase,
+            markdown: true,
+            uppercase: true,
+        }
+    );
+
+    let fixture = Fixture::new(Some(METADATA), Some(BLURB), None);
+    let mut inputs = standard_inputs();
+    set_value(&mut inputs, "Title", "Cover title");
+    set_formatting(&mut inputs, "Title", Uppercase);
+    set_formatting(&mut inputs, "Blurb", Uppercase);
+    set_formatting(&mut inputs, "Volume", Markdown);
+    inputs.push(custom_with("Tagline", "Night", Markdown));
+    inputs.push(custom_with("Upper", "Shout", Uppercase));
+    inputs.push(custom_with("Plain", "Literal", Literal));
+    inputs.push(custom_with("Lower", "low", Lowercase));
+    inputs.push(custom_with("Cap", "cap", Capitalize));
+    inputs.push(custom_with("BlankNamed", "", Literal));
+
+    let state = save_fields(&fixture.book, fixture.workspace(), &inputs).unwrap();
+    assert_eq!(row(&state, "Title").value, "Cover title");
+    assert_eq!(row(&state, "Title").formatting, formatting(Uppercase));
+    assert_eq!(row(&state, "Blurb").formatting, formatting(Uppercase));
+    assert_eq!(row(&state, "Volume").formatting, formatting(Markdown));
+    assert_eq!(row(&state, "Tagline").formatting, formatting(Markdown));
+    assert_eq!(row(&state, "Upper").formatting, formatting(Uppercase));
+    assert_eq!(row(&state, "Lower").formatting, formatting(Lowercase));
+    assert_eq!(row(&state, "Cap").formatting, formatting(Capitalize));
+    assert_eq!(row(&state, "Plain").formatting, formatting(Literal));
+    assert_eq!(row(&state, "BlankNamed").formatting, formatting(Literal));
+
+    let stored = cover_fields::load(&fixture.book).unwrap();
+    let title = stored.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("Cover title"));
+    assert_eq!(title.markdown, Some(true));
+    assert_eq!(title.style.text_transform, Some(TextTransform::Uppercase));
+    let blurb = stored.get("Blurb").unwrap();
+    assert_eq!(blurb.value, None);
+    assert_eq!(
+        blurb.markdown, None,
+        "Blurb's default markdown on is omitted; only uppercase style is stored"
+    );
+    assert_eq!(blurb.style.text_transform, Some(TextTransform::Uppercase));
+    let volume = stored.get("Volume").unwrap();
+    assert_eq!(volume.value, None);
+    assert_eq!(volume.markdown, Some(true));
+    assert_eq!(volume.style.text_transform, None);
+    assert!(stored.get("Series").is_none());
+    assert!(stored.get("SideVolume").is_none());
+    assert!(stored.get("Author").is_none());
+    for (name, expected_markdown, expected_transform) in [
+        ("Tagline", Some(true), None),
+        ("Upper", Some(true), Some(TextTransform::Uppercase)),
+        ("Plain", None, None),
+        ("Lower", Some(true), Some(TextTransform::Lowercase)),
+        ("Cap", Some(true), Some(TextTransform::Capitalize)),
+    ] {
+        let entry = stored.get(name).unwrap();
+        assert_eq!(entry.markdown, expected_markdown, "{name} markdown");
+        assert_eq!(
+            entry.style.text_transform, expected_transform,
+            "{name} transform"
+        );
+    }
+    assert_eq!(stored.get("BlankNamed").unwrap().value.as_deref(), Some(""));
+
+    let text = fs::read_to_string(&fixture.cover_yaml).unwrap();
+    assert!(text.contains("text-transform: uppercase"), "{text}");
+    assert!(text.contains("text-transform: lowercase"), "{text}");
+    assert!(text.contains("text-transform: capitalize"), "{text}");
+    assert!(text.contains("markdown: true"), "{text}");
+    for forbidden in [
+        "uppercase: true",
+        "markdown: false",
         "Synthetic Title",
         "Synthetic Series",
         "Synthetic Author",
         "Derived blurb",
-        "New Title",
-        "New blurb",
-        "New Tagline",
-        "Cartea II",
+        "VII",
     ] {
         assert!(
-            !cleared_text.contains(default),
-            "cleared save must not write default or stale text {default:?}: {cleared_text}"
+            !text.contains(forbidden),
+            "unexpected boolean/default storage {forbidden:?}: {text}"
         );
     }
-    assert!(cleared_text.contains("text-transform: uppercase"));
-    assert!(cleared_text.contains("text-transform: lowercase"));
-    assert!(cleared_text.contains("text-transform: capitalize"));
-    let cleared_config = cover_fields::load(&fixture.book).unwrap();
-    for name in STANDARD_COVER_FIELDS {
-        assert_eq!(
-            cleared_config.standard_override(name),
-            None,
-            "{name} must have no override after a blank save"
-        );
-    }
-    assert!(cleared_config.custom_entries().next().is_none());
-    let title = cleared_config.get("Title").unwrap();
-    assert_eq!(title.value, None);
+
+    // Uppercase off leaves Markdown on; a blank Blurb returns to its default
+    // and leaves the file. Then Markdown off is literal and removes formatting.
+    let mut after_upper_off = standard_inputs();
+    set_value(&mut after_upper_off, "Title", "Cover title");
+    set_formatting(
+        &mut after_upper_off,
+        "Title",
+        Uppercase.toggled(CoverFieldFormattingToggle::Uppercase),
+    );
+    set_formatting(
+        &mut after_upper_off,
+        "Blurb",
+        Uppercase.toggled(CoverFieldFormattingToggle::Uppercase),
+    );
+    set_formatting(&mut after_upper_off, "Volume", Markdown);
+    after_upper_off.push(custom_with("Tagline", "Night", Markdown));
+    after_upper_off.push(custom_with("Upper", "Shout", Uppercase));
+    let after = save_fields(&fixture.book, fixture.workspace(), &after_upper_off).unwrap();
+    assert_eq!(row(&after, "Title").formatting, formatting(Markdown));
+    assert_eq!(row(&after, "Blurb").formatting, formatting(Markdown));
+    let stored_after = cover_fields::load(&fixture.book).unwrap();
+    let title = stored_after.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("Cover title"));
     assert_eq!(title.markdown, Some(true));
-    assert_eq!(title.style.text_transform, Some(TextTransform::Uppercase));
-    let author = cleared_config.get("Author").unwrap();
-    assert_eq!(author.value, None);
-    assert_eq!(author.markdown, Some(true));
-    assert_eq!(author.style.text_transform, Some(TextTransform::Capitalize));
-    let blurb = cleared_config.get("Blurb").unwrap();
-    assert_eq!(blurb.value, None);
-    assert_eq!(blurb.style.text_transform, Some(TextTransform::Lowercase));
+    assert_eq!(title.style.text_transform, None);
+    assert!(
+        stored_after.get("Blurb").is_none(),
+        "blank Blurb with default Markdown formatting leaves no entry"
+    );
+    assert!(stored_after.get("Upper").is_some());
+
+    let mut literal = after_upper_off.clone();
+    set_formatting(
+        &mut literal,
+        "Title",
+        Markdown.toggled(CoverFieldFormattingToggle::Markdown),
+    );
+    let saved_literal = save_fields(&fixture.book, fixture.workspace(), &literal).unwrap();
+    assert_eq!(row(&saved_literal, "Title").formatting, formatting(Literal));
+    let stored_literal = cover_fields::load(&fixture.book).unwrap();
+    let title = stored_literal.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("Cover title"));
+    assert_eq!(title.markdown, None);
+    assert_eq!(title.style.text_transform, None);
+
+    set_value(&mut literal, "Title", "");
+    let cleared = save_fields(&fixture.book, fixture.workspace(), &literal).unwrap();
+    assert_eq!(row(&cleared, "Title").value, "");
+    assert_eq!(row(&cleared, "Title").formatting, formatting(Literal));
+    assert!(
+        cover_fields::load(&fixture.book)
+            .unwrap()
+            .get("Title")
+            .is_none(),
+        "blank literal Title, matching the default, leaves no entry"
+    );
+}
+
+#[test]
+fn hand_edited_lowercase_and_capitalize_choices_survive_until_toggled() {
+    let fixture = Fixture::new(
+        Some(METADATA),
+        Some(BLURB),
+        Some(
+            "Title:\n  value: Hand Title\n  style:\n    text-transform: capitalize\n\
+             Series:\n  value: Hand Series\n  style:\n    text-transform: lowercase\n",
+        ),
+    );
+    let state = panel_state(&fixture.book, fixture.workspace()).unwrap();
+    assert_eq!(
+        row(&state, "Title").formatting,
+        formatting(CoverFieldFormattingChoice::Capitalize)
+    );
+    assert_eq!(
+        row(&state, "Series").formatting,
+        formatting(CoverFieldFormattingChoice::Lowercase)
+    );
+    assert_eq!(
+        row(&state, "Blurb").formatting,
+        formatting(CoverFieldFormattingChoice::Markdown)
+    );
+
+    let mut inputs = standard_inputs();
+    set_value(&mut inputs, "Title", "Hand Title");
+    set_formatting(&mut inputs, "Title", CoverFieldFormattingChoice::Capitalize);
+    set_value(&mut inputs, "Series", "Hand Series");
+    set_formatting(&mut inputs, "Series", CoverFieldFormattingChoice::Lowercase);
+    let saved = save_fields(&fixture.book, fixture.workspace(), &inputs).unwrap();
+    assert_eq!(
+        row(&saved, "Title").formatting,
+        formatting(CoverFieldFormattingChoice::Capitalize)
+    );
+    assert_eq!(
+        row(&saved, "Series").formatting,
+        formatting(CoverFieldFormattingChoice::Lowercase)
+    );
+    let stored = cover_fields::load(&fixture.book).unwrap();
+    assert_eq!(
+        stored.get("Title").unwrap().style.text_transform,
+        Some(TextTransform::Capitalize)
+    );
+    assert_eq!(
+        stored.get("Series").unwrap().style.text_transform,
+        Some(TextTransform::Lowercase)
+    );
+    let text = fs::read_to_string(&fixture.cover_yaml).unwrap();
+    assert!(text.contains("text-transform: capitalize"), "{text}");
+    assert!(text.contains("text-transform: lowercase"), "{text}");
+    assert!(!text.contains("text-transform: uppercase"), "{text}");
+
+    let upper = toggle_field_formatting(
+        CoverFieldFormattingChoice::Lowercase,
+        CoverFieldFormattingToggle::Uppercase,
+    );
+    assert_eq!(upper, formatting(CoverFieldFormattingChoice::Uppercase));
+    inputs
+        .iter_mut()
+        .find(|field| field.name == "Series")
+        .unwrap()
+        .formatting = upper.choice;
+    let saved_upper = save_fields(&fixture.book, fixture.workspace(), &inputs).unwrap();
+    assert_eq!(
+        row(&saved_upper, "Series").formatting,
+        formatting(CoverFieldFormattingChoice::Uppercase)
+    );
+    let stored_upper = cover_fields::load(&fixture.book).unwrap();
+    assert_eq!(
+        stored_upper.get("Series").unwrap().style.text_transform,
+        Some(TextTransform::Uppercase)
+    );
+    assert_eq!(stored_upper.get("Series").unwrap().markdown, Some(true));
+    let upper_text = fs::read_to_string(&fixture.cover_yaml).unwrap();
+    assert!(
+        !upper_text.contains("text-transform: lowercase"),
+        "{upper_text}"
+    );
+    assert!(
+        upper_text.contains("text-transform: capitalize"),
+        "{upper_text}"
+    );
+    assert!(
+        upper_text.contains("text-transform: uppercase"),
+        "{upper_text}"
+    );
+
+    let literal = toggle_field_formatting(
+        CoverFieldFormattingChoice::Capitalize,
+        CoverFieldFormattingToggle::Markdown,
+    );
+    assert_eq!(literal, formatting(CoverFieldFormattingChoice::Literal));
+    inputs
+        .iter_mut()
+        .find(|field| field.name == "Title")
+        .unwrap()
+        .formatting = literal.choice;
+    let saved_literal = save_fields(&fixture.book, fixture.workspace(), &inputs).unwrap();
+    assert_eq!(
+        row(&saved_literal, "Title").formatting,
+        formatting(CoverFieldFormattingChoice::Literal)
+    );
+    let stored_literal = cover_fields::load(&fixture.book).unwrap();
+    let title = stored_literal.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("Hand Title"));
+    assert_eq!(title.markdown, None);
+    assert_eq!(title.style.text_transform, None);
+    let final_text = fs::read_to_string(&fixture.cover_yaml).unwrap();
+    assert!(
+        !final_text.contains("text-transform: capitalize"),
+        "{final_text}"
+    );
 }
 
 #[test]
@@ -514,53 +1049,6 @@ fn save_fields_refuses_incomplete_duplicate_and_invalid_rows_without_writing() {
         failure.message
     );
     assert_eq!(fs::read(&malformed.cover_yaml).unwrap(), malformed_before);
-}
-
-#[test]
-fn save_fields_classifies_trimmed_names_and_accepts_padded_standard_and_custom_rows() {
-    let fixture = Fixture::new(
-        Some(METADATA),
-        Some(BLURB),
-        Some("Title: Old Title\nTagline:\n  value: Old Tagline\n  markdown: true\n"),
-    );
-    let mut inputs = standard_inputs();
-    for field in &mut inputs {
-        if field.name == "Title" {
-            field.name = "  Title  ".into();
-            field.value = "New Title".into();
-        }
-    }
-    inputs.push(custom("  Tagline  ", "New Tagline"));
-    inputs.push(custom("Imprint", "Editura"));
-
-    let state = save_fields(&fixture.book, fixture.workspace(), &inputs).unwrap();
-    assert_eq!(row(&state, "Title").value, "New Title");
-    assert_eq!(row(&state, "Title").default_value, "Synthetic Title");
-    assert_eq!(row(&state, "Tagline").value, "New Tagline");
-    assert_eq!(row(&state, "Imprint").value, "Editura");
-    let stored = cover_fields::load(&fixture.book).unwrap();
-    assert_eq!(
-        stored.standard_override("Title"),
-        Some("New Title"),
-        "the core classifies trimmed standard names without a presentation kind"
-    );
-    let tagline = stored.get("Tagline").unwrap();
-    assert_eq!(tagline.value.as_deref(), Some("New Tagline"));
-    assert_eq!(
-        tagline.markdown,
-        Some(true),
-        "custom formatting follows the trimmed custom name"
-    );
-    assert_eq!(
-        stored
-            .get("Imprint")
-            .and_then(|entry| entry.value.as_deref()),
-        Some("Editura")
-    );
-    let text = fs::read_to_string(&fixture.cover_yaml).unwrap();
-    assert!(!text.contains("Synthetic Title"));
-    assert!(!text.contains("Old Title"));
-    assert!(!text.contains("Old Tagline"));
 }
 
 #[test]

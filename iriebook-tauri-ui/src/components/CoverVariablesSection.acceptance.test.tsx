@@ -4,10 +4,19 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { CoverFieldFormattingChoice } from "../bindings";
 import {
   CoverVariablesSection,
   type CoverFieldRow,
 } from "./CoverVariablesSection";
+
+function formatting(choice: CoverFieldFormattingChoice) {
+  return {
+    choice,
+    markdown: choice !== "literal",
+    uppercase: choice === "uppercase",
+  };
+}
 
 const fields: CoverFieldRow[] = [
   {
@@ -16,6 +25,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "",
     defaultValue: "Synthetic Title",
+    formatting: formatting("literal"),
   },
   {
     id: "custom-1",
@@ -23,6 +33,7 @@ const fields: CoverFieldRow[] = [
     kind: "custom",
     value: "A quiet harbour",
     defaultValue: "",
+    formatting: formatting("uppercase"),
   },
   {
     id: "custom-2",
@@ -30,6 +41,7 @@ const fields: CoverFieldRow[] = [
     kind: "custom",
     value: "Cartea I",
     defaultValue: "",
+    formatting: formatting("literal"),
   },
 ];
 
@@ -43,6 +55,7 @@ function renderSection(busy = false) {
     onSave: vi.fn(),
     onUpdateName: vi.fn(),
     onUpdateValue: vi.fn(),
+    onToggleFormatting: vi.fn(),
     onRemove: vi.fn(),
     onOpenFile: vi.fn(),
     onReload: vi.fn(),

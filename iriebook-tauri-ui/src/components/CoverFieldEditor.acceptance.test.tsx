@@ -1,7 +1,8 @@
 //! Acceptance for the Cover fields editor presentation contract: standard
 //! binding rows with read-only names and watermark defaults, read-only
-//! single-line ellipsis previews, the pencil's multiline popup, custom row
-//! editing/removal, and locked/repairable states.
+//! single-line ellipsis previews, the pencil's multiline popup with core-owned
+//! Markdown/Uppercase switches, custom row editing/removal, and locked or
+//! repairable states.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,10 +13,19 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { CoverFieldFormattingChoice } from "../bindings";
 import {
   CoverVariablesSection,
   type CoverFieldRow,
 } from "./CoverVariablesSection";
+
+function formatting(choice: CoverFieldFormattingChoice) {
+  return {
+    choice,
+    markdown: choice !== "literal",
+    uppercase: choice === "uppercase",
+  };
+}
 
 const fields: CoverFieldRow[] = [
   {
@@ -24,6 +34,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "",
     defaultValue: "Synthetic Title",
+    formatting: formatting("literal"),
   },
   {
     id: "standard-Series",
@@ -31,6 +42,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "Override Series",
     defaultValue: "Synthetic Series",
+    formatting: formatting("uppercase"),
   },
   {
     id: "standard-Volume",
@@ -38,6 +50,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "",
     defaultValue: "7",
+    formatting: formatting("lowercase"),
   },
   {
     id: "standard-SideVolume",
@@ -45,6 +58,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "",
     defaultValue: "VII",
+    formatting: formatting("capitalize"),
   },
   {
     id: "standard-Author",
@@ -52,6 +66,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "",
     defaultValue: "Synthetic Author",
+    formatting: formatting("literal"),
   },
   {
     id: "standard-Blurb",
@@ -59,6 +74,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "Line one\nLine two",
     defaultValue: "Derived blurb.\nSecond line.",
+    formatting: formatting("markdown"),
   },
   {
     id: "custom-1",
@@ -66,6 +82,7 @@ const fields: CoverFieldRow[] = [
     kind: "custom",
     value: "A quiet harbour\nat dusk",
     defaultValue: "",
+    formatting: formatting("uppercase"),
   },
   {
     id: "custom-2",
@@ -73,6 +90,7 @@ const fields: CoverFieldRow[] = [
     kind: "custom",
     value: "",
     defaultValue: "",
+    formatting: formatting("literal"),
   },
 ];
 
@@ -93,6 +111,7 @@ function setup(
     onSave: vi.fn(),
     onUpdateName: vi.fn(),
     onUpdateValue: vi.fn(),
+    onToggleFormatting: vi.fn(),
     onRemove: vi.fn(),
     onOpenFile: vi.fn(),
     onReload: vi.fn(),
@@ -261,6 +280,72 @@ describe("Cover fields editor acceptance", () => {
     expect(screen.queryByTestId("cover-field-popup")).not.toBeInTheDocument();
   });
 
+  it("shows core-owned Markdown and Uppercase switches and reports toggle intents", async () => {
+    const user = userEvent.setup();
+    const { props, view } = setup();
+
+    await user.click(screen.getByTestId("cover-field-pencil-standard-Title"));
+    const panel = screen.getByTestId("cover-field-formatting");
+    expect(panel).toHaveTextContent("cover.variables.formatting");
+    expect(panel).toHaveTextContent("cover.variables.markdownHint");
+    expect(panel).toHaveTextContent("cover.variables.uppercaseHint");
+    const markdown = screen.getByTestId("cover-field-popup-markdown");
+    const uppercase = screen.getByTestId("cover-field-popup-uppercase");
+    expect(markdown).toHaveAttribute("role", "switch");
+    expect(uppercase).toHaveAttribute("role", "switch");
+    expect(markdown).toHaveAccessibleName("cover.variables.markdown");
+    expect(uppercase).toHaveAccessibleName("cover.variables.uppercase");
+    expect(markdown).not.toBeChecked();
+    expect(uppercase).not.toBeChecked();
+
+    await user.click(markdown);
+    expect(props.onToggleFormatting).toHaveBeenCalledWith(
+      "standard-Title",
+      "markdown"
+    );
+    await user.click(uppercase);
+    expect(props.onToggleFormatting).toHaveBeenCalledWith(
+      "standard-Title",
+      "uppercase"
+    );
+
+    // Presentation reflects the core-returned view, including the coupled
+    // Markdown+Uppercase state; it never derives it locally.
+    view.rerender(
+      <CoverVariablesSection
+        {...props}
+        fields={fields.map((field) =>
+          field.id === "standard-Title"
+            ? { ...field, formatting: formatting("uppercase") }
+            : field
+        )}
+      />
+    );
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).toBeChecked();
+
+    // Lowercase/capitalize views keep Uppercase off while Markdown is on.
+    await user.click(screen.getByTestId("cover-field-popup-done"));
+    await user.click(screen.getByTestId("cover-field-pencil-standard-Volume"));
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
+    await user.click(screen.getByTestId("cover-field-popup-done"));
+
+    await user.click(screen.getByTestId("cover-field-pencil-custom-1"));
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).toBeChecked();
+    await user.click(screen.getByTestId("cover-field-popup-uppercase"));
+    expect(props.onToggleFormatting).toHaveBeenCalledWith(
+      "custom-1",
+      "uppercase"
+    );
+    await user.click(screen.getByTestId("cover-field-popup-markdown"));
+    expect(props.onToggleFormatting).toHaveBeenCalledWith(
+      "custom-1",
+      "markdown"
+    );
+  });
+
   it("edits custom names, removes custom rows, adds rows, and reflects dirty save state", async () => {
     const user = userEvent.setup();
     const { props, view } = setup();
@@ -287,6 +372,7 @@ describe("Cover fields editor acceptance", () => {
         kind: "custom",
         value: "",
         defaultValue: "",
+        formatting: formatting("literal"),
       },
     ];
     view.rerender(
@@ -312,7 +398,7 @@ describe("Cover fields editor acceptance", () => {
     expect(props.onSave).toHaveBeenCalledTimes(1);
   });
 
-  it("locks editing controls while busy and keeps the repair escape hatch on error", async () => {
+  it("locks editing controls and switches while busy or invalid and keeps the repair escape hatch", async () => {
     const user = userEvent.setup();
     const busy = setup({ busy: true, dirty: true });
     expect(screen.getByTestId("cover-variables-dirty")).toBeInTheDocument();
@@ -333,10 +419,27 @@ describe("Cover fields editor acceptance", () => {
     expect(busy.props.onSave).not.toHaveBeenCalled();
     cleanup();
 
-    const errored = setup({
-      error: "cover.yaml is invalid",
-      dirty: true,
-    });
+    const active = setup();
+    await user.click(screen.getByTestId("cover-field-pencil-standard-Title"));
+    active.view.rerender(
+      <CoverVariablesSection
+        {...active.props}
+        dirty={true}
+        busy={true}
+      />
+    );
+    expect(screen.getByTestId("cover-field-popup-value")).toBeDisabled();
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeDisabled();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).toBeDisabled();
+    await user.click(screen.getByTestId("cover-field-popup-done"));
+
+    active.view.rerender(
+      <CoverVariablesSection
+        {...active.props}
+        dirty={true}
+        error="cover.yaml is invalid"
+      />
+    );
     expect(screen.getByTestId("cover-variables-error")).toHaveTextContent(
       "cover.yaml is invalid"
     );
@@ -354,8 +457,8 @@ describe("Cover fields editor acceptance", () => {
     expect(screen.getByTestId("cover-field-remove-custom-1")).toBeDisabled();
 
     await user.click(screen.getByTestId("cover-variables-open"));
-    expect(errored.props.onOpenFile).toHaveBeenCalledTimes(1);
+    expect(active.props.onOpenFile).toHaveBeenCalledTimes(1);
     await user.click(screen.getByTestId("cover-variables-reload"));
-    expect(errored.props.onReload).toHaveBeenCalledTimes(1);
+    expect(active.props.onReload).toHaveBeenCalledTimes(1);
   });
 });
