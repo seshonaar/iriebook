@@ -78,9 +78,10 @@ colour, size, or text-transform spans fail with the paragraph number. Fields
 with markdown off — including Blurb when disabled in `cover.yaml` — are literal:
 brackets and markup-like characters are ordinary text and are not parsed.
 
-Translation validation uses the edition's effective `cover.yaml` formatting
-during acceptance and metadata refresh. It also refuses to empty a field that
-had a source value. Deleting a translation is not the same as translating it.
+Editorial-state validation, metadata acceptance, and metadata refresh all use
+the edition's effective `cover.yaml` formatting. Validation also refuses to
+empty a field that had a source value. Deleting a translation is not the same
+as translating it.
 
 ## Lifecycle
 
