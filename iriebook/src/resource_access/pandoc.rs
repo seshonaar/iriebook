@@ -492,7 +492,7 @@ fn write_pdf_latex_header(
   {{\par\endgroup}}
 
 \newenvironment{{irieCopyrightDisclaimer}}
-  {{\par\small\setlength{{\parindent}}{{0pt}}\setlength{{\parskip}}{{0.5em}}}}
+  {{\par\small\setlength{{\parindent}}{{0pt}}\setlength{{\parskip}}{{0.75em}}}}
   {{\par}}
 
 \makeatletter

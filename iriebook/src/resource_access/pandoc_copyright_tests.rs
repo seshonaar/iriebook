@@ -24,7 +24,7 @@ fn pdf_copyright_disclaimer_declares_paragraph_spacing() {
         .expect("end of copyright environment");
     let block = &block[..end];
     assert!(
-        block.contains("\\setlength{\\parskip}{0.5em}"),
+        block.contains("\\setlength{\\parskip}{0.75em}"),
         "disclaimer must give paragraphs a visible gap:\n{block}"
     );
 }
