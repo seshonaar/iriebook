@@ -964,9 +964,9 @@ fn printer_bleed_controls_the_wrap_page_box() {
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
-fn cover_yaml_volume_display_and_scalars_reach_the_merge() {
+fn cover_yaml_standard_override_and_scalars_reach_the_merge() {
     let root = tempfile::tempdir().unwrap();
-    let book_path = book(root.path(), "cover-yaml-display");
+    let book_path = book(root.path(), "cover-yaml-standard");
     let folder = book_path.parent().unwrap();
     fs::write(
         folder.join("metadata.yaml"),
@@ -975,39 +975,50 @@ fn cover_yaml_volume_display_and_scalars_reach_the_merge() {
     .unwrap();
     fs::write(
         folder.join("cover.yaml"),
-        "VolumeDisplay: CARTEA I\nTagline: Night\n",
+        "Volume: CARTEA I\nTagline: Night\n",
     )
     .unwrap();
 
-    let extras = iriebook::resource_access::cover_fields::load(&book_path).unwrap();
+    let config = iriebook::resource_access::cover_fields::load(&book_path).unwrap();
     assert_eq!(
-        extras.get("VolumeDisplay").map(String::as_str),
+        config
+            .get("Volume")
+            .and_then(|entry| entry.value.as_deref()),
         Some("CARTEA I")
     );
-    assert_eq!(extras.get("Tagline").map(String::as_str), Some("Night"));
+    assert_eq!(
+        config
+            .get("Tagline")
+            .and_then(|entry| entry.value.as_deref()),
+        Some("Night")
+    );
+    assert!(
+        config.get("SideVolume").is_none(),
+        "SideVolume uses its metadata default when not in cover.yaml"
+    );
 
     let metadata = iriebook::resource_access::file::load_metadata(&book_path)
         .unwrap()
         .unwrap();
     let blurb = iriebook::resource_access::file::load_blurb(&book_path).unwrap();
-    let merge = CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras);
+    let merge = CoverMergeFields::from_metadata_with_config(&metadata, blurb, &config);
     assert_eq!(
         merge.volume,
-        Some("3".to_string()),
-        "the raw volume stays available"
+        Some("CARTEA I".to_string()),
+        "the standard Volume override wins"
     );
     assert_eq!(
-        merge.volume_display(),
-        "CARTEA I",
-        "VolumeDisplay wins the volume line"
+        merge.side_volume.as_deref(),
+        Some("III"),
+        "SideVolume keeps the metadata Roman numeral default independently of Volume"
     );
     assert_eq!(
         merge.extras.get("Tagline").map(String::as_str),
         Some("Night"),
-        "an extra scalar reaches the merge"
+        "a non-standard scalar reaches the merge"
     );
 
-    // The design binds <<VolumeDisplay>>; the front still renders at 864x1296.
+    // The design binds <<Volume>>; the front still renders at 864x1296.
     let workflow = associate(&book_path);
     let preview = preview_front(&workflow, &book_path).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
@@ -1025,16 +1036,21 @@ fn cover_yaml_absent_falls_back_to_the_raw_volume() {
     )
     .unwrap();
 
-    let extras = iriebook::resource_access::cover_fields::load(&book_path).unwrap();
-    assert!(extras.is_empty(), "no cover.yaml means no extras");
+    let config = iriebook::resource_access::cover_fields::load(&book_path).unwrap();
+    assert!(config.is_empty(), "no cover.yaml means no overrides");
     let metadata = iriebook::resource_access::file::load_metadata(&book_path)
         .unwrap()
         .unwrap();
-    let merge = CoverMergeFields::from_metadata(&metadata, None).with_extras(extras);
+    let merge = CoverMergeFields::from_metadata_with_config(&metadata, None, &config);
     assert_eq!(
-        merge.volume_display(),
-        "3",
-        "without cover.yaml the raw volume is used"
+        merge.volume.as_deref(),
+        Some("3"),
+        "without cover.yaml the raw metadata volume is used"
+    );
+    assert_eq!(
+        merge.side_volume.as_deref(),
+        Some("III"),
+        "without cover.yaml SideVolume default Romanises the metadata volume"
     );
 }
 
@@ -1043,8 +1059,23 @@ fn cover_yaml_absent_falls_back_to_the_raw_volume() {
 fn cover_yaml_reserved_nested_and_invalid_keys_refuse_without_writes() {
     let root = tempfile::tempdir().unwrap();
     let cases = [
-        ("Title: Shadow\n", "reserved"),
-        ("Tagline:\n  nested: value\n", "scalar"),
+        ("FrontArtwork: Shadow\n", "reserved"),
+        ("WrapArtwork: Shadow\n", "reserved"),
+        ("ISBNBarcode: Shadow\n", "reserved"),
+        ("Tagline:\n  nested: value\n", "unknown entry key"),
+        ("Title:\n  override: value\n", "unknown entry key"),
+        (
+            "Title:\n  style:\n    color: red\n",
+            "unsupported style property",
+        ),
+        (
+            "Title:\n  style:\n    text-transform: shout\n",
+            "text-transform",
+        ),
+        (
+            "Title:\n  markdown: false\n  style:\n    text-transform: uppercase\n",
+            "cannot disable markdown",
+        ),
         ("Bad Key!: x\n", "letters"),
         ("1Bad: x\n", "start with a letter"),
         ("- a\n- b\n", "mapping"),
@@ -1093,20 +1124,20 @@ fn editing_cover_yaml_marks_the_export_out_of_date() {
     let workflow = associate(&book_path);
     let state = || book_state(&book_path).unwrap().export_state;
 
-    fs::write(&cover_yaml, "VolumeDisplay: CARTEA I\nTagline: Night\n").unwrap();
+    fs::write(&cover_yaml, "Volume: CARTEA I\nTagline: Night\n").unwrap();
     export_wrap(&workflow, &book_path, 320).expect("export the wrap");
     assert_eq!(state(), "current", "a fresh export must be current");
 
-    fs::write(&cover_yaml, "VolumeDisplay: CARTEA II\nTagline: Night\n").unwrap();
+    fs::write(&cover_yaml, "Volume: CARTEA II\nTagline: Night\n").unwrap();
     assert_eq!(
         state(),
         "out_of_date",
-        "editing VolumeDisplay must stale the export"
+        "editing Volume must stale the export"
     );
     export_wrap(&workflow, &book_path, 320).unwrap();
     assert_eq!(state(), "current");
 
-    fs::write(&cover_yaml, "VolumeDisplay: CARTEA II\nTagline: Dusk\n").unwrap();
+    fs::write(&cover_yaml, "Volume: CARTEA II\nTagline: Dusk\n").unwrap();
     assert_eq!(
         state(),
         "out_of_date",

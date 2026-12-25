@@ -5,9 +5,9 @@
 //! 96472ac authors one bottom-anchored story:
 //!
 //! ```text
-//! <<VolumeDisplay>>   Volume Shadow
-//! <<VolumeDisplay>>   Volume
-//! <<Title>>           Title
+//! <<Volume>>   Volume Shadow
+//! <<Volume>>   Volume
+//! <<Title>>    Title
 //! ```
 //!
 //! The rows here render the real wrap and locate the gold bands on the solid
@@ -121,7 +121,13 @@ fn setup_input() -> CoverSetupInput {
 }
 
 /// Render the wrap for a book with `title` and a `CARTEA I` volume line.
-fn render_wrap(workspace: &Path, design: &str, tag: &str, title: &str) -> (PathBuf, PathBuf) {
+fn render_wrap(
+    workspace: &Path,
+    design: &str,
+    tag: &str,
+    title: &str,
+    cover_yaml: &str,
+) -> (PathBuf, PathBuf) {
     let folder = workspace.join(tag);
     fs::create_dir_all(&folder).unwrap();
     fs::write(
@@ -134,7 +140,7 @@ fn render_wrap(workspace: &Path, design: &str, tag: &str, title: &str) -> (PathB
         format!("title: {title}\nauthor: Cover Acceptance\nlanguage: ro\n"),
     )
     .unwrap();
-    fs::write(folder.join("cover.yaml"), "VolumeDisplay: CARTEA I\n").unwrap();
+    fs::write(folder.join("cover.yaml"), cover_yaml).unwrap();
     fs::copy(fixture("book-front.jpg"), folder.join("cover-art.jpg")).unwrap();
     fs::copy(fixture("book-wrap.jpg"), folder.join("cover-wrap.jpg")).unwrap();
 
@@ -332,8 +338,20 @@ fn one_and_two_line_titles_keep_the_volume_above_the_title() {
     let workspace = root.path();
     install_starter(workspace, "fresh-starter");
 
-    let (one_pdf, _) = render_wrap(workspace, "fresh-starter", "one-line", "Harbour");
-    let (two_pdf, _) = render_wrap(workspace, "fresh-starter", "two-line", "Harbour Ledger");
+    let (one_pdf, _) = render_wrap(
+        workspace,
+        "fresh-starter",
+        "one-line",
+        "Harbour",
+        "Volume: CARTEA I\n",
+    );
+    let (two_pdf, _) = render_wrap(
+        workspace,
+        "fresh-starter",
+        "two-line",
+        "Harbour Ledger",
+        "Volume: CARTEA I\n",
+    );
 
     let one_words = volume_words(&one_pdf);
     let one = front_gold_layout(&one_pdf, "one-line");
@@ -389,14 +407,27 @@ fn a_regressed_design_overlaps_and_reset_to_default_repairs_it() {
     install_design_file(workspace, "legacy", &regressed);
 
     // One-line title: the volume line and the title are already apart.
-    let (old_one_pdf, _) = render_wrap(workspace, "legacy", "regressed-one", "Harbour");
+    let legacy_fields = "VolumeDisplay: CARTEA I\nSideVolumeDisplay: I\n";
+    let (old_one_pdf, _) = render_wrap(
+        workspace,
+        "legacy",
+        "regressed-one",
+        "Harbour",
+        legacy_fields,
+    );
     let old_one = front_gold_layout(&old_one_pdf, "regressed-one");
     assert_eq!(old_one.titles.len(), 1);
     assert_no_overlap("regressed one-line", &old_one);
     let (old_title_top, old_gap) = title_author_gap(&old_one);
 
     // Two-line title: the separate fixed volume frame sits behind the title.
-    let (old_two_pdf, _) = render_wrap(workspace, "legacy", "regressed-two", "Harbour Ledger");
+    let (old_two_pdf, _) = render_wrap(
+        workspace,
+        "legacy",
+        "regressed-two",
+        "Harbour Ledger",
+        legacy_fields,
+    );
     let old_two = front_gold_layout(&old_two_pdf, "regressed-two");
     assert_eq!(old_two.titles.len(), 2, "{:?}", old_two.titles);
     assert!(
@@ -422,7 +453,9 @@ fn a_regressed_design_overlaps_and_reset_to_default_repairs_it() {
 
     // Re-rendering the repaired design: no overlap, and the author gap and
     // last title line match the pre-regression one-line layout.
-    let (fixed_one_pdf, _) = render_wrap(workspace, "legacy", "fixed-one", "Harbour");
+    let standard_fields = "Volume: CARTEA I\nSideVolume: I\n";
+    let (fixed_one_pdf, _) =
+        render_wrap(workspace, "legacy", "fixed-one", "Harbour", standard_fields);
     let fixed_one = front_gold_layout(&fixed_one_pdf, "fixed-one");
     assert_eq!(fixed_one.titles.len(), 1);
     assert_no_overlap("fixed one-line", &fixed_one);
@@ -436,7 +469,13 @@ fn a_regressed_design_overlaps_and_reset_to_default_repairs_it() {
         "reset must keep the author gap: old={old_gap:.1}, fixed={fixed_gap:.1}"
     );
 
-    let (fixed_two_pdf, _) = render_wrap(workspace, "legacy", "fixed-two", "Harbour Ledger");
+    let (fixed_two_pdf, _) = render_wrap(
+        workspace,
+        "legacy",
+        "fixed-two",
+        "Harbour Ledger",
+        standard_fields,
+    );
     let fixed_two = front_gold_layout(&fixed_two_pdf, "fixed-two");
     assert_eq!(fixed_two.titles.len(), 2, "{:?}", fixed_two.titles);
     assert_no_overlap("fixed two-line", &fixed_two);
