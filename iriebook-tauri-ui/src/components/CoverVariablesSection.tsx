@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Pencil, Trash2 } from "lucide-react";
+import { Asterisk, CaseUpper, Pencil, Trash2 } from "lucide-react";
 import type {
   CoverFieldFormattingToggle,
   CoverFieldFormattingView,
@@ -8,7 +8,12 @@ import type {
 } from "../bindings";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
-import { Switch } from "./ui/switch";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./ui/tooltip";
 import {
   Dialog,
   DialogContent,
@@ -296,60 +301,80 @@ export function CoverVariablesSection({
                 />
               </div>
               <div
-                className="space-y-3 rounded-md border bg-background/40 p-3"
+                className="flex items-center gap-1 rounded-md border bg-background/40 p-1"
                 data-testid="cover-field-formatting"
+                role="toolbar"
+                aria-label={t("cover.variables.formatting")}
               >
-                <p className="text-sm font-medium">
-                  {t("cover.variables.formatting")}
-                </p>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <Label
-                      htmlFor="cover-field-popup-markdown"
-                      className="text-sm"
-                    >
-                      {t("cover.variables.markdown")}
-                    </Label>
-                    <p className="text-xs text-muted-foreground">
-                      {t("cover.variables.markdownHint")}
-                    </p>
-                  </div>
-                  <Switch
-                    id="cover-field-popup-markdown"
-                    role="switch"
-                    aria-label={t("cover.variables.markdown")}
-                    data-testid="cover-field-popup-markdown"
-                    checked={editing.formatting.markdown}
-                    disabled={locked}
-                    onCheckedChange={() =>
-                      onToggleFormatting(editing.id, "markdown")
-                    }
-                  />
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <div className="space-y-0.5">
-                    <Label
-                      htmlFor="cover-field-popup-uppercase"
-                      className="text-sm"
-                    >
-                      {t("cover.variables.uppercase")}
-                    </Label>
-                    <p className="text-xs text-muted-foreground">
-                      {t("cover.variables.uppercaseHint")}
-                    </p>
-                  </div>
-                  <Switch
-                    id="cover-field-popup-uppercase"
-                    role="switch"
-                    aria-label={t("cover.variables.uppercase")}
-                    data-testid="cover-field-popup-uppercase"
-                    checked={editing.formatting.uppercase}
-                    disabled={locked}
-                    onCheckedChange={() =>
-                      onToggleFormatting(editing.id, "uppercase")
-                    }
-                  />
-                </div>
+                <span className="sr-only">{t("cover.variables.formatting")}</span>
+                <span className="sr-only">
+                  {t("cover.variables.markdownHint")}
+                </span>
+                <span className="sr-only">
+                  {t("cover.variables.uppercaseHint")}
+                </span>
+                <TooltipProvider delayDuration={200}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        role="switch"
+                        aria-checked={editing.formatting.markdown}
+                        aria-label={t("cover.variables.markdown")}
+                        data-testid="cover-field-popup-markdown"
+                        variant={
+                          editing.formatting.markdown ? "default" : "ghost"
+                        }
+                        size="icon"
+                        className="h-7 w-7"
+                        disabled={locked}
+                        onClick={() =>
+                          onToggleFormatting(editing.id, "markdown")
+                        }
+                      >
+                        <Asterisk className="h-4 w-4" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="max-w-64">
+                      <p className="font-medium">
+                        {t("cover.variables.markdown")}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {t("cover.variables.markdownHint")}
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        role="switch"
+                        aria-checked={editing.formatting.uppercase}
+                        aria-label={t("cover.variables.uppercase")}
+                        data-testid="cover-field-popup-uppercase"
+                        variant={
+                          editing.formatting.uppercase ? "default" : "ghost"
+                        }
+                        size="icon"
+                        className="h-7 w-7"
+                        disabled={locked}
+                        onClick={() =>
+                          onToggleFormatting(editing.id, "uppercase")
+                        }
+                      >
+                        <CaseUpper className="h-4 w-4" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="bottom" className="max-w-64">
+                      <p className="font-medium">
+                        {t("cover.variables.uppercase")}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {t("cover.variables.uppercaseHint")}
+                      </p>
+                    </TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
               </div>
               <DialogFooter>
                 <Button

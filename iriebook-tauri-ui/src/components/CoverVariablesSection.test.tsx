@@ -166,12 +166,25 @@ describe("CoverVariablesSection", () => {
     const props = renderSection();
 
     await user.click(screen.getByTestId("cover-field-pencil-custom-1"));
+    const toolbar = screen.getByTestId("cover-field-formatting");
     const markdown = screen.getByTestId("cover-field-popup-markdown");
     const uppercase = screen.getByTestId("cover-field-popup-uppercase");
+    expect(toolbar).toHaveAttribute("role", "toolbar");
+    expect(toolbar).toHaveAccessibleName("cover.variables.formatting");
+    expect(within(toolbar).getAllByRole("switch")).toHaveLength(2);
     expect(markdown).toHaveAttribute("role", "switch");
     expect(uppercase).toHaveAttribute("role", "switch");
+    expect(markdown).toHaveClass("h-7", "w-7");
+    expect(markdown.querySelector("svg")).toBeInTheDocument();
+    expect(markdown).toHaveTextContent("");
     expect(markdown).toBeChecked();
     expect(uppercase).not.toBeChecked();
+
+    await user.hover(markdown);
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent("cover.variables.markdown");
+    expect(tooltip).toHaveTextContent("cover.variables.markdownHint");
+    await user.unhover(markdown);
 
     await user.click(markdown);
     expect(props.onToggleFormatting).toHaveBeenCalledWith("custom-1", "markdown");
