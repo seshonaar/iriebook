@@ -7,6 +7,7 @@ use crate::utilities::types::{
     BookMetadata, BookRevisionInfo, CopyrightRenderingConfig, DiffResult, ReplacePair, SeriesBook,
 };
 use crate::utilities::{
+    cover_field_config::CoverFieldConfig,
     editorial::{EditorialState, Snapshot, SnapshotContents},
     editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
     publication_findings::ValidationFinding,
@@ -50,6 +51,7 @@ pub trait EditorialTransitionEngine: Send + Sync {
         state: &EditorialState,
         contents: &SnapshotContents,
         chapters: &dyn TranslationChapterEngine,
+        cover_config: &CoverFieldConfig,
     ) -> anyhow::Result<()>;
     fn validate_checkpoint(&self, checkpoint: &DraftCheckpoint) -> anyhow::Result<()>;
     fn validate_successor(

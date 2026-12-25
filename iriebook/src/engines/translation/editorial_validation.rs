@@ -2,6 +2,7 @@
 
 use crate::engines::traits::TranslationChapterEngine;
 use crate::utilities::{
+    cover_field_config::CoverFieldConfig,
     editorial::{EditorialState, SnapshotContents},
     editorial_drafts::{DraftCheckpoint, RefreshReview},
     translation_metadata,
@@ -13,13 +14,14 @@ pub fn validate_state(
     state: &EditorialState,
     contents: &SnapshotContents,
     chapters: &dyn TranslationChapterEngine,
+    cover_config: &CoverFieldConfig,
 ) -> Result<()> {
     let text = |id| {
         contents
             .get(id)
             .context("Captured editorial text is missing")
     };
-    validate_metadata(state, contents)?;
+    validate_metadata(state, contents, cover_config)?;
     let source = text(&state.source)?;
     let sections = chapters.detect(source)?;
     if let Some(structure) = &state.source_structure {
@@ -164,7 +166,11 @@ pub fn validate_checkpoint(checkpoint: &DraftCheckpoint) -> Result<()> {
     Ok(())
 }
 
-fn validate_metadata(state: &EditorialState, contents: &SnapshotContents) -> Result<()> {
+fn validate_metadata(
+    state: &EditorialState,
+    contents: &SnapshotContents,
+    cover_config: &CoverFieldConfig,
+) -> Result<()> {
     let Some(metadata) = &state.metadata else {
         return Ok(());
     };
@@ -175,7 +181,11 @@ fn validate_metadata(state: &EditorialState, contents: &SnapshotContents) -> Res
     };
     let source_text = text(&metadata.source)?;
     let source = translation_metadata::parse(source_text)?;
-    translation_metadata::parse_translation(text(&metadata.working)?, &source)?;
+    translation_metadata::parse_translation_with_config(
+        text(&metadata.working)?,
+        &source,
+        cover_config,
+    )?;
     for accepted in &metadata.acceptances {
         ensure!(
             accepted.source_manuscript == state.source,
@@ -187,7 +197,11 @@ fn validate_metadata(state: &EditorialState, contents: &SnapshotContents) -> Res
         let accepted_source = text(&accepted.source)?;
         let accepted_source = translation_metadata::parse(accepted_source)?;
         let translation = text(&accepted.translation)?;
-        translation_metadata::parse_translation(translation, &accepted_source)?;
+        translation_metadata::parse_translation_with_config(
+            translation,
+            &accepted_source,
+            cover_config,
+        )?;
     }
     if let Some(last) = metadata.acceptances.last() {
         ensure!(

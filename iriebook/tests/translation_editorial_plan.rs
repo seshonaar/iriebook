@@ -1,6 +1,7 @@
 use iriebook::{
     engines::translation::editorial_state::{plan_chapter_edits, validate_transition},
     utilities::{
+        cover_field_config::CoverFieldConfig,
         editorial::{ChapterAcceptance, EditorialChapter, EditorialState, SnapshotId},
         editorial_drafts::ChapterEdit,
         translation::{EditionId, SourceId},
@@ -27,7 +28,12 @@ fn captured_structure_and_acceptance_rules_run_without_a_store() {
     .map(|text| (SnapshotId::for_text(text), text.to_owned()))
     .collect();
     let validate = |state: &EditorialState| {
-        EditorialTransitions.validate_state(state, &contents, &TranslationChapters)
+        EditorialTransitions.validate_state(
+            state,
+            &contents,
+            &TranslationChapters,
+            &CoverFieldConfig::new(),
+        )
     };
     validate(&state).unwrap();
     let mut wrong = state.clone();

@@ -11,6 +11,7 @@ use crate::{
         SourceUpdatePromptEngine, TranslationChapterEngine,
     },
     utilities::{
+        cover_field_config::CoverFieldConfig,
         editorial::{EditorialState, Snapshot, SnapshotContents},
         editorial_drafts::{ChapterEdit, DraftCheckpoint, RefreshReview},
         source_structure::{
@@ -64,8 +65,9 @@ impl EditorialTransitionEngine for EditorialTransitions {
         state: &EditorialState,
         contents: &SnapshotContents,
         chapters: &dyn TranslationChapterEngine,
+        cover_config: &CoverFieldConfig,
     ) -> Result<()> {
-        editorial_validation::validate_state(state, contents, chapters)
+        editorial_validation::validate_state(state, contents, chapters, cover_config)
     }
     fn validate_checkpoint(&self, checkpoint: &DraftCheckpoint) -> Result<()> {
         editorial_validation::validate_checkpoint(checkpoint)

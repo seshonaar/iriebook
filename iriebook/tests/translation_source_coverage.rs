@@ -12,6 +12,7 @@ use iriebook::{
     resource_access::{editorial_store::EditorialStore, translation_store::TranslationStore},
     utilities::{
         chapter_operations::OperationId,
+        cover_field_config::CoverFieldConfig,
         editorial::{ChapterAcceptance, EditorialChapter, SnapshotContents, SnapshotId},
         source_coverage::SourceCoverageStatus,
         source_evolution::SourceResolution,
@@ -459,7 +460,8 @@ fn state_validation_rejects_duplicate_or_missing_resolution_evidence() {
             .validate_state(
                 &duplicate,
                 &contents,
-                &iriebook::engines::translation::contracts::TranslationChapters
+                &iriebook::engines::translation::contracts::TranslationChapters,
+                &CoverFieldConfig::new()
             )
             .is_err()
     );
@@ -482,7 +484,8 @@ fn state_validation_rejects_duplicate_or_missing_resolution_evidence() {
             .validate_state(
                 &missing,
                 &contents,
-                &iriebook::engines::translation::contracts::TranslationChapters
+                &iriebook::engines::translation::contracts::TranslationChapters,
+                &CoverFieldConfig::new()
             )
             .is_err()
     );

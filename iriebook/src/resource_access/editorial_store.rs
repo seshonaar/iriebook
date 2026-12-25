@@ -327,6 +327,11 @@ fn read_current(edition: &Path) -> Result<Option<EditorialState>> {
 }
 
 impl EditorialLease<'_> {
+    /// Edition path owning this writer lease, for edition-local config reads.
+    pub fn edition(&self) -> &Path {
+        self.edition
+    }
+
     pub fn set_knowledge_before(
         &self,
         chapter: ChapterId,

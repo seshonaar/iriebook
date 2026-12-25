@@ -4,8 +4,8 @@ use iriebook::{
     engines::{traits::*, translation::contracts::*},
     resource_access::{editorial_store::EditorialStore, translation_store::TranslationStore},
     utilities::{
-        editorial::*, editorial_drafts::*, source_structure::*, translation::EditionManifest,
-        translation_chapters::*,
+        cover_field_config::CoverFieldConfig, editorial::*, editorial_drafts::*,
+        source_structure::*, translation::EditionManifest, translation_chapters::*,
     },
 };
 use iriebook_ui_common::app_state::AppStateBuilder;
@@ -76,10 +76,11 @@ impl EditorialTransitionEngine for CheckedTransitions {
         state: &EditorialState,
         contents: &SnapshotContents,
         chapters: &dyn TranslationChapterEngine,
+        cover_config: &CoverFieldConfig,
     ) -> Result<()> {
         assert!(EditorialStore::lease(&self.edition).is_err());
         self.states.fetch_add(1, Ordering::SeqCst);
-        EditorialTransitions.validate_state(state, contents, chapters)
+        EditorialTransitions.validate_state(state, contents, chapters, cover_config)
     }
     fn validate_checkpoint(&self, checkpoint: &DraftCheckpoint) -> Result<()> {
         EditorialTransitions.validate_checkpoint(checkpoint)

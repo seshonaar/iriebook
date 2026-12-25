@@ -170,8 +170,13 @@ impl EditorialManager {
     ) -> Result<(EditorialState, SnapshotContents)> {
         let state = EditorialStore::read_state(edition)?;
         let snapshots = EditorialStore::read_state_snapshots(edition, &state)?;
-        self.transitions
-            .validate_state(&state, &snapshots, self.chapters.as_ref())?;
+        let cover_config = metadata_files::cover_config(edition)?;
+        self.transitions.validate_state(
+            &state,
+            &snapshots,
+            self.chapters.as_ref(),
+            &cover_config,
+        )?;
         Ok((state, snapshots))
     }
 
@@ -336,8 +341,22 @@ impl EditorialManager {
         lease: &EditorialLease<'_>,
         state: &EditorialState,
     ) -> Result<()> {
-        self.transitions
-            .validate_state(state, &lease.snapshots(state)?, self.chapters.as_ref())
+        let cover_config = metadata_files::cover_config(lease.edition())?;
+        self.validate_captured_with_config(lease, state, &cover_config)
+    }
+
+    fn validate_captured_with_config(
+        &self,
+        lease: &EditorialLease<'_>,
+        state: &EditorialState,
+        cover_config: &crate::utilities::cover_field_config::CoverFieldConfig,
+    ) -> Result<()> {
+        self.transitions.validate_state(
+            state,
+            &lease.snapshots(state)?,
+            self.chapters.as_ref(),
+            cover_config,
+        )
     }
 
     pub(super) fn prepare(
@@ -349,12 +368,13 @@ impl EditorialManager {
         observed: Option<&crate::utilities::editorial::SnapshotId>,
     ) -> Result<()> {
         lease.check_baseline(expected, observed)?;
+        let cover_config = metadata_files::cover_config(lease.edition())?;
         if let Some(current) = lease.stored_state()? {
-            self.validate_captured(lease, &current)?;
+            self.validate_captured_with_config(lease, &current, &cover_config)?;
         }
         self.transitions.validate_transition(expected, next)?;
         lease.stage(snapshots)?;
-        self.validate_captured(lease, next)?;
+        self.validate_captured_with_config(lease, next, &cover_config)?;
         lease.prepare(expected, next, observed)
     }
 }
