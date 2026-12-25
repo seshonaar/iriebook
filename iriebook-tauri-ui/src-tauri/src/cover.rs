@@ -1,12 +1,16 @@
 //! Thin Cover panel commands. All policy lives in `iriebook-ui-common::cover_panel`.
 
 use crate::state::AppStateHolder;
+use iriebook::utilities::cover_field_config::{
+    CoverFieldFormattingChoice, CoverFieldFormattingToggle,
+};
 use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::AppState;
 use iriebook_ui_common::cover_designs_panel::{self, CoverDesignsState};
 use iriebook_ui_common::cover_panel::{
-    self, CoverArtworkSlot, CoverExportView, CoverFieldInput, CoverPanelFailure, CoverPanelState,
-    CoverPreviewView, CoverSetupInput, CoverVariableView, CoverWrapPreviewView,
+    self, CoverArtworkSlot, CoverExportView, CoverFieldFormattingView, CoverFieldInput,
+    CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput, CoverVariableView,
+    CoverWrapPreviewView,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -95,6 +99,15 @@ pub fn cover_save_fields(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
     cover_panel::save_fields(Path::new(&book_path), state.workspace_path(), &fields)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_toggle_field_formatting(
+    formatting: CoverFieldFormattingChoice,
+    toggle: CoverFieldFormattingToggle,
+) -> CoverFieldFormattingView {
+    cover_panel::toggle_field_formatting(formatting, toggle)
 }
 
 #[tauri::command]

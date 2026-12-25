@@ -10,6 +10,7 @@ use crate::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, ISBN_BARCODE_FIELD, WRAP_ARTWORK_FIELD,
 };
 use serde::{Deserialize, Serialize};
+use specta::Type;
 use std::collections::BTreeMap;
 
 pub const COVER_FIELDS_FILE: &str = "cover.yaml";
@@ -73,6 +74,106 @@ impl CoverFieldFormatting {
     pub fn uses_markdown(&self) -> bool {
         self.markdown || self.style.has_active_transform()
     }
+
+    /// Collapse effective formatting into the editor's closed legal states.
+    pub fn choice(&self) -> CoverFieldFormattingChoice {
+        if !self.uses_markdown() {
+            return CoverFieldFormattingChoice::Literal;
+        }
+        match self.style.text_transform {
+            Some(TextTransform::Uppercase) => CoverFieldFormattingChoice::Uppercase,
+            Some(TextTransform::Lowercase) => CoverFieldFormattingChoice::Lowercase,
+            Some(TextTransform::Capitalize) => CoverFieldFormattingChoice::Capitalize,
+            _ => CoverFieldFormattingChoice::Markdown,
+        }
+    }
+}
+
+/// Closed formatting choices the cover field editor can persist. An active
+/// transform always enables markdown; contradictory combinations are absent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverFieldFormattingChoice {
+    Literal,
+    Markdown,
+    Uppercase,
+    Lowercase,
+    Capitalize,
+}
+
+/// Explicit toggle gestures. Core owns how they move between legal states:
+/// enabling uppercase enables markdown; disabling markdown leaves literal;
+/// disabling uppercase leaves markdown on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverFieldFormattingToggle {
+    Markdown,
+    Uppercase,
+}
+
+impl CoverFieldFormattingChoice {
+    pub fn default_for(name: &str) -> Self {
+        if default_markdown(name) {
+            Self::Markdown
+        } else {
+            Self::Literal
+        }
+    }
+
+    pub fn markdown(self) -> bool {
+        !matches!(self, Self::Literal)
+    }
+
+    pub fn uppercase(self) -> bool {
+        matches!(self, Self::Uppercase)
+    }
+
+    pub fn toggled(self, toggle: CoverFieldFormattingToggle) -> Self {
+        match toggle {
+            CoverFieldFormattingToggle::Markdown => {
+                if self.markdown() {
+                    Self::Literal
+                } else {
+                    Self::Markdown
+                }
+            }
+            CoverFieldFormattingToggle::Uppercase => {
+                if self.uppercase() {
+                    Self::Markdown
+                } else {
+                    Self::Uppercase
+                }
+            }
+        }
+    }
+
+    fn parts(self) -> (bool, Option<TextTransform>) {
+        match self {
+            Self::Literal => (false, None),
+            Self::Markdown => (true, None),
+            Self::Uppercase => (true, Some(TextTransform::Uppercase)),
+            Self::Lowercase => (true, Some(TextTransform::Lowercase)),
+            Self::Capitalize => (true, Some(TextTransform::Capitalize)),
+        }
+    }
+}
+
+/// One edited value plus its explicit formatting choice.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoverFieldEdit {
+    pub value: String,
+    pub formatting: CoverFieldFormattingChoice,
+}
+
+fn apply_formatting_choice(
+    name: &str,
+    entry: &mut CoverFieldEntry,
+    choice: CoverFieldFormattingChoice,
+) {
+    let (markdown, transform) = choice.parts();
+    entry.markdown = (markdown != default_markdown(name)).then_some(markdown);
+    entry.style.text_transform = transform;
+    entry.style = entry.style.clone().normalized();
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -142,34 +243,36 @@ impl CoverFieldConfig {
             .collect()
     }
 
-    /// Apply a complete set of editor values. Standard entries keep only
-    /// non-blank overrides and preserve their existing formatting; custom
-    /// entries are replaced by `custom_values` while preserving the formatting
-    /// of entries with the same name. Defaults are never persisted.
+    /// Apply a complete set of editor values and explicit formatting choices.
+    /// Standard entries keep only non-blank overrides; custom entries are
+    /// replaced by `custom`. Other style properties on existing entries are
+    /// preserved, and defaults are never persisted.
     pub fn with_editor_values(
         &self,
-        standard_values: &BTreeMap<String, String>,
-        custom_values: &BTreeMap<String, String>,
+        standard: &BTreeMap<String, CoverFieldEdit>,
+        custom: &BTreeMap<String, CoverFieldEdit>,
     ) -> Self {
         let mut next = CoverFieldConfig::new();
         for name in STANDARD_COVER_FIELDS {
+            let Some(edit) = standard.get(name) else {
+                continue;
+            };
             let mut entry = self.fields.get(name).cloned().unwrap_or_default();
-            entry.value = standard_values
-                .get(name)
-                .filter(|value| !value.trim().is_empty())
-                .cloned();
+            entry.value = (!edit.value.trim().is_empty()).then(|| edit.value.clone());
+            apply_formatting_choice(name, &mut entry, edit.formatting);
             if let Some(normalized) = normalized_entry(name, entry) {
                 next.fields.insert(name.to_owned(), normalized);
             }
         }
-        for (name, value) in custom_values {
+        for (name, edit) in custom {
             let mut entry = self
                 .fields
                 .get(name)
                 .filter(|_| !is_standard_cover_field(name))
                 .cloned()
                 .unwrap_or_default();
-            entry.value = Some(value.clone());
+            entry.value = Some(edit.value.clone());
+            apply_formatting_choice(name, &mut entry, edit.formatting);
             if let Some(normalized) = normalized_entry(name, entry) {
                 next.fields.insert(name.clone(), normalized);
             }

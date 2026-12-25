@@ -12,14 +12,21 @@ const state = {
       kind: "standard",
       value: "",
       default_value: "Synthetic Title",
+      formatting: { choice: "literal", markdown: false, uppercase: false },
     },
     {
       name: "Tagline",
       kind: "custom",
       value: "Old",
       default_value: "",
+      formatting: { choice: "markdown", markdown: true, uppercase: false },
     },
   ],
+  new_custom_formatting: {
+    choice: "literal",
+    markdown: false,
+    uppercase: false,
+  },
 } as unknown as CoverPanelState;
 
 function renderVariables() {
@@ -44,6 +51,7 @@ describe("useCoverVariables", () => {
     expect(result.current.fields[0]).toMatchObject({
       kind: "standard",
       defaultValue: "Synthetic Title",
+      formatting: { choice: "literal", markdown: false, uppercase: false },
     });
     expect(result.current.dirty).toBe(false);
 
@@ -70,6 +78,7 @@ describe("useCoverVariables", () => {
       kind: "custom",
       name: "",
       value: "",
+      formatting: { choice: "literal", markdown: false, uppercase: false },
     });
 
     act(() => result.current.remove("custom-1"));
@@ -77,6 +86,33 @@ describe("useCoverVariables", () => {
       "standard-Title",
       "custom-2",
     ]);
+  });
+
+  it("applies formatting toggle intents through the core command", async () => {
+    mockedCommands.coverToggleFieldFormatting.mockClear();
+    mockedCommands.coverToggleFieldFormatting.mockResolvedValue({
+      choice: "uppercase",
+      markdown: true,
+      uppercase: true,
+    });
+    const { result } = renderVariables();
+    act(() => result.current.sync(state));
+    expect(result.current.dirty).toBe(false);
+
+    await act(async () => {
+      await result.current.toggleFormatting("custom-1", "uppercase");
+    });
+
+    expect(mockedCommands.coverToggleFieldFormatting).toHaveBeenCalledWith(
+      "markdown",
+      "uppercase"
+    );
+    expect(result.current.fields[1].formatting).toEqual({
+      choice: "uppercase",
+      markdown: true,
+      uppercase: true,
+    });
+    expect(result.current.dirty).toBe(true);
   });
 
   it("saves the complete row set through the core field save operation", async () => {
@@ -90,6 +126,7 @@ describe("useCoverVariables", () => {
             kind: "standard",
             value: "Override",
             default_value: "Synthetic Title",
+            formatting: { choice: "literal", markdown: false, uppercase: false },
           },
         ],
       } as unknown as CoverPanelState,
@@ -111,8 +148,8 @@ describe("useCoverVariables", () => {
     expect(mockedCommands.coverSaveFields).toHaveBeenCalledWith(
       "/tmp/book.md",
       [
-        { name: "Title", value: "Override" },
-        { name: "Tagline", value: "Old" },
+        { name: "Title", value: "Override", formatting: "literal" },
+        { name: "Tagline", value: "Old", formatting: "markdown" },
       ]
     );
     expect(onSaved).toHaveBeenCalled();

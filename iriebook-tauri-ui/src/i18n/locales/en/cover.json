@@ -165,7 +165,12 @@
     "saved": "Cover fields saved.",
     "problem": "The cover fields file could not be read. Repair it, then reload.",
     "openFile": "Open cover.yaml",
-    "reload": "Reload"
+    "reload": "Reload",
+    "formatting": "Formatting",
+    "markdown": "Markdown",
+    "markdownHint": "Apply rich-text markers and inline styles to this field, including metadata defaults.",
+    "uppercase": "Uppercase",
+    "uppercaseHint": "Transform the whole field to uppercase. Enabling it enables Markdown; turning it off leaves Markdown on."
   },
   "designs": {
     "tab": "Cover designs",

@@ -21,7 +21,8 @@ use iriebook::utilities::cover_effective::{
     CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, project_effective_cover,
 };
 use iriebook::utilities::cover_field_config::{
-    CoverFieldConfig, STANDARD_COVER_FIELDS, is_standard_cover_field, validate_custom_variable_name,
+    CoverFieldConfig, CoverFieldEdit, CoverFieldFormattingChoice, CoverFieldFormattingToggle,
+    STANDARD_COVER_FIELDS, is_standard_cover_field, validate_custom_variable_name,
 };
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
@@ -174,6 +175,16 @@ pub enum CoverFieldKind {
     Custom,
 }
 
+/// Core-resolved formatting presentation for one field row. `choice` is the
+/// closed legal storage choice; the booleans are display projections computed
+/// by core, so presentation never derives toggle state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverFieldFormattingView {
+    pub choice: CoverFieldFormattingChoice,
+    pub markdown: bool,
+    pub uppercase: bool,
+}
+
 /// One row of the Cover tab field editor. Standard rows show their derived
 /// default as a watermark when no override is saved; custom rows have no
 /// default. `value` is the saved override or custom text, never the default.
@@ -183,15 +194,18 @@ pub struct CoverFieldRowView {
     pub kind: CoverFieldKind,
     pub value: String,
     pub default_value: String,
+    pub formatting: CoverFieldFormattingView,
 }
 
-/// An explicit user-edited field value returned to the core field save
-/// operation. The core classifies the trimmed name against the standard
-/// catalog; presentation never supplies a standard/custom mode switch.
+/// An explicit user-edited field value and formatting choice returned to the
+/// core field save operation. The core classifies the trimmed name against the
+/// standard catalog; presentation never supplies a standard/custom mode switch
+/// or contradictory formatting flags.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CoverFieldInput {
     pub name: String,
     pub value: String,
+    pub formatting: CoverFieldFormattingChoice,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
@@ -204,6 +218,8 @@ pub struct CoverPanelState {
     /// Editor rows: standard bindings in catalog order with their derived
     /// defaults, then custom variables in name order.
     pub fields: Vec<CoverFieldRowView>,
+    /// Core-owned initial formatting for a newly added custom variable row.
+    pub new_custom_formatting: CoverFieldFormattingView,
     /// Book-local custom variables in name order.
     pub custom_variables: Vec<CoverVariableView>,
     /// Parser or filesystem failure for the file backing the editor. Empty when
@@ -299,12 +315,23 @@ fn standard_field_defaults(book_path: &Path) -> Option<CoverMergeFields> {
     Some(CoverMergeFields::from_metadata(&metadata, blurb))
 }
 
+fn formatting_view(choice: CoverFieldFormattingChoice) -> CoverFieldFormattingView {
+    CoverFieldFormattingView {
+        choice,
+        markdown: choice.markdown(),
+        uppercase: choice.uppercase(),
+    }
+}
+
 fn field_rows(
     config: Option<&CoverFieldConfig>,
     defaults: Option<&CoverMergeFields>,
 ) -> Vec<CoverFieldRowView> {
     let mut rows = Vec::new();
     for name in STANDARD_COVER_FIELDS {
+        let formatting = config
+            .map(|config| config.resolved_formatting(name).choice())
+            .unwrap_or_else(|| CoverFieldFormattingChoice::default_for(name));
         rows.push(CoverFieldRowView {
             name: name.to_owned(),
             kind: CoverFieldKind::Standard,
@@ -315,6 +342,7 @@ fn field_rows(
             default_value: defaults
                 .map(|defaults| defaults.standard_value(name))
                 .unwrap_or_default(),
+            formatting: formatting_view(formatting),
         });
     }
     if let Some(config) = config {
@@ -324,10 +352,20 @@ fn field_rows(
                 kind: CoverFieldKind::Custom,
                 value: entry.value.clone().unwrap_or_default(),
                 default_value: String::new(),
+                formatting: formatting_view(entry.resolved_formatting(name).choice()),
             });
         }
     }
     rows
+}
+
+/// Apply one explicit formatting toggle intent through core policy and return
+/// the canonical view for the row.
+pub fn toggle_field_formatting(
+    formatting: CoverFieldFormattingChoice,
+    toggle: CoverFieldFormattingToggle,
+) -> CoverFieldFormattingView {
+    formatting_view(formatting.toggled(toggle))
 }
 
 pub fn panel_state(
@@ -543,6 +581,7 @@ fn panel_state_for(
         export_state: export_state.as_str().to_string(),
         last_export,
         fields,
+        new_custom_formatting: formatting_view(CoverFieldFormattingChoice::default_for("")),
         custom_variables,
         custom_variables_error,
         custom_variables_path: path_string(&custom_variables_path),
@@ -601,13 +640,14 @@ fn artwork_failure(error: IrieBookError) -> CoverPanelFailure {
     }
 }
 
-fn insert_custom_value(
-    custom: &mut BTreeMap<String, String>,
+fn insert_custom_entry<T>(
+    custom: &mut BTreeMap<String, T>,
     raw_name: &str,
-    value: &str,
+    value_is_blank: bool,
+    edit: T,
 ) -> Result<(), CoverPanelFailure> {
     let name = raw_name.trim();
-    if name.is_empty() && value.trim().is_empty() {
+    if name.is_empty() && value_is_blank {
         return Ok(());
     }
     if name.is_empty() {
@@ -618,7 +658,7 @@ fn insert_custom_value(
     }
     validate_custom_variable_name(name)
         .map_err(|message| CoverPanelFailure::new("invalid_cover_fields", message))?;
-    if custom.insert(name.to_owned(), value.to_owned()).is_some() {
+    if custom.insert(name.to_owned(), edit).is_some() {
         return Err(CoverPanelFailure::new(
             "invalid_cover_fields",
             format!("The custom variable {name:?} is listed more than once."),
@@ -629,23 +669,30 @@ fn insert_custom_value(
 
 fn resolve_field_inputs(
     fields: &[CoverFieldInput],
-) -> Result<(BTreeMap<String, String>, BTreeMap<String, String>), CoverPanelFailure> {
+) -> Result<
+    (
+        BTreeMap<String, CoverFieldEdit>,
+        BTreeMap<String, CoverFieldEdit>,
+    ),
+    CoverPanelFailure,
+> {
     let mut standard = BTreeMap::new();
     let mut custom = BTreeMap::new();
     for field in fields {
         let name = field.name.trim();
+        let edit = CoverFieldEdit {
+            value: field.value.clone(),
+            formatting: field.formatting,
+        };
         if is_standard_cover_field(name) {
-            if standard
-                .insert(name.to_owned(), field.value.clone())
-                .is_some()
-            {
+            if standard.insert(name.to_owned(), edit).is_some() {
                 return Err(CoverPanelFailure::new(
                     "invalid_cover_fields",
                     format!("The standard cover field {name:?} is listed more than once."),
                 ));
             }
         } else {
-            insert_custom_value(&mut custom, name, &field.value)?;
+            insert_custom_entry(&mut custom, name, field.value.trim().is_empty(), edit)?;
         }
     }
     for field in STANDARD_COVER_FIELDS {
@@ -669,7 +716,12 @@ pub fn save_custom_variables(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let mut fields = BTreeMap::new();
     for variable in variables {
-        insert_custom_value(&mut fields, &variable.name, &variable.value)?;
+        insert_custom_entry(
+            &mut fields,
+            &variable.name,
+            variable.value.trim().is_empty(),
+            variable.value.clone(),
+        )?;
     }
     let existing = cover_fields::load(book_path).map_err(cover_fields_failure)?;
     let updated = existing.with_custom_values(&fields);
@@ -677,17 +729,18 @@ pub fn save_custom_variables(
     panel_state(book_path, workspace)
 }
 
-/// Replace all edited cover field values from the Cover tab editor. Standard
-/// blank values revert to metadata/blurb defaults (never persisted); custom
-/// entries are replaced; existing formatting deviations stay intact.
+/// Replace all edited cover field values and explicit formatting choices from
+/// the Cover tab editor. Standard blank values revert to metadata/blurb
+/// defaults (never persisted); custom entries are replaced; other style
+/// properties stay intact.
 pub fn save_fields(
     book_path: &Path,
     workspace: &Path,
     fields: &[CoverFieldInput],
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let existing = cover_fields::load(book_path).map_err(cover_fields_failure)?;
-    let (standard_values, custom_values) = resolve_field_inputs(fields)?;
-    let updated = existing.with_editor_values(&standard_values, &custom_values);
+    let (standard, custom) = resolve_field_inputs(fields)?;
+    let updated = existing.with_editor_values(&standard, &custom);
     cover_fields::save(book_path, &updated).map_err(cover_fields_failure)?;
     panel_state(book_path, workspace)
 }

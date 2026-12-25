@@ -275,6 +275,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     add: addVariable,
     updateName: updateVariableName,
     updateValue: updateVariableValue,
+    toggleFormatting: toggleVariableFormatting,
     remove: removeVariable,
     save: saveVariables,
   } = useCoverVariables({ bookPath, onFailure: fail, onSaved: setPanel });
@@ -684,6 +685,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
         }}
         onUpdateName={updateVariableName}
         onUpdateValue={updateVariableValue}
+        onToggleFormatting={toggleVariableFormatting}
         onRemove={removeVariable}
         onOpenFile={() => void openVariablesFile()}
         onReload={() => void load()}

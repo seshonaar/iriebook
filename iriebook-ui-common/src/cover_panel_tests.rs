@@ -14,6 +14,7 @@ use iriebook::resource_access::edge_artwork::StagedEdgeArtwork;
 use iriebook::resource_access::printed_edges::{
     DesignCraftPrintedEdgesRenderer, PrintedEdgesRender,
 };
+use iriebook::utilities::cover_style::TextTransform;
 use iriebook::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, TemplatePanelFact, TemplatePlaceholderAnchor, TemplatePlaceholderFact,
     TemplatePlaceholderRole, WRAP_ARTWORK_FIELD,
@@ -1764,6 +1765,7 @@ fn standard_field_inputs() -> Vec<CoverFieldInput> {
         .map(|name| CoverFieldInput {
             name: (*name).to_string(),
             value: String::new(),
+            formatting: CoverFieldFormattingChoice::default_for(name),
         })
         .collect()
 }
@@ -1774,6 +1776,18 @@ fn set_field_value(fields: &mut [CoverFieldInput], name: &str, value: &str) {
         .find(|field| field.name == name)
         .expect("standard field row")
         .value = value.to_string();
+}
+
+fn set_field_formatting(
+    fields: &mut [CoverFieldInput],
+    name: &str,
+    formatting: CoverFieldFormattingChoice,
+) {
+    fields
+        .iter_mut()
+        .find(|field| field.name == name)
+        .expect("standard field row")
+        .formatting = formatting;
 }
 
 #[test]
@@ -1823,6 +1837,44 @@ fn panel_state_exposes_standard_rows_with_defaults_and_custom_rows() {
             ("Tagline", CoverFieldKind::Custom, "Night", ""),
         ]
     );
+    let formatting = |name: &str| {
+        state
+            .fields
+            .iter()
+            .find(|row| row.name == name)
+            .expect("field row")
+            .formatting
+            .clone()
+    };
+    assert_eq!(
+        formatting("Title"),
+        CoverFieldFormattingView {
+            choice: CoverFieldFormattingChoice::Literal,
+            markdown: false,
+            uppercase: false,
+        }
+    );
+    assert_eq!(
+        formatting("Blurb"),
+        CoverFieldFormattingView {
+            choice: CoverFieldFormattingChoice::Markdown,
+            markdown: true,
+            uppercase: false,
+        },
+        "Blurb defaults markdown on"
+    );
+    assert_eq!(
+        formatting("Tagline").choice,
+        CoverFieldFormattingChoice::Markdown
+    );
+    assert_eq!(
+        state.new_custom_formatting,
+        CoverFieldFormattingView {
+            choice: CoverFieldFormattingChoice::Literal,
+            markdown: false,
+            uppercase: false,
+        }
+    );
 }
 
 #[test]
@@ -1844,19 +1896,23 @@ fn saving_editor_fields_writes_overrides_custom_rows_and_preserves_formatting_wi
 
     let mut inputs = standard_field_inputs();
     set_field_value(&mut inputs, "Title", "New Title");
+    set_field_formatting(&mut inputs, "Title", CoverFieldFormattingChoice::Uppercase);
     set_field_value(&mut inputs, "Volume", "Cartea II");
     set_field_value(&mut inputs, "Blurb", "Cover blurb override");
     inputs.push(CoverFieldInput {
         name: "Tagline".into(),
         value: "New Tagline".into(),
+        formatting: CoverFieldFormattingChoice::Markdown,
     });
     inputs.push(CoverFieldInput {
         name: "Imprint".into(),
         value: "Editura".into(),
+        formatting: CoverFieldFormattingChoice::Literal,
     });
     inputs.push(CoverFieldInput {
         name: String::new(),
         value: String::new(),
+        formatting: CoverFieldFormattingChoice::Literal,
     });
 
     let state = save_fields(&book, directory.path(), &inputs).unwrap();
@@ -1921,7 +1977,8 @@ fn saving_editor_fields_clears_blank_standard_overrides_but_preserves_formatting
     )
     .unwrap();
 
-    let inputs = standard_field_inputs();
+    let mut inputs = standard_field_inputs();
+    set_field_formatting(&mut inputs, "Title", CoverFieldFormattingChoice::Uppercase);
     let state = save_fields(&book, directory.path(), &inputs).unwrap();
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(!text.contains("Old Title"), "{text}");
@@ -1946,8 +2003,140 @@ fn saving_editor_fields_clears_blank_standard_overrides_but_preserves_formatting
     };
     assert_eq!(row("Title").value, "");
     assert_eq!(row("Title").default_value, "Synthetic Title");
+    assert_eq!(
+        row("Title").formatting.choice,
+        CoverFieldFormattingChoice::Uppercase
+    );
     assert_eq!(row("Series").value, "");
     assert_eq!(row("Series").default_value, "");
+}
+
+#[test]
+fn format_toggles_use_core_policy_and_save_sparse_exact_uppercase() {
+    assert_eq!(
+        toggle_field_formatting(
+            CoverFieldFormattingChoice::Uppercase,
+            CoverFieldFormattingToggle::Uppercase,
+        ),
+        CoverFieldFormattingView {
+            choice: CoverFieldFormattingChoice::Markdown,
+            markdown: true,
+            uppercase: false,
+        },
+        "turning uppercase off leaves markdown on"
+    );
+    assert_eq!(
+        toggle_field_formatting(
+            CoverFieldFormattingChoice::Markdown,
+            CoverFieldFormattingToggle::Uppercase,
+        ),
+        CoverFieldFormattingView {
+            choice: CoverFieldFormattingChoice::Uppercase,
+            markdown: true,
+            uppercase: true,
+        },
+        "enabling uppercase enables markdown"
+    );
+    assert_eq!(
+        toggle_field_formatting(
+            CoverFieldFormattingChoice::Uppercase,
+            CoverFieldFormattingToggle::Markdown,
+        ),
+        CoverFieldFormattingView {
+            choice: CoverFieldFormattingChoice::Literal,
+            markdown: false,
+            uppercase: false,
+        },
+        "turning markdown off also leaves uppercase"
+    );
+
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let path = directory.path().join("cover.yaml");
+    let mut inputs = standard_field_inputs();
+    set_field_value(&mut inputs, "Title", "Cover title");
+    set_field_formatting(&mut inputs, "Title", CoverFieldFormattingChoice::Uppercase);
+    set_field_formatting(&mut inputs, "Blurb", CoverFieldFormattingChoice::Uppercase);
+    let state = save_fields(&book, directory.path(), &inputs).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("text-transform: uppercase"), "{text}");
+    assert!(!text.contains("uppercase: true"), "{text}");
+    let stored = cover_fields::load(&book).unwrap();
+    let title = stored.get("Title").unwrap();
+    assert_eq!(title.markdown, Some(true));
+    assert_eq!(title.style.text_transform, Some(TextTransform::Uppercase));
+    let blurb = stored.get("Blurb").unwrap();
+    assert_eq!(blurb.markdown, None, "Blurb markdown on is the default");
+    assert_eq!(blurb.style.text_transform, Some(TextTransform::Uppercase));
+    let row = |name: &str| {
+        state
+            .fields
+            .iter()
+            .find(|row| row.name == name)
+            .expect("refreshed field row")
+            .formatting
+            .clone()
+    };
+    assert_eq!(row("Title").choice, CoverFieldFormattingChoice::Uppercase);
+    assert!(row("Title").markdown && row("Title").uppercase);
+    assert_eq!(row("Blurb").choice, CoverFieldFormattingChoice::Uppercase);
+    assert_eq!(row("Series").choice, CoverFieldFormattingChoice::Literal);
+
+    set_field_value(&mut inputs, "Title", "");
+    set_field_value(&mut inputs, "Blurb", "");
+    set_field_formatting(
+        &mut inputs,
+        "Title",
+        CoverFieldFormattingChoice::Uppercase.toggled(CoverFieldFormattingToggle::Uppercase),
+    );
+    set_field_formatting(
+        &mut inputs,
+        "Blurb",
+        CoverFieldFormattingChoice::Uppercase.toggled(CoverFieldFormattingToggle::Uppercase),
+    );
+    let after = save_fields(&book, directory.path(), &inputs).unwrap();
+    let stored = cover_fields::load(&book).unwrap();
+    let title = stored.get("Title").unwrap();
+    assert_eq!(title.value, None);
+    assert_eq!(title.markdown, Some(true));
+    assert_eq!(
+        title.style.text_transform, None,
+        "uppercase off leaves markdown on"
+    );
+    assert!(
+        stored.get("Blurb").is_none(),
+        "Blurb back to its default markdown stores no deviation"
+    );
+    let row = |name: &str| {
+        after
+            .fields
+            .iter()
+            .find(|row| row.name == name)
+            .expect("refreshed field row")
+            .formatting
+            .clone()
+    };
+    assert_eq!(row("Title").choice, CoverFieldFormattingChoice::Markdown);
+    assert!(row("Title").markdown && !row("Title").uppercase);
+    assert_eq!(row("Blurb").choice, CoverFieldFormattingChoice::Markdown);
+
+    set_field_formatting(&mut inputs, "Title", CoverFieldFormattingChoice::Literal);
+    let literal = save_fields(&book, directory.path(), &inputs).unwrap();
+    let stored = cover_fields::load(&book).unwrap();
+    assert!(
+        stored.get("Title").is_none(),
+        "literal default Title keeps no formatting deviation"
+    );
+    assert_eq!(
+        literal
+            .fields
+            .iter()
+            .find(|row| row.name == "Title")
+            .unwrap()
+            .formatting
+            .choice,
+        CoverFieldFormattingChoice::Literal
+    );
 }
 
 #[test]
@@ -1962,6 +2151,7 @@ fn saving_editor_fields_refuses_invalid_rows_without_writing() {
     duplicate_standard.push(CoverFieldInput {
         name: " Title ".into(),
         value: "Shadow".into(),
+        formatting: CoverFieldFormattingChoice::Literal,
     });
     let failure = save_fields(&book, directory.path(), &duplicate_standard).unwrap_err();
     assert_eq!(failure.code, "invalid_cover_fields");
@@ -1980,10 +2170,12 @@ fn saving_editor_fields_refuses_invalid_rows_without_writing() {
     duplicate_custom.push(CoverFieldInput {
         name: "Tagline".into(),
         value: "One".into(),
+        formatting: CoverFieldFormattingChoice::Literal,
     });
     duplicate_custom.push(CoverFieldInput {
         name: " Tagline ".into(),
         value: "Two".into(),
+        formatting: CoverFieldFormattingChoice::Literal,
     });
     let failure = save_fields(&book, directory.path(), &duplicate_custom).unwrap_err();
     assert_eq!(failure.code, "invalid_cover_fields");
@@ -1997,6 +2189,7 @@ fn saving_editor_fields_refuses_invalid_rows_without_writing() {
     reserved.push(CoverFieldInput {
         name: "ISBNBarcode".into(),
         value: "override.png".into(),
+        formatting: CoverFieldFormattingChoice::Literal,
     });
     let failure = save_fields(&book, directory.path(), &reserved).unwrap_err();
     assert_eq!(failure.code, "invalid_cover_fields");

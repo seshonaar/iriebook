@@ -3,6 +3,8 @@ import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
 import {
   commands,
+  type CoverFieldFormattingToggle,
+  type CoverFieldFormattingView,
   type CoverPanelFailure,
   type CoverPanelState,
 } from "../bindings";
@@ -27,6 +29,7 @@ function rowsFromState(state: CoverPanelState): {
         kind: field.kind,
         value: field.value,
         defaultValue: field.default_value,
+        formatting: field.formatting,
       };
     }
     customCount += 1;
@@ -36,6 +39,7 @@ function rowsFromState(state: CoverPanelState): {
       kind: field.kind,
       value: field.value,
       defaultValue: field.default_value,
+      formatting: field.formatting,
     };
   });
   return { fields, customCount };
@@ -50,6 +54,8 @@ export function useCoverVariables({
   const [fields, setFields] = useState<CoverFieldRow[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [newCustomFormatting, setNewCustomFormatting] =
+    useState<CoverFieldFormattingView | null>(null);
   const nextId = useRef(1);
   const loaded = useRef(false);
   const dirtyRef = useRef(false);
@@ -57,6 +63,7 @@ export function useCoverVariables({
   const apply = useCallback((state: CoverPanelState) => {
     const next = rowsFromState(state);
     setFields(next.fields);
+    setNewCustomFormatting(state.new_custom_formatting);
     nextId.current = next.customCount + 1;
     setDirty(false);
     dirtyRef.current = false;
@@ -77,6 +84,7 @@ export function useCoverVariables({
   }, []);
 
   const add = useCallback(() => {
+    if (!newCustomFormatting) return;
     setFields((previous) => [
       ...previous,
       {
@@ -85,10 +93,11 @@ export function useCoverVariables({
         kind: "custom",
         value: "",
         defaultValue: "",
+        formatting: newCustomFormatting,
       },
     ]);
     markDirty();
-  }, [markDirty]);
+  }, [markDirty, newCustomFormatting]);
 
   const updateValue = useCallback(
     (id: string, value: string) => {
@@ -116,6 +125,28 @@ export function useCoverVariables({
     [markDirty]
   );
 
+  const toggleFormatting = useCallback(
+    async (id: string, toggle: CoverFieldFormattingToggle) => {
+      const field = fields.find((candidate) => candidate.id === id);
+      if (!field) return;
+      try {
+        const next = await commands.coverToggleFieldFormatting(
+          field.formatting.choice,
+          toggle
+        );
+        setFields((previous) =>
+          previous.map((candidate) =>
+            candidate.id === id ? { ...candidate, formatting: next } : candidate
+          )
+        );
+        markDirty();
+      } catch (error) {
+        onFailure({ code: "resource_failure", message: String(error) });
+      }
+    },
+    [fields, markDirty, onFailure]
+  );
+
   const remove = useCallback(
     (id: string) => {
       setFields((previous) =>
@@ -130,7 +161,11 @@ export function useCoverVariables({
     setSaving(true);
     const result = await commands.coverSaveFields(
       bookPath,
-      fields.map(({ name, value }) => ({ name, value }))
+      fields.map(({ name, value, formatting }) => ({
+        name,
+        value,
+        formatting: formatting.choice,
+      }))
     );
     setSaving(false);
     if (result.status === "error") {
@@ -150,6 +185,7 @@ export function useCoverVariables({
     add,
     updateValue,
     updateName,
+    toggleFormatting,
     remove,
     save,
   };

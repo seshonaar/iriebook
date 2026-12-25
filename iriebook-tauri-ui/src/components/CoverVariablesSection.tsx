@@ -1,9 +1,14 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Pencil, Trash2 } from "lucide-react";
-import type { CoverFieldKind } from "../bindings";
+import type {
+  CoverFieldFormattingToggle,
+  CoverFieldFormattingView,
+  CoverFieldKind,
+} from "../bindings";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
+import { Switch } from "./ui/switch";
 import {
   Dialog,
   DialogContent,
@@ -19,6 +24,7 @@ export interface CoverFieldRow {
   kind: CoverFieldKind;
   value: string;
   defaultValue: string;
+  formatting: CoverFieldFormattingView;
 }
 
 function singleLine(text: string): string {
@@ -34,6 +40,7 @@ interface CoverVariablesSectionProps {
   onSave: () => void;
   onUpdateName: (id: string, name: string) => void;
   onUpdateValue: (id: string, value: string) => void;
+  onToggleFormatting: (id: string, toggle: CoverFieldFormattingToggle) => void;
   onRemove: (id: string) => void;
   onOpenFile: () => void;
   onReload: () => void;
@@ -48,6 +55,7 @@ export function CoverVariablesSection({
   onSave,
   onUpdateName,
   onUpdateValue,
+  onToggleFormatting,
   onRemove,
   onOpenFile,
   onReload,
@@ -275,6 +283,62 @@ export function CoverVariablesSection({
                     onUpdateValue(editing.id, event.target.value)
                   }
                 />
+              </div>
+              <div
+                className="space-y-3 rounded-md border bg-background/40 p-3"
+                data-testid="cover-field-formatting"
+              >
+                <p className="text-sm font-medium">
+                  {t("cover.variables.formatting")}
+                </p>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <Label
+                      htmlFor="cover-field-popup-markdown"
+                      className="text-sm"
+                    >
+                      {t("cover.variables.markdown")}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t("cover.variables.markdownHint")}
+                    </p>
+                  </div>
+                  <Switch
+                    id="cover-field-popup-markdown"
+                    role="switch"
+                    aria-label={t("cover.variables.markdown")}
+                    data-testid="cover-field-popup-markdown"
+                    checked={editing.formatting.markdown}
+                    disabled={locked}
+                    onCheckedChange={() =>
+                      onToggleFormatting(editing.id, "markdown")
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <div className="space-y-0.5">
+                    <Label
+                      htmlFor="cover-field-popup-uppercase"
+                      className="text-sm"
+                    >
+                      {t("cover.variables.uppercase")}
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      {t("cover.variables.uppercaseHint")}
+                    </p>
+                  </div>
+                  <Switch
+                    id="cover-field-popup-uppercase"
+                    role="switch"
+                    aria-label={t("cover.variables.uppercase")}
+                    data-testid="cover-field-popup-uppercase"
+                    checked={editing.formatting.uppercase}
+                    disabled={locked}
+                    onCheckedChange={() =>
+                      onToggleFormatting(editing.id, "uppercase")
+                    }
+                  />
+                </div>
               </div>
               <DialogFooter>
                 <Button

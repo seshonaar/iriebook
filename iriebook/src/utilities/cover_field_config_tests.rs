@@ -363,8 +363,15 @@ fn effective_markdown_follows_field_default_and_active_style() {
     assert!(!config.resolved_formatting("Blurb").uses_markdown());
 }
 
+fn edit(value: &str, formatting: CoverFieldFormattingChoice) -> CoverFieldEdit {
+    CoverFieldEdit {
+        value: value.to_string(),
+        formatting,
+    }
+}
+
 #[test]
-fn standard_overrides_ignore_blank_values_and_editor_values_preserve_formatting() {
+fn standard_overrides_ignore_blank_values_and_editor_values_apply_formatting() {
     let existing = parse_cover_fields(
         "Title:\n  value: Old Title\n  markdown: true\n  style:\n    text-transform: uppercase\nSeries:\n  value: Old Series\nLeftover: Gone\nTagline:\n  value: Old Tagline\n  markdown: true\nTagOnly:\n  style:\n    text-transform: lowercase\n",
     )
@@ -380,16 +387,40 @@ fn standard_overrides_ignore_blank_values_and_editor_values_preserve_formatting(
     );
 
     let standard = BTreeMap::from([
-        ("Title".to_string(), "   ".to_string()),
-        ("Series".to_string(), String::new()),
-        ("Volume".to_string(), "Volume Override".to_string()),
-        ("SideVolume".to_string(), String::new()),
-        ("Author".to_string(), String::new()),
-        ("Blurb".to_string(), String::new()),
+        (
+            "Title".to_string(),
+            edit("   ", CoverFieldFormattingChoice::Uppercase),
+        ),
+        (
+            "Series".to_string(),
+            edit("", CoverFieldFormattingChoice::Literal),
+        ),
+        (
+            "Volume".to_string(),
+            edit("Volume Override", CoverFieldFormattingChoice::Literal),
+        ),
+        (
+            "SideVolume".to_string(),
+            edit("", CoverFieldFormattingChoice::Literal),
+        ),
+        (
+            "Author".to_string(),
+            edit("", CoverFieldFormattingChoice::Literal),
+        ),
+        (
+            "Blurb".to_string(),
+            edit("", CoverFieldFormattingChoice::Literal),
+        ),
     ]);
     let custom = BTreeMap::from([
-        ("Tagline".to_string(), "New Tagline".to_string()),
-        ("Imprint".to_string(), "Editura".to_string()),
+        (
+            "Tagline".to_string(),
+            edit("New Tagline", CoverFieldFormattingChoice::Markdown),
+        ),
+        (
+            "Imprint".to_string(),
+            edit("Editura", CoverFieldFormattingChoice::Literal),
+        ),
     ]);
     let updated = existing.with_editor_values(&standard, &custom);
     let title = updated.get("Title").unwrap();
@@ -413,4 +444,185 @@ fn standard_overrides_ignore_blank_values_and_editor_values_preserve_formatting(
     );
     assert!(updated.get("Leftover").is_none());
     assert!(updated.get("TagOnly").is_none());
+}
+
+#[test]
+fn formatting_choices_are_closed_and_toggles_follow_core_invariant() {
+    assert!(!CoverFieldFormattingChoice::Literal.markdown());
+    assert!(!CoverFieldFormattingChoice::Literal.uppercase());
+    assert!(CoverFieldFormattingChoice::Markdown.markdown());
+    assert!(!CoverFieldFormattingChoice::Markdown.uppercase());
+    assert!(CoverFieldFormattingChoice::Uppercase.markdown());
+    assert!(CoverFieldFormattingChoice::Uppercase.uppercase());
+    assert!(CoverFieldFormattingChoice::Lowercase.markdown());
+    assert!(!CoverFieldFormattingChoice::Lowercase.uppercase());
+    assert!(CoverFieldFormattingChoice::Capitalize.markdown());
+    assert_eq!(
+        CoverFieldFormattingChoice::default_for("Blurb"),
+        CoverFieldFormattingChoice::Markdown
+    );
+    assert_eq!(
+        CoverFieldFormattingChoice::default_for("Title"),
+        CoverFieldFormattingChoice::Literal
+    );
+
+    use CoverFieldFormattingToggle::{Markdown as MarkdownToggle, Uppercase as UppercaseToggle};
+    assert_eq!(
+        CoverFieldFormattingChoice::Literal.toggled(MarkdownToggle),
+        CoverFieldFormattingChoice::Markdown
+    );
+    assert_eq!(
+        CoverFieldFormattingChoice::Markdown.toggled(MarkdownToggle),
+        CoverFieldFormattingChoice::Literal
+    );
+    assert_eq!(
+        CoverFieldFormattingChoice::Literal.toggled(UppercaseToggle),
+        CoverFieldFormattingChoice::Uppercase,
+        "enabling uppercase enables markdown"
+    );
+    assert_eq!(
+        CoverFieldFormattingChoice::Markdown.toggled(UppercaseToggle),
+        CoverFieldFormattingChoice::Uppercase
+    );
+    assert_eq!(
+        CoverFieldFormattingChoice::Uppercase.toggled(UppercaseToggle),
+        CoverFieldFormattingChoice::Markdown,
+        "turning uppercase off leaves markdown on"
+    );
+    assert_eq!(
+        CoverFieldFormattingChoice::Uppercase.toggled(MarkdownToggle),
+        CoverFieldFormattingChoice::Literal,
+        "uppercase stays active only while markdown stays on"
+    );
+    assert_eq!(
+        CoverFieldFormattingChoice::Lowercase.toggled(UppercaseToggle),
+        CoverFieldFormattingChoice::Uppercase
+    );
+    assert_eq!(
+        CoverFieldFormattingChoice::Capitalize.toggled(MarkdownToggle),
+        CoverFieldFormattingChoice::Literal
+    );
+
+    assert_eq!(
+        CoverFieldFormatting::default_for("Blurb").choice(),
+        CoverFieldFormattingChoice::Markdown
+    );
+    assert_eq!(
+        parse_cover_fields("Title:\n  style:\n    text-transform: uppercase\n")
+            .unwrap()
+            .resolved_formatting("Title")
+            .choice(),
+        CoverFieldFormattingChoice::Uppercase
+    );
+    assert_eq!(
+        parse_cover_fields("Title:\n  style:\n    text-transform: lowercase\n")
+            .unwrap()
+            .resolved_formatting("Title")
+            .choice(),
+        CoverFieldFormattingChoice::Lowercase
+    );
+    assert_eq!(
+        parse_cover_fields("Blurb:\n  markdown: false\n")
+            .unwrap()
+            .resolved_formatting("Blurb")
+            .choice(),
+        CoverFieldFormattingChoice::Literal
+    );
+}
+
+#[test]
+fn editor_formatting_stores_exact_uppercase_and_preserves_markdown_after_toggle_off() {
+    let existing = CoverFieldConfig::new();
+    let standard = BTreeMap::from([
+        (
+            "Title".to_string(),
+            edit("Cover title", CoverFieldFormattingChoice::Uppercase),
+        ),
+        (
+            "Series".to_string(),
+            edit("", CoverFieldFormattingChoice::Literal),
+        ),
+        (
+            "Volume".to_string(),
+            edit("", CoverFieldFormattingChoice::Markdown),
+        ),
+        (
+            "SideVolume".to_string(),
+            edit("", CoverFieldFormattingChoice::Literal),
+        ),
+        (
+            "Author".to_string(),
+            edit("", CoverFieldFormattingChoice::Literal),
+        ),
+        (
+            "Blurb".to_string(),
+            edit("", CoverFieldFormattingChoice::Uppercase),
+        ),
+    ]);
+    let custom = BTreeMap::from([(
+        "Tagline".to_string(),
+        edit("Night", CoverFieldFormattingChoice::Markdown),
+    )]);
+    let updated = existing.with_editor_values(&standard, &custom);
+    let title = updated.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("Cover title"));
+    assert_eq!(title.markdown, Some(true));
+    assert_eq!(title.style.text_transform, Some(TextTransform::Uppercase));
+    let blurb = updated.get("Blurb").unwrap();
+    assert_eq!(blurb.markdown, None, "Blurb markdown on is the default");
+    assert_eq!(blurb.style.text_transform, Some(TextTransform::Uppercase));
+    let volume = updated.get("Volume").unwrap();
+    assert_eq!(volume.markdown, Some(true));
+    assert_eq!(volume.style.text_transform, None);
+    assert!(updated.get("Series").is_none());
+    let text = format_cover_fields(&updated).unwrap();
+    assert!(text.contains("text-transform: uppercase"), "{text}");
+    assert!(
+        !text.contains("uppercase: true"),
+        "uppercase is a CSS/Markdown transform, not a stored boolean: {text}"
+    );
+    assert!(
+        !text.contains("Series"),
+        "default literal formatting is omitted"
+    );
+
+    let mut after_uppercase_off = standard.clone();
+    after_uppercase_off.insert(
+        "Title".to_string(),
+        edit(
+            "Cover title",
+            CoverFieldFormattingChoice::Uppercase.toggled(CoverFieldFormattingToggle::Uppercase),
+        ),
+    );
+    after_uppercase_off.insert(
+        "Blurb".to_string(),
+        edit(
+            "",
+            CoverFieldFormattingChoice::Uppercase.toggled(CoverFieldFormattingToggle::Uppercase),
+        ),
+    );
+    let after = updated.with_editor_values(&after_uppercase_off, &custom);
+    let title = after.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("Cover title"));
+    assert_eq!(title.markdown, Some(true));
+    assert_eq!(title.style.text_transform, None);
+    assert!(
+        after.get("Blurb").is_none(),
+        "Blurb back to its default markdown leaves no formatting deviation"
+    );
+
+    let mut after_markdown_off = after_uppercase_off.clone();
+    after_markdown_off.insert(
+        "Title".to_string(),
+        edit(
+            "Cover title",
+            CoverFieldFormattingChoice::Markdown.toggled(CoverFieldFormattingToggle::Markdown),
+        ),
+    );
+    let literal = after.with_editor_values(&after_markdown_off, &custom);
+    let title = literal.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("Cover title"));
+    assert_eq!(title.markdown, None);
+    assert_eq!(title.style.text_transform, None);
+    assert!(after.get("Volume").is_some());
 }

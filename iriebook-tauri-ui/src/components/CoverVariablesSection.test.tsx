@@ -13,6 +13,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "",
     defaultValue: "Synthetic Title",
+    formatting: { choice: "literal", markdown: false, uppercase: false },
   },
   {
     id: "standard-Author",
@@ -20,6 +21,7 @@ const fields: CoverFieldRow[] = [
     kind: "standard",
     value: "",
     defaultValue: "Synthetic Author",
+    formatting: { choice: "literal", markdown: false, uppercase: false },
   },
   {
     id: "custom-1",
@@ -27,6 +29,7 @@ const fields: CoverFieldRow[] = [
     kind: "custom",
     value: "A quiet harbour",
     defaultValue: "",
+    formatting: { choice: "markdown", markdown: true, uppercase: false },
   },
 ];
 
@@ -45,6 +48,7 @@ function renderSection(overrides: {
     onSave: vi.fn(),
     onUpdateName: vi.fn(),
     onUpdateValue: vi.fn(),
+    onToggleFormatting: vi.fn(),
     onRemove: vi.fn(),
     onOpenFile: vi.fn(),
     onReload: vi.fn(),
@@ -89,6 +93,8 @@ describe("CoverVariablesSection", () => {
     expect(textarea.tagName).toBe("TEXTAREA");
     expect(textarea).toHaveValue("");
     expect(textarea).toHaveAttribute("placeholder", "Synthetic Title");
+    expect(screen.getByTestId("cover-field-popup-markdown")).not.toBeChecked();
+    expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
 
     fireEvent.change(textarea, {
       target: { value: "Override line one\nOverride line two" },
@@ -140,6 +146,24 @@ describe("CoverVariablesSection", () => {
     expect(screen.getByTestId("cover-field-popup-value")).toHaveValue(
       "A quiet harbour"
     );
+  });
+
+  it("shows Markdown and Uppercase switches in the popup and reports toggle intents", async () => {
+    const user = userEvent.setup();
+    const props = renderSection();
+
+    await user.click(screen.getByTestId("cover-field-pencil-custom-1"));
+    const markdown = screen.getByTestId("cover-field-popup-markdown");
+    const uppercase = screen.getByTestId("cover-field-popup-uppercase");
+    expect(markdown).toHaveAttribute("role", "switch");
+    expect(uppercase).toHaveAttribute("role", "switch");
+    expect(markdown).toBeChecked();
+    expect(uppercase).not.toBeChecked();
+
+    await user.click(markdown);
+    expect(props.onToggleFormatting).toHaveBeenCalledWith("custom-1", "markdown");
+    await user.click(uppercase);
+    expect(props.onToggleFormatting).toHaveBeenCalledWith("custom-1", "uppercase");
   });
 
   it("disables editing controls while busy and offers the repair escape hatch on error", async () => {

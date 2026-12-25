@@ -344,6 +344,9 @@ async coverSaveFields(bookPath: string, fields: CoverFieldInput[]) : Promise<Res
     else return { status: "error", error: e  as any };
 }
 },
+async coverToggleFieldFormatting(formatting: CoverFieldFormattingChoice, toggle: CoverFieldFormattingToggle) : Promise<CoverFieldFormattingView> {
+    return await TAURI_INVOKE("cover_toggle_field_formatting", { formatting, toggle });
+},
 async coverSaveSetup(bookPath: string, input: CoverSetupInput, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_save_setup", { bookPath, input, profile }) };
@@ -1771,11 +1774,29 @@ export type CoverExportView = { panel: CoverPanelState;
  */
 printed_edges_error: string | null }
 /**
- * An explicit user-edited field value returned to the core field save
- * operation. The core classifies the trimmed name against the standard
- * catalog; presentation never supplies a standard/custom mode switch.
+ * Closed formatting choices the cover field editor can persist. An active
+ * transform always enables markdown; contradictory combinations are absent.
  */
-export type CoverFieldInput = { name: string; value: string }
+export type CoverFieldFormattingChoice = "literal" | "markdown" | "uppercase" | "lowercase" | "capitalize"
+/**
+ * Explicit toggle gestures. Core owns how they move between legal states:
+ * enabling uppercase enables markdown; disabling markdown leaves literal;
+ * disabling uppercase leaves markdown on.
+ */
+export type CoverFieldFormattingToggle = "markdown" | "uppercase"
+/**
+ * Core-resolved formatting presentation for one field row. `choice` is the
+ * closed legal storage choice; the booleans are display projections computed
+ * by core, so presentation never derives toggle state.
+ */
+export type CoverFieldFormattingView = { choice: CoverFieldFormattingChoice; markdown: boolean; uppercase: boolean }
+/**
+ * An explicit user-edited field value and formatting choice returned to the
+ * core field save operation. The core classifies the trimmed name against the
+ * standard catalog; presentation never supplies a standard/custom mode switch
+ * or contradictory formatting flags.
+ */
+export type CoverFieldInput = { name: string; value: string; formatting: CoverFieldFormattingChoice }
 export type CoverFieldKind =
 /**
  * One of the core-owned standard bindings, defaulted from metadata/blurb.
@@ -1790,7 +1811,7 @@ export type CoverFieldKind =
  * default as a watermark when no override is saved; custom rows have no
  * default. `value` is the saved override or custom text, never the default.
  */
-export type CoverFieldRowView = { name: string; kind: CoverFieldKind; value: string; default_value: string }
+export type CoverFieldRowView = { name: string; kind: CoverFieldKind; value: string; default_value: string; formatting: CoverFieldFormattingView }
 export type CoverLastExportView = { path: string; exported_at: string; pdf_standard: string; page_count: number; binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; spine_mode: string; spine_width_mm: number | null; design_sha256: string; metadata_title: string; metadata_author: string }
 export type CoverPanelFailure = { code: string; message: string }
 export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverArtworkView; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null;
@@ -1799,6 +1820,10 @@ export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverAr
  * defaults, then custom variables in name order.
  */
 fields: CoverFieldRowView[];
+/**
+ * Core-owned initial formatting for a newly added custom variable row.
+ */
+new_custom_formatting: CoverFieldFormattingView;
 /**
  * Book-local custom variables in name order.
  */

@@ -7,6 +7,14 @@ import { commands, type CoverPanelState } from "../bindings";
 
 const mockedCommands = vi.mocked(commands);
 
+function formatting(choice: "literal" | "markdown" | "uppercase") {
+  return {
+    choice,
+    markdown: choice !== "literal",
+    uppercase: choice === "uppercase",
+  };
+}
+
 const panelState: CoverPanelState = {
   design: {
     name: "canonical",
@@ -46,13 +54,14 @@ const panelState: CoverPanelState = {
   export_state: "never_exported",
   last_export: null,
   fields: [
-    { name: "Title", kind: "standard", value: "", default_value: "Synthetic Title" },
-    { name: "Series", kind: "standard", value: "", default_value: "" },
-    { name: "Volume", kind: "standard", value: "", default_value: "" },
-    { name: "SideVolume", kind: "standard", value: "", default_value: "" },
-    { name: "Author", kind: "standard", value: "", default_value: "Synthetic Author" },
-    { name: "Blurb", kind: "standard", value: "", default_value: "" },
+    { name: "Title", kind: "standard", value: "", default_value: "Synthetic Title", formatting: formatting("literal") },
+    { name: "Series", kind: "standard", value: "", default_value: "", formatting: formatting("literal") },
+    { name: "Volume", kind: "standard", value: "", default_value: "", formatting: formatting("literal") },
+    { name: "SideVolume", kind: "standard", value: "", default_value: "", formatting: formatting("literal") },
+    { name: "Author", kind: "standard", value: "", default_value: "Synthetic Author", formatting: formatting("literal") },
+    { name: "Blurb", kind: "standard", value: "", default_value: "", formatting: formatting("markdown") },
   ],
+  new_custom_formatting: formatting("literal"),
   custom_variables: [],
   custom_variables_error: null,
   custom_variables_path: "/tmp/book/cover.yaml",
@@ -353,8 +362,8 @@ describe("CoverPanel", () => {
         ...panelState,
         fields: [
           ...panelState.fields,
-          { name: "Tagline", kind: "custom", value: "A night that does not end\nand a morning that never comes", default_value: "" },
-          { name: "Imprint", kind: "custom", value: "Cartea I", default_value: "" },
+          { name: "Tagline", kind: "custom", value: "A night that does not end\nand a morning that never comes", default_value: "", formatting: formatting("markdown") },
+          { name: "Imprint", kind: "custom", value: "Cartea I", default_value: "", formatting: formatting("literal") },
         ],
       },
     });
@@ -383,9 +392,9 @@ describe("CoverPanel", () => {
       data: {
         ...panelState,
         fields: [
-          { ...panelState.fields[0], value: "Override Title" },
+          { ...panelState.fields[0], value: "Override Title", formatting: formatting("uppercase") },
           ...panelState.fields.slice(1),
-          { name: "Tagline", kind: "custom", value: "A night that does not end", default_value: "" },
+          { name: "Tagline", kind: "custom", value: "A night that does not end", default_value: "", formatting: formatting("literal") },
         ],
       },
     });
@@ -394,6 +403,16 @@ describe("CoverPanel", () => {
     const user = userEvent.setup();
 
     await user.click(await screen.findByTestId("cover-field-pencil-standard-Title"));
+    mockedCommands.coverToggleFieldFormatting.mockResolvedValue({
+      choice: "uppercase",
+      markdown: true,
+      uppercase: true,
+    });
+    await user.click(screen.getByTestId("cover-field-popup-uppercase"));
+    await waitFor(() =>
+      expect(screen.getByTestId("cover-field-popup-uppercase")).toBeChecked()
+    );
+    expect(screen.getByTestId("cover-field-popup-markdown")).toBeChecked();
     fireEvent.change(screen.getByTestId("cover-field-popup-value"), {
       target: { value: "Override Title" },
     });
@@ -414,13 +433,13 @@ describe("CoverPanel", () => {
       expect(mockedCommands.coverSaveFields).toHaveBeenCalledWith(
         "/tmp/book.md",
         [
-          { name: "Title", value: "Override Title" },
-          { name: "Series", value: "" },
-          { name: "Volume", value: "" },
-          { name: "SideVolume", value: "" },
-          { name: "Author", value: "" },
-          { name: "Blurb", value: "" },
-          { name: "Tagline", value: "A night that does not end" },
+          { name: "Title", value: "Override Title", formatting: "uppercase" },
+          { name: "Series", value: "", formatting: "literal" },
+          { name: "Volume", value: "", formatting: "literal" },
+          { name: "SideVolume", value: "", formatting: "literal" },
+          { name: "Author", value: "", formatting: "literal" },
+          { name: "Blurb", value: "", formatting: "markdown" },
+          { name: "Tagline", value: "A night that does not end", formatting: "literal" },
         ]
       )
     );
