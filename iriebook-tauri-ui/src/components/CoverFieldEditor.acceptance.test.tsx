@@ -236,9 +236,17 @@ describe("Cover fields editor acceptance", () => {
       "placeholder",
       "Derived blurb.\nSecond line."
     );
+    const popup = screen.getByTestId("cover-field-popup");
     expect(
-      screen.getByText("cover.variables.editDefaultHint")
-    ).toBeInTheDocument();
+      within(popup).queryByText("cover.variables.editDefaultHint")
+    ).not.toBeInTheDocument();
+    expect(
+      within(popup).queryByText("cover.variables.editHint")
+    ).not.toBeInTheDocument();
+    expect(
+      within(popup).queryByText("cover.variables.value")
+    ).not.toBeInTheDocument();
+    expect(textarea).toHaveAccessibleName("cover.variables.value");
 
     fireEvent.change(textarea, {
       target: { value: "Override line one\nOverride line two" },
@@ -268,7 +276,14 @@ describe("Cover fields editor acceptance", () => {
       "placeholder",
       "cover.variables.valuePlaceholder"
     );
-    expect(screen.getByText("cover.variables.editHint")).toBeInTheDocument();
+    const customPopup = screen.getByTestId("cover-field-popup");
+    expect(
+      within(customPopup).queryByText("cover.variables.editHint")
+    ).not.toBeInTheDocument();
+    expect(
+      within(customPopup).queryByText("cover.variables.editDefaultHint")
+    ).not.toBeInTheDocument();
+    expect(customTextarea).toHaveAccessibleName("cover.variables.value");
     fireEvent.change(customTextarea, {
       target: { value: "Tagline one\nTagline two" },
     });

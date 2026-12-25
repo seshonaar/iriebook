@@ -1,7 +1,9 @@
-//! Scoped acceptance for the popup value-first formatting toolbar fine touch:
-//! value textarea before the compact icon toolbar, no visible Value label or
-//! wrapper in the popup, icon-only switch buttons with aria-checked,
-//! active/inactive treatment, hover tooltips, and retained sr-only hint text.
+//! Scoped acceptance for the popup ribbon-above-value fine touch:
+//! borderless button-styled toolbar above the value textarea, tightened popup
+//! padding, no popup description or visible Value label, non-visual textarea
+//! aria-label, icon-only switch buttons with aria-checked, active-primary vs
+//! inactive-outline treatment, hover tooltips, and retained sr-only names and
+//! hint text.
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
@@ -34,7 +36,7 @@ const fields: CoverFieldRow[] = [
     name: "Blurb",
     kind: "standard",
     value: "",
-    defaultValue: "Derived blurb.",
+    defaultValue: "Derived blurb.\nSecond line.",
     formatting: formatting("markdown"),
   },
   {
@@ -66,10 +68,10 @@ function renderSection(overrides: Partial<{ busy: boolean }> = {}) {
   return { props, view };
 }
 
-describe("Cover field popup formatting toolbar acceptance", () => {
+describe("Cover field popup formatting ribbon acceptance", () => {
   afterEach(cleanup);
 
-  it("renders a value-first popup with the icon-only toolbar after the textarea and no Value label", async () => {
+  it("renders one compact ribbon toolbar above the value textarea with no visible Value label or description", async () => {
     const user = userEvent.setup();
     const { props, view } = renderSection();
 
@@ -79,6 +81,7 @@ describe("Cover field popup formatting toolbar acceptance", () => {
     const toolbar = screen.getByTestId("cover-field-formatting");
     const done = screen.getByTestId("cover-field-popup-done");
 
+    expect(popup).toHaveClass("gap-2", "p-4");
     expect(textarea.tagName).toBe("TEXTAREA");
     expect(textarea).toHaveAttribute("id", "cover-field-popup-value");
     expect(textarea).toHaveValue("A quiet harbour");
@@ -86,6 +89,7 @@ describe("Cover field popup formatting toolbar acceptance", () => {
       "placeholder",
       "cover.variables.valuePlaceholder"
     );
+    expect(textarea).toHaveAccessibleName("cover.variables.value");
     expect(textarea.parentElement).toBe(popup);
     expect(
       within(popup).queryByText("cover.variables.value")
@@ -93,26 +97,36 @@ describe("Cover field popup formatting toolbar acceptance", () => {
     expect(
       popup.querySelector('label[for="cover-field-popup-value"]')
     ).not.toBeInTheDocument();
-
     expect(
-      textarea.compareDocumentPosition(toolbar) &
+      within(popup).queryByText("cover.variables.editDefaultHint")
+    ).not.toBeInTheDocument();
+    expect(
+      within(popup).queryByText("cover.variables.editHint")
+    ).not.toBeInTheDocument();
+
+    const title = within(popup).getByRole("heading");
+    expect(
+      title.compareDocumentPosition(toolbar) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(
+      toolbar.compareDocumentPosition(textarea) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      toolbar.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING
+      textarea.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
 
     expect(toolbar).toHaveAttribute("role", "toolbar");
     expect(toolbar).toHaveAccessibleName("cover.variables.formatting");
-    expect(toolbar).toHaveClass(
-      "flex",
-      "items-center",
-      "gap-1",
+    expect(toolbar).toHaveClass("flex", "items-center", "gap-1");
+    expect(toolbar).not.toHaveClass(
+      "space-y-3",
       "rounded-md",
       "border",
-      "p-1"
+      "bg-background/40",
+      "p-3",
+      "p-0.5"
     );
-    expect(toolbar).not.toHaveClass("space-y-3", "p-3");
 
     const switches = within(toolbar).getAllByRole("switch");
     expect(switches).toHaveLength(2);
@@ -126,6 +140,8 @@ describe("Cover field popup formatting toolbar acceptance", () => {
     expect(uppercase).toHaveAccessibleName("cover.variables.uppercase");
     expect(markdown).toHaveClass("h-7", "w-7", "bg-primary");
     expect(uppercase).toHaveClass("h-7", "w-7", "bg-primary");
+    expect(markdown).not.toHaveClass("border");
+    expect(uppercase).not.toHaveClass("border");
     expect(markdown).toHaveTextContent("");
     expect(uppercase).toHaveTextContent("");
     const markdownIcon = markdown.querySelector("svg");
@@ -146,7 +162,7 @@ describe("Cover field popup formatting toolbar acceptance", () => {
     expect(screen.getByTestId("cover-field-popup-uppercase")).toBeDisabled();
   });
 
-  it("keeps the standard default placeholder and literal-switch state in the value-first popup", async () => {
+  it("keeps the standard default placeholder and literal switches without popup description text", async () => {
     const user = userEvent.setup();
     renderSection();
 
@@ -156,23 +172,35 @@ describe("Cover field popup formatting toolbar acceptance", () => {
     const toolbar = screen.getByTestId("cover-field-formatting");
     expect(textarea).toHaveValue("");
     expect(textarea).toHaveAttribute("placeholder", "Synthetic Title");
+    expect(textarea).toHaveAccessibleName("cover.variables.value");
     expect(
-      textarea.compareDocumentPosition(toolbar) &
+      toolbar.compareDocumentPosition(textarea) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
       within(popup).queryByText("cover.variables.value")
+    ).not.toBeInTheDocument();
+    expect(
+      within(popup).queryByText("cover.variables.editDefaultHint")
+    ).not.toBeInTheDocument();
+    expect(
+      within(popup).queryByText("cover.variables.editHint")
     ).not.toBeInTheDocument();
 
     const markdown = screen.getByTestId("cover-field-popup-markdown");
     const uppercase = screen.getByTestId("cover-field-popup-uppercase");
     expect(markdown).toHaveAttribute("aria-checked", "false");
     expect(uppercase).toHaveAttribute("aria-checked", "false");
+    expect(markdown).toHaveClass("border", "bg-background");
+    expect(uppercase).toHaveClass("border", "bg-background");
     expect(markdown).not.toHaveClass("bg-primary");
     expect(uppercase).not.toHaveClass("bg-primary");
     await user.click(screen.getByTestId("cover-field-popup-done"));
 
     await user.click(screen.getByTestId("cover-field-pencil-standard-Blurb"));
+    expect(
+      screen.getByTestId("cover-field-popup-value")
+    ).toHaveAttribute("placeholder", "Derived blurb.\nSecond line.");
     expect(
       screen.getByTestId("cover-field-popup-markdown")
     ).toHaveAttribute("aria-checked", "true");
@@ -181,6 +209,10 @@ describe("Cover field popup formatting toolbar acceptance", () => {
     ).toHaveAttribute("aria-checked", "false");
     expect(screen.getByTestId("cover-field-popup-markdown")).toHaveClass(
       "bg-primary"
+    );
+    expect(screen.getByTestId("cover-field-popup-uppercase")).toHaveClass(
+      "border",
+      "bg-background"
     );
     expect(screen.getByTestId("cover-field-popup-uppercase")).not.toHaveClass(
       "bg-primary"
