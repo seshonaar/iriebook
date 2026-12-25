@@ -1115,7 +1115,7 @@ cover fields** writes `cover.yaml`.
 Saving through the editor preserves existing formatting entries (`markdown`,
 `style`) for standard and custom fields. A blank standard value tells the save
 operation to revert that binding to its derived default and omit the override;
-a blank custom row is ignored, a custom row with a value stays even when its
+a blank custom row is ignored, a custom row with a name stays even when its
 value is empty, and omitted custom rows are removed. Custom names must not be
 blank, duplicated, reserved, invalid, or shadow a standard binding. Invalid
 rows fail `invalid_cover_fields` before any write, leaving `cover.yaml` intact.
