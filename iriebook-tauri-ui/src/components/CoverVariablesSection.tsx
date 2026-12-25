@@ -276,30 +276,22 @@ export function CoverVariablesSection({
                     : t("cover.variables.editHint")}
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-1 text-sm">
-                <Label
-                  htmlFor="cover-field-popup-value"
-                  className="text-muted-foreground"
-                >
-                  {t("cover.variables.value")}
-                </Label>
-                <textarea
-                  id="cover-field-popup-value"
-                  rows={6}
-                  className="min-h-32 w-full resize-y rounded-md border bg-background px-2 py-1 text-sm placeholder:text-muted-foreground"
-                  data-testid="cover-field-popup-value"
-                  value={editing.value}
-                  placeholder={
-                    editing.kind === "standard"
-                      ? editing.defaultValue
-                      : t("cover.variables.valuePlaceholder")
-                  }
-                  disabled={locked}
-                  onChange={(event) =>
-                    onUpdateValue(editing.id, event.target.value)
-                  }
-                />
-              </div>
+              <textarea
+                id="cover-field-popup-value"
+                rows={6}
+                className="min-h-32 w-full resize-y rounded-md border bg-background px-2 py-1 text-sm placeholder:text-muted-foreground"
+                data-testid="cover-field-popup-value"
+                value={editing.value}
+                placeholder={
+                  editing.kind === "standard"
+                    ? editing.defaultValue
+                    : t("cover.variables.valuePlaceholder")
+                }
+                disabled={locked}
+                onChange={(event) =>
+                  onUpdateValue(editing.id, event.target.value)
+                }
+              />
               <div
                 className="flex items-center gap-1 rounded-md border bg-background/40 p-1"
                 data-testid="cover-field-formatting"

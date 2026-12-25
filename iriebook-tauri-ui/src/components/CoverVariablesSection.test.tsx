@@ -108,6 +108,13 @@ describe("CoverVariablesSection", () => {
     expect(textarea).toHaveAttribute("placeholder", "Synthetic Title");
     expect(screen.getByTestId("cover-field-popup-markdown")).not.toBeChecked();
     expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
+    const popup = screen.getByTestId("cover-field-popup");
+    expect(within(popup).queryByText("cover.variables.value")).not.toBeInTheDocument();
+    const toolbar = screen.getByTestId("cover-field-formatting");
+    expect(
+      textarea.compareDocumentPosition(toolbar) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
 
     fireEvent.change(textarea, {
       target: { value: "Override line one\nOverride line two" },
