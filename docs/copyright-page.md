@@ -13,7 +13,7 @@ are not normalized as manuscript lines.
   but is dropped by the PDF writer; use separate paragraphs or Markdown line
   breaks instead.
 - The PDF copyright disclaimer gives paragraphs a visible gap (`\parskip`
-  0.5em at the disclaimer font size), matching the paragraph spacing in EPUB.
+  0.75em at the disclaimer font size).
 - Generated lines around the disclaimer — owner, rights notice, identifier,
   revision, and any PDF-only bibliographic block — keep their existing order
   and styling.
