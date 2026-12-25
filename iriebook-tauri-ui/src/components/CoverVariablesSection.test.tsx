@@ -179,6 +179,12 @@ describe("CoverVariablesSection", () => {
     expect(toolbar).toHaveAttribute("role", "toolbar");
     expect(toolbar).toHaveAccessibleName("cover.variables.formatting");
     expect(within(toolbar).getAllByRole("switch")).toHaveLength(2);
+    expect(within(toolbar).getByText("cover.variables.markdown")).toHaveClass(
+      "sr-only"
+    );
+    expect(within(toolbar).getByText("cover.variables.uppercase")).toHaveClass(
+      "sr-only"
+    );
     expect(markdown).toHaveAttribute("role", "switch");
     expect(uppercase).toHaveAttribute("role", "switch");
     expect(markdown).toHaveClass("h-7", "w-7");

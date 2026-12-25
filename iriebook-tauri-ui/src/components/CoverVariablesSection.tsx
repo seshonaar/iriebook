@@ -299,9 +299,11 @@ export function CoverVariablesSection({
                 aria-label={t("cover.variables.formatting")}
               >
                 <span className="sr-only">{t("cover.variables.formatting")}</span>
+                <span className="sr-only">{t("cover.variables.markdown")}</span>
                 <span className="sr-only">
                   {t("cover.variables.markdownHint")}
                 </span>
+                <span className="sr-only">{t("cover.variables.uppercase")}</span>
                 <span className="sr-only">
                   {t("cover.variables.uppercaseHint")}
                 </span>
