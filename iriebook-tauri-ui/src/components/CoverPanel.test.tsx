@@ -45,6 +45,14 @@ const panelState: CoverPanelState = {
   },
   export_state: "never_exported",
   last_export: null,
+  fields: [
+    { name: "Title", kind: "standard", value: "", default_value: "Synthetic Title" },
+    { name: "Series", kind: "standard", value: "", default_value: "" },
+    { name: "Volume", kind: "standard", value: "", default_value: "" },
+    { name: "SideVolume", kind: "standard", value: "", default_value: "" },
+    { name: "Author", kind: "standard", value: "", default_value: "Synthetic Author" },
+    { name: "Blurb", kind: "standard", value: "", default_value: "" },
+  ],
   custom_variables: [],
   custom_variables_error: null,
   custom_variables_path: "/tmp/book/cover.yaml",
@@ -338,38 +346,46 @@ describe("CoverPanel", () => {
     );
   });
 
-  it("shows stored custom variables with multiline values", async () => {
+  it("shows standard defaults as watermarks and custom rows in read-only value boxes", async () => {
     mockedCommands.coverPanelState.mockResolvedValue({
       status: "ok",
       data: {
         ...panelState,
-        custom_variables: [
-          { name: "Tagline", value: "A night that does not end\nand a morning that never comes" },
-          { name: "Imprint", value: "Cartea I" },
+        fields: [
+          ...panelState.fields,
+          { name: "Tagline", kind: "custom", value: "A night that does not end\nand a morning that never comes", default_value: "" },
+          { name: "Imprint", kind: "custom", value: "Cartea I", default_value: "" },
         ],
       },
     });
 
     render(<CoverPanel bookPath="/tmp/book.md" />);
 
-    expect(await screen.findByTestId("cover-variable-name-1")).toHaveValue("Tagline");
-    expect(screen.getByTestId("cover-variable-name-1").tagName).toBe("INPUT");
-    expect(screen.getByTestId("cover-variable-value-1").tagName).toBe("TEXTAREA");
-    expect(screen.getByTestId("cover-variable-value-1")).toHaveValue(
-      "A night that does not end\nand a morning that never comes"
+    expect(await screen.findByTestId("cover-field-value-standard-Title")).toHaveAttribute(
+      "placeholder",
+      "Synthetic Title"
     );
-    expect(screen.getByTestId("cover-variable-name-2")).toHaveValue("Imprint");
-    expect(screen.getByTestId("cover-variable-value-2")).toHaveValue("Cartea I");
+    expect(screen.getByTestId("cover-field-value-standard-Title").tagName).toBe("INPUT");
+    expect(screen.getByTestId("cover-field-value-standard-Title")).toHaveAttribute("readonly");
+    expect(screen.getByTestId("cover-field-name-standard-Title")).toHaveAttribute("readonly");
+    expect(screen.getByTestId("cover-field-name-custom-1")).toHaveValue("Tagline");
+    expect(screen.getByTestId("cover-field-value-custom-1")).toHaveValue(
+      "A night that does not end and a morning that never comes"
+    );
+    expect(screen.getByTestId("cover-field-name-custom-2")).toHaveValue("Imprint");
+    expect(screen.getByTestId("cover-field-value-custom-2")).toHaveValue("Cartea I");
     expect(screen.getByTestId("cover-save-variables")).toBeDisabled();
   });
 
-  it("adds and saves a custom variable with a multiline value", async () => {
-    mockedCommands.coverSaveCustomVariables.mockResolvedValue({
+  it("edits a value in the pencil popup and saves fields through the core operation", async () => {
+    mockedCommands.coverSaveFields.mockResolvedValue({
       status: "ok",
       data: {
         ...panelState,
-        custom_variables: [
-          { name: "Tagline", value: "A night that does not end\nand a morning that never comes" },
+        fields: [
+          { ...panelState.fields[0], value: "Override Title" },
+          ...panelState.fields.slice(1),
+          { name: "Tagline", kind: "custom", value: "A night that does not end", default_value: "" },
         ],
       },
     });
@@ -377,30 +393,42 @@ describe("CoverPanel", () => {
     render(<CoverPanel bookPath="/tmp/book.md" />);
     const user = userEvent.setup();
 
-    await user.click(await screen.findByTestId("cover-add-variable"));
-    await user.type(screen.getByTestId("cover-variable-name-1"), "Tagline");
-    fireEvent.change(screen.getByTestId("cover-variable-value-1"), {
-      target: { value: "A night that does not end\nand a morning that never comes" },
+    await user.click(await screen.findByTestId("cover-field-pencil-standard-Title"));
+    fireEvent.change(screen.getByTestId("cover-field-popup-value"), {
+      target: { value: "Override Title" },
     });
+    await user.click(screen.getByTestId("cover-field-popup-done"));
+    await user.click(screen.getByTestId("cover-add-variable"));
+    await user.type(screen.getByTestId("cover-field-name-custom-1"), "Tagline");
+    await user.click(screen.getByTestId("cover-field-pencil-custom-1"));
+    fireEvent.change(screen.getByTestId("cover-field-popup-value"), {
+      target: { value: "A night that does not end" },
+    });
+    await user.click(screen.getByTestId("cover-field-popup-done"));
 
     expect(screen.getByTestId("cover-variables-dirty")).toBeInTheDocument();
     expect(screen.getByTestId("cover-ebook-preview")).toBeDisabled();
     await user.click(screen.getByTestId("cover-save-variables"));
 
     await waitFor(() =>
-      expect(mockedCommands.coverSaveCustomVariables).toHaveBeenCalledWith(
+      expect(mockedCommands.coverSaveFields).toHaveBeenCalledWith(
         "/tmp/book.md",
         [
-          {
-            name: "Tagline",
-            value: "A night that does not end\nand a morning that never comes",
-          },
+          { name: "Title", kind: "standard", value: "Override Title" },
+          { name: "Series", kind: "standard", value: "" },
+          { name: "Volume", kind: "standard", value: "" },
+          { name: "SideVolume", kind: "standard", value: "" },
+          { name: "Author", kind: "standard", value: "" },
+          { name: "Blurb", kind: "standard", value: "" },
+          { name: "Tagline", kind: "custom", value: "A night that does not end" },
         ]
       )
     );
     expect(screen.queryByTestId("cover-variables-dirty")).not.toBeInTheDocument();
     expect(screen.getByTestId("cover-ebook-preview")).toBeEnabled();
-    expect(screen.getByTestId("cover-variable-name-1")).toHaveValue("Tagline");
+    expect(screen.getByTestId("cover-field-value-standard-Title")).toHaveValue(
+      "Override Title"
+    );
   });
 
   it("keeps the custom variable editor recoverable when cover.yaml is invalid", async () => {
@@ -421,6 +449,7 @@ describe("CoverPanel", () => {
     expect(problem).toHaveTextContent("reserved");
     expect(screen.getByTestId("cover-add-variable")).toBeDisabled();
     expect(screen.getByTestId("cover-save-variables")).toBeDisabled();
+    expect(screen.getByTestId("cover-field-pencil-standard-Title")).toBeDisabled();
 
     await user.click(screen.getByTestId("cover-variables-open"));
     expect(mockedCommands.openFile).toHaveBeenCalledWith("/tmp/book/cover.yaml");

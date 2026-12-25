@@ -141,24 +141,16 @@ impl CoverMergeFields {
     /// deviations carry the effective markdown/style settings.
     pub fn with_cover_config(mut self, config: &CoverFieldConfig) -> Self {
         for field in STANDARD_COVER_FIELDS {
-            let Some(entry) = config.get(field) else {
-                continue;
-            };
-            let Some(value) = entry
-                .value
-                .as_ref()
-                .filter(|value| !value.trim().is_empty())
-                .cloned()
-            else {
+            let Some(value) = config.standard_override(field) else {
                 continue;
             };
             match field {
-                "Title" => self.title = value,
-                "Series" => self.series = Some(value),
-                "Volume" => self.volume = Some(value),
-                "SideVolume" => self.side_volume = Some(value),
-                "Author" => self.author = value,
-                "Blurb" => self.blurb = Some(value),
+                "Title" => self.title = value.to_owned(),
+                "Series" => self.series = Some(value.to_owned()),
+                "Volume" => self.volume = Some(value.to_owned()),
+                "SideVolume" => self.side_volume = Some(value.to_owned()),
+                "Author" => self.author = value.to_owned(),
+                "Blurb" => self.blurb = Some(value.to_owned()),
                 _ => {}
             }
         }
@@ -185,6 +177,20 @@ impl CoverMergeFields {
 
     pub fn side_volume(&self) -> String {
         self.side_volume.clone().unwrap_or_default()
+    }
+
+    /// The effective default text for a standard cover binding before any
+    /// `cover.yaml` override. Unknown names have no default.
+    pub fn standard_value(&self, field: &str) -> String {
+        match field {
+            "Title" => self.title.clone(),
+            "Series" => self.series.clone().unwrap_or_default(),
+            "Volume" => self.volume.clone().unwrap_or_default(),
+            "SideVolume" => self.side_volume.clone().unwrap_or_default(),
+            "Author" => self.author.clone(),
+            "Blurb" => self.blurb.clone().unwrap_or_default(),
+            _ => String::new(),
+        }
     }
 
     pub fn validate(&self) -> Result<(), String> {

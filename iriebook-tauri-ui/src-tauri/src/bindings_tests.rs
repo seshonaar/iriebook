@@ -53,6 +53,7 @@ fn export_typescript_bindings() {
         "coverPanelState",
         "coverAssociateDesign",
         "coverSaveCustomVariables",
+        "coverSaveFields",
         "coverSaveSetup",
         "coverProfilePageCount",
         "coverPreviewFront",

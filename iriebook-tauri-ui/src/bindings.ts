@@ -336,6 +336,14 @@ async coverSaveCustomVariables(bookPath: string, variables: CoverVariableView[])
     else return { status: "error", error: e  as any };
 }
 },
+async coverSaveFields(bookPath: string, fields: CoverFieldInput[]) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cover_save_fields", { bookPath, fields }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async coverSaveSetup(bookPath: string, input: CoverSetupInput, profile: PdfPageProfile | null) : Promise<Result<CoverPanelState, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_save_setup", { bookPath, input, profile }) };
@@ -1762,11 +1770,37 @@ export type CoverExportView = { panel: CoverPanelState;
  * Set when the wrap exported but the best-effort edge artwork did not.
  */
 printed_edges_error: string | null }
+/**
+ * An explicit user-edited value returned to the core field save operation.
+ * The kind comes from the row the core exposed, so a custom row cannot pose as
+ * a standard override.
+ */
+export type CoverFieldInput = { name: string; kind: CoverFieldKind; value: string }
+export type CoverFieldKind =
+/**
+ * One of the core-owned standard bindings, defaulted from metadata/blurb.
+ */
+"standard" |
+/**
+ * A non-standard book-local merge field.
+ */
+"custom"
+/**
+ * One row of the Cover tab field editor. Standard rows show their derived
+ * default as a watermark when no override is saved; custom rows have no
+ * default. `value` is the saved override or custom text, never the default.
+ */
+export type CoverFieldRowView = { name: string; kind: CoverFieldKind; value: string; default_value: string }
 export type CoverLastExportView = { path: string; exported_at: string; pdf_standard: string; page_count: number; binding: string; printer: string; interior_paper: string; cover_stock: string; cover_finish: string; trim_width_mm: number; trim_height_mm: number; spine_mode: string; spine_width_mm: number | null; design_sha256: string; metadata_title: string; metadata_author: string }
 export type CoverPanelFailure = { code: string; message: string }
 export type CoverPanelState = { design: CoverDesignView | null; artwork: CoverArtworkView; setup: CoverSetupView | null; export_state: string; last_export: CoverLastExportView | null;
 /**
- * Book-local `cover.yaml` variables in name order.
+ * Editor rows: standard bindings in catalog order with their derived
+ * defaults, then custom variables in name order.
+ */
+fields: CoverFieldRowView[];
+/**
+ * Book-local custom variables in name order.
  */
 custom_variables: CoverVariableView[];
 /**

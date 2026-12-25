@@ -362,3 +362,55 @@ fn effective_markdown_follows_field_default_and_active_style() {
     let config = parse_cover_fields("Blurb:\n  markdown: false\n").unwrap();
     assert!(!config.resolved_formatting("Blurb").uses_markdown());
 }
+
+#[test]
+fn standard_overrides_ignore_blank_values_and_editor_values_preserve_formatting() {
+    let existing = parse_cover_fields(
+        "Title:\n  value: Old Title\n  markdown: true\n  style:\n    text-transform: uppercase\nSeries:\n  value: Old Series\nLeftover: Gone\nTagline:\n  value: Old Tagline\n  markdown: true\nTagOnly:\n  style:\n    text-transform: lowercase\n",
+    )
+    .unwrap();
+    assert_eq!(existing.standard_override("Title"), Some("Old Title"));
+    assert_eq!(existing.standard_override("Series"), Some("Old Series"));
+    assert_eq!(
+        existing
+            .custom_entries()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>(),
+        ["Leftover", "TagOnly", "Tagline"]
+    );
+
+    let standard = BTreeMap::from([
+        ("Title".to_string(), "   ".to_string()),
+        ("Series".to_string(), String::new()),
+        ("Volume".to_string(), "Volume Override".to_string()),
+        ("SideVolume".to_string(), String::new()),
+        ("Author".to_string(), String::new()),
+        ("Blurb".to_string(), String::new()),
+    ]);
+    let custom = BTreeMap::from([
+        ("Tagline".to_string(), "New Tagline".to_string()),
+        ("Imprint".to_string(), "Editura".to_string()),
+    ]);
+    let updated = existing.with_editor_values(&standard, &custom);
+    let title = updated.get("Title").unwrap();
+    assert_eq!(
+        title.value, None,
+        "a blank standard value is not an override"
+    );
+    assert_eq!(title.markdown, Some(true));
+    assert_eq!(title.style.text_transform, Some(TextTransform::Uppercase));
+    assert_eq!(updated.standard_override("Series"), None);
+    assert_eq!(updated.standard_override("Volume"), Some("Volume Override"));
+    assert_eq!(updated.standard_override("SideVolume"), None);
+    assert_eq!(
+        updated.get("Tagline").unwrap().value.as_deref(),
+        Some("New Tagline")
+    );
+    assert_eq!(updated.get("Tagline").unwrap().markdown, Some(true));
+    assert_eq!(
+        updated.get("Imprint").unwrap().value.as_deref(),
+        Some("Editura")
+    );
+    assert!(updated.get("Leftover").is_none());
+    assert!(updated.get("TagOnly").is_none());
+}

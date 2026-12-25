@@ -1,43 +1,73 @@
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Trash2 } from "lucide-react";
+import { Pencil, Trash2 } from "lucide-react";
+import type { CoverFieldKind } from "../bindings";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
 
-export interface CoverVariableRow {
-  id: number;
+export interface CoverFieldRow {
+  id: string;
   name: string;
+  kind: CoverFieldKind;
   value: string;
+  defaultValue: string;
+}
+
+function singleLine(text: string): string {
+  return text.replace(/\r?\n/g, " ");
 }
 
 interface CoverVariablesSectionProps {
-  variables: CoverVariableRow[];
+  fields: CoverFieldRow[];
   dirty: boolean;
   busy: boolean;
   error: string | null;
   onAdd: () => void;
   onSave: () => void;
-  onUpdate: (id: number, field: "name" | "value", value: string) => void;
-  onRemove: (id: number) => void;
+  onUpdateName: (id: string, name: string) => void;
+  onUpdateValue: (id: string, value: string) => void;
+  onRemove: (id: string) => void;
   onOpenFile: () => void;
   onReload: () => void;
 }
 
 export function CoverVariablesSection({
-  variables,
+  fields,
   dirty,
   busy,
   error,
   onAdd,
   onSave,
-  onUpdate,
+  onUpdateName,
+  onUpdateValue,
   onRemove,
   onOpenFile,
   onReload,
 }: CoverVariablesSectionProps) {
   const { t } = useTranslation();
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const locked = busy || error != null;
+  const editing = fields.find((field) => field.id === editingId) ?? null;
+
+  useEffect(() => {
+    if (editingId && !fields.some((field) => field.id === editingId)) {
+      setEditingId(null);
+    }
+  }, [editingId, fields]);
+
+  const rowName = (field: CoverFieldRow) =>
+    field.name || t("cover.variables.newVariable");
 
   return (
-    <section className="space-y-3" data-testid="cover-custom-variables" data-dirty={dirty}>
+    <section className="space-y-3" data-testid="cover-fields" data-dirty={dirty}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="space-y-1">
           <h3 className="text-sm font-semibold">{t("cover.variables.title")}</h3>
@@ -49,7 +79,7 @@ export function CoverVariablesSection({
             variant="outline"
             size="sm"
             data-testid="cover-add-variable"
-            disabled={busy || error != null}
+            disabled={locked}
             onClick={onAdd}
           >
             {t("cover.variables.add")}
@@ -58,7 +88,7 @@ export function CoverVariablesSection({
             type="button"
             size="sm"
             data-testid="cover-save-variables"
-            disabled={busy || !dirty}
+            disabled={locked || !dirty}
             onClick={onSave}
           >
             {t("cover.variables.save")}
@@ -96,64 +126,103 @@ export function CoverVariablesSection({
           </div>
         </div>
       )}
-      {!error && variables.length === 0 && (
+      {fields.length === 0 && (
         <p className="text-sm text-muted-foreground" data-testid="cover-variables-empty">
           {t("cover.variables.empty")}
         </p>
       )}
-      {variables.map((variable) => (
+      {fields.map((field) => (
         <div
-          key={variable.id}
+          key={field.id}
           className="grid gap-2 rounded border bg-background/40 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
-          data-testid={`cover-variable-row-${variable.id}`}
+          data-testid={`cover-field-row-${field.id}`}
+          data-field-name={field.name}
+          data-field-kind={field.kind}
         >
           <div className="space-y-1 text-sm">
             <Label
-              htmlFor={`cover-variable-name-${variable.id}`}
+              htmlFor={`cover-field-name-${field.id}`}
               className="text-muted-foreground"
             >
               {t("cover.variables.name")}
             </Label>
             <input
-              id={`cover-variable-name-${variable.id}`}
-              className="w-full rounded-md border bg-background px-2 py-1 font-mono text-sm"
-              data-testid={`cover-variable-name-${variable.id}`}
-              value={variable.name}
-              placeholder={t("cover.variables.namePlaceholder")}
-              disabled={busy}
-              onChange={(event) => onUpdate(variable.id, "name", event.target.value)}
+              id={`cover-field-name-${field.id}`}
+              className={`w-full rounded-md border bg-background px-2 py-1 font-mono text-sm ${
+                field.kind === "standard" ? "cursor-default bg-muted/40" : ""
+              }`}
+              data-testid={`cover-field-name-${field.id}`}
+              value={field.name}
+              placeholder={
+                field.kind === "custom"
+                  ? t("cover.variables.namePlaceholder")
+                  : undefined
+              }
+              readOnly={field.kind === "standard"}
+              disabled={locked}
+              onChange={(event) => {
+                if (field.kind === "custom") {
+                  onUpdateName(field.id, event.target.value);
+                }
+              }}
             />
           </div>
           <div className="space-y-1 text-sm">
             <Label
-              htmlFor={`cover-variable-value-${variable.id}`}
+              htmlFor={`cover-field-value-${field.id}`}
               className="text-muted-foreground"
             >
               {t("cover.variables.value")}
             </Label>
-            <div className="group relative">
-              <textarea
-                id={`cover-variable-value-${variable.id}`}
-                rows={3}
-                className="min-h-20 w-full resize-y rounded-md border bg-background px-2 py-1 pr-10 text-sm"
-                data-testid={`cover-variable-value-${variable.id}`}
-                value={variable.value}
-                placeholder={t("cover.variables.valuePlaceholder")}
-                disabled={busy}
-                onChange={(event) => onUpdate(variable.id, "value", event.target.value)}
-              />
+            <div className="flex items-center gap-1">
+              <div className="group relative min-w-0 flex-1">
+                <input
+                  id={`cover-field-value-${field.id}`}
+                  className={`w-full truncate rounded-md border bg-background px-2 py-1 text-sm text-ellipsis placeholder:text-muted-foreground ${
+                    field.kind === "custom" ? "pr-10" : ""
+                  }`}
+                  data-testid={`cover-field-value-${field.id}`}
+                  value={singleLine(field.value)}
+                  placeholder={singleLine(
+                    field.kind === "standard"
+                      ? field.defaultValue
+                      : t("cover.variables.valuePlaceholder")
+                  )}
+                  title={
+                    field.value ||
+                    (field.kind === "standard" ? field.defaultValue : "")
+                  }
+                  readOnly
+                  disabled={locked}
+                />
+                {field.kind === "custom" && (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="pointer-events-none absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 max-sm:pointer-events-auto max-sm:opacity-100"
+                    data-testid={`cover-field-remove-${field.id}`}
+                    aria-label={`${t("cover.variables.remove")} ${rowName(field)}`}
+                    title={t("cover.variables.remove")}
+                    disabled={locked}
+                    onClick={() => onRemove(field.id)}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                )}
+              </div>
               <Button
                 type="button"
-                variant="ghost"
+                variant="outline"
                 size="icon"
-                className="pointer-events-none absolute right-1 top-1 h-7 w-7 text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 max-sm:pointer-events-auto max-sm:opacity-100"
-                data-testid={`cover-variable-remove-${variable.id}`}
-                aria-label={t("cover.variables.remove")}
-                title={t("cover.variables.remove")}
-                disabled={busy}
-                onClick={() => onRemove(variable.id)}
+                className="h-8 w-8 shrink-0"
+                data-testid={`cover-field-pencil-${field.id}`}
+                aria-label={`${t("cover.variables.edit")} ${rowName(field)}`}
+                title={t("cover.variables.edit")}
+                disabled={locked}
+                onClick={() => setEditingId(field.id)}
               >
-                <Trash2 className="h-4 w-4" />
+                <Pencil className="h-4 w-4" />
               </Button>
             </div>
           </div>
@@ -164,6 +233,62 @@ export function CoverVariablesSection({
           {t("cover.variables.dirty")}
         </p>
       )}
+      <Dialog
+        open={editing !== null}
+        onOpenChange={(open) => {
+          if (!open) setEditingId(null);
+        }}
+      >
+        <DialogContent data-testid="cover-field-popup">
+          {editing && (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {t("cover.variables.editTitle", { name: rowName(editing) })}
+                </DialogTitle>
+                <DialogDescription>
+                  {editing.kind === "standard"
+                    ? t("cover.variables.editDefaultHint")
+                    : t("cover.variables.editHint")}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-1 text-sm">
+                <Label
+                  htmlFor="cover-field-popup-value"
+                  className="text-muted-foreground"
+                >
+                  {t("cover.variables.value")}
+                </Label>
+                <textarea
+                  id="cover-field-popup-value"
+                  rows={6}
+                  className="min-h-32 w-full resize-y rounded-md border bg-background px-2 py-1 text-sm placeholder:text-muted-foreground"
+                  data-testid="cover-field-popup-value"
+                  value={editing.value}
+                  placeholder={
+                    editing.kind === "standard"
+                      ? editing.defaultValue
+                      : t("cover.variables.valuePlaceholder")
+                  }
+                  disabled={locked}
+                  onChange={(event) =>
+                    onUpdateValue(editing.id, event.target.value)
+                  }
+                />
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  data-testid="cover-field-popup-done"
+                  onClick={() => setEditingId(null)}
+                >
+                  {t("cover.variables.done")}
+                </Button>
+              </DialogFooter>
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

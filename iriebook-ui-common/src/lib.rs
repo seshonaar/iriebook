@@ -81,8 +81,9 @@ pub use collection_management::{
     add_book_with_rescan, change_book_with_rescan, check_for_duplicate, delete_book_with_rescan,
 };
 pub use cover_panel::{
-    CoverDesignView, CoverLastExportView, CoverPanelFailure, CoverPanelState, CoverPreviewView,
-    CoverSetupInput, CoverSetupView, CoverVariableView, CoverWrapPreviewView,
+    CoverDesignView, CoverFieldInput, CoverFieldKind, CoverFieldRowView, CoverLastExportView,
+    CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput, CoverSetupView,
+    CoverVariableView, CoverWrapPreviewView,
 };
 pub use default_paths::get_default_library_path;
 pub use diff_commands::{

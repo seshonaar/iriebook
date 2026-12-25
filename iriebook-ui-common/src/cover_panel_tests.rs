@@ -1757,3 +1757,267 @@ fn generate_wrap_reports_an_edge_proof_failure_without_losing_the_wrap() {
     assert!(preview.printed_edges_path.is_none());
     assert!(preview.printed_edges_error.is_some());
 }
+
+fn standard_field_inputs() -> Vec<CoverFieldInput> {
+    STANDARD_COVER_FIELDS
+        .iter()
+        .map(|name| CoverFieldInput {
+            name: (*name).to_string(),
+            kind: CoverFieldKind::Standard,
+            value: String::new(),
+        })
+        .collect()
+}
+
+fn set_field_value(fields: &mut [CoverFieldInput], name: &str, value: &str) {
+    fields
+        .iter_mut()
+        .find(|field| field.name == name)
+        .expect("standard field row")
+        .value = value.to_string();
+}
+
+#[test]
+fn panel_state_exposes_standard_rows_with_defaults_and_custom_rows() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    std::fs::write(
+        directory.path().join("metadata.yaml"),
+        "title: Synthetic Title\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Series\ngroup-position: 2\n",
+    )
+    .unwrap();
+    std::fs::write(directory.path().join("blurb.md"), "A synthetic blurb.\n").unwrap();
+    std::fs::write(
+        directory.path().join("cover.yaml"),
+        "Title: Override Title\nVolume: Cartea I\nTagline:\n  value: Night\n  markdown: true\nFormattingOnly:\n  markdown: true\n",
+    )
+    .unwrap();
+
+    let state = panel_state(&book, directory.path()).unwrap();
+    let rows: Vec<_> = state
+        .fields
+        .iter()
+        .map(|row| {
+            (
+                row.name.as_str(),
+                row.kind,
+                row.value.as_str(),
+                row.default_value.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            (
+                "Title",
+                CoverFieldKind::Standard,
+                "Override Title",
+                "Synthetic Title"
+            ),
+            ("Series", CoverFieldKind::Standard, "", "Synthetic Series"),
+            ("Volume", CoverFieldKind::Standard, "Cartea I", "2"),
+            ("SideVolume", CoverFieldKind::Standard, "", "II"),
+            ("Author", CoverFieldKind::Standard, "", "Synthetic Author"),
+            ("Blurb", CoverFieldKind::Standard, "", "A synthetic blurb."),
+            ("FormattingOnly", CoverFieldKind::Custom, "", ""),
+            ("Tagline", CoverFieldKind::Custom, "Night", ""),
+        ]
+    );
+}
+
+#[test]
+fn saving_editor_fields_writes_overrides_custom_rows_and_preserves_formatting_without_defaults() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    std::fs::write(
+        directory.path().join("metadata.yaml"),
+        "title: Synthetic Title\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Series\ngroup-position: 2\n",
+    )
+    .unwrap();
+    std::fs::write(directory.path().join("blurb.md"), "A synthetic blurb.\n").unwrap();
+    let path = directory.path().join("cover.yaml");
+    std::fs::write(
+        &path,
+        "Title:\n  markdown: true\n  style:\n    text-transform: uppercase\nTagline:\n  value: Old\n  markdown: true\nObsolete: Gone\n",
+    )
+    .unwrap();
+
+    let mut inputs = standard_field_inputs();
+    set_field_value(&mut inputs, "Title", "New Title");
+    set_field_value(&mut inputs, "Volume", "Cartea II");
+    set_field_value(&mut inputs, "Blurb", "Cover blurb override");
+    inputs.push(CoverFieldInput {
+        name: "Tagline".into(),
+        kind: CoverFieldKind::Custom,
+        value: "New Tagline".into(),
+    });
+    inputs.push(CoverFieldInput {
+        name: "Imprint".into(),
+        kind: CoverFieldKind::Custom,
+        value: "Editura".into(),
+    });
+    inputs.push(CoverFieldInput {
+        name: String::new(),
+        kind: CoverFieldKind::Custom,
+        value: String::new(),
+    });
+
+    let state = save_fields(&book, directory.path(), &inputs).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    for default in [
+        "Synthetic Title",
+        "Synthetic Series",
+        "Synthetic Author",
+        "A synthetic blurb",
+    ] {
+        assert!(
+            !text.contains(default),
+            "saving cover fields must not copy default {default:?}: {text}"
+        );
+    }
+    let stored = cover_fields::load(&book).unwrap();
+    let title = stored.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("New Title"));
+    assert_eq!(title.markdown, Some(true));
+    assert!(title.style.has_active_transform());
+    assert_eq!(stored.standard_override("Volume"), Some("Cartea II"));
+    assert_eq!(
+        stored.standard_override("Blurb"),
+        Some("Cover blurb override")
+    );
+    assert_eq!(stored.standard_override("Series"), None);
+    assert_eq!(stored.standard_override("SideVolume"), None);
+    let tagline = stored.get("Tagline").unwrap();
+    assert_eq!(tagline.value.as_deref(), Some("New Tagline"));
+    assert_eq!(tagline.markdown, Some(true));
+    assert_eq!(
+        stored
+            .get("Imprint")
+            .and_then(|entry| entry.value.as_deref()),
+        Some("Editura")
+    );
+    assert!(stored.get("Obsolete").is_none());
+    let row = |name: &str| {
+        state
+            .fields
+            .iter()
+            .find(|row| row.name == name)
+            .expect("refreshed field row")
+    };
+    assert_eq!(row("Title").value, "New Title");
+    assert_eq!(row("Title").default_value, "Synthetic Title");
+    assert_eq!(row("SideVolume").value, "");
+    assert_eq!(row("SideVolume").default_value, "II");
+    assert_eq!(row("Tagline").value, "New Tagline");
+    assert_eq!(row("Imprint").value, "Editura");
+    assert!(state.fields.iter().all(|row| row.name != "Obsolete"));
+}
+
+#[test]
+fn saving_editor_fields_clears_blank_standard_overrides_but_preserves_formatting() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let path = directory.path().join("cover.yaml");
+    std::fs::write(
+        &path,
+        "Title:\n  value: Old Title\n  markdown: true\n  style:\n    text-transform: uppercase\nSeries: Old Series\nTagline: Old Tagline\n",
+    )
+    .unwrap();
+
+    let inputs = standard_field_inputs();
+    let state = save_fields(&book, directory.path(), &inputs).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(!text.contains("Old Title"), "{text}");
+    assert!(!text.contains("Old Series"), "{text}");
+    assert!(!text.contains("Old Tagline"), "{text}");
+    assert!(text.contains("text-transform: uppercase"), "{text}");
+    assert!(text.contains("markdown: true"), "{text}");
+    let stored = cover_fields::load(&book).unwrap();
+    let title = stored.get("Title").unwrap();
+    assert_eq!(title.value, None);
+    assert_eq!(title.markdown, Some(true));
+    assert!(title.style.has_active_transform());
+    assert_eq!(stored.standard_override("Series"), None);
+    assert!(stored.get("Series").is_none());
+    assert!(stored.custom_entries().next().is_none());
+    let row = |name: &str| {
+        state
+            .fields
+            .iter()
+            .find(|row| row.name == name)
+            .expect("refreshed field row")
+    };
+    assert_eq!(row("Title").value, "");
+    assert_eq!(row("Title").default_value, "Synthetic Title");
+    assert_eq!(row("Series").value, "");
+    assert_eq!(row("Series").default_value, "");
+}
+
+#[test]
+fn saving_editor_fields_refuses_invalid_rows_without_writing() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let path = directory.path().join("cover.yaml");
+    std::fs::write(&path, "Title: Existing\n").unwrap();
+    let before = std::fs::read(&path).unwrap();
+
+    let mut standard_named_custom = standard_field_inputs();
+    standard_named_custom.push(CoverFieldInput {
+        name: "Title".into(),
+        kind: CoverFieldKind::Custom,
+        value: "Shadow".into(),
+    });
+    let failure = save_fields(&book, directory.path(), &standard_named_custom).unwrap_err();
+    assert_eq!(failure.code, "invalid_cover_fields");
+    assert!(
+        failure.message.contains("standard cover variable"),
+        "{}",
+        failure.message
+    );
+
+    let mut duplicate_custom = standard_field_inputs();
+    duplicate_custom.push(CoverFieldInput {
+        name: "Tagline".into(),
+        kind: CoverFieldKind::Custom,
+        value: "One".into(),
+    });
+    duplicate_custom.push(CoverFieldInput {
+        name: " Tagline ".into(),
+        kind: CoverFieldKind::Custom,
+        value: "Two".into(),
+    });
+    let failure = save_fields(&book, directory.path(), &duplicate_custom).unwrap_err();
+    assert_eq!(failure.code, "invalid_cover_fields");
+    assert!(
+        failure.message.contains("more than once"),
+        "{}",
+        failure.message
+    );
+
+    let mut reserved = standard_field_inputs();
+    reserved.push(CoverFieldInput {
+        name: "ISBNBarcode".into(),
+        kind: CoverFieldKind::Custom,
+        value: "override.png".into(),
+    });
+    let failure = save_fields(&book, directory.path(), &reserved).unwrap_err();
+    assert_eq!(failure.code, "invalid_cover_fields");
+    assert!(failure.message.contains("reserved"), "{}", failure.message);
+
+    let mut missing_standard = standard_field_inputs();
+    missing_standard.retain(|field| field.name != "Title");
+    let failure = save_fields(&book, directory.path(), &missing_standard).unwrap_err();
+    assert_eq!(failure.code, "invalid_cover_fields");
+    assert!(
+        failure.message.contains("Missing standard"),
+        "{}",
+        failure.message
+    );
+
+    assert_eq!(
+        std::fs::read(&path).unwrap(),
+        before,
+        "a refused save must leave cover.yaml untouched"
+    );
+}

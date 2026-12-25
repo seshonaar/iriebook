@@ -263,3 +263,30 @@ fn formatting_deviations_travel_with_the_merge_fields() {
     assert!(!fields.field_formatting("Author").markdown);
     assert!(fields.field_formatting("Tagline").style.is_empty());
 }
+
+#[test]
+fn standard_value_exposes_derived_defaults_without_applying_overrides() {
+    let metadata = BookMetadata {
+        title: "Synthetic Title".to_string(),
+        author: "Synthetic Author".to_string(),
+        belongs_to_collection: Some("Synthetic Series".to_string()),
+        group_position: Some(2),
+        ..BookMetadata::default()
+    };
+    let fields = CoverMergeFields::from_metadata(&metadata, Some("A synthetic blurb.".to_string()));
+    assert_eq!(fields.standard_value("Title"), "Synthetic Title");
+    assert_eq!(fields.standard_value("Series"), "Synthetic Series");
+    assert_eq!(fields.standard_value("Volume"), "2");
+    assert_eq!(fields.standard_value("SideVolume"), "II");
+    assert_eq!(fields.standard_value("Author"), "Synthetic Author");
+    assert_eq!(fields.standard_value("Blurb"), "A synthetic blurb.");
+    assert_eq!(fields.standard_value("Unknown"), "");
+
+    let overridden = fields.with_cover_config(&parse_cover_fields("Volume: Cartea I\n").unwrap());
+    assert_eq!(overridden.standard_value("Volume"), "Cartea I");
+    assert_eq!(
+        overridden.standard_value("SideVolume"),
+        "II",
+        "Volume override does not rewrite the independent SideVolume default"
+    );
+}

@@ -1,8 +1,12 @@
 import { useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { commands, type CoverPanelFailure, type CoverPanelState } from "../bindings";
-import type { CoverVariableRow } from "../components/CoverVariablesSection";
+import {
+  commands,
+  type CoverPanelFailure,
+  type CoverPanelState,
+} from "../bindings";
+import type { CoverFieldRow } from "../components/CoverVariablesSection";
 
 interface UseCoverVariablesOptions {
   bookPath: string;
@@ -10,11 +14,31 @@ interface UseCoverVariablesOptions {
   onSaved: (state: CoverPanelState) => void;
 }
 
-function rowsFromState(state: CoverPanelState): CoverVariableRow[] {
-  return state.custom_variables.map((variable, index) => ({
-    id: index + 1,
-    ...variable,
-  }));
+function rowsFromState(state: CoverPanelState): {
+  fields: CoverFieldRow[];
+  customCount: number;
+} {
+  let customCount = 0;
+  const fields = state.fields.map((field) => {
+    if (field.kind === "standard") {
+      return {
+        id: `standard-${field.name}`,
+        name: field.name,
+        kind: field.kind,
+        value: field.value,
+        defaultValue: field.default_value,
+      };
+    }
+    customCount += 1;
+    return {
+      id: `custom-${customCount}`,
+      name: field.name,
+      kind: field.kind,
+      value: field.value,
+      defaultValue: field.default_value,
+    };
+  });
+  return { fields, customCount };
 }
 
 export function useCoverVariables({
@@ -23,7 +47,7 @@ export function useCoverVariables({
   onSaved,
 }: UseCoverVariablesOptions) {
   const { t } = useTranslation();
-  const [variables, setVariables] = useState<CoverVariableRow[]>([]);
+  const [fields, setFields] = useState<CoverFieldRow[]>([]);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const nextId = useRef(1);
@@ -31,8 +55,9 @@ export function useCoverVariables({
   const dirtyRef = useRef(false);
 
   const apply = useCallback((state: CoverPanelState) => {
-    setVariables(rowsFromState(state));
-    nextId.current = state.custom_variables.length + 1;
+    const next = rowsFromState(state);
+    setFields(next.fields);
+    nextId.current = next.customCount + 1;
     setDirty(false);
     dirtyRef.current = false;
     loaded.current = true;
@@ -52,18 +77,38 @@ export function useCoverVariables({
   }, []);
 
   const add = useCallback(() => {
-    setVariables((previous) => [
+    setFields((previous) => [
       ...previous,
-      { id: nextId.current++, name: "", value: "" },
+      {
+        id: `custom-${nextId.current++}`,
+        name: "",
+        kind: "custom",
+        value: "",
+        defaultValue: "",
+      },
     ]);
     markDirty();
   }, [markDirty]);
 
-  const update = useCallback(
-    (id: number, field: "name" | "value", value: string) => {
-      setVariables((previous) =>
-        previous.map((variable) =>
-          variable.id === id ? { ...variable, [field]: value } : variable
+  const updateValue = useCallback(
+    (id: string, value: string) => {
+      setFields((previous) =>
+        previous.map((field) =>
+          field.id === id ? { ...field, value } : field
+        )
+      );
+      markDirty();
+    },
+    [markDirty]
+  );
+
+  const updateName = useCallback(
+    (id: string, name: string) => {
+      setFields((previous) =>
+        previous.map((field) =>
+          field.id === id && field.kind === "custom"
+            ? { ...field, name }
+            : field
         )
       );
       markDirty();
@@ -72,8 +117,10 @@ export function useCoverVariables({
   );
 
   const remove = useCallback(
-    (id: number) => {
-      setVariables((previous) => previous.filter((variable) => variable.id !== id));
+    (id: string) => {
+      setFields((previous) =>
+        previous.filter((field) => field.id !== id || field.kind !== "custom")
+      );
       markDirty();
     },
     [markDirty]
@@ -81,9 +128,9 @@ export function useCoverVariables({
 
   const save = useCallback(async () => {
     setSaving(true);
-    const result = await commands.coverSaveCustomVariables(
+    const result = await commands.coverSaveFields(
       bookPath,
-      variables.map(({ name, value }) => ({ name, value }))
+      fields.map(({ name, kind, value }) => ({ name, kind, value }))
     );
     setSaving(false);
     if (result.status === "error") {
@@ -93,7 +140,17 @@ export function useCoverVariables({
     apply(result.data);
     onSaved(result.data);
     toast.success(t("cover.variables.saved"));
-  }, [apply, bookPath, onFailure, onSaved, t, variables]);
+  }, [apply, bookPath, fields, onFailure, onSaved, t]);
 
-  return { variables, dirty, saving, sync, add, update, remove, save };
+  return {
+    fields,
+    dirty,
+    saving,
+    sync,
+    add,
+    updateValue,
+    updateName,
+    remove,
+    save,
+  };
 }

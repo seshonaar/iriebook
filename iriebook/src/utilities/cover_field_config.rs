@@ -111,19 +111,70 @@ impl CoverFieldConfig {
         self.fields.is_empty()
     }
 
-    /// Values of non-standard variables in name order, for compatibility with
-    /// the current custom-variable panel until the full editor lands.
-    pub fn custom_values(&self) -> BTreeMap<String, String> {
+    /// The saved override for a standard field. Blank values use the derived
+    /// metadata default and are not overrides.
+    pub fn standard_override(&self, name: &str) -> Option<&str> {
+        self.fields
+            .get(name)
+            .and_then(|entry| entry.value.as_deref())
+            .filter(|value| !value.trim().is_empty())
+    }
+
+    /// Non-standard entries in name order, including formatting-only entries
+    /// so the editor can show and preserve them.
+    pub fn custom_entries(&self) -> impl Iterator<Item = (&str, &CoverFieldEntry)> {
         self.fields
             .iter()
             .filter(|(name, _)| !is_standard_cover_field(name))
+            .map(|(name, entry)| (name.as_str(), entry))
+    }
+
+    /// Values of non-standard variables in name order, for compatibility with
+    /// the custom-only variable command.
+    pub fn custom_values(&self) -> BTreeMap<String, String> {
+        self.custom_entries()
             .filter_map(|(name, entry)| {
                 entry
                     .value
                     .as_ref()
-                    .map(|value| (name.clone(), value.clone()))
+                    .map(|value| (name.to_owned(), value.clone()))
             })
             .collect()
+    }
+
+    /// Apply a complete set of editor values. Standard entries keep only
+    /// non-blank overrides and preserve their existing formatting; custom
+    /// entries are replaced by `custom_values` while preserving the formatting
+    /// of entries with the same name. Defaults are never persisted.
+    pub fn with_editor_values(
+        &self,
+        standard_values: &BTreeMap<String, String>,
+        custom_values: &BTreeMap<String, String>,
+    ) -> Self {
+        let mut next = CoverFieldConfig::new();
+        for name in STANDARD_COVER_FIELDS {
+            let mut entry = self.fields.get(name).cloned().unwrap_or_default();
+            entry.value = standard_values
+                .get(name)
+                .filter(|value| !value.trim().is_empty())
+                .cloned();
+            if let Some(normalized) = normalized_entry(name, entry) {
+                next.fields.insert(name.to_owned(), normalized);
+            }
+        }
+        for (name, value) in custom_values {
+            let mut entry = self
+                .fields
+                .get(name)
+                .filter(|_| !is_standard_cover_field(name))
+                .cloned()
+                .unwrap_or_default();
+            entry.value = Some(value.clone());
+            if let Some(normalized) = normalized_entry(name, entry) {
+                next.fields.insert(name.clone(), normalized);
+            }
+        }
+        next
     }
 
     /// Replace custom variables while preserving standard overrides, standard

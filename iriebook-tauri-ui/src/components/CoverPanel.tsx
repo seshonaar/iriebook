@@ -268,12 +268,13 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   }, []);
 
   const {
-    variables,
+    fields: variableFields,
     dirty: variablesDirty,
     saving: variablesSaving,
     sync: syncVariables,
     add: addVariable,
-    update: updateVariable,
+    updateName: updateVariableName,
+    updateValue: updateVariableValue,
     remove: removeVariable,
     save: saveVariables,
   } = useCoverVariables({ bookPath, onFailure: fail, onSaved: setPanel });
@@ -672,7 +673,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       </section>
 
       <CoverVariablesSection
-        variables={variables}
+        fields={variableFields}
         dirty={variablesDirty}
         busy={busy !== null || variablesSaving}
         error={panel?.custom_variables_error ?? null}
@@ -681,7 +682,8 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           setError(null);
           void saveVariables();
         }}
-        onUpdate={updateVariable}
+        onUpdateName={updateVariableName}
+        onUpdateValue={updateVariableValue}
         onRemove={removeVariable}
         onOpenFile={() => void openVariablesFile()}
         onReload={() => void load()}

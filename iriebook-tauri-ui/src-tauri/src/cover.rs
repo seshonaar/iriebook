@@ -5,8 +5,8 @@ use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::AppState;
 use iriebook_ui_common::cover_designs_panel::{self, CoverDesignsState};
 use iriebook_ui_common::cover_panel::{
-    self, CoverArtworkSlot, CoverExportView, CoverPanelFailure, CoverPanelState, CoverPreviewView,
-    CoverSetupInput, CoverVariableView, CoverWrapPreviewView,
+    self, CoverArtworkSlot, CoverExportView, CoverFieldInput, CoverPanelFailure, CoverPanelState,
+    CoverPreviewView, CoverSetupInput, CoverVariableView, CoverWrapPreviewView,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -84,6 +84,17 @@ pub fn cover_save_custom_variables(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
     cover_panel::save_custom_variables(Path::new(&book_path), state.workspace_path(), &variables)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn cover_save_fields(
+    app_state_holder: State<AppStateHolder>,
+    book_path: String,
+    fields: Vec<CoverFieldInput>,
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let state = require_state(&app_state_holder)?;
+    cover_panel::save_fields(Path::new(&book_path), state.workspace_path(), &fields)
 }
 
 #[tauri::command]

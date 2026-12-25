@@ -1,28 +1,50 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   CoverVariablesSection,
-  type CoverVariableRow,
+  type CoverFieldRow,
 } from "./CoverVariablesSection";
 
-const variables: CoverVariableRow[] = [
-  { id: 1, name: "Tagline", value: "A quiet harbour" },
-  { id: 2, name: "Imprint", value: "Cartea I" },
+const fields: CoverFieldRow[] = [
+  {
+    id: "standard-Title",
+    name: "Title",
+    kind: "standard",
+    value: "",
+    defaultValue: "Synthetic Title",
+  },
+  {
+    id: "standard-Author",
+    name: "Author",
+    kind: "standard",
+    value: "",
+    defaultValue: "Synthetic Author",
+  },
+  {
+    id: "custom-1",
+    name: "Tagline",
+    kind: "custom",
+    value: "A quiet harbour",
+    defaultValue: "",
+  },
 ];
 
 function renderSection(overrides: {
   busy?: boolean;
-  variables?: CoverVariableRow[];
+  error?: string | null;
+  dirty?: boolean;
+  fields?: CoverFieldRow[];
 } = {}) {
   const props = {
-    variables: overrides.variables ?? variables,
-    dirty: false,
+    fields: overrides.fields ?? fields,
+    dirty: overrides.dirty ?? false,
     busy: overrides.busy ?? false,
-    error: null,
+    error: overrides.error ?? null,
     onAdd: vi.fn(),
     onSave: vi.fn(),
-    onUpdate: vi.fn(),
+    onUpdateName: vi.fn(),
+    onUpdateValue: vi.fn(),
     onRemove: vi.fn(),
     onOpenFile: vi.fn(),
     onReload: vi.fn(),
@@ -35,51 +57,106 @@ function renderSection(overrides: {
 describe("CoverVariablesSection", () => {
   afterEach(cleanup);
 
-  it("floats a trash icon over the value field and removes that row", async () => {
+  it("shows standard rows with read-only names, default watermarks and no trash", () => {
+    renderSection();
+
+    const row = screen.getByTestId("cover-field-row-standard-Title");
+    expect(row).toHaveAttribute("data-field-kind", "standard");
+    expect(row).toHaveAttribute("data-field-name", "Title");
+    const name = screen.getByTestId("cover-field-name-standard-Title");
+    const value = screen.getByTestId("cover-field-value-standard-Title");
+    expect(name.tagName).toBe("INPUT");
+    expect(name).toHaveValue("Title");
+    expect(name).toHaveAttribute("readonly");
+    expect(value.tagName).toBe("INPUT");
+    expect(value).toHaveAttribute("readonly");
+    expect(value).toHaveValue("");
+    expect(value).toHaveAttribute("placeholder", "Synthetic Title");
+    expect(value).toHaveClass("truncate", "text-ellipsis");
+    expect(within(row).queryByTestId(/cover-field-remove/)).not.toBeInTheDocument();
+    const buttons = within(row).getAllByRole("button");
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveAccessibleName("cover.variables.edit Title");
+  });
+
+  it("opens a multiline popup from the pencil and edits the value", async () => {
     const user = userEvent.setup();
     const props = renderSection();
 
-    const row = screen.getByTestId("cover-variable-row-1");
-    const value = screen.getByTestId("cover-variable-value-1");
-    const remove = screen.getByTestId("cover-variable-remove-1");
+    await user.click(screen.getByTestId("cover-field-pencil-standard-Title"));
+    expect(screen.getByTestId("cover-field-popup")).toBeInTheDocument();
+    const textarea = screen.getByTestId("cover-field-popup-value");
+    expect(textarea.tagName).toBe("TEXTAREA");
+    expect(textarea).toHaveValue("");
+    expect(textarea).toHaveAttribute("placeholder", "Synthetic Title");
 
-    expect(within(row).getByLabelText("cover.variables.value")).toBe(value);
-    expect(within(row).getByText("cover.variables.name")).toHaveClass(
-      "text-sm",
-      "font-medium"
+    fireEvent.change(textarea, {
+      target: { value: "Override line one\nOverride line two" },
+    });
+    expect(props.onUpdateValue).toHaveBeenCalledWith(
+      "standard-Title",
+      "Override line one\nOverride line two"
     );
-    expect(within(row).getByText("cover.variables.value")).toHaveClass(
-      "text-sm",
-      "font-medium"
-    );
-    expect(value.parentElement).toContainElement(remove);
+
+    await user.click(screen.getByTestId("cover-field-popup-done"));
+    expect(screen.queryByTestId("cover-field-popup")).not.toBeInTheDocument();
+  });
+
+  it("keeps custom names editable and custom rows removable and pencil-editable", async () => {
+    const user = userEvent.setup();
+    const props = renderSection();
+
+    const row = screen.getByTestId("cover-field-row-custom-1");
+    const name = screen.getByTestId("cover-field-name-custom-1");
+    const value = screen.getByTestId("cover-field-value-custom-1");
+    const remove = screen.getByTestId("cover-field-remove-custom-1");
+    const pencil = screen.getByTestId("cover-field-pencil-custom-1");
+
+    expect(name).not.toHaveAttribute("readonly");
+    expect(name).toHaveValue("Tagline");
+    expect(value).toHaveAttribute("readonly");
+    expect(value).toHaveValue("A quiet harbour");
+    expect(value).toHaveAttribute("placeholder", "cover.variables.valuePlaceholder");
+    expect(within(row).getAllByRole("button")).toHaveLength(2);
+    expect(remove.parentElement).toBe(value.parentElement);
     expect(remove).toHaveClass(
       "absolute",
       "pointer-events-none",
       "opacity-0",
       "group-hover:pointer-events-auto",
-      "group-hover:opacity-100"
+      "group-hover:opacity-100",
+      "focus-visible:pointer-events-auto",
+      "max-sm:pointer-events-auto"
     );
-    expect(remove).toHaveAccessibleName("cover.variables.remove");
-    expect(remove.querySelector("svg")).not.toBeNull();
+    expect(value).toHaveClass("pr-10");
+
+    fireEvent.change(name, { target: { value: "Imprint" } });
+    expect(props.onUpdateName).toHaveBeenCalledWith("custom-1", "Imprint");
 
     await user.click(remove);
-    expect(props.onRemove).toHaveBeenCalledWith(1);
+    expect(props.onRemove).toHaveBeenCalledWith("custom-1");
+
+    await user.click(pencil);
+    expect(screen.getByTestId("cover-field-popup-value")).toHaveValue(
+      "A quiet harbour"
+    );
   });
 
-  it("keeps every value field's trash action independent and disabled while busy", () => {
-    renderSection({ busy: true });
+  it("disables editing controls while busy and offers the repair escape hatch on error", async () => {
+    const user = userEvent.setup();
+    const props = renderSection({ error: "cover.yaml is invalid", dirty: true });
 
-    const first = screen.getByTestId("cover-variable-remove-1");
-    const second = screen.getByTestId("cover-variable-remove-2");
+    expect(screen.getByTestId("cover-variables-error")).toHaveTextContent(
+      "cover.yaml is invalid"
+    );
+    expect(screen.getByTestId("cover-add-variable")).toBeDisabled();
+    expect(screen.getByTestId("cover-save-variables")).toBeDisabled();
+    expect(screen.getByTestId("cover-field-pencil-standard-Title")).toBeDisabled();
+    expect(screen.getByTestId("cover-field-value-standard-Title")).toBeDisabled();
+    expect(screen.getByTestId("cover-field-name-custom-1")).toBeDisabled();
+    expect(screen.getByTestId("cover-field-remove-custom-1")).toBeDisabled();
 
-    expect(first).toBeDisabled();
-    expect(second).toBeDisabled();
-    expect(first.parentElement).toContainElement(
-      screen.getByTestId("cover-variable-value-1")
-    );
-    expect(second.parentElement).toContainElement(
-      screen.getByTestId("cover-variable-value-2")
-    );
+    await user.click(screen.getByTestId("cover-variables-open"));
+    expect(props.onOpenFile).toHaveBeenCalled();
   });
 });

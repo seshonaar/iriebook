@@ -20,7 +20,9 @@ use iriebook::resource_access::pdf_pages;
 use iriebook::utilities::cover_effective::{
     CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, project_effective_cover,
 };
-use iriebook::utilities::cover_field_config::validate_custom_variable_name;
+use iriebook::utilities::cover_field_config::{
+    CoverFieldConfig, STANDARD_COVER_FIELDS, is_standard_cover_field, validate_custom_variable_name,
+};
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
     CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
@@ -163,6 +165,36 @@ pub struct CoverVariableView {
     pub value: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverFieldKind {
+    /// One of the core-owned standard bindings, defaulted from metadata/blurb.
+    Standard,
+    /// A non-standard book-local merge field.
+    Custom,
+}
+
+/// One row of the Cover tab field editor. Standard rows show their derived
+/// default as a watermark when no override is saved; custom rows have no
+/// default. `value` is the saved override or custom text, never the default.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverFieldRowView {
+    pub name: String,
+    pub kind: CoverFieldKind,
+    pub value: String,
+    pub default_value: String,
+}
+
+/// An explicit user-edited value returned to the core field save operation.
+/// The kind comes from the row the core exposed, so a custom row cannot pose as
+/// a standard override.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct CoverFieldInput {
+    pub name: String,
+    pub kind: CoverFieldKind,
+    pub value: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct CoverPanelState {
     pub design: Option<CoverDesignView>,
@@ -170,7 +202,10 @@ pub struct CoverPanelState {
     pub setup: Option<CoverSetupView>,
     pub export_state: String,
     pub last_export: Option<CoverLastExportView>,
-    /// Book-local `cover.yaml` variables in name order.
+    /// Editor rows: standard bindings in catalog order with their derived
+    /// defaults, then custom variables in name order.
+    pub fields: Vec<CoverFieldRowView>,
+    /// Book-local custom variables in name order.
     pub custom_variables: Vec<CoverVariableView>,
     /// Parser or filesystem failure for the file backing the editor. Empty when
     /// the variables loaded cleanly.
@@ -259,6 +294,43 @@ pub struct CoverWrapPreviewView {
 
 pub use crate::cover_composition::production_workflow;
 
+fn standard_field_defaults(book_path: &Path) -> Option<CoverMergeFields> {
+    let metadata = file::load_metadata(book_path).ok().flatten()?;
+    let blurb = file::load_blurb(book_path).ok().flatten();
+    Some(CoverMergeFields::from_metadata(&metadata, blurb))
+}
+
+fn field_rows(
+    config: Option<&CoverFieldConfig>,
+    defaults: Option<&CoverMergeFields>,
+) -> Vec<CoverFieldRowView> {
+    let mut rows = Vec::new();
+    for name in STANDARD_COVER_FIELDS {
+        rows.push(CoverFieldRowView {
+            name: name.to_owned(),
+            kind: CoverFieldKind::Standard,
+            value: config
+                .and_then(|config| config.standard_override(name))
+                .unwrap_or_default()
+                .to_owned(),
+            default_value: defaults
+                .map(|defaults| defaults.standard_value(name))
+                .unwrap_or_default(),
+        });
+    }
+    if let Some(config) = config {
+        for (name, entry) in config.custom_entries() {
+            rows.push(CoverFieldRowView {
+                name: name.to_owned(),
+                kind: CoverFieldKind::Custom,
+                value: entry.value.clone().unwrap_or_default(),
+                default_value: String::new(),
+            });
+        }
+    }
+    rows
+}
+
 pub fn panel_state(
     book_path: &Path,
     workspace: &Path,
@@ -342,17 +414,20 @@ fn panel_state_for(
     let detected_page_count =
         profile.and_then(|profile| profile_pdf_page_count(book_path, profile));
     let custom_variables_path = cover_fields::path(book_path);
-    let (custom_variables, custom_variables_error) = match cover_fields::load(book_path) {
-        Ok(config) => (
+    let loaded_fields = cover_fields::load(book_path);
+    let custom_variables_error = loaded_fields.as_ref().err().map(ToString::to_string);
+    let config = loaded_fields.as_ref().ok();
+    let custom_variables = config
+        .map(|config| {
             config
                 .custom_values()
                 .into_iter()
                 .map(|(name, value)| CoverVariableView { name, value })
-                .collect(),
-            None,
-        ),
-        Err(error) => (Vec::new(), Some(error.to_string())),
-    };
+                .collect()
+        })
+        .unwrap_or_default();
+    let defaults = standard_field_defaults(book_path);
+    let fields = field_rows(config, defaults.as_ref());
     let mut state = load_cover_state(book_path).map_err(config_failure)?;
     let design = state
         .as_ref()
@@ -468,6 +543,7 @@ fn panel_state_for(
         setup,
         export_state: export_state.as_str().to_string(),
         last_export,
+        fields,
         custom_variables,
         custom_variables_error,
         custom_variables_path: path_string(&custom_variables_path),
@@ -526,6 +602,73 @@ fn artwork_failure(error: IrieBookError) -> CoverPanelFailure {
     }
 }
 
+fn insert_custom_value(
+    custom: &mut BTreeMap<String, String>,
+    raw_name: &str,
+    value: &str,
+) -> Result<(), CoverPanelFailure> {
+    let name = raw_name.trim();
+    if name.is_empty() && value.trim().is_empty() {
+        return Ok(());
+    }
+    if name.is_empty() {
+        return Err(CoverPanelFailure::new(
+            "invalid_cover_fields",
+            "Every custom variable needs a name.",
+        ));
+    }
+    validate_custom_variable_name(name)
+        .map_err(|message| CoverPanelFailure::new("invalid_cover_fields", message))?;
+    if custom.insert(name.to_owned(), value.to_owned()).is_some() {
+        return Err(CoverPanelFailure::new(
+            "invalid_cover_fields",
+            format!("The custom variable {name:?} is listed more than once."),
+        ));
+    }
+    Ok(())
+}
+
+fn resolve_field_inputs(
+    fields: &[CoverFieldInput],
+) -> Result<(BTreeMap<String, String>, BTreeMap<String, String>), CoverPanelFailure> {
+    let mut standard = BTreeMap::new();
+    let mut custom = BTreeMap::new();
+    for field in fields {
+        match field.kind {
+            CoverFieldKind::Standard => {
+                if !is_standard_cover_field(&field.name) {
+                    return Err(CoverPanelFailure::new(
+                        "invalid_cover_fields",
+                        format!("{:?} is not a standard cover field.", field.name),
+                    ));
+                }
+                if standard
+                    .insert(field.name.clone(), field.value.clone())
+                    .is_some()
+                {
+                    return Err(CoverPanelFailure::new(
+                        "invalid_cover_fields",
+                        format!(
+                            "The standard cover field {:?} is listed more than once.",
+                            field.name
+                        ),
+                    ));
+                }
+            }
+            CoverFieldKind::Custom => insert_custom_value(&mut custom, &field.name, &field.value)?,
+        }
+    }
+    for field in STANDARD_COVER_FIELDS {
+        if !standard.contains_key(field) {
+            return Err(CoverPanelFailure::new(
+                "invalid_cover_fields",
+                format!("Missing standard cover field {field:?}."),
+            ));
+        }
+    }
+    Ok((standard, custom))
+}
+
 /// Replace the book's custom cover variables after validating names and
 /// duplicates. Completely blank rows are ignored so an "Add variable" row can
 /// stay open while other values are saved.
@@ -536,30 +679,25 @@ pub fn save_custom_variables(
 ) -> Result<CoverPanelState, CoverPanelFailure> {
     let mut fields = BTreeMap::new();
     for variable in variables {
-        let name = variable.name.trim();
-        if name.is_empty() && variable.value.trim().is_empty() {
-            continue;
-        }
-        if name.is_empty() {
-            return Err(CoverPanelFailure::new(
-                "invalid_cover_fields",
-                "Every custom variable needs a name.",
-            ));
-        }
-        validate_custom_variable_name(name)
-            .map_err(|message| CoverPanelFailure::new("invalid_cover_fields", message))?;
-        if fields
-            .insert(name.to_string(), variable.value.clone())
-            .is_some()
-        {
-            return Err(CoverPanelFailure::new(
-                "invalid_cover_fields",
-                format!("The custom variable {name:?} is listed more than once."),
-            ));
-        }
+        insert_custom_value(&mut fields, &variable.name, &variable.value)?;
     }
-    let existing = cover_fields::load(book_path).unwrap_or_default();
+    let existing = cover_fields::load(book_path).map_err(cover_fields_failure)?;
     let updated = existing.with_custom_values(&fields);
+    cover_fields::save(book_path, &updated).map_err(cover_fields_failure)?;
+    panel_state(book_path, workspace)
+}
+
+/// Replace all edited cover field values from the Cover tab editor. Standard
+/// blank values revert to metadata/blurb defaults (never persisted); custom
+/// entries are replaced; existing formatting deviations stay intact.
+pub fn save_fields(
+    book_path: &Path,
+    workspace: &Path,
+    fields: &[CoverFieldInput],
+) -> Result<CoverPanelState, CoverPanelFailure> {
+    let existing = cover_fields::load(book_path).map_err(cover_fields_failure)?;
+    let (standard_values, custom_values) = resolve_field_inputs(fields)?;
+    let updated = existing.with_editor_values(&standard_values, &custom_values);
     cover_fields::save(book_path, &updated).map_err(cover_fields_failure)?;
     panel_state(book_path, workspace)
 }
