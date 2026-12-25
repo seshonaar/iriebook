@@ -139,103 +139,114 @@ export function CoverVariablesSection({
           {t("cover.variables.empty")}
         </p>
       )}
-      {fields.map((field) => (
-        <div
-          key={field.id}
-          className="grid gap-2 rounded border bg-background/40 p-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]"
-          data-testid={`cover-field-row-${field.id}`}
-          data-field-name={field.name}
-          data-field-kind={field.kind}
-        >
-          <div className="space-y-1 text-sm">
-            <Label
-              htmlFor={`cover-field-name-${field.id}`}
-              className="text-muted-foreground"
-            >
-              {t("cover.variables.name")}
-            </Label>
-            <input
-              id={`cover-field-name-${field.id}`}
-              className={`w-full rounded-md border bg-background px-2 py-1 font-mono text-sm ${
-                field.kind === "standard" ? "cursor-default bg-muted/40" : ""
-              }`}
-              data-testid={`cover-field-name-${field.id}`}
-              value={field.name}
-              placeholder={
-                field.kind === "custom"
-                  ? t("cover.variables.namePlaceholder")
-                  : undefined
-              }
-              readOnly={field.kind === "standard"}
-              disabled={locked}
-              onChange={(event) => {
-                if (field.kind === "custom") {
-                  onUpdateName(field.id, event.target.value);
-                }
-              }}
-            />
+      {fields.length > 0 && (
+        <div className="divide-y overflow-hidden rounded-md border bg-background/40">
+          <div
+            className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-center gap-2 bg-muted/30 px-2 py-1.5 text-xs font-medium text-muted-foreground"
+            data-testid="cover-fields-header"
+          >
+            <span>{t("cover.variables.name")}</span>
+            <span>{t("cover.variables.value")}</span>
           </div>
-          <div className="space-y-1 text-sm">
-            <Label
-              htmlFor={`cover-field-value-${field.id}`}
-              className="text-muted-foreground"
+          {fields.map((field) => (
+            <div
+              key={field.id}
+              className="grid grid-cols-[minmax(0,1fr)_minmax(0,2fr)] items-center gap-2 px-2 py-1.5"
+              data-testid={`cover-field-row-${field.id}`}
+              data-field-name={field.name}
+              data-field-kind={field.kind}
             >
-              {t("cover.variables.value")}
-            </Label>
-            <div className="flex items-center gap-1">
-              <div className="group relative min-w-0 flex-1">
+              <div className="min-w-0">
+                <Label
+                  htmlFor={`cover-field-name-${field.id}`}
+                  className="sr-only"
+                >
+                  {t("cover.variables.name")}
+                </Label>
                 <input
-                  id={`cover-field-value-${field.id}`}
-                  className={`w-full truncate rounded-md border bg-background px-2 py-1 text-sm text-ellipsis placeholder:text-muted-foreground ${
-                    field.kind === "custom" ? "pr-10" : ""
+                  id={`cover-field-name-${field.id}`}
+                  className={`w-full rounded-md border bg-background px-2 py-1 font-mono text-sm ${
+                    field.kind === "standard" ? "cursor-default bg-muted/40" : ""
                   }`}
-                  data-testid={`cover-field-value-${field.id}`}
-                  value={singleLine(field.value)}
-                  placeholder={singleLine(
-                    field.kind === "standard"
-                      ? field.defaultValue
-                      : t("cover.variables.valuePlaceholder")
-                  )}
-                  title={
-                    field.value ||
-                    (field.kind === "standard" ? field.defaultValue : "")
+                  data-testid={`cover-field-name-${field.id}`}
+                  value={field.name}
+                  placeholder={
+                    field.kind === "custom"
+                      ? t("cover.variables.namePlaceholder")
+                      : undefined
                   }
-                  readOnly
+                  readOnly={field.kind === "standard"}
                   disabled={locked}
+                  onChange={(event) => {
+                    if (field.kind === "custom") {
+                      onUpdateName(field.id, event.target.value);
+                    }
+                  }}
                 />
-                {field.kind === "custom" && (
+              </div>
+              <div className="min-w-0">
+                <Label
+                  htmlFor={`cover-field-value-${field.id}`}
+                  className="sr-only"
+                >
+                  {t("cover.variables.value")}
+                </Label>
+                <div className="flex items-center gap-1">
+                  <div className="group relative min-w-0 flex-1">
+                    <input
+                      id={`cover-field-value-${field.id}`}
+                      className={`w-full truncate rounded-md border bg-background px-2 py-1 text-sm text-ellipsis placeholder:text-muted-foreground ${
+                        field.kind === "custom" ? "pr-10" : ""
+                      }`}
+                      data-testid={`cover-field-value-${field.id}`}
+                      value={singleLine(field.value)}
+                      placeholder={singleLine(
+                        field.kind === "standard"
+                          ? field.defaultValue
+                          : t("cover.variables.valuePlaceholder")
+                      )}
+                      title={
+                        field.value ||
+                        (field.kind === "standard" ? field.defaultValue : "")
+                      }
+                      readOnly
+                      disabled={locked}
+                    />
+                    {field.kind === "custom" && (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="pointer-events-none absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 max-sm:pointer-events-auto max-sm:opacity-100"
+                        data-testid={`cover-field-remove-${field.id}`}
+                        aria-label={`${t("cover.variables.remove")} ${rowName(field)}`}
+                        title={t("cover.variables.remove")}
+                        disabled={locked}
+                        onClick={() => onRemove(field.id)}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    )}
+                  </div>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="outline"
                     size="icon"
-                    className="pointer-events-none absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 max-sm:pointer-events-auto max-sm:opacity-100"
-                    data-testid={`cover-field-remove-${field.id}`}
-                    aria-label={`${t("cover.variables.remove")} ${rowName(field)}`}
-                    title={t("cover.variables.remove")}
+                    className="h-8 w-8 shrink-0"
+                    data-testid={`cover-field-pencil-${field.id}`}
+                    aria-label={`${t("cover.variables.edit")} ${rowName(field)}`}
+                    title={t("cover.variables.edit")}
                     disabled={locked}
-                    onClick={() => onRemove(field.id)}
+                    onClick={() => setEditingId(field.id)}
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Pencil className="h-4 w-4" />
                   </Button>
-                )}
+                </div>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="icon"
-                className="h-8 w-8 shrink-0"
-                data-testid={`cover-field-pencil-${field.id}`}
-                aria-label={`${t("cover.variables.edit")} ${rowName(field)}`}
-                title={t("cover.variables.edit")}
-                disabled={locked}
-                onClick={() => setEditingId(field.id)}
-              >
-                <Pencil className="h-4 w-4" />
-              </Button>
             </div>
-          </div>
+          ))}
         </div>
-      ))}
+      )}
       {dirty && (
         <p className="text-xs text-amber-600" data-testid="cover-variables-dirty">
           {t("cover.variables.dirty")}

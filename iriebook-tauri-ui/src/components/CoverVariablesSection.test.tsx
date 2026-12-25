@@ -61,6 +61,19 @@ function renderSection(overrides: {
 describe("CoverVariablesSection", () => {
   afterEach(cleanup);
 
+  it("shows one shared column header and keeps per-row labels screen-reader only", () => {
+    renderSection();
+
+    const header = screen.getByTestId("cover-fields-header");
+    expect(within(header).getByText("cover.variables.name")).toBeInTheDocument();
+    expect(within(header).getByText("cover.variables.value")).toBeInTheDocument();
+    expect(screen.getAllByTestId("cover-fields-header")).toHaveLength(1);
+
+    const row = screen.getByTestId("cover-field-row-standard-Title");
+    expect(within(row).getByText("cover.variables.name")).toHaveClass("sr-only");
+    expect(within(row).getByText("cover.variables.value")).toHaveClass("sr-only");
+  });
+
   it("shows standard rows with read-only names, default watermarks and no trash", () => {
     renderSection();
 
