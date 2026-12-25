@@ -9,7 +9,7 @@ import { useCoverVariables } from "./useCoverVariables";
 const state = {
   custom_variables: [
     { name: "Tagline", value: "A quiet harbour" },
-    { name: "VolumeDisplay", value: "Cartea I" },
+    { name: "Imprint", value: "Cartea I" },
   ],
 } as unknown as CoverPanelState;
 
@@ -30,14 +30,14 @@ describe("useCoverVariables acceptance", () => {
     act(() => result.current.sync(state));
     expect(result.current.variables.map((row) => row.name)).toEqual([
       "Tagline",
-      "VolumeDisplay",
+      "Imprint",
     ]);
     expect(result.current.dirty).toBe(false);
 
     act(() => result.current.remove(1));
 
     expect(result.current.variables.map((row) => row.name)).toEqual([
-      "VolumeDisplay",
+      "Imprint",
     ]);
     expect(result.current.dirty).toBe(true);
   });

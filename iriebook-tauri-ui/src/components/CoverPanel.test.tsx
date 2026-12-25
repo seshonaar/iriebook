@@ -345,7 +345,7 @@ describe("CoverPanel", () => {
         ...panelState,
         custom_variables: [
           { name: "Tagline", value: "A night that does not end\nand a morning that never comes" },
-          { name: "VolumeDisplay", value: "Cartea I" },
+          { name: "Imprint", value: "Cartea I" },
         ],
       },
     });
@@ -358,7 +358,7 @@ describe("CoverPanel", () => {
     expect(screen.getByTestId("cover-variable-value-1")).toHaveValue(
       "A night that does not end\nand a morning that never comes"
     );
-    expect(screen.getByTestId("cover-variable-name-2")).toHaveValue("VolumeDisplay");
+    expect(screen.getByTestId("cover-variable-name-2")).toHaveValue("Imprint");
     expect(screen.getByTestId("cover-variable-value-2")).toHaveValue("Cartea I");
     expect(screen.getByTestId("cover-save-variables")).toBeDisabled();
   });

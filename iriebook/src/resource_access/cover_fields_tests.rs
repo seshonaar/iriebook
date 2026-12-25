@@ -1,4 +1,5 @@
 use super::*;
+use crate::utilities::cover_field_config::parse_cover_fields;
 use tempfile::TempDir;
 
 fn book(directory: &TempDir) -> PathBuf {
@@ -19,37 +20,34 @@ fn a_missing_file_is_an_empty_bag() {
 fn save_replaces_the_file_and_loads_multiline_values() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
-    let fields = BTreeMap::from([
-        (
-            "Tagline".to_string(),
-            "A night that does not end\nand a morning that never comes".to_string(),
-        ),
-        ("VolumeDisplay".to_string(), "Cartea I".to_string()),
-    ]);
+    let fields = parse_cover_fields(
+        "Tagline: |\n  A night that does not end\n  and a morning that never comes\nVolume: Cartea I\nTitle:\n  style:\n    text-transform: uppercase\n",
+    )
+    .unwrap();
 
     save(&book, &fields).unwrap();
 
     assert_eq!(load(&book).unwrap(), fields);
     let text = fs::read_to_string(path(&book)).unwrap();
     assert!(text.contains("Tagline: |"));
+    assert!(text.contains("text-transform: uppercase"));
 }
 
 #[test]
 fn an_invalid_file_stays_unreadable_until_it_is_fixed() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
-    fs::write(path(&book), "Title: Override\n").unwrap();
+    fs::write(path(&book), "ISBNBarcode: override.png\n").unwrap();
 
     let error = load(&book).unwrap_err().to_string();
     assert!(error.contains("reserved"), "{error}");
 
-    save(
-        &book,
-        &BTreeMap::from([("Tagline".to_string(), "Night".to_string())]),
-    )
-    .unwrap();
+    save(&book, &parse_cover_fields("Tagline: Night\n").unwrap()).unwrap();
     assert_eq!(
-        load(&book).unwrap().get("Tagline").map(String::as_str),
+        load(&book)
+            .unwrap()
+            .get("Tagline")
+            .and_then(|entry| entry.value.as_deref()),
         Some("Night")
     );
 }

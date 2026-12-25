@@ -10,7 +10,7 @@
 //! fields, so a typo cannot silently write to the wrong file. Values are kept
 //! verbatim, including the blurb's `[left]`/`[justify]`/`**bold**` dialect.
 
-use crate::utilities::cover_metadata::validate_cover_field_name;
+use crate::utilities::cover_field_config::validate_cover_field_name;
 use crate::utilities::cover_rich_text;
 use anyhow::{Result, bail, ensure};
 use std::fmt;

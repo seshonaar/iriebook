@@ -155,7 +155,7 @@ def add_text(doc, *, name, rect, field, font, style, size, tracking, leading=Non
 
 
 def add_volume_title(doc, *, rect):
-    volume = "<<VolumeDisplay>>"
+    volume = "<<Volume>>"
     title = "<<Title>>"
     created = doc.apply([command("frame.create", rect=rect, content="text")])[0]
     frame, story = created["id"], created["story"]
@@ -175,10 +175,10 @@ def add_volume_title(doc, *, rect):
     volume_end = len(volume)
     title_at = 2 * (volume_end + 1)
     commands = [
-        command("data.placeholder.add", field="VolumeDisplay", story=story, at=0),
+        command("data.placeholder.add", field="Volume", story=story, at=0),
         command("text.select", story=story, anchor=volume_end, focus=volume_end),
         command("text.insert", text="\n", raw=True),
-        command("data.placeholder.add", field="VolumeDisplay", story=story,
+        command("data.placeholder.add", field="Volume", story=story,
                 at=volume_end + 1),
         command("text.select", story=story, anchor=title_at - 1, focus=title_at - 1),
         command("text.insert", text="\n", raw=True),
@@ -243,7 +243,7 @@ def build(out: Path, art: Path):
             command("swatch.create", name="Shadow", color=SHADOW),
             command("data.source.select", name="IrieBook sample fields.csv",
                     base64=base64.b64encode(
-                        b"Title,Series,VolumeDisplay,SideVolumeDisplay,Author,Blurb,"
+                        b"Title,Series,Volume,SideVolume,Author,Blurb,"
                         b"FrontArtwork,WrapArtwork,ISBNBarcode\n"
                         b"Example,Example,Cartea I,IV,Example,Example,,,\n"
                     ).decode()),
@@ -348,12 +348,12 @@ def build(out: Path, art: Path):
             shadow_offset=0.96, vertical="center", caps=False)
         spine_volume_shadow = add_text(
             doc, name="Spine Volume Shadow", rect=[414, 380, 504, 410],
-            field="SideVolumeDisplay", font="Cinzel", style="Bold",
+            field="SideVolume", font="Cinzel", style="Bold",
             size=27, tracking=20, leading=30, stroke=1.7,
             fill="[None]", stroke_color="Shadow", vertical="center", caps=False)
         spine_volume = add_text(
             doc, name="Spine Volume", rect=[414, 380, 504, 410],
-            field="SideVolumeDisplay", font="Cinzel", style="Bold",
+            field="SideVolume", font="Cinzel", style="Bold",
             size=27, tracking=20, leading=30, fill="Signature Gold",
             vertical="center", caps=False)
         spine_title = add_text(

@@ -656,7 +656,7 @@ fn adoption_writes_verified_bytes_even_if_the_preview_path_changes() {
 }
 
 #[test]
-fn cover_yaml_fields_and_volume_display_reach_the_merge() {
+fn cover_yaml_fields_and_standard_overrides_reach_the_merge() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     std::fs::write(
@@ -666,17 +666,20 @@ fn cover_yaml_fields_and_volume_display_reach_the_merge() {
     .unwrap();
     std::fs::write(
         directory.path().join("cover.yaml"),
-        "VolumeDisplay: CARTEA I\nTagline: Night\nCount: 3\n",
+        "Volume: CARTEA I\nSideVolume: I\nTagline: Night\nCount: 3\nTitle:\n  value: Custom Title\n  markdown: true\n",
     )
     .unwrap();
 
     let merge = merge_fields(&book).unwrap();
-    assert_eq!(merge.volume_display(), "CARTEA I");
+    assert_eq!(merge.title, "Custom Title");
+    assert_eq!(merge.volume.as_deref(), Some("CARTEA I"));
+    assert_eq!(merge.side_volume.as_deref(), Some("I"));
     assert_eq!(
         merge.extras.get("Tagline").map(String::as_str),
         Some("Night")
     );
     assert_eq!(merge.extras.get("Count").map(String::as_str), Some("3"));
+    assert!(merge.field_formatting("Title").markdown);
 }
 
 #[test]
@@ -707,7 +710,11 @@ fn metadata_isbn_reaches_the_merge_and_changes_freshness() {
 fn invalid_cover_yaml_is_an_actionable_failure() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
-    std::fs::write(directory.path().join("cover.yaml"), "Title: Override\n").unwrap();
+    std::fs::write(
+        directory.path().join("cover.yaml"),
+        "ISBNBarcode: /tmp/override.png\n",
+    )
+    .unwrap();
 
     let failure = merge_fields(&book).unwrap_err();
     assert_eq!(failure.code, "resource_failure");
@@ -727,7 +734,7 @@ fn panel_state_exposes_custom_variables_in_name_order() {
     save_template_and_setup(&book, &directory);
     std::fs::write(
         directory.path().join("cover.yaml"),
-        "VolumeDisplay: Cartea I\nTagline: |\n  A night that does not end\n  and a morning that never comes\n",
+        "Imprint: Cartea I\nTagline: |\n  A night that does not end\n  and a morning that never comes\n",
     )
     .unwrap();
 
@@ -737,12 +744,12 @@ fn panel_state_exposes_custom_variables_in_name_order() {
         state.custom_variables,
         vec![
             CoverVariableView {
-                name: "Tagline".into(),
-                value: "A night that does not end\nand a morning that never comes\n".into(),
+                name: "Imprint".into(),
+                value: "Cartea I".into(),
             },
             CoverVariableView {
-                name: "VolumeDisplay".into(),
-                value: "Cartea I".into(),
+                name: "Tagline".into(),
+                value: "A night that does not end\nand a morning that never comes\n".into(),
             },
         ]
     );
@@ -788,7 +795,9 @@ fn saving_custom_variables_writes_yaml_and_stales_the_stored_preview() {
 
     let stored = cover_fields::load(&book).unwrap();
     assert_eq!(
-        stored.get("Tagline").map(String::as_str),
+        stored
+            .get("Tagline")
+            .and_then(|entry| entry.value.as_deref()),
         Some("A night that does not end\nand a morning that never comes")
     );
     assert_eq!(
@@ -831,12 +840,24 @@ fn saving_custom_variables_refuses_duplicates_and_reserved_names_without_writing
     assert!(duplicate.message.contains("more than once"));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "Tagline: Night\n");
 
-    let reserved = save_custom_variables(
+    let standard = save_custom_variables(
         &book,
         directory.path(),
         &[CoverVariableView {
             name: "Title".into(),
             value: "Override".into(),
+        }],
+    )
+    .unwrap_err();
+    assert_eq!(standard.code, "invalid_cover_fields");
+    assert!(standard.message.contains("standard cover variable"));
+
+    let reserved = save_custom_variables(
+        &book,
+        directory.path(),
+        &[CoverVariableView {
+            name: "ISBNBarcode".into(),
+            value: "override.png".into(),
         }],
     )
     .unwrap_err();
@@ -846,13 +867,44 @@ fn saving_custom_variables_refuses_duplicates_and_reserved_names_without_writing
 }
 
 #[test]
+fn saving_custom_variables_preserves_standard_overrides_and_formatting() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    let path = directory.path().join("cover.yaml");
+    std::fs::write(
+        &path,
+        "Title:\n  value: Custom Title\n  markdown: true\n  style:\n    text-transform: uppercase\nTagline:\n  value: Old\n  markdown: true\n",
+    )
+    .unwrap();
+
+    save_custom_variables(
+        &book,
+        directory.path(),
+        &[CoverVariableView {
+            name: "Tagline".into(),
+            value: "New".into(),
+        }],
+    )
+    .unwrap();
+
+    let stored = cover_fields::load(&book).unwrap();
+    let title = stored.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("Custom Title"));
+    assert_eq!(title.markdown, Some(true));
+    assert!(title.style.has_active_transform());
+    let tagline = stored.get("Tagline").unwrap();
+    assert_eq!(tagline.value.as_deref(), Some("New"));
+    assert_eq!(tagline.markdown, Some(true));
+}
+
+#[test]
 fn export_freshness_tracks_cover_yaml_and_blurb() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
     std::fs::write(
         directory.path().join("cover.yaml"),
-        "VolumeDisplay: CARTEA I\nTagline: Night\n",
+        "Volume: CARTEA I\nTagline: Night\n",
     )
     .unwrap();
     std::fs::write(directory.path().join("blurb.md"), "A blurb.").unwrap();
@@ -868,12 +920,30 @@ fn export_freshness_tracks_cover_yaml_and_blurb() {
 
     std::fs::write(
         directory.path().join("cover.yaml"),
-        "VolumeDisplay: CARTEA II\nTagline: Night\n",
+        "Volume: CARTEA II\nTagline: Night\n",
     )
     .unwrap();
     assert_eq!(
         panel_state(&book, directory.path()).unwrap().export_state,
         "out_of_date"
+    );
+
+    assert_eq!(
+        export_wrap(&workflow, &book, 320)
+            .unwrap()
+            .panel
+            .export_state,
+        "current"
+    );
+    std::fs::write(
+        directory.path().join("cover.yaml"),
+        "Volume: CARTEA II\nTitle:\n  style:\n    text-transform: uppercase\nTagline: Night\n",
+    )
+    .unwrap();
+    assert_eq!(
+        panel_state(&book, directory.path()).unwrap().export_state,
+        "out_of_date",
+        "changing a formatting toggle must stale the export"
     );
 
     assert_eq!(

@@ -10,6 +10,7 @@
 //! formatting after a DesignCraft data merge. It knows nothing about field
 //! names; the enablement policy below decides which fields use the dialect.
 
+use crate::utilities::cover_style::TextTransform;
 use std::fmt;
 
 /// Merge fields that currently accept cover rich-text markup.
@@ -164,26 +165,6 @@ fn parse_alignment(
         ));
     };
     Ok((Some(alignment), after.trim_start_matches([' ', '\t'])))
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum TextTransform {
-    None,
-    Uppercase,
-    Lowercase,
-    Capitalize,
-}
-
-impl TextTransform {
-    fn parse(value: &str) -> Option<Self> {
-        match value.trim().to_ascii_lowercase().as_str() {
-            "none" => Some(Self::None),
-            "uppercase" => Some(Self::Uppercase),
-            "lowercase" => Some(Self::Lowercase),
-            "capitalize" => Some(Self::Capitalize),
-            _ => None,
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

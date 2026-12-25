@@ -9,9 +9,7 @@
 //! instead of a renderer error.
 
 use crate::resource_access::command;
-use crate::utilities::cover_metadata::{
-    CoverMergeFields, SIDE_VOLUME_DISPLAY_FIELD, VOLUME_DISPLAY_FIELD,
-};
+use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_rich_text::{
     ParagraphAlignment, RICH_TEXT_FIELDS, RichText, parse as parse_rich_text,
 };
@@ -306,22 +304,13 @@ fn prepare_merge(merge: &CoverMergeFields) -> Result<PreparedMerge, IrieBookErro
         "Volume".to_string(),
         json!(merge.volume.clone().unwrap_or_default()),
     );
+    // Always present so a template can bind the spine line without leaving a
+    // literal placeholder when the book has no volume.
+    row.insert("SideVolume".to_string(), json!(merge.side_volume()));
     row.insert("Author".to_string(), json!(merge.author));
     row.insert(
         "Blurb".to_string(),
         json!(merge.blurb.clone().unwrap_or_default()),
-    );
-    // Always present so a template can reference the display line; the raw
-    // Volume remains available for templates that want the number.
-    row.insert(
-        VOLUME_DISPLAY_FIELD.to_string(),
-        json!(merge.volume_display()),
-    );
-    // The spine needs a short value. Always present so a template can bind it
-    // without leaving a literal placeholder when the book has no volume.
-    row.insert(
-        SIDE_VOLUME_DISPLAY_FIELD.to_string(),
-        json!(merge.side_volume_display()),
     );
     // Always present: an absent picture is the intentional blank. An omitted
     // key would leave the design-time placeholder in place.

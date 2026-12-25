@@ -20,6 +20,7 @@ use iriebook::resource_access::pdf_pages;
 use iriebook::utilities::cover_effective::{
     CoverPrecedenceFacts, EffectiveCoverProjection, EffectiveEbookCover, project_effective_cover,
 };
+use iriebook::utilities::cover_field_config::validate_custom_variable_name;
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
     CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
@@ -342,8 +343,9 @@ fn panel_state_for(
         profile.and_then(|profile| profile_pdf_page_count(book_path, profile));
     let custom_variables_path = cover_fields::path(book_path);
     let (custom_variables, custom_variables_error) = match cover_fields::load(book_path) {
-        Ok(fields) => (
-            fields
+        Ok(config) => (
+            config
+                .custom_values()
                 .into_iter()
                 .map(|(name, value)| CoverVariableView { name, value })
                 .collect(),
@@ -544,6 +546,8 @@ pub fn save_custom_variables(
                 "Every custom variable needs a name.",
             ));
         }
+        validate_custom_variable_name(name)
+            .map_err(|message| CoverPanelFailure::new("invalid_cover_fields", message))?;
         if fields
             .insert(name.to_string(), variable.value.clone())
             .is_some()
@@ -554,7 +558,9 @@ pub fn save_custom_variables(
             ));
         }
     }
-    cover_fields::save(book_path, &fields).map_err(cover_fields_failure)?;
+    let existing = cover_fields::load(book_path).unwrap_or_default();
+    let updated = existing.with_custom_values(&fields);
+    cover_fields::save(book_path, &updated).map_err(cover_fields_failure)?;
     panel_state(book_path, workspace)
 }
 
@@ -818,10 +824,10 @@ fn current_merge(book_path: &Path) -> Result<Option<CoverMergeFields>, CoverPane
         return Ok(None);
     };
     let blurb = file::load_blurb(book_path).map_err(resource_failure)?;
-    let extras = cover_fields::load(book_path).map_err(resource_failure)?;
-    Ok(Some(
-        CoverMergeFields::from_metadata(&metadata, blurb).with_extras(extras),
-    ))
+    let config = cover_fields::load(book_path).map_err(resource_failure)?;
+    Ok(Some(CoverMergeFields::from_metadata_with_config(
+        &metadata, blurb, &config,
+    )))
 }
 
 fn merge_fields(book_path: &Path) -> Result<CoverMergeFields, CoverPanelFailure> {

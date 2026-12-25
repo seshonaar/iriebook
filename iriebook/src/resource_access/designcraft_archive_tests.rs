@@ -196,9 +196,9 @@ fn the_bundled_starter_stacks_the_volume_line_above_the_title_in_one_story() {
     let volume_stories: Vec<&Value> = stories
         .values()
         .filter(|story| {
-            story["text"].as_str().is_some_and(|text| {
-                text.contains("<<VolumeDisplay>>") && text.contains("<<Title>>")
-            })
+            story["text"]
+                .as_str()
+                .is_some_and(|text| text.contains("<<Volume>>") && text.contains("<<Title>>"))
         })
         .collect();
 
@@ -209,7 +209,7 @@ fn the_bundled_starter_stacks_the_volume_line_above_the_title_in_one_story() {
     );
     let story = volume_stories[0];
     assert_eq!(
-        story["text"], "<<VolumeDisplay>>\n<<VolumeDisplay>>\n<<Title>>",
+        story["text"], "<<Volume>>\n<<Volume>>\n<<Title>>",
         "the volume shadow and gold line must stay above the title paragraph"
     );
     assert_eq!(story["paras"][0]["style"], "Volume Shadow");
@@ -254,12 +254,8 @@ fn the_bundled_starter_gives_the_spine_the_front_cover_treatment() {
         vec![
             ("<<Author>>".into(), "Spine Author".into(), 1.0),
             ("<<Author>>".into(), "Spine Author Shadow".into(), 0.5),
-            ("<<SideVolumeDisplay>>".into(), "Spine Volume".into(), 1.0),
-            (
-                "<<SideVolumeDisplay>>".into(),
-                "Spine Volume Shadow".into(),
-                1.0
-            ),
+            ("<<SideVolume>>".into(), "Spine Volume".into(), 1.0),
+            ("<<SideVolume>>".into(), "Spine Volume Shadow".into(), 1.0),
             ("<<Title>>".into(), "Spine Title".into(), 1.0),
         ],
         "the spine must carry author, volume, and title with the front-cover treatments"

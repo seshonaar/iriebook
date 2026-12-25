@@ -11,14 +11,13 @@
 use crate::{
     resource_access::atomic_write,
     utilities::{
-        cover_metadata::{COVER_FIELDS_FILE, format_cover_extras, parse_cover_extras},
+        cover_field_config::{COVER_FIELDS_FILE, format_cover_fields, parse_cover_fields},
         error::IrieBookError,
         translation_metadata::{MetadataBundle, MetadataField, MetadataFieldKey},
     },
 };
 use anyhow::{Context, Result, bail, ensure};
 use std::{
-    collections::BTreeMap,
     fs,
     path::{Component, Path, PathBuf},
 };
@@ -65,10 +64,14 @@ pub fn source_bundle(edition: &Path) -> Result<MetadataBundle> {
         read_optional(edition, COPYRIGHT_FILE)?.map(|text| text.trim_end().to_owned()),
     );
     if let Some(cover) = read_optional(edition, COVER_FIELDS_FILE)? {
-        let extras = parse_cover_extras(&cover)
+        let config = parse_cover_fields(&cover)
             .map_err(|error| anyhow::anyhow!("{COVER_FIELDS_FILE}: {error}"))?;
-        for (name, value) in extras {
-            push_scalar(&mut fields, MetadataFieldKey::Cover(name), Some(value));
+        for (name, entry) in config.fields() {
+            push_scalar(
+                &mut fields,
+                MetadataFieldKey::Cover(name.to_owned()),
+                entry.value.clone(),
+            );
         }
     }
 
@@ -205,20 +208,22 @@ fn write_optional_text(edition: &Path, file: &str, value: Option<&str>) -> Resul
 }
 
 fn write_cover_fields(edition: &Path, bundle: &MetadataBundle) -> Result<()> {
-    let mut fields: BTreeMap<String, String> = match read_optional(edition, COVER_FIELDS_FILE)? {
-        Some(text) => parse_cover_extras(&text)
+    let mut config = match read_optional(edition, COVER_FIELDS_FILE)? {
+        Some(text) => parse_cover_fields(&text)
             .map_err(|error| anyhow::anyhow!("{COVER_FIELDS_FILE}: {error}"))?,
-        None => BTreeMap::new(),
+        None => Default::default(),
     };
     let mut changed = false;
     for (name, value) in bundle.cover_fields() {
-        fields.insert(name.to_owned(), value.to_owned());
+        let mut entry = config.get(name).cloned().unwrap_or_default();
+        entry.value = Some(value.to_owned());
+        config.insert(name.to_owned(), entry);
         changed = true;
     }
     if !changed {
         return Ok(());
     }
-    let text = format_cover_extras(&fields).map_err(|error| anyhow::anyhow!("{error}"))?;
+    let text = format_cover_fields(&config).map_err(|error| anyhow::anyhow!("{error}"))?;
     safe_write(&edition.join(COVER_FIELDS_FILE), edition, text.as_bytes())
 }
 

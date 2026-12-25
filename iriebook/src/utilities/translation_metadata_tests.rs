@@ -28,7 +28,7 @@ fn bundle() -> MetadataBundle {
             value: "Responsabilitatea pentru conținut aparține autorului.".into(),
         },
         MetadataField {
-            key: MetadataFieldKey::Cover("VolumeDisplay".into()),
+            key: MetadataFieldKey::Cover("CoverLine".into()),
             value: "CARTEA I".into(),
         },
         MetadataField {
@@ -43,7 +43,7 @@ fn bundle() -> MetadataBundle {
 fn render_and_parse_round_trip_every_field_verbatim() {
     let rendered = render(&bundle());
     assert!(rendered.starts_with("# Book metadata\n"));
-    assert!(rendered.contains("## Cover text: VolumeDisplay\n\nCARTEA I\n"));
+    assert!(rendered.contains("## Cover text: CoverLine\n\nCARTEA I\n"));
     let parsed = parse(&rendered).unwrap();
     assert_eq!(parsed, bundle());
 }
@@ -53,7 +53,7 @@ fn translation_keeps_the_source_field_order_and_values() {
     let source = bundle();
     let translated = render(&source).replace("CARTEA I", "BOOK I");
     let parsed = parse_translation(&translated, &source).unwrap();
-    assert_eq!(parsed.cover_field("VolumeDisplay"), Some("BOOK I"));
+    assert_eq!(parsed.cover_field("CoverLine"), Some("BOOK I"));
     assert_eq!(parsed.title(), Some("Rebeliunea călărețului"));
 }
 
@@ -261,4 +261,22 @@ fn an_unchanged_source_produces_no_refresh_fields() {
     let refresh = merge_refresh(&source, &working, &source).unwrap();
     assert!(refresh.is_empty());
     assert_eq!(refresh.working.title(), Some("Title"));
+}
+
+#[test]
+fn cover_text_labels_allow_standard_bindings_but_not_reserved_image_slots() {
+    let source = bundle_of(&[(
+        MetadataFieldKey::Cover("Title".into()),
+        "Custom Cover Title",
+    )]);
+    let rendered = render(&source);
+    assert!(rendered.contains("## Cover text: Title\n\nCustom Cover Title\n"));
+    let parsed = parse(&rendered).unwrap();
+    assert_eq!(parsed.cover_field("Title"), Some("Custom Cover Title"));
+    assert!(
+        parse(&rendered.replace("Cover text: Title", "Cover text: ISBNBarcode"))
+            .unwrap_err()
+            .to_string()
+            .contains("reserved")
+    );
 }

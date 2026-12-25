@@ -3,6 +3,7 @@
 //! This is the storage contract, not the renderer. Paths are book-relative and
 //! the executable path is intentionally absent.
 
+use crate::utilities::cover_field_config::CoverFieldFormatting;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::hash::sha256_hex_bytes;
 use crate::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
@@ -73,14 +74,22 @@ pub struct CoverMetadataSnapshot {
     pub title: String,
     pub series: String,
     pub volume: String,
+    /// Effective short spine volume line.
+    #[serde(default)]
+    pub side_volume: String,
     pub author: String,
     pub blurb: String,
     /// Validated ISBN-13 display form when the metadata carries one.
     #[serde(default)]
     pub isbn: String,
-    /// Scalars from the book's `cover.yaml`, keyed by merge-field name.
+    /// Non-standard scalar fields from the book's `cover.yaml`, keyed by
+    /// merge-field name.
     #[serde(default)]
     pub extras: BTreeMap<String, String>,
+    /// Formatting that differs from each field's default, keyed by merge-field
+    /// name. Defaults are derived, never persisted here.
+    #[serde(default)]
+    pub field_formatting: BTreeMap<String, CoverFieldFormatting>,
 }
 
 impl CoverMetadataSnapshot {
@@ -99,10 +108,12 @@ impl From<&CoverMergeFields> for CoverMetadataSnapshot {
             title: fields.title.clone(),
             series: fields.series.clone().unwrap_or_default(),
             volume: fields.volume.clone().unwrap_or_default(),
+            side_volume: fields.side_volume(),
             author: fields.author.clone(),
             blurb: fields.blurb.clone().unwrap_or_default(),
             isbn: fields.isbn.clone().unwrap_or_default(),
             extras: fields.extras.clone(),
+            field_formatting: fields.field_formatting.clone(),
         }
     }
 }

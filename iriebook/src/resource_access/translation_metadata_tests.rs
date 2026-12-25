@@ -20,7 +20,7 @@ fn edition() -> TempDir {
     .unwrap();
     fs::write(
         edition.path().join(COVER_FIELDS_FILE),
-        "# Custom cover variables for this book.\nVolumeDisplay: CARTEA I\nTagline: Fiecare jurământ are un preț.\n",
+        "# Custom cover variables for this book.\nCoverLine: CARTEA I\nTagline: Fiecare jurământ are un preț.\n",
     )
     .unwrap();
     edition
@@ -43,7 +43,7 @@ fn translated(source: &MetadataBundle) -> MetadataBundle {
                     MetadataFieldKey::Copyright => {
                         "Responsibility for the content belongs to the author.".into()
                     }
-                    MetadataFieldKey::Cover(name) if name == "VolumeDisplay" => "BOOK I".into(),
+                    MetadataFieldKey::Cover(name) if name == "CoverLine" => "BOOK I".into(),
                     MetadataFieldKey::Cover(name) if name == "Tagline" => {
                         "Every oath has a price.".into()
                     }
@@ -65,7 +65,7 @@ fn the_source_bundle_reads_every_user_facing_file() {
     assert_eq!(bundle.rights(), Some("Toate drepturile rezervate."));
     assert!(bundle.blurb().unwrap().contains("**un călăreț**"));
     assert!(bundle.copyright().unwrap().contains("autorului"));
-    assert_eq!(bundle.cover_field("VolumeDisplay"), Some("CARTEA I"));
+    assert_eq!(bundle.cover_field("CoverLine"), Some("CARTEA I"));
     assert_eq!(
         bundle.cover_field("Tagline"),
         Some("Fiecare jurământ are un preț.")
@@ -83,7 +83,7 @@ fn accepting_writes_values_back_and_preserves_factual_fields() {
     assert_eq!(bundle.title(), Some("The Rider's Rebellion"));
     assert_eq!(bundle.series(), Some("Chronicles of the North"));
     assert!(bundle.blurb().unwrap().contains("**one rider**"));
-    assert_eq!(bundle.cover_field("VolumeDisplay"), Some("BOOK I"));
+    assert_eq!(bundle.cover_field("CoverLine"), Some("BOOK I"));
 
     let metadata = fs::read_to_string(edition.path().join(METADATA_FILE)).unwrap();
     assert!(metadata.contains("language: en"), "{metadata}");
@@ -103,7 +103,7 @@ fn a_second_acceptance_updates_from_the_previous_projection() {
             .iter()
             .map(|field| MetadataField {
                 key: field.key.clone(),
-                value: if field.key == MetadataFieldKey::Cover("VolumeDisplay".into()) {
+                value: if field.key == MetadataFieldKey::Cover("CoverLine".into()) {
                     "BOOK II".into()
                 } else {
                     field.value.clone()
@@ -116,7 +116,7 @@ fn a_second_acceptance_updates_from_the_previous_projection() {
     assert_eq!(
         source_bundle(edition.path())
             .unwrap()
-            .cover_field("VolumeDisplay"),
+            .cover_field("CoverLine"),
         Some("BOOK II")
     );
 }
@@ -184,4 +184,58 @@ fn missing_optional_files_simply_omit_their_fields() {
     assert_eq!(bundle.blurb(), None);
     assert_eq!(bundle.copyright(), None);
     assert!(bundle.cover_fields().next().is_none());
+}
+
+#[test]
+fn accepting_cover_text_updates_values_and_preserves_standard_formatting() {
+    let edition = edition();
+    fs::write(
+        edition.path().join(COVER_FIELDS_FILE),
+        "# Cover variables for this book.\nTitle:\n  value: Old Cover Title\n  markdown: true\n  style:\n    text-transform: uppercase\nBlurb:\n  style:\n    text-transform: uppercase\nTagline:\n  value: Old tagline\n  markdown: true\n",
+    )
+    .unwrap();
+    let source = source_bundle(edition.path()).unwrap();
+    assert_eq!(source.cover_field("Title"), Some("Old Cover Title"));
+    assert_eq!(source.cover_field("Blurb"), None);
+    assert_eq!(source.cover_field("Tagline"), Some("Old tagline"));
+
+    let target = MetadataBundle::new(
+        source
+            .fields()
+            .iter()
+            .map(|field| MetadataField {
+                key: field.key.clone(),
+                value: match &field.key {
+                    MetadataFieldKey::Cover(name) if name == "Title" => "New Cover Title".into(),
+                    MetadataFieldKey::Cover(name) if name == "Tagline" => "New tagline".into(),
+                    _ => field.value.clone(),
+                },
+            })
+            .collect(),
+    )
+    .unwrap();
+    apply(edition.path(), &source, &target, None).unwrap();
+
+    let stored =
+        parse_cover_fields(&fs::read_to_string(edition.path().join(COVER_FIELDS_FILE)).unwrap())
+            .unwrap();
+    let title = stored.get("Title").unwrap();
+    assert_eq!(title.value.as_deref(), Some("New Cover Title"));
+    assert_eq!(title.markdown, Some(true));
+    assert_eq!(
+        title.style.text_transform,
+        Some(crate::utilities::cover_style::TextTransform::Uppercase)
+    );
+    let blurb = stored.get("Blurb").unwrap();
+    assert_eq!(
+        blurb.value, None,
+        "formatting-only entry must stay valueless"
+    );
+    assert_eq!(
+        blurb.style.text_transform,
+        Some(crate::utilities::cover_style::TextTransform::Uppercase)
+    );
+    let tagline = stored.get("Tagline").unwrap();
+    assert_eq!(tagline.value.as_deref(), Some("New tagline"));
+    assert_eq!(tagline.markdown, Some(true));
 }

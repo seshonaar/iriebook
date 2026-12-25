@@ -8,7 +8,7 @@ import {
 
 const variables: CoverVariableRow[] = [
   { id: 1, name: "Tagline", value: "A quiet harbour" },
-  { id: 2, name: "VolumeDisplay", value: "Cartea I" },
+  { id: 2, name: "Imprint", value: "Cartea I" },
 ];
 
 function renderSection(overrides: {

@@ -1,4 +1,6 @@
-use super::CoverMergeFields;
+use super::*;
+use crate::utilities::cover_field_config::{CoverFieldConfig, CoverFieldEntry, parse_cover_fields};
+use crate::utilities::cover_style::{CoverFieldStyle, TextTransform};
 use crate::utilities::types::{BookMetadata, Identifier};
 
 #[test]
@@ -16,6 +18,7 @@ fn maps_edition_metadata_to_merge_fields_with_explicit_optional_values() {
     assert_eq!(fields.author, "Synthetic Author");
     assert_eq!(fields.series.as_deref(), Some("Synthetic Series"));
     assert_eq!(fields.volume.as_deref(), Some("3"));
+    assert_eq!(fields.side_volume.as_deref(), Some("III"));
     assert_eq!(fields.blurb.as_deref(), Some("A blurb."));
     assert!(fields.validate().is_ok());
 }
@@ -131,7 +134,7 @@ fn an_invalid_print_profile_isbn_is_silent_and_keeps_the_metadata_isbn() {
 #[test]
 fn cover_yaml_cannot_override_the_barcode_field() {
     assert!(
-        super::parse_cover_extras("ISBNBarcode: /tmp/override.png")
+        parse_cover_fields("ISBNBarcode: /tmp/override.png")
             .unwrap_err()
             .contains("reserved")
     );
@@ -147,6 +150,7 @@ fn mapping_leaves_optional_values_empty_and_refuses_required_ones() {
     let fields = CoverMergeFields::from_metadata(&metadata, None);
     assert!(fields.series.is_none());
     assert!(fields.volume.is_none());
+    assert!(fields.side_volume.is_none());
     assert!(fields.blurb.is_none());
 
     assert!(CoverMergeFields::new("", "Author").validate().is_err());
@@ -154,146 +158,108 @@ fn mapping_leaves_optional_values_empty_and_refuses_required_ones() {
 }
 
 #[test]
-fn parses_cover_fields_verbatim_and_coerces_scalars() {
-    let fields = super::parse_cover_extras(
-        "VolumeDisplay: CARTEA I\nTagline: Night\nCount: 3\nDraft: true\nEmpty:\n",
+fn standard_overrides_apply_and_custom_fields_remain_extras() {
+    let metadata = BookMetadata {
+        title: "Metadata Title".to_string(),
+        author: "Metadata Author".to_string(),
+        belongs_to_collection: Some("Metadata Series".to_string()),
+        group_position: Some(2),
+        ..BookMetadata::default()
+    };
+    let config = parse_cover_fields(
+        "Title: Cover Title\nSeries: Cover Series\nVolume: Cartea II\nSideVolume: II\nAuthor: Cover Author\nBlurb: Cover blurb\nTagline: Night\nTitleDisplay: Ignored legacy key\n",
     )
     .unwrap();
+    let fields =
+        CoverMergeFields::from_metadata_with_config(&metadata, Some("File blurb".into()), &config);
+
+    assert_eq!(fields.title, "Cover Title");
+    assert_eq!(fields.series.as_deref(), Some("Cover Series"));
+    assert_eq!(fields.volume.as_deref(), Some("Cartea II"));
+    assert_eq!(fields.side_volume.as_deref(), Some("II"));
+    assert_eq!(fields.author, "Cover Author");
+    assert_eq!(fields.blurb.as_deref(), Some("Cover blurb"));
     assert_eq!(
-        fields.get("VolumeDisplay").map(String::as_str),
-        Some("CARTEA I")
+        fields.extras.get("Tagline").map(String::as_str),
+        Some("Night")
     );
-    assert_eq!(fields.get("Tagline").map(String::as_str), Some("Night"));
-    assert_eq!(fields.get("Count").map(String::as_str), Some("3"));
-    assert_eq!(fields.get("Draft").map(String::as_str), Some("true"));
-    assert_eq!(fields.get("Empty").map(String::as_str), Some(""));
-}
-
-#[test]
-fn rejects_reserved_invalid_and_nested_cover_fields() {
-    assert!(
-        super::parse_cover_extras("Title: Override")
-            .unwrap_err()
-            .contains("reserved")
-    );
-    assert!(
-        super::parse_cover_extras("Bad Key: value")
-            .unwrap_err()
-            .contains("letters")
-    );
-    assert!(
-        super::parse_cover_extras("Tagline:\n  nested: value")
-            .unwrap_err()
-            .contains("scalar")
-    );
-    assert!(
-        super::parse_cover_extras("- one\n- two")
-            .unwrap_err()
-            .contains("mapping")
+    assert_eq!(
+        fields.extras.get("TitleDisplay").map(String::as_str),
+        Some("Ignored legacy key"),
+        "a removed derived field is just an ordinary custom name now"
     );
 }
 
 #[test]
-fn formats_cover_fields_as_reloadable_yaml_and_keeps_multiline_values() {
-    let fields = std::collections::BTreeMap::from([
-        (
-            "Tagline".to_string(),
-            "A novel of the night\nwith a second line".to_string(),
-        ),
-        ("Count".to_string(), "3".to_string()),
-        ("Draft".to_string(), "true".to_string()),
-    ]);
-
-    let text = super::format_cover_extras(&fields).unwrap();
-    let reparsed = super::parse_cover_extras(&text).unwrap();
-
-    assert_eq!(reparsed, fields);
-    assert!(text.starts_with("# Custom cover variables"));
-    assert!(
-        text.contains("|-") || text.contains('"'),
-        "multiline values must use valid YAML block or quoted syntax: {text}"
-    );
+fn blank_standard_override_falls_back_to_metadata_defaults() {
+    let metadata = BookMetadata {
+        title: "Metadata Title".to_string(),
+        author: "Metadata Author".to_string(),
+        group_position: Some(2),
+        ..BookMetadata::default()
+    };
+    let config = parse_cover_fields("Title: '   '\nSideVolume:\n").unwrap();
+    let fields =
+        CoverMergeFields::from_metadata_with_config(&metadata, Some("File blurb".into()), &config);
+    assert_eq!(fields.title, "Metadata Title");
+    assert_eq!(fields.side_volume.as_deref(), Some("II"));
+    assert_eq!(fields.blurb.as_deref(), Some("File blurb"));
 }
 
 #[test]
-fn formatting_round_trips_awkward_but_valid_values() {
-    for value in [
+fn side_volume_defaults_to_the_metadata_roman_numeral_independently_of_volume_override() {
+    let metadata = BookMetadata {
+        title: "Title".to_string(),
+        author: "Author".to_string(),
+        group_position: Some(17),
+        ..BookMetadata::default()
+    };
+    let config = parse_cover_fields("Volume: CARTEA I\n").unwrap();
+    let fields = CoverMergeFields::from_metadata_with_config(&metadata, None, &config);
+    assert_eq!(fields.volume.as_deref(), Some("CARTEA I"));
+    assert_eq!(
+        fields.side_volume.as_deref(),
+        Some("XVII"),
+        "SideVolume keeps its own metadata default until overridden"
+    );
+    assert_eq!(
+        CoverMergeFields::new("Title", "Author").side_volume(),
         "",
-        "line one\n\nline three",
-        "  leading and trailing  ",
-        "yes",
-        "null",
-        "- looks like a list",
-        "key: value",
-        "quotes \" and '",
-        "Zoë — noaptea",
-    ] {
-        let fields = std::collections::BTreeMap::from([("Tagline".to_string(), value.to_string())]);
-        let text = super::format_cover_extras(&fields).unwrap();
-        assert_eq!(
-            super::parse_cover_extras(&text).unwrap(),
-            fields,
-            "value {value:?} did not round-trip through {text:?}"
-        );
-    }
-}
-
-#[test]
-fn formatting_refuses_a_reserved_or_invalid_name() {
-    for key in ["Title", "1Tag", "Bad Key"] {
-        let fields = std::collections::BTreeMap::from([(key.to_string(), "value".to_string())]);
-        assert!(
-            super::format_cover_extras(&fields).is_err(),
-            "{key} must be refused"
-        );
-    }
-}
-
-#[test]
-fn volume_display_prefers_cover_yaml_then_falls_back_to_the_number() {
-    let fields = CoverMergeFields::new("Title", "Author").with_volume("3");
-    assert_eq!(fields.volume_display(), "3");
-    let explicit = fields.with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA I");
-    assert_eq!(explicit.volume_display(), "CARTEA I");
-    assert_eq!(
-        CoverMergeFields::new("Title", "Author").volume_display(),
-        ""
+        "a missing volume merges blank"
     );
 }
 
 #[test]
-fn side_volume_display_prefers_explicit_then_a_trailing_roman_numeral() {
-    let fields = CoverMergeFields::new("Title", "Author").with_volume("17");
-    assert_eq!(fields.side_volume_display(), "XVII");
-
-    let display = fields
-        .clone()
-        .with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA XVII");
-    assert_eq!(display.side_volume_display(), "XVII");
-
-    let lowercase = fields
-        .clone()
-        .with_extra(super::VOLUME_DISPLAY_FIELD, "cartea xvii");
-    assert_eq!(lowercase.side_volume_display(), "XVII");
-
-    let explicit = fields
-        .with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA XVII")
-        .with_extra(super::SIDE_VOLUME_DISPLAY_FIELD, "17");
-    assert_eq!(explicit.side_volume_display(), "17");
-
-    assert_eq!(
-        CoverMergeFields::new("Title", "Author").side_volume_display(),
-        ""
+fn formatting_deviations_travel_with_the_merge_fields() {
+    let metadata = BookMetadata {
+        title: "Title".to_string(),
+        author: "Author".to_string(),
+        ..BookMetadata::default()
+    };
+    let mut config = CoverFieldConfig::new();
+    config.insert(
+        "Title",
+        CoverFieldEntry {
+            value: None,
+            markdown: Some(true),
+            style: CoverFieldStyle {
+                text_transform: Some(TextTransform::Uppercase),
+            },
+        },
     );
-}
-
-#[test]
-fn side_volume_display_ignores_a_non_roman_display_line() {
-    let fields = CoverMergeFields::new("Title", "Author")
-        .with_volume("17")
-        .with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA");
-    assert_eq!(fields.side_volume_display(), "XVII");
-
-    let invalid = fields.with_extra(super::VOLUME_DISPLAY_FIELD, "CARTEA IIII");
-    assert_eq!(invalid.side_volume_display(), "XVII");
+    config.insert(
+        "Blurb",
+        CoverFieldEntry {
+            value: None,
+            markdown: Some(false),
+            style: CoverFieldStyle::default(),
+        },
+    );
+    let fields = CoverMergeFields::from_metadata_with_config(&metadata, None, &config);
+    let title = fields.field_formatting("Title");
+    assert!(title.markdown);
+    assert_eq!(title.style.text_transform, Some(TextTransform::Uppercase));
+    assert!(!fields.field_formatting("Blurb").markdown);
+    assert!(!fields.field_formatting("Author").markdown);
+    assert!(fields.field_formatting("Tagline").style.is_empty());
 }

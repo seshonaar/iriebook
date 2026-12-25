@@ -221,17 +221,16 @@ fn any_snapshot_change_is_out_of_date() {
 }
 
 #[test]
-fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
+fn metadata_snapshot_keeps_overrides_extras_and_side_volume() {
     let merge = crate::utilities::cover_metadata::CoverMergeFields::new("Title", "Author")
-        .with_extra("VolumeDisplay", "CARTEA I")
+        .with_volume("CARTEA I")
+        .with_side_volume("I")
         .with_extra("Tagline", "Night")
         .with_isbn("978-0-306-40615-7");
     let snapshot = CoverMetadataSnapshot::from(&merge);
     assert_eq!(snapshot.isbn, "978-0-306-40615-7");
-    assert_eq!(
-        snapshot.extras.get("VolumeDisplay").map(String::as_str),
-        Some("CARTEA I")
-    );
+    assert_eq!(snapshot.volume, "CARTEA I");
+    assert_eq!(snapshot.side_volume, "I");
     assert_eq!(
         snapshot.extras.get("Tagline").map(String::as_str),
         Some("Night")
@@ -244,14 +243,16 @@ fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
     let digest = snapshot.digest();
     let changed = CoverMetadataSnapshot::from(
         &crate::utilities::cover_metadata::CoverMergeFields::new("Title", "Author")
-            .with_extra("VolumeDisplay", "CARTEA II")
+            .with_volume("CARTEA II")
+            .with_side_volume("II")
             .with_extra("Tagline", "Night")
             .with_isbn("978-0-306-40615-7"),
     );
     assert_ne!(digest, changed.digest());
     let changed_isbn = CoverMetadataSnapshot::from(
         &crate::utilities::cover_metadata::CoverMergeFields::new("Title", "Author")
-            .with_extra("VolumeDisplay", "CARTEA I")
+            .with_volume("CARTEA I")
+            .with_side_volume("I")
             .with_extra("Tagline", "Night")
             .with_isbn("978-0-306-40615-8"),
     );
@@ -264,6 +265,65 @@ fn metadata_snapshot_keeps_cover_extras_and_parses_legacy_snapshots() {
     .unwrap();
     assert!(legacy.extras.is_empty());
     assert!(legacy.isbn.is_empty());
+    assert!(legacy.side_volume.is_empty());
+    assert!(legacy.field_formatting.is_empty());
+}
+
+#[test]
+fn formatting_toggles_change_the_snapshot_digest_without_duplicating_defaults() {
+    use crate::utilities::cover_field_config::{CoverFieldConfig, CoverFieldEntry};
+    use crate::utilities::cover_style::{CoverFieldStyle, TextTransform};
+
+    let mut config = CoverFieldConfig::new();
+    config.insert(
+        "Title",
+        CoverFieldEntry {
+            value: None,
+            markdown: None,
+            style: CoverFieldStyle {
+                text_transform: Some(TextTransform::Uppercase),
+            },
+        },
+    );
+    let merge = crate::utilities::cover_metadata::CoverMergeFields::from_metadata_with_config(
+        &crate::utilities::types::BookMetadata {
+            title: "Title".into(),
+            author: "Author".into(),
+            ..Default::default()
+        },
+        None,
+        &config,
+    );
+    let snapshot = CoverMetadataSnapshot::from(&merge);
+    assert_eq!(snapshot.title, "Title");
+    assert_eq!(snapshot.field_formatting.len(), 1);
+    let title = &snapshot.field_formatting["Title"];
+    assert!(title.markdown);
+    assert_eq!(title.style.text_transform, Some(TextTransform::Uppercase));
+
+    let mut changed_config = config.clone();
+    changed_config.insert(
+        "Title",
+        CoverFieldEntry {
+            value: None,
+            markdown: None,
+            style: CoverFieldStyle {
+                text_transform: Some(TextTransform::Lowercase),
+            },
+        },
+    );
+    let changed = CoverMetadataSnapshot::from(
+        &crate::utilities::cover_metadata::CoverMergeFields::from_metadata_with_config(
+            &crate::utilities::types::BookMetadata {
+                title: "Title".into(),
+                author: "Author".into(),
+                ..Default::default()
+            },
+            None,
+            &changed_config,
+        ),
+    );
+    assert_ne!(snapshot.digest(), changed.digest());
 }
 
 #[test]
