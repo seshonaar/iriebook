@@ -109,12 +109,21 @@ describe("CoverVariablesSection", () => {
     expect(screen.getByTestId("cover-field-popup-markdown")).not.toBeChecked();
     expect(screen.getByTestId("cover-field-popup-uppercase")).not.toBeChecked();
     const popup = screen.getByTestId("cover-field-popup");
+    expect(popup).toHaveClass("gap-2", "p-4");
     expect(within(popup).queryByText("cover.variables.value")).not.toBeInTheDocument();
+    expect(
+      within(popup).queryByText("cover.variables.editDefaultHint")
+    ).not.toBeInTheDocument();
+    expect(
+      within(popup).queryByText("cover.variables.editHint")
+    ).not.toBeInTheDocument();
+    expect(textarea).toHaveAccessibleName("cover.variables.value");
     const toolbar = screen.getByTestId("cover-field-formatting");
     expect(
-      textarea.compareDocumentPosition(toolbar) &
+      toolbar.compareDocumentPosition(textarea) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
+    expect(toolbar).toHaveClass("gap-0.5", "p-0.5");
 
     fireEvent.change(textarea, {
       target: { value: "Override line one\nOverride line two" },

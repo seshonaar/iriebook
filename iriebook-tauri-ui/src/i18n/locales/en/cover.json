@@ -154,8 +154,6 @@
     "edit": "Edit value",
     "newVariable": "custom variable",
     "editTitle": "Edit {{name}}",
-    "editHint": "Type the text the design receives. It can span several lines.",
-    "editDefaultHint": "Leave blank to use the metadata default shown as a watermark.",
     "done": "Done",
     "add": "Add custom variable",
     "save": "Save cover fields",

@@ -17,7 +17,6 @@ import {
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -263,37 +262,19 @@ export function CoverVariablesSection({
           if (!open) setEditingId(null);
         }}
       >
-        <DialogContent data-testid="cover-field-popup">
+        <DialogContent
+          data-testid="cover-field-popup"
+          className="gap-2 p-4"
+        >
           {editing && (
             <>
               <DialogHeader>
                 <DialogTitle>
                   {t("cover.variables.editTitle", { name: rowName(editing) })}
                 </DialogTitle>
-                <DialogDescription>
-                  {editing.kind === "standard"
-                    ? t("cover.variables.editDefaultHint")
-                    : t("cover.variables.editHint")}
-                </DialogDescription>
               </DialogHeader>
-              <textarea
-                id="cover-field-popup-value"
-                rows={6}
-                className="min-h-32 w-full resize-y rounded-md border bg-background px-2 py-1 text-sm placeholder:text-muted-foreground"
-                data-testid="cover-field-popup-value"
-                value={editing.value}
-                placeholder={
-                  editing.kind === "standard"
-                    ? editing.defaultValue
-                    : t("cover.variables.valuePlaceholder")
-                }
-                disabled={locked}
-                onChange={(event) =>
-                  onUpdateValue(editing.id, event.target.value)
-                }
-              />
               <div
-                className="flex items-center gap-1 rounded-md border bg-background/40 p-1"
+                className="flex items-center gap-0.5 rounded-md border bg-background/40 p-0.5"
                 data-testid="cover-field-formatting"
                 role="toolbar"
                 aria-label={t("cover.variables.formatting")}
@@ -370,6 +351,23 @@ export function CoverVariablesSection({
                   </Tooltip>
                 </TooltipProvider>
               </div>
+              <textarea
+                id="cover-field-popup-value"
+                aria-label={t("cover.variables.value")}
+                rows={6}
+                className="min-h-32 w-full resize-y rounded-md border bg-background px-2 py-1 text-sm placeholder:text-muted-foreground"
+                data-testid="cover-field-popup-value"
+                value={editing.value}
+                placeholder={
+                  editing.kind === "standard"
+                    ? editing.defaultValue
+                    : t("cover.variables.valuePlaceholder")
+                }
+                disabled={locked}
+                onChange={(event) =>
+                  onUpdateValue(editing.id, event.target.value)
+                }
+              />
               <DialogFooter>
                 <Button
                   type="button"
