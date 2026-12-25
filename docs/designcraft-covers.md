@@ -1096,6 +1096,31 @@ and inline colour, invalid-markup propagation with the field name, command
 offsets against a non-zero placeholder anchor, duplicate placeholder targets,
 and the front render command order.
 
+## Cover fields editor
+
+The Cover tab lists standard cover bindings first in catalog order — `Title`,
+`Series`, `Volume`, `SideVolume`, `Author`, `Blurb` — followed by the book's
+custom variables in name order. Standard names are read-only; custom names stay
+editable. Only custom rows have a remove action. Standard rows never offer a
+reset button because clearing the override restores the default.
+
+Every row shows its saved override or custom text in a read-only, single-line
+value box that ellipsizes overflow. Newlines are flattened to spaces in this
+one-line preview. Standard rows with no override show the metadata or
+`blurb.md` default as a muted watermark; the popup editor shows the same default
+as its placeholder. A pencil button beside each row opens a multiline popup
+bound to that field's value. Edits remain in the editor's draft until **Save
+cover fields** writes `cover.yaml`.
+
+Saving through the editor preserves existing formatting entries (`markdown`,
+`style`) for standard and custom fields. A blank standard value tells the save
+operation to revert that binding to its derived default and omit the override;
+a blank custom row is ignored, a custom row with a value stays even when its
+value is empty, and omitted custom rows are removed. Custom names must not be
+blank, duplicated, reserved, invalid, or shadow a standard binding. Invalid
+rows fail `invalid_cover_fields` before any write, leaving `cover.yaml` intact.
+Defaults are never written to the file.
+
 ## Default blurb style (2026-12-04)
 
 The bundled starter's **Back Blurb** paragraph style now defaults to

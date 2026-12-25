@@ -109,13 +109,21 @@ Tagline: A novel of the night
 Imprint: Editura Exemplu
 ```
 
-Use **Custom variables** in the book's Cover tab for values that are not
+The book's Cover tab lists all standard bindings first with their metadata,
+`blurb.md`, or Romanised-volume defaults shown as watermarks, then the book's
+custom variables. Values are read-only single-line previews; the pencil beside
+a row opens a multiline popup. Leaving a standard value blank restores its
+default, and standard rows have no remove action.
+
+Use custom rows in the same **Cover fields** section for values that are not
 standard bindings. Keys are the exact DesignCraft merge-field names and
 IrieBook passes every custom pair through unchanged; add `<<Tagline>>` or
-`<<Imprint>>` to your template wherever you want them. Names must start with a
-letter and may use letters, digits, `_` and `-`; the artwork/barcode names
-(`FrontArtwork`, `WrapArtwork`, `ISBNBarcode`) remain reserved. A standard name
-in `cover.yaml` is always a standard override, never a custom row.
+`<<Imprint>>` to your template wherever you want them. Custom names are edited
+on the row and removed with its trash action. Names must start with a letter and
+may use letters, digits, `_` and `-`; the artwork/barcode names (`FrontArtwork`,
+`WrapArtwork`, `ISBNBarcode`) remain reserved. A standard name in `cover.yaml`
+is always a standard override, never a custom row. Saving the editor rewrites
+values while preserving existing formatting entries.
 
 Values are saved as text, so a number-looking tagline stays text. Hand-edited
 scalar numbers and booleans are accepted and coerced. An entry may also be a

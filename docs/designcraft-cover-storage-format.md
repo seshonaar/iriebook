@@ -205,7 +205,11 @@ artwork/barcode reserved names, unknown keys or style properties, malformed
 transforms, duplicates, and non-scalar values are refused before any write.
 A missing file is an empty configuration; a symlink or non-regular file is
 refused. Saving from the UI replaces the file and does not preserve hand-edit
-comments.
+comments. The Cover tab editor lists standard bindings with derived defaults
+shown as watermarks followed by custom rows; saving its single-line/pencil
+editor values rewrites overrides and custom rows while preserving existing
+formatting entries, and a blank standard row removes its override instead of
+persisting the default.
 
 ### Typed spine source
 
