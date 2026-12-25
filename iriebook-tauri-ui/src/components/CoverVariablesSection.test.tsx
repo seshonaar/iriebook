@@ -123,7 +123,8 @@ describe("CoverVariablesSection", () => {
       toolbar.compareDocumentPosition(textarea) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
-    expect(toolbar).toHaveClass("gap-0.5", "p-0.5");
+    expect(toolbar).toHaveClass("gap-1");
+    expect(toolbar).not.toHaveClass("border", "bg-background/40");
 
     fireEvent.change(textarea, {
       target: { value: "Override line one\nOverride line two" },
@@ -196,7 +197,9 @@ describe("CoverVariablesSection", () => {
     );
     expect(markdown).toHaveAttribute("role", "switch");
     expect(uppercase).toHaveAttribute("role", "switch");
-    expect(markdown).toHaveClass("h-7", "w-7");
+    expect(markdown).toHaveClass("h-7", "w-7", "bg-primary");
+    expect(uppercase).toHaveClass("h-7", "w-7", "border", "bg-background");
+    expect(uppercase).not.toHaveClass("bg-primary");
     expect(markdown.querySelector("svg")).toBeInTheDocument();
     expect(markdown).toHaveTextContent("");
     expect(markdown).toBeChecked();

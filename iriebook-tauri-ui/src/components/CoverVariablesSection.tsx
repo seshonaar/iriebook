@@ -274,7 +274,7 @@ export function CoverVariablesSection({
                 </DialogTitle>
               </DialogHeader>
               <div
-                className="flex items-center gap-0.5 rounded-md border bg-background/40 p-0.5"
+                className="flex items-center gap-1"
                 data-testid="cover-field-formatting"
                 role="toolbar"
                 aria-label={t("cover.variables.formatting")}
@@ -298,7 +298,7 @@ export function CoverVariablesSection({
                         aria-label={t("cover.variables.markdown")}
                         data-testid="cover-field-popup-markdown"
                         variant={
-                          editing.formatting.markdown ? "default" : "ghost"
+                          editing.formatting.markdown ? "default" : "outline"
                         }
                         size="icon"
                         className="h-7 w-7"
@@ -328,7 +328,7 @@ export function CoverVariablesSection({
                         aria-label={t("cover.variables.uppercase")}
                         data-testid="cover-field-popup-uppercase"
                         variant={
-                          editing.formatting.uppercase ? "default" : "ghost"
+                          editing.formatting.uppercase ? "default" : "outline"
                         }
                         size="icon"
                         className="h-7 w-7"
