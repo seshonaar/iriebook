@@ -34,12 +34,15 @@ composition with proportional scaling. The starter’s **Replace this picture**
 frame crops to fill the front and bleed; review the crop and spine in the
 wrap preview before exporting.
 
-IrieBook ships with a DesignCraft starter. The template contains Title, Series,
-VolumeDisplay, SideVolumeDisplay, Author, and Blurb; IrieBook fills them from
-the selected edition and the book's `cover.yaml`:
+IrieBook ships with a DesignCraft starter. The template contains `Title`,
+`Series`, `Volume`, `SideVolume`, `Author`, and `Blurb`. These are the standard
+cover bindings: IrieBook derives their defaults from the selected edition and
+`blurb.md`, and a book-local `cover.yaml` may override any of them without
+copying the defaults into the file:
 
-- **Title**, **Series**, and **Volume** come from the edition metadata.
-- **Author** comes from the edition metadata.
+- **Title**, **Series**, **Volume**, and **Author** come from the edition metadata.
+- **SideVolume** is the short spine volume line. Its default is the Romanised
+  metadata volume (`group-position`); it is independent of a **Volume** override.
 - **Blurb** comes from `blurb.md` beside the manuscript. The starter's blurb
   style is justified by default, leaves 8 pt after each paragraph, and paints
   the text in the same **Bright Gold** as the title stroke, so no marker is
@@ -53,12 +56,6 @@ the selected edition and the book's `cover.yaml`:
   Pressing Enter starts a new paragraph, which is also the alignment unit; let a
   justified paragraph wrap naturally instead of inserting hard line breaks.
   Escape literal markers as `\[right]`, `\*`, or `\<span`.
-- **VolumeDisplay** is the volume line the front shows. It falls back to the
-  raw **Volume** when no override is present.
-- **SideVolumeDisplay** is the short volume line the spine shows. An explicit
-  `SideVolumeDisplay` in `cover.yaml` wins; otherwise the trailing Roman
-  numeral of **VolumeDisplay** is used (`CARTEA XVII` → `XVII`), otherwise the
-  raw numeric **Volume** is Romanised (`17` → `XVII`).
 - **ISBNBarcode** is an optional image field. IrieBook generates it for the
   paperback wrap from the ISBN of the profile being rendered: the selected
   print profile's `copyright.isbn` (for example the Biblioteca Națională
@@ -83,8 +80,8 @@ bars, the ISBN caption above, and the standard human-readable digits below. The
 tile carries its own embedded Liberation Sans face; it is not one of the design
 fonts and does not need to be installed.
 
-**Series** sits at the top of the front; **VolumeDisplay** sits above the title.
-On the spine, **SideVolumeDisplay** runs between the author and the title.
+**Series** sits at the top of the front; **Volume** sits above the title.
+On the spine, **SideVolume** runs between the author and the title.
 The front volume line is part of the title story, so a title that wraps to two lines
 pushes it up automatically instead of overlapping it. If an older workspace
 design still overlaps them, **Reset to Default** in Cover designs restores the
@@ -92,29 +89,35 @@ current starter story. **Blurb** fills the back
 panel. Missing optional values merge as empty; the template leaves their space
 blank rather than inventing text.
 
-### Extra cover fields
+### Cover overrides and extra cover fields
 
-Use **Custom variables** in the book's Cover tab for any additional cover
-values. Each row has a single-line **Variable name** and a **Value** that can
-span several lines. Saving writes `cover.yaml` beside `metadata.yaml`; keys are
-the exact DesignCraft merge-field names and IrieBook passes every pair through
-unchanged:
+Standard bindings are overridden in `cover.yaml` beside `metadata.yaml`. Values
+may span lines; the file stores only overrides and custom fields, never the
+metadata defaults. A cleared or blank standard override reverts to the default,
+and hiding a field is the template's job — if the design omits the placeholder,
+nothing is shown:
 
 ```yaml
-VolumeDisplay: Cartea I
+Volume: Cartea I
+SideVolume: I
+Title: A custom cover title
 Tagline: A novel of the night
 Imprint: Editura Exemplu
 ```
 
-Then add `<<Tagline>>` or `<<Imprint>>` to your template wherever you want
-them. Names must start with a letter and may use letters, digits, `_` and `-`;
-reserved edition names (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and the
-artwork/barcode names (`FrontArtwork`, `WrapArtwork`, `ISBNBarcode`) cannot be
-used. The editor saves every value as text, so a
-number-looking tagline stays text. If you hand-edit the file, scalar numbers and
-booleans are accepted and coerced, and nested values are refused. A hand-edited
-file can still be used, but saving from the Cover tab replaces it and does not
-preserve comments.
+Use **Custom variables** in the book's Cover tab for values that are not
+standard bindings. Keys are the exact DesignCraft merge-field names and
+IrieBook passes every custom pair through unchanged; add `<<Tagline>>` or
+`<<Imprint>>` to your template wherever you want them. Names must start with a
+letter and may use letters, digits, `_` and `-`; the artwork/barcode names
+(`FrontArtwork`, `WrapArtwork`, `ISBNBarcode`) remain reserved. A standard name
+in `cover.yaml` is always a standard override, never a custom row.
+
+Values are saved as text, so a number-looking tagline stays text. Hand-edited
+scalar numbers and booleans are accepted and coerced. An entry may also be a
+sparse mapping with `value`, `markdown`, and `style` (`text-transform`)
+deviations; defaults are omitted. The editor replaces the file on save and does
+not preserve comments.
 
 The starter uses **Cinzel** for the series, volume, and title and **Playfair
 Display SC** for the author; the back blurb uses **Noto Serif**. The title and
@@ -131,11 +134,12 @@ install -Dm644 iriebook/resources/fonts/*.ttf ~/.local/share/fonts/iriebook/
 fc-cache -f
 ```
 
-The front volume line uses **VolumeDisplay**: set it in `cover.yaml` (for
-example `VolumeDisplay: Cartea I`) or let it fall back to the raw **Volume**.
-The spine uses **SideVolumeDisplay**, which defaults to the trailing Roman
-numeral (or the Romanised numeric volume) so the long label stays on the front.
-Use mixed case so Cinzel's small caps give the line its larger initial letter.
+The front volume line uses **Volume**: set it in `cover.yaml` (for example
+`Volume: Cartea I`) or let it take the raw metadata volume. The spine uses
+**SideVolume**, which defaults to the Romanised metadata volume so the long
+label stays on the front; override `SideVolume` independently when the spine
+needs another short value. Use mixed case so Cinzel's small caps give the line
+its larger initial letter.
 
 1. With **Design here** selected in the book’s Cover tab, use **Choose…** under
    **Front artwork** to pick the front picture; use **Choose…** under **Wrap

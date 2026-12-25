@@ -83,8 +83,9 @@ Two reserved image merge fields, beside the existing text fields:
 - `FrontArtwork` — bound to a frame inside the front panel.
 - `WrapArtwork` — bound to a frame covering the whole page box.
 
-Both names are reserved in `cover.yaml` like the metadata fields, so a book
-cannot supply a picture path through `extras`.
+Artwork names remain reserved in `cover.yaml`, so a book cannot supply a
+picture path through cover fields; standard text bindings are overridable
+standard variables instead.
 
 Both slots are required. A design is accepted only when its
 `dataMerge.placeholders` contain one image placeholder for each field, with the
@@ -130,10 +131,10 @@ survives `data.source.remove` and a save, so a design carries no CSV dependency.
 The shipped starter declares all fields in its source, including the two
 picture fields.
 
-`FrontArtwork` and `WrapArtwork` are reserved in `cover.yaml`. The reserved set
-has one owner: `cover_metadata` refuses them, taking the names from
-`cover_template`, so a designation cannot drift between the file reader and the
-template vocabulary.
+`FrontArtwork`, `WrapArtwork`, and `ISBNBarcode` are reserved in `cover.yaml`.
+The reserved set has one owner: `cover_field_config` refuses them, taking the
+names from `cover_template`, so a designation cannot drift between the file
+reader and the template vocabulary.
 
 ## Rendering
 
@@ -345,7 +346,8 @@ broken-image placeholder. A config test pins the object-form scope and the
 | Very low | Engine | `engines/print_cover.rs` | print geometry, spine safety, crop targets, slot placement |
 | Very low | Utility | `utilities/cover_template.rs` | neutral roles, reserved fields, placeholder and slot facts |
 | Low | Utility | `utilities/cover_storage.rs` | config schema and snapshots |
-| Low | Utility | `utilities/cover_metadata.rs` | merge-field vocabulary and reserved `cover.yaml` names |
+| Low | Utility | `utilities/cover_field_config.rs` | standard cover bindings, sparse `cover.yaml` schema, defaults, reserved names |
+| Low | Utility | `utilities/cover_metadata.rs` | metadata-to-merge mapping and effective cover fields |
 
 Dependency direction is unchanged: UI adapters → ui-common → managers → engine
 and resource access → utilities. DesignCraft remains behind the existing

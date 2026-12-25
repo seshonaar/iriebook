@@ -19,14 +19,16 @@ chapter.
 | Copyright page | `copyright.txt` |
 | Cover text: `<name>` | `cover.yaml` field `<name>` |
 
-Only fields with a non-empty source value are rendered. `cover.yaml` custom
-variables use their exact name because that name is also the DesignCraft merge
-field. With the bundled starter, `VolumeDisplay` is the front volume line and
-`SideVolumeDisplay` is the spine line; both are ordinary cover text fields when
-present. ISBNs, identifiers, the cover-image path, language and the numeric
-series position stay factual and are never offered for translation. Author is
-included because an intentional localized spelling is a valid translation
-decision; leaving it unchanged is equally valid.
+Only fields with a non-empty source value are rendered. `cover.yaml` fields use
+their exact name because that name is also the DesignCraft merge field. Standard
+bindings (`Title`, `Series`, `Volume`, `SideVolume`, `Author`, `Blurb`) and
+custom variables are offered as `Cover text: <name>` only when an explicit text
+override or custom value is present; a formatting-only entry has no text field
+and is preserved when acceptance writes values back. ISBNs, identifiers, the
+cover-image path, language and the numeric series position stay factual and are
+never offered for translation. Author is included because an intentional
+localized spelling is a valid translation decision; leaving it unchanged is
+equally valid.
 
 `Previous books heading` appears only when the book's style options store a
 `previous-books-heading` override. Accepting its translation updates that key
@@ -53,7 +55,7 @@ Chronicles of the North
 
 [justify] When the king disappears, **one rider** knows why.
 
-## Cover text: VolumeDisplay
+## Cover text: Volume
 
 BOOK I
 ```

@@ -124,11 +124,18 @@ other render receipts. Profile entries contain only `print_setup` and
       "metadata": {
         "title": "…",
         "series": "",
-        "volume": "",
+        "volume": "CARTEA I",
+        "side_volume": "I",
         "author": "…",
         "blurb": "",
         "isbn": "",
-        "extras": { "VolumeDisplay": "CARTEA I" }
+        "extras": { "Tagline": "Night" },
+        "field_formatting": {
+          "Title": {
+            "markdown": true,
+            "style": { "text_transform": "uppercase" }
+          }
+        }
       }
     }
   }
@@ -144,27 +151,57 @@ versioned book data. An unreadable or invalid receipt file is an actionable
 storage error rather than a silent reset. Optional metadata is stored as an
 explicit empty string, matching the render contract. `isbn` holds
 the validated ISBN-13 display form, or an empty string; the serde default keeps
-older snapshots parseable. `extras` is a serde-defaulted map of scalar
-`cover.yaml` fields; older version-1 snapshots without it parse as empty. Both
-participate in snapshot equality, so changing `cover.yaml`, the blurb, or the
-ISBN marks an existing export out of date. Printer,
+older snapshots parseable. `extras` is a serde-defaulted map of non-standard
+`cover.yaml` values; `side_volume` and `field_formatting` are also
+serde-defaulted, so older snapshots without them parse as empty. Both effective
+values and formatting deviations participate in snapshot equality: changing an
+override, a markdown/style toggle, the blurb, or the ISBN marks an existing
+export out of date. Default field values are derived from edition metadata and
+`blurb.md`, never persisted in receipts or `cover.yaml`. Printer,
 interior paper, cover stock, and finish are free-form operator labels. They may
 be omitted from a hand-written config (serde default empty) or present as empty
 strings until a preset catalog exists; they are recorded and snapshot-compared
 but never passed into geometry. Geometry consumes only the typed numeric rules
 (binding, trim, bleed, fold safety, spine source, page count).
 
-### Custom variables
+### Cover field configuration
 
-The Cover tab's **Custom variables** editor writes the same `cover.yaml` through
-`resource_access::cover_fields`. The file is a flat mapping of merge-field names
-to text; the editor shows one single-line name and one multiline value per row.
-Names are validated by the parser's shared rule, duplicate rows are refused
-before writing, and blank rows are ignored. Values are serialized as YAML
-strings, reparsed, and only then atomically written, so a saved value is always
-one the render path can read. A missing file is an empty bag; a symlink or a
-non-regular file is refused. Saving from the UI replaces the file and does not
-preserve comments from hand edits.
+The Cover tab writes `cover.yaml` through `resource_access::cover_fields`;
+`utilities::cover_field_config` owns the sparse schema, validation, defaults,
+and serialization. Standard bindings are `Title`, `Series`, `Volume`,
+`SideVolume`, `Author`, and `Blurb`. Their defaults come from edition metadata
+and `blurb.md`, so the file stores only overrides, custom variables, and
+explicit formatting deviations. A blank standard value reverts to the default;
+hiding a field is a template decision.
+
+A file entry may be a legacy scalar value or a sparse mapping with any of
+`value`, `markdown`, and `style`:
+
+```yaml
+Title:
+  value: A custom cover title
+  markdown: true
+  style:
+    text-transform: uppercase
+Blurb:
+  markdown: false
+Tagline:
+  value: |
+    First line
+    Second line
+```
+
+Inside `style`, `text-transform` accepts the same `none`, `uppercase`,
+`lowercase`, and `capitalize` values as inline cover spans. An active transform
+requires markdown, and a mapping that sets `markdown: false` beside a transform
+is refused. The serializer omits values and flags equal to a field's default,
+including for `Blurb` (markdown on by default) and the other fields (markdown
+off by default). It then reparses its output before writing. Invalid names,
+artwork/barcode reserved names, unknown keys or style properties, malformed
+transforms, duplicates, and non-scalar values are refused before any write.
+A missing file is an empty configuration; a symlink or non-regular file is
+refused. Saving from the UI replaces the file and does not preserve hand-edit
+comments.
 
 ### Typed spine source
 

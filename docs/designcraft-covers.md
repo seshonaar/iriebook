@@ -200,8 +200,8 @@ anchoring or fitting rule; changing page dimensions must not stretch arbitrary
 front or back artwork. The first contract supports a fixed front/back trim size;
 a different trim size calls for a template designed for it.
 
-Use native data-merge fields `Title`, `Series`, `Volume`, `Author`, and `Blurb`. `VolumeDisplay` carries the optional volume line and falls back to the raw `Volume`; any other scalar key in the book's `cover.yaml` is passed through verbatim as an additional merge field.
-Bind the same title/author fields on the front and spine; the starter binds `VolumeDisplay` on the front and `SideVolumeDisplay` on the spine. Template-owned paragraph
+Use native data-merge fields `Title`, `Series`, `Volume`, `SideVolume`, `Author`, and `Blurb`. `Volume` and `SideVolume` have metadata defaults (raw volume and Romanised volume respectively) and may be overridden independently in the book's `cover.yaml`; any other key in `cover.yaml` is a custom merge field passed through verbatim.
+Bind the same standard fields on the front and spine; the starter binds `Volume` on the front and `SideVolume` on the spine. Template-owned paragraph
 styles, type, composition, and artwork remain editable. Missing optional fields
 merge as empty; title and author are taken from the selected edition. A missing
 or unreadable template, required metadata, or DesignCraft executable should produce
@@ -310,9 +310,10 @@ without touching orchestration. The UI passes typed facts through that adapter;
 React must not convert units, infer trim, or apply printer policy. `PdfPageProfile`
 remains a page-size preset, not the truth about a generated interior.
 
-Metadata-to-merge-field mapping (`Title`, `Series`, `Volume`, `Author`, `Blurb`,
-edition source, empty optional) is a pure `utilities` function. The adapter
-received already-resolved values.
+Metadata-to-merge-field mapping (`Title`, `Series`, `Volume`, `SideVolume`,
+`Author`, `Blurb`, edition source, custom `cover.yaml` entries) is a pure
+`utilities` policy. The adapter receives already-resolved values and field
+formatting settings.
 
 ### Adoption and storage
 
@@ -660,7 +661,7 @@ owed. No native run starts before that handoff.
   preview/adoption/export actions bound the new controls. Refresh only updates
   the registered content hash and keeps the saved setup. The front follows the
   reference composition: full-bleed art, gold Noto Serif Display caps, a
-  tracked title, and a `VolumeDisplay` line above it; the back carries the ivory
+  tracked title, and a `Volume` line above it; the back carries the ivory
   Noto Serif blurb.
 - **Geometry ownership tightened for the starter.** Spine width already moved
   the front/spine groups and the fold guide. The wrap's staged document now
@@ -671,7 +672,7 @@ owed. No native run starts before that handoff.
   or clip the ebook cover.
 - **Starter restyled to the reference composition (`269af48`).** Full-bleed
   front, Cinzel gold caps, a Playfair Display SC author, a tracked title, a
-  `VolumeDisplay` line with raw-volume fallback, and an ivory Noto Serif back
+  `Volume` line with raw-volume fallback, and an ivory Noto Serif back
   blurb. The reference's literal `CARTEA` label is not inferred; the guide
   explains how to add it. The reference wrap template supplied the colors; the
   Canva PDF supplied the exact fonts and type scale. The
@@ -712,7 +713,7 @@ owed. No native run starts before that handoff.
   series and title `0/20/76/0` → 255,207,80; volume/author
   `0/24/87/9` → 236,185,42, matching the PDF's `#ffcc53` and `#eeba2b` within a
   few RGB points. The shadow layers add one merge-field use each
-  (`VolumeDisplay` 2, `Author` 3); both contract tests were updated. Verification:
+  (`Volume` 2, `Author` 3); both contract tests were updated. Verification:
   core starter conformance and the UI-common starter acceptance row pass.
   Decomposition scope-check at `b8a4f19` found no concern: the shadow layers are
   composition (the front group carries both), role detection ignores the
@@ -721,35 +722,26 @@ owed. No native run starts before that handoff.
   observation. Production-owner review confirmed and E2E scoped acceptance
   issued at `b8a4f19`; the visual proof, exact fonts, and field-use assertions
   are recorded. This is asset-only scope, not a broader seal.
-- **Cover field bag (`cover.yaml`).** A flat, user-owned `cover.yaml` beside
-  `metadata.yaml` passes every scalar key through to DesignCraft verbatim.
-  `VolumeDisplay` is the one well-known optional field and falls back to the raw
-  `Volume`; the starter's volume frame uses it. Reserved metadata fields
-  (`Title`, `Series`, `Volume`, `Author`, `Blurb`) and nested values are refused
-  with an actionable error. The Cover tab now owns the editor and saves this
-  file; a hand-edited file is still read, but a UI save replaces it and does not
-  preserve comments. At the merge payload, extras are inserted before the
-  edition fields, so a colliding key cannot replace edition metadata even if a
-  caller bypasses the parser. The
-  last-export metadata snapshot carries the same `extras` (serde-defaulted for
-  older configs) and the blurb, so editing either marks the wrap out of date.
-  Tests cover the parser, payload precedence, panel merge, freshness, and
-  starter conformance.
-  Scoped decomposition was approved for `79520d0` and confirmed to carry
-  through `3360ffd` after Note 1 (edition-wins precedence) was applied; a direct
-  precedence test pins it.
-  Verification: core lib 1090 passed / 4 ignored, ui-common 362, Tauri lib 5,
-  real-CLI starter conformance, and the four starter rows. E2E accepted the
-  field bag at `3360ffd` (tests `524355f`); the snapshot/freshness fix at
-  `57a1fcc` was reaffirmed there and re-pinned at `49e40dc`. Reserved-key
-  collisions are refused at parse time; the payload ordering is the defensive
-  guard for programmatic callers. Review Note 2: the next cover-specific
-  loader gets its own resource_access module rather than growing `file.rs`.
+- **Cover field configuration (`cover.yaml`).** A sparse, user-owned
+  `cover.yaml` beside `metadata.yaml` stores only standard overrides, custom
+  variables, and explicit formatting deviations; metadata and blurb defaults are
+  derived and never duplicated into the file. `utilities::cover_field_config`
+  owns the schema, validation, serialization, standard catalog, and defaults;
+  `resource_access::cover_fields` owns atomic read and replacement. Standard
+  bindings (`Title`, `Series`, `Volume`, `SideVolume`, `Author`, `Blurb`) may be
+  overridden; cleared or blank standard values revert to defaults, and hiding a
+  field is a template decision. Artwork/barcode names stay reserved. Multi-line
+  values and sparse `value`/`markdown`/`style.text-transform` entries are
+  accepted; an active transform requires markdown, and the serializer omits
+  values and flags equal to field defaults before reparsing. `CoverMetadataSnapshot`
+  carries effective values plus `field_formatting` deviations, so overrides and
+  toggles stale previews and exports. The merge payload inserts custom extras
+  before standard fields, so a colliding extra cannot replace a standard value.
 - **Export freshness covers the full merge (`57a1fcc`).**
   `CoverMetadataSnapshot` now carries serde-defaulted `extras`; the panel's
   current snapshot loads metadata + blurb + `cover.yaml`, the same inputs as the
   render. Regression `export_freshness_tracks_cover_yaml_and_blurb` exports,
-  edits `VolumeDisplay`, re-exports, edits the blurb, re-exports, then deletes
+  edits `Volume`, re-exports, edits the blurb, re-exports, then deletes
   `cover.yaml`; each change flips `out_of_date`. Verification: core lib 1090
   passed / 4 ignored, ui-common 362, Tauri 5, conformance, and all eight
   field-bag/starter acceptance rows (four cover.yaml including freshness, four
@@ -767,7 +759,7 @@ owed. No native run starts before that handoff.
   ui-common 359 passed; Tauri lib 5 passed; frontend 317 passed. The ignored
   real-CLI resource test `bundled_cover_starter_is_a_conformant_template`
   inspected the shipped template (four roles, all five merge fields with
-  `Title` 2, `Series` 1, `VolumeDisplay` 2, `Author` 3, and `Blurb` 1, embedded
+  `Title` 2, `Series` 1, `Volume` 2, `Author` 3, and `Blurb` 1, embedded
   links, six-by-nine conformance). The independent acceptance run at `a0697eb` passed
   4/4 headless, including a 5 mm printer bleed: the ebook front stayed
   864 × 1296 and the wrap validated PDF/X-4 at 946.35 × 676.35 pt
@@ -876,20 +868,20 @@ the fixed volume frame behind it. The hollow `I` let the volume's gold body and
 dark counter show through.
 
 The starter's front title story now carries the volume line above the title:
-two `VolumeDisplay` paragraphs (`Volume Shadow` then `Volume`) followed by the
+two `Volume` paragraphs (`Volume Shadow` then `Volume`) followed by the
 `Title` paragraph. The `Volume` paragraph's leading is 0 so the shadow and gold
 line share a baseline; the title frame expands 50 pt **upward**, keeping its
 bottom at the original title baseline. A wrapped title therefore pushes the
 volume line up automatically without moving the title or the author frame; the
 author gap is unchanged. The line stays above the title for one or two lines.
 The separate front volume frames and their stories are removed. Field-use counts
-are unchanged: `VolumeDisplay` 2, `Title` 2, `Series` 1, `Author` 3, `Blurb` 1,
+are unchanged: `Volume` 2, `Title` 2, `Series` 1, `Author` 3, `Blurb` 1,
 plus the two artwork fields.
 
 Regeneration must preserve that story. The 2026-12-06 feathered-support asset
 regeneration dropped the hand-patched story because the generator still authored
 separate volume and title frames, so the bundled starter overlapped them again.
-The generator now authors the three-paragraph `VolumeDisplay` / `VolumeDisplay` /
+The generator now authors the three-paragraph `Volume` / `Volume` /
 `Title` story itself, and
 `the_bundled_starter_stacks_the_volume_line_above_the_title_in_one_story` pins
 it. An existing workspace design created from the regressed asset picks up the
@@ -956,19 +948,18 @@ paths.
 
 Storage and policy are split:
 
-- `utilities::cover_metadata` owns name validation and the YAML
-  parser/serializer. `format_cover_extras` serializes string values and reparses
-  the result before returning, so a value the editor can save is always a value
-  the render path can read. Multiline values use YAML block scalars.
+- `utilities::cover_field_config` owns the standard binding catalog, name
+  validation, sparse schema, defaults, and YAML parser/serializer.
+  `format_cover_fields` omits defaults and reparses before returning, so a value
+  the editor can save is always one the render path can read.
 - `resource_access::cover_fields` owns loading and atomically replacing
-  `cover.yaml`. A missing file is an empty bag, a symlink is refused, and a
-  failed save never truncates the existing file. The previous generic loader in
-  `file.rs` was removed, applying the reviewer's note that the next
-  cover-specific loader gets its own module.
-- `cover_panel` validates the editor rows at the command boundary: duplicate
-  names and names the parser would refuse fail with `invalid_cover_fields`
-  before any write. Saving returns the refreshed panel, and the existing export
-  freshness snapshot marks a wrap out of date.
+  `cover.yaml`. A missing file is an empty configuration, a symlink is refused,
+  and a failed save never truncates the existing file.
+- `cover_panel` validates custom rows at the command boundary: duplicate names,
+  standard binding names entered as custom rows, and reserved/invalid names fail
+  with `invalid_cover_fields` before any write while preserving existing
+  standard overrides and formatting. Saving returns the refreshed panel, and
+  the export freshness snapshot marks a wrap out of date.
 - An unreadable file no longer hides the panel. `CoverPanelState` carries
   `custom_variables_error` and `custom_variables_path`; the editor disables
   editing and offers **Open cover.yaml** and **Reload** so the operator can
@@ -1165,7 +1156,7 @@ Non-blocking observations recorded for later:
   manager or add a dedicated variant.
 
 The previously noted reproducibility gap is closed for the combined
-`VolumeDisplay` / `Title` story: the generator now authors that story and the
+`Volume` / `Title` story: the generator now authors that story and the
 archive test pins it, so regenerating the starter cannot silently separate the
 volume line from the title again.
 
@@ -1304,9 +1295,9 @@ decomposition seal remains `4db873c`.
 ### Spine content and front-matched treatments (2026-12-06)
 
 The bundled starter's spine now reads **author → volume → title** when the
-spine is turned upright. The volume uses `SideVolumeDisplay`, a short value
-separate from the front's `VolumeDisplay`: an explicit `cover.yaml` value wins,
-otherwise the trailing Roman numeral of `VolumeDisplay` is used
+spine is turned upright. The volume uses `SideVolume`, a short value
+separate from the front's `Volume`: an explicit `cover.yaml` value wins,
+otherwise the trailing Roman numeral of `Volume` is used
 (`CARTEA XVII` → `XVII`), otherwise the raw numeric volume is Romanised
 (`17` → `XVII`). This keeps a long front label such as `CARTEA I` out of the
 narrow spine frame. Each value carries its front-cover treatment: Playfair Display SC
@@ -1320,11 +1311,11 @@ share one optical centreline. The author frame is 28 pt thick and the volume
 and title frames are 30 pt, centred on the spine so a 15.5 mm spine with 2.5 mm
 fold safety stays within the 0.25 mm tolerance. The front's stacked
 volume/title story is unchanged. Field uses become `Title` 2, `Series` 1,
-`VolumeDisplay` 2, `SideVolumeDisplay` 2, `Author` 4, `Blurb` 1, and the two
+`Volume` 2, `SideVolume` 2, `Author` 4, `Blurb` 1, and the two
 image slots 1 each.
 
 The wrap preflight runs on the staged template before merge, so its overset
-finding described the `<<SideVolumeDisplay>>` placeholder itself rather than
+finding described the `<<SideVolume>>` placeholder itself rather than
 the merged value. The workflow now ignores preflight overset and keeps its
 font/link/resource gate; the merged `story.get` check remains the authoritative
 overset gate.
@@ -1333,14 +1324,14 @@ Verification: the bundled archive test pins the spine story set, styles, and
 author-shadow opacity; the real-CLI starter conformance and both PDF-profile
 trim renders pass; the narrow-spine safety test passes at 15.5 mm with 2.5 mm
 fold safety; `cover_starter_volume_title_acceptance` passes with
-`VolumeDisplay: CARTEA I`, and the rich-blurb starter rows pass apart from the
+`Volume: CARTEA I`, and the rich-blurb starter rows pass apart from the
 external proof-PDF row that needs `COVER_RICH_BLURB_PROOF_PDF`. Scope is the
 starter generator, the bundled resource, the cover merge field mapping, and the
 workflow preflight gate. A very long spine title can still overset the 340 pt
 title frame, so spine titles remain display text.
 
-The first ship bound the spine to `VolumeDisplay` and gated the wrap on the
-unmerged preflight, so the documented `VolumeDisplay: CARTEA I` overflowed both
+The first ship bound the spine to `Volume` and gated the wrap on the
+unmerged preflight, so the documented `Volume: CARTEA I` overflowed both
 as a long value and as a placeholder. The dedicated side field and the merged
 overset gate replaced that behavior before release.
 
@@ -1389,8 +1380,8 @@ barcode is supplied. The real Draft2Digital and Bookbite wrap PDFs were
 rasterised and both `zbarimg` runs decoded `9780306406157`; the measured tile
 stays 40.57 × 21.17 mm at 15 mm/5 mm on both profiles. A failing barcode
 renderer is tested to fail the export and keep the previous good wrap
-byte-identical. Field uses become `Title` 2, `Series` 1, `VolumeDisplay` 2,
-`SideVolumeDisplay` 2, `Author` 4, `Blurb` 1, `FrontArtwork` 1, `WrapArtwork` 1,
+byte-identical. Field uses become `Title` 2, `Series` 1, `Volume` 2,
+`SideVolume` 2, `Author` 4, `Blurb` 1, `FrontArtwork` 1, `WrapArtwork` 1,
 `ISBNBarcode` 1.
 
 Seals: the decomposition reviewer issued the scoped decomposition seal at

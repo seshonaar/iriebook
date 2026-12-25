@@ -61,12 +61,12 @@ live in `utilities/print_cover.rs`.
 ## Fixture authoring
 
 - Native merge placeholders are the field name wrapped in double angle
-  brackets: `<<Title>>`, `<<Series>>`, `<<Volume>>`, `<<Author>>`, `<<Blurb>>`.
-  `<<VolumeDisplay>>` and `<<SideVolumeDisplay>>` are also supplied, and each
-  scalar `cover.yaml` key is passed through verbatim as its own merge field.
-  `SideVolumeDisplay` is always present: an explicit `cover.yaml` value wins,
-  otherwise a trailing Roman numeral from `VolumeDisplay` or the Romanised raw
-  volume is used.
+  brackets: `<<Title>>`, `<<Series>>`, `<<Volume>>`, `<<SideVolume>>`,
+  `<<Author>>`, and `<<Blurb>>`. `Volume` and `SideVolume` are always supplied
+  with resolved values: edition metadata defaults or sparse `cover.yaml`
+  overrides (the `SideVolume` default is the Romanised metadata volume, not a
+  derivative of a `Volume` override). Each non-standard `cover.yaml` key is
+  passed through verbatim as its own merge field.
 - `FrontArtwork` and `WrapArtwork` are always present image fields. The optional
   `ISBNBarcode` image field is present only when a valid ISBN generated a tile;
   omit the key when absent. An empty image path counts as a missing image,
@@ -129,7 +129,7 @@ designcraft-cli run --in <master-template> \
 
 ```text
 designcraft-cli run --in <staging>/staged.designcraft \
-  --cmd 'data.merge={"rows":[{"Title":"…","Series":"","Volume":"","VolumeDisplay":"","Author":"…","Blurb":"…","Tagline":"…"}]}' \
+  --cmd 'data.merge={"rows":[{"Title":"…","Series":"","Volume":"","SideVolume":"","Author":"…","Blurb":"…","Tagline":"…"}]}' \
   --page 0 --scale <pixels-per-point> --export <output.png>
 ```
 
