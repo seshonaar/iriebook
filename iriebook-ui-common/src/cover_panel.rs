@@ -185,13 +185,12 @@ pub struct CoverFieldRowView {
     pub default_value: String,
 }
 
-/// An explicit user-edited value returned to the core field save operation.
-/// The kind comes from the row the core exposed, so a custom row cannot pose as
-/// a standard override.
+/// An explicit user-edited field value returned to the core field save
+/// operation. The core classifies the trimmed name against the standard
+/// catalog; presentation never supplies a standard/custom mode switch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct CoverFieldInput {
     pub name: String,
-    pub kind: CoverFieldKind,
     pub value: String,
 }
 
@@ -634,28 +633,19 @@ fn resolve_field_inputs(
     let mut standard = BTreeMap::new();
     let mut custom = BTreeMap::new();
     for field in fields {
-        match field.kind {
-            CoverFieldKind::Standard => {
-                if !is_standard_cover_field(&field.name) {
-                    return Err(CoverPanelFailure::new(
-                        "invalid_cover_fields",
-                        format!("{:?} is not a standard cover field.", field.name),
-                    ));
-                }
-                if standard
-                    .insert(field.name.clone(), field.value.clone())
-                    .is_some()
-                {
-                    return Err(CoverPanelFailure::new(
-                        "invalid_cover_fields",
-                        format!(
-                            "The standard cover field {:?} is listed more than once.",
-                            field.name
-                        ),
-                    ));
-                }
+        let name = field.name.trim();
+        if is_standard_cover_field(name) {
+            if standard
+                .insert(name.to_owned(), field.value.clone())
+                .is_some()
+            {
+                return Err(CoverPanelFailure::new(
+                    "invalid_cover_fields",
+                    format!("The standard cover field {name:?} is listed more than once."),
+                ));
             }
-            CoverFieldKind::Custom => insert_custom_value(&mut custom, &field.name, &field.value)?,
+        } else {
+            insert_custom_value(&mut custom, name, &field.value)?;
         }
     }
     for field in STANDARD_COVER_FIELDS {

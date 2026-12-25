@@ -111,8 +111,8 @@ describe("useCoverVariables", () => {
     expect(mockedCommands.coverSaveFields).toHaveBeenCalledWith(
       "/tmp/book.md",
       [
-        { name: "Title", kind: "standard", value: "Override" },
-        { name: "Tagline", kind: "custom", value: "Old" },
+        { name: "Title", value: "Override" },
+        { name: "Tagline", value: "Old" },
       ]
     );
     expect(onSaved).toHaveBeenCalled();

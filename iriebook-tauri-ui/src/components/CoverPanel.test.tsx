@@ -414,13 +414,13 @@ describe("CoverPanel", () => {
       expect(mockedCommands.coverSaveFields).toHaveBeenCalledWith(
         "/tmp/book.md",
         [
-          { name: "Title", kind: "standard", value: "Override Title" },
-          { name: "Series", kind: "standard", value: "" },
-          { name: "Volume", kind: "standard", value: "" },
-          { name: "SideVolume", kind: "standard", value: "" },
-          { name: "Author", kind: "standard", value: "" },
-          { name: "Blurb", kind: "standard", value: "" },
-          { name: "Tagline", kind: "custom", value: "A night that does not end" },
+          { name: "Title", value: "Override Title" },
+          { name: "Series", value: "" },
+          { name: "Volume", value: "" },
+          { name: "SideVolume", value: "" },
+          { name: "Author", value: "" },
+          { name: "Blurb", value: "" },
+          { name: "Tagline", value: "A night that does not end" },
         ]
       )
     );

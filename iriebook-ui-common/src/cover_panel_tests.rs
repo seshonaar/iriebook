@@ -1763,7 +1763,6 @@ fn standard_field_inputs() -> Vec<CoverFieldInput> {
         .iter()
         .map(|name| CoverFieldInput {
             name: (*name).to_string(),
-            kind: CoverFieldKind::Standard,
             value: String::new(),
         })
         .collect()
@@ -1849,17 +1848,14 @@ fn saving_editor_fields_writes_overrides_custom_rows_and_preserves_formatting_wi
     set_field_value(&mut inputs, "Blurb", "Cover blurb override");
     inputs.push(CoverFieldInput {
         name: "Tagline".into(),
-        kind: CoverFieldKind::Custom,
         value: "New Tagline".into(),
     });
     inputs.push(CoverFieldInput {
         name: "Imprint".into(),
-        kind: CoverFieldKind::Custom,
         value: "Editura".into(),
     });
     inputs.push(CoverFieldInput {
         name: String::new(),
-        kind: CoverFieldKind::Custom,
         value: String::new(),
     });
 
@@ -1962,16 +1958,20 @@ fn saving_editor_fields_refuses_invalid_rows_without_writing() {
     std::fs::write(&path, "Title: Existing\n").unwrap();
     let before = std::fs::read(&path).unwrap();
 
-    let mut standard_named_custom = standard_field_inputs();
-    standard_named_custom.push(CoverFieldInput {
-        name: "Title".into(),
-        kind: CoverFieldKind::Custom,
+    let mut duplicate_standard = standard_field_inputs();
+    duplicate_standard.push(CoverFieldInput {
+        name: " Title ".into(),
         value: "Shadow".into(),
     });
-    let failure = save_fields(&book, directory.path(), &standard_named_custom).unwrap_err();
+    let failure = save_fields(&book, directory.path(), &duplicate_standard).unwrap_err();
     assert_eq!(failure.code, "invalid_cover_fields");
     assert!(
-        failure.message.contains("standard cover variable"),
+        failure.message.contains("standard cover field"),
+        "{}",
+        failure.message
+    );
+    assert!(
+        failure.message.contains("more than once"),
         "{}",
         failure.message
     );
@@ -1979,12 +1979,10 @@ fn saving_editor_fields_refuses_invalid_rows_without_writing() {
     let mut duplicate_custom = standard_field_inputs();
     duplicate_custom.push(CoverFieldInput {
         name: "Tagline".into(),
-        kind: CoverFieldKind::Custom,
         value: "One".into(),
     });
     duplicate_custom.push(CoverFieldInput {
         name: " Tagline ".into(),
-        kind: CoverFieldKind::Custom,
         value: "Two".into(),
     });
     let failure = save_fields(&book, directory.path(), &duplicate_custom).unwrap_err();
@@ -1998,7 +1996,6 @@ fn saving_editor_fields_refuses_invalid_rows_without_writing() {
     let mut reserved = standard_field_inputs();
     reserved.push(CoverFieldInput {
         name: "ISBNBarcode".into(),
-        kind: CoverFieldKind::Custom,
         value: "override.png".into(),
     });
     let failure = save_fields(&book, directory.path(), &reserved).unwrap_err();

@@ -130,7 +130,7 @@ export function useCoverVariables({
     setSaving(true);
     const result = await commands.coverSaveFields(
       bookPath,
-      fields.map(({ name, kind, value }) => ({ name, kind, value }))
+      fields.map(({ name, value }) => ({ name, value }))
     );
     setSaving(false);
     if (result.status === "error") {

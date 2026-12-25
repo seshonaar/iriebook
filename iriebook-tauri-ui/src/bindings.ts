@@ -1771,11 +1771,11 @@ export type CoverExportView = { panel: CoverPanelState;
  */
 printed_edges_error: string | null }
 /**
- * An explicit user-edited value returned to the core field save operation.
- * The kind comes from the row the core exposed, so a custom row cannot pose as
- * a standard override.
+ * An explicit user-edited field value returned to the core field save
+ * operation. The core classifies the trimmed name against the standard
+ * catalog; presentation never supplies a standard/custom mode switch.
  */
-export type CoverFieldInput = { name: string; kind: CoverFieldKind; value: string }
+export type CoverFieldInput = { name: string; value: string }
 export type CoverFieldKind =
 /**
  * One of the core-owned standard bindings, defaulted from metadata/blurb.
