@@ -46,16 +46,20 @@ copying the defaults into the file:
 - **Blurb** comes from `blurb.md` beside the manuscript. The starter's blurb
   style is justified by default, leaves 8 pt after each paragraph, and paints
   the text in the same **Bright Gold** as the title stroke, so no marker is
-  needed for ordinary prose. It is the only field with rich-text
-  markup today: start a paragraph with `[left]`, `[center]`, `[right]`, or
-  `[justify]` to override the default, and use `**bold**` or `*italic*` inside
-  it. Inline `<span style="color: #fbc83c; font-size: 16pt; text-transform: uppercase">text</span>`
+  needed for ordinary prose. The blurb has rich-text markup enabled by default:
+  start a paragraph with `[left]`, `[center]`, `[right]`, or `[justify]` to
+  override the default, and use `**bold**` or `*italic*` inside it. Inline
+  `<span style="color: #fbc83c; font-size: 16pt; text-transform: uppercase">text</span>`
   sets a colour, point size, and letter case; colour accepts `#rgb`/`#rrggbb` or
   a common CSS colour name, `font-size` uses `pt`, and `text-transform` accepts
   `none`, `uppercase`, `lowercase`, or `capitalize`. Spans nest and inherit.
   Pressing Enter starts a new paragraph, which is also the alignment unit; let a
   justified paragraph wrap naturally instead of inserting hard line breaks.
-  Escape literal markers as `\[right]`, `\*`, or `\<span`.
+  Escape literal markers as `\[right]`, `\*`, or `\<span`. Other standard
+  and custom fields default to literal text; `cover.yaml` may enable the same
+  markdown per field and add a field-level `style.text-transform` that applies
+  to the whole value (metadata defaults included), with inline spans overriding
+  and restoring that base style.
 - **ISBNBarcode** is an optional image field. IrieBook generates it for the
   paperback wrap from the ISBN of the profile being rendered: the selected
   print profile's `copyright.isbn` (for example the Biblioteca Națională
@@ -116,8 +120,9 @@ in `cover.yaml` is always a standard override, never a custom row.
 Values are saved as text, so a number-looking tagline stays text. Hand-edited
 scalar numbers and booleans are accepted and coerced. An entry may also be a
 sparse mapping with `value`, `markdown`, and `style` (`text-transform`)
-deviations; defaults are omitted. The editor replaces the file on save and does
-not preserve comments.
+deviations; defaults are omitted. Markdown enablement and field-level base style
+apply to metadata and `blurb.md` defaults too; the editor replaces the file on
+save and does not preserve comments.
 
 The starter uses **Cinzel** for the series, volume, and title and **Playfair
 Display SC** for the author; the back blurb uses **Noto Serif**. The title and

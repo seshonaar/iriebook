@@ -194,9 +194,13 @@ Tagline:
 Inside `style`, `text-transform` accepts the same `none`, `uppercase`,
 `lowercase`, and `capitalize` values as inline cover spans. An active transform
 requires markdown, and a mapping that sets `markdown: false` beside a transform
-is refused. The serializer omits values and flags equal to a field's default,
-including for `Blurb` (markdown on by default) and the other fields (markdown
-off by default). It then reparses its output before writing. Invalid names,
+is refused. Effective formatting is the field default plus its sparse
+overrides: only `Blurb` enables markdown initially. Rendering parses every
+merge field whose effective markdown is on, applies its field-level
+`text-transform` to the whole value before inline span overrides, and leaves
+markdown-off fields literal. The serializer omits values and flags equal to a
+field's default, including for `Blurb` (markdown on by default) and the other
+fields (markdown off by default). It then reparses its output before writing. Invalid names,
 artwork/barcode reserved names, unknown keys or style properties, malformed
 transforms, duplicates, and non-scalar values are refused before any write.
 A missing file is an empty configuration; a symlink or non-regular file is

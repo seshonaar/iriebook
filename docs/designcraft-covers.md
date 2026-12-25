@@ -1029,13 +1029,15 @@ old stroke; select the **Back panel** frame in DesignCraft and clear its stroke
 (or run `object.stroke` with `swatch: "[None]"` on its item id) before
 re-previewing.
 
-## Rich blurb formatting (2026-12-04)
+## Rich cover-field formatting
 
-`blurb.md` accepts a deliberately small rich-text dialect. It is enabled for
-**Blurb** only for now; every other merge field stays literal. The parser itself
-is field-agnostic, so a future slice can add another field to
-`utilities::cover_rich_text::RICH_TEXT_FIELDS` once its design targets are
-understood.
+Every cover merge field accepts a deliberately small rich-text dialect when
+its effective field formatting enables markdown. `utilities::cover_field_config`
+owns the per-field default and sparse `cover.yaml` deviations: only **Blurb**
+starts with markdown on; all other standard and custom fields start literal.
+Enabling markdown on a field applies the dialect to its metadata default, cover
+override, or custom value alike, and disabling it keeps the raw value literal
+even when it contains markup characters.
 
 Every newline starts a paragraph. A paragraph may begin with one of these
 alignment markers:
@@ -1062,25 +1064,37 @@ unknown line-start marker, an unmatched emphasis marker, or an unsupported,
 malformed, unclosed, or unmatched span fails the render with a paragraph number
 instead of silently producing the wrong cover.
 
-The merge receives plain text with `text-transform` already resolved into the
-merged characters, so wrap and reflow cannot change case differently from the
-displayed style. After `data.merge`, the adapter uses DesignCraft's own
-`text.select` with UTF-8 byte offsets, then `type.align`, `type.bold`, and
-`type.italic`. A span colour creates one transient `swatch.create` in the
-staged render (never in the master design) and a span size or colour uses
-`type.char`; the design still owns fonts, leading, margins, and spacing, while
-the text owns alignment, emphasis, case, and explicit colour or size overrides.
-The same commands run for the front PNG and the wrap PDF, so preview and export
-cannot diverge. Because `CoverMetadataSnapshot` hashes the raw blurb, changing a
-marker stales a stored preview just like changing the words.
+A field-level `style.text-transform` applies the same transform to the whole
+effective field. Paragraph markers are parsed first and are never transformed;
+an inline `<span style="text-transform: ...">` overrides the field-level
+transform for its run and restores it when the span closes. Field and inline
+styles share the `utilities::cover_style::TextTransform` vocabulary.
+
+The merge receives plain text with inline and field-level `text-transform`
+already resolved into the merged characters, so wrap and reflow cannot change
+case differently from the displayed style. The adapter parses every
+markdown-enabled standard or custom field, keeping markdown-off fields literal,
+and reports invalid markup with the field name and paragraph number. After
+`data.merge`, it uses DesignCraft's own `text.select` with UTF-8 byte offsets,
+then `type.align`, `type.bold`, and `type.italic`. A span colour creates one
+transient `swatch.create` in the staged render (never in the master design) and
+a span size or colour uses `type.char`; the design still owns fonts, leading,
+margins, and spacing, while the text owns alignment, emphasis, case, and
+explicit colour or size overrides. The same commands run for the front PNG and
+the wrap PDF, so preview and export cannot diverge. Because
+`CoverMetadataSnapshot` carries effective values and field formatting
+deviations, changing a field's markdown or style setting stales a stored
+preview just like changing the words or a marker.
 
 The parser tests cover all four alignments, per-paragraph defaults, bold,
 italic, bold-italic, escapes, Romanian diacritics and byte offsets, CRLF input,
-blank paragraphs, text-transform inheritance and errors, and malformed marker
-errors. The adapter tests cover stripping Blurb markers while leaving
-`Tagline`/`Title` literal, case-transformed text before span offsets,
-invalid-markup propagation, command offsets against a non-zero placeholder
-anchor, duplicate placeholder targets, and the front render command order.
+blank paragraphs, field-level base transforms with inline override/restore,
+text-transform inheritance and errors, and malformed marker errors. The adapter
+tests cover per-field markdown for standard, custom, and metadata-default
+values, literal markdown-off fields, field transforms combined with emphasis
+and inline colour, invalid-markup propagation with the field name, command
+offsets against a non-zero placeholder anchor, duplicate placeholder targets,
+and the front render command order.
 
 ## Default blurb style (2026-12-04)
 

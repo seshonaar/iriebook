@@ -158,12 +158,15 @@ images and did not match the publisher's CMYK artwork.
 `story.get` results are matched to `document.inspect` story ids by the returned
 `id`, so preceding transform output and multi-line export results do not shift
 the association.
-Rich-text blurb spans may create transient `swatch.create` commands before
-`type.char`; the following `type.char.fill` uses `$N.name` so the created
-swatch resolves to its actual unique name. Those swatches exist only in the
-staged render and are never saved to the master design. A `text-transform` span
-property is applied to the merged field text before `data.merge`; it emits no
-DesignCraft command.
+Rich-text formatting on any markdown-enabled cover field may create transient
+`swatch.create` commands before `type.char`; the following `type.char.fill`
+uses `$N.name` so the created swatch resolves to its actual unique name. Those
+swatches exist only in the staged render and are never saved to the master
+design. A `text-transform` property — inline span or field-level base style —
+is applied to the merged field text before `data.merge`; it emits no DesignCraft
+command. Alignment, emphasis, and per-span colour or size for markdown-enabled
+fields are applied after merge with `text.select` and `type.*`; fields with
+markdown disabled stay literal.
 
 ## Error mapping
 

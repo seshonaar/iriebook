@@ -65,17 +65,22 @@ a field identity. Unknown, duplicated, missing or reordered headings are
 refused. A value may not contain a line starting with `## `. This is strict on
 purpose: a typo cannot silently write a value to a different file.
 
-The blurb keeps the cover rich-text dialect. `[left]`, `[center]`, `[right]`
-and `[justify]` must appear exactly as in the source, `**bold**`, `*italic*`,
-and inline `<span style="color: ...; font-size: ...; text-transform: ...">` spans
-may move with the translated words, and the accepted value is parsed with the
-same parser the cover renderer uses. The square-bracket sequence is compared
-against the source, so translating or dropping a marker fails with the field
-name and the expected markers; malformed colour, size, or text-transform spans
-fail with the paragraph number.
+Fields whose effective cover formatting enables markdown — **Blurb** by default,
+or any standard or custom name configured in `cover.yaml` — keep the cover
+rich-text dialect during validation. For each such field, `[left]`, `[center]`,
+`[right]` and `[justify]` must appear exactly as in the source, `**bold**`,
+`*italic*`, and inline `<span style="color: ...; font-size: ...; text-transform: ...">`
+spans may move with the translated words, and the accepted value is parsed with
+the same parser and field-level base style the cover renderer uses. The
+square-bracket sequence is compared against the source, so translating or
+dropping a marker fails with the field name and the expected markers; malformed
+colour, size, or text-transform spans fail with the paragraph number. Fields
+with markdown off — including Blurb when disabled in `cover.yaml` — are literal:
+brackets and markup-like characters are ordinary text and are not parsed.
 
-`parse_translation` also refuses to empty a field that had a source value.
-Deleting a translation is not the same as translating it.
+Translation validation uses the edition's effective `cover.yaml` formatting
+during acceptance and metadata refresh. It also refuses to empty a field that
+had a source value. Deleting a translation is not the same as translating it.
 
 ## Lifecycle
 
@@ -119,7 +124,8 @@ before anything changes:
 - **Added** fields start with the new source value, untranslated.
 - **Removed** fields disappear from the chapter.
 - **Changed** fields keep the existing translation when it is still valid for
-  the new source. If the blurb's square-bracket markers changed, the old
+  the new source. If a markdown-enabled field's square-bracket markers changed
+  or its translation no longer parses under the effective formatting, the old
   translation cannot be valid, so the new source value is taken and the dialog
   says so.
 - A field that was never translated (working text still equals the old source)
