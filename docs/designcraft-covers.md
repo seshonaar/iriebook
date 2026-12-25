@@ -1109,17 +1109,30 @@ value box that ellipsizes overflow. Newlines are flattened to spaces in this
 one-line preview. Standard rows with no override show the metadata or
 `blurb.md` default as a muted watermark; the popup editor shows the same default
 as its placeholder. A pencil button beside each row opens a multiline popup
-bound to that field's value. Edits remain in the editor's draft until **Save
-cover fields** writes `cover.yaml`.
+bound to that field's value and its formatting toggles. Edits remain in the
+editor's draft until **Save cover fields** writes `cover.yaml`.
 
-Saving through the editor preserves existing formatting entries (`markdown`,
-`style`) for standard and custom fields. A blank standard value tells the save
-operation to revert that binding to its derived default and omit the override;
-a blank custom row is ignored, a custom row with a name stays even when its
-value is empty, and omitted custom rows are removed. Custom names must not be
-blank, duplicated, reserved, invalid, or shadow a standard binding. Invalid
-rows fail `invalid_cover_fields` before any write, leaving `cover.yaml` intact.
-Defaults are never written to the file.
+The popup exposes **Markdown** and **Uppercase** switches for every standard
+and custom field. Only `Blurb` defaults to Markdown on; all other fields start
+literal. Toggling applies to metadata and `blurb.md` defaults alike: enabling a
+toggle on a field with no override writes a formatting deviation without
+copying the default into `cover.yaml`. Uppercase is a full-field style stored
+as the exact CSS/Markdown `style.text-transform: uppercase`, never a boolean,
+so future style properties can join `CoverFieldStyle`. Enabling Uppercase also
+enables Markdown. Uppercase stays active only while Markdown stays on, so
+turning Markdown off leaves the field literal; turning Uppercase off leaves
+Markdown on. The editor's closed formatting choices prevent contradictory
+combinations from being constructed, and the core owns toggle transitions and
+sparse storage. Hand-edited `lowercase` or `capitalize` transforms remain
+representable in storage and render normally until changed in the editor.
+
+A blank standard value tells the save operation to revert that binding to its
+derived default and omit the override. Default values and default formatting
+are never written to `cover.yaml`. A blank custom row is ignored, a custom row
+with a name stays even when its value is empty, and omitted custom rows are
+removed. Custom names must not be blank, duplicated, reserved, invalid, or
+shadow a standard binding. Invalid rows fail `invalid_cover_fields` before any
+write, leaving `cover.yaml` intact.
 
 ## Default blurb style (2026-12-04)
 

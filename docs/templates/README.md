@@ -112,8 +112,13 @@ Imprint: Editura Exemplu
 The book's Cover tab lists all standard bindings first with their metadata,
 `blurb.md`, or Romanised-volume defaults shown as watermarks, then the book's
 custom variables. Values are read-only single-line previews; the pencil beside
-a row opens a multiline popup. Leaving a standard value blank restores its
-default, and standard rows have no remove action.
+a row opens a multiline popup with **Markdown** and **Uppercase** switches.
+Leaving a standard value blank restores its default, and standard rows have no
+remove action. Only `Blurb` defaults to Markdown on. Enabling Uppercase enables
+Markdown and stores the full-field `style.text-transform: uppercase` value;
+turning Uppercase off leaves Markdown on, while turning Markdown off makes the
+field literal. Toggles apply to metadata and `blurb.md` defaults without
+copying those defaults into `cover.yaml`.
 
 Use custom rows in the same **Cover fields** section for values that are not
 standard bindings. Keys are the exact DesignCraft merge-field names and
@@ -123,7 +128,7 @@ on the row and removed with its trash action. Names must start with a letter and
 may use letters, digits, `_` and `-`; the artwork/barcode names (`FrontArtwork`,
 `WrapArtwork`, `ISBNBarcode`) remain reserved. A standard name in `cover.yaml`
 is always a standard override, never a custom row. Saving the editor rewrites
-values while preserving existing formatting entries.
+values and formatting choices sparsely.
 
 Values are saved as text, so a number-looking tagline stays text. Hand-edited
 scalar numbers and booleans are accepted and coerced. An entry may also be a

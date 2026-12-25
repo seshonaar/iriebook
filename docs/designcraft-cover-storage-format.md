@@ -206,10 +206,13 @@ transforms, duplicates, and non-scalar values are refused before any write.
 A missing file is an empty configuration; a symlink or non-regular file is
 refused. Saving from the UI replaces the file and does not preserve hand-edit
 comments. The Cover tab editor lists standard bindings with derived defaults
-shown as watermarks followed by custom rows; saving its single-line/pencil
-editor values rewrites overrides and custom rows while preserving existing
-formatting entries, and a blank standard row removes its override instead of
-persisting the default.
+shown as watermarks followed by custom rows; its pencil popup edits multiline
+values plus Markdown and Uppercase toggles. Uppercase writes the exact
+`style.text-transform: uppercase` value and enables markdown; turning uppercase
+off leaves markdown on, and turning markdown off falls back to literal. Saving
+rewrites explicit overrides, custom rows, and formatting choices sparsely while
+preserving unrelated style properties, and a blank standard row removes its
+override instead of persisting the default.
 
 ### Typed spine source
 
