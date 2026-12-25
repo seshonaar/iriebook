@@ -457,13 +457,15 @@ fn copyright_markdown_renders_and_pdf_paragraphs_have_visible_spacing() {
         );
     }
 
+    // 0.75em parskip at the disclaimer size adds ~7.5pt beyond the normal line
+    // pitch; the superseded 0.5em spacing (~5pt excess) falls below this bound.
     let gap_p1_p2 = bbox_lines[p2_start].y_min - bbox_lines[p2_start - 1].y_min;
     let gap_p2_p3 = bbox_lines[p3_start].y_min - bbox_lines[p3_start - 1].y_min;
     for gap in [gap_p1_p2, gap_p2_p3] {
         let excess = gap - base_pitch;
         assert!(
-            excess > 3.0 && excess < 8.0,
-            "paragraph gap {gap:.3}pt should exceed the {base_pitch:.3}pt line pitch by the visible 0.5em parskip; excess {excess:.3}pt"
+            excess > 6.5 && excess < 8.0,
+            "paragraph gap {gap:.3}pt should exceed the {base_pitch:.3}pt line pitch by the visible 0.75em parskip (~7.5pt); excess {excess:.3}pt"
         );
     }
     let list_pitch = bbox_lines[list_second].y_min - bbox_lines[list_start].y_min;
@@ -621,5 +623,28 @@ fn copyright_frontmatter_order_survives_previous_books_and_bnr_block() {
     );
     println!(
         "copyright frontmatter order verified: copyright -> previous books -> PDF CIP block -> H2/H3 subtitle -> manuscript"
+    );
+}
+
+#[test]
+fn copyright_contract_docs_note_larger_pdf_paragraph_gap() {
+    let docs_path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/copyright-page.md");
+    let docs = fs::read_to_string(&docs_path)
+        .unwrap_or_else(|error| panic!("read {}: {error}", docs_path.display()));
+    assert!(
+        docs.contains("`\\parskip`"),
+        "docs should name the PDF parskip setting:\n{docs}"
+    );
+    assert!(
+        docs.contains("0.75em at the disclaimer font size"),
+        "docs should document the 0.75em PDF disclaimer paragraph gap:\n{docs}"
+    );
+    assert!(
+        !docs.contains("0.5em at the disclaimer font size"),
+        "docs must not retain the old 0.5em disclaimer gap:\n{docs}"
+    );
+    assert!(
+        !docs.contains("matching the paragraph spacing in EPUB"),
+        "docs must not claim the PDF gap matches unchanged EPUB spacing:\n{docs}"
     );
 }
