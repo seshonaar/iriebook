@@ -439,3 +439,63 @@ fn malformed_spans_are_errors_with_paragraph_number() {
     let unclosed = parse("a<span style=\"color:#ff0000\">b").unwrap_err();
     assert!(unclosed.message.contains("unclosed"), "{unclosed}");
 }
+
+#[test]
+fn field_base_transform_applies_across_the_field_without_transforming_markers() {
+    let style = CoverFieldStyle {
+        text_transform: Some(TextTransform::Uppercase),
+    };
+    let rich = parse_with_style("[center] mixed first\n**second** line", &style).unwrap();
+    assert_eq!(rich.plain_text, "MIXED FIRST\nSECOND LINE");
+    assert_eq!(
+        rich.paragraphs[0].alignment,
+        Some(ParagraphAlignment::Center)
+    );
+    assert_eq!(rich.spans.len(), 1);
+    assert!(rich.spans[0].bold);
+    assert_eq!(span_text(&rich, &rich.spans[0]), "SECOND");
+}
+
+#[test]
+fn inline_text_transform_overrides_and_restores_the_field_base_style() {
+    let style = CoverFieldStyle {
+        text_transform: Some(TextTransform::Uppercase),
+    };
+    let rich = parse_with_style(
+        "one <span style=\"text-transform: lowercase\">TWO</span> THREE <span style=\"text-transform: none\">four</span> five",
+        &style,
+    )
+    .unwrap();
+    assert_eq!(rich.plain_text, "ONE two THREE four FIVE");
+    assert!(rich.spans.is_empty());
+}
+
+#[test]
+fn field_base_transform_keeps_emphasis_and_color_byte_offsets() {
+    let style = CoverFieldStyle {
+        text_transform: Some(TextTransform::Uppercase),
+    };
+    let rich = parse_with_style(
+        "**loud** <span style=\"color: #ff0000\">red</span> word",
+        &style,
+    )
+    .unwrap();
+    assert_eq!(rich.plain_text, "LOUD RED WORD");
+    assert_eq!(rich.spans.len(), 2);
+    assert!(rich.spans[0].bold);
+    assert_eq!(span_text(&rich, &rich.spans[0]), "LOUD");
+    assert_eq!(rich.spans[1].color.as_deref(), Some("#ff0000"));
+    assert_eq!(span_text(&rich, &rich.spans[1]), "RED");
+}
+
+#[test]
+fn field_base_capitalize_starts_each_word_and_handles_escaped_markers() {
+    let style = CoverFieldStyle {
+        text_transform: Some(TextTransform::Capitalize),
+    };
+    let rich = parse_with_style("hello-world it's 1st", &style).unwrap();
+    assert_eq!(rich.plain_text, "Hello-World It's 1st");
+    let escaped = parse_with_style(r"\[right] literal", &style).unwrap();
+    assert_eq!(escaped.plain_text, "[Right] Literal");
+    assert_eq!(escaped.paragraphs[0].alignment, None);
+}

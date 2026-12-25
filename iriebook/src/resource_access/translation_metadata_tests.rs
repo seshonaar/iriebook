@@ -1,4 +1,5 @@
 use super::*;
+use crate::utilities::translation_metadata::render;
 use tempfile::TempDir;
 
 fn edition() -> TempDir {
@@ -238,4 +239,49 @@ fn accepting_cover_text_updates_values_and_preserves_standard_formatting() {
     let tagline = stored.get("Tagline").unwrap();
     assert_eq!(tagline.value.as_deref(), Some("New tagline"));
     assert_eq!(tagline.markdown, Some(true));
+}
+
+#[test]
+fn translation_validation_uses_the_edition_cover_configuration() {
+    let edition = TempDir::new().unwrap();
+    fs::write(
+        edition.path().join(METADATA_FILE),
+        "title: Source Title\nauthor: Source Author\nlanguage: en\n",
+    )
+    .unwrap();
+    fs::write(edition.path().join(BLURB_FILE), "[justify] Source blurb.\n").unwrap();
+    fs::write(
+        edition.path().join(COVER_FIELDS_FILE),
+        "Title:\n  markdown: true\nBlurb:\n  markdown: false\n",
+    )
+    .unwrap();
+
+    let source = source_bundle(edition.path()).unwrap();
+    let config = cover_config(edition.path()).unwrap();
+    assert!(config.resolved_formatting("Title").uses_markdown());
+    assert!(!config.resolved_formatting("Blurb").uses_markdown());
+
+    let translated = render(&source)
+        .replace(
+            "Source Title",
+            "Translated <span style=\"color: #ff0000\">**Title**</span>",
+        )
+        .replace("[justify] Source blurb.", "[center] **open literal blurb");
+    let parsed = validate_translation(edition.path(), &translated, &source).unwrap();
+    assert!(parsed.title().unwrap().contains("<span"));
+    assert_eq!(
+        parsed.blurb(),
+        Some("[center] **open literal blurb"),
+        "disabled blurb markdown keeps markup literal during validation"
+    );
+
+    let bad_title = translated.replace(
+        "<span style=\"color: #ff0000\">**Title**</span>",
+        "<span style=\"color: not-a-color\">Title</span>",
+    );
+    let error = validate_translation(edition.path(), &bad_title, &source)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Title"), "{error}");
+    assert!(error.contains("paragraph 1"), "{error}");
 }

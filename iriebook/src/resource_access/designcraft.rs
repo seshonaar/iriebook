@@ -9,9 +9,12 @@
 //! instead of a renderer error.
 
 use crate::resource_access::command;
+use crate::utilities::cover_field_config::{STANDARD_COVER_FIELDS, validate_cover_field_name};
 use crate::utilities::cover_metadata::CoverMergeFields;
+#[cfg(test)]
+use crate::utilities::cover_rich_text::parse as parse_rich_text;
 use crate::utilities::cover_rich_text::{
-    ParagraphAlignment, RICH_TEXT_FIELDS, RichText, parse as parse_rich_text,
+    ParagraphAlignment, RichText, parse_with_style as parse_rich_text_with_style,
 };
 use crate::utilities::cover_template::{
     FRONT_ARTWORK_FIELD, ISBN_BARCODE_FIELD, TemplateFacts, TemplateField, TemplatePanelFact,
@@ -23,7 +26,7 @@ use crate::utilities::print_cover::{PanelRole, WrapTransformPlan};
 use crate::utilities::wrap_pdf_standard::WrapPdfStandard;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -344,21 +347,39 @@ fn prepare_merge(merge: &CoverMergeFields) -> Result<PreparedMerge, IrieBookErro
         );
     }
 
+    // Every mergeable cover text field uses the dialect when its effective
+    // formatting enables markdown. Standard fields and validated custom fields
+    // only: artwork/barcode slots are never parsed as prose.
+    let mut text_fields: BTreeSet<String> = STANDARD_COVER_FIELDS
+        .iter()
+        .map(|field| (*field).to_owned())
+        .collect();
+    text_fields.extend(
+        merge
+            .extras
+            .keys()
+            .filter(|field| validate_cover_field_name(field).is_ok())
+            .cloned(),
+    );
     let mut rich_text = BTreeMap::new();
-    for field in RICH_TEXT_FIELDS {
+    for field in text_fields {
+        let formatting = merge.field_formatting(&field);
+        if !formatting.uses_markdown() {
+            continue;
+        }
         let Some(value) = row
-            .get(*field)
+            .get(&field)
             .and_then(Value::as_str)
             .map(ToOwned::to_owned)
         else {
             continue;
         };
-        let parsed = parse_rich_text(&value).map_err(|error| {
+        let parsed = parse_rich_text_with_style(&value, &formatting.style).map_err(|error| {
             IrieBookError::DesignCraftMerge(format!("{field} formatting: {error}"))
         })?;
-        row.insert((*field).to_string(), json!(parsed.plain_text));
+        row.insert(field.clone(), json!(parsed.plain_text));
         if parsed.has_formatting() {
-            rich_text.insert((*field).to_string(), parsed);
+            rich_text.insert(field, parsed);
         }
     }
 
@@ -1599,6 +1620,10 @@ struct RawPreflightIssue {
 #[cfg(test)]
 #[path = "designcraft_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "designcraft_formatting_tests.rs"]
+mod formatting_tests;
 
 #[cfg(test)]
 #[path = "designcraft_wrap_results_tests.rs"]

@@ -11,7 +11,9 @@
 use crate::{
     resource_access::atomic_write,
     utilities::{
-        cover_field_config::{COVER_FIELDS_FILE, format_cover_fields, parse_cover_fields},
+        cover_field_config::{
+            COVER_FIELDS_FILE, CoverFieldConfig, format_cover_fields, parse_cover_fields,
+        },
         error::IrieBookError,
         translation_metadata::{MetadataBundle, MetadataField, MetadataFieldKey},
     },
@@ -63,19 +65,36 @@ pub fn source_bundle(edition: &Path) -> Result<MetadataBundle> {
         MetadataFieldKey::Copyright,
         read_optional(edition, COPYRIGHT_FILE)?.map(|text| text.trim_end().to_owned()),
     );
-    if let Some(cover) = read_optional(edition, COVER_FIELDS_FILE)? {
-        let config = parse_cover_fields(&cover)
-            .map_err(|error| anyhow::anyhow!("{COVER_FIELDS_FILE}: {error}"))?;
-        for (name, entry) in config.fields() {
-            push_scalar(
-                &mut fields,
-                MetadataFieldKey::Cover(name.to_owned()),
-                entry.value.clone(),
-            );
-        }
+    let config = cover_config(edition)?;
+    for (name, entry) in config.fields() {
+        push_scalar(
+            &mut fields,
+            MetadataFieldKey::Cover(name.to_owned()),
+            entry.value.clone(),
+        );
     }
 
     MetadataBundle::new(fields)
+}
+
+/// Read the edition's effective cover-field configuration. A missing file is an
+/// empty configuration; malformed or unsafe files fail before validation.
+pub fn cover_config(edition: &Path) -> Result<CoverFieldConfig> {
+    let Some(cover) = read_optional(edition, COVER_FIELDS_FILE)? else {
+        return Ok(CoverFieldConfig::new());
+    };
+    parse_cover_fields(&cover).map_err(|error| anyhow::anyhow!("{COVER_FIELDS_FILE}: {error}"))
+}
+
+/// Validate a translated metadata projection with the edition's effective cover
+/// formatting, returning the parsed translated bundle.
+pub fn validate_translation(
+    edition: &Path,
+    text: &str,
+    source: &MetadataBundle,
+) -> Result<MetadataBundle> {
+    let config = cover_config(edition)?;
+    crate::utilities::translation_metadata::parse_translation_with_config(text, source, &config)
 }
 
 fn push_scalar(fields: &mut Vec<MetadataField>, key: MetadataFieldKey, value: Option<String>) {
@@ -208,11 +227,7 @@ fn write_optional_text(edition: &Path, file: &str, value: Option<&str>) -> Resul
 }
 
 fn write_cover_fields(edition: &Path, bundle: &MetadataBundle) -> Result<()> {
-    let mut config = match read_optional(edition, COVER_FIELDS_FILE)? {
-        Some(text) => parse_cover_fields(&text)
-            .map_err(|error| anyhow::anyhow!("{COVER_FIELDS_FILE}: {error}"))?,
-        None => Default::default(),
-    };
+    let mut config = cover_config(edition)?;
     let mut changed = false;
     for (name, value) in bundle.cover_fields() {
         let mut entry = config.get(name).cloned().unwrap_or_default();

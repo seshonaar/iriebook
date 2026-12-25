@@ -280,3 +280,129 @@ fn cover_text_labels_allow_standard_bindings_but_not_reserved_image_slots() {
             .contains("reserved")
     );
 }
+
+fn markdown_config() -> crate::utilities::cover_field_config::CoverFieldConfig {
+    crate::utilities::cover_field_config::parse_cover_fields(
+        "Title:\n  markdown: true\n  style:\n    text-transform: uppercase\n\
+         Tagline:\n  markdown: true\n\
+         Blurb:\n  markdown: false\n",
+    )
+    .unwrap()
+}
+
+#[test]
+fn translation_validation_follows_effective_per_field_markdown_and_style() {
+    let config = markdown_config();
+    let source = bundle_of(&[
+        (MetadataFieldKey::Title, "[center] Source **title**"),
+        (MetadataFieldKey::Blurb, "[justify] Source blurb."),
+        (
+            MetadataFieldKey::Cover("Tagline".into()),
+            "[right] Old **tag**",
+        ),
+    ]);
+    let translated = render(&source)
+        .replace(
+            "[center] Source **title**",
+            "[center] Translated <span style=\"color: #ff0000\">**title**</span>",
+        )
+        .replace("Old **tag**", "New *tag*")
+        .replace(
+            "[justify] Source blurb.",
+            "[center] Translated **blurb literal",
+        );
+    let parsed = parse_translation_with_config(&translated, &source, &config).unwrap();
+    assert!(
+        parsed
+            .title()
+            .unwrap()
+            .contains("<span style=\"color: #ff0000\">")
+    );
+    assert_eq!(parsed.blurb(), Some("[center] Translated **blurb literal"));
+    assert_eq!(parsed.cover_field("Tagline"), Some("[right] New *tag*"));
+
+    let bad_title = translated.replace(
+        "<span style=\"color: #ff0000\">**title**</span>",
+        "<span style=\"color: not-a-color\">title</span>",
+    );
+    let error = parse_translation_with_config(&bad_title, &source, &config)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Title"), "{error}");
+    assert!(error.contains("paragraph 1"), "{error}");
+
+    let changed_markers = translated.replace("[right] New *tag*", "New *tag*");
+    let error = parse_translation_with_config(&changed_markers, &source, &config)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Tagline"), "{error}");
+    assert!(error.contains("square-bracket"), "{error}");
+
+    let bad_tag = translated.replace("New *tag*", "New <span style=\"color: nope\">tag</span>");
+    let error = parse_translation_with_config(&bad_tag, &source, &config)
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("Tagline"), "{error}");
+
+    let default_config = crate::utilities::cover_field_config::CoverFieldConfig::new();
+    let literal_title = source
+        .fields()
+        .iter()
+        .map(|field| MetadataField {
+            key: field.key.clone(),
+            value: if field.key == MetadataFieldKey::Title {
+                "**literal title".into()
+            } else {
+                field.value.clone()
+            },
+        })
+        .collect();
+    let literal_title = MetadataBundle::new(literal_title).unwrap();
+    assert!(
+        parse_translation_with_config(&render(&literal_title), &source, &default_config).is_ok(),
+        "fields with markdown off keep unmatched markup literal"
+    );
+}
+
+#[test]
+fn metadata_refresh_uses_effective_markdown_when_keeping_translations() {
+    let config = refresh_config();
+    let old_source = bundle_of(&[
+        (MetadataFieldKey::Blurb, "[justify] Old."),
+        (MetadataFieldKey::Cover("Tagline".into()), "[right] Old tag"),
+    ]);
+    let old_working = bundle_of(&[
+        (MetadataFieldKey::Blurb, "[center] Vechi tradus."),
+        (
+            MetadataFieldKey::Cover("Tagline".into()),
+            "[left] Tag translated",
+        ),
+    ]);
+    let new_source = bundle_of(&[
+        (MetadataFieldKey::Blurb, "[justify] New source."),
+        (MetadataFieldKey::Cover("Tagline".into()), "[right] New tag"),
+    ]);
+    let refresh =
+        merge_refresh_with_config(&old_source, &old_working, &new_source, &config).unwrap();
+    assert_eq!(refresh.working.blurb(), Some("[center] Vechi tradus."));
+    assert!(
+        refresh
+            .fields
+            .iter()
+            .any(|field| { field.key == MetadataFieldKey::Blurb && field.translation_kept })
+    );
+    assert_eq!(
+        refresh.working.cover_field("Tagline"),
+        Some("[right] New tag")
+    );
+    assert!(refresh.fields.iter().any(|field| {
+        field.key == MetadataFieldKey::Cover("Tagline".into()) && !field.translation_kept
+    }));
+}
+
+fn refresh_config() -> crate::utilities::cover_field_config::CoverFieldConfig {
+    crate::utilities::cover_field_config::parse_cover_fields(
+        "Tagline:\n  markdown: true\nBlurb:\n  markdown: false\n",
+    )
+    .unwrap()
+}

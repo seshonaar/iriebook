@@ -689,7 +689,7 @@ The Rider's Rebellion
 <p>When <code>metadata.yaml</code> has a valid ISBN, the paperback wrap also gets an ISBN barcode in the back cover's bottom-left corner. The <code>ISBN 978-…</code> line sits above the bars and the standard EAN digits below; the barcode sits on top of the blurb area. Both ISBN-10 and ISBN-13 work — an ISBN-10 is converted to its 978 ISBN-13 form. A missing or invalid ISBN simply leaves the corner empty, and the barcode never appears on the ebook front. The bundled starter already includes the slot; a custom design can bind an image field named <code>ISBNBarcode</code>.</p>
 
 <h3>Format the back-cover blurb</h3>
-<p>The blurb is the only cover field with rich-text markup today. Start a paragraph with one alignment tag:</p>
+<p>The blurb has rich-text markup enabled by default. Start a paragraph with one alignment tag:</p>
 <table>
     <thead><tr><th>Tag</th><th>Effect</th></tr></thead>
     <tbody>
@@ -700,6 +700,7 @@ The Rider's Rebellion
     </tbody>
 </table>
 <p>Without a tag, a paragraph is justified by default. Use <code>**bold**</code> and <code>*italic*</code> inside the blurb. Inline HTML sets colour, point size, and letter case: <code>&lt;span style="color: #fbc83c; font-size: 16pt; text-transform: uppercase"&gt;text&lt;/span&gt;</code>. Colour accepts <code>#rgb</code>, <code>#rrggbb</code>, or a common CSS colour name; size uses <code>pt</code>; <code>text-transform</code> accepts <code>none</code>, <code>uppercase</code>, <code>lowercase</code>, or <code>capitalize</code>. Spans nest, inherit, and combine with bold and italic. Press Enter to start a new paragraph; each paragraph is its own alignment unit. Let a justified paragraph wrap naturally instead of inserting hard line breaks. To print a literal tag, escape it with a backslash: <code>\[right]</code>, <code>\*</code>, or <code>\&lt;span</code>.</p>
+<p>Formatting is per cover field. Other standard and custom fields default to literal text; <code>cover.yaml</code> can enable <code>markdown: true</code> on any field and apply a field-level <code>style.text-transform</code> such as <code>uppercase</code> to the whole value, including metadata defaults. Inline <code>text-transform</code> spans override the field-level style and restore it when they close; fields with markdown off keep tags literal.</p>
 <div class="example-pair">
     <div class="source-card">
         <p class="example-label">Back-cover blurb</p>

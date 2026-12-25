@@ -8,20 +8,11 @@
 //! that Markdown accepts. The parser
 //! returns plain merge text plus byte ranges so a renderer can apply the
 //! formatting after a DesignCraft data merge. It knows nothing about field
-//! names; the enablement policy below decides which fields use the dialect.
+//! names; callers decide whether a field's effective markdown mode enables the
+//! dialect and pass any field-level base style into the parser.
 
-use crate::utilities::cover_style::TextTransform;
+use crate::utilities::cover_style::{CoverFieldStyle, TextTransform};
 use std::fmt;
-
-/// Merge fields that currently accept cover rich-text markup.
-///
-/// This is intentionally a policy list, not a parser branch. Adding another
-/// field later only needs an entry here once the design targets are understood.
-pub const RICH_TEXT_FIELDS: &[&str] = &["Blurb"];
-
-pub fn is_rich_text_field(field: &str) -> bool {
-    RICH_TEXT_FIELDS.contains(&field)
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParagraphAlignment {
@@ -109,6 +100,14 @@ impl std::error::Error for RichTextError {}
 
 /// Parse a cover field value into plain merge text and formatting ranges.
 pub fn parse(value: &str) -> Result<RichText, RichTextError> {
+    parse_with_style(value, &CoverFieldStyle::default())
+}
+
+/// Parse a cover field with its field-level base style applied to every
+/// character. Inline spans override the base and restore it when they close;
+/// paragraph alignment markers are syntax and are not transformed.
+pub fn parse_with_style(value: &str, style: &CoverFieldStyle) -> Result<RichText, RichTextError> {
+    let base_transform = style.text_transform.unwrap_or_default();
     let normalized = value.replace("\r\n", "\n").replace('\r', "\n");
     let mut plain = String::with_capacity(normalized.len());
     let mut paragraphs = Vec::new();
@@ -121,7 +120,7 @@ pub fn parse(value: &str) -> Result<RichText, RichTextError> {
         }
         let (alignment, content) = parse_alignment(raw_paragraph, number)?;
         let start_byte = plain.len();
-        parse_inline(content, number, &mut plain, &mut spans)?;
+        parse_inline(content, number, base_transform, &mut plain, &mut spans)?;
         paragraphs.push(RichTextParagraph {
             start_byte,
             end_byte: plain.len(),
@@ -182,6 +181,7 @@ enum SpanTag {
 fn parse_inline(
     text: &str,
     number: usize,
+    base_transform: TextTransform,
     plain: &mut String,
     spans: &mut Vec<RichTextSpan>,
 ) -> Result<(), RichTextError> {
@@ -191,7 +191,7 @@ fn parse_inline(
     let mut italic = false;
     let mut active_color: Option<String> = None;
     let mut active_size: Option<f64> = None;
-    let mut active_transform = TextTransform::None;
+    let mut active_transform = base_transform;
     let mut span_stack: Vec<(Option<String>, Option<f64>, TextTransform)> = Vec::new();
     let mut at_word_start = true;
     let mut run_start = plain.len();

@@ -67,6 +67,12 @@ impl CoverFieldFormatting {
             style: CoverFieldStyle::default(),
         }
     }
+
+    /// The effective rich-text mode. An active field style is only meaningful
+    /// with markup enabled, matching the configuration invariant.
+    pub fn uses_markdown(&self) -> bool {
+        self.markdown || self.style.has_active_transform()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

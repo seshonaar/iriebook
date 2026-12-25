@@ -344,3 +344,21 @@ fn custom_variables_cannot_shadow_standard_bindings() {
             .contains("reserved")
     );
 }
+
+#[test]
+fn effective_markdown_follows_field_default_and_active_style() {
+    assert!(!CoverFieldFormatting::default_for("Title").uses_markdown());
+    assert!(CoverFieldFormatting::default_for("Blurb").uses_markdown());
+    let styled = CoverFieldFormatting {
+        markdown: false,
+        style: CoverFieldStyle {
+            text_transform: Some(TextTransform::Uppercase),
+        },
+    };
+    assert!(
+        styled.uses_markdown(),
+        "an active field style requires rich-text parsing"
+    );
+    let config = parse_cover_fields("Blurb:\n  markdown: false\n").unwrap();
+    assert!(!config.resolved_formatting("Blurb").uses_markdown());
+}

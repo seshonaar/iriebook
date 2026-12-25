@@ -164,5 +164,8 @@ mod tests {
         assert!(html.contains("text-transform"));
         assert!(html.contains("color: #fbc83c"));
         assert!(html.contains("justified by default") || html.contains("justified"));
+        assert!(html.contains("rich-text markup enabled by default"));
+        assert!(html.contains("Formatting is per cover field"));
+        assert!(html.contains("style.text-transform"));
     }
 }

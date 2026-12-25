@@ -10,7 +10,9 @@
 //! fields, so a typo cannot silently write to the wrong file. Values are kept
 //! verbatim, including the blurb's `[left]`/`[justify]`/`**bold**` dialect.
 
-use crate::utilities::cover_field_config::validate_cover_field_name;
+use crate::utilities::cover_field_config::{
+    CoverFieldConfig, CoverFieldFormatting, validate_cover_field_name,
+};
 use crate::utilities::cover_rich_text;
 use anyhow::{Result, bail, ensure};
 use std::fmt;
@@ -253,6 +255,16 @@ fn finish_value(lines: &[&str]) -> String {
 /// Parse the translator's document and require exactly the source fields in
 /// the source order. Returns the typed values ready to write back.
 pub fn parse_translation(text: &str, source: &MetadataBundle) -> Result<MetadataBundle> {
+    parse_translation_with_config(text, source, &CoverFieldConfig::new())
+}
+
+/// Parse a translation and validate every markdown-enabled field with the
+/// same effective formatting the cover renderer uses.
+pub fn parse_translation_with_config(
+    text: &str,
+    source: &MetadataBundle,
+    config: &CoverFieldConfig,
+) -> Result<MetadataBundle> {
     let translated = parse(text)?;
     ensure!(
         translated.keys().eq(source.keys()),
@@ -265,27 +277,54 @@ pub fn parse_translation(text: &str, source: &MetadataBundle) -> Result<Metadata
             original.key
         );
     }
-    validate_blurb(source, &translated)?;
+    validate_formatting(source, &translated, config)?;
     Ok(translated)
 }
 
-fn validate_blurb(source: &MetadataBundle, translated: &MetadataBundle) -> Result<()> {
-    let Some(source_blurb) = source.blurb() else {
-        return Ok(());
-    };
-    let translated_blurb = translated
-        .blurb()
-        .ok_or_else(|| anyhow::anyhow!("The blurb is missing from the translated metadata"))?;
-    cover_rich_text::parse(translated_blurb)
-        .map_err(|error| anyhow::anyhow!("Back-cover blurb: {error}"))?;
-    let expected = bracket_tokens(source_blurb);
-    let actual = bracket_tokens(translated_blurb);
-    ensure!(
-        expected == actual,
-        "Back-cover blurb must keep the square-bracket markers unchanged; expected {} but found {}",
-        render_tokens(&expected),
-        render_tokens(&actual)
-    );
+fn cover_field_name(key: &MetadataFieldKey) -> Option<&str> {
+    match key {
+        MetadataFieldKey::Title => Some("Title"),
+        MetadataFieldKey::Author => Some("Author"),
+        MetadataFieldKey::Series => Some("Series"),
+        MetadataFieldKey::Blurb => Some("Blurb"),
+        MetadataFieldKey::Cover(name) => Some(name.as_str()),
+        MetadataFieldKey::Rights
+        | MetadataFieldKey::PreviousBooksHeading
+        | MetadataFieldKey::Copyright => None,
+    }
+}
+
+fn field_formatting(
+    key: &MetadataFieldKey,
+    config: &CoverFieldConfig,
+) -> Option<CoverFieldFormatting> {
+    cover_field_name(key).map(|name| config.resolved_formatting(name))
+}
+
+fn validate_formatting(
+    source: &MetadataBundle,
+    translated: &MetadataBundle,
+    config: &CoverFieldConfig,
+) -> Result<()> {
+    for (original, current) in source.fields().iter().zip(&translated.fields) {
+        let Some(formatting) = field_formatting(&original.key, config) else {
+            continue;
+        };
+        if !formatting.uses_markdown() {
+            continue;
+        }
+        cover_rich_text::parse_with_style(&current.value, &formatting.style)
+            .map_err(|error| anyhow::anyhow!("{}: {error}", original.key))?;
+        let expected = bracket_tokens(&original.value);
+        let actual = bracket_tokens(&current.value);
+        ensure!(
+            expected == actual,
+            "{} must keep the square-bracket markers unchanged; expected {} but found {}",
+            original.key,
+            render_tokens(&expected),
+            render_tokens(&actual)
+        );
+    }
     Ok(())
 }
 
@@ -335,6 +374,22 @@ pub fn merge_refresh(
     old_working: &MetadataBundle,
     new_source: &MetadataBundle,
 ) -> Result<MetadataRefresh> {
+    merge_refresh_with_config(
+        old_source,
+        old_working,
+        new_source,
+        &CoverFieldConfig::new(),
+    )
+}
+
+/// Rebase a metadata draft using the same effective per-field formatting for
+/// compatibility and validation as acceptance.
+pub fn merge_refresh_with_config(
+    old_source: &MetadataBundle,
+    old_working: &MetadataBundle,
+    new_source: &MetadataBundle,
+    config: &CoverFieldConfig,
+) -> Result<MetadataRefresh> {
     let mut merged = Vec::new();
     let mut changes = Vec::new();
     for field in new_source.fields() {
@@ -363,8 +418,12 @@ pub fn merge_refresh(
                 let was_translated =
                     old_working_value.is_some_and(|value| value != old_source_value);
                 let (value, translation_kept) = if was_translated
-                    && translation_compatible(&field.key, &field.value, old_working_value.unwrap())
-                {
+                    && translation_compatible(
+                        &field.key,
+                        &field.value,
+                        old_working_value.unwrap(),
+                        config,
+                    ) {
                     (old_working_value.unwrap().to_owned(), true)
                 } else {
                     (field.value.clone(), false)
@@ -396,7 +455,7 @@ pub fn merge_refresh(
     }
     let working = MetadataBundle::new(merged)?;
     // The merged draft must satisfy the same rules as any translated draft.
-    parse_translation(&render(&working), new_source)?;
+    parse_translation_with_config(&render(&working), new_source, config)?;
     Ok(MetadataRefresh {
         source: new_source.clone(),
         working,
@@ -404,19 +463,26 @@ pub fn merge_refresh(
     })
 }
 
-fn translation_compatible(key: &MetadataFieldKey, new_source: &str, candidate: &str) -> bool {
+fn translation_compatible(
+    key: &MetadataFieldKey,
+    new_source: &str,
+    candidate: &str,
+    config: &CoverFieldConfig,
+) -> bool {
     if new_source.trim().is_empty() {
         return true;
     }
     if candidate.trim().is_empty() {
         return false;
     }
-    if matches!(key, MetadataFieldKey::Blurb) {
-        cover_rich_text::parse(candidate).is_ok()
-            && bracket_tokens(candidate) == bracket_tokens(new_source)
-    } else {
-        true
+    let Some(formatting) = field_formatting(key, config) else {
+        return true;
+    };
+    if !formatting.uses_markdown() {
+        return true;
     }
+    cover_rich_text::parse_with_style(candidate, &formatting.style).is_ok()
+        && bracket_tokens(candidate) == bracket_tokens(new_source)
 }
 
 /// Unescaped `[...]` tokens in document order. The blurb dialect only gives

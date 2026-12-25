@@ -209,7 +209,13 @@ impl EditorialDraftManager {
         )?)?;
         let old_working =
             translation_metadata::parse(&EditorialStore::read_snapshot(edition, &draft.text)?)?;
-        translation_metadata::merge_refresh(&old_source, &old_working, &upstream)
+        let config = metadata_files::cover_config(edition)?;
+        translation_metadata::merge_refresh_with_config(
+            &old_source,
+            &old_working,
+            &upstream,
+            &config,
+        )
     }
 
     /// Explicitly rebase the metadata source on the original book. Working
@@ -480,7 +486,7 @@ impl EditorialDraftManager {
         );
         let source_text = EditorialStore::read_snapshot(edition, &metadata.source)?;
         let source = translation_metadata::parse(&source_text)?;
-        let translated = translation_metadata::parse_translation(&text, &source)?;
+        let translated = metadata_files::validate_translation(edition, &text, &source)?;
         let previous = metadata_conflict_baseline(edition, metadata, &source)?;
         metadata_files::apply(edition, &source, &translated, previous.as_ref())?;
 

@@ -285,7 +285,7 @@ impl EditorialManager {
         let source_text = EditorialStore::read_snapshot(edition, &metadata.source)?;
         let source = translation_metadata::parse(&source_text)?;
         let working_text = EditorialStore::read_snapshot(edition, &metadata.working)?;
-        let translated = translation_metadata::parse_translation(&working_text, &source)?;
+        let translated = metadata_files::validate_translation(edition, &working_text, &source)?;
         let previous = metadata_conflict_baseline(edition, metadata, &source)?;
         Ok((source, translated, previous))
     }
