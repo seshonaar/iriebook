@@ -16,10 +16,14 @@ fn pdf_header_scales_default_images_to_fit_in_both_directions() {
     .unwrap();
     let include = fs::read_to_string(include_path).unwrap();
 
+    assert!(
+        include.contains("\\providecommand*\\pandocbounded"),
+        "header must define a fallback because Pandoc omits \\pandocbounded when a document has no images"
+    );
     assert!(include.contains("\\renewcommand*\\pandocbounded"));
     assert!(include.contains("\\Gscale@div\\@tempa{\\textheight}"));
     assert!(include.contains("\\Gscale@div\\@tempb{\\linewidth}"));
-    assert!(include.contains("\\scalebox{\\@tempa}{\\usebox\\pandoc@box}"));
+    assert!(include.contains("\\scalebox{\\@tempa}{\\usebox\\iriePandocImageBox}"));
     assert!(
         !include.contains("\\ifdim\\@tempa\\p@<\\p@"),
         "default image fit must scale up smaller images as well as shrink larger ones"

@@ -418,12 +418,14 @@ fn write_pdf_latex_header(
 \usepackage{{eso-pic}}
 
 \makeatletter
+\newsavebox\iriePandocImageBox
+\providecommand*\pandocbounded[1]{{}}%
 \renewcommand*\pandocbounded[1]{{%
-  \sbox\pandoc@box{{#1}}%
-  \Gscale@div\@tempa{{\textheight}}{{\dimexpr\ht\pandoc@box+\dp\pandoc@box\relax}}%
-  \Gscale@div\@tempb{{\linewidth}}{{\wd\pandoc@box}}%
+  \sbox\iriePandocImageBox{{#1}}%
+  \Gscale@div\@tempa{{\textheight}}{{\dimexpr\ht\iriePandocImageBox+\dp\iriePandocImageBox\relax}}%
+  \Gscale@div\@tempb{{\linewidth}}{{\wd\iriePandocImageBox}}%
   \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
-  \scalebox{{\@tempa}}{{\usebox\pandoc@box}}%
+  \scalebox{{\@tempa}}{{\usebox\iriePandocImageBox}}%
 }}
 \makeatother
 
