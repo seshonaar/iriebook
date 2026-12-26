@@ -96,7 +96,7 @@ active book folder's `images/` directory.
       placement:
         slot: before-chapter
         chapter: 2
-        title: Prologue
+        title: Chapter 1
   ```
 
   `chapter` is the 1-based position among published chapters and `title` is a snapshot of
