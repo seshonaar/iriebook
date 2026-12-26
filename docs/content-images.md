@@ -63,8 +63,10 @@ manuscript, `blurb.md`, or `copyright.txt`.
   share a basename are rejected before any file is written.
 - When a selected filename already exists in `images/`, the tab prompts for that conflict
   with **Overwrite** or **Skip**. The **Apply to all** checkbox applies the chosen action
-  to the current and all remaining conflicts. No files are written until every conflict has
-  an explicit choice; cancelling writes nothing.
+  to the current and all remaining conflicts. Decisions are accepted only for selected
+  files whose destination already exists; a decision for a non-conflicting file is rejected
+  before any writes. No files are written until every conflict has an explicit choice;
+  cancelling writes nothing.
 - Overwriting replaces the existing regular file with the selected file's bytes. Skipping
   keeps the existing file. Selecting a file that already lives in the same destination
   does not rewrite or truncate itself.
