@@ -90,6 +90,7 @@ describe("App Content images tab acceptance", () => {
               description: null,
               width: null,
               height: null,
+              anchor: null,
               page_break: false,
             },
             syntax: "[IMAGE: images/map.png]",

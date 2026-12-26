@@ -29,6 +29,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   description: null,
   width: null,
   height: null,
+  anchor: null,
   page_break: false,
 };
 

@@ -718,7 +718,7 @@ fn page_break_pdf_respects_dimensions_and_bounded_default_fit() {
 }
 
 #[test]
-fn epub_ignores_page_break_and_keeps_normal_reflowable_image_layout() {
+fn epub_ignores_page_break_and_anchor_and_keeps_normal_reflowable_image_layout() {
     let temp = TempDir::new().unwrap();
     let root = temp.path();
     let map_color = [220, 30, 30];
@@ -741,9 +741,9 @@ After text.
 
 Before intro.
 
-![The old city](images/map.png){width=60% .page-break}
+![The old city](images/map.png){width=60% anchor=top-left .page-break}
 
-Inline before INLINE-BEFORE ![Inline map](images/inline.png){width=50% .page-break} inline after INLINE-AFTER.
+Inline before INLINE-BEFORE ![Inline map](images/inline.png){width=50% anchor=bottom-right .page-break} inline after INLINE-AFTER.
 
 After text.
 ";
@@ -789,8 +789,8 @@ After text.
         );
         let css = String::from_utf8(entries_with[name].clone()).unwrap();
         assert!(
-            !css.contains(".page-break"),
-            "EPUB CSS must not target .page-break: {css}"
+            !css.contains(".page-break") && !css.contains("data-anchor"),
+            "EPUB CSS must not target .page-break or the inert anchor attribute: {css}"
         );
     }
 
@@ -798,10 +798,13 @@ After text.
     for name in &with_names {
         let with_content = String::from_utf8(entries_with[name].clone()).unwrap();
         let without_content = String::from_utf8(entries_without[name].clone()).unwrap();
+        let normalized = with_content
+            .replace(" class=\"page-break\"", "")
+            .replace(" data-anchor=\"top-left\"", "")
+            .replace(" data-anchor=\"bottom-right\"", "");
         assert_eq!(
-            with_content.replace(" class=\"page-break\"", ""),
-            without_content,
-            "EPUB content {name} may differ only by the inert class token, with no page-break structure or styling"
+            normalized, without_content,
+            "EPUB content {name} may differ only by inert class/anchor tokens, with no page-break structure or styling"
         );
         if with_content.contains("Before intro.") {
             content_name = Some(name.clone());
@@ -824,9 +827,10 @@ After text.
     );
     assert!(
         content.contains("class=\"page-break\"")
+            && content.contains("data-anchor=\"top-left\"")
             && content.contains("style=\"width:60.0%\"")
             && content.contains("alt=\"The old city\""),
-        "image keeps its normal style/alt attributes: {content}"
+        "image keeps its normal style/alt attributes with inert anchor metadata: {content}"
     );
     assert!(
         !content.contains("clearpage")
@@ -851,5 +855,371 @@ After text.
         inline_paragraph.contains("style=\"width:50.0%\"")
             && inline_paragraph.contains("alt=\"Inline map\""),
         "inline image keeps its normal attributes: {inline_paragraph}"
+    );
+}
+
+fn dark_bounds(image: &RgbImage) -> Option<Bounds> {
+    let mut min_x = f64::INFINITY;
+    let mut max_x = f64::NEG_INFINITY;
+    let mut min_y = f64::INFINITY;
+    let mut max_y = f64::NEG_INFINITY;
+    let mut count = 0usize;
+    for y in 0..image.height() {
+        for x in 0..image.width() {
+            let [r, g, b] = image.get_pixel(x, y).0;
+            if r < 160 && g < 160 && b < 160 {
+                let x = f64::from(x) + 0.5;
+                let y = f64::from(y) + 0.5;
+                min_x = min_x.min(x);
+                max_x = max_x.max(x);
+                min_y = min_y.min(y);
+                max_y = max_y.max(y);
+                count += 1;
+            }
+        }
+    }
+    (count > 10).then_some(Bounds {
+        left: min_x,
+        right: max_x,
+        top: min_y,
+        bottom: max_y,
+    })
+}
+
+fn union_bounds(first: &Bounds, second: &Bounds) -> Bounds {
+    Bounds {
+        left: first.left.min(second.left),
+        right: first.right.max(second.right),
+        top: first.top.min(second.top),
+        bottom: first.bottom.max(second.bottom),
+    }
+}
+
+fn printable_text_bounds(raster: &RgbImage, page_index_zero_based: usize) -> Bounds {
+    let page_number = page_index_zero_based + 1;
+    let (left_margin_cm, right_margin_cm) = if page_number % 2 == 1 {
+        (INNER_MARGIN_CM, OUTER_MARGIN_CM)
+    } else {
+        (OUTER_MARGIN_CM, INNER_MARGIN_CM)
+    };
+    let scale_x = f64::from(raster.width()) / PAGE_WIDTH_PT;
+    let scale_y = f64::from(raster.height()) / PAGE_HEIGHT_PT;
+    Bounds {
+        left: cm_to_pt(left_margin_cm) * scale_x,
+        right: (PAGE_WIDTH_PT - cm_to_pt(right_margin_cm)) * scale_x,
+        top: cm_to_pt(TOP_MARGIN_CM) * scale_y,
+        bottom: (PAGE_HEIGHT_PT - cm_to_pt(BOTTOM_MARGIN_CM)) * scale_y,
+    }
+}
+
+fn assert_px_close(actual: f64, expected: f64, tolerance: f64, label: &str) {
+    assert!(
+        (actual - expected).abs() <= tolerance,
+        "{label}: expected {expected:.2}px, got {actual:.2}px (tolerance {tolerance:.2}px)"
+    );
+}
+
+#[test]
+fn page_break_pdf_anchor_grid_positions_block_and_aligns_caption() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let map_color = [220, 30, 30];
+    let inline_color = [30, 60, 220];
+    let nobreak_color = [30, 170, 60];
+    write_image(&root.join("images/map.png"), 400, 200, map_color);
+    write_image(&root.join("images/inline.png"), 400, 200, inline_color);
+    write_image(&root.join("images/small.png"), 100, 50, nobreak_color);
+
+    let anchors = [
+        ("Anchor top-left", "top-left", "left", "top"),
+        ("Anchor top-center", "top-center", "center", "top"),
+        ("Anchor top-right", "top-right", "right", "top"),
+        ("Anchor middle-left", "middle-left", "left", "middle"),
+        ("Anchor center", "center", "center", "middle"),
+        ("Anchor middle-right", "middle-right", "right", "middle"),
+        ("Anchor bottom-left", "bottom-left", "left", "bottom"),
+        ("Anchor bottom-center", "bottom-center", "center", "bottom"),
+        ("Anchor bottom-right", "bottom-right", "right", "bottom"),
+    ];
+    let mut markdown = String::new();
+    for (caption, token, _, _) in anchors {
+        markdown.push_str(&format!(
+            "![{caption}](images/map.png){{width=70% anchor={token} .page-break}}\n\n"
+        ));
+    }
+    markdown
+        .push_str("![Unknown anchor](images/map.png){width=70% anchor=diagonal .page-break}\n\n");
+    markdown.push_str(
+        "Inline before INLINE-BEFORE ![Inline anchored](images/inline.png){width=50% anchor=bottom-right .page-break} inline after INLINE-AFTER.\n\n",
+    );
+    markdown.push_str(
+        "No-break before NOBREAK-BEFORE ![No break](images/small.png){anchor=top-left} NOBREAK-AFTER.\n",
+    );
+
+    let pdf = convert_to_pdf(root, &markdown);
+    let pages = pdf_pages_text(&pdf);
+    let tol = 5.0;
+
+    let mut anchor_bounds = Vec::new();
+    let mut last_page = 0usize;
+    for (index, (caption, token, horizontal, vertical)) in anchors.iter().enumerate() {
+        let page_index = page_index_containing(&pages, caption);
+        if index == 0 {
+            assert_eq!(
+                page_index, 1,
+                "first anchored figure follows the title page: {pages:#?}"
+            );
+        } else {
+            assert_eq!(
+                page_index,
+                last_page + 1,
+                "anchored figure {token:?} must have its own consecutive page without blanks: {pages:#?}"
+            );
+        }
+        for (other_caption, _, _, _) in anchors {
+            if other_caption != *caption {
+                assert!(
+                    !pages[page_index].contains(other_caption),
+                    "page for {token:?} must contain only its own caption: {:?}",
+                    pages[page_index]
+                );
+            }
+        }
+        assert!(!pages[page_index].contains("Unknown anchor"));
+        assert!(!pages[page_index].contains("INLINE-BEFORE"));
+        assert!(!pages[page_index].contains("NOBREAK-BEFORE"));
+
+        let raster = rasterize_page(root, &pdf, page_index + 1);
+        let image = color_bounds(&raster, map_color).unwrap_or_else(|| {
+            panic!(
+                "missing image pixels for anchor {token:?} on page {}",
+                page_index + 1
+            )
+        });
+        let caption_bounds = dark_bounds(&raster).unwrap_or_else(|| {
+            panic!(
+                "missing caption ink for anchor {token:?} on page {}",
+                page_index + 1
+            )
+        });
+        assert!(
+            caption_bounds.top > image.bottom,
+            "{token:?}: caption must render below the image (image bottom {:.1}, caption top {:.1})",
+            image.bottom,
+            caption_bounds.top
+        );
+        let block = union_bounds(&image, &caption_bounds);
+        let printable = printable_text_bounds(&raster, page_index);
+        assert!(
+            block.left >= printable.left - tol
+                && block.right <= printable.right + tol
+                && block.top >= printable.top - tol
+                && block.bottom <= printable.bottom + tol,
+            "{token:?}: block {block:?} must stay inside printable text area {printable:?}"
+        );
+        match *horizontal {
+            "left" => assert_px_close(
+                block.left,
+                printable.left,
+                tol,
+                &format!("{token} block left"),
+            ),
+            "center" => assert_px_close(
+                block.center_x(),
+                (printable.left + printable.right) / 2.0,
+                tol,
+                &format!("{token} block horizontal center"),
+            ),
+            "right" => assert_px_close(
+                block.right,
+                printable.right,
+                tol,
+                &format!("{token} block right"),
+            ),
+            other => panic!("unexpected horizontal {other}"),
+        }
+        match *vertical {
+            "top" => assert_px_close(block.top, printable.top, tol, &format!("{token} block top")),
+            "middle" => assert_px_close(
+                block.center_y(),
+                (printable.top + printable.bottom) / 2.0,
+                tol,
+                &format!("{token} block vertical center"),
+            ),
+            "bottom" => assert_px_close(
+                block.bottom,
+                printable.bottom,
+                tol,
+                &format!("{token} block bottom"),
+            ),
+            other => panic!("unexpected vertical {other}"),
+        }
+        assert!(
+            caption_bounds.width() < image.width() - 5.0,
+            "{token:?}: caption must be narrower than image to verify its alignment: caption {:.1}px image {:.1}px",
+            caption_bounds.width(),
+            image.width()
+        );
+        match *horizontal {
+            "left" => {
+                assert_px_close(
+                    caption_bounds.left,
+                    image.left,
+                    tol,
+                    &format!("{token} left-aligned caption"),
+                );
+                assert!(caption_bounds.right <= image.right + tol);
+            }
+            "center" => {
+                assert_px_close(
+                    caption_bounds.center_x(),
+                    image.center_x(),
+                    tol,
+                    &format!("{token} centered caption"),
+                );
+                assert!(caption_bounds.left > image.left + 5.0);
+                assert!(caption_bounds.right < image.right - 5.0);
+            }
+            "right" => {
+                assert_px_close(
+                    caption_bounds.right,
+                    image.right,
+                    tol,
+                    &format!("{token} right-aligned caption"),
+                );
+                assert!(caption_bounds.left >= image.left - tol);
+            }
+            other => panic!("unexpected horizontal {other}"),
+        }
+        anchor_bounds.push((token.to_string(), block));
+        last_page = page_index;
+    }
+
+    let unknown_page = page_index_containing(&pages, "Unknown anchor");
+    assert_eq!(
+        unknown_page,
+        last_page + 1,
+        "unknown-anchor figure must occupy the next isolated page: {pages:#?}"
+    );
+    let unknown_raster = rasterize_page(root, &pdf, unknown_page + 1);
+    let unknown_image = color_bounds(&unknown_raster, map_color).expect("unknown anchor image");
+    let unknown_caption = dark_bounds(&unknown_raster).expect("unknown anchor caption");
+    let unknown_block = union_bounds(&unknown_image, &unknown_caption);
+    let center_block = anchor_bounds
+        .iter()
+        .find(|(token, _)| token == "center")
+        .map(|(_, bounds)| bounds)
+        .expect("center anchor measurements");
+    let unknown_printable = printable_text_bounds(&unknown_raster, unknown_page);
+    assert_px_close(
+        unknown_block.width(),
+        center_block.width(),
+        tol,
+        "unknown anchor keeps the centered block dimensions",
+    );
+    assert_px_close(
+        unknown_block.center_x(),
+        (unknown_printable.left + unknown_printable.right) / 2.0,
+        tol,
+        "unknown anchor falls back to horizontally centered block",
+    );
+    assert_px_close(
+        unknown_block.center_y(),
+        (unknown_printable.top + unknown_printable.bottom) / 2.0,
+        tol,
+        "unknown anchor falls back to vertically centered block",
+    );
+    assert!(
+        unknown_caption.top > unknown_image.bottom,
+        "unknown anchor caption stays below the image"
+    );
+    assert_px_close(
+        unknown_caption.center_x(),
+        unknown_image.center_x(),
+        tol,
+        "unknown anchor caption is centered",
+    );
+
+    let inline_before = page_index_containing(&pages, "INLINE-BEFORE");
+    assert_eq!(
+        inline_before,
+        unknown_page + 1,
+        "inline preceding text starts after the last standalone figure: {pages:#?}"
+    );
+    assert!(
+        !pages[inline_before].contains("INLINE-AFTER")
+            && !pages[inline_before].contains("NOBREAK-BEFORE"),
+        "inline preceding text ends before the anchored image page: {:?}",
+        pages[inline_before]
+    );
+    let inline_page = inline_before + 1;
+    let inline_after = page_index_containing(&pages, "INLINE-AFTER");
+    assert_eq!(
+        inline_after,
+        inline_page + 1,
+        "inline text after the anchored image resumes on the next page: {pages:#?}"
+    );
+    assert!(
+        pages[inline_page].is_empty(),
+        "inline anchored image must be alone without text: {:?}",
+        pages[inline_page]
+    );
+    let inline_raster = rasterize_page(root, &pdf, inline_page + 1);
+    let inline_bounds = color_bounds(&inline_raster, inline_color).expect("inline image bounds");
+    let inline_printable = printable_text_bounds(&inline_raster, inline_page);
+    assert!(
+        dark_bounds(&inline_raster).is_none(),
+        "inline image page has no caption or other text"
+    );
+    assert_px_close(
+        inline_bounds.right,
+        inline_printable.right,
+        tol,
+        "inline bottom-right anchor right edge",
+    );
+    assert_px_close(
+        inline_bounds.bottom,
+        inline_printable.bottom,
+        tol,
+        "inline bottom-right anchor bottom edge",
+    );
+    assert!(inline_bounds.left >= inline_printable.left - tol);
+    assert!(inline_bounds.top >= inline_printable.top - tol);
+    for page in [inline_before, inline_after] {
+        let raster = rasterize_page(root, &pdf, page + 1);
+        assert!(
+            color_bounds(&raster, inline_color).is_none(),
+            "inline image must not appear on page {}",
+            page + 1
+        );
+    }
+
+    let nobreak_page = page_index_containing(&pages, "NOBREAK-BEFORE");
+    assert_eq!(
+        nobreak_page, inline_after,
+        "anchor without .page-break stays in normal flow on the text page: {pages:#?}"
+    );
+    assert!(
+        pages[nobreak_page].contains("NOBREAK-AFTER")
+            && pages[nobreak_page].contains("INLINE-AFTER"),
+        "no-break anchor text remains together without isolation: {:?}",
+        pages[nobreak_page]
+    );
+    assert_eq!(
+        pages.len(),
+        nobreak_page + 1,
+        "no-break anchor must not add a trailing isolated page: {pages:#?}"
+    );
+    let nobreak_raster = rasterize_page(root, &pdf, nobreak_page + 1);
+    assert!(
+        color_bounds(&nobreak_raster, nobreak_color).is_some(),
+        "anchor without .page-break still renders its normal inline image"
+    );
+    assert!(
+        pages
+            .iter()
+            .enumerate()
+            .all(|(index, page)| index == inline_page || !page.is_empty()),
+        "no unexpected blank page may be inserted: {pages:#?}"
     );
 }

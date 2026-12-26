@@ -79,6 +79,7 @@ function row(
       description: null,
       width: null,
       height: null,
+      anchor: null,
       page_break: false,
     },
     syntax: `[IMAGE: ${relative}]`,

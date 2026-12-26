@@ -70,6 +70,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   description: null,
   width: null,
   height: null,
+  anchor: null,
   page_break: false,
 };
 
@@ -77,6 +78,7 @@ const storedLayout: ContentImageLayoutSettings = {
   description: "The old city",
   width: "60%",
   height: "2in",
+  anchor: "top-left",
   page_break: true,
 };
 
@@ -166,6 +168,7 @@ describe("Content images layout acceptance", () => {
               description: "Old map",
               width: "50%",
               height: null,
+              anchor: null,
               page_break: false,
             },
             syntax: "[CORE-STORED-SYNTAX]",
@@ -182,6 +185,7 @@ describe("Content images layout acceptance", () => {
               description: "The old city",
               width: "60%",
               height: "2in",
+              anchor: null,
               page_break: true,
             },
             syntax: coreSentinel,
@@ -198,6 +202,12 @@ describe("Content images layout acceptance", () => {
     );
     const dialog = await screen.findByTestId("content-image-attributes-dialog");
     expect(dialog).toHaveAttribute("data-image", "images/map.png");
+    expect(
+      within(dialog).queryByText("contentImages.attributesDialog.description")
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).queryByText(/Set the Google Docs directive for/)
+    ).not.toBeInTheDocument();
 
     const description = within(dialog).getByLabelText(
       "contentImages.attributesDialog.descriptionLabel"
@@ -235,6 +245,7 @@ describe("Content images layout acceptance", () => {
           description: "  The old city  ",
           width: " 60% ",
           height: "2IN",
+          anchor: "center",
           page_break: true,
         }
       )
@@ -345,7 +356,7 @@ describe("Content images layout acceptance", () => {
       expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
         "/library/alpha/manuscript.md",
         "images/map.png",
-        { description: "", width: "", height: "", page_break: false }
+        { description: "", width: "", height: "", anchor: "center", page_break: false }
       )
     );
     await waitFor(() =>
@@ -438,6 +449,7 @@ describe("Content images layout acceptance", () => {
           description: "Bad]text",
           width: "wide",
           height: "2IN",
+          anchor: "center",
           page_break: true,
         }
       )
@@ -504,7 +516,7 @@ describe("Content images layout acceptance", () => {
     expect(mockedCommands.contentImagesSaveLayout).toHaveBeenLastCalledWith(
       "/library/alpha/manuscript.md",
       "images/map.png",
-      { description: "Map", width: "", height: "", page_break: false }
+      { description: "Map", width: "", height: "", anchor: "center", page_break: false }
     );
   });
 
@@ -517,6 +529,7 @@ describe("Content images layout acceptance", () => {
               description: "Old",
               width: null,
               height: null,
+              anchor: null,
               page_break: false,
             },
             syntax: "[CORE-OLD]",
@@ -555,7 +568,7 @@ describe("Content images layout acceptance", () => {
       expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
         "/library/alpha/manuscript.md",
         "images/map.png",
-        { description: "New", width: "80%", height: "", page_break: false }
+        { description: "New", width: "80%", height: "", anchor: "center", page_break: false }
       )
     );
 
@@ -604,6 +617,7 @@ describe("Content images layout acceptance", () => {
               description: "New",
               width: "80%",
               height: null,
+              anchor: null,
               page_break: false,
             },
             syntax: sentinel,
@@ -649,6 +663,7 @@ describe("Content images layout acceptance", () => {
       description: "Photo",
       width: "50%",
       height: null,
+      anchor: "top-left",
       page_break: true,
     };
     mockedCommands.contentImagesState.mockResolvedValue(
@@ -659,7 +674,13 @@ describe("Content images layout acceptance", () => {
             syntax: "[CORE-NESTED-PHOTO]",
           }),
           row("images/chart.png", {
-            layout: { description: "Chart", width: null, height: null, page_break: false },
+            layout: {
+              description: "Chart",
+              width: null,
+              height: null,
+              anchor: null,
+              page_break: false,
+            },
             syntax: "[CORE-CHART]",
           }),
         ])
@@ -673,7 +694,13 @@ describe("Content images layout acceptance", () => {
             syntax: "[CORE-MOVED-PORTRAIT]",
           }),
           row("images/chart.png", {
-            layout: { description: "Chart", width: null, height: null, page_break: false },
+            layout: {
+              description: "Chart",
+              width: null,
+              height: null,
+              anchor: null,
+              page_break: false,
+            },
             syntax: "[CORE-CHART]",
           }),
         ])
@@ -683,7 +710,13 @@ describe("Content images layout acceptance", () => {
       ok(
         catalog([
           row("images/chart.png", {
-            layout: { description: "Chart", width: null, height: null, page_break: false },
+            layout: {
+              description: "Chart",
+              width: null,
+              height: null,
+              anchor: null,
+              page_break: false,
+            },
             syntax: "[CORE-CHART]",
           }),
         ])
@@ -730,6 +763,9 @@ describe("Content images layout acceptance", () => {
     ).toHaveValue("50%");
     expect(
       within(dialog).getByTestId("content-image-attributes-page-break")
+    ).toBeChecked();
+    expect(
+      within(dialog).getByTestId("content-image-anchor-top-left")
     ).toBeChecked();
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-cancel")

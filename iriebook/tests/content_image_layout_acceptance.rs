@@ -11,7 +11,7 @@ use iriebook::engines::{
 };
 use iriebook::utilities::content_image_layout::{
     CONTENT_IMAGE_PAGE_BREAK_CLASS, CONTENT_IMAGES_MANIFEST_FILE, CONTENT_IMAGES_MANIFEST_VERSION,
-    ContentImageLayoutSettings, format_content_image_layout_manifest,
+    ContentImageAnchor, ContentImageLayoutSettings, format_content_image_layout_manifest,
     parse_content_image_layout_manifest,
 };
 use std::collections::BTreeMap;
@@ -26,6 +26,7 @@ fn settings(
         description: description.map(str::to_string),
         width: width.map(str::to_string),
         height: height.map(str::to_string),
+        anchor: None,
         page_break,
     }
 }
@@ -268,4 +269,215 @@ fn core_formatting_orders_description_dimensions_then_page_break_class() {
             expected
         );
     }
+}
+
+fn anchored(
+    description: Option<&str>,
+    width: Option<&str>,
+    height: Option<&str>,
+    anchor: ContentImageAnchor,
+    page_break: bool,
+) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        anchor: Some(anchor),
+        ..settings(description, width, height, page_break)
+    }
+}
+
+#[test]
+fn page_anchor_vocabulary_normalizes_requires_page_break_and_omits_center() {
+    let anchors = [
+        (ContentImageAnchor::TopLeft, "top-left"),
+        (ContentImageAnchor::TopCenter, "top-center"),
+        (ContentImageAnchor::TopRight, "top-right"),
+        (ContentImageAnchor::MiddleLeft, "middle-left"),
+        (ContentImageAnchor::Center, "center"),
+        (ContentImageAnchor::MiddleRight, "middle-right"),
+        (ContentImageAnchor::BottomLeft, "bottom-left"),
+        (ContentImageAnchor::BottomCenter, "bottom-center"),
+        (ContentImageAnchor::BottomRight, "bottom-right"),
+    ];
+    for (anchor, expected) in anchors {
+        assert_eq!(anchor.as_str(), expected);
+        let yaml = serde_yaml::to_string(&anchor).unwrap();
+        assert_eq!(yaml.trim(), expected);
+        assert_eq!(
+            serde_yaml::from_str::<ContentImageAnchor>(expected).unwrap(),
+            anchor
+        );
+    }
+
+    for (anchor, expected) in anchors {
+        let normalized = anchored(None, None, None, anchor, true)
+            .normalized()
+            .unwrap();
+        if anchor == ContentImageAnchor::Center {
+            assert_eq!(normalized.anchor, None, "default center anchor is omitted");
+        } else {
+            assert_eq!(normalized.anchor, Some(anchor));
+            assert!(!normalized.is_empty());
+        }
+    }
+
+    assert!(
+        anchored(None, None, None, ContentImageAnchor::Center, false)
+            .normalized()
+            .unwrap()
+            .is_empty(),
+        "center without page break carries no layout choice"
+    );
+    for (anchor, _) in anchors {
+        if anchor == ContentImageAnchor::Center {
+            continue;
+        }
+        let error = anchored(None, None, None, anchor, false)
+            .normalized()
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("anchor"), "{anchor:?}: {error}");
+        assert!(
+            serde_yaml::from_str::<ContentImageAnchor>(&format!("{anchor:?}")).is_err(),
+            "enum debug names are not accepted manifest vocabulary"
+        );
+    }
+    for invalid in ["top-middle", "middle", "diagonal", "TOP-LEFT", ""] {
+        assert!(
+            serde_yaml::from_str::<ContentImageAnchor>(invalid).is_err(),
+            "invalid anchor {invalid:?} must be rejected"
+        );
+    }
+}
+
+#[test]
+fn manifest_persists_sparse_anchor_and_rejects_invalid_or_unpaired_anchor() {
+    let entries = BTreeMap::from([
+        (
+            "images/map.png".to_string(),
+            anchored(
+                Some("The old city"),
+                Some("60%"),
+                Some("2in"),
+                ContentImageAnchor::TopLeft,
+                true,
+            ),
+        ),
+        (
+            "images/chart.png".to_string(),
+            anchored(None, None, None, ContentImageAnchor::Center, true),
+        ),
+        (
+            "images/note.svg".to_string(),
+            anchored(None, None, None, ContentImageAnchor::BottomRight, true),
+        ),
+    ]);
+    let yaml = format_content_image_layout_manifest(&entries).unwrap();
+    assert!(yaml.contains("anchor: top-left"), "{yaml}");
+    assert!(yaml.contains("anchor: bottom-right"), "{yaml}");
+    assert!(!yaml.contains("anchor: center"), "{yaml}");
+    let parsed = parse_content_image_layout_manifest(&yaml).unwrap();
+    assert_eq!(
+        parsed.get("images/map.png").unwrap().anchor,
+        Some(ContentImageAnchor::TopLeft)
+    );
+    assert_eq!(
+        parsed.get("images/chart.png").unwrap().anchor,
+        None,
+        "center anchor is normalized away"
+    );
+    assert_eq!(
+        parsed.get("images/note.svg").unwrap().anchor,
+        Some(ContentImageAnchor::BottomRight)
+    );
+
+    let center_manifest =
+        "version: 1\nimages:\n  images/map.png:\n    anchor: center\n    page_break: true\n";
+    let parsed = parse_content_image_layout_manifest(center_manifest).unwrap();
+    assert_eq!(
+        parsed.get("images/map.png"),
+        Some(&settings(None, None, None, true)),
+        "explicit center manifest anchor is accepted but omitted from normalized facts"
+    );
+
+    for invalid_yaml in [
+        "version: 1\nimages:\n  images/map.png:\n    anchor: diagonal\n    page_break: true\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: top-left\n",
+        "version: 1\nimages:\n  images/map.png:\n    description: Map\n    anchor: bottom-right\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: center\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: TOP-LEFT\n    page_break: true\n",
+    ] {
+        assert!(
+            parse_content_image_layout_manifest(invalid_yaml).is_err(),
+            "expected invalid anchor manifest rejection for {invalid_yaml:?}"
+        );
+    }
+
+    let empty_entry = BTreeMap::from([(
+        "images/map.png".to_string(),
+        anchored(None, None, None, ContentImageAnchor::Center, false),
+    )]);
+    let error = format_content_image_layout_manifest(&empty_entry).unwrap_err();
+    assert!(error.contains("no layout settings"), "{error}");
+    let unpaired = BTreeMap::from([(
+        "images/map.png".to_string(),
+        anchored(None, None, None, ContentImageAnchor::TopLeft, false),
+    )]);
+    let error = format_content_image_layout_manifest(&unpaired).unwrap_err();
+    assert!(error.contains("anchor"), "{error}");
+}
+
+#[test]
+fn directives_order_non_center_anchor_between_height_and_page_break() {
+    let anchors = [
+        (ContentImageAnchor::TopLeft, "top-left"),
+        (ContentImageAnchor::TopCenter, "top-center"),
+        (ContentImageAnchor::TopRight, "top-right"),
+        (ContentImageAnchor::MiddleLeft, "middle-left"),
+        (ContentImageAnchor::MiddleRight, "middle-right"),
+        (ContentImageAnchor::BottomLeft, "bottom-left"),
+        (ContentImageAnchor::BottomCenter, "bottom-center"),
+        (ContentImageAnchor::BottomRight, "bottom-right"),
+    ];
+    for (anchor, token) in anchors {
+        let layout = anchored(Some("The old city"), Some("60%"), Some("2in"), anchor, true);
+        assert_eq!(
+            format_content_image_directive_with_layout("images/map.png", &layout),
+            format!(
+                "[IMAGE: images/map.png | The old city]{{width=60% height=2in anchor={token} .page-break}}"
+            )
+        );
+    }
+    assert_eq!(
+        format_content_image_directive_with_layout(
+            "images/map.png",
+            &anchored(
+                Some("The old city"),
+                Some("60%"),
+                Some("2in"),
+                ContentImageAnchor::Center,
+                true,
+            )
+        ),
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+    );
+    assert_eq!(
+        format_content_image_directive_with_layout(
+            "images/map.png",
+            &anchored(None, None, None, ContentImageAnchor::TopLeft, true)
+        ),
+        "[IMAGE: images/map.png]{anchor=top-left .page-break}"
+    );
+    assert_eq!(
+        format_content_image_directive_with_layout(
+            "images/map.png",
+            &anchored(
+                Some("Map"),
+                Some("50%"),
+                None,
+                ContentImageAnchor::BottomRight,
+                false
+            )
+        ),
+        "[IMAGE: images/map.png | Map]{width=50%}",
+        "anchor without page break is ignored in directive formatting"
+    );
 }
