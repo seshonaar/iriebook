@@ -27,7 +27,7 @@ use nom::{
     sequence::{preceded, tuple},
 };
 use regex::Regex;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::path::Path;
 
 const PREVIOUS_BOOKS_TEMPLATE_FILE: &str = "previous-books-template.md";
@@ -1254,20 +1254,19 @@ pub fn transform_with_content_image_placements(
     let dedication_index = items
         .iter()
         .position(|item| matches!(item, ContentItem::Dedication(_)));
-    let mut seen_slots = HashSet::new();
+    let mut occupied_slots: Vec<&ContentImagePlacement> = Vec::new();
     let mut resolved: Vec<(usize, u8, String)> = Vec::new();
 
     for (relative_path, settings, placement) in slots {
-        if !seen_slots.insert(match placement {
-            ContentImagePlacement::AfterDedication => "after-dedication".to_string(),
-            ContentImagePlacement::BeforeChapter { chapter, .. } => {
-                format!("before-chapter:{chapter}")
-            }
-        }) {
+        if occupied_slots
+            .iter()
+            .any(|existing| existing.occupies_same_slot(placement))
+        {
             return Err(IrieBookError::ContentImage(format!(
                 "Content image '{relative_path}' uses a page placement that is already assigned to another image"
             )));
         }
+        occupied_slots.push(placement);
         let normalized = settings.normalized()?;
         let normalized_placement = normalized
             .placement

@@ -1319,3 +1319,87 @@ fn rejects_stale_or_conflicting_page_placements_before_manifest_writes() {
     assert!(!content_image_store::manifest_path(&book_path).exists());
     assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
 }
+
+#[test]
+fn rejects_duplicate_after_dedication_placement_before_manifest_writes() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("first.png"), 20, 10);
+    write_png(&images.join("second.png"), 20, 10);
+    fs::write(&book_path, "### *For someone*\n\n## Prologue\n\nText.\n").unwrap();
+
+    content_images_save_layout(
+        &book_path,
+        "images/first.png",
+        &placed_layout(Some(ContentImagePlacement::AfterDedication), true),
+    )
+    .unwrap();
+    let manifest_path = content_image_store::manifest_path(&book_path);
+    let manifest_before = fs::read_to_string(&manifest_path).unwrap();
+
+    let error = content_images_save_layout(
+        &book_path,
+        "images/second.png",
+        &placed_layout(Some(ContentImagePlacement::AfterDedication), true),
+    )
+    .unwrap_err();
+
+    assert!(
+        error.contains("already targets the same page placement"),
+        "{error}"
+    );
+    assert!(error.contains("images/first.png"), "{error}");
+    assert_eq!(fs::read_to_string(&manifest_path).unwrap(), manifest_before);
+    let state = content_images_state(&book_path).unwrap();
+    assert_eq!(
+        image_path(&state, "images/second.png").layout,
+        ContentImageLayoutSettings::default()
+    );
+}
+
+#[test]
+fn rejects_duplicate_before_chapter_placement_before_manifest_writes() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("first.png"), 20, 10);
+    write_png(&images.join("second.png"), 20, 10);
+    fs::write(
+        &book_path,
+        "## Prologue\n\nOpening.\n\n## Chapter 1\n\nBody.\n",
+    )
+    .unwrap();
+    let placement = ContentImagePlacement::BeforeChapter {
+        chapter: 2,
+        title: "Chapter 1".to_string(),
+    };
+
+    content_images_save_layout(
+        &book_path,
+        "images/first.png",
+        &placed_layout(Some(placement.clone()), true),
+    )
+    .unwrap();
+    let manifest_path = content_image_store::manifest_path(&book_path);
+    let manifest_before = fs::read_to_string(&manifest_path).unwrap();
+
+    let error = content_images_save_layout(
+        &book_path,
+        "images/second.png",
+        &placed_layout(Some(placement), true),
+    )
+    .unwrap_err();
+
+    assert!(
+        error.contains("already targets the same page placement"),
+        "{error}"
+    );
+    assert!(error.contains("images/first.png"), "{error}");
+    assert_eq!(fs::read_to_string(&manifest_path).unwrap(), manifest_before);
+    let state = content_images_state(&book_path).unwrap();
+    assert_eq!(
+        image_path(&state, "images/second.png").layout,
+        ContentImageLayoutSettings::default()
+    );
+}

@@ -72,6 +72,23 @@ pub enum ContentImagePlacement {
     BeforeChapter { chapter: u32, title: String },
 }
 
+impl ContentImagePlacement {
+    /// Whether two placements target the same reserved page slot.
+    ///
+    /// Slot identity is the semantic destination (after dedication, or the chapter
+    /// position), independent of a stale title snapshot.
+    pub fn occupies_same_slot(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::AfterDedication, Self::AfterDedication) => true,
+            (
+                Self::BeforeChapter { chapter: left, .. },
+                Self::BeforeChapter { chapter: right, .. },
+            ) => left == right,
+            _ => false,
+        }
+    }
+}
+
 /// Explicit layout choices for one image directive.
 ///
 /// Blank optional fields are absent after normalization. The settings are

@@ -142,7 +142,20 @@ pub fn content_images_save_layout(
 ) -> Result<ContentImagesState, String> {
     let normalized = settings.normalized().map_err(|error| error.to_string())?;
     content_images_state(book_path)?;
+    let mut manifest =
+        content_image_store::load_layout_manifest(book_path).map_err(|error| error.to_string())?;
     if let Some(placement) = &normalized.placement {
+        if let Some((other_path, _)) = manifest.iter().find(|(other_path, other)| {
+            other_path.as_str() != relative_path
+                && other
+                    .placement
+                    .as_ref()
+                    .is_some_and(|existing| existing.occupies_same_slot(placement))
+        }) {
+            return Err(content_image_error(format!(
+                "Content image '{relative_path}' page placement conflicts with '{other_path}', which already targets the same page placement"
+            )));
+        }
         let manuscript = file::read_file(book_path).map_err(|error| error.to_string())?;
         let structure = content_image_manuscript_structure(&manuscript);
         validate_content_image_placement(relative_path, placement, &structure)
@@ -164,8 +177,6 @@ pub fn content_images_save_layout(
     content_image_store::require_regular_file(&path, "Content image")
         .map_err(|error| error.to_string())?;
 
-    let mut manifest =
-        content_image_store::load_layout_manifest(book_path).map_err(|error| error.to_string())?;
     let previous = manifest.get(relative_path).cloned();
     let next = (!normalized.is_empty()).then_some(normalized);
     if previous != next {

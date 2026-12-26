@@ -319,6 +319,27 @@ fn placements_require_page_break_and_valid_chapter_targets() {
 }
 
 #[test]
+fn placements_share_a_slot_by_semantic_target() {
+    let after = ContentImagePlacement::AfterDedication;
+    let first = ContentImagePlacement::BeforeChapter {
+        chapter: 1,
+        title: "Prologue".to_string(),
+    };
+    let stale_first = ContentImagePlacement::BeforeChapter {
+        chapter: 1,
+        title: "Old Prologue".to_string(),
+    };
+    let second = ContentImagePlacement::BeforeChapter {
+        chapter: 2,
+        title: "Chapter 1".to_string(),
+    };
+    assert!(after.occupies_same_slot(&after));
+    assert!(first.occupies_same_slot(&stale_first));
+    assert!(!first.occupies_same_slot(&second));
+    assert!(!first.occupies_same_slot(&after));
+}
+
+#[test]
 fn manifest_round_trips_page_placements_and_rejects_invalid_shapes() {
     let entries = BTreeMap::from([
         (
