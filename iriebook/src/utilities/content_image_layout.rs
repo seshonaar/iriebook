@@ -16,6 +16,7 @@ pub const CONTENT_IMAGES_MANIFEST_FILE: &str = "content-images.yaml";
 pub const CONTENT_IMAGES_MANIFEST_VERSION: u32 = 1;
 pub const CONTENT_IMAGE_PAGE_BREAK_CLASS: &str = "page-break";
 pub const CONTENT_IMAGE_PAGE_CLASS: &str = "content-image-page";
+pub const CONTENT_IMAGE_SLOT_MARKER_PREFIX: &str = "IRIE_CONTENT_IMAGE_SLOT:";
 
 static DIMENSION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?P<number>(?:\d+(?:\.\d+)?|\.\d+))(?P<unit>%|in|cm|mm|pt|px|em|rem)$")

@@ -9,7 +9,8 @@
 use crate::engines::text_processing::content_image_references::format_content_image_markdown;
 use crate::engines::traits::{MarkdownTransformEngine, PreviousBooksOutcome};
 use crate::utilities::content_image_layout::{
-    CONTENT_IMAGE_PAGE_CLASS, ContentImageLayoutSettings, ContentImagePlacement,
+    CONTENT_IMAGE_PAGE_CLASS, CONTENT_IMAGE_SLOT_MARKER_PREFIX, ContentImageLayoutSettings,
+    ContentImagePlacement,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::publication_language::{
@@ -145,6 +146,7 @@ enum ContentItem {
     Dedication(String), // H3 that is entirely italic (dedication page)
     ContentImagePage {
         markdown: String,
+        slot: &'static str,
     }, // Manifest-owned content image page
 }
 
@@ -1103,10 +1105,14 @@ fn render_items(items: Vec<ContentItem>, default_scene_break: Option<&str>) -> S
                     text
                 ));
             }
-            ContentItem::ContentImagePage { markdown } => {
+            ContentItem::ContentImagePage { markdown, slot } => {
                 lines.push(String::new());
                 lines.push(format!(
                     "# {{.{CONTENT_IMAGE_PAGE_CLASS} .unnumbered .unlisted}}"
+                ));
+                lines.push(String::new());
+                lines.push(format!(
+                    "<!-- {CONTENT_IMAGE_SLOT_MARKER_PREFIX} {slot} -->"
                 ));
                 lines.push(String::new());
                 lines.push(markdown.clone());
@@ -1255,7 +1261,7 @@ pub fn transform_with_content_image_placements(
         .iter()
         .position(|item| matches!(item, ContentItem::Dedication(_)));
     let mut occupied_slots: Vec<&ContentImagePlacement> = Vec::new();
-    let mut resolved: Vec<(usize, u8, String)> = Vec::new();
+    let mut resolved: Vec<(usize, u8, String, &'static str)> = Vec::new();
 
     for (relative_path, settings, placement) in slots {
         if occupied_slots
@@ -1277,18 +1283,18 @@ pub fn transform_with_content_image_placements(
         match normalized_placement {
             ContentImagePlacement::AfterDedication => {
                 let index = dedication_index.expect("validated dedication exists");
-                resolved.push((index + 1, 0, markdown));
+                resolved.push((index + 1, 0, markdown, "after-dedication"));
             }
             ContentImagePlacement::BeforeChapter { chapter, .. } => {
                 let index = chapter_indices[(*chapter - 1) as usize];
-                resolved.push((index, 1, markdown));
+                resolved.push((index, 1, markdown, "before-chapter"));
             }
         }
     }
 
     resolved.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
-    for (index, _, markdown) in resolved.into_iter().rev() {
-        items.insert(index, ContentItem::ContentImagePage { markdown });
+    for (index, _, markdown, slot) in resolved.into_iter().rev() {
+        items.insert(index, ContentItem::ContentImagePage { markdown, slot });
     }
     Ok(render_items(items, default_scene_break))
 }

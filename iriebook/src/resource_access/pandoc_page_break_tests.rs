@@ -270,6 +270,72 @@ fn page_break_inline_image_uses_its_anchor_and_restores_float_page() {
 }
 
 #[test]
+fn slot_page_after_dedication_replaces_the_dedication_blank_page() {
+    let latex = render_latex(
+        "# {.dedication-page .unnumbered .unlisted}\n\n<div class=\"dedication\"><p><em>For family</em></p></div>\n\n# {.content-image-page .unnumbered .unlisted}\n\n<!-- IRIE_CONTENT_IMAGE_SLOT: after-dedication -->\n\n![After](images/after.png){width=60% .page-break}\n\n# Chapter 1\n\nBody.\n",
+    );
+
+    assert!(!latex.contains("IRIE_CONTENT_IMAGE_SLOT"), "{latex}");
+    assert!(!latex.contains("IRIE_SLOT_AFTER_DEDICATION"), "{latex}");
+    assert!(!latex.contains(r"\irieDedicationBlankPage"), "{latex}");
+    assert_in_order(
+        &latex,
+        &[
+            r"\end{irieDedication}",
+            r"\begingroup\pagestyle{empty}\thispagestyle{empty}",
+            r"\caption{After}",
+            r"\end{figure}",
+            r"\clearpage",
+            r"\endgroup",
+            r"\section{Chapter 1}",
+        ],
+    );
+    assert!(!latex.contains(r"\irieClearToEvenPage"), "{latex}");
+    assert!(!latex.contains("irieForceNextChapterRecto"), "{latex}");
+}
+
+#[test]
+fn slot_page_before_chapter_forces_even_image_and_recto_chapter() {
+    let latex = render_latex(
+        "# {.content-image-page .unnumbered .unlisted}\n\n<!-- IRIE_CONTENT_IMAGE_SLOT: before-chapter -->\n\n![](images/before.png){width=50% anchor=bottom-right .page-break}\n\n# Chapter 1\n\nBody.\n",
+    );
+
+    assert!(!latex.contains("IRIE_CONTENT_IMAGE_SLOT"), "{latex}");
+    assert!(!latex.contains("% IRIE_SLOT"), "{latex}");
+    assert_in_order(
+        &latex,
+        &[
+            r"\irieClearToEvenPage",
+            r"\begingroup\pagestyle{empty}\thispagestyle{empty}",
+            r"\begin{figure}[p]\raggedleft",
+            r"\end{figure}",
+            r"\clearpage",
+            ANCHOR_FLOAT_RESTORE,
+            r"\endgroup",
+            r"\global\irieForceNextChapterRectotrue",
+            r"\section{Chapter 1}",
+        ],
+    );
+    assert!(!latex.contains("anchor="), "{latex}");
+}
+
+#[test]
+fn dedication_without_slot_still_emits_the_separate_blank_page() {
+    let latex = render_latex(
+        "# {.dedication-page .unnumbered .unlisted}\n\n<div class=\"dedication\"><p><em>For family</em></p></div>\n\n# Chapter 1\n\nBody.\n",
+    );
+
+    assert_in_order(
+        &latex,
+        &[
+            r"\end{irieDedication}",
+            r"\irieDedicationBlankPage",
+            r"\section{Chapter 1}",
+        ],
+    );
+}
+
+#[test]
 fn unknown_page_break_anchor_falls_back_to_centered_figure() {
     let latex = render_anchored_figure("diagonal");
 

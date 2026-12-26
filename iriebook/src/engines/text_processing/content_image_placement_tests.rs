@@ -85,6 +85,18 @@ fn injects_manifest_placed_images_at_their_semantic_slots() {
     let chapter_heading = transformed.find("# Chapter 1").unwrap();
 
     assert!(after_dedication_heading < after_image);
+    assert_eq!(
+        transformed
+            .matches("<!-- IRIE_CONTENT_IMAGE_SLOT: after-dedication -->")
+            .count(),
+        1
+    );
+    assert_eq!(
+        transformed
+            .matches("<!-- IRIE_CONTENT_IMAGE_SLOT: before-chapter -->")
+            .count(),
+        2
+    );
     assert!(after_image < prologue_image);
     assert!(prologue_image < prologue_heading);
     assert!(prologue_heading < chapter_image);

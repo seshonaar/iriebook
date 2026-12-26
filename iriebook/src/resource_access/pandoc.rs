@@ -460,13 +460,20 @@ fn write_pdf_latex_header(
 ]{{subsection}}
 
 \newif\ifirieMainMatterStarted
+\newif\ifirieForceNextChapterRecto
 \newif\ifirieInToc
 \pretocmd{{\chapter}}{{%
   \ifirieInToc
   \else
-    \ifirieMainMatterStarted\else
+    \ifirieMainMatterStarted
+      \ifirieForceNextChapterRecto
+        \cleardoublepage
+        \global\irieForceNextChapterRectofalse
+      \fi
+    \else
       \cleardoublepage
       \global\irieMainMatterStartedtrue
+      \global\irieForceNextChapterRectofalse
       \pagestyle{{scrheadings}}
       \thispagestyle{{scrheadings}}
     \fi
@@ -485,7 +492,14 @@ fn write_pdf_latex_header(
 
 \newenvironment{{irieDedication}}
   {{\thispagestyle{{empty}}\vspace*{{\fill}}\begin{{center}}\itshape\large}}
-  {{\end{{center}}\vspace*{{\fill}}\clearpage\thispagestyle{{empty}}\null\clearpage}}
+  {{\end{{center}}\vspace*{{\fill}}\clearpage}}
+\newcommand{{\irieDedicationBlankPage}}{{\thispagestyle{{empty}}\null\clearpage}}
+\newcommand{{\irieClearToEvenPage}}{{%
+  \clearpage
+  \ifodd\value{{page}}%
+    \thispagestyle{{empty}}\null\clearpage
+  \fi
+}}
 
 \newenvironment{{irieCopyright}}
   {{\thispagestyle{{empty}}\begingroup\setlength{{\parindent}}{{0pt}}\small\vspace*{{4em}}}}
@@ -626,6 +640,21 @@ local function has_class(el, class)
     end
   end
   return false
+end
+
+local pending_content_image_slot = nil
+local content_image_slot_marker_prefix = 'IRIE_CONTENT_IMAGE_SLOT:'
+local slot_after_dedication_marker = '% IRIE_SLOT_AFTER_DEDICATION'
+
+function RawBlock(el)
+  if el.format:match('html') then
+    local slot = el.text:match('^<!%-%-%s*' .. content_image_slot_marker_prefix .. '%s*([%w%-]+)%s*%-%->$')
+    if slot == 'after-dedication' or slot == 'before-chapter' then
+      pending_content_image_slot = slot
+      return {}
+    end
+  end
+  return nil
 end
 
 local content_image_page_break_class = 'page-break'
@@ -874,6 +903,95 @@ local function is_latex_raw_text(block, text)
     and block.text == text
 end
 
+local function consume_pending_content_image_slot()
+  local slot = pending_content_image_slot
+  pending_content_image_slot = nil
+  return slot
+end
+
+local function slot_image_page_blocks(inner, slot)
+  local blocks = {}
+  if slot == 'after-dedication' then
+    table.insert(blocks, pandoc.RawBlock('latex', slot_after_dedication_marker))
+  elseif slot == 'before-chapter' then
+    table.insert(blocks, pandoc.RawBlock('latex', '\\irieClearToEvenPage'))
+  end
+  table.insert(blocks, pandoc.RawBlock('latex', '\\begingroup\\pagestyle{empty}\\thispagestyle{empty}'))
+  for _, block in ipairs(inner) do
+    table.insert(blocks, block)
+  end
+  table.insert(blocks, pandoc.RawBlock('latex', '\\endgroup'))
+  if slot == 'before-chapter' then
+    table.insert(blocks, pandoc.RawBlock('latex', '\\global\\irieForceNextChapterRectotrue'))
+  end
+  return blocks
+end
+
+local function slot_paragraph_blocks(el, slot)
+  local image = nil
+  for _, inline in ipairs(el.content) do
+    if is_page_break_image(inline) then
+      image = inline
+      break
+    end
+  end
+  if image == nil then
+    return nil
+  end
+  local cleaned, anchor = strip_page_break_layout(image)
+  local position = page_break_position(anchor)
+  local inner = {}
+  local vertical = vertical_setup(position)
+  if vertical ~= '' then
+    table.insert(inner, pandoc.RawBlock('latex', '\\makeatletter' .. vertical .. '\\makeatother'))
+  end
+  table.insert(inner, pandoc.RawBlock(
+    'latex',
+    '\\begin{figure}[p]' .. horizontal_environment_command(position)
+  ))
+  table.insert(inner, pandoc.Para({ cleaned }))
+  table.insert(inner, pandoc.RawBlock('latex', '\\end{figure}'))
+  table.insert(inner, pandoc.RawBlock('latex', '\\clearpage'))
+  local restore = vertical_restore(position)
+  if restore ~= '' then
+    table.insert(inner, pandoc.RawBlock('latex', restore))
+  end
+  return slot_image_page_blocks(inner, slot)
+end
+
+local function figure_page_break_blocks(el, include_leading_clear)
+  local anchor = strip_figure_page_break_layout(el)
+  local position = page_break_position(anchor)
+  if is_centered_page_break(position) then
+    local blocks = {}
+    if include_leading_clear then
+      table.insert(blocks, pandoc.RawBlock('latex', '\\clearpage'))
+    end
+    table.insert(blocks, pandoc.RawBlock('latex', '\\makeatletter' .. page_break_figure_placement .. '\\makeatother'))
+    table.insert(blocks, el)
+    table.insert(blocks, pandoc.RawBlock('latex', '\\makeatletter' .. page_break_figure_restore .. '\\makeatother'))
+    table.insert(blocks, pandoc.RawBlock('latex', '\\clearpage'))
+    return blocks
+  end
+  local setup = '\\makeatletter' .. page_break_figure_placement .. vertical_setup(position)
+    .. caption_override(position) .. '\\makeatother' .. horizontal_override(position)
+  local restore = horizontal_restore(position)
+    .. '\\makeatletter' .. caption_restore(position) .. page_break_figure_restore .. '\\makeatother'
+  local blocks = {}
+  if include_leading_clear then
+    table.insert(blocks, pandoc.RawBlock('latex', '\\clearpage'))
+  end
+  table.insert(blocks, pandoc.RawBlock('latex', setup))
+  table.insert(blocks, el)
+  table.insert(blocks, pandoc.RawBlock('latex', restore))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\clearpage'))
+  local restore_vertical = vertical_restore(position)
+  if restore_vertical ~= '' then
+    table.insert(blocks, pandoc.RawBlock('latex', restore_vertical))
+  end
+  return blocks
+end
+
 function Div(el)
   if has_class(el, 'scene-break') then
     local content = escape_latex_text(pandoc.utils.stringify(el.content))
@@ -886,6 +1004,7 @@ function Div(el)
       table.insert(blocks, block)
     end
     table.insert(blocks, pandoc.RawBlock('latex', '\\end{irieDedication}'))
+    table.insert(blocks, pandoc.RawBlock('latex', '\\irieDedicationBlankPage'))
     return blocks
   end
 
@@ -923,36 +1042,21 @@ function Figure(el)
   if not figure_has_page_break_image(el) then
     return nil
   end
-  local anchor = strip_figure_page_break_layout(el)
-  local position = page_break_position(anchor)
-  if is_centered_page_break(position) then
-    return {
-      pandoc.RawBlock('latex', '\\clearpage'),
-      pandoc.RawBlock('latex', '\\makeatletter' .. page_break_figure_placement .. '\\makeatother'),
-      el,
-      pandoc.RawBlock('latex', '\\makeatletter' .. page_break_figure_restore .. '\\makeatother'),
-      pandoc.RawBlock('latex', '\\clearpage'),
-    }
+  local slot = consume_pending_content_image_slot()
+  if slot ~= nil then
+    return slot_image_page_blocks(figure_page_break_blocks(el, false), slot)
   end
-  local setup = '\\makeatletter' .. page_break_figure_placement .. vertical_setup(position)
-    .. caption_override(position) .. '\\makeatother' .. horizontal_override(position)
-  local restore = horizontal_restore(position)
-    .. '\\makeatletter' .. caption_restore(position) .. page_break_figure_restore .. '\\makeatother'
-  local blocks = {
-    pandoc.RawBlock('latex', '\\clearpage'),
-    pandoc.RawBlock('latex', setup),
-    el,
-    pandoc.RawBlock('latex', restore),
-    pandoc.RawBlock('latex', '\\clearpage'),
-  }
-  local restore_vertical = vertical_restore(position)
-  if restore_vertical ~= '' then
-    table.insert(blocks, pandoc.RawBlock('latex', restore_vertical))
-  end
-  return blocks
+  return figure_page_break_blocks(el, true)
 end
 
 function Para(el)
+  local slot = consume_pending_content_image_slot()
+  if slot ~= nil then
+    local blocks = slot_paragraph_blocks(el, slot)
+    if blocks ~= nil then
+      return blocks
+    end
+  end
   return page_break_paragraph(el)
 end
 
@@ -965,7 +1069,13 @@ function Blocks(blocks)
     local next_block = blocks[index + 1]
     local close_block = blocks[index + 2]
 
-    if block.t == 'RawBlock'
+    if is_latex_raw_text(block, '\\irieDedicationBlankPage')
+      and next_block ~= nil
+      and next_block.t == 'RawBlock'
+      and next_block.format:match('latex')
+      and next_block.text == slot_after_dedication_marker then
+      index = index + 2
+    elseif block.t == 'RawBlock'
       and block.format:match('html')
       and block.text:match([=[<p%s+class=["']subtitle["']]=])
       and next_block ~= nil
@@ -1018,6 +1128,7 @@ function Blocks(blocks)
     end
   end
 
+  pending_content_image_slot = nil
   return next_blocks
 end
 "#;
@@ -1873,9 +1984,11 @@ mod tests {
 
         assert!(!include.contains("\\irieBlankPage"));
         assert!(include.contains("{\\thispagestyle{empty}\\vspace*{\\fill}\\begin{center}"));
-        assert!(include.contains(
-            "{\\end{center}\\vspace*{\\fill}\\clearpage\\thispagestyle{empty}\\null\\clearpage}"
-        ));
+        assert!(include.contains("{\\end{center}\\vspace*{\\fill}\\clearpage}"));
+        assert!(include.contains("\\newcommand{\\irieDedicationBlankPage}"));
+        assert!(include.contains("\\newcommand{\\irieClearToEvenPage}"));
+        assert!(include.contains("\\ifodd\\value{page}"));
+        assert!(include.contains("\\newif\\ifirieForceNextChapterRecto"));
         assert!(!include.contains("\\newenvironment{irieDedication}\n  {\\clearpage"));
         assert!(!include.contains("\\irieDedicationOpening"));
     }
@@ -1898,6 +2011,10 @@ mod tests {
         assert!(filter.contains("previous-books-page"));
         assert!(filter.contains("content-image-page"));
         assert!(filter.contains("return {}"));
+        assert!(filter.contains("IRIE_CONTENT_IMAGE_SLOT"));
+        assert!(filter.contains("irieClearToEvenPage"));
+        assert!(filter.contains("irieDedicationBlankPage"));
+        assert!(filter.contains("irieForceNextChapterRecto"));
         assert!(filter.contains("return pandoc.RawBlock('latex', '\\\\clearpage')"));
         assert!(filter.contains("heading = heading .. ':'"));
         assert!(filter.contains("pandoc.Para({ pandoc.Str(heading) })"));
