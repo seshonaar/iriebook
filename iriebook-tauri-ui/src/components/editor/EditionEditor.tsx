@@ -31,6 +31,7 @@ import { TranslationSourceUpdatePanel } from "./TranslationSourceUpdatePanel";
 import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
 import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget, type TranslationAssessmentActions } from "./TranslationAssessmentPanel";
+import { ReviewConnectionSelector } from "./ReviewConnectionSelector";
 import { StructureValidationPanel, type StructureValidationActions } from "./StructureValidationPanel";
 import { MetadataRefreshDialog } from "./MetadataRefreshDialog";
 import { Badge } from "../ui/badge";
@@ -130,18 +131,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const workspaceDialog = useRef<HTMLDialogElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
   const [toolTab, setToolTab] = useState<ToolTab>("translate");
-  // Role checks only matter while the tools are visible and the workspace can actually open
-  // the canonical settings dialog. Hidden visited editions stay quiet.
-  const connections = useTranslationConnections(
-    active && chapterTab === "tools" && onOpenTranslationSettings !== undefined,
-    settingsRevision,
-  );
-  const requiredRole = toolTab === "translate" ? "translator"
-    : toolTab === "assess" ? "assessor"
-      : toolTab === "knowledge" ? "knowledge"
-        : null;
-  const roleMissing = requiredRole !== null && connections.view !== null
-    && connections.view.roles[requiredRole] === null;
   const [externalTextState, setExternalTextState] = useState<{ chapterId: string; text: string } | null>(null);
   const [manuscriptTarget, setManuscriptTarget] = useState<{
     chapterId: string;
@@ -247,6 +236,20 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const isAccepted = chapter?.accepted && !chapter.edited_since_acceptance && !pendingHere;
   const latestAcceptance = chapter?.acceptances[chapter.acceptances.length - 1]?.id ?? null;
   const acceptance = isAccepted && !isMetadata ? latestAcceptance : null;
+  const hasLibrary = Boolean(libraryPath);
+  const canReviewWithAi = hasLibrary && !isMetadata && hasText && !isAccepted && !chapter?.retired;
+  // The header review selector and the tools-tab role hints share one settings view.
+  // Hidden visited editions stay quiet.
+  const connections = useTranslationConnections(
+    active && (canReviewWithAi || (chapterTab === "tools" && onOpenTranslationSettings !== undefined)),
+    settingsRevision,
+  );
+  const requiredRole = toolTab === "translate" ? "translator"
+    : toolTab === "assess" ? "assessor"
+      : toolTab === "knowledge" ? "knowledge"
+        : null;
+  const roleMissing = requiredRole !== null && connections.view !== null
+    && connections.view.roles[requiredRole] === null;
   const currentAcceptance = useRef(acceptance);
   currentAcceptance.current = acceptance;
   const previousChapter = chapterIndex > 0 ? editor.view?.chapters[chapterIndex - 1] : undefined;
@@ -459,7 +462,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
       <ListChecks aria-hidden="true" />
     </Button>
   );
-  const hasLibrary = Boolean(libraryPath);
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
   const chapterAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && chapter), editor.view?.revision ?? "", { kind: "chapter_draft", chapter: chapter?.id ?? "" });
@@ -876,10 +878,20 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                     {t("editor.beforeSaved")}
                   </span>}
                   {beforeError && <p role="alert" className="w-full text-sm text-destructive">{beforeError}</p>}
-                  {hasLibrary && !isMetadata && hasText && !isAccepted && !chapter.retired && (
-                    <Button type="button" size="sm" variant="outline" disabled={navigationDisabled} onClick={reviewWithAi}>
-                      <ListChecks aria-hidden="true" />{t("editor.workflow.reviewWithAi")}
-                    </Button>
+                  {canReviewWithAi && (
+                    <>
+                      <Button type="button" size="sm" variant="outline" disabled={navigationDisabled} onClick={reviewWithAi}>
+                        <ListChecks aria-hidden="true" />{t("editor.workflow.reviewWithAi")}
+                      </Button>
+                      <ReviewConnectionSelector
+                        view={connections.view}
+                        busy={connections.busy}
+                        onSelect={connection => void connections.setRole("assessor", connection)}
+                      />
+                    </>
+                  )}
+                  {canReviewWithAi && connections.error && (
+                    <p role="alert" className="w-full text-xs text-destructive">{connections.error}</p>
                   )}
                   {!isAccepted && !chapter.retired && (
                     <Button ref={acceptRef} type="button" size="sm" variant={hasText ? "default" : "outline"}
