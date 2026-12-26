@@ -17,10 +17,12 @@ export function useTranslationOverlays(
   const [error, setError] = useState<string | null>(null);
   const sourceRef = useRef(sourceText);
   const translationRef = useRef(translationText);
+  const requestSequence = useRef(0);
   sourceRef.current = sourceText;
   translationRef.current = translationText;
 
   const reload = useCallback(async () => {
+    const sequence = ++requestSequence.current;
     if (!libraryPath || !chapterId) return;
     const result = await commands.translationOverlays(
       bookPath,
@@ -29,6 +31,7 @@ export function useTranslationOverlays(
       sourceRef.current,
       translationRef.current,
     );
+    if (sequence !== requestSequence.current) return;
     if (result.status === "error") {
       setError(result.error);
       return;

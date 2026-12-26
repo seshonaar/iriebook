@@ -100,4 +100,43 @@ describe("assessment start recovery", () => {
     expect(result.current.running).toBeNull();
     expect(result.current.busy).toBe(false);
   });
+
+  it("lets only the latest chapter read update the projection", async () => {
+    type ViewResult = Awaited<ReturnType<typeof commands.translationAssessmentView>>;
+    let finishFirst!: (value: ViewResult) => void;
+    let finishSecond!: (value: ViewResult) => void;
+    vi.mocked(commands.translationAssessmentView).mockImplementation((_book, _library, chapter) =>
+      new Promise(resolve => {
+        if (chapter === "chapter-1") finishFirst = resolve;
+        else finishSecond = resolve;
+      }),
+    );
+
+    const { result, rerender } = renderHook(
+      ({ chapter }) => useTranslationAssessment(
+        "/library/edition/manuscript.md", "/library", chapter, "Text", "r1", true,
+      ),
+      { initialProps: { chapter: "chapter-1" } },
+    );
+    await waitFor(() => expect(commands.translationAssessmentView).toHaveBeenCalledTimes(1));
+
+    rerender({ chapter: "chapter-2" });
+    await waitFor(() => expect(commands.translationAssessmentView).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      finishSecond({
+        status: "ok",
+        data: { chapter: "chapter-2", operations: [], report: null, uninterpretable: null },
+      });
+    });
+    await waitFor(() => expect(result.current.view?.chapter).toBe("chapter-2"));
+
+    await act(async () => {
+      finishFirst({
+        status: "ok",
+        data: { chapter: "chapter-1", operations: [], report: null, uninterpretable: null },
+      });
+    });
+    expect(result.current.view?.chapter).toBe("chapter-2");
+  });
 });

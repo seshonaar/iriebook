@@ -21,14 +21,17 @@ fn app_state(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_auto_preview(
+pub async fn translation_auto_preview(
     state: State<'_, AppStateHolder>,
     request: AutoTranslationRequest,
 ) -> Result<AutoTranslationPreviewView, String> {
-    app_state(&state)?
-        .translation_auto()
-        .preview(&request)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_auto();
+    crate::blocking::run("translation auto preview", move || {
+        service
+            .preview(&request)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 /// Start a detached run. The command returns as soon as the run is scheduled; progress and the
@@ -91,9 +94,13 @@ pub fn translation_auto_cancel(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_auto_status(
+pub async fn translation_auto_status(
     state: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<Option<AutoTranslationProgressView>, String> {
-    Ok(app_state(&state)?.translation_auto().status(&book_path))
+    let service = app_state(&state)?.translation_auto();
+    crate::blocking::run("translation auto status", move || {
+        Ok(service.status(&book_path))
+    })
+    .await
 }

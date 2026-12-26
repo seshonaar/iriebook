@@ -23,14 +23,17 @@ fn app_state(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_source_coverage(
+pub async fn translation_source_coverage(
     state: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<SourceCoverageView, String> {
-    app_state(&state)?
-        .translation_source_update()
-        .view(&book_path)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_source_update();
+    crate::blocking::run("translation source coverage", move || {
+        service
+            .view(&book_path)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -109,40 +112,49 @@ pub fn translation_source_update_acknowledge(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_source_update_operations(
+pub async fn translation_source_update_operations(
     state: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<Vec<SourceUpdateOperationView>, String> {
-    app_state(&state)?
-        .translation_source_update()
-        .operations(&book_path)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_source_update();
+    crate::blocking::run("translation source operations", move || {
+        service
+            .operations(&book_path)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_source_update_operation(
+pub async fn translation_source_update_operation(
     state: State<'_, AppStateHolder>,
     book_path: String,
     operation: String,
 ) -> Result<SourceUpdateOperationView, String> {
-    app_state(&state)?
-        .translation_source_update()
-        .operation(&book_path, &operation)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_source_update();
+    crate::blocking::run("translation source operation", move || {
+        service
+            .operation(&book_path, &operation)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_source_proposal(
+pub async fn translation_source_proposal(
     state: State<'_, AppStateHolder>,
     book_path: String,
     chapter: String,
 ) -> Result<Option<SourceUpdateProposalView>, String> {
-    app_state(&state)?
-        .translation_source_update()
-        .proposal(&book_path, &chapter)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_source_update();
+    crate::blocking::run("translation source proposal", move || {
+        service
+            .proposal(&book_path, &chapter)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]

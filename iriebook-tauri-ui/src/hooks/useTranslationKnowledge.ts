@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
   type InstructionsView,
@@ -23,13 +23,16 @@ export function useTranslationKnowledge(
   const [knowledge, setKnowledge] = useState<KnowledgeView>(EMPTY_KNOWLEDGE);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const loadSequence = useRef(0);
 
   const reload = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     if (!active || !libraryPath) return;
     const [nextInstructions, nextKnowledge] = await Promise.all([
       commands.translationInstructionsView(bookPath, libraryPath),
       commands.translationKnowledgeView(bookPath),
     ]);
+    if (sequence !== loadSequence.current) return;
     if (nextInstructions.status === "error") {
       setError(nextInstructions.error);
       return;

@@ -21,17 +21,20 @@ fn app_state(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_assessment_view(
+pub async fn translation_assessment_view(
     state: State<'_, AppStateHolder>,
     book_path: String,
     library_path: String,
     chapter: String,
     current_text: String,
 ) -> Result<AssessmentView, String> {
-    app_state(&state)?
-        .translation_assessment()
-        .view(&book_path, &library_path, &chapter, &current_text)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_assessment();
+    crate::blocking::run("translation assessment", move || {
+        service
+            .view(&book_path, &library_path, &chapter, &current_text)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -137,7 +140,7 @@ pub fn translation_assessment_apply(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_overlays(
+pub async fn translation_overlays(
     state: State<'_, AppStateHolder>,
     book_path: String,
     library_path: String,
@@ -147,14 +150,18 @@ pub fn translation_overlays(
 ) -> Result<OverlayView, String> {
     let app = app_state(&state)?;
     let assessment = app.translation_assessment();
-    iriebook_ui_common::translation_overlays::overlays_with_source(
-        &assessment,
-        Some(&app.translation_source_update()),
-        &book_path,
-        &library_path,
-        &chapter,
-        &source_text,
-        &translation_text,
-    )
-    .map_err(|error| format!("{error:#}"))
+    let source_update = app.translation_source_update();
+    crate::blocking::run("translation overlays", move || {
+        iriebook_ui_common::translation_overlays::overlays_with_source(
+            &assessment,
+            Some(&source_update),
+            &book_path,
+            &library_path,
+            &chapter,
+            &source_text,
+            &translation_text,
+        )
+        .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }

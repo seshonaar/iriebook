@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   commands,
   type ConnectionDraft,
@@ -21,6 +21,7 @@ export function useTranslationConnections(enabled = true, refreshToken: unknown 
   const [view, setView] = useState<ConnectionSettingsView | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const reloadSequence = useRef(0);
 
   const apply = useCallback((outcome: Outcome<ConnectionSettingsView>) => {
     if (outcome.status === "error") {
@@ -33,8 +34,11 @@ export function useTranslationConnections(enabled = true, refreshToken: unknown 
   }, []);
 
   const reload = useCallback(async () => {
+    const sequence = ++reloadSequence.current;
     setBusy(true);
-    apply(await commands.translationConnectionsView());
+    const outcome = await commands.translationConnectionsView();
+    if (sequence !== reloadSequence.current) return;
+    apply(outcome);
     setBusy(false);
   }, [apply]);
 

@@ -743,6 +743,18 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
         </div>
       )}
 
+      {!editor.view && !editor.opening && editor.busy && (
+        <p
+          role="status"
+          aria-live="polite"
+          data-testid="editor-opening"
+          className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground"
+        >
+          <LoaderCircle aria-hidden="true" data-testid="editor-opening-spinner" className="size-4 motion-safe:animate-spin" />
+          <span>{t("editor.saving")}</span>
+        </p>
+      )}
+
       {!editor.view && !editor.opening && editor.error && (
         <div>
           <Button type="button" disabled={editor.busy} onClick={() => void editor.inspect()}>{t("editor.retryOpen")}</Button>

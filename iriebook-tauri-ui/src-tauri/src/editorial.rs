@@ -40,36 +40,45 @@ pub fn editorial_confirm_library_status(
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_inspect_status(
-    state: State<AppStateHolder>,
+pub async fn editorial_inspect_status(
+    state: State<'_, AppStateHolder>,
     library_path: String,
     request: EditorStatusQuery,
 ) -> Result<EditorSessionStatus, String> {
     let state = state.for_library(Some(&library_path))?;
-    api::inspect_status(&state.editorial_sessions(), request.edition_id)
-        .map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial status", move || {
+        api::inspect_status(&state.editorial_sessions(), request.edition_id)
+            .map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_confirm_status(
-    state: State<AppStateHolder>,
+pub async fn editorial_confirm_status(
+    state: State<'_, AppStateHolder>,
     library_path: String,
     request: EditorStatusConfirmation,
 ) -> Result<EditorSessionStatus, String> {
     let state = state.for_library(Some(&library_path))?;
-    api::confirm_status(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial status", move || {
+        api::confirm_status(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_live_recovery(
-    state: State<AppStateHolder>,
+pub async fn editorial_live_recovery(
+    state: State<'_, AppStateHolder>,
     library_path: String,
     request: EditorLiveRequest,
 ) -> Result<EditorOpening, String> {
     let state = state.for_library(Some(&library_path))?;
-    api::live_recovery(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial recovery", move || {
+        api::live_recovery(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -86,13 +95,16 @@ pub fn editorial_switch_library(
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_reconnect(
-    state: State<AppStateHolder>,
+pub async fn editorial_reconnect(
+    state: State<'_, AppStateHolder>,
     library_path: String,
     request: EditorReconnectRequest,
 ) -> Result<EditorWorkspace, String> {
     let state = state.for_library(Some(&library_path))?;
-    api::reconnect(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial reconnect", move || {
+        api::reconnect(&state.editorial_sessions(), request).map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -113,54 +125,69 @@ pub async fn editorial_git_save(
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_inspect_open(
-    state: State<AppStateHolder>,
+pub async fn editorial_inspect_open(
+    state: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<EditorOpening, String> {
     let state = state.get().ok_or("App state not initialized")?;
-    api::inspect_open(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial opening", move || {
+        api::inspect_open(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_recover_open(
-    state: State<AppStateHolder>,
+pub async fn editorial_recover_open(
+    state: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<EditorOpening, String> {
     let state = state.get().ok_or("App state not initialized")?;
-    api::recover_open(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial recovery", move || {
+        api::recover_open(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_open(
-    state: State<AppStateHolder>,
+pub async fn editorial_open(
+    state: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<EditorWorkspace, String> {
     let state = state.get().ok_or("App state not initialized")?;
-    api::open(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial open", move || {
+        api::open(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_checkpoints(
-    state: State<AppStateHolder>,
+pub async fn editorial_checkpoints(
+    state: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<Vec<EditorCheckpoint>, String> {
     let state = state.get().ok_or("App state not initialized")?;
-    api::checkpoints(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial checkpoints", move || {
+        api::checkpoints(&state.editorial_sessions(), &book_path).map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn editorial_resume(
-    state: State<AppStateHolder>,
+pub async fn editorial_resume(
+    state: State<'_, AppStateHolder>,
     book_path: String,
     checkpoint_id: String,
 ) -> Result<EditorWorkspace, String> {
     let state = state.get().ok_or("App state not initialized")?;
-    api::resume(&state.editorial_sessions(), &book_path, &checkpoint_id)
-        .map_err(|e| format!("{e:#}"))
+    crate::blocking::run("editorial resume", move || {
+        api::resume(&state.editorial_sessions(), &book_path, &checkpoint_id)
+            .map_err(|e| format!("{e:#}"))
+    })
+    .await
 }
 
 #[tauri::command]

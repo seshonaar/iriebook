@@ -40,6 +40,7 @@ export function useTranslationAssessment(
   const [applyStates, setApplyStates] = useState<Record<string, AssessmentApplyState>>({});
   const currentTextRef = useRef(currentText);
   currentTextRef.current = currentText;
+  const loadSequence = useRef(0);
   const runningRef = useRef<string | null>(null);
   runningRef.current = running;
   const startingRef = useRef(false);
@@ -48,7 +49,9 @@ export function useTranslationAssessment(
   const revisionRef = useRef(revision);
 
   const reload = useCallback(async (text = currentTextRef.current) => {
+    const sequence = ++loadSequence.current;
     const result = await commands.translationAssessmentView(bookPath, libraryPath, chapterId, text);
+    if (sequence !== loadSequence.current) return;
     if (result.status === "error") {
       setError(result.error);
       return;

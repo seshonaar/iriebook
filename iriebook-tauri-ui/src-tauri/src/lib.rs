@@ -3,6 +3,7 @@
 //! This module is the thin Tauri layer that wires up commands and events.
 //! All business logic is delegated to iriebook-ui-common or iriebook crates.
 
+mod blocking;
 mod books;
 mod cloud;
 mod content_images;

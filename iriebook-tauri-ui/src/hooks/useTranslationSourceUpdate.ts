@@ -31,12 +31,16 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef<string | null>(null);
+  const loadSequence = useRef(0);
+  const proposalSequence = useRef(0);
 
   const reload = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     const [coverageResult, operationsResult] = await Promise.all([
       commands.translationSourceCoverage(bookPath),
       commands.translationSourceUpdateOperations(bookPath),
     ]);
+    if (sequence !== loadSequence.current) return;
     if (coverageResult.status === "error") {
       setError(coverageResult.error);
       return;
@@ -110,7 +114,9 @@ export function useTranslationSourceUpdate(bookPath: string, active: boolean, re
 
   const loadProposal = useCallback(
     async (chapter: string) => {
+      const sequence = ++proposalSequence.current;
       const result = await commands.translationSourceProposal(bookPath, chapter);
+      if (sequence !== proposalSequence.current) return null;
       if (result.status === "error") {
         setError(result.error);
         setProposal(null);

@@ -29,9 +29,13 @@ export function useTranslationGeneration(
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef<string | null>(null);
+  const loadSequence = useRef(0);
+  const assembledSequence = useRef(0);
 
   const reload = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     const result = await commands.translationGenerationOperations(bookPath);
+    if (sequence !== loadSequence.current) return;
     if (result.status === "error") {
       setError(result.error);
       return;
@@ -41,8 +45,10 @@ export function useTranslationGeneration(
   }, [bookPath]);
 
   const loadAssembled = useCallback(async (operationId: string) => {
+    const sequence = ++assembledSequence.current;
     setAssembledBusy(true);
     const result = await commands.translationGenerationAssembled(bookPath, operationId);
+    if (sequence !== assembledSequence.current) return null;
     setAssembledBusy(false);
     if (result.status === "error") {
       setAssembledError(result.error);
@@ -54,10 +60,12 @@ export function useTranslationGeneration(
   }, [bookPath]);
 
   useEffect(() => {
+    assembledSequence.current += 1;
     setPreview(null);
     setLive(null);
     setOutcome(null);
     setAssembled(null);
+    setAssembledBusy(false);
     setAssembledError(null);
     void reload();
   }, [reload, chapterId]);

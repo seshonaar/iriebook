@@ -26,11 +26,14 @@ fn app_state(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_connections_view(
+pub async fn translation_connections_view(
     state: State<'_, AppStateHolder>,
 ) -> Result<ConnectionSettingsView, String> {
     let connections = app_state(&state)?.translation_connections();
-    editor::load(&connections).map_err(|error| format!("{error:#}"))
+    crate::blocking::run("translation connections", move || {
+        editor::load(&connections).map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -209,27 +212,33 @@ pub fn translation_generation_acknowledge(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_generation_operations(
+pub async fn translation_generation_operations(
     state: State<'_, AppStateHolder>,
     book_path: String,
 ) -> Result<Vec<GenerationOperationView>, String> {
-    app_state(&state)?
-        .translation_generation()
-        .operations(&book_path)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_generation();
+    crate::blocking::run("translation generation", move || {
+        service
+            .operations(&book_path)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_generation_operation(
+pub async fn translation_generation_operation(
     state: State<'_, AppStateHolder>,
     book_path: String,
     operation: String,
 ) -> Result<GenerationOperationView, String> {
-    app_state(&state)?
-        .translation_generation()
-        .operation(&book_path, &operation)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_generation();
+    crate::blocking::run("translation generation", move || {
+        service
+            .operation(&book_path, &operation)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -248,13 +257,16 @@ pub async fn translation_generation_set_knowledge_before(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_generation_assembled(
+pub async fn translation_generation_assembled(
     state: State<'_, AppStateHolder>,
     book_path: String,
     operation: String,
 ) -> Result<AssembledGenerationView, String> {
-    app_state(&state)?
-        .translation_generation()
-        .assembled(&book_path, &operation)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_generation();
+    crate::blocking::run("translation generation", move || {
+        service
+            .assembled(&book_path, &operation)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }

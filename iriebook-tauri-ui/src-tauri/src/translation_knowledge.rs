@@ -9,11 +9,15 @@ use iriebook_ui_common::translation_knowledge::{
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_instructions_view(
+pub async fn translation_instructions_view(
     book_path: String,
     library_path: String,
 ) -> Result<InstructionsView, String> {
-    knowledge::instructions_view(&book_path, &library_path).map_err(|error| format!("{error:#}"))
+    crate::blocking::run("translation instructions", move || {
+        knowledge::instructions_view(&book_path, &library_path)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -37,8 +41,11 @@ pub fn translation_instructions_save(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_knowledge_view(book_path: String) -> Result<KnowledgeView, String> {
-    knowledge::knowledge_view(&book_path).map_err(|error| format!("{error:#}"))
+pub async fn translation_knowledge_view(book_path: String) -> Result<KnowledgeView, String> {
+    crate::blocking::run("translation knowledge", move || {
+        knowledge::knowledge_view(&book_path).map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
@@ -110,15 +117,18 @@ fn app_state(
 
 #[tauri::command]
 #[specta::specta]
-pub fn translation_knowledge_revision_view(
+pub async fn translation_knowledge_revision_view(
     state: State<'_, AppStateHolder>,
     book_path: String,
     chapter: String,
 ) -> Result<KnowledgeRevisionView, String> {
-    app_state(&state)?
-        .translation_knowledge_revision()
-        .view(&book_path, &chapter)
-        .map_err(|error| format!("{error:#}"))
+    let service = app_state(&state)?.translation_knowledge_revision();
+    crate::blocking::run("translation knowledge revision", move || {
+        service
+            .view(&book_path, &chapter)
+            .map_err(|error| format!("{error:#}"))
+    })
+    .await
 }
 
 #[tauri::command]
