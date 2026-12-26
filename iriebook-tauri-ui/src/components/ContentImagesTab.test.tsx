@@ -715,7 +715,7 @@ describe("ContentImagesTab", () => {
     );
   });
 
-  it("clears a page placement when Page break is unchecked", async () => {
+  it("clears a page placement when Alone on a page is unchecked", async () => {
     const storedLayout = {
       description: null,
       width: null,
