@@ -25,14 +25,14 @@ The book owns only its pictures:
 To make a paperback wrap, select **Draft2Digital** or **Bookbite** under
 **Cover output**. The selected profile supplies the trim. Save its printer
 settings and enter the final page count from that profile’s interior PDF,
-then preview and export its separate PDF/X-1a (CMYK) wrap. Switching profiles keeps
+then generate its separate PDF/X-1a (CMYK) wrap. Switching profiles keeps
 each profile’s settings and export. Any wrap saved before profiles were
 introduced remains available under **Previously exported print wrap**.
 
 Print adapts the book’s same design to the selected trim. It centers the
 composition with proportional scaling. The starter’s **Replace this picture**
-frame crops to fill the front and bleed; review the crop and spine in the
-wrap preview before exporting.
+frame crops to fill the front and bleed; open the generated wrap to review the
+crop and spine.
 
 IrieBook ships with a DesignCraft starter. The template contains `Title`,
 `Series`, `Volume`, `SideVolume`, `Author`, and `Blurb`. These are the standard
@@ -180,11 +180,11 @@ its larger initial letter.
    starts from industry-standard values (profile trim, profile bleed, 2.5 mm
    fold safety), and the final page count is read from that profile’s generated
    PDF when one exists. The count is an environment value: it refreshes from
-   the PDF before preview/export and via **Refresh**, so a new count needs no
-   print-setup save. Adjust anything the printer specifies, save, then preview
-   and export the profile’s own PDF/X-1a (CMYK) wrap. The last wrap preview link
-   for the selected profile is restored when the Cover tab opens; switching to
-   a profile with no stored preview hides it again.
+   the PDF before generating the wrap and via **Refresh**, so a new count needs no
+   print-setup save. Adjust anything the printer specifies, save, then click
+   **Generate wrap** to produce the profile’s own PDF/X-1a (CMYK) wrap. The
+   generated wrap, its measurements, and the printed edges appear in the export
+   card for the selected profile.
 
 If a faint rectangle appears just inside the back cover trim, the design's
 **Back panel** frame has a stroke. The bundled starter clears it; older
@@ -207,6 +207,6 @@ The template is a source for both outputs, but each output is optional:
   **Change cover**.
 - **PDF profiles** (such as Bookbite): retain their own profile artwork,
   separate from the ebook cover and from the printer wrap.
-- **Printer wrap:** **Export wrap** writes a separate PDF/X‑4 with the back,
+- **Printer wrap:** **Generate wrap** writes a separate PDF/X‑4 with the back,
   spine, and front on one wide page. Give this file to the printer alongside
-  the interior PDF. Exporting it leaves ebook and profile artwork unchanged.
+  the interior PDF. Generating it leaves ebook and profile artwork unchanged.

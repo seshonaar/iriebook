@@ -72,7 +72,7 @@ blanks. Paper, cover stock, and finish are not asked: they are provenance-only
 strings and do not drive geometry. The final page count is
 read from the profile's generated interior PDF under `yard/<profile>/` with a
 best-effort `lopdf` read; a detected count overrides the stored form value,
-shows read-only, and is re-read before every wrap preview/export and from the
+shows read-only, and is re-read before every wrap export and from the
 **Refresh** action. A detected count needs no print-setup save; a successful
 export records it in the snapshot. The operator-editable defaults live in `utilities/print_defaults.rs`; the
 profile owns its trim and bleed (`PdfPageProfile::default_bleed_mm`). The PDF
@@ -416,8 +416,7 @@ edition. The panel is opened from the selected book/edition.
 | Leaf caliper | `cover-leaf-caliper` |
 | Allowance | `cover-spine-allowance` |
 | Interior page count | `cover-page-count` |
-| Wrap preview | `cover-wrap-preview` |
-| Export wrap | `cover-wrap-export` |
+| Generate wrap | `cover-wrap-export` |
 | Last export inputs | `cover-export-facts` |
 | Adoption state | `cover-adoption-state` (`preview`, `adopted`) |
 | Export out-of-date fact | `cover-export-state` (`never_exported`, `current`, `out_of_date`, `missing`) |
@@ -435,7 +434,7 @@ Distinct `data-error-code` values: `missing_template`, `unreadable_template`,
 Rust seam entry points: `iriebook_ui_common::cover_composition::production_workflow()`
 builds the real DesignCraft adapter set (explicit application-config path via
 `workflow_with_executable`), and `cover_panel` exposes `save_setup`,
-`preview_front`, `preview_wrap`, `export_wrap`, `adopt_front`, and `panel_state`
+`preview_front`, `export_wrap`, `adopt_front`, and `panel_state`
 for a book path. Acceptance can drive that seam against its own fixture without
 duplicating adapter wiring; a standalone caller against the public
 `DesignCraftInspector` / `DesignCraftPreflightAccess` /
@@ -548,7 +547,7 @@ owed. No native run starts before that handoff.
 - E2E headless acceptance at `c44ff69` passed with no native run and no integrated seal; the coordinator independently confirmed the same evidence. The run covered real CLI-authored A36/A54/B fixtures, ordered guides, named groups, inline base64 source with zero CSV files, merge uses, preflight separation (including emptyText vs overset), unchanged master hash, and front crops `864 × 1296` pixel-identical across A36/A54. The overset case proved only that the CLI renders/exports a PNG with overset: B's long title also overflowed the front, so it does not demonstrate print-only overset and A4 remains unproven. The corrected plan requires B to keep a short front title with forced overset confined to the back blurb or a separately constrained spine, and A4 asserts the front rendered from a print-only-overset wrap is pixel-identical to the clean A front. Evidence: `../devlogs/2026-12-01-designcraft-covers-headless-acceptance.md`. Actionable finding: artwork density must be declared; the same PNG at 72 ppi clipped while 300 ppi was stable. The contract now records this authoring fact and print acceptance preserves effective PPI reporting. That run predates the manager/UI slice; current-HEAD seam acceptance is requested.
 - Manager tests now pin the separation the headless run flagged: an ebook front with `oversetStories = 2` still crops to a decodable `864 × 1296` image, while the same print-only overset blocks wrap export with `overset`. A PNG emitted for an overset document is not treated as proof that the printed front is valid.
 - Compiled seam cleared: `cover_panel::production_workflow()` exposes the real adapter composition used by AppState, so acceptance can run the Rust manager against a real fixture instead of staying command-level.
-- Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → gated wrap preview → PDF/X-4 export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
+- Desktop path probe passed against the development scratch fixture: save setup → front preview (864 × 1296) → wrap export with 936 × 666 pt media/bleed and 918 × 648 pt trim → adoption (book-root `cover.jpg`) → reloaded freshness `current`. The source template hash was unchanged. The probe used 1.0 mm fold safety because the fixture spine frame is nearly full-spine; the 5 mm rule correctly refuses it. Evidence: `../devlogs/2026-12-01-designcraft-covers-desktop-probe.md`.
 - Independent production seam baseline PASS 2/2 at `9199fa3` (E2E test-only `b831f46`): setup/preview/adoption/wrap export/PDF-X-4/freshness pass case plus SAFE spine-safety refusal. Evidence: `../devlogs/2026-12-01-designcraft-covers-seam-acceptance.md`. This is a baseline only; it does not close the integrated findings. Production is now at `b63b650`.
 - The initial native pass overlapped production edits (`36724c5` handoff,
   test-only `b31a56a`) and served as baseline only. Its page-count and adoption
@@ -560,8 +559,8 @@ owed. No native run starts before that handoff.
 - Group-seam hardening landed: `TemplatePanelFact` carries `is_group` and an optional object id; the adapter translates the exact wire kind, and `engines::print_cover::role_move_targets`/`transform_move_ids` own the one-level group/frame policy and the id requirement beside transform planning. A selected object without an id fails the transform clearly instead of targeting id zero or being skipped. This closes the last transform-path reference back to the DesignCraft inspection type.
 - Integrated review corrections landed in `c16d8d5`: the manager no longer performs artifact I/O (`cover_artifacts` owns preview/export directories, front crop, atomic publish and temp discard); the adapter reports warning classes plus merged `story.get` overset and the manager owns the finished-export gate; `InteriorFactsSource` is injected (`OperatorInteriorFacts` first, PDF reader later); composition moved to `cover_composition` with an explicit executable path; adoption uses the approved preview path (latest preview only as a compatibility fallback); the operator page count is persisted in config so a changed count makes an export stale; setup validation is centralized and reports `invalid_setup`; and `CoverExportResult` no longer carries a hardcoded freshness string. A real CLI `OVERSET` probe with a seeded `blurb.md` now returns `overset` and leaves the last good export untouched; E2E's OVERSET journey must seed that blurb file.
 - Storage follow-up landed in `ecb9405` (shared lock primitive extracted for translation and cover state; cover supplies only exports/previews/stages rules): `cover_store` owns a `.write.lock` with immediate busy refusal, writes local `.gitignore` rules on first folder use, syncs the parent after atomic rename, and composes the export snapshot's print setup via serde flatten so every setup field participates in freshness while the version-1 JSON stays flat, and keeps output-standard/geometry/render-contract versions only in the snapshot. A real-git check proves config/template remain trackable while exports/previews/stages/lock are ignored. The optional snapshot composition follow-up is therefore taken without a schema change.
-- Cover desktop slice landed: `iriebook-ui-common::cover_panel` resolves settings, observed precedence, last-export facts and freshness for the panel; thin Tauri commands (`coverPanelState`, `coverSaveSetup`, `coverPreviewFront`, `coverAdoptFront`, `coverPreviewWrap`, `coverExportWrap`) delegate to it; adoption refreshes the in-memory thumbnail only after the core write succeeds; and the React Cover panel renders the pinned locators, observed state facts, and typed `data-error-code` surface. Wrap orchestration now consumes typed `InteriorFacts` and refuses an interior trim that disagrees with the saved cover trim.
-- Cover manager hardening landed: typed workflow error codes (`missing_template`, `unreadable_template`, `missing_executable`, `overset`, `spine_safety`, `resource_failure`, `render_failed`, `export_failed`), an engine-owned spine-frame safe-area check on the wrap path, a gated wrap preview that never records an export, and adapter-classified wrap warnings so warning-only `emptyText` notices do not block a finished export.
+- Cover desktop slice landed: `iriebook-ui-common::cover_panel` resolves settings, observed precedence, last-export facts and freshness for the panel; thin Tauri commands (`coverPanelState`, `coverSaveSetup`, `coverPreviewFront`, `coverAdoptFront`, `coverExportWrap`) delegate to it; adoption refreshes the in-memory thumbnail only after the core write succeeds; and the React Cover panel renders the pinned locators, observed state facts, and typed `data-error-code` surface. Wrap orchestration now consumes typed `InteriorFacts` and refuses an interior trim that disagrees with the saved cover trim.
+- Cover manager hardening landed: typed workflow error codes (`missing_template`, `unreadable_template`, `missing_executable`, `overset`, `spine_safety`, `resource_failure`, `render_failed`, `export_failed`), an engine-owned spine-frame safe-area check on the wrap path, and adapter-classified wrap warnings so warning-only `emptyText` notices do not block a finished export.
 - Cover workflow manager landed: ebook front preview crops the native bleed PNG, explicit adoption calls `file::replace_cover_image`, and wrap export gates preflight/overset/PDF validation, keeps the last good export, and saves the typed freshness snapshot.
 - Real wrap render landed in `eb86c60`: neutral page/role/guide transform plan, page setup, role shifts, background resize, guide move, PDF/X-4 export, and CLI validation. The contract fixture produced a valid PDF; the export reported one overset warning for the manager gate, so no finished-export claim is made yet.
 - Book-local cover storage landed: versioned `config.json`, atomic writes,
@@ -806,10 +805,9 @@ pictures report out of date.
 
 The Cover tab exposes the choice in print setup as **Also place the front cover
 on the full wrap**, with the full-wrap-only default saved through the existing
-setup path. The wrap preview link and the exported-wrap link now use the same
-lighter `text-sky-300` treatment as the EPUB/book output links instead of the
-darker primary link color. The React widget suite pins the checkbox transport
-and the link class.
+setup path. The exported-wrap link uses the same lighter `text-sky-300`
+treatment as the EPUB/book output links instead of the darker primary link
+color. The React widget suite pins the checkbox transport and the link class.
 
 E2E accepted the behavior at `e6e64f6` + `9538077` with real-CLI renders. The
 default wrap showed the wrap picture's own green front region and no magenta
@@ -826,7 +824,7 @@ link class is presentation-only. Review:
 
 The profile page count used to be read only when the panel loaded. A regenerated
 interior PDF under `yard/<profile>/` left an already-open Cover tab showing the
-old count, and preview/export sent that stale form value; saving the print setup
+old count, and wrap export sent that stale form value; saving the print setup
 was the only thing that visibly re-read it. The count is now treated as an
 environment input:
 
@@ -834,14 +832,9 @@ environment input:
   the form field read-only while it is detected.
 - `read_profile_page_count` is the UI-common read path, surfaced by the thin
   `coverProfilePageCount` command.
-- The preview/export commands resolve the PDF count themselves. Preview returns
-  the effective count and the detected marker with the result, so the field can
-  display the count and only lock when it came from the PDF; export returns the
-  updated panel state. **Refresh** re-reads for display without rendering.
-  The detected value updates the form without marking the setup dirty or saving.
-- `preview_wrap_for` and `export_profile_wrap` prefer the detected count over the
-  request value, so a stale UI cannot render the wrong spine. Without a readable
-  PDF the operator's typed count remains the fallback.
+- `export_profile_wrap` prefers the detected count over the request value, so a
+  stale UI cannot render the wrong spine. Without a readable PDF the operator's
+  typed count remains the fallback.
 - Export freshness builds its current snapshot from the detected count when
   present. Regenerating the profile PDF therefore reports `out_of_date` without
   a setup save; removing the PDF falls back to the recorded count.
@@ -852,8 +845,8 @@ The panel continues to show the detected count read-only. `Refresh` explains the
 manual fallback when no generated PDF exists.
 
 Commits `3c6d1f3`/`2be0e03` added the environment read and freshness. `ff3951f`
-makes the preview report the effective count plus the detected marker, `f7826ca`
-pins the no-PDF fallback as unmarked, and `9ec6ddb` asserts the effective 23 /
+made the wrap result report the effective count plus the detected marker, `f7826ca`
+pinned the no-PDF fallback as unmarked, and `9ec6ddb` asserts the effective 23 /
 detected 23 pair for a stale request. E2E re-pinned at `ff3951f` (test commit
 `9ec6ddb`): panel 24/24, design 25/25, artwork 8/8. Decomposition approval
 extends to `3c6d1f3..9ec6ddb` with no findings; review:
@@ -906,7 +899,7 @@ design library tests passed (7/7), the live design rendered with a clear author
 gap, and the workspace Rust suite stayed green with the usual `real_git_clone`
 skip.
 
-## Stored front and wrap previews on panel open (2026-12-04)
+## Stored front preview on panel open (2026-12-04)
 
 The Cover tab used to show a front preview only after clicking **Preview ebook
 front**. The preview is already persisted under the book's `.iriebook/covers/`
@@ -921,16 +914,9 @@ the existing stale warning and **Use as ebook cover** stays disabled until a
 fresh preview is rendered. Adopting still verifies the SHA-256, so the bytes the operator sees
 are the bytes written.
 
-The wrap section restores the last preview for the selected profile from
-`previews/<profile>/wrap-preview.pdf`; the open link is available without
-rerendering. The profile directory is the identity, so switching to a profile
-with no stored preview hides the link again. The legacy no-profile
-`previews/wrap-preview.pdf` remains available in the legacy export section.
-
-Tests: a ui-common case asserts the stored preview's content identity, a
-profile case keeps the wrap preview under its own profile, and the CoverPanel
-widget suite loads the stored image without calling the preview command, keeps
-a stale stored front visible but not adoptable, and opens the stored wrap link.
+Tests: a ui-common case asserts the stored preview's content identity, and the
+CoverPanel widget suite loads the stored image without calling the preview
+command and keeps a stale stored front visible but not adoptable.
 The workspace Rust suite, frontend suite, Clippy, and the starter checks are
 green.
 
@@ -995,28 +981,29 @@ this DOM/CSS-only delta. Fresh counts at `8ea603d` + `e80fc73`: section + hook
 acceptance 5/5, full frontend 364/364. This is a scoped acceptance, not a
 milestone seal; the milestone decomposition seal remains `4db873c`.
 
-## Preview progress and responsive rendering (2026-12-04)
+## Render progress and responsive rendering (2026-12-04)
 
-Front and wrap previews invoke `designcraft-cli` and image processing, so the
-renderer can take several seconds. The Tauri preview commands are now async and
-run the blocking work through `tauri::async_runtime::spawn_blocking`; the webview
-keeps painting instead of freezing the window while the renderer runs.
+Front preview and **Generate wrap** invoke `designcraft-cli` and image
+processing, so the renderer can take several seconds. The Tauri commands are
+async and run the blocking work through `tauri::async_runtime::spawn_blocking`;
+the webview keeps painting instead of freezing the window while the renderer
+runs.
 
-The **Preview ebook front** and **Preview wrap** buttons show a spinning
-`LoaderCircle` and their label changes to “Rendering cover preview…” or
-“Rendering wrap preview…”. An `aria-live` status line below the controls says
-the renderer can take a moment, and both buttons expose `aria-busy` while the
-command is pending. Reduced-motion users get the same status without the spin.
+The **Preview ebook front** button shows a spinning `LoaderCircle`, its label
+changes to “Generating cover…”, and an `aria-live` status line below the
+controls says the renderer can take a moment. Both front preview and wrap
+generation expose `aria-busy` while the command is pending. Reduced-motion
+users get the same status without the spin.
 
-**Export wrap** also renders and writes the wrap PDF plus its measurement
-sidecar, so its Tauri command runs on the same blocking worker rather than the
-main thread. While it runs, the button shows a spinner, changes to “Exporting
-wrap…”, exposes `aria-busy`, and the status line below the controls remains
-visible.
+**Generate wrap** renders and writes the wrap PDF, its measurement sidecar,
+and any printed edges in one operation on the same blocking worker rather than
+the main thread. While it runs, the button shows a spinner, changes to
+“Generating wrap…”, exposes `aria-busy`, and the status line below the controls
+remains visible.
 
-Tests use a deferred preview promise so the loading state is observed, then
-assert the spinner, `aria-busy`, and status text disappear when the render
-resolves. The async transport adds no TypeScript binding change.
+Tests use a deferred preview or export promise so the loading state is
+observed, then assert the spinner, `aria-busy`, and status text disappear when
+the render resolves. The async transport adds no TypeScript binding change.
 
 ## Back-panel frame border (2026-12-04)
 
@@ -1087,7 +1074,7 @@ transient `swatch.create` in the staged render (never in the master design) and
 a span size or colour uses `type.char`; the design still owns fonts, leading,
 margins, and spacing, while the text owns alignment, emphasis, case, and
 explicit colour or size overrides. The same commands run for the front PNG and
-the wrap PDF, so preview and export cannot diverge. Because
+the wrap PDF, so the two outputs cannot diverge. Because
 `CoverMetadataSnapshot` carries effective values and field formatting
 deviations, changing a field's markdown or style setting stales a stored
 preview just like changing the words or a marker.

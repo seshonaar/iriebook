@@ -280,8 +280,8 @@ never stores GSM or infers thickness from paper weight.
   export's snapshot count. When the profile's generated PDF exists under
   `yard/<profile>/`, the panel reads its page count with `lopdf` and prefers it
   over the stored value in the form. The field is read-only while that count is
-  detected; preview/export resolve it themselves, preview returns the effective
-  count plus the detected marker, and Refresh re-reads it for display. Only a
+  detected; export resolves it itself and returns the updated panel state with
+  the effective count and detected marker, and Refresh re-reads it for display. Only a
   detected count makes the field read-only. No print-setup save is required.
   A successful export records the detected count in `interior_page_count` and
   the local snapshot. Export freshness also uses the detected count, so regenerating

@@ -420,16 +420,11 @@ pub fn adopt_front(
     workflow: &CoverWorkflow, book_ui_manager: &Arc<Mutex<BookUIManager>>,
     book_path: &Path, workspace: &Path, preview_path: &Path,
 ) -> Result<CoverPanelState, CoverPanelFailure>;
-pub fn preview_wrap(workflow: &CoverWorkflow, book_path: &Path, page_count: u32)
-    -> Result<CoverWrapPreviewView, CoverPanelFailure>;
-pub fn preview_wrap_for(
-    workflow: &CoverWorkflow, book_path: &Path, page_count: u32, profile: Option<PdfPageProfile>,
-) -> Result<CoverWrapPreviewView, CoverPanelFailure>;
 pub fn export_wrap(workflow: &CoverWorkflow, book_path: &Path, page_count: u32)
-    -> Result<CoverPanelState, CoverPanelFailure>;
+    -> Result<CoverExportView, CoverPanelFailure>;
 pub fn export_profile_wrap(
     workflow: &CoverWorkflow, book_path: &Path, profile: PdfPageProfile, page_count: u32,
-) -> Result<CoverPanelState, CoverPanelFailure>;
+) -> Result<CoverExportView, CoverPanelFailure>;
 
 // iriebook-ui-common/src/cover_designs_panel.rs
 pub struct CoverDesignRow {

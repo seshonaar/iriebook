@@ -13,14 +13,12 @@ exported PDF.
 
 ## Trigger and lifecycle
 
-- **Export wrap** publishes `wrap.pdf`, `wrap-measurements.txt`, and the export
+- **Generate wrap** publishes `wrap.pdf`, `wrap-measurements.txt`, and the export
   receipt as one durable step. If any of the three fails, the previous PDF,
   sidecar, and receipt are restored together.
 - An interrupted commit recovers the PDF and sidecar together: either both stay
   on the new export or both roll back to the previous export.
-- **Generate wrap** previews only. It never writes or changes the measurement
-  file.
-- A failed preview or export leaves any existing measurement file untouched.
+- A failed generate leaves any existing measurement file untouched.
 - The sidecar is not a separate receipt input. Old measurements stay beside the
   previous PDF and become out of date with it when the setup changes; the next
   successful export replaces both.

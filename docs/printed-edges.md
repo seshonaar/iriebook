@@ -23,7 +23,7 @@ normalised to JPEG like `cover-art.jpg` and `cover-wrap.jpg`:
 - `cover-edge-bottom.jpg` — tail edge
 
 A **full wrap picture** (`cover-wrap.jpg`) must also exist. Edges are part of a
-full-wrap export, never of a front-only cover or a wrap preview.
+full-wrap export, never of a front-only cover.
 
 The selected print setup supplies the trim, the bleed and the spine width (given,
 per page, or leaf caliper) exactly as it does for the wrap. The interior page
@@ -65,16 +65,12 @@ same `validate-pdf --standard x1a` gate as the wrap. Each page carries:
 - `MediaBox` and `BleedBox`: the page size above
 - `TrimBox`: the edge face, inset by `B`
 
-Destinations:
+Destination:
 
 - exported artifact: `.iriebook/covers/exports/[<profile>/]printed_edges.pdf`
-- disposable proof from "Generate wrap":
-  `.iriebook/covers/previews/[<profile>/]printed-edges-preview.pdf`
 
 The exported file is published atomically like `wrap.pdf`; a failed render never
-replaces the previous good file. The proof is never recorded and never confused
-with the export: it reuses the same render path but writes only to the previews
-folder, so generating a proof leaves the book's edge state untouched.
+replaces the previous good file.
 
 ## Rendering
 
@@ -94,11 +90,9 @@ not shift the result the adapter depends on. The document is never saved.
 
 ## Trigger and failure
 
-"Generate wrap" renders the wrap preview and, when the book has a full wrap
-picture and all three edge pictures, a disposable edge proof beside it; both
-links appear together and nothing is recorded. "Export wrap" publishes
-`wrap.pdf` and then `printed_edges.pdf`. Edges are never part of a front-only
-cover, and a partial edge set does not generate a partial PDF.
+**Generate wrap** publishes `wrap.pdf` and then, when the book has a full wrap
+picture and all three edge pictures, `printed_edges.pdf`. Edges are never part
+of a front-only cover, and a partial edge set does not generate a partial PDF.
 
 The export feature is best-effort about the wrap:
 
@@ -114,13 +108,8 @@ The export feature is best-effort about the wrap:
   current digests, so the panel reads out of date. A renderer-only failure with
   unchanged inputs leaves the previous artifact current and reports the failure
   separately, because that artifact still matches the book.
-- Removing an edge picture stops the next export from generating edges; it does
-  not delete an existing exported file. A proof left from a complete set is
-  discarded on the next generate, so the panel never offers edges the book no
-  longer has.
-- A failed edge proof during generate leaves the wrap preview valid and reports
-  the failure in the panel. A failed proof regeneration keeps the previous proof
-  unchanged, so the panel offers it again; nothing is recorded.
+- Removing an edge picture stops the next generate from exporting edges; it does
+  not delete an existing exported file.
 
 ## Freshness
 
@@ -144,16 +133,15 @@ itself changed. The wrap record stays the single source for `wrap.pdf`.
 - resource access: the DesignCraft edge renderer and the edge picture staging.
 - manager: `CoverWorkflow` passes the already-computed wrap geometry to the
   edge capability after the wrap render; no geometry is recomputed. The
-  `PrintedEdgesExport` capability exposes `export` (publish + record) and
-  `preview` (a disposable proof at a caller-chosen path).
-- ui-common: the three artwork slots, their panel view, the edge export state,
-  and the preview proof path.
+  `PrintedEdgesExport` capability exposes `export` (publish + record).
+- ui-common: the three artwork slots, their panel view, and the edge export
+  state.
 - Tauri: the existing artwork set/clear commands gain three slot values; no new
-  command is needed for rendering or for the proof.
+  command is needed for rendering.
 - React: three rows in the Cover tab's artwork section. Presentation only. The
-  action is "Generate wrap" ("Generate cover" for the ebook front); the wrap and
-  edge-proof links sit together, and the edge state is a line inside the wrap
-  export card rather than a separate section.
+  single action is **Generate wrap** (**Generate cover** for the ebook front),
+  and the edge state is a line inside the wrap export card rather than a
+  separate section.
 
 Each artwork tile carries a modification stamp in its URL (`?v=`), so replacing
 a picture at the same path refreshes the tile instead of a cached bitmap.
