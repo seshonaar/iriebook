@@ -43,10 +43,46 @@ active book folder's `images/` directory.
 ## Directive copy
 
 - Each row displays the core-generated Google Docs directive for that image, for example
-  `[IMAGE: images/map.png]`.
+  `[IMAGE: images/map.png]`, including any saved layout choices.
 - The copy button copies that directive to the clipboard. Presentation displays and copies
   the core string; it never assembles the syntax itself.
 - Listing, usage scanning, and copying do not write files.
+
+## Layout attributes and manifest
+
+- **Edit attributes** opens a structured dialog for one image with fields for description /
+  alt text, width, height, and page break. There is no free-form attribute editor.
+- The dialog sends the explicit user choices to core. Core validates and normalizes them,
+  regenerates the row's copyable directive, and persists the result; presentation never
+  builds attribute syntax.
+- The generated directive places the description after `|` and adds width, height, then the
+  class attribute in that order. For example:
+  `[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}`.
+- Descriptions are trimmed and may not contain `]`, line breaks, or control characters.
+  Width and height must be positive lengths using `%`, `in`, `cm`, `mm`, `pt`, `px`, `em`,
+  or `rem`; units are normalized to lowercase. Blank fields are omitted. Checking
+  **Page break** adds `.page-break` to the attribute block.
+- Saving attributes updates only the manifest and the displayed/copied directive. It never
+  rewrites directives already written in the manuscript or satellite files.
+- Choices persist in `<book folder>/content-images.yaml`, schema `version: 1`, with sparse
+  entries keyed by book-relative image path:
+
+  ```yaml
+  version: 1
+  images:
+    images/map.png:
+      description: The old city
+      width: 60%
+      height: 2in
+      page_break: true
+  ```
+
+- Only explicitly set fields are stored. Clearing every field removes that image's entry,
+  and the manifest file is removed when no entries remain. Rewriting or replacing image
+  contents at the same path keeps its existing entry.
+- Catalog reads and mutations validate the manifest and its image paths before writing.
+  Invalid YAML, an unsupported version, unknown fields, malformed paths, invalid values, or
+  non-regular manifest files are reported as errors instead of being ignored.
 
 ## Mutation actions
 
@@ -75,6 +111,7 @@ manuscript, `blurb.md`, or `copyright.txt`.
 
 - **Replace contents** selects one PNG or JPEG replacement file and replaces the bytes of
   the row's existing image in place, keeping its filename and relative path.
+- Replacing an image keeps any existing layout entry for the same path.
 - The replacement must match the existing file's format family (`.png` for PNG,
   `.jpg`/`.jpeg` for JPEG). Other formats or mismatched replacements are rejected and leave
   the existing file unchanged. Replacement does not edit references.
@@ -87,6 +124,8 @@ manuscript, `blurb.md`, or `copyright.txt`.
 - Renaming is a filesystem rename only: manuscript and satellite references are not
   updated. When the image is marked **Used**, the rename dialog warns that references will
   be left unchanged.
+- Renaming moves the image's `content-images.yaml` entry to the new path when one exists;
+  renaming an unconfigured image leaves the manifest unchanged.
 - Missing-image validation remains with Google Docs sync and publication preflight.
 
 ### Delete
@@ -94,4 +133,6 @@ manuscript, `blurb.md`, or `copyright.txt`.
 - **Delete** removes one regular file from `images/` after confirmation. When the image is
   marked **Used** by the active manuscript or a known satellite, the confirmation warns
   that deletion leaves broken references.
+- Deleting also removes the image's `content-images.yaml` entry and removes the manifest
+  file when no entries remain.
 - Deleting does not edit the manuscript or satellites.
