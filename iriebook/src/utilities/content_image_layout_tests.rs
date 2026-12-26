@@ -12,6 +12,7 @@ fn settings(
         height: height.map(str::to_string),
         anchor: None,
         page_break,
+        placement: None,
     }
 }
 
@@ -254,6 +255,103 @@ fn manifest_round_trips_anchor_entries_and_rejects_invalid_anchors() {
     for yaml in [
         "version: 1\nimages:\n  images/map.png:\n    anchor: middle\n    page_break: true\n",
         "version: 1\nimages:\n  images/map.png:\n    anchor: top-left\n",
+    ] {
+        assert!(
+            parse_content_image_layout_manifest(yaml).is_err(),
+            "expected rejection for {yaml:?}"
+        );
+    }
+}
+
+#[test]
+fn placements_require_page_break_and_valid_chapter_targets() {
+    let after = settings(None, None, None, true);
+    let after = ContentImageLayoutSettings {
+        placement: Some(ContentImagePlacement::AfterDedication),
+        ..after
+    };
+    assert_eq!(after.normalized().unwrap(), after);
+
+    let before = ContentImageLayoutSettings {
+        placement: Some(ContentImagePlacement::BeforeChapter {
+            chapter: 2,
+            title: "  Prologue  ".to_string(),
+        }),
+        ..settings(None, None, None, true)
+    };
+    assert_eq!(
+        before.normalized().unwrap().placement,
+        Some(ContentImagePlacement::BeforeChapter {
+            chapter: 2,
+            title: "Prologue".to_string(),
+        })
+    );
+
+    let error = ContentImageLayoutSettings {
+        placement: Some(ContentImagePlacement::AfterDedication),
+        ..settings(None, None, None, false)
+    }
+    .normalized()
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("placement"), "{error}");
+
+    for placement in [
+        ContentImagePlacement::BeforeChapter {
+            chapter: 0,
+            title: "Prologue".to_string(),
+        },
+        ContentImagePlacement::BeforeChapter {
+            chapter: 1,
+            title: "  ".to_string(),
+        },
+        ContentImagePlacement::BeforeChapter {
+            chapter: 1,
+            title: "line\nbreak".to_string(),
+        },
+    ] {
+        let settings = ContentImageLayoutSettings {
+            placement: Some(placement),
+            ..settings(None, None, None, true)
+        };
+        assert!(settings.normalized().is_err());
+    }
+}
+
+#[test]
+fn manifest_round_trips_page_placements_and_rejects_invalid_shapes() {
+    let entries = BTreeMap::from([
+        (
+            "images/after.png".to_string(),
+            ContentImageLayoutSettings {
+                placement: Some(ContentImagePlacement::AfterDedication),
+                ..settings(None, None, None, true)
+            },
+        ),
+        (
+            "images/before.png".to_string(),
+            ContentImageLayoutSettings {
+                placement: Some(ContentImagePlacement::BeforeChapter {
+                    chapter: 2,
+                    title: "Prologue".to_string(),
+                }),
+                ..settings(None, None, None, true)
+            },
+        ),
+    ]);
+    let yaml = format_content_image_layout_manifest(&entries).unwrap();
+    assert!(yaml.contains("placement:"), "{yaml}");
+    assert!(yaml.contains("slot: after-dedication"), "{yaml}");
+    assert!(yaml.contains("slot: before-chapter"), "{yaml}");
+    assert!(yaml.contains("chapter: 2"), "{yaml}");
+    assert!(yaml.contains("title: Prologue"), "{yaml}");
+    assert_eq!(parse_content_image_layout_manifest(&yaml).unwrap(), entries);
+
+    for yaml in [
+        "version: 1\nimages:\n  images/map.png:\n    placement:\n      slot: after-dedication\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement:\n      slot: before-chapter\n      chapter: 0\n      title: Prologue\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement:\n      slot: before-chapter\n      chapter: 1\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement: somewhere\n",
     ] {
         assert!(
             parse_content_image_layout_manifest(yaml).is_err(),

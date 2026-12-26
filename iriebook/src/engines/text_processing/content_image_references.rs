@@ -27,21 +27,7 @@ pub(crate) fn format_image_directive(relative_path: &str) -> String {
     format_configured_image_directive(relative_path, &ContentImageLayoutSettings::default())
 }
 
-/// Google Docs syntax configured with the image's stored description and layout attributes.
-pub(crate) fn format_configured_image_directive(
-    relative_path: &str,
-    layout: &ContentImageLayoutSettings,
-) -> String {
-    let mut directive = match layout
-        .description
-        .as_deref()
-        .map(str::trim)
-        .filter(|description| !description.is_empty())
-    {
-        Some(description) => format!("[IMAGE: {relative_path} | {description}]"),
-        None => format!("[IMAGE: {relative_path}]"),
-    };
-
+fn layout_attributes(layout: &ContentImageLayoutSettings) -> Vec<String> {
     let mut attributes = Vec::new();
     if let Some(width) = layout
         .width
@@ -68,12 +54,64 @@ pub(crate) fn format_configured_image_directive(
         }
         attributes.push(format!(".{CONTENT_IMAGE_PAGE_BREAK_CLASS}"));
     }
+    attributes
+}
+
+/// Google Docs syntax configured with the image's stored description and layout attributes.
+pub(crate) fn format_configured_image_directive(
+    relative_path: &str,
+    layout: &ContentImageLayoutSettings,
+) -> String {
+    let mut directive = match layout
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|description| !description.is_empty())
+    {
+        Some(description) => format!("[IMAGE: {relative_path} | {description}]"),
+        None => format!("[IMAGE: {relative_path}]"),
+    };
+
+    let attributes = layout_attributes(layout);
     if !attributes.is_empty() {
         directive.push('{');
         directive.push_str(&attributes.join(" "));
         directive.push('}');
     }
     directive
+}
+
+/// Canonical Markdown image syntax used when publication injects a manifest-placed
+/// image without a manuscript directive.
+pub(crate) fn format_content_image_markdown(
+    relative_path: &str,
+    layout: &ContentImageLayoutSettings,
+) -> String {
+    let description = layout
+        .description
+        .as_deref()
+        .map(str::trim)
+        .filter(|description| !description.is_empty())
+        .unwrap_or_default()
+        .replace('\\', "\\\\")
+        .replace('[', "\\[")
+        .replace(']', "\\]");
+    let destination = if relative_path.chars().any(|character| {
+        character.is_ascii_whitespace() || matches!(character, '(' | ')' | '<' | '>')
+    }) {
+        format!("<{relative_path}>")
+    } else {
+        relative_path.to_string()
+    };
+    let attributes = layout_attributes(layout);
+    if attributes.is_empty() {
+        format!("![{description}]({destination})")
+    } else {
+        format!(
+            "![{description}]({destination}){{{}}}",
+            attributes.join(" ")
+        )
+    }
 }
 
 #[cfg(test)]

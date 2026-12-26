@@ -374,6 +374,28 @@ pub trait MarkdownTransformEngine: Send + Sync {
         default_scene_break: Option<&str>,
     ) -> Result<String, IrieBookError>;
 
+    /// Transforms markdown and injects manifest-placed content image pages.
+    fn transform_with_content_image_placements(
+        &self,
+        content: &str,
+        default_scene_break: Option<&str>,
+        entries: &std::collections::BTreeMap<
+            String,
+            crate::utilities::content_image_layout::ContentImageLayoutSettings,
+        >,
+    ) -> Result<String, IrieBookError> {
+        if entries
+            .values()
+            .any(|settings| settings.placement.is_some())
+        {
+            return Err(IrieBookError::ContentImage(
+                "This markdown transformer does not support content image page placements"
+                    .to_string(),
+            ));
+        }
+        self.transform_with_default_scene_break(content, default_scene_break)
+    }
+
     /// Generates a copyright page from metadata and optional copyright.txt file
     ///
     /// # Arguments

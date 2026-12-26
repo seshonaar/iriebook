@@ -1800,6 +1800,11 @@ credential: string }
  * and is omitted from the sparse manifest and directive attributes.
  */
 export type ContentImageAnchor = "top-left" | "top-center" | "top-right" | "middle-left" | "center" | "middle-right" | "bottom-left" | "bottom-center" | "bottom-right"
+export type ContentImageChapterOption = {
+/**
+ * 1-based position among published chapters, including unnumbered openings.
+ */
+ordinal: number; title: string }
 export type ContentImageImportConflict = { source_path: string; file_name: string; relative_path: string }
 export type ContentImageImportDecision = { source_path: string; decision: ContentImageImportDecisionKind }
 /**
@@ -1815,7 +1820,17 @@ export type ContentImageImportOutcome = { status: "needs_decisions"; conflicts: 
  * from the book manifest. An anchor is stored only with a page break and is
  * omitted for the default center anchor.
  */
-export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; anchor: ContentImageAnchor | null; page_break: boolean }
+export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; anchor: ContentImageAnchor | null; page_break: boolean; placement: ContentImagePlacement | null }
+/**
+ * Publisher-owned page slot for a `.page-break` image that is inserted without a
+ * manuscript directive.
+ *
+ * `after-dedication` places the image on the page immediately after the dedication.
+ * `before-chapter` selects a chapter by its 1-based position in the published chapter
+ * list (including unnumbered openings such as Prologue) and keeps a title snapshot so
+ * stale selections fail publication instead of silently moving.
+ */
+export type ContentImagePlacement = { slot: "after-dedication" } | { slot: "before-chapter"; chapter: number; title: string }
 export type ContentImageRow = {
 /**
  * Book-relative path with `/` separators, e.g. `images/map.png`.
@@ -1837,7 +1852,7 @@ layout: ContentImageLayoutSettings;
  * Core-owned Google Docs directive for placing this image in the manuscript.
  */
 syntax: string }
-export type ContentImagesState = { images: ContentImageRow[] }
+export type ContentImagesState = { images: ContentImageRow[]; chapters: ContentImageChapterOption[]; has_dedication: boolean }
 export type CopyrightRenderingConfig = { type: "standard" } | { type: "biblioteca_nationala_romaniei"; author_heading: string; title: string; title_suffix: string; isbn: string; catalog_number: string }
 export type CoverArtworkFileView = { path: string; file_name: string; width_px: number; height_px: number; byte_size: number;
 /**

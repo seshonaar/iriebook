@@ -6,7 +6,11 @@
 //! - Converts newlines to paragraph breaks
 //! - Cleans up formatting artifacts
 
+use crate::engines::text_processing::content_image_references::format_content_image_markdown;
 use crate::engines::traits::{MarkdownTransformEngine, PreviousBooksOutcome};
+use crate::utilities::content_image_layout::{
+    CONTENT_IMAGE_PAGE_CLASS, ContentImageLayoutSettings, ContentImagePlacement,
+};
 use crate::utilities::error::IrieBookError;
 use crate::utilities::publication_language::{
     PreviousBooksLabels, PublicationLabels, tested_previous_books_labels,
@@ -23,6 +27,7 @@ use nom::{
     sequence::{preceded, tuple},
 };
 use regex::Regex;
+use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 const PREVIOUS_BOOKS_TEMPLATE_FILE: &str = "previous-books-template.md";
@@ -138,6 +143,16 @@ enum ContentItem {
     SceneBreak(Option<String>),
     BlankLine,
     Dedication(String), // H3 that is entirely italic (dedication page)
+    ContentImagePage {
+        markdown: String,
+    }, // Manifest-owned content image page
+}
+
+/// Canonical chapter landmarks derived from the same transform used by publication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentImageManuscriptStructure {
+    pub chapters: Vec<String>,
+    pub has_dedication: bool,
 }
 
 /// Represents a parsed chapter number with its prefix
@@ -300,6 +315,15 @@ impl MarkdownTransformEngine for MarkdownTransformer {
         default_scene_break: Option<&str>,
     ) -> Result<String, IrieBookError> {
         Ok(transform_impl(content, default_scene_break))
+    }
+
+    fn transform_with_content_image_placements(
+        &self,
+        content: &str,
+        default_scene_break: Option<&str>,
+        entries: &BTreeMap<String, ContentImageLayoutSettings>,
+    ) -> Result<String, IrieBookError> {
+        transform_with_content_image_placements(content, default_scene_break, entries)
     }
 
     fn generate_copyright_page(
@@ -1079,6 +1103,15 @@ fn render_items(items: Vec<ContentItem>, default_scene_break: Option<&str>) -> S
                     text
                 ));
             }
+            ContentItem::ContentImagePage { markdown } => {
+                lines.push(String::new());
+                lines.push(format!(
+                    "# {{.{CONTENT_IMAGE_PAGE_CLASS} .unnumbered .unlisted}}"
+                ));
+                lines.push(String::new());
+                lines.push(markdown.clone());
+                lines.push(String::new());
+            }
         }
 
         // Add paragraph spacing if needed
@@ -1107,12 +1140,158 @@ fn render_items(items: Vec<ContentItem>, default_scene_break: Option<&str>) -> S
 /// 3. Renumber: Consolidate chapter numbers sequentially
 /// 4. Transformer: Apply business rules (scene breaks, spacing)
 /// 5. Renderer: Convert AST back to markdown string
-fn transform_impl(content: &str, default_scene_break: Option<&str>) -> String {
+fn canonical_items(content: &str) -> Vec<ContentItem> {
     let tokens = tokenize(content);
     let items = parse_tokens(tokens);
     let items = renumber_chapters(items);
     let items = transform_items(items);
-    render_items(items, default_scene_break)
+    merge_dedications(items)
+}
+
+fn normalize_chapter_title_for_match(title: &str) -> String {
+    title
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .replace(['\u{2018}', '\u{2019}'], "'")
+        .replace(['\u{201c}', '\u{201d}'], "\"")
+        .replace(['\u{2013}', '\u{2014}'], "-")
+}
+
+fn manuscript_structure_from_items(items: &[ContentItem]) -> ContentImageManuscriptStructure {
+    let mut chapters = Vec::new();
+    let mut has_dedication = false;
+    for item in items {
+        match item {
+            ContentItem::Chapter { title, .. } => chapters.push(title.clone()),
+            ContentItem::Dedication(_) => has_dedication = true,
+            _ => {}
+        }
+    }
+    ContentImageManuscriptStructure {
+        chapters,
+        has_dedication,
+    }
+}
+
+/// Return the published chapter titles (including unnumbered openings such as
+/// Prologue) and whether the manuscript contains a dedication page.
+pub fn content_image_manuscript_structure(content: &str) -> ContentImageManuscriptStructure {
+    let content = strip_leading_markdown_h1(content);
+    manuscript_structure_from_items(&canonical_items(&content))
+}
+
+/// Validate that a stored placement target still exists in the manuscript structure.
+pub fn validate_content_image_placement(
+    relative_path: &str,
+    placement: &ContentImagePlacement,
+    structure: &ContentImageManuscriptStructure,
+) -> Result<(), IrieBookError> {
+    match placement {
+        ContentImagePlacement::AfterDedication => {
+            if !structure.has_dedication {
+                return Err(IrieBookError::ContentImage(format!(
+                    "Content image '{relative_path}' is placed after the dedication, but the manuscript has no dedication page"
+                )));
+            }
+            Ok(())
+        }
+        ContentImagePlacement::BeforeChapter { chapter, title } => {
+            let Some(index) = chapter.checked_sub(1).map(|value| value as usize) else {
+                return Err(IrieBookError::ContentImage(format!(
+                    "Content image '{relative_path}' has an invalid chapter placement chapter 0"
+                )));
+            };
+            let Some(actual_title) = structure.chapters.get(index) else {
+                return Err(IrieBookError::ContentImage(format!(
+                    "Content image '{relative_path}' is placed before chapter {chapter}, but the manuscript has {} chapters",
+                    structure.chapters.len()
+                )));
+            };
+            if normalize_chapter_title_for_match(actual_title)
+                != normalize_chapter_title_for_match(title)
+            {
+                return Err(IrieBookError::ContentImage(format!(
+                    "Content image '{relative_path}' was placed before chapter {chapter} '{title}', but that chapter is now '{actual_title}'"
+                )));
+            }
+            Ok(())
+        }
+    }
+}
+
+fn transform_impl(content: &str, default_scene_break: Option<&str>) -> String {
+    render_items(canonical_items(content), default_scene_break)
+}
+
+/// Transform a manuscript and inject manifest-placed content image pages at their
+/// semantic slots (after dedication, or immediately before a selected chapter).
+pub fn transform_with_content_image_placements(
+    content: &str,
+    default_scene_break: Option<&str>,
+    entries: &BTreeMap<String, ContentImageLayoutSettings>,
+) -> Result<String, IrieBookError> {
+    let mut items = canonical_items(content);
+    let slots: Vec<(&String, &ContentImageLayoutSettings, &ContentImagePlacement)> = entries
+        .iter()
+        .filter_map(|(relative_path, settings)| {
+            settings
+                .placement
+                .as_ref()
+                .map(|placement| (relative_path, settings, placement))
+        })
+        .collect();
+    if slots.is_empty() {
+        return Ok(render_items(items, default_scene_break));
+    }
+
+    let structure = manuscript_structure_from_items(&items);
+    let chapter_indices: Vec<usize> = items
+        .iter()
+        .enumerate()
+        .filter_map(|(index, item)| matches!(item, ContentItem::Chapter { .. }).then_some(index))
+        .collect();
+    let dedication_index = items
+        .iter()
+        .position(|item| matches!(item, ContentItem::Dedication(_)));
+    let mut seen_slots = HashSet::new();
+    let mut resolved: Vec<(usize, u8, String)> = Vec::new();
+
+    for (relative_path, settings, placement) in slots {
+        if !seen_slots.insert(match placement {
+            ContentImagePlacement::AfterDedication => "after-dedication".to_string(),
+            ContentImagePlacement::BeforeChapter { chapter, .. } => {
+                format!("before-chapter:{chapter}")
+            }
+        }) {
+            return Err(IrieBookError::ContentImage(format!(
+                "Content image '{relative_path}' uses a page placement that is already assigned to another image"
+            )));
+        }
+        let normalized = settings.normalized()?;
+        let normalized_placement = normalized
+            .placement
+            .as_ref()
+            .expect("normalized slot settings retain their placement");
+        validate_content_image_placement(relative_path, normalized_placement, &structure)?;
+        let markdown = format_content_image_markdown(relative_path, &normalized);
+        match normalized_placement {
+            ContentImagePlacement::AfterDedication => {
+                let index = dedication_index.expect("validated dedication exists");
+                resolved.push((index + 1, 0, markdown));
+            }
+            ContentImagePlacement::BeforeChapter { chapter, .. } => {
+                let index = chapter_indices[(*chapter - 1) as usize];
+                resolved.push((index, 1, markdown));
+            }
+        }
+    }
+
+    resolved.sort_by(|left, right| left.0.cmp(&right.0).then(left.1.cmp(&right.1)));
+    for (index, _, markdown) in resolved.into_iter().rev() {
+        items.insert(index, ContentItem::ContentImagePage { markdown });
+    }
+    Ok(render_items(items, default_scene_break))
 }
 
 pub(crate) fn strip_leading_markdown_h1(markdown: &str) -> String {
@@ -2594,3 +2773,7 @@ More text.
 #[cfg(test)]
 #[path = "markdown_style_tests.rs"]
 mod style_tests;
+
+#[cfg(test)]
+#[path = "content_image_placement_tests.rs"]
+mod content_image_placement_tests;

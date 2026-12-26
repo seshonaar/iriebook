@@ -854,6 +854,10 @@ function Header(el)
     return pandoc.Para({ pandoc.Str(heading) })
   end
 
+  if has_class(el, 'content-image-page') then
+    return {}
+  end
+
   if has_class(el, 'dedication-page') or has_class(el, 'copyright-page') then
     return pandoc.RawBlock('latex', '\\clearpage')
   end
@@ -1892,6 +1896,8 @@ mod tests {
         assert!(filter.contains("irieDedication"));
         assert!(filter.contains("irieCopyright"));
         assert!(filter.contains("previous-books-page"));
+        assert!(filter.contains("content-image-page"));
+        assert!(filter.contains("return {}"));
         assert!(filter.contains("return pandoc.RawBlock('latex', '\\\\clearpage')"));
         assert!(filter.contains("heading = heading .. ':'"));
         assert!(filter.contains("pandoc.Para({ pandoc.Str(heading) })"));

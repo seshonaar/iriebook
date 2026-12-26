@@ -226,7 +226,8 @@ img {
 
 /* --- 9. DEDICATION PAGE (Italic H3) --- */
 /* Hidden H1 used to force Pandoc section split */
-h1.dedication-page {
+h1.dedication-page,
+h1.content-image-page {
     display: none;
     height: 0;
     margin: 0;

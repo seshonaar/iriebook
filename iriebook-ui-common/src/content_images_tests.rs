@@ -1,6 +1,6 @@
 use super::*;
 use image::{Rgb, RgbImage};
-use iriebook::utilities::content_image_layout::ContentImageAnchor;
+use iriebook::utilities::content_image_layout::{ContentImageAnchor, ContentImagePlacement};
 use tempfile::TempDir;
 
 fn write_png(path: &Path, width: u32, height: u32) {
@@ -705,6 +705,7 @@ fn layout_settings(
         height: height.map(str::to_string),
         anchor: None,
         page_break,
+        placement: None,
     }
 }
 
@@ -715,6 +716,7 @@ fn anchored_layout_settings(anchor: ContentImageAnchor) -> ContentImageLayoutSet
         height: None,
         anchor: Some(anchor),
         page_break: true,
+        placement: None,
     }
 }
 
@@ -1151,5 +1153,169 @@ fn malformed_manifest_aborts_catalog_and_mutations_before_writes() {
     assert_eq!(fs::read_to_string(&manifest_path).unwrap(), malformed);
     assert!(images.join("map.png").is_file());
     assert!(!images.join("atlas.png").exists());
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+}
+
+fn placed_layout(
+    placement: Option<ContentImagePlacement>,
+    page_break: bool,
+) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        page_break,
+        placement,
+        ..ContentImageLayoutSettings::default()
+    }
+}
+
+#[test]
+fn catalog_exposes_published_chapters_and_dedication_structure() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    fs::write(
+        &book_path,
+        "### *For someone*\n\n## Prologue\n\nOpening.\n\n## Chapter 7\n\nBody.\n",
+    )
+    .unwrap();
+
+    let state = content_images_state(&book_path).unwrap();
+
+    assert_eq!(
+        state.chapters,
+        vec![
+            ContentImageChapterOption {
+                ordinal: 1,
+                title: "Prologue".to_string(),
+            },
+            ContentImageChapterOption {
+                ordinal: 2,
+                title: "Chapter 1".to_string(),
+            },
+        ]
+    );
+    assert!(state.has_dedication);
+}
+
+#[test]
+fn saves_and_moves_manifest_owned_page_placements() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("after.png"), 40, 20);
+    write_png(&images.join("before.png"), 30, 30);
+    fs::write(
+        &book_path,
+        "### *For someone*\n\n## Prologue\n\nOpening.\n\n## Chapter 7\n\nBody.\n",
+    )
+    .unwrap();
+
+    let state = content_images_save_layout(
+        &book_path,
+        "images/after.png",
+        &placed_layout(Some(ContentImagePlacement::AfterDedication), true),
+    )
+    .unwrap();
+    let after = image_path(&state, "images/after.png");
+    assert_eq!(
+        after.layout.placement,
+        Some(ContentImagePlacement::AfterDedication)
+    );
+    assert_eq!(after.syntax, "[IMAGE: images/after.png]{.page-break}");
+
+    let state = content_images_save_layout(
+        &book_path,
+        "images/before.png",
+        &placed_layout(
+            Some(ContentImagePlacement::BeforeChapter {
+                chapter: 2,
+                title: "Chapter 1".to_string(),
+            }),
+            true,
+        ),
+    )
+    .unwrap();
+    assert_eq!(
+        image_path(&state, "images/before.png").layout.placement,
+        Some(ContentImagePlacement::BeforeChapter {
+            chapter: 2,
+            title: "Chapter 1".to_string(),
+        })
+    );
+
+    let manifest = content_image_store::load_layout_manifest(&book_path).unwrap();
+    assert_eq!(
+        manifest["images/after.png"].placement,
+        Some(ContentImagePlacement::AfterDedication)
+    );
+    let renamed = content_images_rename(&book_path, "images/after.png", "front.png").unwrap();
+    assert_eq!(
+        image_path(&renamed, "images/front.png").layout.placement,
+        Some(ContentImagePlacement::AfterDedication)
+    );
+    let manifest = content_image_store::load_layout_manifest(&book_path).unwrap();
+    assert!(!manifest.contains_key("images/after.png"));
+    assert!(manifest.contains_key("images/front.png"));
+}
+
+#[test]
+fn rejects_stale_or_conflicting_page_placements_before_manifest_writes() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    write_png(&images.join("used.png"), 20, 10);
+    let manuscript = "## Prologue\n\n![Used](images/used.png)\n";
+    fs::write(&book_path, manuscript).unwrap();
+
+    let errors = [
+        (
+            "images/map.png",
+            placed_layout(Some(ContentImagePlacement::AfterDedication), true),
+            "no dedication page",
+        ),
+        (
+            "images/map.png",
+            placed_layout(
+                Some(ContentImagePlacement::BeforeChapter {
+                    chapter: 2,
+                    title: "Chapter 2".to_string(),
+                }),
+                true,
+            ),
+            "1 chapters",
+        ),
+        (
+            "images/map.png",
+            placed_layout(
+                Some(ContentImagePlacement::BeforeChapter {
+                    chapter: 1,
+                    title: "Old Prologue".to_string(),
+                }),
+                true,
+            ),
+            "Old Prologue",
+        ),
+        (
+            "images/map.png",
+            placed_layout(Some(ContentImagePlacement::AfterDedication), false),
+            "page break",
+        ),
+        (
+            "images/used.png",
+            placed_layout(
+                Some(ContentImagePlacement::BeforeChapter {
+                    chapter: 1,
+                    title: "Prologue".to_string(),
+                }),
+                true,
+            ),
+            "cannot also be referenced",
+        ),
+    ];
+    for (relative_path, layout, expected) in errors {
+        let error = content_images_save_layout(&book_path, relative_path, &layout).unwrap_err();
+        assert!(error.contains(expected), "{expected}: {error}");
+    }
+
+    assert!(!content_image_store::manifest_path(&book_path).exists());
     assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
 }

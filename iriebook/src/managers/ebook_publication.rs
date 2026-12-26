@@ -16,6 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::engines::analysis::analysis_config::AnalysisConfigComposer;
+use crate::engines::default_content_image_reference_engine;
 use crate::engines::text_processing::markdown_transform::strip_leading_markdown_h1;
 use crate::engines::traits::{
     ImageReferenceValidationEngine, MarkdownTransformEngine, PreviousBooksOutcome,
@@ -23,6 +24,7 @@ use crate::engines::traits::{
     WordReplacementEngine,
 };
 use crate::engines::translation::series_selection::select_series_previous_books;
+use crate::resource_access::content_images as content_image_store;
 use crate::resource_access::series_catalog::SeriesCandidateProvider;
 use crate::resource_access::traits::{ArchiveAccess, CalibreAccess, GitAccess, PandocAccess};
 use crate::resource_access::{config, file};
@@ -364,14 +366,62 @@ impl EbookPublicationManager {
                 .markdown_transformer
                 .generate_pdf_only_copyright_block(&pdf_profile.copyright);
 
+            let manifest = match content_image_store::load_layout_manifest(input_path) {
+                Ok(manifest) => manifest,
+                Err(error) => {
+                    let mut result =
+                        PublicationResult::validation_failure(bytes_read, error.to_string());
+                    result.language = Some(language);
+                    return Ok(result);
+                }
+            };
+            if manifest
+                .values()
+                .any(|settings| settings.placement.is_some())
+            {
+                let referenced = match default_content_image_reference_engine()
+                    .referenced_targets(&content)
+                {
+                    Ok(targets) => targets,
+                    Err(error) => {
+                        let mut result =
+                            PublicationResult::validation_failure(bytes_read, error.to_string());
+                        result.language = Some(language);
+                        return Ok(result);
+                    }
+                };
+                if let Some((relative_path, _)) =
+                    manifest.iter().find(|(relative_path, settings)| {
+                        settings.placement.is_some()
+                            && referenced.iter().any(|target| target == *relative_path)
+                    })
+                {
+                    let message = format!(
+                        "Content image '{relative_path}' is placed automatically by its page placement and cannot also be referenced in the manuscript; remove its directive or Markdown reference from the manuscript"
+                    );
+                    let mut result = PublicationResult::validation_failure(bytes_read, message);
+                    result.language = Some(language);
+                    return Ok(result);
+                }
+            }
+
             // Transform the manuscript only: generated front matter is already Markdown
             // and must keep its paragraph and list structure for Pandoc.
-            let formatted_manuscript = self
+            let formatted_manuscript = match self
                 .markdown_transformer
-                .transform_with_default_scene_break(
+                .transform_with_content_image_placements(
                     &replacement_result.content,
                     book_style::scene_break_ornament(metadata),
-                )?;
+                    &manifest,
+                ) {
+                Ok(manuscript) => manuscript,
+                Err(error) => {
+                    let mut result =
+                        PublicationResult::validation_failure(bytes_read, error.to_string());
+                    result.language = Some(language);
+                    return Ok(result);
+                }
+            };
             let has_copyright_page = copyright_page.is_some();
             let formatted_text = [
                 copyright_page.as_deref(),
@@ -450,8 +500,7 @@ impl EbookPublicationManager {
                     }
 
                     if publication_options.pdf && effective_pdf_config.enabled {
-                        let output_pdf =
-                            profile_pdf_output_path(&output_epub, pdf_profile.id)?;
+                        let output_pdf = profile_pdf_output_path(&output_epub, pdf_profile.id)?;
                         let metadata_for_pdf = temp_metadata_path.clone();
 
                         let pdf_output = self.pandoc_access.convert_to_pdf(
@@ -1661,3 +1710,7 @@ mod quote_tests;
 #[cfg(test)]
 #[path = "ebook_publication_style_tests.rs"]
 mod style_tests;
+
+#[cfg(test)]
+#[path = "ebook_publication_content_image_tests.rs"]
+mod content_image_tests;

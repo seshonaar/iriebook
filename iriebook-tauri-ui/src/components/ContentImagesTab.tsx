@@ -5,6 +5,7 @@ import { Copy, PencilLine, RefreshCw, Settings2, Trash, Upload } from "lucide-re
 import { toast } from "sonner";
 import {
   commands,
+  type ContentImageChapterOption,
   type ContentImageImportConflict,
   type ContentImageImportDecision,
   type ContentImageLayoutSettings,
@@ -48,6 +49,8 @@ export function ContentImagesTab() {
   const activePathRef = useRef<string | null>(activePath);
   activePathRef.current = activePath;
   const [images, setImages] = useState<ContentImageRow[]>([]);
+  const [chapters, setChapters] = useState<ContentImageChapterOption[]>([]);
+  const [hasDedication, setHasDedication] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ContentImageRow | null>(null);
@@ -69,11 +72,15 @@ export function ContentImagesTab() {
     setBusy(null);
     if (!activePath) {
       setImages([]);
+      setChapters([]);
+      setHasDedication(false);
       setLoading(false);
       setError(null);
       return;
     }
     setImages([]);
+    setChapters([]);
+    setHasDedication(false);
     setError(null);
     setLoading(true);
     commands
@@ -83,14 +90,20 @@ export function ContentImagesTab() {
         if (result.status === "error") {
           setError(result.error);
           setImages([]);
+          setChapters([]);
+          setHasDedication(false);
           return;
         }
         setImages(result.data.images);
+        setChapters(result.data.chapters);
+        setHasDedication(result.data.has_dedication);
       })
       .catch((reason) => {
         if (cancelled) return;
         setError(String(reason));
         setImages([]);
+        setChapters([]);
+        setHasDedication(false);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -108,6 +121,8 @@ export function ContentImagesTab() {
   const applyStateFor = (bookPath: string, updated: ContentImagesState) => {
     if (activePathRef.current !== bookPath) return;
     setImages(updated.images);
+    setChapters(updated.chapters);
+    setHasDedication(updated.has_dedication);
     setError(null);
   };
 
@@ -427,10 +442,14 @@ export function ContentImagesTab() {
                         {row.relative_path}
                       </h3>
                       <Badge
-                        variant={row.used ? "secondary" : "outline"}
+                        variant={row.used || row.layout.placement ? "secondary" : "outline"}
                         data-testid={`content-image-usage-${row.relative_path}`}
                       >
-                        {row.used ? t("contentImages.used") : t("contentImages.unused")}
+                        {row.layout.placement
+                          ? t("contentImages.autoPlaced")
+                          : row.used
+                            ? t("contentImages.used")
+                            : t("contentImages.unused")}
                       </Badge>
                     </div>
                     <p
@@ -463,6 +482,14 @@ export function ContentImagesTab() {
                         <Copy className="h-4 w-4" />
                       </Button>
                     </div>
+                    {row.layout.placement && (
+                      <p
+                        className="text-xs text-muted-foreground"
+                        data-testid={`content-image-auto-placed-${row.relative_path}`}
+                      >
+                        {t("contentImages.autoPlacedNote")}
+                      </p>
+                    )}
                     <div className="flex flex-wrap items-center gap-1">
                       <Button
                         type="button"
@@ -548,6 +575,8 @@ export function ContentImagesTab() {
         open={attributesTarget !== null}
         imagePath={attributesTarget?.relative_path ?? ""}
         initialSettings={attributesTarget?.layout ?? null}
+        chapters={chapters}
+        hasDedication={hasDedication}
         busy={busy !== null}
         error={attributesError}
         onCancel={() => {

@@ -6,6 +6,9 @@
 //! the manuscript or satellite files.
 
 use crate::book_satellites::known_book_satellite_files;
+use iriebook::engines::text_processing::markdown_transform::{
+    content_image_manuscript_structure, validate_content_image_placement,
+};
 use iriebook::engines::{
     default_content_image_reference_engine, format_content_image_directive_with_layout,
 };
@@ -38,8 +41,17 @@ pub struct ContentImageRow {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ContentImageChapterOption {
+    /// 1-based position among published chapters, including unnumbered openings.
+    pub ordinal: u32,
+    pub title: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ContentImagesState {
     pub images: Vec<ContentImageRow>,
+    pub chapters: Vec<ContentImageChapterOption>,
+    pub has_dedication: bool,
 }
 
 /// Explicit user choice for one conflicting import destination.
@@ -83,6 +95,17 @@ pub fn content_images_state(book_path: &Path) -> Result<ContentImagesState, Stri
     let manifest =
         content_image_store::load_layout_manifest(book_path).map_err(|error| error.to_string())?;
     let used = referenced_targets(book_path)?;
+    let manuscript = file::read_file(book_path).map_err(|error| error.to_string())?;
+    let structure = content_image_manuscript_structure(&manuscript);
+    let chapters = structure
+        .chapters
+        .into_iter()
+        .enumerate()
+        .map(|(index, title)| ContentImageChapterOption {
+            ordinal: count(index + 1),
+            title,
+        })
+        .collect();
     let images = files
         .into_iter()
         .map(|image| {
@@ -104,7 +127,11 @@ pub fn content_images_state(book_path: &Path) -> Result<ContentImagesState, Stri
             }
         })
         .collect();
-    Ok(ContentImagesState { images })
+    Ok(ContentImagesState {
+        images,
+        chapters,
+        has_dedication: structure.has_dedication,
+    })
 }
 
 /// Persist one image's explicit layout choices and return the refreshed catalog.
@@ -115,6 +142,23 @@ pub fn content_images_save_layout(
 ) -> Result<ContentImagesState, String> {
     let normalized = settings.normalized().map_err(|error| error.to_string())?;
     content_images_state(book_path)?;
+    if let Some(placement) = &normalized.placement {
+        let manuscript = file::read_file(book_path).map_err(|error| error.to_string())?;
+        let structure = content_image_manuscript_structure(&manuscript);
+        validate_content_image_placement(relative_path, placement, &structure)
+            .map_err(|error| error.to_string())?;
+        let manuscript_targets = default_content_image_reference_engine()
+            .referenced_targets(&manuscript)
+            .map_err(|error| error.to_string())?;
+        if manuscript_targets
+            .iter()
+            .any(|target| target == relative_path)
+        {
+            return Err(content_image_error(format!(
+                "Content image '{relative_path}' is placed automatically by its page placement and cannot also be referenced in the manuscript; remove its directive or Markdown reference from the manuscript"
+            )));
+        }
+    }
     let path = content_image_store::resolve_relative(book_path, relative_path)
         .map_err(|error| error.to_string())?;
     content_image_store::require_regular_file(&path, "Content image")

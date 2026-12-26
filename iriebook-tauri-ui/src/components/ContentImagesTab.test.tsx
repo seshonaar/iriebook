@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { toast } from "sonner";
-import type { BookInfo } from "../bindings";
+import type { BookInfo, ContentImageRow } from "../bindings";
 import { commands } from "../bindings";
 import { useAppContext, type AppState } from "../contexts/AppContext";
 import { ContentImagesTab } from "./ContentImagesTab";
@@ -45,9 +45,17 @@ const defaultLayout = {
   height: null,
   anchor: null,
   page_break: false,
+  placement: null,
 };
 
+const chapters = [
+  { ordinal: 1, title: "Prologue" },
+  { ordinal: 2, title: "Chapter One" },
+];
+
 const catalog = {
+  chapters,
+  has_dedication: true,
   images: [
     {
       relative_path: "images/map.png",
@@ -73,6 +81,10 @@ const catalog = {
     },
   ],
 };
+
+function stateWith(images: ContentImageRow[] = catalog.images) {
+  return { images, chapters, has_dedication: true };
+}
 
 function contextState(viewedBookIndex: number | null, bookList = books): AppState {
   return {
@@ -207,7 +219,7 @@ describe("ContentImagesTab", () => {
   it("shows an empty state when the images folder has no files", async () => {
     mockedCommands.contentImagesState.mockResolvedValue({
       status: "ok",
-      data: { images: [] },
+      data: { images: [], chapters: [], has_dedication: false },
     });
     renderTab();
 
@@ -242,22 +254,20 @@ describe("ContentImagesTab", () => {
 
   it("imports multiple selected images through the core operation", async () => {
     const sources = ["/incoming/map.png", "/incoming/chart.jpg"];
-    const updated = {
-      images: [
-        ...catalog.images,
-        {
-          relative_path: "images/chart.jpg",
-          path: "/library/alpha/images/chart.jpg",
-          width_px: 320,
-          height_px: 180,
-          byte_size: 1024,
-          revision: "90",
-          used: false,
-          layout: defaultLayout,
-          syntax: "[IMAGE: images/chart.jpg]",
-        },
-      ],
-    };
+    const updated = stateWith([
+      ...catalog.images,
+      {
+        relative_path: "images/chart.jpg",
+        path: "/library/alpha/images/chart.jpg",
+        width_px: 320,
+        height_px: 180,
+        byte_size: 1024,
+        revision: "90",
+        used: false,
+        layout: defaultLayout,
+        syntax: "[IMAGE: images/chart.jpg]",
+      },
+    ]);
     mockedCommands.selectFiles.mockResolvedValue({ status: "ok", data: sources });
     mockedCommands.contentImagesImport.mockResolvedValue({
       status: "ok",
@@ -432,17 +442,15 @@ describe("ContentImagesTab", () => {
       status: "ok",
       data: "/incoming/replacement.png",
     });
-    const updated = {
-      images: [
-        {
-          ...catalog.images[0],
-          width_px: 800,
-          height_px: 400,
-          revision: "99",
-        },
-        catalog.images[1],
-      ],
-    };
+    const updated = stateWith([
+      {
+        ...catalog.images[0],
+        width_px: 800,
+        height_px: 400,
+        revision: "99",
+      },
+      catalog.images[1],
+    ]);
     mockedCommands.contentImagesReplace.mockResolvedValue({
       status: "ok",
       data: updated,
@@ -475,17 +483,15 @@ describe("ContentImagesTab", () => {
   });
 
   it("renames a used image with a warning and without editing references", async () => {
-    const updated = {
-      images: [
-        {
-          ...catalog.images[0],
-          relative_path: "images/atlas.png",
-          path: "/library/alpha/images/atlas.png",
-          syntax: "[IMAGE: images/atlas.png]",
-        },
-        catalog.images[1],
-      ],
-    };
+    const updated = stateWith([
+      {
+        ...catalog.images[0],
+        relative_path: "images/atlas.png",
+        path: "/library/alpha/images/atlas.png",
+        syntax: "[IMAGE: images/atlas.png]",
+      },
+      catalog.images[1],
+    ]);
     mockedCommands.contentImagesRename.mockResolvedValue({
       status: "ok",
       data: updated,
@@ -527,7 +533,7 @@ describe("ContentImagesTab", () => {
   });
 
   it("confirms deletion of a used image with a warning and refreshes the catalog", async () => {
-    const updated = { images: [catalog.images[1]] };
+    const updated = stateWith([catalog.images[1]]);
     mockedCommands.contentImagesDelete.mockResolvedValue({
       status: "ok",
       data: updated,
@@ -580,18 +586,17 @@ describe("ContentImagesTab", () => {
       height: "2in",
       anchor: "top-left" as const,
       page_break: true,
+      placement: { slot: "after-dedication" as const },
     };
-    const updated = {
-      images: [
-        {
-          ...catalog.images[0],
-          layout,
-          syntax:
-            "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}",
-        },
-        catalog.images[1],
-      ],
-    };
+    const updated = stateWith([
+      {
+        ...catalog.images[0],
+        layout,
+        syntax:
+          "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}",
+      },
+      catalog.images[1],
+    ]);
     mockedCommands.contentImagesSaveLayout.mockResolvedValue({
       status: "ok",
       data: updated,
@@ -608,6 +613,7 @@ describe("ContentImagesTab", () => {
     expect(screen.getByTestId("content-image-attributes-height")).toHaveValue("");
     expect(screen.getByTestId("content-image-attributes-page-break")).not.toBeChecked();
     expect(screen.queryByTestId("content-image-anchor-center")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("content-image-placement")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByTestId("content-image-attributes-description"), {
       target: { value: "The old city" },
@@ -622,6 +628,13 @@ describe("ContentImagesTab", () => {
     expect(screen.getByTestId("content-image-anchor-center")).toBeChecked();
     fireEvent.click(screen.getByTestId("content-image-anchor-top-left"));
     expect(screen.getByTestId("content-image-anchor-top-left")).toBeChecked();
+    expect(screen.getByTestId("content-image-placement")).toHaveValue("none");
+    fireEvent.change(screen.getByTestId("content-image-placement"), {
+      target: { value: "after-dedication" },
+    });
+    expect(screen.getByTestId("content-image-placement-auto-note")).toHaveTextContent(
+      "contentImages.autoPlacedNote"
+    );
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
     await waitFor(() =>
@@ -637,7 +650,118 @@ describe("ContentImagesTab", () => {
     expect(screen.getByTestId("content-image-syntax-images/map.png")).toHaveTextContent(
       "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}"
     );
+    expect(screen.getByTestId("content-image-auto-placed-images/map.png")).toHaveTextContent(
+      "contentImages.autoPlacedNote"
+    );
+    expect(screen.getByTestId("content-image-usage-images/map.png")).toHaveTextContent(
+      "contentImages.autoPlaced"
+    );
     expect(mockedToastSuccess).toHaveBeenCalledWith("contentImages.attributesDialog.saved");
+  });
+
+  it("saves a before-chapter placement selected from actual chapter names", async () => {
+    const layout = {
+      description: null,
+      width: null,
+      height: null,
+      anchor: null,
+      page_break: true,
+      placement: { slot: "before-chapter" as const, chapter: 2, title: "Chapter One" },
+    };
+    mockedCommands.contentImagesSaveLayout.mockResolvedValue({
+      status: "ok",
+      data: stateWith([
+        { ...catalog.images[0], layout, syntax: "[IMAGE: images/map.png]{.page-break}" },
+        catalog.images[1],
+      ]),
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
+    await screen.findByTestId("content-image-attributes-dialog");
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    fireEvent.change(screen.getByTestId("content-image-placement"), {
+      target: { value: "before-chapter" },
+    });
+
+    const chapterSelect = screen.getByTestId("content-image-placement-chapter");
+    expect(chapterSelect).toHaveValue("1");
+    expect(
+      within(chapterSelect)
+        .getAllByRole("option")
+        .map((option) => option.textContent)
+    ).toEqual(["1. Prologue", "2. Chapter One"]);
+    fireEvent.change(chapterSelect, { target: { value: "2" } });
+    expect(screen.getByTestId("content-image-placement-auto-note")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("content-image-attributes-save"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png",
+        {
+          description: "",
+          width: "",
+          height: "",
+          anchor: "center",
+          page_break: true,
+          placement: { slot: "before-chapter", chapter: 2, title: "Chapter One" },
+        }
+      )
+    );
+    expect(await screen.findByTestId("content-image-auto-placed-images/map.png")).toHaveTextContent(
+      "contentImages.autoPlacedNote"
+    );
+  });
+
+  it("clears a page placement when Page break is unchecked", async () => {
+    const storedLayout = {
+      description: null,
+      width: null,
+      height: null,
+      anchor: null,
+      page_break: true,
+      placement: { slot: "after-dedication" as const },
+    };
+    mockedCommands.contentImagesState.mockResolvedValue({
+      status: "ok",
+      data: stateWith([
+        { ...catalog.images[0], layout: storedLayout },
+        catalog.images[1],
+      ]),
+    });
+    mockedCommands.contentImagesSaveLayout.mockResolvedValue({
+      status: "ok",
+      data: catalog,
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
+    await screen.findByTestId("content-image-attributes-dialog");
+    expect(screen.getByTestId("content-image-placement")).toHaveValue("after-dedication");
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    expect(screen.queryByTestId("content-image-placement")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    expect(screen.getByTestId("content-image-placement")).toHaveValue("none");
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    fireEvent.click(screen.getByTestId("content-image-attributes-save"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png",
+        {
+          description: "",
+          width: "",
+          height: "",
+          anchor: "center",
+          page_break: false,
+          placement: null,
+        }
+      )
+    );
   });
 
   it("prefills stored attributes and sends cleared choices to core", async () => {
@@ -647,20 +771,19 @@ describe("ContentImagesTab", () => {
       height: "2in",
       anchor: "top-left" as const,
       page_break: true,
+      placement: null,
     };
     mockedCommands.contentImagesState.mockResolvedValue({
       status: "ok",
-      data: {
-        images: [
-          {
-            ...catalog.images[0],
-            layout: storedLayout,
-            syntax:
-              "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}",
-          },
-          catalog.images[1],
-        ],
-      },
+      data: stateWith([
+        {
+          ...catalog.images[0],
+          layout: storedLayout,
+          syntax:
+            "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}",
+        },
+        catalog.images[1],
+      ]),
     });
     mockedCommands.contentImagesSaveLayout.mockResolvedValue({
       status: "ok",
@@ -699,7 +822,14 @@ describe("ContentImagesTab", () => {
       expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
         "/library/alpha/manuscript.md",
         "images/map.png",
-        { description: "", width: "", height: "", anchor: "center", page_break: false }
+        {
+          description: "",
+          width: "",
+          height: "",
+          anchor: "center",
+          page_break: false,
+          placement: null,
+        }
       )
     );
     await waitFor(() =>

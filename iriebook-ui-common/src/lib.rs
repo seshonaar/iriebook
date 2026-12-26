@@ -82,9 +82,9 @@ pub use collection_management::{
     add_book_with_rescan, change_book_with_rescan, check_for_duplicate, delete_book_with_rescan,
 };
 pub use content_images::{
-    ContentImageImportConflict, ContentImageImportDecision, ContentImageImportDecisionKind,
-    ContentImageImportOutcome, ContentImageRow, ContentImagesState, content_images_delete,
-    content_images_import, content_images_rename, content_images_replace,
+    ContentImageChapterOption, ContentImageImportConflict, ContentImageImportDecision,
+    ContentImageImportDecisionKind, ContentImageImportOutcome, ContentImageRow, ContentImagesState,
+    content_images_delete, content_images_import, content_images_rename, content_images_replace,
     content_images_save_layout, content_images_state,
 };
 pub use cover_panel::{

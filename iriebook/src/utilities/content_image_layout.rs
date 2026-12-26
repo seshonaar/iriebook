@@ -15,6 +15,7 @@ use std::sync::LazyLock;
 pub const CONTENT_IMAGES_MANIFEST_FILE: &str = "content-images.yaml";
 pub const CONTENT_IMAGES_MANIFEST_VERSION: u32 = 1;
 pub const CONTENT_IMAGE_PAGE_BREAK_CLASS: &str = "page-break";
+pub const CONTENT_IMAGE_PAGE_CLASS: &str = "content-image-page";
 
 static DIMENSION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?P<number>(?:\d+(?:\.\d+)?|\.\d+))(?P<unit>%|in|cm|mm|pt|px|em|rem)$")
@@ -57,6 +58,20 @@ impl ContentImageAnchor {
     }
 }
 
+/// Publisher-owned page slot for a `.page-break` image that is inserted without a
+/// manuscript directive.
+///
+/// `after-dedication` places the image on the page immediately after the dedication.
+/// `before-chapter` selects a chapter by its 1-based position in the published chapter
+/// list (including unnumbered openings such as Prologue) and keeps a title snapshot so
+/// stale selections fail publication instead of silently moving.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "slot", rename_all = "kebab-case")]
+pub enum ContentImagePlacement {
+    AfterDedication,
+    BeforeChapter { chapter: u32, title: String },
+}
+
 /// Explicit layout choices for one image directive.
 ///
 /// Blank optional fields are absent after normalization. The settings are
@@ -70,6 +85,7 @@ pub struct ContentImageLayoutSettings {
     pub height: Option<String>,
     pub anchor: Option<ContentImageAnchor>,
     pub page_break: bool,
+    pub placement: Option<ContentImagePlacement>,
 }
 
 impl ContentImageLayoutSettings {
@@ -86,12 +102,14 @@ impl ContentImageLayoutSettings {
         let width = normalize_dimension(self.width.as_deref(), "width")?;
         let height = normalize_dimension(self.height.as_deref(), "height")?;
         let anchor = normalize_anchor(self.anchor, self.page_break)?;
+        let placement = normalize_placement(self.placement.clone(), self.page_break)?;
         Ok(Self {
             description,
             width,
             height,
             anchor,
             page_break: self.page_break,
+            placement,
         })
     }
 
@@ -102,6 +120,7 @@ impl ContentImageLayoutSettings {
             && self.height.is_none()
             && self.anchor.is_none()
             && !self.page_break
+            && self.placement.is_none()
     }
 }
 
@@ -115,6 +134,41 @@ fn normalize_anchor(
         (Some(_), false) => Err(IrieBookError::ContentImage(
             "Content image anchor can only be set when page break is selected".to_string(),
         )),
+    }
+}
+
+fn normalize_placement(
+    placement: Option<ContentImagePlacement>,
+    page_break: bool,
+) -> Result<Option<ContentImagePlacement>, IrieBookError> {
+    let Some(placement) = placement else {
+        return Ok(None);
+    };
+    if !page_break {
+        return Err(IrieBookError::ContentImage(
+            "Content image page placement can only be set when page break is selected".to_string(),
+        ));
+    }
+    match placement {
+        ContentImagePlacement::AfterDedication => Ok(Some(ContentImagePlacement::AfterDedication)),
+        ContentImagePlacement::BeforeChapter { chapter, title } => {
+            if chapter == 0 {
+                return Err(IrieBookError::ContentImage(
+                    "Content image page placement chapter must be at least 1".to_string(),
+                ));
+            }
+            let title = title.trim();
+            if title.is_empty() || title.chars().any(char::is_control) {
+                return Err(IrieBookError::ContentImage(
+                    "Content image page placement chapter title cannot be empty or contain line breaks and control characters"
+                        .to_string(),
+                ));
+            }
+            Ok(Some(ContentImagePlacement::BeforeChapter {
+                chapter,
+                title: title.to_string(),
+            }))
+        }
     }
 }
 
@@ -183,6 +237,8 @@ struct ManifestEntry {
     anchor: Option<ContentImageAnchor>,
     #[serde(default, skip_serializing_if = "is_false")]
     page_break: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    placement: Option<ContentImagePlacement>,
 }
 
 fn is_false(value: &bool) -> bool {
@@ -197,6 +253,7 @@ impl ManifestEntry {
             height: settings.height.clone(),
             anchor: settings.anchor,
             page_break: settings.page_break,
+            placement: settings.placement.clone(),
         }
     }
 
@@ -207,6 +264,7 @@ impl ManifestEntry {
             height: self.height,
             anchor: self.anchor,
             page_break: self.page_break,
+            placement: self.placement,
         }
     }
 }

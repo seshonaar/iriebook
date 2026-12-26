@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ContentImageAnchor, ContentImageLayoutSettings } from "../bindings";
+import type {
+  ContentImageAnchor,
+  ContentImageChapterOption,
+  ContentImageLayoutSettings,
+  ContentImagePlacement,
+} from "../bindings";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
@@ -25,10 +30,14 @@ const ANCHOR_OPTIONS: Array<{ value: ContentImageAnchor; labelKey: string }> = [
   { value: "bottom-right", labelKey: "contentImages.attributesDialog.anchorOptions.bottomRight" },
 ];
 
+type PlacementKind = "none" | "after-dedication" | "before-chapter";
+
 interface ContentImageAttributesDialogProps {
   open: boolean;
   imagePath: string;
   initialSettings: ContentImageLayoutSettings | null;
+  chapters: ContentImageChapterOption[];
+  hasDedication: boolean;
   busy: boolean;
   error: string | null;
   onCancel: () => void;
@@ -39,6 +48,8 @@ export function ContentImageAttributesDialog({
   open,
   imagePath,
   initialSettings,
+  chapters,
+  hasDedication,
   busy,
   error,
   onCancel,
@@ -50,15 +61,32 @@ export function ContentImageAttributesDialog({
   const [height, setHeight] = useState("");
   const [anchor, setAnchor] = useState<ContentImageAnchor>("center");
   const [pageBreak, setPageBreak] = useState(false);
+  const [placementKind, setPlacementKind] = useState<PlacementKind>("none");
+  const [placementChapterOrdinal, setPlacementChapterOrdinal] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    const placement = initialSettings?.placement ?? null;
     setDescription(initialSettings?.description ?? "");
     setWidth(initialSettings?.width ?? "");
     setHeight(initialSettings?.height ?? "");
     setAnchor(initialSettings?.anchor ?? "center");
     setPageBreak(initialSettings?.page_break ?? false);
-  }, [open, initialSettings]);
+    setPlacementKind(placement?.slot ?? "none");
+    setPlacementChapterOrdinal(
+      placement?.slot === "before-chapter"
+        ? placement.chapter
+        : (chapters[0]?.ordinal ?? null)
+    );
+  }, [open, initialSettings, chapters]);
+
+  const missingStoredChapter =
+    placementKind === "before-chapter" &&
+    initialSettings?.placement?.slot === "before-chapter" &&
+    placementChapterOrdinal === initialSettings.placement.chapter &&
+    !chapters.some((chapter) => chapter.ordinal === placementChapterOrdinal)
+      ? initialSettings.placement
+      : null;
 
   return (
     <Dialog
@@ -76,7 +104,34 @@ export function ContentImageAttributesDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (busy) return;
-            onSubmit({ description, width, height, anchor, page_break: pageBreak });
+            let placement: ContentImagePlacement | null = null;
+            if (placementKind === "after-dedication") {
+              placement = { slot: "after-dedication" };
+            } else if (placementKind === "before-chapter") {
+              const selected = chapters.find(
+                (chapter) => chapter.ordinal === placementChapterOrdinal
+              );
+              if (selected) {
+                placement = {
+                  slot: "before-chapter",
+                  chapter: selected.ordinal,
+                  title: selected.title,
+                };
+              } else if (
+                initialSettings?.placement?.slot === "before-chapter" &&
+                placementChapterOrdinal === initialSettings.placement.chapter
+              ) {
+                placement = initialSettings.placement;
+              }
+            }
+            onSubmit({
+              description,
+              width,
+              height,
+              anchor,
+              page_break: pageBreak,
+              placement,
+            });
           }}
         >
           <DialogHeader>
@@ -148,7 +203,10 @@ export function ContentImageAttributesDialog({
                 disabled={busy}
                 onCheckedChange={(checked) => {
                   setPageBreak(checked);
-                  if (!checked) setAnchor("center");
+                  if (!checked) {
+                    setAnchor("center");
+                    setPlacementKind("none");
+                  }
                 }}
               />
               <span>{t("contentImages.attributesDialog.pageBreakLabel")}</span>
@@ -157,33 +215,107 @@ export function ContentImageAttributesDialog({
               {t("contentImages.attributesDialog.pageBreakHint")}
             </p>
             {pageBreak && (
-              <fieldset className="space-y-2" disabled={busy}>
-                <legend className="text-sm font-medium">
-                  {t("contentImages.attributesDialog.anchorLabel")}
-                </legend>
-                <div className="grid grid-cols-3 gap-1.5">
-                  {ANCHOR_OPTIONS.map((option) => (
-                    <label
-                      key={option.value}
-                      className="flex cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent"
+              <>
+                <fieldset className="space-y-2" disabled={busy}>
+                  <legend className="text-sm font-medium">
+                    {t("contentImages.attributesDialog.anchorLabel")}
+                  </legend>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {ANCHOR_OPTIONS.map((option) => (
+                      <label
+                        key={option.value}
+                        className="flex cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent"
+                      >
+                        <input
+                          type="radio"
+                          name="content-image-anchor"
+                          value={option.value}
+                          checked={anchor === option.value}
+                          disabled={busy}
+                          data-testid={`content-image-anchor-${option.value}`}
+                          onChange={() => setAnchor(option.value)}
+                        />
+                        <span>{t(option.labelKey)}</span>
+                      </label>
+                    ))}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {t("contentImages.attributesDialog.anchorHint")}
+                  </p>
+                </fieldset>
+                <fieldset className="space-y-2" disabled={busy}>
+                  <legend className="text-sm font-medium">
+                    {t("contentImages.attributesDialog.placementLabel")}
+                  </legend>
+                  <select
+                    aria-label={t("contentImages.attributesDialog.placementLabel")}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                    data-testid="content-image-placement"
+                    value={placementKind}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const next = event.target.value as PlacementKind;
+                      setPlacementKind(next);
+                      if (
+                        next === "before-chapter" &&
+                        (placementChapterOrdinal === null ||
+                          !chapters.some(
+                            (chapter) => chapter.ordinal === placementChapterOrdinal
+                          ))
+                      ) {
+                        setPlacementChapterOrdinal(chapters[0]?.ordinal ?? null);
+                      }
+                    }}
+                  >
+                    <option value="none">
+                      {t("contentImages.attributesDialog.placementNone")}
+                    </option>
+                    <option value="after-dedication" disabled={!hasDedication}>
+                      {t("contentImages.attributesDialog.placementAfterDedication")}
+                    </option>
+                    <option value="before-chapter" disabled={chapters.length === 0}>
+                      {t("contentImages.attributesDialog.placementBeforeChapter")}
+                    </option>
+                  </select>
+                  {placementKind === "before-chapter" && (
+                    <select
+                      aria-label={t("contentImages.attributesDialog.placementChapterLabel")}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                      data-testid="content-image-placement-chapter"
+                      value={placementChapterOrdinal ?? ""}
+                      disabled={busy || chapters.length === 0}
+                      onChange={(event) =>
+                        setPlacementChapterOrdinal(Number(event.target.value))
+                      }
                     >
-                      <input
-                        type="radio"
-                        name="content-image-anchor"
-                        value={option.value}
-                        checked={anchor === option.value}
-                        disabled={busy}
-                        data-testid={`content-image-anchor-${option.value}`}
-                        onChange={() => setAnchor(option.value)}
-                      />
-                      <span>{t(option.labelKey)}</span>
-                    </label>
-                  ))}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {t("contentImages.attributesDialog.anchorHint")}
-                </p>
-              </fieldset>
+                      {missingStoredChapter && (
+                        <option value={missingStoredChapter.chapter}>
+                          {t("contentImages.attributesDialog.placementChapterUnavailable", {
+                            position: missingStoredChapter.chapter,
+                            title: missingStoredChapter.title,
+                          })}
+                        </option>
+                      )}
+                      {chapters.map((chapter) => (
+                        <option key={chapter.ordinal} value={chapter.ordinal}>
+                          {`${chapter.ordinal}. ${chapter.title}`}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                  <p className="text-xs text-muted-foreground">
+                    {t("contentImages.attributesDialog.placementHint")}
+                  </p>
+                  {placementKind !== "none" && (
+                    <p
+                      className="rounded border bg-muted/40 p-2 text-xs"
+                      data-testid="content-image-placement-auto-note"
+                    >
+                      {t("contentImages.autoPlacedNote")}
+                    </p>
+                  )}
+                </fieldset>
+              </>
             )}
           </div>
           <DialogFooter>
