@@ -151,7 +151,18 @@ active book folder's `images/` directory.
   section has no table-of-contents entry, keeps normal image caption and dimension
   rendering, and ignores `.page-break` and the anchor because EPUB is reflowable.
 - PDF includes the auto-placed image as an isolated `.page-break` page using its stored
-  description, width, height, and anchor.
+  description, width, height, and anchor. The image page suppresses running headers,
+  footers, and printed page numbers, but it still counts as a page and advances the page
+  counter and recto/verso parity.
+- An `after-dedication` image occupies the blank page immediately after the dedication,
+  replacing that empty page instead of adding another one. Other blank/parity behavior
+  around the first chapter remains unchanged, so no double blanks are introduced.
+- A `before-chapter` image forces the selected chapter to start on the right/recto page
+  and places the image on the immediately preceding left/verso page. When the preceding
+  content would naturally leave the next page on the right/recto side, a clean parity
+  blank page is inserted before the image, never between the image and its chapter. Only
+  the selected chapter is forced to open recto; chapters without a placement keep their
+  normal opening behavior and the no-image blank-page baseline is unchanged.
 
 ## Publication layout
 
