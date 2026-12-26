@@ -72,6 +72,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
+  placement: null,
 };
 
 const storedLayout: ContentImageLayoutSettings = {
@@ -80,6 +81,7 @@ const storedLayout: ContentImageLayoutSettings = {
   height: "2in",
   anchor: "top-left",
   page_break: true,
+  placement: null,
 };
 
 function row(
@@ -101,7 +103,7 @@ function row(
 }
 
 function catalog(images: ContentImageRow[]): ContentImagesState {
-  return { images };
+  return { images, chapters: [], has_dedication: false };
 }
 
 let latestContext!: ReturnType<typeof useAppContext>;
@@ -170,6 +172,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              placement: null,
             },
             syntax: "[CORE-STORED-SYNTAX]",
           }),
@@ -187,6 +190,7 @@ describe("Content images layout acceptance", () => {
               height: "2in",
               anchor: null,
               page_break: true,
+              placement: null,
             },
             syntax: coreSentinel,
           }),
@@ -247,6 +251,7 @@ describe("Content images layout acceptance", () => {
           height: "2IN",
           anchor: "center",
           page_break: true,
+          placement: null,
         }
       )
     );
@@ -356,7 +361,7 @@ describe("Content images layout acceptance", () => {
       expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
         "/library/alpha/manuscript.md",
         "images/map.png",
-        { description: "", width: "", height: "", anchor: "center", page_break: false }
+        { description: "", width: "", height: "", anchor: "center", page_break: false, placement: null }
       )
     );
     await waitFor(() =>
@@ -451,6 +456,7 @@ describe("Content images layout acceptance", () => {
           height: "2IN",
           anchor: "center",
           page_break: true,
+          placement: null,
         }
       )
     );
@@ -516,7 +522,7 @@ describe("Content images layout acceptance", () => {
     expect(mockedCommands.contentImagesSaveLayout).toHaveBeenLastCalledWith(
       "/library/alpha/manuscript.md",
       "images/map.png",
-      { description: "Map", width: "", height: "", anchor: "center", page_break: false }
+      { description: "Map", width: "", height: "", anchor: "center", page_break: false, placement: null }
     );
   });
 
@@ -531,6 +537,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              placement: null,
             },
             syntax: "[CORE-OLD]",
           }),
@@ -568,7 +575,7 @@ describe("Content images layout acceptance", () => {
       expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
         "/library/alpha/manuscript.md",
         "images/map.png",
-        { description: "New", width: "80%", height: "", anchor: "center", page_break: false }
+        { description: "New", width: "80%", height: "", anchor: "center", page_break: false, placement: null }
       )
     );
 
@@ -619,6 +626,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              placement: null,
             },
             syntax: sentinel,
           }),
@@ -665,6 +673,7 @@ describe("Content images layout acceptance", () => {
       height: null,
       anchor: "top-left",
       page_break: true,
+      placement: null,
     };
     mockedCommands.contentImagesState.mockResolvedValue(
       ok(
@@ -680,6 +689,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              placement: null,
             },
             syntax: "[CORE-CHART]",
           }),
@@ -700,6 +710,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              placement: null,
             },
             syntax: "[CORE-CHART]",
           }),
@@ -716,6 +727,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              placement: null,
             },
             syntax: "[CORE-CHART]",
           }),

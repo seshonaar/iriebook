@@ -81,6 +81,7 @@ function row(
       height: null,
       anchor: null,
       page_break: false,
+      placement: null,
     },
     syntax: `[IMAGE: ${relative}]`,
   };
@@ -92,6 +93,8 @@ function catalog(): ContentImagesState {
       row("images/map.png", 640, 320, 2048, "42", true),
       row("images/vector.svg", 0, 0, 512, "7", false),
     ],
+    chapters: [],
+    has_dedication: false,
   };
 }
 
@@ -101,6 +104,8 @@ function withChart(revision = "90"): ContentImagesState {
       ...catalog().images,
       row("images/chart.jpg", 320, 180, 1024, revision, false),
     ],
+    chapters: [],
+    has_dedication: false,
   };
 }
 
@@ -340,6 +345,8 @@ describe("Content images mutation acceptance", () => {
           },
           catalog().images[1],
         ],
+        chapters: [],
+        has_dedication: false,
       })
     );
     const { context } = renderTab();
@@ -416,6 +423,8 @@ describe("Content images mutation acceptance", () => {
         },
         catalog().images[1],
       ],
+      chapters: [],
+      has_dedication: false,
     };
     mockedCommands.contentImagesRename.mockResolvedValue(ok(renamed));
     const { context } = renderTab();
@@ -494,7 +503,7 @@ describe("Content images mutation acceptance", () => {
 
   it("confirms deletion with a used warning, supports cancel, and keeps rows on failure", async () => {
     mockedCommands.contentImagesDelete
-      .mockResolvedValueOnce(ok({ images: [catalog().images[1]] }))
+      .mockResolvedValueOnce(ok({ images: [catalog().images[1]], chapters: [], has_dedication: false }))
       .mockResolvedValueOnce({
         status: "error",
         error: "Content image problem: permission denied",

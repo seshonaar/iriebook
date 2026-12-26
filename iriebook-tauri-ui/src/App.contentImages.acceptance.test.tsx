@@ -92,10 +92,13 @@ describe("App Content images tab acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              placement: null,
             },
             syntax: "[IMAGE: images/map.png]",
           },
         ],
+        chapters: [],
+        has_dedication: false,
       },
     });
   });

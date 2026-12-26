@@ -61,6 +61,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
+  placement: null,
 };
 
 const ANCHOR_OPTIONS: Array<[ContentImageAnchor, string]> = [
@@ -91,7 +92,7 @@ function row(overrides: Partial<ContentImageRow> = {}): ContentImageRow {
 }
 
 function catalog(image: ContentImageRow): ContentImagesState {
-  return { images: [image] };
+  return { images: [image], chapters: [], has_dedication: false };
 }
 
 let latestContext!: ReturnType<typeof useAppContext>;
@@ -167,6 +168,7 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: "top-left",
               page_break: true,
+              placement: null,
             },
             syntax: sentinel,
           })
@@ -225,6 +227,7 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "top-left",
           page_break: true,
+          placement: null,
         }
       )
     );
@@ -267,6 +270,7 @@ describe("Content images anchor acceptance", () => {
       height: "2in",
       anchor: "bottom-right",
       page_break: true,
+      placement: null,
     };
     mockedCommands.contentImagesState.mockResolvedValue(
       ok(
@@ -288,6 +292,7 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              placement: null,
             },
             syntax: "[CORE-CENTER-DEFAULT]",
           })
@@ -347,6 +352,7 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "center",
           page_break: false,
+          placement: null,
         }
       )
     );
@@ -380,6 +386,7 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: "middle-right",
               page_break: true,
+              placement: null,
             },
             syntax: "[CORE-MIDDLE-RIGHT]",
           })
@@ -434,6 +441,7 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "middle-right",
           page_break: true,
+          placement: null,
         }
       )
     );
@@ -454,6 +462,7 @@ describe("Content images anchor acceptance", () => {
       height: null,
       anchor: "top-left",
       page_break: true,
+      placement: null,
     };
     const coreError =
       "content-images.yaml entry 'images/map.png': Content image anchor can only be set when page break is selected";
@@ -498,6 +507,7 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "bottom-right",
           page_break: true,
+          placement: null,
         }
       )
     );
@@ -579,6 +589,7 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "bottom-center",
           page_break: true,
+          placement: null,
         }
       )
     );
@@ -607,6 +618,7 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: "bottom-center",
               page_break: true,
+              placement: null,
             },
             syntax: "[CORE-BOTTOM-CENTER]",
           })

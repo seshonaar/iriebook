@@ -31,6 +31,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
+  placement: null,
 };
 
 vi.mock("sonner", () => ({
@@ -100,7 +101,7 @@ function row(
 }
 
 function catalog(images: ContentImageRow[]): ContentImagesState {
-  return { images };
+  return { images, chapters: [], has_dedication: false };
 }
 
 function alphaCatalog(): ContentImagesState {

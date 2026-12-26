@@ -63,6 +63,7 @@ fn settings(
         height: height.map(str::to_string),
         anchor: None,
         page_break,
+        placement: None,
     }
 }
 
