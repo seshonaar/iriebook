@@ -4,9 +4,9 @@ use super::cover_artifacts;
 use super::state_write;
 use crate::resource_access::file;
 use crate::utilities::cover_storage::{
-    COVER_CONFIG_PATH, COVER_RECEIPTS_PATH, CoverConfig, CoverDesignRef, CoverLastExport,
-    CoverPrintSetup, CoverReceipts, CoverState, PrintedEdgesLastExport, ProfileReceipts,
-    ProfileWrap,
+    COVER_CONFIG_PATH, COVER_MEASUREMENTS_FILENAME, COVER_RECEIPTS_PATH, CoverConfig,
+    CoverDesignRef, CoverLastExport, CoverPrintSetup, CoverReceipts, CoverState,
+    PrintedEdgesLastExport, ProfileReceipts, ProfileWrap,
 };
 use crate::utilities::error::IrieBookError;
 use crate::utilities::hash::sha256_hex_bytes;
@@ -316,6 +316,38 @@ pub fn commit_wrap_export(
     expected: &CoverState,
     next: &CoverState,
 ) -> Result<PathBuf, IrieBookError> {
+    commit_wrap_export_artifacts(book_path, temporary, destination, expected, next, None)
+}
+
+/// Publish `wrap.pdf`, its `wrap-measurements.txt` sidecar, and the local
+/// receipt as one durable step. A sidecar or state failure restores both
+/// previous artifacts together so measurements can never describe an older PDF.
+pub fn commit_wrap_export_with_measurements(
+    book_path: &Path,
+    temporary: &Path,
+    destination: &Path,
+    expected: &CoverState,
+    next: &CoverState,
+    measurements: &[u8],
+) -> Result<PathBuf, IrieBookError> {
+    commit_wrap_export_artifacts(
+        book_path,
+        temporary,
+        destination,
+        expected,
+        next,
+        Some(measurements),
+    )
+}
+
+fn commit_wrap_export_artifacts(
+    book_path: &Path,
+    temporary: &Path,
+    destination: &Path,
+    expected: &CoverState,
+    next: &CoverState,
+    measurements: Option<&[u8]>,
+) -> Result<PathBuf, IrieBookError> {
     next.config
         .validate()
         .map_err(IrieBookError::CoverStorage)?;
@@ -339,19 +371,61 @@ pub fn commit_wrap_export(
             destination.display()
         ))
     })?;
+    let measurements_destination = destination.with_file_name(COVER_MEASUREMENTS_FILENAME);
+    if measurements.is_some() {
+        ensure_safe_under_book(book_path, &measurements_destination)?;
+    }
     let backup = parent.join(".wrap.previous.pdf");
     let pending = parent.join(".wrap.pending");
+    let measurements_backup = parent.join(".wrap-measurements.previous.txt");
     recover_interrupted_export(book_path, destination, &backup, &pending)?;
     let had_previous = destination.is_file();
-    write_pending(&pending, &pending_contents(&current, next, had_previous)?)?;
+    let writes_measurements = measurements.is_some();
+    let had_previous_measurements = writes_measurements && measurements_destination.is_file();
+    write_pending(
+        &pending,
+        &pending_contents_with_measurements(
+            &current,
+            next,
+            had_previous,
+            writes_measurements,
+            had_previous_measurements,
+        )?,
+    )?;
     if had_previous {
         fs::rename(destination, &backup).map_err(|source| IrieBookError::FileWrite {
             path: destination.display().to_string(),
             source,
         })?;
     }
+    if had_previous_measurements
+        && let Err(error) = fs::rename(&measurements_destination, &measurements_backup)
+    {
+        return rollback_or_report_with(
+            IrieBookError::FileWrite {
+                path: measurements_destination.display().to_string(),
+                source: error,
+            },
+            book_path,
+            destination,
+            &backup,
+            &pending,
+            had_previous,
+            &current,
+            Some(MeasurementBackup {
+                destination: &measurements_destination,
+                backup: &measurements_backup,
+                had_previous: had_previous_measurements,
+            }),
+        );
+    }
+    let measurement_rollback = writes_measurements.then_some(MeasurementBackup {
+        destination: &measurements_destination,
+        backup: &measurements_backup,
+        had_previous: had_previous_measurements,
+    });
     if let Err(error) = cover_artifacts::publish_generated(book_path, temporary, destination) {
-        return rollback_or_report(
+        return rollback_or_report_with(
             error,
             book_path,
             destination,
@@ -359,10 +433,25 @@ pub fn commit_wrap_export(
             &pending,
             had_previous,
             &current,
+            measurement_rollback,
+        );
+    }
+    if let Some(bytes) = measurements
+        && let Err(error) = write_atomic(book_path, &measurements_destination, bytes)
+    {
+        return rollback_or_report_with(
+            error,
+            book_path,
+            destination,
+            &backup,
+            &pending,
+            had_previous,
+            &current,
+            measurement_rollback,
         );
     }
     if let Err(error) = write_state_unlocked(book_path, next) {
-        return rollback_or_report(
+        return rollback_or_report_with(
             error,
             book_path,
             destination,
@@ -370,11 +459,18 @@ pub fn commit_wrap_export(
             &pending,
             had_previous,
             &current,
+            measurement_rollback,
         );
     }
     if backup.is_file() {
         fs::remove_file(&backup).map_err(|source| IrieBookError::FileWrite {
             path: backup.display().to_string(),
+            source,
+        })?;
+    }
+    if measurements_backup.is_file() {
+        fs::remove_file(&measurements_backup).map_err(|source| IrieBookError::FileWrite {
+            path: measurements_backup.display().to_string(),
             source,
         })?;
     }
@@ -505,6 +601,10 @@ struct PendingWrapExport {
     committed: String,
     had_previous: bool,
     previous: CoverState,
+    #[serde(default)]
+    writes_measurements: bool,
+    #[serde(default)]
+    had_previous_measurements: bool,
 }
 
 fn state_digest(state: &CoverState) -> Result<String, IrieBookError> {
@@ -513,20 +613,40 @@ fn state_digest(state: &CoverState) -> Result<String, IrieBookError> {
     Ok(sha256_hex_bytes(&bytes))
 }
 
+#[cfg(test)]
 fn pending_contents(
     previous: &CoverState,
     next: &CoverState,
     had_previous: bool,
 ) -> Result<String, IrieBookError> {
+    pending_contents_with_measurements(previous, next, had_previous, false, false)
+}
+
+fn pending_contents_with_measurements(
+    previous: &CoverState,
+    next: &CoverState,
+    had_previous: bool,
+    writes_measurements: bool,
+    had_previous_measurements: bool,
+) -> Result<String, IrieBookError> {
     let pending = PendingWrapExport {
         committed: state_digest(next)?,
         had_previous,
         previous: previous.clone(),
+        writes_measurements,
+        had_previous_measurements,
     };
     serde_json::to_string(&pending).map_err(|error| IrieBookError::CoverStorage(error.to_string()))
 }
 
-fn rollback_or_report(
+struct MeasurementBackup<'a> {
+    destination: &'a Path,
+    backup: &'a Path,
+    had_previous: bool,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn rollback_or_report_with(
     failure: IrieBookError,
     book_path: &Path,
     destination: &Path,
@@ -534,14 +654,16 @@ fn rollback_or_report(
     pending: &Path,
     had_previous: bool,
     previous: &CoverState,
+    measurements: Option<MeasurementBackup<'_>>,
 ) -> Result<PathBuf, IrieBookError> {
-    match rollback_commit(
+    match rollback_commit_with(
         book_path,
         destination,
         backup,
         pending,
         had_previous,
         previous,
+        measurements,
     ) {
         Ok(()) => Err(failure),
         Err(rollback) => Err(IrieBookError::CoverStorage(format!(
@@ -550,6 +672,7 @@ fn rollback_or_report(
     }
 }
 
+#[cfg(test)]
 fn rollback_commit(
     book_path: &Path,
     destination: &Path,
@@ -558,7 +681,34 @@ fn rollback_commit(
     had_previous: bool,
     previous: &CoverState,
 ) -> Result<(), IrieBookError> {
+    rollback_commit_with(
+        book_path,
+        destination,
+        backup,
+        pending,
+        had_previous,
+        previous,
+        None,
+    )
+}
+
+fn rollback_commit_with(
+    book_path: &Path,
+    destination: &Path,
+    backup: &Path,
+    pending: &Path,
+    had_previous: bool,
+    previous: &CoverState,
+    measurements: Option<MeasurementBackup<'_>>,
+) -> Result<(), IrieBookError> {
     restore_export_artifact(destination, backup, had_previous)?;
+    if let Some(measurements) = measurements {
+        restore_export_artifact(
+            measurements.destination,
+            measurements.backup,
+            measurements.had_previous,
+        )?;
+    }
     restore_state_unlocked(book_path, previous)?;
     if pending.is_file() {
         fs::remove_file(pending).map_err(|source| IrieBookError::FileWrite {
@@ -653,18 +803,39 @@ fn recover_interrupted_export(
     })?;
     let current_state = load_state_unlocked(book_path)?;
     let current_digest = current_state.as_ref().map(state_digest).transpose()?;
+    let measurements_destination = destination.with_file_name(COVER_MEASUREMENTS_FILENAME);
+    let measurements_backup = destination.with_file_name(".wrap-measurements.previous.txt");
     match serde_json::from_str::<PendingWrapExport>(&contents) {
         Ok(marker) => {
+            if marker.writes_measurements {
+                ensure_safe_under_book(book_path, &measurements_destination)?;
+                ensure_safe_under_book(book_path, &measurements_backup)?;
+            }
             if current_digest.as_deref() == Some(marker.committed.as_str()) {
-                // The new snapshot committed; the new PDF is authoritative.
+                // The new snapshot committed; the new PDF (and sidecar) are authoritative.
                 if backup.is_file() {
                     fs::remove_file(backup).map_err(|source| IrieBookError::FileWrite {
                         path: backup.display().to_string(),
                         source,
                     })?;
                 }
+                if measurements_backup.is_file() {
+                    fs::remove_file(&measurements_backup).map_err(|source| {
+                        IrieBookError::FileWrite {
+                            path: measurements_backup.display().to_string(),
+                            source,
+                        }
+                    })?;
+                }
             } else {
                 restore_export_artifact(destination, backup, marker.had_previous)?;
+                if marker.writes_measurements {
+                    restore_export_artifact(
+                        &measurements_destination,
+                        &measurements_backup,
+                        marker.had_previous_measurements,
+                    )?;
+                }
                 restore_state_unlocked(book_path, &marker.previous)?;
             }
         }

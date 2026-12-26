@@ -26,9 +26,9 @@ use iriebook::utilities::cover_field_config::{
 };
 use iriebook::utilities::cover_metadata::CoverMergeFields;
 use iriebook::utilities::cover_storage::{
-    CoverConfig, CoverExportSnapshot, CoverExportState, CoverLastExport, CoverMetadataSnapshot,
-    CoverPrintSetup, CoverReceipts, CoverState, PrintedEdgesSnapshot, cover_export_state,
-    cover_printed_edges_state,
+    COVER_MEASUREMENTS_FILENAME, CoverConfig, CoverExportSnapshot, CoverExportState,
+    CoverLastExport, CoverMetadataSnapshot, CoverPrintSetup, CoverReceipts, CoverState,
+    PrintedEdgesSnapshot, cover_export_state, cover_printed_edges_state,
 };
 use iriebook::utilities::error::IrieBookError;
 use iriebook::utilities::print_cover::{Bleed, PaperTrim, PaperbackBinding, SpineWidth};
@@ -97,6 +97,7 @@ pub struct CoverSetupView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 pub struct CoverLastExportView {
     pub path: String,
+    pub measurements_path: Option<String>,
     pub exported_at: String,
     pub pdf_standard: String,
     pub page_count: u32,
@@ -1227,8 +1228,13 @@ fn last_export_view(book_path: &Path, last: &CoverLastExport) -> CoverLastExport
         SpineWidth::PerPage { .. } => ("per_page", resolve_spine_width(&setup.spine).ok()),
         SpineWidth::LeafCaliper { .. } => ("leaf_caliper", resolve_spine_width(&setup.spine).ok()),
     };
+    let wrap_path = file::get_book_folder(book_path).join(&last.path);
+    let measurements_path = wrap_path.with_file_name(COVER_MEASUREMENTS_FILENAME);
     CoverLastExportView {
-        path: path_string(&file::get_book_folder(book_path).join(&last.path)),
+        path: path_string(&wrap_path),
+        measurements_path: measurements_path
+            .is_file()
+            .then(|| path_string(&measurements_path)),
         exported_at: last.exported_at.clone(),
         pdf_standard: snapshot.pdf_standard.clone(),
         page_count: snapshot.page_count,

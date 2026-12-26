@@ -244,6 +244,164 @@ fn failed_config_write_restores_the_previous_wrap_export() {
 }
 
 #[test]
+fn commit_with_measurements_publishes_wrap_and_sidecar_together() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let config = config();
+    save_cover_config(&book, &config).unwrap();
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let measurements = exports.join(COVER_MEASUREMENTS_FILENAME);
+    std::fs::write(&destination, b"old wrap").unwrap();
+    std::fs::write(&measurements, b"old measurements").unwrap();
+    let temporary = exports.join(".wrap.tmp-measure.pdf");
+    std::fs::write(&temporary, b"new wrap").unwrap();
+
+    let expected = state(config);
+    let mut next = expected.clone();
+    next.receipts.last_export = Some(last_export());
+    commit_wrap_export_with_measurements(
+        &book,
+        &temporary,
+        &destination,
+        &expected,
+        &next,
+        b"new measurements\n",
+    )
+    .unwrap();
+
+    assert_eq!(std::fs::read(&destination).unwrap(), b"new wrap");
+    assert_eq!(std::fs::read(&measurements).unwrap(), b"new measurements\n");
+    assert_eq!(load_cover_state(&book).unwrap().unwrap(), next);
+    assert!(!temporary.exists());
+    assert!(!exports.join(".wrap.previous.pdf").exists());
+    assert!(!exports.join(".wrap-measurements.previous.txt").exists());
+    assert!(!exports.join(".wrap.pending").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn failed_state_write_restores_previous_wrap_and_measurement_sidecar() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let config = config();
+    save_cover_config(&book, &config).unwrap();
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let measurements = exports.join(COVER_MEASUREMENTS_FILENAME);
+    std::fs::write(&destination, b"old wrap").unwrap();
+    std::fs::write(&measurements, b"old measurements").unwrap();
+    let temporary = exports.join(".wrap.tmp-measure-fail.pdf");
+    std::fs::write(&temporary, b"new wrap").unwrap();
+
+    let expected = state(config);
+    let mut next = expected.clone();
+    next.receipts.last_export = Some(last_export());
+    let covers = cover_root(&book);
+    let original_mode = std::fs::metadata(&covers).unwrap().permissions().mode();
+    std::fs::set_permissions(&covers, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let error = commit_wrap_export_with_measurements(
+        &book,
+        &temporary,
+        &destination,
+        &expected,
+        &next,
+        b"new measurements",
+    )
+    .unwrap_err();
+    std::fs::set_permissions(&covers, std::fs::Permissions::from_mode(original_mode)).unwrap();
+
+    assert!(error.to_string().contains("Permission denied"), "{error}");
+    assert_eq!(std::fs::read(&destination).unwrap(), b"old wrap");
+    assert_eq!(std::fs::read(&measurements).unwrap(), b"old measurements");
+    assert_eq!(load_cover_state(&book).unwrap().unwrap(), expected);
+    assert!(!exports.join(".wrap.previous.pdf").exists());
+    assert!(!exports.join(".wrap-measurements.previous.txt").exists());
+    assert!(!exports.join(".wrap.pending").exists());
+}
+
+#[test]
+fn torn_measurement_commit_restores_old_pdf_and_sidecar() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let old = state(config());
+    save_cover_config(&book, &old.config).unwrap();
+    let mut next = old.clone();
+    next.receipts.last_export = Some(last_export());
+
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let backup = exports.join(".wrap.previous.pdf");
+    let pending = exports.join(".wrap.pending");
+    let measurements = exports.join(COVER_MEASUREMENTS_FILENAME);
+    let measurements_backup = exports.join(".wrap-measurements.previous.txt");
+    std::fs::write(&destination, b"new wrap").unwrap();
+    std::fs::write(&backup, b"old wrap").unwrap();
+    std::fs::write(&measurements, b"new measurements").unwrap();
+    std::fs::write(&measurements_backup, b"old measurements").unwrap();
+    write_pending(
+        &pending,
+        &pending_contents_with_measurements(&old, &next, true, true, true).unwrap(),
+    )
+    .unwrap();
+
+    recover_interrupted_export(&book, &destination, &backup, &pending).unwrap();
+
+    assert_eq!(std::fs::read(&destination).unwrap(), b"old wrap");
+    assert_eq!(std::fs::read(&measurements).unwrap(), b"old measurements");
+    assert_eq!(load_cover_state(&book).unwrap().unwrap(), old);
+    assert!(!backup.exists());
+    assert!(!measurements_backup.exists());
+    assert!(!pending.exists());
+}
+
+#[test]
+fn committed_measurement_recovery_keeps_new_pdf_and_sidecar() {
+    let directory = TempDir::new().unwrap();
+    let book = directory.path().join("book.md");
+    std::fs::write(&book, "# Book").unwrap();
+    let old = state(config());
+    let mut next = old.clone();
+    next.receipts.last_export = Some(last_export());
+    save_cover_config(&book, &next.config).unwrap();
+    save_cover_receipts(&book, &next.receipts).unwrap();
+
+    let exports = cover_root(&book).join("exports");
+    std::fs::create_dir_all(&exports).unwrap();
+    let destination = exports.join("wrap.pdf");
+    let backup = exports.join(".wrap.previous.pdf");
+    let pending = exports.join(".wrap.pending");
+    let measurements = exports.join(COVER_MEASUREMENTS_FILENAME);
+    let measurements_backup = exports.join(".wrap-measurements.previous.txt");
+    std::fs::write(&destination, b"new wrap").unwrap();
+    std::fs::write(&backup, b"old wrap").unwrap();
+    std::fs::write(&measurements, b"new measurements").unwrap();
+    std::fs::write(&measurements_backup, b"old measurements").unwrap();
+    write_pending(
+        &pending,
+        &pending_contents_with_measurements(&old, &next, true, true, true).unwrap(),
+    )
+    .unwrap();
+
+    recover_interrupted_export(&book, &destination, &backup, &pending).unwrap();
+
+    assert_eq!(std::fs::read(&destination).unwrap(), b"new wrap");
+    assert_eq!(std::fs::read(&measurements).unwrap(), b"new measurements");
+    assert_eq!(load_cover_state(&book).unwrap().unwrap(), next);
+    assert!(!backup.exists());
+    assert!(!measurements_backup.exists());
+    assert!(!pending.exists());
+}
+
+#[test]
 fn changed_config_refuses_the_export_before_publishing() {
     let directory = TempDir::new().unwrap();
     let book = directory.path().join("book.md");

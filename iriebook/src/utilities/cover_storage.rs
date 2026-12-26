@@ -33,6 +33,8 @@ pub const COVER_WRAP_ARTWORK_PATH: &str = "cover-wrap.jpg";
 /// Effective ebook cover, and the legacy raw front.
 pub const COVER_EFFECTIVE_PATH: &str = "cover.jpg";
 pub const COVER_EXPORT_PATH: &str = ".iriebook/covers/exports/wrap.pdf";
+/// Human-readable physical measurements exported beside `wrap.pdf`.
+pub const COVER_MEASUREMENTS_FILENAME: &str = "wrap-measurements.txt";
 pub const COVER_PRINTED_EDGES_PATH: &str = ".iriebook/covers/exports/printed_edges.pdf";
 /// Raw pictures printed on the three cut edges of the text block.
 pub const COVER_EDGE_TOP_ARTWORK_PATH: &str = "cover-edge-top.jpg";
@@ -452,6 +454,17 @@ pub fn cover_wrap_path(profile: Option<PdfPageProfile>) -> String {
     match profile {
         Some(profile) => format!(".iriebook/covers/exports/{}/wrap.pdf", profile.path_key()),
         None => COVER_EXPORT_PATH.to_string(),
+    }
+}
+
+pub fn cover_measurements_path(profile: Option<PdfPageProfile>) -> String {
+    match profile {
+        Some(profile) => format!(
+            ".iriebook/covers/exports/{}/{}",
+            profile.path_key(),
+            COVER_MEASUREMENTS_FILENAME
+        ),
+        None => format!(".iriebook/covers/exports/{COVER_MEASUREMENTS_FILENAME}"),
     }
 }
 

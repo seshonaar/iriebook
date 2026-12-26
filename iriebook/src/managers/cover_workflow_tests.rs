@@ -594,6 +594,127 @@ fn exports_a_wrap_and_keeps_last_good_on_failure() {
 }
 
 #[test]
+fn wrap_export_writes_measurement_sidecar_and_preview_does_not() {
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let initial = workflow(
+        directory.path(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+    );
+    let measurements = cover_root(&book).join("exports/wrap-measurements.txt");
+
+    initial.preview_wrap(&book, &merge, Some(320)).unwrap();
+    assert!(
+        !measurements.exists(),
+        "preview must not write the measurement sidecar"
+    );
+
+    let result = initial.export_wrap(&book, &merge, Some(320)).unwrap();
+    assert!(result.path.is_file());
+    assert!(measurements.is_file());
+    let report = std::fs::read_to_string(&measurements).unwrap();
+    for expected in [
+        "Cover schematic (unfolded back - spine - front)",
+        "Schematic key",
+        " 1. Media width (with bleed): 330.200 mm (936.000 pt)",
+        " 7. Spine width: 19.050 mm (54.000 pt)",
+        "11. Spine safe area:",
+        "Title: Synthetic Title",
+        "Author: Synthetic Author",
+        "Spine source: Printer-given width",
+        "Spine: 19.050 mm (54.000 pt)",
+        "Media (with bleed): 330.200 × 234.950 mm (936.000 × 666.000 pt)",
+        "Derived MediaBox / BleedBox: [0.000, 0.000, 936.000, 666.000] pt",
+        "Derived TrimBox: [9.000, 9.000, 927.000, 657.000] pt",
+    ] {
+        assert!(report.contains(expected), "missing {expected:?}\n{report}");
+    }
+    let last = load_cover_state(&book)
+        .unwrap()
+        .unwrap()
+        .receipts
+        .last_export
+        .unwrap();
+    assert!(report.contains(&format!("Exported at: {}", last.exported_at)));
+    assert!(!report.contains("Printed edges"));
+    let good = std::fs::read(&measurements).unwrap();
+
+    let failing = workflow(
+        directory.path(),
+        FakeWrap {
+            warnings: vec![DesignCraftWrapWarning {
+                kind: DesignCraftWrapWarningKind::Overset,
+                message: "spine title does not fit".into(),
+            }],
+            valid: true,
+            ..Default::default()
+        },
+    );
+    let error = failing.export_wrap(&book, &merge, Some(320)).unwrap_err();
+    assert_eq!(error.code(), "overset");
+    assert_eq!(
+        std::fs::read(&measurements).unwrap(),
+        good,
+        "a failed export must leave the previous measurement sidecar untouched"
+    );
+}
+
+#[test]
+fn profile_wrap_export_writes_its_measurement_sidecar_with_printed_edges() {
+    use crate::utilities::print_defaults;
+    use crate::utilities::types::PdfPageProfile;
+
+    let directory = TempDir::new().unwrap();
+    let (book, _work) = setup(&directory);
+    install_full_wrap_and_edges(&book);
+    let setup = print_defaults::for_profile(PdfPageProfile::Bookbite, Some(400));
+    crate::resource_access::cover_store::save_profile_wrap(
+        &book,
+        PdfPageProfile::Bookbite,
+        setup,
+        Some(400),
+    )
+    .unwrap();
+    let merge = CoverMergeFields::new("Synthetic Title", "Synthetic Author");
+    let workflow = workflow_with_edges(
+        directory.path(),
+        inspection(),
+        FakeFront::default(),
+        FakeWrap {
+            valid: true,
+            ..Default::default()
+        },
+        edges_exporter_with(FakeEdgeRender::default()),
+    );
+
+    let result = workflow
+        .export_wrap_for(&book, &merge, Some(400), Some(PdfPageProfile::Bookbite))
+        .unwrap();
+    assert!(result.path.ends_with("exports/bookbite/wrap.pdf"));
+    let measurements = cover_root(&book).join("exports/bookbite/wrap-measurements.txt");
+    assert!(measurements.is_file());
+    let report = std::fs::read_to_string(&measurements).unwrap();
+    for expected in [
+        "Profile: Bookbite (bookbite)",
+        "Export PDF: .iriebook/covers/exports/bookbite/wrap.pdf",
+        "Measurements file: .iriebook/covers/exports/bookbite/wrap-measurements.txt",
+        "Spine source: Leaf caliper",
+        "Formula: 400 pages × (0.133 mm (0.378 pt) / 2) + 1.000 mm (2.835 pt) = 27.680 mm (78.463 pt)",
+        "Printed edges",
+        "Page order: top, side, bottom",
+        "Top edge:",
+        "  Face (trim): 148.000 × 27.680 mm (419.528 × 78.463 pt)",
+        "  Derived MediaBox / BleedBox:",
+    ] {
+        assert!(report.contains(expected), "missing {expected:?}\n{report}");
+    }
+}
+
+#[test]
 fn a_full_wrap_with_all_three_edges_exports_printed_edges() {
     let directory = TempDir::new().unwrap();
     let (book, _work) = setup(&directory);

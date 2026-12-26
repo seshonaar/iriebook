@@ -3,7 +3,8 @@
     "label": "Cover output",
     "ebook": "EPUB cover",
     "legacyWrap": "Previously exported print wrap",
-    "openExport": "Open exported wrap"
+    "openExport": "Open exported wrap",
+    "openMeasurements": "Open measurements"
   },
   "open": "Cover",
   "source": {

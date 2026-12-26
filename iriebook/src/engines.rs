@@ -84,6 +84,7 @@ pub mod validation {
 }
 
 pub mod barcode;
+pub mod cover_measurements;
 pub mod print_cover;
 pub mod printed_edges;
 

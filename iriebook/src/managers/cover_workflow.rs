@@ -5,11 +5,13 @@
 //! each operation needs. Adoption and export stay explicit.
 
 use crate::engines::barcode as barcode_engine;
+use crate::engines::cover_measurements::{CoverMeasurementInput, render_cover_measurements};
 use crate::engines::print_cover::{
     authored_template_baseline, calculate_paperback_wrap, check_image_slots, check_spine_frames,
     check_template_conformance, fit_spine_frames, front_trim_crop, rendered_bleed_mm,
     spine_frames_from_facts, wrap_transform_plan,
 };
+use crate::engines::printed_edges::printed_edges_plan;
 use crate::managers::printed_edges::{
     PrintedEdgesExport, PrintedEdgesRequest, printed_edges_preview_destination,
 };
@@ -17,7 +19,7 @@ use crate::resource_access::barcode::BarcodeRenderer;
 use crate::resource_access::cover_artifacts;
 use crate::resource_access::cover_artwork::{self, StagedArtwork};
 use crate::resource_access::cover_store::{
-    commit_wrap_export, load_cover_config, load_cover_state, save_cover_config,
+    commit_wrap_export_with_measurements, load_cover_config, load_cover_state, save_cover_config,
 };
 use crate::resource_access::design_library::{CoverDesignLibrary, StagedDesign};
 use crate::resource_access::designcraft::{
@@ -29,7 +31,7 @@ use crate::resource_access::file;
 use crate::utilities::cover_metadata::CoverMergeFields;
 use crate::utilities::cover_storage::{
     CoverConfig, CoverDesignRef, CoverExportSnapshot, CoverLastExport, CoverMetadataSnapshot,
-    CoverPrintSetup, CoverState, cover_wrap_path,
+    CoverPrintSetup, CoverState, cover_measurements_path, cover_wrap_path,
 };
 use crate::utilities::cover_template::front_artwork;
 use crate::utilities::error::IrieBookError;
@@ -39,6 +41,7 @@ use crate::utilities::print_cover::{
     PrintCoverError, SpineFrameProblemKind, SpineWidth, TemplateBaseline,
 };
 use crate::utilities::types::PdfPageProfile;
+use crate::utilities::wrap_pdf_standard::WrapPdfStandard;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use thiserror::Error;
@@ -164,6 +167,7 @@ struct RenderedWrap {
     front_artwork_sha256: String,
     wrap_artwork_sha256: String,
     geometry: PaperbackWrapGeometry,
+    baseline: TemplateBaseline,
 }
 
 struct LoadedDesign {
@@ -364,6 +368,7 @@ impl CoverWorkflow {
             front_artwork_sha256,
             wrap_artwork_sha256,
             geometry,
+            baseline,
         } = self.render_wrap_to(book_path, merge, page_count, &destination, profile)?;
         let expected = state.clone();
         let setup = match profile {
@@ -387,17 +392,40 @@ impl CoverWorkflow {
             }
             None => state.config.interior_page_count = Some(interior.page_count),
         }
+        let exported_at = chrono::Utc::now().to_rfc3339();
+        let snapshot = CoverExportSnapshot::from_inputs(
+            &setup,
+            &design_sha256,
+            &front_artwork_sha256,
+            &wrap_artwork_sha256,
+            interior.page_count,
+            CoverMetadataSnapshot::from(merge),
+        );
+        let export_path = cover_wrap_path(profile);
+        let measurements_path = cover_measurements_path(profile);
+        let printed_edges_plan = edge_pictures_ready(book_path)
+            .then(|| printed_edges_plan(&geometry).map_err(|error| error.to_string()));
+        let measurements = render_cover_measurements(&CoverMeasurementInput {
+            exported_at: &exported_at,
+            export_path: &export_path,
+            measurements_path: &measurements_path,
+            profile,
+            design_name: &state.config.design.name,
+            setup: &snapshot.setup,
+            page_count: interior.page_count,
+            geometry: &geometry,
+            baseline: &baseline,
+            metadata: &snapshot.metadata,
+            pdf_standard: WrapPdfStandard::CURRENT,
+            design_sha256: &design_sha256,
+            front_artwork_sha256: &front_artwork_sha256,
+            wrap_artwork_sha256: &wrap_artwork_sha256,
+            printed_edges: printed_edges_plan.as_ref(),
+        });
         let last_export = CoverLastExport {
-            path: cover_wrap_path(profile),
-            exported_at: chrono::Utc::now().to_rfc3339(),
-            snapshot: CoverExportSnapshot::from_inputs(
-                &setup,
-                &design_sha256,
-                &front_artwork_sha256,
-                &wrap_artwork_sha256,
-                interior.page_count,
-                CoverMetadataSnapshot::from(merge),
-            ),
+            path: export_path,
+            exported_at,
+            snapshot,
         };
         match profile {
             Some(profile) => {
@@ -410,9 +438,14 @@ impl CoverWorkflow {
             }
             None => state.receipts.last_export = Some(last_export),
         }
-        if let Err(error) =
-            commit_wrap_export(book_path, &temporary, &destination, &expected, &state)
-        {
+        if let Err(error) = commit_wrap_export_with_measurements(
+            book_path,
+            &temporary,
+            &destination,
+            &expected,
+            &state,
+            measurements.as_bytes(),
+        ) {
             cover_artifacts::discard(&temporary);
             return Err(commit_error(error));
         }
@@ -716,6 +749,7 @@ impl CoverWorkflow {
             front_artwork_sha256,
             wrap_artwork_sha256,
             geometry,
+            baseline: loaded.baseline,
         })
     }
 

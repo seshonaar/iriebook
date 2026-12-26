@@ -1007,6 +1007,82 @@ describe("CoverPanel", () => {
     expect(error).toHaveTextContent("spine author does not fit");
   });
 
+  it("opens the exported wrap measurement sidecar when present", async () => {
+    const user = userEvent.setup();
+    mockedCommands.openFile.mockResolvedValue({ status: "ok", data: null });
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        ...panelState,
+        export_state: "current",
+        last_export: {
+          path: "/tmp/book/.iriebook/covers/exports/wrap.pdf",
+          measurements_path:
+            "/tmp/book/.iriebook/covers/exports/wrap-measurements.txt",
+          exported_at: "2026-12-26T12:00:00Z",
+          pdf_standard: "pdf_x_1a",
+          page_count: 320,
+          binding: "perfect_bound",
+          printer: "Synthetic Printer",
+          interior_paper: "Cream 80gsm",
+          cover_stock: "Matte 300gsm",
+          cover_finish: "Matte",
+          trim_width_mm: 152.4,
+          trim_height_mm: 228.6,
+          spine_mode: "given",
+          spine_width_mm: 19.05,
+          design_sha256: "a".repeat(64),
+          metadata_title: "Synthetic Title",
+          metadata_author: "Synthetic Author",
+        },
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    await user.click(await screen.findByTestId("cover-open-measurements"));
+
+    expect(mockedCommands.openFile).toHaveBeenCalledWith(
+      "/tmp/book/.iriebook/covers/exports/wrap-measurements.txt"
+    );
+  });
+
+  it("does not link a missing measurement sidecar", async () => {
+    mockedCommands.coverPanelState.mockResolvedValueOnce({
+      status: "ok",
+      data: {
+        ...panelState,
+        export_state: "current",
+        last_export: {
+          path: "/tmp/book/.iriebook/covers/exports/wrap.pdf",
+          measurements_path: null,
+          exported_at: "2026-12-26T12:00:00Z",
+          pdf_standard: "pdf_x_1a",
+          page_count: 320,
+          binding: "perfect_bound",
+          printer: "Synthetic Printer",
+          interior_paper: "Cream 80gsm",
+          cover_stock: "Matte 300gsm",
+          cover_finish: "Matte",
+          trim_width_mm: 152.4,
+          trim_height_mm: 228.6,
+          spine_mode: "given",
+          spine_width_mm: 19.05,
+          design_sha256: "a".repeat(64),
+          metadata_title: "Synthetic Title",
+          metadata_author: "Synthetic Author",
+        },
+      },
+    });
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+
+    expect(await screen.findByTestId("cover-open-export")).toBeInTheDocument();
+    expect(
+      screen.queryByTestId("cover-open-measurements")
+    ).not.toBeInTheDocument();
+  });
+
   it("saves setup only to the selected profile", async () => {
     mockedCommands.coverSaveSetup.mockResolvedValue({
       status: "ok",

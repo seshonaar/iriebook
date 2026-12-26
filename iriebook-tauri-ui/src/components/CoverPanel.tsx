@@ -1076,15 +1076,30 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             )}
           </div>
           {lastExport && panel?.export_state !== "missing" && (
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto px-0 text-sky-300 hover:text-sky-200"
-              onClick={() => void commands.openFile(lastExport.path)}
-            >
-              {t("cover.output.openExport")}
-            </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                className="h-auto px-0 text-sky-300 hover:text-sky-200"
+                data-testid="cover-open-export"
+                onClick={() => void commands.openFile(lastExport.path)}
+              >
+                {t("cover.output.openExport")}
+              </Button>
+              {lastExport.measurements_path && (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  className="h-auto px-0 text-sky-300 hover:text-sky-200"
+                  data-testid="cover-open-measurements"
+                  onClick={() => void commands.openFile(lastExport.measurements_path!)}
+                >
+                  {t("cover.output.openMeasurements")}
+                </Button>
+              )}
+            </div>
           )}
         </div>
         <div className="rounded border bg-background/40 p-3 text-sm" data-testid="cover-export-facts">

@@ -435,12 +435,44 @@ fn export_records_freshness_and_saving_setup_preserves_it() {
     assert_eq!(last.page_count, 320);
     assert_eq!(last.metadata_title, "Synthetic Title");
     assert!(Path::new(&last.path).is_file());
+    let measurements = last
+        .measurements_path
+        .as_deref()
+        .expect("measurement sidecar");
+    assert!(measurements.ends_with(".iriebook/covers/exports/wrap-measurements.txt"));
+    assert!(Path::new(measurements).is_file());
+    let report = std::fs::read_to_string(measurements).unwrap();
+    assert!(report.contains("Cover schematic (unfolded back - spine - front)"));
+    assert!(report.contains("Spine: 19.050 mm (54.000 pt)"));
 
     let mut change = setup_input();
     change.printer = "Another Printer".into();
     let saved = save_setup(&book, directory.path(), &change).unwrap();
     assert!(saved.last_export.is_some());
     assert_eq!(saved.export_state, "out_of_date");
+}
+
+#[test]
+fn panel_reports_measurements_only_when_the_sidecar_exists() {
+    let directory = TempDir::new().unwrap();
+    let book = book(&directory);
+    save_template_and_setup(&book, &directory);
+    let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
+    let exported = export_wrap(&workflow, &book, 320).unwrap();
+    let measurements = exported
+        .panel
+        .last_export
+        .unwrap()
+        .measurements_path
+        .expect("sidecar path");
+    std::fs::remove_file(&measurements).unwrap();
+
+    let refreshed = panel_state(&book, directory.path()).unwrap();
+    assert!(refreshed.last_export.is_some());
+    assert!(
+        refreshed.last_export.unwrap().measurements_path.is_none(),
+        "a missing sidecar must not be linked"
+    );
 }
 
 #[test]
