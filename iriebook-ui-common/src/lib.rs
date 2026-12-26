@@ -16,6 +16,7 @@ pub mod book_style;
 pub mod book_viewing;
 pub mod build_report;
 pub mod collection_management;
+pub mod content_images;
 pub mod cover_composition;
 pub mod cover_designs_panel;
 pub mod cover_panel;
@@ -80,6 +81,7 @@ pub use collection_management::{
     AddBookError, AddBookErrorCode, AddBookResult, ChangeBookResult, EpubImportSummary,
     add_book_with_rescan, change_book_with_rescan, check_for_duplicate, delete_book_with_rescan,
 };
+pub use content_images::{ContentImageRow, ContentImagesState, content_images_state};
 pub use cover_panel::{
     CoverDesignView, CoverFieldInput, CoverFieldKind, CoverFieldRowView, CoverLastExportView,
     CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput, CoverSetupView,

@@ -1,0 +1,24 @@
+{
+  "tab": "Content images",
+  "title": "Content images",
+  "subtitle": "Images in this book's images/ folder, with the Google Docs directive for each one.",
+  "book": {
+    "label": "Active book",
+    "choose": "Choose a book",
+    "noBooks": "No books in this library"
+  },
+  "loading": "Loading content images...",
+  "empty": "No images in this book's images/ folder yet.",
+  "emptyChooseBook": "Choose a book to inspect its content images.",
+  "emptyNoBooks": "No books are available in this library yet.",
+  "used": "Used",
+  "unused": "Not used",
+  "unreadable": "Dimensions unavailable",
+  "thumbnailAlt": "Content image {{name}}",
+  "preview": "Preview {{name}}",
+  "previewAlt": "Content image {{name}} preview",
+  "copy": "Copy directive",
+  "copyLabel": "Copy directive for {{name}}",
+  "copied": "Copied {{name}}",
+  "copyFailed": "Could not copy directive"
+}

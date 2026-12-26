@@ -395,6 +395,14 @@ async coverExportWrap(bookPath: string, pageCount: number, profile: PdfPageProfi
     else return { status: "error", error: e  as any };
 }
 },
+async contentImagesState(bookPath: string) : Promise<Result<ContentImagesState, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("content_images_state", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getBookOutputs(bookPath: string) : Promise<Result<BookOutputLink[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_book_outputs", { bookPath }) };
@@ -1737,6 +1745,24 @@ reasoning_effort: string | null;
  * `present`, `absent` or `unavailable`. Never the secret itself.
  */
 credential: string }
+export type ContentImageRow = {
+/**
+ * Book-relative path with `/` separators, e.g. `images/map.png`.
+ */
+relative_path: string;
+/**
+ * Filesystem path used by presentation for thumbnails and zoom previews.
+ */
+path: string; width_px: number; height_px: number; byte_size: number; revision: string;
+/**
+ * Whether the active manuscript or a book satellite references this image.
+ */
+used: boolean;
+/**
+ * Core-owned Google Docs directive for placing this image in the manuscript.
+ */
+syntax: string }
+export type ContentImagesState = { images: ContentImageRow[] }
 export type CopyrightRenderingConfig = { type: "standard" } | { type: "biblioteca_nationala_romaniei"; author_heading: string; title: string; title_suffix: string; isbn: string; catalog_number: string }
 export type CoverArtworkFileView = { path: string; file_name: string; width_px: number; height_px: number; byte_size: number;
 /**

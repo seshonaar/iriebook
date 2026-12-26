@@ -1,0 +1,80 @@
+use super::*;
+
+fn targets(content: &str) -> Vec<String> {
+    ContentImageReferenceIndex
+        .referenced_targets(content)
+        .unwrap()
+}
+
+#[test]
+fn indexes_canonical_markdown_images() {
+    assert_eq!(
+        targets("Before\n\n![Map](images/map.png)\n\n![Chart](images/chart.jpg)"),
+        vec!["images/chart.jpg", "images/map.png"]
+    );
+}
+
+#[test]
+fn indexes_google_docs_directives_with_description_and_attributes() {
+    assert_eq!(
+        targets(
+            "[IMAGE: images/map.png | The old city]{width=60%}\n\\[IMAGE: images/chart.jpg \\| Chart\\]"
+        ),
+        vec!["images/chart.jpg", "images/map.png"]
+    );
+}
+
+#[test]
+fn resolves_angle_brackets_and_percent_encoded_spaces() {
+    assert_eq!(
+        targets("![A](<images/old city.png>)\n![B](images/another%20one.jpg)"),
+        vec!["images/another one.jpg", "images/old city.png"]
+    );
+}
+
+#[test]
+fn normalizes_leading_current_directory_and_deduplicates() {
+    assert_eq!(
+        targets("![A](./images/map.png)\n![B](images/map.png)\n[IMAGE: images/map.png]"),
+        vec!["images/map.png"]
+    );
+}
+
+#[test]
+fn indexes_reference_style_markdown_images() {
+    assert_eq!(
+        targets("![Map][art]\n\n[art]: images/map.png"),
+        vec!["images/map.png"]
+    );
+}
+
+#[test]
+fn ignores_fenced_and_inline_code() {
+    let content = r#"```markdown
+![Hidden](images/hidden.png)
+[IMAGE: images/also-hidden.png]
+```
+
+`![Inline](images/inline.png)`
+
+`[IMAGE: images/inline-directive.png]`"#;
+    assert!(targets(content).is_empty());
+}
+
+#[test]
+fn ignores_remote_embedded_and_escaping_targets() {
+    let content = "![Remote](https://example.com/map.png)\n![Data](data:image/png;base64,AAAA)\n![Protocol](//example.com/map.png)\n![Scheme](file:///tmp/map.png)\n![Up](../outside.png)\n![Absolute](/tmp/map.png)";
+    assert!(targets(content).is_empty());
+}
+
+#[test]
+fn formats_the_base_google_docs_directive() {
+    assert_eq!(
+        format_image_directive("images/map.png"),
+        "[IMAGE: images/map.png]"
+    );
+    assert_eq!(
+        format_image_directive("images/nested/chart.jpg"),
+        "[IMAGE: images/nested/chart.jpg]"
+    );
+}

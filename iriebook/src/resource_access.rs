@@ -26,6 +26,7 @@ pub mod calibre;
 pub mod chapter_operations;
 pub mod command;
 pub mod config;
+pub mod content_images;
 pub mod cover_artifacts;
 pub mod cover_artwork;
 pub mod cover_design_usage;

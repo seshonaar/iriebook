@@ -340,6 +340,16 @@ pub trait GoogleDocsImageDirectiveEngine: Send + Sync {
     fn expand(&self, markdown: &str) -> Result<String, IrieBookError>;
 }
 
+/// Collects the local image targets referenced by authored text.
+///
+/// Implementations recognize canonical Markdown image references and the Google Docs
+/// text directive convention, returning normalized book-relative targets. The index is
+/// pure: it neither checks existence nor validates publication. Publication and sync
+/// validation remain with `ImageReferenceValidationEngine`.
+pub trait ContentImageReferenceEngine: Send + Sync {
+    fn referenced_targets(&self, content: &str) -> Result<Vec<String>, IrieBookError>;
+}
+
 /// Trait for markdown transformation engines
 ///
 /// Implementations of this trait transform markdown structure for ebook formatting,

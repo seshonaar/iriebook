@@ -134,6 +134,65 @@ fn validate_target(raw_target: &str, line: usize, book_folder: &Path) -> Result<
     Ok(())
 }
 
+/// Collect normalized book-relative targets of local Markdown image references.
+///
+/// Remote URLs, embedded data, unsupported schemes, and paths escaping the book folder are
+/// ignored. The returned targets use `/` separators and omit leading `./` components.
+pub(crate) fn referenced_local_targets(content: &str) -> Vec<String> {
+    let mut targets = Vec::new();
+    for event in Parser::new_ext(content, Options::empty()) {
+        let Event::Start(Tag::Image { dest_url, .. }) = event else {
+            continue;
+        };
+        let target = dest_url.trim();
+        let target = strip_angle_brackets(target);
+        if target.is_empty() {
+            continue;
+        }
+        let lowered = target.to_ascii_lowercase();
+        if lowered.starts_with("//")
+            || lowered.starts_with("http://")
+            || lowered.starts_with("https://")
+        {
+            continue;
+        }
+        if url_scheme(target).is_some() {
+            continue;
+        }
+        let Ok(decoded) = urlencoding::decode(target) else {
+            continue;
+        };
+        let path = Path::new(decoded.as_ref());
+        if !is_safe_relative_path(path) {
+            continue;
+        }
+        let mut parts = Vec::new();
+        let mut valid = true;
+        for component in path.components() {
+            match component {
+                Component::Normal(part) => match part.to_str() {
+                    Some(part) => parts.push(part),
+                    None => {
+                        valid = false;
+                        break;
+                    }
+                },
+                Component::CurDir => {}
+                _ => {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if valid && !parts.is_empty() {
+            targets.push(parts.join("/"));
+        }
+    }
+    targets.sort();
+    targets.dedup();
+    targets
+}
+
 fn strip_angle_brackets(target: &str) -> &str {
     target
         .strip_prefix('<')

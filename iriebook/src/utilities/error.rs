@@ -142,6 +142,10 @@ pub enum IrieBookError {
     #[error("DesignCraft command failed: {0}")]
     DesignCraftCommand(String),
 
+    /// Book content image storage or metadata problem.
+    #[error("Content image problem: {0}")]
+    ContentImage(String),
+
     /// Git revision not found
     #[error("Git revision not found: {0}")]
     GitRevisionNotFound(String),

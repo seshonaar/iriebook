@@ -75,6 +75,10 @@ fn export_typescript_bindings() {
             "Missing generated cover command {command}"
         );
     }
+    assert!(
+        bindings.contains("async contentImagesState("),
+        "Missing generated content-images command contentImagesState"
+    );
     for command in [
         "translationGenerationAssembled",
         "translationGenerationSetKnowledgeBefore",

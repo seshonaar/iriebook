@@ -20,6 +20,7 @@ import { DiffViewer } from "./components/DiffViewer";
 import { AnalysisResultsPanel } from "./components/AnalysisResultsPanel";
 import { TranslationsPanel } from "./components/TranslationsPanel";
 import { CoverDesignsTab } from "./components/CoverDesignsTab";
+import { ContentImagesTab } from "./components/ContentImagesTab";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { MenuBar } from "./components/MenuBar";
 import { Toaster } from "@/components/ui/sonner";
@@ -112,6 +113,7 @@ function AppContent() {
                 <TabsList className="w-full mb-4 justify-start shrink-0">
                   <TabsTrigger value="books">{t('common.navigation.books') || 'Books'}</TabsTrigger>
                   <TabsTrigger value="designs">{t('cover.designs.tab')}</TabsTrigger>
+                  <TabsTrigger value="contentImages">{t('contentImages.tab')}</TabsTrigger>
                   <TabsTrigger value="translations">{t('editor.tab')}</TabsTrigger>
                   <TabsTrigger value="history">{t('common.navigation.history') || 'Change History'}</TabsTrigger>
                   <TabsTrigger value="analysis">{t('common.navigation.analysis') || 'Analysis'}</TabsTrigger>
@@ -183,6 +185,10 @@ function AppContent() {
 
                 <TabsContent value="designs" className="flex-1 min-h-0 overflow-auto">
                   <CoverDesignsTab />
+                </TabsContent>
+
+                <TabsContent value="contentImages" className="flex-1 min-h-0 overflow-auto">
+                  <ContentImagesTab />
                 </TabsContent>
 
                 <TabsContent forceMount value="translations" className="flex-1 min-h-0 overflow-hidden data-[state=inactive]:hidden">

@@ -5,6 +5,7 @@
 
 mod books;
 mod cloud;
+mod content_images;
 mod cover;
 mod diff;
 mod editorial;
@@ -146,6 +147,8 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             cover::cover_adopt_front,
             cover::cover_preview_wrap,
             cover::cover_export_wrap,
+            // Content images: read-only catalog for a book's images/ folder
+            content_images::content_images_state,
             books::get_book_outputs,
             books::start_processing,
             books::add_book,
