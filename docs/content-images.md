@@ -84,6 +84,26 @@ active book folder's `images/` directory.
   Invalid YAML, an unsupported version, unknown fields, malformed paths, invalid values, or
   non-regular manifest files are reported as errors instead of being ignored.
 
+## Publication layout
+
+- `.page-break` is a PDF publication choice, active whenever it appears in the
+  attribute block. It has no separate toggle.
+- In PDF output, an image marked `.page-break` starts on a fresh page and the following
+  content resumes on a fresh page, so the image is alone on its page. The image is
+  centered horizontally and vertically. A standalone image with a description keeps its
+  caption on the same page.
+- When a `.page-break` directive appears inline in a paragraph, the paragraph text before
+  the image ends the preceding page and the text after the image resumes on the next
+  page.
+- Without explicit dimensions, a PDF image scales uniformly to fit within the printable
+  page area (width and height), preserving aspect ratio and not enlarging an image beyond
+  its natural size. Explicit `width` and/or `height` values are respected. Percentage
+  dimensions resolve against that printable page area: width percentages use the text
+  width and height percentages use the text height. A single explicit dimension bounds
+  the other while preserving aspect ratio; when both are given, both are used as given.
+- EPUB is reflowable and has no fixed pages. `.page-break` is ignored in EPUB output;
+  the image keeps its normal placement and other attributes.
+
 ## Mutation actions
 
 The tab manages only files under `<book folder>/images/`. Mutations never edit the

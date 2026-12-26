@@ -412,6 +412,8 @@ Ten or more prose paragraphs...</code></pre>
     <li>The file must already exist in the book folder when sync runs. A missing, absolute, or <code>..</code> path stops the sync before the local manuscript is replaced.</li>
     <li>The optional text after <code>|</code> becomes the image description. A standalone image with a description renders as a figure with a caption.</li>
     <li>The optional trailing <code>{...}</code> is a native Pandoc image attribute block. Use <code>{width=60%}</code> or <code>{height=2in}</code> when the default full-width scaling is not what you want.</li>
+    <li>Add <code>.page-break</code> inside the attribute block (for example <code>{width=60% .page-break}</code>) to place the image alone on its own page in PDF output: it is centered horizontally and vertically, with a page break before and after. A standalone image with a description keeps its caption on that page; text around an inline directive is split before and after it. EPUB is reflowable, so it ignores <code>.page-break</code>.</li>
+    <li>Without explicit width or height, PDF images scale uniformly to fit the printable page area without enlarging beyond their natural size. Explicit <code>width</code> and <code>height</code> are respected; percentages are relative to the printable page width or height.</li>
     <li>Pasted images are rejected. Keep the actual image file in the book folder and use the directive instead.</li>
 </ul>
 <p class="note">EPUB import already copies body images into <code>images/</code> and writes normal Markdown references. The <code>[IMAGE: ...]</code> directive is only the Google Docs authoring shorthand.</p>
@@ -806,7 +808,7 @@ identifier:
         <tr><td>Prologue / Epilogue</td><td><code>[H2] Prologue</code> or <code>[H2] Epilogue</code> (no number)</td></tr>
         <tr><td>Dedication page</td><td><code>[H3] For someone</code>, with the whole H3 italicized in Google Docs</td></tr>
         <tr><td>Scene break</td><td><code>#</code> on its own line in Google Docs; <code>#***#</code> or <code>#❧#</code> for a custom ornament; automatic at long-prose boundaries</td></tr>
-        <tr><td>Image</td><td><code>[IMAGE: images/file.png]</code>; optional description after <code>|</code> and Pandoc attributes such as <code>{width=60%}</code></td></tr>
+        <tr><td>Image</td><td><code>[IMAGE: images/file.png]</code>; optional description after <code>|</code>, Pandoc attributes such as <code>{width=60%}</code>, and <code>.page-break</code> to place the image alone on a PDF page</td></tr>
         <tr><td>Poetry (no scene breaks)</td><td>one italic paragraph line per poem line</td></tr>
         <tr><td>Dialogue</td><td><code>"hello"</code> (straight double quotes)</td></tr>
         <tr><td>Apostrophes</td><td><code>it's</code>, <code>John's</code>, <code>'70s</code> (auto-curled)</td></tr>
