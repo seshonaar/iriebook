@@ -30,7 +30,8 @@ active book folder's `images/` directory.
 ## Usage indicator
 
 - A row is marked **Used** when the active manuscript or a known book satellite
-  (`blurb.md`, `copyright.txt`) references that image path.
+  (`blurb.md`, `copyright.txt`) references that image path. A row with an automatic
+  page placement shows **Auto-placed** instead and displays the auto-placed note.
 - Usage recognizes canonical Markdown image references and the Google Docs
   `[IMAGE: ...]` text-directive form, including Google Docs escaped punctuation, angle
   destinations, percent-encoded paths, and reference-style Markdown images.
@@ -46,13 +47,16 @@ active book folder's `images/` directory.
   `[IMAGE: images/map.png]`, including any saved layout choices.
 - The copy button copies that directive to the clipboard. Presentation displays and copies
   the core string; it never assembles the syntax itself.
+- Images with automatic page placement display a note that Irie inserts them during
+  publication and that their Google Docs directive must not also be inserted in the
+  manuscript.
 - Listing, usage scanning, and copying do not write files.
 
 ## Layout attributes and manifest
 
 - **Edit attributes** opens a structured dialog for one image with fields for description /
   alt text, width, height, page break, and (when page break is checked) a 3x3 page anchor
-  grid. There is no free-form attribute editor.
+  grid plus a page placement choice. There is no free-form attribute editor.
 - The dialog sends the explicit user choices to core. Core validates and normalizes them,
   regenerates the row's copyable directive, and persists the result; presentation never
   builds attribute syntax.
@@ -70,6 +74,37 @@ active book folder's `images/` directory.
   omitted from the directive and manifest. A non-center anchor is stored in the manifest
   as `anchor: top-left` and rendered in the directive as `anchor=top-left`. A non-center
   anchor is valid only with `page_break: true`; core rejects one without page break.
+- **Page placement** places the image automatically during publication. With **Page
+  break** checked, choose **In manuscript** (the default, no automatic placement), **After
+  dedication**, or **Before chapter** and pick a chapter from the book's actual published
+  chapter list. That list includes unnumbered openings such as Prologue and uses the
+  published chapter titles; the first chapter is selected by default. Unchecking page
+  break clears the placement. A placement is valid only with `page_break: true`; core
+  rejects one without page break.
+- Automatic placement is stored in the manifest but not in the copyable Google Docs
+  directive. In YAML it is a `placement` mapping:
+
+  ```yaml
+  version: 1
+  images:
+    images/after.png:
+      page_break: true
+      placement:
+        slot: after-dedication
+    images/before.png:
+      page_break: true
+      placement:
+        slot: before-chapter
+        chapter: 2
+        title: Prologue
+  ```
+
+  `chapter` is the 1-based position among published chapters and `title` is a snapshot of
+  the selected chapter title. Saving validates the target against the current manuscript
+  and rejects a missing dedication, an out-of-range chapter, a stale chapter title, or a
+  manuscript reference to the same image. A changed manuscript or hand-edited manifest is
+  checked again at publication, where any mismatch fails publication before artifacts are
+  written. Only one image may target a given placement; duplicate targets are rejected.
 - Saving attributes updates only the manifest and the displayed/copied directive. It never
   rewrites directives already written in the manuscript or satellite files.
 - Choices persist in `<book folder>/content-images.yaml`, schema `version: 1`, with sparse
@@ -84,14 +119,39 @@ active book folder's `images/` directory.
       height: 2in
       anchor: top-left
       page_break: true
+      placement:
+        slot: after-dedication
   ```
 
 - Only explicitly set fields are stored. Clearing every field removes that image's entry,
   and the manifest file is removed when no entries remain. Rewriting or replacing image
-  contents at the same path keeps its existing entry.
+  contents at the same path keeps its existing entry; renaming an auto-placed image moves
+  its placement with the manifest entry.
 - Catalog reads and mutations validate the manifest and its image paths before writing.
   Invalid YAML, an unsupported version, unknown fields, malformed paths, invalid values, or
   non-regular manifest files are reported as errors instead of being ignored.
+
+## Automatic page placement
+
+- Selecting a page placement makes the manifest authoritative for including that image:
+  publication inserts the image at the selected semantic slot without requiring a Google
+  Docs directive in the manuscript.
+- The active manuscript must not also reference an auto-placed image path, whether through
+  a Google Docs directive, an escaped directive, or a Markdown image reference. Saving
+  rejects the conflict, and publication fails validation before writing artifacts if the
+  manuscript changes later. Satellite references in `blurb.md` or `copyright.txt` do not
+  conflict with publication placement.
+- `after-dedication` requires a dedication page. `before-chapter` targets a published
+  chapter by position and stored title; inserting, removing, renaming, or reordering
+  chapters so the stored target no longer matches fails publication rather than silently
+  moving the image. A manifest with duplicate targets or malformed placement fields is
+  rejected before any artifact is written.
+- EPUB inserts the auto-placed image as its own unlisted XHTML section at the selected
+  reading-order position (after the dedication or immediately before the chapter). The
+  section has no table-of-contents entry, keeps normal image caption and dimension
+  rendering, and ignores `.page-break` and the anchor because EPUB is reflowable.
+- PDF includes the auto-placed image as an isolated `.page-break` page using its stored
+  description, width, height, and anchor.
 
 ## Publication layout
 
