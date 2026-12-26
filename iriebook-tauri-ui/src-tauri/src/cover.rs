@@ -196,19 +196,26 @@ pub async fn cover_preview_wrap(
 
 #[tauri::command]
 #[specta::specta]
-pub fn cover_export_wrap(
-    app_state_holder: State<AppStateHolder>,
+pub async fn cover_export_wrap(
+    app_state_holder: State<'_, AppStateHolder>,
     book_path: String,
     page_count: u32,
     profile: Option<PdfPageProfile>,
 ) -> Result<CoverExportView, CoverPanelFailure> {
     let state = require_state(&app_state_holder)?;
-    let workflow = state.cover_workflow();
-    let book = Path::new(&book_path);
-    match profile {
-        Some(profile) => cover_panel::export_profile_wrap(&workflow, book, profile, page_count),
-        None => cover_panel::export_wrap(&workflow, book, page_count),
-    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let workflow = state.cover_workflow();
+        let book = Path::new(&book_path);
+        match profile {
+            Some(profile) => cover_panel::export_profile_wrap(&workflow, book, profile, page_count),
+            None => cover_panel::export_wrap(&workflow, book, page_count),
+        }
+    })
+    .await
+    .map_err(|error| CoverPanelFailure {
+        code: "resource_failure".to_string(),
+        message: format!("cover export worker failed: {error}"),
+    })?
 }
 
 // ============= WORKSPACE COVER DESIGNS =============

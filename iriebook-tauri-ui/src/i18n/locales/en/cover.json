@@ -75,7 +75,8 @@
     "preview": "Generate wrap",
     "previewReady": "Wrap generated.",
     "openPreview": "Open wrap",
-    "export": "Export wrap"
+    "export": "Export wrap",
+    "exporting": "Exporting wrap…"
   },
   "exportState": {
     "never_exported": "Never exported",

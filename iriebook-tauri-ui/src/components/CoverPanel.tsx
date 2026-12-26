@@ -1000,16 +1000,35 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             type="button"
             size="sm"
             data-testid="cover-wrap-export"
+            aria-busy={busy === "export"}
             onClick={exportWrap}
             disabled={busy !== null || !panel?.setup || setupDirty || variablesDirty}
           >
-            {t("cover.wrap.export")}
+            {busy === "export" && (
+              <LoaderCircle
+                aria-hidden="true"
+                data-testid="cover-wrap-export-spinner"
+                className="size-4 motion-safe:animate-spin"
+              />
+            )}
+            {busy === "export" ? t("cover.wrap.exporting") : t("cover.wrap.export")}
           </Button>
         </div>}
         {profile && busy === "preview-wrap" && (
           <p
             className="flex items-center gap-2 text-sm text-muted-foreground"
             data-testid="cover-wrap-preview-loading"
+            role="status"
+            aria-live="polite"
+          >
+            <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
+            <span>{t("cover.preview.wait")}</span>
+          </p>
+        )}
+        {profile && busy === "export" && (
+          <p
+            className="flex items-center gap-2 text-sm text-muted-foreground"
+            data-testid="cover-wrap-export-loading"
             role="status"
             aria-live="polite"
           >

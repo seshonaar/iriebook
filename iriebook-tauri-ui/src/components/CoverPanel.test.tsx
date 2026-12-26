@@ -677,6 +677,50 @@ describe("CoverPanel", () => {
     expect(screen.getByTestId("cover-wrap-preview")).toHaveAttribute("aria-busy", "false");
   });
 
+  it("shows a loading animation while the wrap exports", async () => {
+    let resolveExport!: (value: Awaited<ReturnType<typeof commands.coverExportWrap>>) => void;
+    mockedCommands.coverExportWrap.mockReturnValue(
+      new Promise((resolve) => {
+        resolveExport = resolve;
+      })
+    );
+
+    render(<CoverPanel bookPath="/tmp/book.md" />);
+    const user = userEvent.setup();
+    await screen.findByRole("option", { name: /Draft2Digital/ });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "cover.output.label" }),
+      "draft_2_digital"
+    );
+    await user.click(await screen.findByTestId("cover-wrap-export"));
+
+    expect(await screen.findByTestId("cover-wrap-export-loading")).toHaveTextContent(
+      "cover.preview.wait"
+    );
+    const exportButton = screen.getByTestId("cover-wrap-export");
+    expect(exportButton).toHaveAttribute("aria-busy", "true");
+    expect(exportButton).toHaveTextContent("cover.wrap.exporting");
+    expect(screen.getByTestId("cover-wrap-export-spinner")).toHaveClass(
+      "motion-safe:animate-spin"
+    );
+    expect(exportButton).toBeDisabled();
+    expect(screen.getByTestId("cover-wrap-preview")).toBeDisabled();
+
+    await act(async () => {
+      resolveExport({
+        status: "ok",
+        data: { panel: panelState, printed_edges_error: null },
+      });
+    });
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("cover-wrap-export-loading")).not.toBeInTheDocument()
+    );
+    expect(exportButton).toHaveAttribute("aria-busy", "false");
+    expect(exportButton).toHaveTextContent("cover.wrap.export");
+    expect(exportButton).toBeEnabled();
+  });
+
   it("offers the edge proof beside the wrap when Generate wrap renders both", async () => {
     const user = userEvent.setup();
     mockedCommands.coverPreviewWrap.mockResolvedValue({
