@@ -174,6 +174,11 @@ pub fn content_images_import(
         });
     }
 
+    let conflict_sources: HashSet<&str> = candidates
+        .iter()
+        .filter(|candidate| candidate.exists)
+        .map(|candidate| candidate.source_path.as_str())
+        .collect();
     let mut decisions_by_source: HashMap<&str, ContentImageImportDecisionKind> = HashMap::new();
     for decision in decisions {
         if !candidates
@@ -185,15 +190,19 @@ pub fn content_images_import(
                 decision.source_path
             )));
         }
-        if decisions_by_source
-            .insert(decision.source_path.as_str(), decision.decision)
-            .is_some()
-        {
+        if decisions_by_source.contains_key(decision.source_path.as_str()) {
             return Err(content_image_error(format!(
                 "Duplicate import decision for: {}",
                 decision.source_path
             )));
         }
+        if !conflict_sources.contains(decision.source_path.as_str()) {
+            return Err(content_image_error(format!(
+                "Import decision is only valid for a destination conflict: {}",
+                decision.source_path
+            )));
+        }
+        decisions_by_source.insert(decision.source_path.as_str(), decision.decision);
     }
 
     let unresolved: Vec<&ImportCandidate> = candidates

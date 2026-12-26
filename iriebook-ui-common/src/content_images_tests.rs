@@ -364,24 +364,97 @@ fn import_rejects_unsupported_hidden_duplicate_and_missing_sources() {
     )
     .unwrap_err();
     assert!(error.contains("unselected image"), "{error}");
+    assert!(!directory.path().join("images").exists());
+}
+
+#[test]
+fn import_rejects_duplicate_decisions_for_a_conflict_without_writing() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 10, 10);
+    let original_map = fs::read(images.join("map.png")).unwrap();
+    let sources = TempDir::new().unwrap();
+    let source = sources.path().join("map.png");
+    write_png(&source, 30, 20);
+    let source_path = source.to_string_lossy().into_owned();
 
     let error = content_images_import(
         &book_path,
-        &[valid.to_string_lossy().into_owned()],
+        &[source_path.clone()],
         &[
             ContentImageImportDecision {
-                source_path: valid.to_string_lossy().into_owned(),
+                source_path: source_path.clone(),
                 decision: ContentImageImportDecisionKind::Skip,
             },
             ContentImageImportDecision {
-                source_path: valid.to_string_lossy().into_owned(),
+                source_path: source_path.clone(),
                 decision: ContentImageImportDecisionKind::Overwrite,
             },
         ],
     )
     .unwrap_err();
     assert!(error.contains("Duplicate import decision"), "{error}");
-    assert!(!directory.path().join("images").exists());
+    assert_eq!(fs::read(images.join("map.png")).unwrap(), original_map);
+}
+
+#[test]
+fn import_rejects_decisions_for_non_conflicting_sources_without_writing() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let sources = TempDir::new().unwrap();
+    let new_source = sources.path().join("new.png");
+    write_png(&new_source, 18, 14);
+    let new_source_path = new_source.to_string_lossy().into_owned();
+
+    for decision in [
+        ContentImageImportDecisionKind::Skip,
+        ContentImageImportDecisionKind::Overwrite,
+    ] {
+        let error = content_images_import(
+            &book_path,
+            &[new_source_path.clone()],
+            &[ContentImageImportDecision {
+                source_path: new_source_path.clone(),
+                decision,
+            }],
+        )
+        .unwrap_err();
+        assert!(
+            error.contains("only valid for a destination conflict"),
+            "{error}"
+        );
+        assert!(!directory.path().join("images").exists());
+    }
+
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 12, 12);
+    let original_map = fs::read(images.join("map.png")).unwrap();
+    let map_source = sources.path().join("map.png");
+    write_png(&map_source, 24, 20);
+    let map_source_path = map_source.to_string_lossy().into_owned();
+
+    let error = content_images_import(
+        &book_path,
+        &[map_source_path.clone(), new_source_path.clone()],
+        &[
+            ContentImageImportDecision {
+                source_path: map_source_path.clone(),
+                decision: ContentImageImportDecisionKind::Skip,
+            },
+            ContentImageImportDecision {
+                source_path: new_source_path.clone(),
+                decision: ContentImageImportDecisionKind::Overwrite,
+            },
+        ],
+    )
+    .unwrap_err();
+    assert!(
+        error.contains("only valid for a destination conflict"),
+        "{error}"
+    );
+    assert_eq!(fs::read(images.join("map.png")).unwrap(), original_map);
+    assert!(!images.join("new.png").exists());
 }
 
 #[test]
