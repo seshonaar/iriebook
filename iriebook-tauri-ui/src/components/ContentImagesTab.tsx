@@ -419,7 +419,7 @@ export function ContentImagesTab() {
                 <div className="flex gap-3">
                   <button
                     type="button"
-                    className="h-28 w-28 shrink-0 overflow-hidden rounded-md border bg-muted transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+                    className="h-28 w-28 shrink-0 cursor-pointer overflow-hidden rounded-md border bg-muted transition-colors hover:border-primary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
                     data-testid={`content-image-preview-${row.relative_path}`}
                     aria-label={t("contentImages.preview", { name: row.relative_path })}
                     onClick={() => setPreview(row)}
