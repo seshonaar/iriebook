@@ -1,0 +1,27 @@
+use super::*;
+use std::fs;
+use tempfile::TempDir;
+
+#[test]
+fn pdf_header_scales_default_images_to_fit_in_both_directions() {
+    let temp_dir = TempDir::new().unwrap();
+    let output_pdf = temp_dir.path().join("book.pdf");
+
+    let include_path = write_pdf_latex_header(
+        &output_pdf,
+        None,
+        &PdfConfig::default(),
+        &PdfTitlePageMetadata::default(),
+    )
+    .unwrap();
+    let include = fs::read_to_string(include_path).unwrap();
+
+    assert!(include.contains("\\renewcommand*\\pandocbounded"));
+    assert!(include.contains("\\Gscale@div\\@tempa{\\textheight}"));
+    assert!(include.contains("\\Gscale@div\\@tempb{\\linewidth}"));
+    assert!(include.contains("\\scalebox{\\@tempa}{\\usebox\\pandoc@box}"));
+    assert!(
+        !include.contains("\\ifdim\\@tempa\\p@<\\p@"),
+        "default image fit must scale up smaller images as well as shrink larger ones"
+    );
+}

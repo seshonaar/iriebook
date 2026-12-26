@@ -182,8 +182,9 @@ active book folder's `images/` directory.
   the image ends the preceding page and the text after the image resumes on the next
   page; an anchor positions the image block on that isolated page.
 - Without explicit dimensions, a PDF image scales uniformly to fit within the printable
-  page area (width and height), preserving aspect ratio and not enlarging an image beyond
-  its natural size. Explicit `width` and/or `height` values are respected. Percentage
+  page area (width and height), preserving aspect ratio and scaling both larger and
+  smaller images up or down to the limiting dimension. Explicit `width` and/or `height`
+  values are respected. Percentage
   dimensions resolve against that printable page area: width percentages use the text
   width and height percentages use the text height. A single explicit dimension bounds
   the other while preserving aspect ratio; when both are given, both are used as given.

@@ -4,9 +4,9 @@
 //! Drives `PandocConverter` with the configured PDF profile and real images:
 //! PDF page placement and isolation for standalone/inline directives, caption
 //! retention and horizontal/vertical centering of the image-plus-caption block,
-//! explicit width/height and percentage dimensions, bounded default fit without
-//! enlargement beyond natural size, and EPUB remaining a normal reflowable
-//! layout with no page-break styling or structural change.
+//! explicit width/height and percentage dimensions, default fit scaling
+//! uniformly to the printable page area in both directions, and EPUB remaining
+//! a normal reflowable layout with no page-break styling or structural change.
 
 #![cfg(unix)]
 
@@ -695,25 +695,19 @@ fn page_break_pdf_respects_dimensions_and_bounded_default_fit() {
     );
 
     let (width, height) = by_caption("Small natural");
-    assert_close(
-        width,
-        100.0,
-        1.5,
-        "small image is not enlarged beyond natural width",
+    assert!(
+        width <= text_width + 1.5,
+        "small default-fit image width {width:.2}pt exceeds printable text width {text_width:.2}pt"
+    );
+    assert!(
+        width >= text_width * 0.95,
+        "small default-fit image should scale up uniformly to the page width bound: {width:.2}pt vs {text_width:.2}pt"
     );
     assert_close(
         height,
-        50.0,
+        width / 2.0,
         1.5,
-        "small image is not enlarged beyond natural height",
-    );
-    assert!(
-        width < text_width * 0.6,
-        "small image must not be stretched to the printable width: {width:.2}pt vs {text_width:.2}pt"
-    );
-    assert!(
-        (width / height - 2.0).abs() <= 0.05,
-        "small natural image keeps its 2:1 aspect ratio: {width:.2}x{height:.2}"
+        "small default-fit image preserves its 2:1 aspect ratio when enlarged",
     );
 }
 
