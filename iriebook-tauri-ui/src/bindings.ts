@@ -1793,6 +1793,13 @@ reasoning_effort: string | null;
  * `present`, `absent` or `unavailable`. Never the secret itself.
  */
 credential: string }
+/**
+ * Placement anchor for a `.page-break` image block inside the printable PDF page area.
+ *
+ * The nine positions form a 3x3 grid. [`ContentImageAnchor::Center`] is the default
+ * and is omitted from the sparse manifest and directive attributes.
+ */
+export type ContentImageAnchor = "top-left" | "top-center" | "top-right" | "middle-left" | "center" | "middle-right" | "bottom-left" | "bottom-center" | "bottom-right"
 export type ContentImageImportConflict = { source_path: string; file_name: string; relative_path: string }
 export type ContentImageImportDecision = { source_path: string; decision: ContentImageImportDecisionKind }
 /**
@@ -1805,9 +1812,10 @@ export type ContentImageImportOutcome = { status: "needs_decisions"; conflicts: 
  *
  * Blank optional fields are absent after normalization. The settings are
  * sparse: an entry with no description, dimensions, or page break is omitted
- * from the book manifest.
+ * from the book manifest. An anchor is stored only with a page break and is
+ * omitted for the default center anchor.
  */
-export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; page_break: boolean }
+export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; anchor: ContentImageAnchor | null; page_break: boolean }
 export type ContentImageRow = {
 /**
  * Book-relative path with `/` separators, e.g. `images/map.png`.

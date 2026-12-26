@@ -43,6 +43,7 @@ const defaultLayout = {
   description: null,
   width: null,
   height: null,
+  anchor: null,
   page_break: false,
 };
 
@@ -577,6 +578,7 @@ describe("ContentImagesTab", () => {
       description: "The old city",
       width: "60%",
       height: "2in",
+      anchor: "top-left" as const,
       page_break: true,
     };
     const updated = {
@@ -585,7 +587,7 @@ describe("ContentImagesTab", () => {
           ...catalog.images[0],
           layout,
           syntax:
-            "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}",
+            "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}",
         },
         catalog.images[1],
       ],
@@ -600,10 +602,12 @@ describe("ContentImagesTab", () => {
     fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
     const dialog = await screen.findByTestId("content-image-attributes-dialog");
     expect(dialog).toHaveAttribute("data-image", "images/map.png");
+    expect(dialog).not.toHaveTextContent("Set the Google Docs directive for");
     expect(screen.getByTestId("content-image-attributes-description")).toHaveValue("");
     expect(screen.getByTestId("content-image-attributes-width")).toHaveValue("");
     expect(screen.getByTestId("content-image-attributes-height")).toHaveValue("");
     expect(screen.getByTestId("content-image-attributes-page-break")).not.toBeChecked();
+    expect(screen.queryByTestId("content-image-anchor-center")).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByTestId("content-image-attributes-description"), {
       target: { value: "The old city" },
@@ -615,6 +619,9 @@ describe("ContentImagesTab", () => {
       target: { value: "2in" },
     });
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    expect(screen.getByTestId("content-image-anchor-center")).toBeChecked();
+    fireEvent.click(screen.getByTestId("content-image-anchor-top-left"));
+    expect(screen.getByTestId("content-image-anchor-top-left")).toBeChecked();
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
     await waitFor(() =>
@@ -628,7 +635,7 @@ describe("ContentImagesTab", () => {
       expect(screen.queryByTestId("content-image-attributes-dialog")).not.toBeInTheDocument()
     );
     expect(screen.getByTestId("content-image-syntax-images/map.png")).toHaveTextContent(
-      "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+      "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}"
     );
     expect(mockedToastSuccess).toHaveBeenCalledWith("contentImages.attributesDialog.saved");
   });
@@ -638,6 +645,7 @@ describe("ContentImagesTab", () => {
       description: "The old city",
       width: "60%",
       height: "2in",
+      anchor: "top-left" as const,
       page_break: true,
     };
     mockedCommands.contentImagesState.mockResolvedValue({
@@ -648,7 +656,7 @@ describe("ContentImagesTab", () => {
             ...catalog.images[0],
             layout: storedLayout,
             syntax:
-              "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}",
+              "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}",
           },
           catalog.images[1],
         ],
@@ -669,6 +677,7 @@ describe("ContentImagesTab", () => {
     expect(screen.getByTestId("content-image-attributes-width")).toHaveValue("60%");
     expect(screen.getByTestId("content-image-attributes-height")).toHaveValue("2in");
     expect(screen.getByTestId("content-image-attributes-page-break")).toBeChecked();
+    expect(screen.getByTestId("content-image-anchor-top-left")).toBeChecked();
 
     fireEvent.change(screen.getByTestId("content-image-attributes-description"), {
       target: { value: "" },
@@ -680,13 +689,17 @@ describe("ContentImagesTab", () => {
       target: { value: "" },
     });
     fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    expect(screen.queryByTestId("content-image-anchor-top-left")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    expect(screen.getByTestId("content-image-anchor-center")).toBeChecked();
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
     await waitFor(() =>
       expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
         "/library/alpha/manuscript.md",
         "images/map.png",
-        { description: "", width: "", height: "", page_break: false }
+        { description: "", width: "", height: "", anchor: "center", page_break: false }
       )
     );
     await waitFor(() =>
@@ -711,11 +724,14 @@ describe("ContentImagesTab", () => {
     fireEvent.change(screen.getByTestId("content-image-attributes-width"), {
       target: { value: "wide" },
     });
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    fireEvent.click(screen.getByTestId("content-image-anchor-bottom-right"));
     fireEvent.click(screen.getByTestId("content-image-attributes-save"));
 
     expect(await screen.findByTestId("content-image-attributes-error")).toHaveTextContent(error);
     expect(screen.getByTestId("content-image-attributes-dialog")).toBeInTheDocument();
     expect(screen.getByTestId("content-image-attributes-width")).toHaveValue("wide");
+    expect(screen.getByTestId("content-image-anchor-bottom-right")).toBeChecked();
     expect(screen.getByTestId("content-image-syntax-images/map.png")).toHaveTextContent(
       "[IMAGE: images/map.png]"
     );

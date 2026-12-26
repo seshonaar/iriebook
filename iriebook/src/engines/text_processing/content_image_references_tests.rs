@@ -90,7 +90,15 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
         description: description.map(str::to_string),
         width: width.map(str::to_string),
         height: height.map(str::to_string),
+        anchor: None,
         page_break,
+    };
+    let anchored = |anchor: ContentImageAnchor| ContentImageLayoutSettings {
+        description: Some("The old city".to_string()),
+        width: Some("60%".to_string()),
+        height: Some("2in".to_string()),
+        anchor: Some(anchor),
+        page_break: true,
     };
 
     assert_eq!(
@@ -121,5 +129,31 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
     assert_eq!(
         format_configured_image_directive("images/map.png", &ContentImageLayoutSettings::default()),
         "[IMAGE: images/map.png]"
+    );
+    assert_eq!(
+        format_configured_image_directive("images/map.png", &anchored(ContentImageAnchor::TopLeft)),
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}"
+    );
+    assert_eq!(
+        format_configured_image_directive(
+            "images/map.png",
+            &anchored(ContentImageAnchor::BottomRight)
+        ),
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=bottom-right .page-break}"
+    );
+    assert_eq!(
+        format_configured_image_directive("images/map.png", &anchored(ContentImageAnchor::Center)),
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+    );
+    assert_eq!(
+        format_configured_image_directive(
+            "images/map.png",
+            &ContentImageLayoutSettings {
+                description: Some("Map".to_string()),
+                anchor: Some(ContentImageAnchor::TopLeft),
+                ..ContentImageLayoutSettings::default()
+            }
+        ),
+        "[IMAGE: images/map.png | Map]"
     );
 }

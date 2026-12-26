@@ -1,18 +1,29 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { ContentImageLayoutSettings } from "../bindings";
+import type { ContentImageAnchor, ContentImageLayoutSettings } from "../bindings";
 import { Button } from "./ui/button";
 import { Checkbox } from "./ui/checkbox";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from "./ui/dialog";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+
+const ANCHOR_OPTIONS: Array<{ value: ContentImageAnchor; labelKey: string }> = [
+  { value: "top-left", labelKey: "contentImages.attributesDialog.anchorOptions.topLeft" },
+  { value: "top-center", labelKey: "contentImages.attributesDialog.anchorOptions.topCenter" },
+  { value: "top-right", labelKey: "contentImages.attributesDialog.anchorOptions.topRight" },
+  { value: "middle-left", labelKey: "contentImages.attributesDialog.anchorOptions.middleLeft" },
+  { value: "center", labelKey: "contentImages.attributesDialog.anchorOptions.center" },
+  { value: "middle-right", labelKey: "contentImages.attributesDialog.anchorOptions.middleRight" },
+  { value: "bottom-left", labelKey: "contentImages.attributesDialog.anchorOptions.bottomLeft" },
+  { value: "bottom-center", labelKey: "contentImages.attributesDialog.anchorOptions.bottomCenter" },
+  { value: "bottom-right", labelKey: "contentImages.attributesDialog.anchorOptions.bottomRight" },
+];
 
 interface ContentImageAttributesDialogProps {
   open: boolean;
@@ -37,6 +48,7 @@ export function ContentImageAttributesDialog({
   const [description, setDescription] = useState("");
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
+  const [anchor, setAnchor] = useState<ContentImageAnchor>("center");
   const [pageBreak, setPageBreak] = useState(false);
 
   useEffect(() => {
@@ -44,6 +56,7 @@ export function ContentImageAttributesDialog({
     setDescription(initialSettings?.description ?? "");
     setWidth(initialSettings?.width ?? "");
     setHeight(initialSettings?.height ?? "");
+    setAnchor(initialSettings?.anchor ?? "center");
     setPageBreak(initialSettings?.page_break ?? false);
   }, [open, initialSettings]);
 
@@ -63,14 +76,11 @@ export function ContentImageAttributesDialog({
           onSubmit={(event) => {
             event.preventDefault();
             if (busy) return;
-            onSubmit({ description, width, height, page_break: pageBreak });
+            onSubmit({ description, width, height, anchor, page_break: pageBreak });
           }}
         >
           <DialogHeader>
             <DialogTitle>{t("contentImages.attributesDialog.title")}</DialogTitle>
-            <DialogDescription>
-              {t("contentImages.attributesDialog.description", { name: imagePath })}
-            </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
             {error && (
@@ -136,13 +146,45 @@ export function ContentImageAttributesDialog({
                 data-testid="content-image-attributes-page-break"
                 checked={pageBreak}
                 disabled={busy}
-                onCheckedChange={setPageBreak}
+                onCheckedChange={(checked) => {
+                  setPageBreak(checked);
+                  if (!checked) setAnchor("center");
+                }}
               />
               <span>{t("contentImages.attributesDialog.pageBreakLabel")}</span>
             </label>
             <p className="text-xs text-muted-foreground">
               {t("contentImages.attributesDialog.pageBreakHint")}
             </p>
+            {pageBreak && (
+              <fieldset className="space-y-2" disabled={busy}>
+                <legend className="text-sm font-medium">
+                  {t("contentImages.attributesDialog.anchorLabel")}
+                </legend>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {ANCHOR_OPTIONS.map((option) => (
+                    <label
+                      key={option.value}
+                      className="flex cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent"
+                    >
+                      <input
+                        type="radio"
+                        name="content-image-anchor"
+                        value={option.value}
+                        checked={anchor === option.value}
+                        disabled={busy}
+                        data-testid={`content-image-anchor-${option.value}`}
+                        onChange={() => setAnchor(option.value)}
+                      />
+                      <span>{t(option.labelKey)}</span>
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  {t("contentImages.attributesDialog.anchorHint")}
+                </p>
+              </fieldset>
+            )}
           </div>
           <DialogFooter>
             <Button

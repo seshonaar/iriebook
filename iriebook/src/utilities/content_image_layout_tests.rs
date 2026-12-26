@@ -10,7 +10,21 @@ fn settings(
         description: description.map(str::to_string),
         width: width.map(str::to_string),
         height: height.map(str::to_string),
+        anchor: None,
         page_break,
+    }
+}
+
+fn anchored(
+    description: Option<&str>,
+    width: Option<&str>,
+    height: Option<&str>,
+    anchor: ContentImageAnchor,
+    page_break: bool,
+) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        anchor: Some(anchor),
+        ..settings(description, width, height, page_break)
     }
 }
 
@@ -155,4 +169,95 @@ fn formatter_rejects_empty_entries() {
     )]);
     let error = format_content_image_layout_manifest(&entries).unwrap_err();
     assert!(error.contains("no layout settings"), "{error}");
+}
+
+#[test]
+fn anchors_are_sparse_and_require_page_break() {
+    assert_eq!(
+        anchored(None, None, None, ContentImageAnchor::TopLeft, true)
+            .normalized()
+            .unwrap()
+            .anchor,
+        Some(ContentImageAnchor::TopLeft)
+    );
+    assert_eq!(
+        anchored(None, None, None, ContentImageAnchor::Center, true)
+            .normalized()
+            .unwrap()
+            .anchor,
+        None
+    );
+    assert!(
+        anchored(None, None, None, ContentImageAnchor::Center, false)
+            .normalized()
+            .unwrap()
+            .is_empty()
+    );
+    let error = anchored(None, None, None, ContentImageAnchor::TopLeft, false)
+        .normalized()
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("anchor"), "{error}");
+}
+
+#[test]
+fn anchor_names_match_the_manifest_vocabulary() {
+    let anchors = [
+        (ContentImageAnchor::TopLeft, "top-left"),
+        (ContentImageAnchor::TopCenter, "top-center"),
+        (ContentImageAnchor::TopRight, "top-right"),
+        (ContentImageAnchor::MiddleLeft, "middle-left"),
+        (ContentImageAnchor::Center, "center"),
+        (ContentImageAnchor::MiddleRight, "middle-right"),
+        (ContentImageAnchor::BottomLeft, "bottom-left"),
+        (ContentImageAnchor::BottomCenter, "bottom-center"),
+        (ContentImageAnchor::BottomRight, "bottom-right"),
+    ];
+    for (anchor, expected) in anchors {
+        assert_eq!(anchor.as_str(), expected);
+        assert_eq!(serde_yaml::to_string(&anchor).unwrap().trim(), expected);
+    }
+}
+
+#[test]
+fn manifest_round_trips_anchor_entries_and_rejects_invalid_anchors() {
+    let entries = BTreeMap::from([
+        (
+            "images/map.png".to_string(),
+            anchored(
+                Some("The old city"),
+                Some("60%"),
+                None,
+                ContentImageAnchor::TopLeft,
+                true,
+            ),
+        ),
+        (
+            "images/chart.jpg".to_string(),
+            settings(None, None, None, true),
+        ),
+    ]);
+    let yaml = format_content_image_layout_manifest(&entries).unwrap();
+    assert!(yaml.contains("anchor: top-left"), "{yaml}");
+    assert!(!yaml.contains("anchor: center"), "{yaml}");
+    assert_eq!(parse_content_image_layout_manifest(&yaml).unwrap(), entries);
+
+    let parsed = parse_content_image_layout_manifest(
+        "version: 1\nimages:\n  images/map.png:\n    anchor: center\n    page_break: true\n",
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.get("images/map.png").unwrap(),
+        &settings(None, None, None, true)
+    );
+
+    for yaml in [
+        "version: 1\nimages:\n  images/map.png:\n    anchor: middle\n    page_break: true\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: top-left\n",
+    ] {
+        assert!(
+            parse_content_image_layout_manifest(yaml).is_err(),
+            "expected rejection for {yaml:?}"
+        );
+    }
 }

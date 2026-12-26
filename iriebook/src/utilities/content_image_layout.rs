@@ -21,16 +21,54 @@ static DIMENSION: LazyLock<Regex> = LazyLock::new(|| {
         .expect("the content image dimension regex is valid")
 });
 
+/// Placement anchor for a `.page-break` image block inside the printable PDF page area.
+///
+/// The nine positions form a 3x3 grid. [`ContentImageAnchor::Center`] is the default
+/// and is omitted from the sparse manifest and directive attributes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContentImageAnchor {
+    TopLeft,
+    TopCenter,
+    TopRight,
+    MiddleLeft,
+    #[default]
+    Center,
+    MiddleRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+impl ContentImageAnchor {
+    /// Canonical kebab-case vocabulary shared by the manifest, directive, and PDF filter.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::TopLeft => "top-left",
+            Self::TopCenter => "top-center",
+            Self::TopRight => "top-right",
+            Self::MiddleLeft => "middle-left",
+            Self::Center => "center",
+            Self::MiddleRight => "middle-right",
+            Self::BottomLeft => "bottom-left",
+            Self::BottomCenter => "bottom-center",
+            Self::BottomRight => "bottom-right",
+        }
+    }
+}
+
 /// Explicit layout choices for one image directive.
 ///
 /// Blank optional fields are absent after normalization. The settings are
 /// sparse: an entry with no description, dimensions, or page break is omitted
-/// from the book manifest.
+/// from the book manifest. An anchor is stored only with a page break and is
+/// omitted for the default center anchor.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ContentImageLayoutSettings {
     pub description: Option<String>,
     pub width: Option<String>,
     pub height: Option<String>,
+    pub anchor: Option<ContentImageAnchor>,
     pub page_break: bool,
 }
 
@@ -40,15 +78,19 @@ impl ContentImageLayoutSettings {
     /// Descriptions are trimmed and may not contain `]` or control characters
     /// because the directive grammar closes on `]`. Dimensions are positive
     /// lengths with a supported unit and are normalized to lowercase units.
-    /// Blank values become absent fields.
+    /// Blank values become absent fields. An anchor is cleared without a page
+    /// break; a non-center anchor without a page break is rejected, and the
+    /// default center anchor is omitted.
     pub fn normalized(&self) -> Result<Self, IrieBookError> {
         let description = normalize_description(self.description.as_deref())?;
         let width = normalize_dimension(self.width.as_deref(), "width")?;
         let height = normalize_dimension(self.height.as_deref(), "height")?;
+        let anchor = normalize_anchor(self.anchor, self.page_break)?;
         Ok(Self {
             description,
             width,
             height,
+            anchor,
             page_break: self.page_break,
         })
     }
@@ -58,7 +100,21 @@ impl ContentImageLayoutSettings {
         self.description.is_none()
             && self.width.is_none()
             && self.height.is_none()
+            && self.anchor.is_none()
             && !self.page_break
+    }
+}
+
+fn normalize_anchor(
+    anchor: Option<ContentImageAnchor>,
+    page_break: bool,
+) -> Result<Option<ContentImageAnchor>, IrieBookError> {
+    match (anchor, page_break) {
+        (None | Some(ContentImageAnchor::Center), _) => Ok(None),
+        (Some(anchor), true) => Ok(Some(anchor)),
+        (Some(_), false) => Err(IrieBookError::ContentImage(
+            "Content image anchor can only be set when page break is selected".to_string(),
+        )),
     }
 }
 
@@ -123,6 +179,8 @@ struct ManifestEntry {
     width: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     height: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    anchor: Option<ContentImageAnchor>,
     #[serde(default, skip_serializing_if = "is_false")]
     page_break: bool,
 }
@@ -137,6 +195,7 @@ impl ManifestEntry {
             description: settings.description.clone(),
             width: settings.width.clone(),
             height: settings.height.clone(),
+            anchor: settings.anchor,
             page_break: settings.page_break,
         }
     }
@@ -146,6 +205,7 @@ impl ManifestEntry {
             description: self.description,
             width: self.width,
             height: self.height,
+            anchor: self.anchor,
             page_break: self.page_break,
         }
     }

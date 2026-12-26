@@ -1,5 +1,6 @@
 use super::*;
 use image::{Rgb, RgbImage};
+use iriebook::utilities::content_image_layout::ContentImageAnchor;
 use tempfile::TempDir;
 
 fn write_png(path: &Path, width: u32, height: u32) {
@@ -702,7 +703,18 @@ fn layout_settings(
         description: description.map(str::to_string),
         width: width.map(str::to_string),
         height: height.map(str::to_string),
+        anchor: None,
         page_break,
+    }
+}
+
+fn anchored_layout_settings(anchor: ContentImageAnchor) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        description: Some("Map".to_string()),
+        width: Some("60%".to_string()),
+        height: None,
+        anchor: Some(anchor),
+        page_break: true,
     }
 }
 
@@ -807,6 +819,50 @@ fn save_layout_persists_sparse_entries_and_clears_empty_manifest() {
 }
 
 #[test]
+fn anchored_layout_persists_and_follows_rename() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    let manifest_path = content_image_store::manifest_path(&book_path);
+
+    let state = content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &anchored_layout_settings(ContentImageAnchor::TopLeft),
+    )
+    .unwrap();
+    let map = image_path(&state, "images/map.png");
+    assert_eq!(
+        map.layout,
+        anchored_layout_settings(ContentImageAnchor::TopLeft)
+    );
+    assert_eq!(
+        map.syntax,
+        "[IMAGE: images/map.png | Map]{width=60% anchor=top-left .page-break}"
+    );
+    let yaml = fs::read_to_string(&manifest_path).unwrap();
+    assert!(yaml.contains("anchor: top-left"), "{yaml}");
+
+    let state = content_images_rename(&book_path, "images/map.png", "renamed.png").unwrap();
+    let renamed = image_path(&state, "images/renamed.png");
+    assert_eq!(
+        renamed.layout,
+        anchored_layout_settings(ContentImageAnchor::TopLeft)
+    );
+    assert_eq!(
+        renamed.syntax,
+        "[IMAGE: images/renamed.png | Map]{width=60% anchor=top-left .page-break}"
+    );
+    let entries = content_image_store::load_layout_manifest(&book_path).unwrap();
+    assert!(!entries.contains_key("images/map.png"));
+    assert_eq!(
+        entries.get("images/renamed.png"),
+        Some(&anchored_layout_settings(ContentImageAnchor::TopLeft))
+    );
+}
+
+#[test]
 fn save_layout_preserves_other_entries_and_rejects_invalid_requests() {
     let directory = TempDir::new().unwrap();
     let book_path = book(&directory);
@@ -826,11 +882,18 @@ fn save_layout_preserves_other_entries_and_rejects_invalid_requests() {
         layout_settings(Some("Bad]description"), None, None, false),
         layout_settings(None, Some("wide"), None, false),
         layout_settings(None, None, Some("0in"), false),
+        ContentImageLayoutSettings {
+            anchor: Some(ContentImageAnchor::TopLeft),
+            ..ContentImageLayoutSettings::default()
+        },
     ] {
         let error =
             content_images_save_layout(&book_path, "images/chart.jpg", &invalid).unwrap_err();
         assert!(
-            error.contains("description") || error.contains("width") || error.contains("height"),
+            error.contains("description")
+                || error.contains("width")
+                || error.contains("height")
+                || error.contains("anchor"),
             "{error}"
         );
         assert_eq!(fs::read_to_string(&manifest_path).unwrap(), before);

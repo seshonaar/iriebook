@@ -38,7 +38,6 @@
   "attributesLabel": "Edit attributes for {{name}}",
   "attributesDialog": {
     "title": "Image attributes",
-    "description": "Set the Google Docs directive for {{name}}. Leave a field blank to omit it.",
     "descriptionLabel": "Description / alt text",
     "descriptionPlaceholder": "The old city",
     "widthLabel": "Width",
@@ -48,6 +47,19 @@
     "dimensionHint": "Use a positive number with a unit: %, in, cm, mm, pt, px, em, or rem.",
     "pageBreakLabel": "Page break",
     "pageBreakHint": "Adds .page-break to the directive's attribute block.",
+    "anchorLabel": "Anchor",
+    "anchorHint": "Positions the image on its PDF page when Page break is checked.",
+    "anchorOptions": {
+      "topLeft": "Top left",
+      "topCenter": "Top center",
+      "topRight": "Top right",
+      "middleLeft": "Middle left",
+      "center": "Center",
+      "middleRight": "Middle right",
+      "bottomLeft": "Bottom left",
+      "bottomCenter": "Bottom center",
+      "bottomRight": "Bottom right"
+    },
     "cancel": "Cancel",
     "save": "Save attributes",
     "saved": "Attributes saved for {{name}}"

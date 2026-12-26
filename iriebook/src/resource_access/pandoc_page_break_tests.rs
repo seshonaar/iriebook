@@ -128,3 +128,166 @@ fn images_without_page_break_keep_default_figure_layout() {
     ));
     assert!(latex.contains(r"\caption{Normal}"), "{latex}");
 }
+
+const ANCHOR_FLOAT_SAVE: &str = r"\let\irieSavedFptop\@fptop\let\irieSavedFpbot\@fpbot";
+const ANCHOR_TOP_GLUE: &str = r"\def\@fptop{0pt}\def\@fpbot{0pt plus 1fil}";
+const ANCHOR_BOTTOM_GLUE: &str = r"\def\@fptop{0pt plus 1fil}\def\@fpbot{0pt}";
+const ANCHOR_FLOAT_RESTORE: &str =
+    r"\makeatletter\let\@fptop\irieSavedFptop\let\@fpbot\irieSavedFpbot\makeatother";
+const ANCHOR_LEFT_SETUP: &str = r"\let\irieSavedCentering\centering\let\centering\raggedright";
+const ANCHOR_RIGHT_SETUP: &str = r"\let\irieSavedCentering\centering\let\centering\raggedleft";
+const ANCHOR_CENTER_RESTORE: &str = r"\let\centering\irieSavedCentering";
+const ANCHOR_CAPTION_SNAPSHOT: &str =
+    r"\let\irieSavedCapLeft\cap@left\let\irieSavedCapRight\cap@right";
+const ANCHOR_LEFT_CAPTION: &str = r"\let\irieSavedCapLeft\cap@left\let\irieSavedCapRight\cap@right\def\cap@left{}\let\cap@right\hfill\ifdefined\raggedfigurecaption\let\irieSavedRaggedFigureCaption\raggedfigurecaption\else\let\irieSavedRaggedFigureCaption\relax\fi\let\raggedfigurecaption\raggedright";
+const ANCHOR_RIGHT_CAPTION: &str = r"\let\irieSavedCapLeft\cap@left\let\irieSavedCapRight\cap@right\let\cap@left\hfill\let\cap@right\relax\ifdefined\raggedfigurecaption\let\irieSavedRaggedFigureCaption\raggedfigurecaption\else\let\irieSavedRaggedFigureCaption\relax\fi\let\raggedfigurecaption\raggedleft";
+const ANCHOR_CAPTION_RESTORE: &str = r"\let\cap@left\irieSavedCapLeft\let\cap@right\irieSavedCapRight\let\raggedfigurecaption\irieSavedRaggedFigureCaption";
+
+fn render_anchored_figure(anchor: &str) -> String {
+    render_latex(&format!(
+        "Before.\n\n![The old city](images/map.png){{width=60% anchor={anchor} .page-break}}\n\nAfter.\n"
+    ))
+}
+
+#[test]
+fn page_break_anchor_top_left_aligns_figure_and_restores_float_page_glue_last() {
+    let latex = render_anchored_figure("top-left");
+
+    let setup = format!(
+        r"\makeatletter\let\irieSavedFpsFigure\fps@figure\def\fps@figure{{p}}{ANCHOR_FLOAT_SAVE}{ANCHOR_TOP_GLUE}{ANCHOR_LEFT_CAPTION}\makeatother{ANCHOR_LEFT_SETUP}"
+    );
+    let restore = format!(
+        r"{ANCHOR_CENTER_RESTORE}\makeatletter{ANCHOR_CAPTION_RESTORE}\let\fps@figure\irieSavedFpsFigure\makeatother"
+    );
+    assert_in_order(
+        &latex,
+        &[
+            "Before.",
+            r"\clearpage",
+            &setup,
+            r"\begin{figure}",
+            r"\includegraphics[width=0.6\linewidth,height=\textheight,keepaspectratio,alt={The old city}]{images/map.png}",
+            r"\caption{The old city}",
+            r"\end{figure}",
+            &restore,
+            r"\clearpage",
+            ANCHOR_FLOAT_RESTORE,
+            "After.",
+        ],
+    );
+}
+
+#[test]
+fn page_break_anchor_grid_selects_horizontal_and_vertical_placement() {
+    let cases = [
+        ("top-left", Some(ANCHOR_LEFT_SETUP), Some(ANCHOR_TOP_GLUE)),
+        ("top-center", None, Some(ANCHOR_TOP_GLUE)),
+        ("top-right", Some(ANCHOR_RIGHT_SETUP), Some(ANCHOR_TOP_GLUE)),
+        ("middle-left", Some(ANCHOR_LEFT_SETUP), None),
+        ("center", None, None),
+        ("middle-right", Some(ANCHOR_RIGHT_SETUP), None),
+        (
+            "bottom-left",
+            Some(ANCHOR_LEFT_SETUP),
+            Some(ANCHOR_BOTTOM_GLUE),
+        ),
+        ("bottom-center", None, Some(ANCHOR_BOTTOM_GLUE)),
+        (
+            "bottom-right",
+            Some(ANCHOR_RIGHT_SETUP),
+            Some(ANCHOR_BOTTOM_GLUE),
+        ),
+    ];
+
+    for (anchor, horizontal, vertical) in cases {
+        let latex = render_anchored_figure(anchor);
+        assert!(
+            latex.contains(r"\caption{The old city}"),
+            "{anchor}: {latex}"
+        );
+        assert!(latex.contains(r"\clearpage"), "{anchor}: {latex}");
+        assert!(!latex.contains("anchor="), "{anchor}: {latex}");
+        match horizontal {
+            Some(setup) => {
+                assert!(latex.contains(setup), "{anchor}: {latex}");
+                assert!(latex.contains(ANCHOR_CENTER_RESTORE), "{anchor}: {latex}");
+                assert!(latex.contains(ANCHOR_CAPTION_RESTORE), "{anchor}: {latex}");
+                if setup == ANCHOR_LEFT_SETUP {
+                    assert!(latex.contains(ANCHOR_LEFT_CAPTION), "{anchor}: {latex}");
+                } else {
+                    assert!(latex.contains(ANCHOR_RIGHT_CAPTION), "{anchor}: {latex}");
+                }
+            }
+            None => {
+                assert!(!latex.contains("raggedright"), "{anchor}: {latex}");
+                assert!(!latex.contains("raggedleft"), "{anchor}: {latex}");
+                assert!(
+                    !latex.contains(ANCHOR_CAPTION_SNAPSHOT),
+                    "{anchor}: {latex}"
+                );
+            }
+        }
+        match vertical {
+            Some(glue) => {
+                assert!(latex.contains(ANCHOR_FLOAT_SAVE), "{anchor}: {latex}");
+                assert!(latex.contains(glue), "{anchor}: {latex}");
+                assert!(
+                    latex.rfind(ANCHOR_FLOAT_RESTORE).unwrap()
+                        > latex.rfind(r"\clearpage").unwrap(),
+                    "{anchor}: {latex}"
+                );
+            }
+            None => {
+                assert!(!latex.contains(ANCHOR_FLOAT_SAVE), "{anchor}: {latex}");
+                assert!(!latex.contains(ANCHOR_FLOAT_RESTORE), "{anchor}: {latex}");
+            }
+        }
+    }
+}
+
+#[test]
+fn page_break_inline_image_uses_its_anchor_and_restores_float_page() {
+    let latex = render_latex(
+        "Before text ![Map](images/map.png){width=50% anchor=bottom-right .page-break} after text.\n",
+    );
+
+    let setup = format!(r"\makeatletter{ANCHOR_FLOAT_SAVE}{ANCHOR_BOTTOM_GLUE}\makeatother");
+    assert_in_order(
+        &latex,
+        &[
+            "Before text",
+            r"\clearpage",
+            &setup,
+            r"\begin{figure}[p]\raggedleft",
+            r"\includegraphics[width=0.5\linewidth,height=\textheight,keepaspectratio,alt={Map}]{images/map.png}",
+            r"\end{figure}",
+            r"\clearpage",
+            ANCHOR_FLOAT_RESTORE,
+            "after text.",
+        ],
+    );
+    assert!(!latex.contains("anchor="), "{latex}");
+}
+
+#[test]
+fn unknown_page_break_anchor_falls_back_to_centered_figure() {
+    let latex = render_anchored_figure("diagonal");
+
+    assert!(!latex.contains("raggedright"), "{latex}");
+    assert!(!latex.contains("raggedleft"), "{latex}");
+    assert!(!latex.contains(ANCHOR_FLOAT_SAVE), "{latex}");
+    assert_in_order(
+        &latex,
+        &[
+            "Before.",
+            r"\clearpage",
+            PAGE_BREAK_SETUP,
+            r"\begin{figure}",
+            r"\caption{The old city}",
+            r"\end{figure}",
+            PAGE_BREAK_RESTORE,
+            r"\clearpage",
+            "After.",
+        ],
+    );
+}

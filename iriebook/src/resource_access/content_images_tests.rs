@@ -196,6 +196,7 @@ fn layout(
         description: description.map(str::to_string),
         width: width.map(str::to_string),
         height: height.map(str::to_string),
+        anchor: None,
         page_break,
     }
 }

@@ -8,7 +8,7 @@ use crate::engines::text_processing::google_docs_images::GoogleDocsImageDirectiv
 use crate::engines::text_processing::image_references::referenced_local_targets;
 use crate::engines::traits::{ContentImageReferenceEngine, GoogleDocsImageDirectiveEngine};
 use crate::utilities::content_image_layout::{
-    CONTENT_IMAGE_PAGE_BREAK_CLASS, ContentImageLayoutSettings,
+    CONTENT_IMAGE_PAGE_BREAK_CLASS, ContentImageAnchor, ContentImageLayoutSettings,
 };
 use crate::utilities::error::IrieBookError;
 
@@ -60,6 +60,12 @@ pub(crate) fn format_configured_image_directive(
         attributes.push(format!("height={height}"));
     }
     if layout.page_break {
+        if let Some(anchor) = layout
+            .anchor
+            .filter(|anchor| *anchor != ContentImageAnchor::Center)
+        {
+            attributes.push(format!("anchor={}", anchor.as_str()));
+        }
         attributes.push(format!(".{CONTENT_IMAGE_PAGE_BREAK_CLASS}"));
     }
     if !attributes.is_empty() {

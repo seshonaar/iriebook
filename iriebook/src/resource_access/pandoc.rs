@@ -629,14 +629,27 @@ local function has_class(el, class)
 end
 
 local content_image_page_break_class = 'page-break'
-local page_break_figure_placement = '\\makeatletter\\let\\irieSavedFpsFigure\\fps@figure\\def\\fps@figure{p}\\makeatother'
-local page_break_figure_restore = '\\makeatletter\\let\\fps@figure\\irieSavedFpsFigure\\makeatother'
+local page_break_figure_placement = '\\let\\irieSavedFpsFigure\\fps@figure\\def\\fps@figure{p}'
+local page_break_figure_restore = '\\let\\fps@figure\\irieSavedFpsFigure'
+local page_break_float_save = '\\let\\irieSavedFptop\\@fptop\\let\\irieSavedFpbot\\@fpbot'
+local page_break_float_restore = '\\let\\@fptop\\irieSavedFptop\\let\\@fpbot\\irieSavedFpbot'
+local page_break_anchors = {
+  ['top-left'] = { horizontal = 'left', vertical = 'top' },
+  ['top-center'] = { horizontal = 'center', vertical = 'top' },
+  ['top-right'] = { horizontal = 'right', vertical = 'top' },
+  ['middle-left'] = { horizontal = 'left', vertical = 'middle' },
+  ['center'] = { horizontal = 'center', vertical = 'middle' },
+  ['middle-right'] = { horizontal = 'right', vertical = 'middle' },
+  ['bottom-left'] = { horizontal = 'left', vertical = 'bottom' },
+  ['bottom-center'] = { horizontal = 'center', vertical = 'bottom' },
+  ['bottom-right'] = { horizontal = 'right', vertical = 'bottom' },
+}
 
 local function is_page_break_image(inline)
   return inline.t == 'Image' and has_class(inline, content_image_page_break_class)
 end
 
-local function without_page_break_class(image)
+local function strip_page_break_layout(image)
   local cleaned = image:clone()
   local classes = pandoc.List()
   for _, value in ipairs(cleaned.classes or {}) do
@@ -645,7 +658,80 @@ local function without_page_break_class(image)
     end
   end
   cleaned.classes = classes
-  return cleaned
+  local anchor = cleaned.attributes['anchor']
+  if anchor ~= nil then
+    cleaned.attributes['anchor'] = nil
+  end
+  return cleaned, anchor
+end
+
+local function page_break_position(anchor)
+  return page_break_anchors[anchor] or page_break_anchors['center']
+end
+
+local function is_centered_page_break(position)
+  return position.horizontal == 'center' and position.vertical == 'middle'
+end
+
+local function horizontal_override(position)
+  if position.horizontal == 'left' then
+    return '\\let\\irieSavedCentering\\centering\\let\\centering\\raggedright'
+  elseif position.horizontal == 'right' then
+    return '\\let\\irieSavedCentering\\centering\\let\\centering\\raggedleft'
+  end
+  return ''
+end
+
+local function horizontal_restore(position)
+  if position.horizontal == 'left' or position.horizontal == 'right' then
+    return '\\let\\centering\\irieSavedCentering'
+  end
+  return ''
+end
+
+local function caption_override(position)
+  if position.horizontal == 'left' then
+    return '\\let\\irieSavedCapLeft\\cap@left\\let\\irieSavedCapRight\\cap@right\\def\\cap@left{}\\let\\cap@right\\hfill'
+      .. '\\ifdefined\\raggedfigurecaption\\let\\irieSavedRaggedFigureCaption\\raggedfigurecaption\\else\\let\\irieSavedRaggedFigureCaption\\relax\\fi'
+      .. '\\let\\raggedfigurecaption\\raggedright'
+  elseif position.horizontal == 'right' then
+    return '\\let\\irieSavedCapLeft\\cap@left\\let\\irieSavedCapRight\\cap@right\\let\\cap@left\\hfill\\let\\cap@right\\relax'
+      .. '\\ifdefined\\raggedfigurecaption\\let\\irieSavedRaggedFigureCaption\\raggedfigurecaption\\else\\let\\irieSavedRaggedFigureCaption\\relax\\fi'
+      .. '\\let\\raggedfigurecaption\\raggedleft'
+  end
+  return ''
+end
+
+local function caption_restore(position)
+  if position.horizontal == 'left' or position.horizontal == 'right' then
+    return '\\let\\cap@left\\irieSavedCapLeft\\let\\cap@right\\irieSavedCapRight\\let\\raggedfigurecaption\\irieSavedRaggedFigureCaption'
+  end
+  return ''
+end
+
+local function horizontal_environment_command(position)
+  if position.horizontal == 'left' then
+    return '\\raggedright'
+  elseif position.horizontal == 'right' then
+    return '\\raggedleft'
+  end
+  return '\\centering'
+end
+
+local function vertical_setup(position)
+  if position.vertical == 'top' then
+    return page_break_float_save .. '\\def\\@fptop{0pt}\\def\\@fpbot{0pt plus 1fil}'
+  elseif position.vertical == 'bottom' then
+    return page_break_float_save .. '\\def\\@fptop{0pt plus 1fil}\\def\\@fpbot{0pt}'
+  end
+  return ''
+end
+
+local function vertical_restore(position)
+  if position.vertical == 'top' or position.vertical == 'bottom' then
+    return '\\makeatletter' .. page_break_float_restore .. '\\makeatother'
+  end
+  return ''
 end
 
 local function figure_has_page_break_image(figure)
@@ -661,17 +747,22 @@ local function figure_has_page_break_image(figure)
   return false
 end
 
-local function strip_figure_page_break_classes(figure)
+local function strip_figure_page_break_layout(figure)
+  local anchor = nil
   for _, block in ipairs(figure.content) do
     if block.content ~= nil then
       for index, inline in ipairs(block.content) do
         if is_page_break_image(inline) then
-          block.content[index] = without_page_break_class(inline)
+          local cleaned, image_anchor = strip_page_break_layout(inline)
+          if anchor == nil then
+            anchor = image_anchor
+          end
+          block.content[index] = cleaned
         end
       end
     end
   end
-  return figure
+  return anchor
 end
 
 local function is_blank_inline_segment(inlines)
@@ -705,12 +796,24 @@ local function page_break_paragraph(el)
   end
   local function flush_page_break_image(image)
     flush_segment()
-    local cleaned = without_page_break_class(image)
+    local cleaned, anchor = strip_page_break_layout(image)
+    local position = page_break_position(anchor)
     table.insert(output, pandoc.RawBlock('latex', '\\clearpage'))
-    table.insert(output, pandoc.RawBlock('latex', '\\begin{figure}[p]\\centering'))
+    local vertical = vertical_setup(position)
+    if vertical ~= '' then
+      table.insert(output, pandoc.RawBlock('latex', '\\makeatletter' .. vertical .. '\\makeatother'))
+    end
+    table.insert(output, pandoc.RawBlock(
+      'latex',
+      '\\begin{figure}[p]' .. horizontal_environment_command(position)
+    ))
     table.insert(output, pandoc.Para({ cleaned }))
     table.insert(output, pandoc.RawBlock('latex', '\\end{figure}'))
     table.insert(output, pandoc.RawBlock('latex', '\\clearpage'))
+    local restore = vertical_restore(position)
+    if restore ~= '' then
+      table.insert(output, pandoc.RawBlock('latex', restore))
+    end
   end
 
   for _, inline in ipairs(el.content) do
@@ -816,14 +919,33 @@ function Figure(el)
   if not figure_has_page_break_image(el) then
     return nil
   end
-  strip_figure_page_break_classes(el)
-  return {
+  local anchor = strip_figure_page_break_layout(el)
+  local position = page_break_position(anchor)
+  if is_centered_page_break(position) then
+    return {
+      pandoc.RawBlock('latex', '\\clearpage'),
+      pandoc.RawBlock('latex', '\\makeatletter' .. page_break_figure_placement .. '\\makeatother'),
+      el,
+      pandoc.RawBlock('latex', '\\makeatletter' .. page_break_figure_restore .. '\\makeatother'),
+      pandoc.RawBlock('latex', '\\clearpage'),
+    }
+  end
+  local setup = '\\makeatletter' .. page_break_figure_placement .. vertical_setup(position)
+    .. caption_override(position) .. '\\makeatother' .. horizontal_override(position)
+  local restore = horizontal_restore(position)
+    .. '\\makeatletter' .. caption_restore(position) .. page_break_figure_restore .. '\\makeatother'
+  local blocks = {
     pandoc.RawBlock('latex', '\\clearpage'),
-    pandoc.RawBlock('latex', page_break_figure_placement),
+    pandoc.RawBlock('latex', setup),
     el,
-    pandoc.RawBlock('latex', page_break_figure_restore),
+    pandoc.RawBlock('latex', restore),
     pandoc.RawBlock('latex', '\\clearpage'),
   }
+  local restore_vertical = vertical_restore(position)
+  if restore_vertical ~= '' then
+    table.insert(blocks, pandoc.RawBlock('latex', restore_vertical))
+  end
+  return blocks
 end
 
 function Para(el)
