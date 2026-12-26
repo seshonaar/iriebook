@@ -434,6 +434,9 @@ fn write_pdf_latex_header(
 \exhyphenpenalty=10000
 \tolerance=2000
 \emergencystretch=2em
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
 \pagestyle{{empty}}
 \raggedbottom
 

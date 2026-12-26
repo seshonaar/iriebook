@@ -14,3 +14,16 @@ Body text in generated PDFs uses normal TeX paragraph line breaking.
 This prevents isolated single-word first lines and extreme word spacing in
 justified body text. Profiles with justification disabled keep the
 `\raggedright` path unchanged.
+
+## PDF page breaking
+
+The PDF header also applies TeX's standard two-line keep rule:
+
+- `\clubpenalty=10000` keeps a paragraph's first line from standing alone at
+  the bottom of a page.
+- `\widowpenalty=10000` keeps a paragraph's last line from standing alone at
+  the top of a page.
+- `\displaywidowpenalty=10000` applies the same keep to the last line before
+  display math.
+- `\raggedbottom` lets TeX shorten a page by a line to satisfy the keep rule
+  instead of stretching body text to the bottom margin.
