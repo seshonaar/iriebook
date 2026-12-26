@@ -628,6 +628,102 @@ local function has_class(el, class)
   return false
 end
 
+local content_image_page_break_class = 'page-break'
+local page_break_figure_placement = '\\makeatletter\\let\\irieSavedFpsFigure\\fps@figure\\def\\fps@figure{p}\\makeatother'
+local page_break_figure_restore = '\\makeatletter\\let\\fps@figure\\irieSavedFpsFigure\\makeatother'
+
+local function is_page_break_image(inline)
+  return inline.t == 'Image' and has_class(inline, content_image_page_break_class)
+end
+
+local function without_page_break_class(image)
+  local cleaned = image:clone()
+  local classes = pandoc.List()
+  for _, value in ipairs(cleaned.classes or {}) do
+    if value ~= content_image_page_break_class then
+      classes:insert(value)
+    end
+  end
+  cleaned.classes = classes
+  return cleaned
+end
+
+local function figure_has_page_break_image(figure)
+  for _, block in ipairs(figure.content) do
+    if block.content ~= nil then
+      for _, inline in ipairs(block.content) do
+        if is_page_break_image(inline) then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+local function strip_figure_page_break_classes(figure)
+  for _, block in ipairs(figure.content) do
+    if block.content ~= nil then
+      for index, inline in ipairs(block.content) do
+        if is_page_break_image(inline) then
+          block.content[index] = without_page_break_class(inline)
+        end
+      end
+    end
+  end
+  return figure
+end
+
+local function is_blank_inline_segment(inlines)
+  for _, inline in ipairs(inlines) do
+    if inline.t ~= 'Space' and inline.t ~= 'SoftBreak' and inline.t ~= 'LineBreak' then
+      return false
+    end
+  end
+  return true
+end
+
+local function page_break_paragraph(el)
+  local found = false
+  for _, inline in ipairs(el.content) do
+    if is_page_break_image(inline) then
+      found = true
+      break
+    end
+  end
+  if not found then
+    return nil
+  end
+
+  local output = {}
+  local segment = {}
+  local function flush_segment()
+    if not is_blank_inline_segment(segment) then
+      table.insert(output, pandoc.Para(segment))
+    end
+    segment = {}
+  end
+  local function flush_page_break_image(image)
+    flush_segment()
+    local cleaned = without_page_break_class(image)
+    table.insert(output, pandoc.RawBlock('latex', '\\clearpage'))
+    table.insert(output, pandoc.RawBlock('latex', '\\begin{figure}[p]\\centering'))
+    table.insert(output, pandoc.Para({ cleaned }))
+    table.insert(output, pandoc.RawBlock('latex', '\\end{figure}'))
+    table.insert(output, pandoc.RawBlock('latex', '\\clearpage'))
+  end
+
+  for _, inline in ipairs(el.content) do
+    if is_page_break_image(inline) then
+      flush_page_break_image(inline)
+    else
+      table.insert(segment, inline)
+    end
+  end
+  flush_segment()
+  return output
+end
+
 local function escape_latex_text(text)
   local replacements = {
     ['\\'] = '\\textbackslash{}',
@@ -714,6 +810,24 @@ function Div(el)
   end
 
   return nil
+end
+
+function Figure(el)
+  if not figure_has_page_break_image(el) then
+    return nil
+  end
+  strip_figure_page_break_classes(el)
+  return {
+    pandoc.RawBlock('latex', '\\clearpage'),
+    pandoc.RawBlock('latex', page_break_figure_placement),
+    el,
+    pandoc.RawBlock('latex', page_break_figure_restore),
+    pandoc.RawBlock('latex', '\\clearpage'),
+  }
+end
+
+function Para(el)
+  return page_break_paragraph(el)
 end
 
 function Blocks(blocks)
@@ -2015,3 +2129,7 @@ mod copyright_tests;
 #[cfg(test)]
 #[path = "pandoc_style_tests.rs"]
 mod style_tests;
+
+#[cfg(test)]
+#[path = "pandoc_page_break_tests.rs"]
+mod page_break_tests;
