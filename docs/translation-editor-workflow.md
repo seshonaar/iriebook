@@ -4,6 +4,18 @@ One visible sequence per chapter: draft, review and edit the text, accept, decid
 knowledge suggestions, then move on. The ribbon in the chapter header names those steps;
 opening a chapter again restores whichever step is still unfinished.
 
+## Opening a translation
+
+- Selecting a translation edition reads and prepares its editorial workspace on a blocking
+  worker, so the window keeps painting while the edition loads. An “Opening or saving
+  editorial work…” status line with a spinner is shown until the workspace arrives; retry
+  remains available if opening fails.
+- The projections read alongside the workspace — overlays, assessment view, generation and
+  source-update records, auto-translation previews, knowledge instructions and records, and
+  connection settings — also run on the blocking worker and fill in as they arrive. A
+  response for a chapter or revision that has since been superseded is ignored, so the
+  editor shows the latest requested projection.
+
 ## Review connection in the chapter header
 
 - A compact selector immediately after **Review with AI** shows the machine-local connection
