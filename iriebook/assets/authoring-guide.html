@@ -730,7 +730,7 @@ The Rider's Rebellion
     <li>Check the printer values, enter or refresh the final page count from that profile's interior PDF, then click <strong>Save print setup</strong>.</li>
     <li>Click <strong>Preview wrap</strong>, review the spine and crop, then click <strong>Export wrap</strong>.</li>
 </ol>
-<p>The exported wrap is a separate PDF for the printer. It does not replace the ebook cover.</p>
+<p>The exported wrap is a separate PDF for the printer. It does not replace the ebook cover. A successful export also writes <code>wrap-measurements.txt</code> beside the PDF with a numbered ASCII cover schematic, spine formula, print setup, and physical sizes in millimetres and PDF points; use <strong>Open measurements</strong> to open it.</p>
 
 <h2 id="metadata">16. metadata.yaml Example</h2>
 <p>The <code>metadata.yaml</code> file sits in the book folder next to <code>book.md</code>. It may be wrapped in <code>---</code> frontmatter delimiters or be plain YAML. Both work.</p>
