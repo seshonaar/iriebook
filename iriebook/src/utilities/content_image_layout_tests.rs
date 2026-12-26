@@ -373,6 +373,8 @@ fn manifest_round_trips_page_placements_and_rejects_invalid_shapes() {
         "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement:\n      slot: before-chapter\n      chapter: 0\n      title: Prologue\n",
         "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement:\n      slot: before-chapter\n      chapter: 1\n",
         "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement: somewhere\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement:\n      slot: after-dedication\n      extra: true\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement:\n      slot: before-chapter\n      chapter: 2\n      title: Chapter 1\n      extra: true\n",
     ] {
         assert!(
             parse_content_image_layout_manifest(yaml).is_err(),

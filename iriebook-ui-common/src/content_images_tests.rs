@@ -1321,6 +1321,32 @@ fn rejects_stale_or_conflicting_page_placements_before_manifest_writes() {
 }
 
 #[test]
+fn rejects_unknown_fields_inside_manifest_placement_before_writes() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    let manuscript = "## Prologue\n\nText.\n";
+    fs::write(&book_path, manuscript).unwrap();
+    let manifest_path = content_image_store::manifest_path(&book_path);
+    let malformed = "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    placement:\n      slot: after-dedication\n      extra: true\n";
+    fs::write(&manifest_path, malformed).unwrap();
+
+    let error = content_images_state(&book_path).unwrap_err();
+    assert!(error.contains("extra"), "{error}");
+    let error = content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(None, None, None, true),
+    )
+    .unwrap_err();
+    assert!(error.contains("extra"), "{error}");
+
+    assert_eq!(fs::read_to_string(&manifest_path).unwrap(), malformed);
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+}
+
+#[test]
 fn rejects_duplicate_after_dedication_placement_before_manifest_writes() {
     let directory = TempDir::new().unwrap();
     let book_path = book(&directory);

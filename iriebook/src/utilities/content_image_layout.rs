@@ -65,11 +65,53 @@ impl ContentImageAnchor {
 /// `before-chapter` selects a chapter by its 1-based position in the published chapter
 /// list (including unnumbered openings such as Prologue) and keeps a title snapshot so
 /// stale selections fail publication instead of silently moving.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Type)]
 #[serde(tag = "slot", rename_all = "kebab-case")]
 pub enum ContentImagePlacement {
     AfterDedication,
     BeforeChapter { chapter: u32, title: String },
+}
+
+impl<'de> Deserialize<'de> for ContentImagePlacement {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct PlacementMap {
+            slot: String,
+            #[serde(default)]
+            chapter: Option<u32>,
+            #[serde(default)]
+            title: Option<String>,
+        }
+
+        let map = PlacementMap::deserialize(deserializer)?;
+        match map.slot.as_str() {
+            "after-dedication" => {
+                if map.chapter.is_some() || map.title.is_some() {
+                    return Err(serde::de::Error::custom(
+                        "placement slot 'after-dedication' does not accept chapter or title fields",
+                    ));
+                }
+                Ok(Self::AfterDedication)
+            }
+            "before-chapter" => {
+                let chapter = map
+                    .chapter
+                    .ok_or_else(|| serde::de::Error::missing_field("chapter"))?;
+                let title = map
+                    .title
+                    .ok_or_else(|| serde::de::Error::missing_field("title"))?;
+                Ok(Self::BeforeChapter { chapter, title })
+            }
+            other => Err(serde::de::Error::unknown_variant(
+                other,
+                &["after-dedication", "before-chapter"],
+            )),
+        }
+    }
 }
 
 impl ContentImagePlacement {
