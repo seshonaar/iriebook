@@ -51,17 +51,25 @@ active book folder's `images/` directory.
 ## Layout attributes and manifest
 
 - **Edit attributes** opens a structured dialog for one image with fields for description /
-  alt text, width, height, and page break. There is no free-form attribute editor.
+  alt text, width, height, page break, and (when page break is checked) a 3x3 page anchor
+  grid. There is no free-form attribute editor.
 - The dialog sends the explicit user choices to core. Core validates and normalizes them,
   regenerates the row's copyable directive, and persists the result; presentation never
   builds attribute syntax.
-- The generated directive places the description after `|` and adds width, height, then the
-  class attribute in that order. For example:
-  `[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}`.
+- The generated directive places the description after `|` and adds width, height,
+  non-center anchor, then the class attribute in that order. For example:
+  `[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}`.
 - Descriptions are trimmed and may not contain `]`, line breaks, or control characters.
   Width and height must be positive lengths using `%`, `in`, `cm`, `mm`, `pt`, `px`, `em`,
   or `rem`; units are normalized to lowercase. Blank fields are omitted. Checking
   **Page break** adds `.page-break` to the attribute block.
+- **Page anchor** selects one of nine positions in a 3x3 grid: `top-left`, `top-center`,
+  `top-right`, `middle-left`, `center`, `middle-right`, `bottom-left`, `bottom-center`,
+  or `bottom-right`. The dialog shows the grid only while **Page break** is checked;
+  unchecking page break clears the anchor back to `center`. `center` is the default and is
+  omitted from the directive and manifest. A non-center anchor is stored in the manifest
+  as `anchor: top-left` and rendered in the directive as `anchor=top-left`. A non-center
+  anchor is valid only with `page_break: true`; core rejects one without page break.
 - Saving attributes updates only the manifest and the displayed/copied directive. It never
   rewrites directives already written in the manuscript or satellite files.
 - Choices persist in `<book folder>/content-images.yaml`, schema `version: 1`, with sparse
@@ -74,6 +82,7 @@ active book folder's `images/` directory.
       description: The old city
       width: 60%
       height: 2in
+      anchor: top-left
       page_break: true
   ```
 
@@ -86,23 +95,29 @@ active book folder's `images/` directory.
 
 ## Publication layout
 
-- `.page-break` is a PDF publication choice, active whenever it appears in the
-  attribute block. It has no separate toggle.
+- `.page-break` and its anchor are PDF publication choices, active whenever they appear
+  in the attribute block. There is no separate toggle.
 - In PDF output, an image marked `.page-break` starts on a fresh page and the following
-  content resumes on a fresh page, so the image is alone on its page. The image is
-  centered horizontally and vertically. A standalone image with a description keeps its
-  caption on the same page.
+  content resumes on a fresh page, so the image is alone on its page. A standalone image
+  with a description keeps its caption on the same page.
+- By default the image block (image plus caption below) is centered horizontally and
+  vertically in the printable page area. A non-center anchor positions that whole block
+  on the 3x3 grid within the same printable page area: left/center/right sets horizontal
+  alignment and top/middle/bottom sets vertical placement. The caption stays below the
+  image and follows the horizontal anchor (left-aligned, centered, or right-aligned with
+  the block). The anchor is ignored without `.page-break` and is rejected in the manifest
+  when present without `page_break: true`.
 - When a `.page-break` directive appears inline in a paragraph, the paragraph text before
   the image ends the preceding page and the text after the image resumes on the next
-  page.
+  page; an anchor positions the image block on that isolated page.
 - Without explicit dimensions, a PDF image scales uniformly to fit within the printable
   page area (width and height), preserving aspect ratio and not enlarging an image beyond
   its natural size. Explicit `width` and/or `height` values are respected. Percentage
   dimensions resolve against that printable page area: width percentages use the text
   width and height percentages use the text height. A single explicit dimension bounds
   the other while preserving aspect ratio; when both are given, both are used as given.
-- EPUB is reflowable and has no fixed pages. `.page-break` is ignored in EPUB output;
-  the image keeps its normal placement and other attributes.
+- EPUB is reflowable and has no fixed pages. `.page-break` and the anchor are ignored in
+  EPUB output; the image keeps its normal placement and other attributes.
 
 ## Mutation actions
 
