@@ -16,6 +16,7 @@ pub mod barcode;
 pub mod book_language;
 pub mod book_style;
 pub mod chapter_operations;
+pub mod content_image_layout;
 pub mod cover_effective;
 pub mod cover_field_config;
 pub mod cover_metadata;

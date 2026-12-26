@@ -691,3 +691,402 @@ fn delete_removes_only_the_file_even_when_used() {
     assert!(error.contains("Invalid image file name"), "{error}");
     assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
 }
+
+fn layout_settings(
+    description: Option<&str>,
+    width: Option<&str>,
+    height: Option<&str>,
+    page_break: bool,
+) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        description: description.map(str::to_string),
+        width: width.map(str::to_string),
+        height: height.map(str::to_string),
+        page_break,
+    }
+}
+
+#[test]
+fn catalog_applies_manifest_layout_to_configured_syntax() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    write_png(&images.join("other.png"), 10, 10);
+    let manifest = std::collections::BTreeMap::from([
+        (
+            "images/map.png".to_string(),
+            layout_settings(Some("The old city"), Some("60%"), Some("2in"), true),
+        ),
+        (
+            "images/missing.png".to_string(),
+            layout_settings(Some("Stale entry"), None, None, false),
+        ),
+    ]);
+    content_image_store::save_layout_manifest(&book_path, &manifest).unwrap();
+
+    let state = content_images_state(&book_path).unwrap();
+
+    let map = image_path(&state, "images/map.png");
+    assert_eq!(
+        map.layout,
+        layout_settings(Some("The old city"), Some("60%"), Some("2in"), true)
+    );
+    assert_eq!(
+        map.syntax,
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+    );
+    let other = image_path(&state, "images/other.png");
+    assert_eq!(other.layout, ContentImageLayoutSettings::default());
+    assert_eq!(other.syntax, "[IMAGE: images/other.png]");
+}
+
+#[test]
+fn save_layout_persists_sparse_entries_and_clears_empty_manifest() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    let manuscript = "![Map](images/map.png)\n";
+    fs::write(&book_path, manuscript).unwrap();
+    let manifest_path = content_image_store::manifest_path(&book_path);
+
+    let state = content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(Some("  The old city  "), Some(" 60% "), Some("2IN"), true),
+    )
+    .unwrap();
+
+    let map = image_path(&state, "images/map.png");
+    assert_eq!(
+        map.layout,
+        layout_settings(Some("The old city"), Some("60%"), Some("2in"), true)
+    );
+    assert_eq!(
+        map.syntax,
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+    );
+    let yaml = fs::read_to_string(&manifest_path).unwrap();
+    assert!(yaml.contains("version: 1"));
+    assert!(yaml.contains("images/map.png:"));
+    assert!(yaml.contains("width: 60%"));
+    assert_eq!(
+        content_image_store::load_layout_manifest(&book_path)
+            .unwrap()
+            .get("images/map.png")
+            .unwrap(),
+        &map.layout
+    );
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+
+    let state = content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(Some("Map"), None, None, false),
+    )
+    .unwrap();
+    let map = image_path(&state, "images/map.png");
+    assert_eq!(map.layout, layout_settings(Some("Map"), None, None, false));
+    assert_eq!(map.syntax, "[IMAGE: images/map.png | Map]");
+    let yaml = fs::read_to_string(&manifest_path).unwrap();
+    assert!(!yaml.contains("page_break"));
+    assert!(!yaml.contains("width:"));
+
+    let state = content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(Some("   "), None, None, false),
+    )
+    .unwrap();
+    let map = image_path(&state, "images/map.png");
+    assert_eq!(map.layout, ContentImageLayoutSettings::default());
+    assert_eq!(map.syntax, "[IMAGE: images/map.png]");
+    assert!(!manifest_path.exists());
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+}
+
+#[test]
+fn save_layout_preserves_other_entries_and_rejects_invalid_requests() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    write_png(&images.join("chart.jpg"), 10, 20);
+    let manifest_path = content_image_store::manifest_path(&book_path);
+    content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(Some("Map"), Some("50%"), None, false),
+    )
+    .unwrap();
+    let before = fs::read_to_string(&manifest_path).unwrap();
+
+    for invalid in [
+        layout_settings(Some("Bad]description"), None, None, false),
+        layout_settings(None, Some("wide"), None, false),
+        layout_settings(None, None, Some("0in"), false),
+    ] {
+        let error =
+            content_images_save_layout(&book_path, "images/chart.jpg", &invalid).unwrap_err();
+        assert!(
+            error.contains("description") || error.contains("width") || error.contains("height"),
+            "{error}"
+        );
+        assert_eq!(fs::read_to_string(&manifest_path).unwrap(), before);
+    }
+
+    for (relative_path, error_part) in [
+        ("images/missing.png", "not found"),
+        ("images/../book.md", "Invalid image file name"),
+    ] {
+        let error = content_images_save_layout(
+            &book_path,
+            relative_path,
+            &layout_settings(Some("Map"), None, None, false),
+        )
+        .unwrap_err();
+        assert!(error.contains(error_part), "{error}");
+        assert_eq!(fs::read_to_string(&manifest_path).unwrap(), before);
+    }
+
+    fs::create_dir(images.join("folder.png")).unwrap();
+    let error = content_images_save_layout(
+        &book_path,
+        "images/folder.png",
+        &layout_settings(Some("Map"), None, None, false),
+    )
+    .unwrap_err();
+    assert!(error.contains("not a regular file"), "{error}");
+    assert_eq!(fs::read_to_string(&manifest_path).unwrap(), before);
+
+    content_images_save_layout(
+        &book_path,
+        "images/chart.jpg",
+        &layout_settings(None, Some("40%"), None, false),
+    )
+    .unwrap();
+    let entries = content_image_store::load_layout_manifest(&book_path).unwrap();
+    assert_eq!(entries.len(), 2);
+    assert_eq!(
+        entries.get("images/map.png"),
+        Some(&layout_settings(Some("Map"), Some("50%"), None, false))
+    );
+    assert_eq!(
+        entries.get("images/chart.jpg"),
+        Some(&layout_settings(None, Some("40%"), None, false))
+    );
+}
+
+#[test]
+fn replace_and_import_overwrite_keep_existing_layout_settings() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(Some("Map"), Some("60%"), Some("2in"), true),
+    )
+    .unwrap();
+    let sources = TempDir::new().unwrap();
+    let replacement = sources.path().join("replacement.png");
+    write_png(&replacement, 40, 30);
+
+    let state =
+        content_images_replace(&book_path, "images/map.png", &replacement.to_string_lossy())
+            .unwrap();
+    let map = image_path(&state, "images/map.png");
+    assert_eq!(
+        map.layout,
+        layout_settings(Some("Map"), Some("60%"), Some("2in"), true)
+    );
+    assert_eq!(
+        map.syntax,
+        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break}"
+    );
+
+    let overwrite = sources.path().join("map.png");
+    write_png(&overwrite, 50, 25);
+    let outcome = content_images_import(
+        &book_path,
+        &[overwrite.to_string_lossy().into_owned()],
+        &[ContentImageImportDecision {
+            source_path: overwrite.to_string_lossy().into_owned(),
+            decision: ContentImageImportDecisionKind::Overwrite,
+        }],
+    )
+    .unwrap();
+    let state = completed(outcome).0;
+    let map = image_path(&state, "images/map.png");
+    assert_eq!(
+        map.layout,
+        layout_settings(Some("Map"), Some("60%"), Some("2in"), true)
+    );
+    assert_eq!(
+        map.syntax,
+        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break}"
+    );
+}
+
+#[test]
+fn rename_moves_manifest_key_with_nested_path_and_leaves_unconfigured_manifest_alone() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("nested/photo.png"), 20, 10);
+    write_png(&images.join("other.png"), 10, 10);
+    write_png(&images.join("plain.png"), 10, 10);
+    let manuscript = "![Photo](images/nested/photo.png)\n";
+    fs::write(&book_path, manuscript).unwrap();
+    content_images_save_layout(
+        &book_path,
+        "images/nested/photo.png",
+        &layout_settings(Some("Photo"), Some("50%"), None, true),
+    )
+    .unwrap();
+    content_images_save_layout(
+        &book_path,
+        "images/other.png",
+        &layout_settings(None, None, Some("2in"), false),
+    )
+    .unwrap();
+    let manifest_path = content_image_store::manifest_path(&book_path);
+
+    let state =
+        content_images_rename(&book_path, "images/nested/photo.png", "portrait.png").unwrap();
+    let portrait = image_path(&state, "images/nested/portrait.png");
+    assert_eq!(
+        portrait.layout,
+        layout_settings(Some("Photo"), Some("50%"), None, true)
+    );
+    assert_eq!(
+        portrait.syntax,
+        "[IMAGE: images/nested/portrait.png | Photo]{width=50% .page-break}"
+    );
+    assert!(
+        state
+            .images
+            .iter()
+            .all(|image| image.relative_path != "images/nested/photo.png")
+    );
+    let entries = content_image_store::load_layout_manifest(&book_path).unwrap();
+    assert!(!entries.contains_key("images/nested/photo.png"));
+    assert_eq!(
+        entries.get("images/nested/portrait.png"),
+        Some(&layout_settings(Some("Photo"), Some("50%"), None, true))
+    );
+    assert_eq!(
+        entries.get("images/other.png"),
+        Some(&layout_settings(None, None, Some("2in"), false))
+    );
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+    let manifest_before_plain = fs::read_to_string(&manifest_path).unwrap();
+
+    let state = content_images_rename(&book_path, "images/plain.png", "plain-renamed.png").unwrap();
+    assert!(
+        state
+            .images
+            .iter()
+            .all(|image| image.relative_path != "images/plain.png")
+    );
+    assert_eq!(
+        fs::read_to_string(&manifest_path).unwrap(),
+        manifest_before_plain
+    );
+
+    let manifest_before_refusal = fs::read_to_string(&manifest_path).unwrap();
+    let error =
+        content_images_rename(&book_path, "images/other.png", "plain-renamed.png").unwrap_err();
+    assert!(error.contains("already exists"), "{error}");
+    assert!(images.join("other.png").is_file());
+    assert_eq!(
+        fs::read_to_string(&manifest_path).unwrap(),
+        manifest_before_refusal
+    );
+}
+
+#[test]
+fn delete_removes_manifest_entry_and_file_when_empty() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    write_png(&images.join("other.png"), 10, 10);
+    write_png(&images.join("plain.png"), 10, 10);
+    let manuscript = "![Map](images/map.png)\n";
+    fs::write(&book_path, manuscript).unwrap();
+    content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(Some("Map"), Some("60%"), None, true),
+    )
+    .unwrap();
+    content_images_save_layout(
+        &book_path,
+        "images/other.png",
+        &layout_settings(Some("Other"), None, None, false),
+    )
+    .unwrap();
+    let manifest_path = content_image_store::manifest_path(&book_path);
+
+    let state = content_images_delete(&book_path, "images/map.png").unwrap();
+    assert!(
+        state
+            .images
+            .iter()
+            .all(|image| image.relative_path != "images/map.png")
+    );
+    assert!(!images.join("map.png").exists());
+    let entries = content_image_store::load_layout_manifest(&book_path).unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(
+        entries.get("images/other.png"),
+        Some(&layout_settings(Some("Other"), None, None, false))
+    );
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+    let manifest_after_map = fs::read_to_string(&manifest_path).unwrap();
+
+    content_images_delete(&book_path, "images/plain.png").unwrap();
+    assert_eq!(
+        fs::read_to_string(&manifest_path).unwrap(),
+        manifest_after_map
+    );
+
+    content_images_delete(&book_path, "images/other.png").unwrap();
+    assert!(!manifest_path.exists());
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+}
+
+#[test]
+fn malformed_manifest_aborts_catalog_and_mutations_before_writes() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    let images = directory.path().join("images");
+    write_png(&images.join("map.png"), 20, 10);
+    let manuscript = "![Map](images/map.png)\n";
+    fs::write(&book_path, manuscript).unwrap();
+    let manifest_path = content_image_store::manifest_path(&book_path);
+    let malformed = "version: 2\nimages:\n  images/map.png:\n    description: Map\n";
+    fs::write(&manifest_path, malformed).unwrap();
+
+    let error = content_images_state(&book_path).unwrap_err();
+    assert!(error.contains("version 1"), "{error}");
+    let error = content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(Some("Map"), None, None, false),
+    )
+    .unwrap_err();
+    assert!(error.contains("version 1"), "{error}");
+    let error = content_images_rename(&book_path, "images/map.png", "atlas.png").unwrap_err();
+    assert!(error.contains("version 1"), "{error}");
+    let error = content_images_delete(&book_path, "images/map.png").unwrap_err();
+    assert!(error.contains("version 1"), "{error}");
+
+    assert_eq!(fs::read_to_string(&manifest_path).unwrap(), malformed);
+    assert!(images.join("map.png").is_file());
+    assert!(!images.join("atlas.png").exists());
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+}

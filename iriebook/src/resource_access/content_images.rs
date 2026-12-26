@@ -1,10 +1,18 @@
-//! Book-local content image inventory under `<book folder>/images/`.
+//! Book-local content image inventory under `<book folder>/images/` and the sparse
+//! `content-images.yaml` layout manifest.
 //!
-//! This adapter owns filesystem discovery and header facts only. Reference policy and the
-//! Google Docs directive belong to the engine and catalog layers.
+//! This adapter owns filesystem discovery, safe path resolution, manifest file I/O, and
+//! header facts only. Reference policy, layout validation, and the Google Docs directive
+//! belong to the utilities and engine layers.
 
+use crate::resource_access::atomic_write;
 use crate::resource_access::file;
+use crate::utilities::content_image_layout::{
+    CONTENT_IMAGES_MANIFEST_FILE, ContentImageLayoutSettings, format_content_image_layout_manifest,
+    parse_content_image_layout_manifest,
+};
 use crate::utilities::error::IrieBookError;
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -219,6 +227,114 @@ pub fn remove_path(path: &Path) -> Result<(), IrieBookError> {
         path: path.display().to_string(),
         source: error,
     })
+}
+
+/// Path of the book-local layout settings manifest.
+pub fn manifest_path(book_path: &Path) -> PathBuf {
+    file::get_book_folder(book_path).join(CONTENT_IMAGES_MANIFEST_FILE)
+}
+
+/// Read the book's sparse content-image layout manifest.
+///
+/// A missing file is an empty manifest. `book_path` is used only to validate
+/// that entry keys stay under `images/`.
+pub fn load_layout_manifest(
+    book_path: &Path,
+) -> Result<BTreeMap<String, ContentImageLayoutSettings>, IrieBookError> {
+    let path = manifest_path(book_path);
+    let text = match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => {
+            fs::read_to_string(&path).map_err(|source| IrieBookError::FileRead {
+                path: path.display().to_string(),
+                source,
+            })?
+        }
+        Ok(_) => {
+            return Err(IrieBookError::ContentImage(format!(
+                "Content images manifest is not a regular file: {}",
+                path.display()
+            )));
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(BTreeMap::new());
+        }
+        Err(source) => {
+            return Err(IrieBookError::FileRead {
+                path: path.display().to_string(),
+                source,
+            });
+        }
+    };
+    let entries =
+        parse_content_image_layout_manifest(&text).map_err(IrieBookError::ContentImage)?;
+    for relative_path in entries.keys() {
+        resolve_relative(book_path, relative_path).map_err(|error| {
+            IrieBookError::ContentImage(format!(
+                "Invalid content-images manifest image path '{relative_path}': {error}"
+            ))
+        })?;
+    }
+    Ok(entries)
+}
+
+/// Atomically replace the book's sparse content-image layout manifest.
+///
+/// An empty manifest removes `content-images.yaml`; a missing file is already
+/// empty. Entries are validated before writing.
+pub fn save_layout_manifest(
+    book_path: &Path,
+    entries: &BTreeMap<String, ContentImageLayoutSettings>,
+) -> Result<(), IrieBookError> {
+    let path = manifest_path(book_path);
+    if entries.is_empty() {
+        return remove_manifest_file(&path);
+    }
+    for relative_path in entries.keys() {
+        resolve_relative(book_path, relative_path).map_err(|error| {
+            IrieBookError::ContentImage(format!(
+                "Invalid content-images manifest image path '{relative_path}': {error}"
+            ))
+        })?;
+    }
+    let text =
+        format_content_image_layout_manifest(entries).map_err(IrieBookError::ContentImage)?;
+    let guard = |candidate: &Path| ensure_manifest_target(candidate);
+    atomic_write::write(&path, text.as_bytes(), Some(&guard))
+}
+
+fn ensure_manifest_target(path: &Path) -> Result<(), IrieBookError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_file() => Ok(()),
+        Ok(_) => Err(IrieBookError::ContentImage(format!(
+            "Content images manifest is not a regular file: {}",
+            path.display()
+        ))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(IrieBookError::FileRead {
+            path: path.display().to_string(),
+            source,
+        }),
+    }
+}
+
+fn remove_manifest_file(path: &Path) -> Result<(), IrieBookError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_file() => {
+            fs::remove_file(path).map_err(|source| IrieBookError::FileWrite {
+                path: path.display().to_string(),
+                source,
+            })
+        }
+        Ok(_) => Err(IrieBookError::ContentImage(format!(
+            "Content images manifest is not a regular file: {}",
+            path.display()
+        ))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(source) => Err(IrieBookError::FileRead {
+            path: path.display().to_string(),
+            source,
+        }),
+    }
 }
 
 /// List regular files under the book's `images/` folder, recursively and sorted by path.

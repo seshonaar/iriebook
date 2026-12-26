@@ -39,6 +39,13 @@ const books: BookInfo[] = [
   },
 ];
 
+const defaultLayout = {
+  description: null,
+  width: null,
+  height: null,
+  page_break: false,
+};
+
 const catalog = {
   images: [
     {
@@ -49,6 +56,7 @@ const catalog = {
       byte_size: 2048,
       revision: "42",
       used: true,
+      layout: defaultLayout,
       syntax: "[IMAGE: images/map.png]",
     },
     {
@@ -59,6 +67,7 @@ const catalog = {
       byte_size: 512,
       revision: "7",
       used: false,
+      layout: defaultLayout,
       syntax: "[IMAGE: images/vector.svg]",
     },
   ],
@@ -243,6 +252,7 @@ describe("ContentImagesTab", () => {
           byte_size: 1024,
           revision: "90",
           used: false,
+          layout: defaultLayout,
           syntax: "[IMAGE: images/chart.jpg]",
         },
       ],
@@ -560,5 +570,160 @@ describe("ContentImagesTab", () => {
       "Content image problem: permission denied"
     );
     expect(screen.getByTestId("content-image-row-images/vector.svg")).toBeInTheDocument();
+  });
+
+  it("edits structured attributes and refreshes the core directive", async () => {
+    const layout = {
+      description: "The old city",
+      width: "60%",
+      height: "2in",
+      page_break: true,
+    };
+    const updated = {
+      images: [
+        {
+          ...catalog.images[0],
+          layout,
+          syntax:
+            "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}",
+        },
+        catalog.images[1],
+      ],
+    };
+    mockedCommands.contentImagesSaveLayout.mockResolvedValue({
+      status: "ok",
+      data: updated,
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
+    const dialog = await screen.findByTestId("content-image-attributes-dialog");
+    expect(dialog).toHaveAttribute("data-image", "images/map.png");
+    expect(screen.getByTestId("content-image-attributes-description")).toHaveValue("");
+    expect(screen.getByTestId("content-image-attributes-width")).toHaveValue("");
+    expect(screen.getByTestId("content-image-attributes-height")).toHaveValue("");
+    expect(screen.getByTestId("content-image-attributes-page-break")).not.toBeChecked();
+
+    fireEvent.change(screen.getByTestId("content-image-attributes-description"), {
+      target: { value: "The old city" },
+    });
+    fireEvent.change(screen.getByTestId("content-image-attributes-width"), {
+      target: { value: "60%" },
+    });
+    fireEvent.change(screen.getByTestId("content-image-attributes-height"), {
+      target: { value: "2in" },
+    });
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    fireEvent.click(screen.getByTestId("content-image-attributes-save"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png",
+        layout
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("content-image-attributes-dialog")).not.toBeInTheDocument()
+    );
+    expect(screen.getByTestId("content-image-syntax-images/map.png")).toHaveTextContent(
+      "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+    );
+    expect(mockedToastSuccess).toHaveBeenCalledWith("contentImages.attributesDialog.saved");
+  });
+
+  it("prefills stored attributes and sends cleared choices to core", async () => {
+    const storedLayout = {
+      description: "The old city",
+      width: "60%",
+      height: "2in",
+      page_break: true,
+    };
+    mockedCommands.contentImagesState.mockResolvedValue({
+      status: "ok",
+      data: {
+        images: [
+          {
+            ...catalog.images[0],
+            layout: storedLayout,
+            syntax:
+              "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}",
+          },
+          catalog.images[1],
+        ],
+      },
+    });
+    mockedCommands.contentImagesSaveLayout.mockResolvedValue({
+      status: "ok",
+      data: catalog,
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
+    await screen.findByTestId("content-image-attributes-dialog");
+    expect(screen.getByTestId("content-image-attributes-description")).toHaveValue(
+      "The old city"
+    );
+    expect(screen.getByTestId("content-image-attributes-width")).toHaveValue("60%");
+    expect(screen.getByTestId("content-image-attributes-height")).toHaveValue("2in");
+    expect(screen.getByTestId("content-image-attributes-page-break")).toBeChecked();
+
+    fireEvent.change(screen.getByTestId("content-image-attributes-description"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByTestId("content-image-attributes-width"), {
+      target: { value: "" },
+    });
+    fireEvent.change(screen.getByTestId("content-image-attributes-height"), {
+      target: { value: "" },
+    });
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    fireEvent.click(screen.getByTestId("content-image-attributes-save"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png",
+        { description: "", width: "", height: "", page_break: false }
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("content-image-attributes-dialog")).not.toBeInTheDocument()
+    );
+    expect(screen.getByTestId("content-image-syntax-images/map.png")).toHaveTextContent(
+      "[IMAGE: images/map.png]"
+    );
+  });
+
+  it("keeps the attributes dialog open with the core error and can cancel", async () => {
+    const error = "Invalid content image width 'wide'";
+    mockedCommands.contentImagesSaveLayout.mockResolvedValue({
+      status: "error",
+      error,
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
+    await screen.findByTestId("content-image-attributes-dialog");
+    fireEvent.change(screen.getByTestId("content-image-attributes-width"), {
+      target: { value: "wide" },
+    });
+    fireEvent.click(screen.getByTestId("content-image-attributes-save"));
+
+    expect(await screen.findByTestId("content-image-attributes-error")).toHaveTextContent(error);
+    expect(screen.getByTestId("content-image-attributes-dialog")).toBeInTheDocument();
+    expect(screen.getByTestId("content-image-attributes-width")).toHaveValue("wide");
+    expect(screen.getByTestId("content-image-syntax-images/map.png")).toHaveTextContent(
+      "[IMAGE: images/map.png]"
+    );
+
+    fireEvent.click(screen.getByTestId("content-image-attributes-cancel"));
+    await waitFor(() =>
+      expect(screen.queryByTestId("content-image-attributes-dialog")).not.toBeInTheDocument()
+    );
+    expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledTimes(1);
   });
 });

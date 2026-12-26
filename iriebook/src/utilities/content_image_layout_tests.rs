@@ -1,0 +1,158 @@
+use super::*;
+
+fn settings(
+    description: Option<&str>,
+    width: Option<&str>,
+    height: Option<&str>,
+    page_break: bool,
+) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        description: description.map(str::to_string),
+        width: width.map(str::to_string),
+        height: height.map(str::to_string),
+        page_break,
+    }
+}
+
+#[test]
+fn normalizes_explicit_layout_choices_and_clears_blanks() {
+    assert_eq!(
+        settings(Some("  The old city  "), Some(" 60% "), Some("2IN"), true)
+            .normalized()
+            .unwrap(),
+        settings(Some("The old city"), Some("60%"), Some("2in"), true)
+    );
+    assert!(
+        settings(Some("   "), Some(" "), Some(""), false)
+            .normalized()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        settings(None, None, None, false)
+            .normalized()
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        !settings(None, None, None, true)
+            .normalized()
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[test]
+fn accepts_positive_dimensions_in_supported_units() {
+    for value in [
+        "60%", "0.5in", ".5in", "2IN", "12.5cm", "10mm", "14pt", "320px", "1.25em", "2REM",
+    ] {
+        let normalized = settings(None, Some(value), None, false)
+            .normalized()
+            .unwrap()
+            .width
+            .unwrap();
+        assert_eq!(normalized, value.trim().to_ascii_lowercase());
+    }
+}
+
+#[test]
+fn rejects_invalid_descriptions_and_dimensions() {
+    for description in ["The old]city", "line\nbreak", "line\rbreak", "tab\there"] {
+        let error = settings(Some(description), None, None, false)
+            .normalized()
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("description"), "{error}");
+    }
+    for dimension in [
+        "abc",
+        "60",
+        "0%",
+        "0in",
+        "0.0em",
+        "-10%",
+        "60 %",
+        "60pct",
+        "60pxx",
+        "60in extra",
+    ] {
+        let error = settings(None, Some(dimension), None, false)
+            .normalized()
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("width"), "{dimension}: {error}");
+
+        let error = settings(None, None, Some(dimension), false)
+            .normalized()
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("height"), "{dimension}: {error}");
+    }
+}
+
+#[test]
+fn formats_and_parses_sparse_manifest_entries() {
+    let entries = BTreeMap::from([
+        (
+            "images/map.png".to_string(),
+            settings(Some("The old city"), Some("60%"), Some("2in"), true),
+        ),
+        (
+            "images/nested/chart.jpg".to_string(),
+            settings(None, Some("50%"), None, false),
+        ),
+        (
+            "images/ornament.svg".to_string(),
+            settings(None, None, None, true),
+        ),
+    ]);
+
+    let yaml = format_content_image_layout_manifest(&entries).unwrap();
+
+    assert!(yaml.contains("version: 1"));
+    assert!(yaml.contains("images/map.png:"));
+    assert!(yaml.contains("description: The old city"));
+    assert!(yaml.contains("width: 60%"));
+    assert!(yaml.contains("height: 2in"));
+    assert!(yaml.contains("page_break: true"));
+    assert!(!yaml.contains("description: null"));
+    assert_eq!(parse_content_image_layout_manifest(&yaml).unwrap(), entries);
+}
+
+#[test]
+fn parser_normalizes_entries_and_rejects_non_sparse_or_unknown_data() {
+    let parsed = parse_content_image_layout_manifest(
+        "version: 1\nimages:\n  images/map.png:\n    description: '  Map  '\n    width: 2IN\n",
+    )
+    .unwrap();
+    assert_eq!(
+        parsed.get("images/map.png").unwrap(),
+        &settings(Some("Map"), Some("2in"), None, false)
+    );
+
+    for yaml in [
+        "version: 2\nimages: {}\n",
+        "version: 1\nextra: true\nimages: {}\n",
+        "version: 1\nimages:\n  images/map.png:\n    description: Map\n    unknown: true\n",
+        "version: 1\nimages:\n  images/map.png: {}\n",
+        "version: 1\nimages:\n  images/map.png:\n    width: 0%\n",
+        "version: 1\nimages: []\n",
+        "not: [valid",
+    ] {
+        assert!(
+            parse_content_image_layout_manifest(yaml).is_err(),
+            "expected rejection for {yaml:?}"
+        );
+    }
+}
+
+#[test]
+fn formatter_rejects_empty_entries() {
+    let entries = BTreeMap::from([(
+        "images/map.png".to_string(),
+        ContentImageLayoutSettings::default(),
+    )]);
+    let error = format_content_image_layout_manifest(&entries).unwrap_err();
+    assert!(error.contains("no layout settings"), "{error}");
+}

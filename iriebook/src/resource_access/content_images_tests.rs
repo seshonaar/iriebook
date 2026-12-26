@@ -185,3 +185,120 @@ fn copies_replaces_renames_and_removes_files_without_leaving_temporary_entries()
     let error = ensure_images_folder(&book_path).unwrap_err();
     assert!(error.to_string().contains("not a directory"), "{error}");
 }
+
+fn layout(
+    description: Option<&str>,
+    width: Option<&str>,
+    height: Option<&str>,
+    page_break: bool,
+) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        description: description.map(str::to_string),
+        width: width.map(str::to_string),
+        height: height.map(str::to_string),
+        page_break,
+    }
+}
+
+#[test]
+fn missing_layout_manifest_is_empty_and_saving_round_trips_sparse_entries() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    fs::write(&book_path, "# Book").unwrap();
+
+    assert!(load_layout_manifest(&book_path).unwrap().is_empty());
+    assert!(!manifest_path(&book_path).exists());
+
+    let entries = BTreeMap::from([
+        (
+            "images/map.png".to_string(),
+            layout(Some("The old city"), Some("60%"), Some("2in"), true),
+        ),
+        (
+            "images/nested/chart.jpg".to_string(),
+            layout(None, Some("50%"), None, false),
+        ),
+    ]);
+    save_layout_manifest(&book_path, &entries).unwrap();
+
+    let manifest = manifest_path(&book_path);
+    assert!(manifest.is_file());
+    let yaml = fs::read_to_string(&manifest).unwrap();
+    assert!(yaml.contains("version: 1"));
+    assert!(yaml.contains("images/map.png"));
+    assert_eq!(load_layout_manifest(&book_path).unwrap(), entries);
+
+    let leftovers = fs::read_dir(directory.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with('.'))
+        .collect::<Vec<_>>();
+    assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+
+    save_layout_manifest(&book_path, &BTreeMap::new()).unwrap();
+    assert!(!manifest.exists());
+}
+
+#[test]
+fn manifest_rejects_invalid_yaml_paths_and_non_regular_files() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    fs::write(&book_path, "# Book").unwrap();
+    let manifest = manifest_path(&book_path);
+    let valid = BTreeMap::from([(
+        "images/map.png".to_string(),
+        layout(Some("Map"), None, None, false),
+    )]);
+
+    let invalid_path = BTreeMap::from([(
+        "images/../book.md".to_string(),
+        layout(Some("Escape"), None, None, false),
+    )]);
+    let error = save_layout_manifest(&book_path, &invalid_path).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("Invalid content-images manifest image path"),
+        "{error}"
+    );
+    assert!(!manifest.exists());
+
+    fs::write(&manifest, "version: 2\nimages: {}\n").unwrap();
+    let error = load_layout_manifest(&book_path).unwrap_err();
+    assert!(error.to_string().contains("version 1"), "{error}");
+    save_layout_manifest(&book_path, &valid).unwrap();
+
+    fs::remove_file(&manifest).unwrap();
+    fs::create_dir(&manifest).unwrap();
+    let error = load_layout_manifest(&book_path).unwrap_err();
+    assert!(error.to_string().contains("not a regular file"), "{error}");
+    let error = save_layout_manifest(&book_path, &valid).unwrap_err();
+    assert!(error.to_string().contains("not a regular file"), "{error}");
+    let error = save_layout_manifest(&book_path, &BTreeMap::new()).unwrap_err();
+    assert!(error.to_string().contains("not a regular file"), "{error}");
+}
+
+#[test]
+#[cfg(unix)]
+fn manifest_refuses_symlinks() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    fs::write(&book_path, "# Book").unwrap();
+    let outside = directory.path().join("outside.yaml");
+    fs::write(&outside, "version: 1\nimages: {}\n").unwrap();
+    let manifest = manifest_path(&book_path);
+    std::os::unix::fs::symlink(&outside, &manifest).unwrap();
+
+    let error = load_layout_manifest(&book_path).unwrap_err();
+    assert!(error.to_string().contains("not a regular file"), "{error}");
+    let entries = BTreeMap::from([(
+        "images/map.png".to_string(),
+        layout(Some("Map"), None, None, false),
+    )]);
+    let error = save_layout_manifest(&book_path, &entries).unwrap_err();
+    assert!(error.to_string().contains("not a regular file"), "{error}");
+    assert_eq!(
+        fs::read_to_string(&outside).unwrap(),
+        "version: 1\nimages: {}\n"
+    );
+}

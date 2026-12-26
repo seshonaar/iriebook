@@ -443,6 +443,14 @@ async contentImagesDelete(bookPath: string, relativePath: string) : Promise<Resu
     else return { status: "error", error: e  as any };
 }
 },
+async contentImagesSaveLayout(bookPath: string, relativePath: string, settings: ContentImageLayoutSettings) : Promise<Result<ContentImagesState, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("content_images_save_layout", { bookPath, relativePath, settings }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getBookOutputs(bookPath: string) : Promise<Result<BookOutputLink[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_book_outputs", { bookPath }) };
@@ -1792,6 +1800,14 @@ export type ContentImageImportDecision = { source_path: string; decision: Conten
  */
 export type ContentImageImportDecisionKind = "overwrite" | "skip"
 export type ContentImageImportOutcome = { status: "needs_decisions"; conflicts: ContentImageImportConflict[] } | { status: "completed"; state: ContentImagesState; imported: number; overwritten: number; skipped: number }
+/**
+ * Explicit layout choices for one image directive.
+ *
+ * Blank optional fields are absent after normalization. The settings are
+ * sparse: an entry with no description, dimensions, or page break is omitted
+ * from the book manifest.
+ */
+export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; page_break: boolean }
 export type ContentImageRow = {
 /**
  * Book-relative path with `/` separators, e.g. `images/map.png`.
@@ -1805,6 +1821,10 @@ path: string; width_px: number; height_px: number; byte_size: number; revision: 
  * Whether the active manuscript or a book satellite references this image.
  */
 used: boolean;
+/**
+ * Explicit layout choices stored for this image; empty when unconfigured.
+ */
+layout: ContentImageLayoutSettings;
 /**
  * Core-owned Google Docs directive for placing this image in the manuscript.
  */

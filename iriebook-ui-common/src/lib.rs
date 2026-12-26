@@ -84,7 +84,8 @@ pub use collection_management::{
 pub use content_images::{
     ContentImageImportConflict, ContentImageImportDecision, ContentImageImportDecisionKind,
     ContentImageImportOutcome, ContentImageRow, ContentImagesState, content_images_delete,
-    content_images_import, content_images_rename, content_images_replace, content_images_state,
+    content_images_import, content_images_rename, content_images_replace,
+    content_images_save_layout, content_images_state,
 };
 pub use cover_panel::{
     CoverDesignView, CoverFieldInput, CoverFieldKind, CoverFieldRowView, CoverLastExportView,
@@ -112,6 +113,7 @@ pub use iriebook::resource_access::file::{
     load_book_config, load_metadata, replace_cover_image, save_book_config, save_metadata,
 };
 pub use iriebook::utilities::book_style::BookStyleOptions;
+pub use iriebook::utilities::content_image_layout::ContentImageLayoutSettings;
 pub use iriebook::utilities::types::{BookConfig, BookMetadata, ReplacePair};
 pub use managers::{
     BookUIManager, CoverLoadingEngine, CoverStatus, DefaultCoverLoadingEngine,

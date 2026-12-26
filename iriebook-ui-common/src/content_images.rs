@@ -1,13 +1,17 @@
-//! Content image catalog and mutations for one book's `images/` folder.
+//! Content image catalog, layout manifest, and mutations for one book's `images/` folder.
 //!
-//! The catalog reports files, header facts, manuscript/satellite usage, and the core-owned
-//! Google Docs directive for each image. Mutations manage only files under the book's
-//! `images/` folder; they never edit the manuscript or satellite files.
+//! The catalog reports files, header facts, manuscript/satellite usage, layout choices, and
+//! the core-owned Google Docs directive for each image. Mutations manage only files under the
+//! book's `images/` folder and the book-local `content-images.yaml` manifest; they never edit
+//! the manuscript or satellite files.
 
 use crate::book_satellites::known_book_satellite_files;
-use iriebook::engines::{default_content_image_reference_engine, format_content_image_directive};
+use iriebook::engines::{
+    default_content_image_reference_engine, format_content_image_directive_with_layout,
+};
 use iriebook::resource_access::content_images as content_image_store;
 use iriebook::resource_access::file;
+use iriebook::utilities::content_image_layout::ContentImageLayoutSettings;
 use iriebook::utilities::error::IrieBookError;
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -27,6 +31,8 @@ pub struct ContentImageRow {
     pub revision: String,
     /// Whether the active manuscript or a book satellite references this image.
     pub used: bool,
+    /// Explicit layout choices stored for this image; empty when unconfigured.
+    pub layout: ContentImageLayoutSettings,
     /// Core-owned Google Docs directive for placing this image in the manuscript.
     pub syntax: String,
 }
@@ -74,21 +80,63 @@ pub enum ContentImageImportOutcome {
 /// Read the content image catalog for the book at `book_path`.
 pub fn content_images_state(book_path: &Path) -> Result<ContentImagesState, String> {
     let files = content_image_store::list(book_path).map_err(|error| error.to_string())?;
+    let manifest =
+        content_image_store::load_layout_manifest(book_path).map_err(|error| error.to_string())?;
     let used = referenced_targets(book_path)?;
     let images = files
         .into_iter()
-        .map(|image| ContentImageRow {
-            relative_path: image.relative_path.clone(),
-            path: image.path.to_string_lossy().into_owned(),
-            width_px: image.width_px,
-            height_px: image.height_px,
-            byte_size: image.byte_size.min(u32::MAX as u64) as u32,
-            revision: image.revision,
-            used: used.contains(&image.relative_path),
-            syntax: format_content_image_directive(&image.relative_path),
+        .map(|image| {
+            let layout = manifest
+                .get(&image.relative_path)
+                .cloned()
+                .unwrap_or_default();
+            let syntax = format_content_image_directive_with_layout(&image.relative_path, &layout);
+            ContentImageRow {
+                relative_path: image.relative_path.clone(),
+                path: image.path.to_string_lossy().into_owned(),
+                width_px: image.width_px,
+                height_px: image.height_px,
+                byte_size: image.byte_size.min(u32::MAX as u64) as u32,
+                revision: image.revision,
+                used: used.contains(&image.relative_path),
+                layout,
+                syntax,
+            }
         })
         .collect();
     Ok(ContentImagesState { images })
+}
+
+/// Persist one image's explicit layout choices and return the refreshed catalog.
+pub fn content_images_save_layout(
+    book_path: &Path,
+    relative_path: &str,
+    settings: &ContentImageLayoutSettings,
+) -> Result<ContentImagesState, String> {
+    let normalized = settings.normalized().map_err(|error| error.to_string())?;
+    content_images_state(book_path)?;
+    let path = content_image_store::resolve_relative(book_path, relative_path)
+        .map_err(|error| error.to_string())?;
+    content_image_store::require_regular_file(&path, "Content image")
+        .map_err(|error| error.to_string())?;
+
+    let mut manifest =
+        content_image_store::load_layout_manifest(book_path).map_err(|error| error.to_string())?;
+    let previous = manifest.get(relative_path).cloned();
+    let next = (!normalized.is_empty()).then_some(normalized);
+    if previous != next {
+        match next {
+            Some(settings) => {
+                manifest.insert(relative_path.to_string(), settings);
+            }
+            None => {
+                manifest.remove(relative_path);
+            }
+        }
+        content_image_store::save_layout_manifest(book_path, &manifest)
+            .map_err(|error| error.to_string())?;
+    }
+    content_images_state(book_path)
 }
 
 struct ImportCandidate {
@@ -326,7 +374,36 @@ pub fn content_images_rename(
             "An image named '{new_file_name}' already exists"
         )));
     }
+    let new_relative_path = relative_path
+        .rsplit_once('/')
+        .map(|(folder, _)| format!("{folder}/{new_file_name}"))
+        .ok_or_else(|| {
+            content_image_error(format!("Invalid content image path: {relative_path}"))
+        })?;
+
+    let mut manifest =
+        content_image_store::load_layout_manifest(book_path).map_err(|error| error.to_string())?;
+    let previous_manifest = manifest.clone();
+    let moved_layout = manifest.remove(relative_path);
+    if let Some(layout) = moved_layout {
+        manifest.insert(new_relative_path.clone(), layout);
+    }
+    let manifest_changed = manifest != previous_manifest;
+
     content_image_store::rename_path(&source, &destination).map_err(|error| error.to_string())?;
+    if manifest_changed
+        && let Err(error) = content_image_store::save_layout_manifest(book_path, &manifest)
+    {
+        let rollback = content_image_store::rename_path(&destination, &source).and_then(|()| {
+            content_image_store::save_layout_manifest(book_path, &previous_manifest)
+        });
+        if let Err(rollback_error) = rollback {
+            return Err(content_image_error(format!(
+                "{error}; failed to restore the renamed image and layout manifest: {rollback_error}"
+            )));
+        }
+        return Err(error.to_string());
+    }
     content_images_state(book_path)
 }
 
@@ -340,7 +417,26 @@ pub fn content_images_delete(
         .map_err(|error| error.to_string())?;
     content_image_store::require_regular_file(&path, "Content image")
         .map_err(|error| error.to_string())?;
-    content_image_store::remove_path(&path).map_err(|error| error.to_string())?;
+
+    let mut manifest =
+        content_image_store::load_layout_manifest(book_path).map_err(|error| error.to_string())?;
+    let previous_manifest = manifest.clone();
+    if manifest.remove(relative_path).is_some() {
+        content_image_store::save_layout_manifest(book_path, &manifest)
+            .map_err(|error| error.to_string())?;
+        if let Err(error) = content_image_store::remove_path(&path) {
+            if let Err(restore_error) =
+                content_image_store::save_layout_manifest(book_path, &previous_manifest)
+            {
+                return Err(content_image_error(format!(
+                    "{error}; failed to restore the layout manifest: {restore_error}"
+                )));
+            }
+            return Err(error.to_string());
+        }
+    } else {
+        content_image_store::remove_path(&path).map_err(|error| error.to_string())?;
+    }
     content_images_state(book_path)
 }
 

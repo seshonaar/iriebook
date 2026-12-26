@@ -17,6 +17,7 @@ pub mod traits;
 
 pub mod help;
 
+use crate::utilities::content_image_layout::ContentImageLayoutSettings;
 use std::sync::Arc;
 use traits::{
     ContentImageReferenceEngine, GoogleDocsImageDirectiveEngine, ImageReferenceValidationEngine,
@@ -43,6 +44,17 @@ pub fn default_content_image_reference_engine() -> Arc<dyn ContentImageReference
 /// Format the base Google Docs directive for a book-relative content image path.
 pub fn format_content_image_directive(relative_path: &str) -> String {
     text_processing::content_image_references::format_image_directive(relative_path)
+}
+
+/// Format the Google Docs directive configured with stored content-image layout choices.
+pub fn format_content_image_directive_with_layout(
+    relative_path: &str,
+    layout: &ContentImageLayoutSettings,
+) -> String {
+    text_processing::content_image_references::format_configured_image_directive(
+        relative_path,
+        layout,
+    )
 }
 
 pub mod text_processing {
@@ -84,12 +96,12 @@ pub mod translation {
     pub mod assessment;
     pub mod assessment_prompt;
     pub mod assessment_verification;
+    pub mod auto_targeting;
     pub mod chapters;
     pub mod context_budget;
     pub mod contracts;
     pub mod editorial_adoption;
     pub mod editorial_state;
-    pub mod auto_targeting;
     pub mod editorial_validation;
     pub mod generation_assembly;
     pub mod generation_validation;

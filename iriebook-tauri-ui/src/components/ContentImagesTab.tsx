@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Copy, PencilLine, RefreshCw, Trash, Upload } from "lucide-react";
+import { Copy, PencilLine, RefreshCw, Settings2, Trash, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
   commands,
   type ContentImageImportConflict,
   type ContentImageImportDecision,
+  type ContentImageLayoutSettings,
   type ContentImageRow,
   type ContentImagesState,
 } from "../bindings";
 import { useAppContext } from "../contexts/AppContext";
 import { setViewedBook } from "../contexts/actions";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { ContentImageAttributesDialog } from "./ContentImageAttributesDialog";
 import { ContentImageImportConflictDialog } from "./ContentImageImportConflictDialog";
 import { ImagePreviewDialog } from "./ImagePreviewDialog";
 import { PromptDialog } from "./PromptDialog";
@@ -51,6 +53,8 @@ export function ContentImagesTab() {
   const [preview, setPreview] = useState<ContentImageRow | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+  const [attributesTarget, setAttributesTarget] = useState<ContentImageRow | null>(null);
+  const [attributesError, setAttributesError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<ContentImageRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ContentImageRow | null>(null);
 
@@ -58,6 +62,8 @@ export function ContentImagesTab() {
     let cancelled = false;
     setPreview(null);
     setPendingImport(null);
+    setAttributesTarget(null);
+    setAttributesError(null);
     setRenameTarget(null);
     setDeleteTarget(null);
     setBusy(null);
@@ -249,6 +255,38 @@ export function ContentImagesTab() {
     }
   };
 
+  const saveAttributes = async (settings: ContentImageLayoutSettings) => {
+    const target = attributesTarget;
+    if (!target || !activePath) return;
+    const bookPath = activePath;
+    setBusy(`attributes-${target.relative_path}`);
+    setAttributesError(null);
+    setError(null);
+    try {
+      const result = await commands.contentImagesSaveLayout(
+        bookPath,
+        target.relative_path,
+        settings
+      );
+      if (result.status === "error") {
+        setAttributesError(result.error);
+        fail(result.error);
+        return;
+      }
+      applyStateFor(bookPath, result.data);
+      setAttributesTarget(null);
+      toast.success(
+        t("contentImages.attributesDialog.saved", { name: target.relative_path })
+      );
+    } catch (reason) {
+      const message = String(reason);
+      setAttributesError(message);
+      fail(message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
   const confirmDelete = async () => {
     const target = deleteTarget;
     if (!target || !activePath) return;
@@ -431,6 +469,24 @@ export function ContentImagesTab() {
                         variant="outline"
                         size="sm"
                         className="h-7 px-2 text-xs"
+                        data-testid={`content-image-attributes-${row.relative_path}`}
+                        aria-label={t("contentImages.attributesLabel", {
+                          name: row.relative_path,
+                        })}
+                        disabled={busy !== null}
+                        onClick={() => {
+                          setAttributesError(null);
+                          setAttributesTarget(row);
+                        }}
+                      >
+                        <Settings2 className="mr-1 h-3.5 w-3.5" />
+                        {t("contentImages.attributes")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
                         data-testid={`content-image-rename-${row.relative_path}`}
                         aria-label={t("contentImages.renameLabel", {
                           name: row.relative_path,
@@ -486,6 +542,21 @@ export function ContentImagesTab() {
           if (busy !== "import") setPendingImport(null);
         }}
         onResolve={(decisions) => void resolveImport(decisions)}
+      />
+
+      <ContentImageAttributesDialog
+        open={attributesTarget !== null}
+        imagePath={attributesTarget?.relative_path ?? ""}
+        initialSettings={attributesTarget?.layout ?? null}
+        busy={busy !== null}
+        error={attributesError}
+        onCancel={() => {
+          if (busy === null) {
+            setAttributesTarget(null);
+            setAttributesError(null);
+          }
+        }}
+        onSubmit={(settings) => void saveAttributes(settings)}
       />
 
       <PromptDialog

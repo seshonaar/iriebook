@@ -3,7 +3,8 @@
 
 use iriebook_ui_common::content_images as content_images_core;
 use iriebook_ui_common::{
-    ContentImageImportDecision, ContentImageImportOutcome, ContentImagesState,
+    ContentImageImportDecision, ContentImageImportOutcome, ContentImageLayoutSettings,
+    ContentImagesState,
 };
 use std::path::Path;
 
@@ -54,4 +55,18 @@ pub fn content_images_delete(
     relative_path: String,
 ) -> Result<ContentImagesState, String> {
     content_images_core::content_images_delete(Path::new(&book_path), &relative_path)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn content_images_save_layout(
+    book_path: String,
+    relative_path: String,
+    settings: ContentImageLayoutSettings,
+) -> Result<ContentImagesState, String> {
+    content_images_core::content_images_save_layout(
+        Path::new(&book_path),
+        &relative_path,
+        &settings,
+    )
 }

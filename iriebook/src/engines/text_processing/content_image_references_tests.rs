@@ -78,3 +78,48 @@ fn formats_the_base_google_docs_directive() {
         "[IMAGE: images/nested/chart.jpg]"
     );
 }
+
+#[test]
+fn formats_configured_google_docs_directives_in_stable_attribute_order() {
+    use crate::utilities::content_image_layout::ContentImageLayoutSettings;
+
+    let layout = |description: Option<&str>,
+                  width: Option<&str>,
+                  height: Option<&str>,
+                  page_break: bool| ContentImageLayoutSettings {
+        description: description.map(str::to_string),
+        width: width.map(str::to_string),
+        height: height.map(str::to_string),
+        page_break,
+    };
+
+    assert_eq!(
+        format_configured_image_directive(
+            "images/map.png",
+            &layout(Some("The old city"), Some("60%"), Some("2in"), true)
+        ),
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+    );
+    assert_eq!(
+        format_configured_image_directive(
+            "images/map.png",
+            &layout(None, Some("60%"), None, false)
+        ),
+        "[IMAGE: images/map.png]{width=60%}"
+    );
+    assert_eq!(
+        format_configured_image_directive(
+            "images/map.png",
+            &layout(Some("Map"), None, Some("2in"), false)
+        ),
+        "[IMAGE: images/map.png | Map]{height=2in}"
+    );
+    assert_eq!(
+        format_configured_image_directive("images/map.png", &layout(None, None, None, true)),
+        "[IMAGE: images/map.png]{.page-break}"
+    );
+    assert_eq!(
+        format_configured_image_directive("images/map.png", &ContentImageLayoutSettings::default()),
+        "[IMAGE: images/map.png]"
+    );
+}

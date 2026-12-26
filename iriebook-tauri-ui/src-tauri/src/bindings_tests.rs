@@ -79,6 +79,10 @@ fn export_typescript_bindings() {
         bindings.contains("async contentImagesState("),
         "Missing generated content-images command contentImagesState"
     );
+    assert!(
+        bindings.contains("async contentImagesSaveLayout("),
+        "Missing generated content-images command contentImagesSaveLayout"
+    );
     for command in [
         "translationGenerationAssembled",
         "translationGenerationSetKnowledgeBefore",

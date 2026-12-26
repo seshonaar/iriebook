@@ -154,6 +154,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             content_images::content_images_replace,
             content_images::content_images_rename,
             content_images::content_images_delete,
+            content_images::content_images_save_layout,
             books::get_book_outputs,
             books::start_processing,
             books::add_book,
