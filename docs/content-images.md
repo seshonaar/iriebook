@@ -55,8 +55,8 @@ active book folder's `images/` directory.
 ## Layout attributes and manifest
 
 - **Edit attributes** opens a structured dialog for one image with fields for description /
-  alt text, width, height, page break, and (when page break is checked) a 3x3 page anchor
-  grid plus a page placement choice. There is no free-form attribute editor.
+  alt text, width, height, **Alone on a page**, and (when **Alone on a page** is checked) a
+  3x3 page anchor grid plus a page placement choice. There is no free-form attribute editor.
 - The dialog sends the explicit user choices to core. Core validates and normalizes them,
   regenerates the row's copyable directive, and persists the result; presentation never
   builds attribute syntax.
@@ -66,21 +66,21 @@ active book folder's `images/` directory.
 - Descriptions are trimmed and may not contain `]`, line breaks, or control characters.
   Width and height must be positive lengths using `%`, `in`, `cm`, `mm`, `pt`, `px`, `em`,
   or `rem`; units are normalized to lowercase. Blank fields are omitted. Checking
-  **Page break** adds `.page-break` to the attribute block.
+  **Alone on a page** adds `.page-break` to the attribute block.
 - **Page anchor** selects one of nine positions in a 3x3 grid: `top-left`, `top-center`,
   `top-right`, `middle-left`, `center`, `middle-right`, `bottom-left`, `bottom-center`,
-  or `bottom-right`. The dialog shows the grid only while **Page break** is checked;
-  unchecking page break clears the anchor back to `center`. `center` is the default and is
+  or `bottom-right`. The dialog shows the grid only while **Alone on a page** is checked;
+  unchecking it clears the anchor back to `center`. `center` is the default and is
   omitted from the directive and manifest. A non-center anchor is stored in the manifest
   as `anchor: top-left` and rendered in the directive as `anchor=top-left`. A non-center
   anchor is valid only with `page_break: true`; core rejects one without page break.
-- **Page placement** places the image automatically during publication. With **Page
-  break** checked, choose **In manuscript** (the default, no automatic placement), **After
+- **Page placement** places the image automatically during publication. With **Alone on a
+  page** checked, choose **In manuscript** (the default, no automatic placement), **After
   dedication**, or **Before chapter** and pick a chapter from the book's actual published
   chapter list. That list includes unnumbered openings such as Prologue and uses the
-  published chapter titles; the first chapter is selected by default. Unchecking page
-  break clears the placement. A placement is valid only with `page_break: true`; core
-  rejects one without page break.
+  published chapter titles; the first chapter is selected by default. Unchecking
+  **Alone on a page** clears the placement. A placement is valid only with
+  `page_break: true`; core rejects one without page break.
 - Automatic placement is stored in the manifest but not in the copyable Google Docs
   directive. In YAML it is a `placement` mapping:
 
@@ -195,9 +195,9 @@ active book folder's `images/` directory.
 The tab manages only files under `<book folder>/images/`. Mutations never edit the
 manuscript, `blurb.md`, or `copyright.txt`.
 
-### Import
+### Add images
 
-- **Import images** opens a multi-select file picker. It accepts PNG and JPEG images
+- **Add images…** opens a multi-select file picker. It accepts PNG and JPEG images
   (`.png`, `.jpg`, and `.jpeg`, case-insensitive) and copies the selected files
   byte-for-byte into the root of `<book folder>/images/` under their original filenames.
   Imported images are not resized, downscaled, or re-encoded.
@@ -213,9 +213,9 @@ manuscript, `blurb.md`, or `copyright.txt`.
   keeps the existing file. Selecting a file that already lives in the same destination
   does not rewrite or truncate itself.
 
-### Replace contents
+### Replace
 
-- **Replace contents** selects one PNG or JPEG replacement file and replaces the bytes of
+- **Replace…** selects one PNG or JPEG replacement file and replaces the bytes of
   the row's existing image in place, keeping its filename and relative path.
 - Replacing an image keeps any existing layout entry for the same path.
 - The replacement must match the existing file's format family (`.png` for PNG,
