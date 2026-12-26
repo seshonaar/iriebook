@@ -242,12 +242,27 @@ describe("Content images tab acceptance", () => {
     const copyButton = screen.getByTestId(
       "content-image-copy-images/map.png"
     );
+    const renameButton = screen.getByTestId(
+      "content-image-rename-images/map.png"
+    );
+    const replaceButton = screen.getByTestId(
+      "content-image-replace-images/map.png"
+    );
+    const deleteButton = screen.getByTestId(
+      "content-image-delete-images/map.png"
+    );
     expect(previewButton).toHaveAccessibleName("contentImages.preview");
     expect(copyButton).toHaveAccessibleName("contentImages.copyLabel");
     expect(copyButton).toHaveAttribute("title", "contentImages.copy");
+    expect(renameButton).toHaveAccessibleName("contentImages.renameLabel");
+    expect(replaceButton).toHaveAccessibleName("contentImages.replaceLabel");
+    expect(deleteButton).toHaveAccessibleName("contentImages.deleteLabel");
     expect(within(mapRow).getAllByRole("button")).toEqual([
       previewButton,
       copyButton,
+      renameButton,
+      replaceButton,
+      deleteButton,
     ]);
 
     const vectorRow = screen.getByTestId(
