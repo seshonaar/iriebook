@@ -32,8 +32,11 @@ opening a chapter again restores whichever step is still unfinished.
   viewport. If that number is beyond the paragraphs available in the other pane, it
   clamps to the last paragraph and the scroll limit. Differing paragraph heights make the
   offset jump, but both panes stay on the same paragraph index.
-- Programmatic mirroring does not echo a return scroll. With sync disabled, both panes
-  scroll independently.
+- The pane receiving the scroll gesture owns the sync while the gesture settles.
+  Scroll events produced by mirroring the other pane, including CodeMirror measurement
+  or scroll-anchoring adjustments, are not treated as new user input and cannot take
+  over or move the gesturing pane back. Programmatic mirroring without a gesture still
+  avoids echoing a return scroll. With sync disabled, both panes scroll independently.
 
 ## Draft with AI and book-wide auto-translation
 

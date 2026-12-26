@@ -93,6 +93,43 @@ describe("bilingual editor paragraph scroll sync", () => {
     expect(source.scrollDOM.scrollTop).toBe(120);
   });
 
+  it("keeps the gesturing pane driving when a measured follower offset shifts", async () => {
+    render(<EditionEditor bookPath="/edition/manuscript.md" active />);
+    const source = EditorView.findFromDOM(await screen.findByRole("textbox", { name: "editor.source" }))!;
+    const translation = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!;
+    installLayout(source, [100, 10, 100, 10, 100], 120);
+    installLayout(translation, [250, 10, 100, 10, 250], 120);
+
+    fireEvent.wheel(translation.scrollDOM, { deltaY: 120 });
+    translation.scrollDOM.scrollTop = 300;
+    fireEvent.scroll(translation.scrollDOM);
+    expect(source.scrollDOM.scrollTop).toBe(126);
+
+    // CodeMirror may adjust the mirrored offset while measuring wrapped lines.
+    // That follower scroll event must not flip scroll ownership back to the source.
+    source.scrollDOM.scrollTop = 142;
+    fireEvent.scroll(source.scrollDOM);
+    expect(translation.scrollDOM.scrollTop).toBe(300);
+    expect(source.scrollDOM.scrollTop).toBe(142);
+
+    // The next user gesture on the translation still drives the source.
+    translation.scrollDOM.scrollTop = 320;
+    fireEvent.scroll(translation.scrollDOM);
+    expect(source.scrollDOM.scrollTop).toBe(126);
+    expect(translation.scrollDOM.scrollTop).toBe(320);
+
+    // The same ownership holds in the reverse direction.
+    fireEvent.wheel(source.scrollDOM, { deltaY: 120 });
+    source.scrollDOM.scrollTop = 300;
+    fireEvent.scroll(source.scrollDOM);
+    expect(translation.scrollDOM.scrollTop).toBe(386);
+
+    translation.scrollDOM.scrollTop = 402;
+    fireEvent.scroll(translation.scrollDOM);
+    expect(source.scrollDOM.scrollTop).toBe(300);
+    expect(translation.scrollDOM.scrollTop).toBe(402);
+  });
+
   it("leaves the other pane alone when the scrolled viewport shows no numbered paragraph", async () => {
     vi.mocked(commands.editorialInspectOpen).mockResolvedValue({
       status: "ok",

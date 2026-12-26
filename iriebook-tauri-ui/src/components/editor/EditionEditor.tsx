@@ -55,6 +55,9 @@ import { useManuscriptFontSize, useManuscriptTheme, useScrollSync } from "./manu
 import { syncMarkdownScroll } from "./markdownScrollSync";
 
 const REVIEW_VISIBLE_KEY = "iriebook.review-highlights";
+// Keep scroll ownership through CodeMirror's measurement/anchoring pass after a gesture.
+const SCROLL_DRIVER_SETTLE_MS = 250;
+const SCROLL_DRIVER_IDLE_MS = 500;
 
 function readReviewVisible(): boolean {
   try {
@@ -203,7 +206,24 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const sourceScroller = useRef<HTMLElement | null>(null);
   const translationScroller = useRef<HTMLElement | null>(null);
   const mirroredScroll = useRef(new WeakMap<HTMLElement, number>());
-  useEffect(() => { mirroredScroll.current = new WeakMap(); }, [scrollSynced]);
+  const scrollDriver = useRef<HTMLElement | null>(null);
+  const scrollDriverRelease = useRef<number | null>(null);
+  const scrollDriverReleaseDelay = useRef<number>(SCROLL_DRIVER_IDLE_MS);
+  useEffect(() => {
+    mirroredScroll.current = new WeakMap();
+    scrollDriver.current = null;
+    scrollDriverReleaseDelay.current = SCROLL_DRIVER_IDLE_MS;
+    if (scrollDriverRelease.current !== null) {
+      window.clearTimeout(scrollDriverRelease.current);
+      scrollDriverRelease.current = null;
+    }
+    return () => {
+      if (scrollDriverRelease.current !== null) {
+        window.clearTimeout(scrollDriverRelease.current);
+        scrollDriverRelease.current = null;
+      }
+    };
+  }, [scrollSynced]);
   const chapter = editor.view?.chapters.find(chapter => chapter.id === selected) ?? editor.view?.chapters[0];
   const isMetadata = chapter?.kind === "metadata";
   const chapterIndex = editor.view?.chapters.findIndex(item => item.id === chapter?.id) ?? -1;
@@ -613,17 +633,81 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     fullscreenButton.current?.focus();
   };
 
+  const scrollGesturePane = (target: EventTarget | null) => {
+    if (!(target instanceof Node)) return null;
+    const source = sourceScroller.current;
+    const translation = translationScroller.current;
+    if (source && (source === target || source.contains(target))) return source;
+    if (translation && (translation === target || translation.contains(target))) return translation;
+    return null;
+  };
+
+  const releaseScrollDriverAfter = (delay: number) => {
+    if (scrollDriverRelease.current !== null) {
+      window.clearTimeout(scrollDriverRelease.current);
+      scrollDriverRelease.current = null;
+    }
+    if (!scrollDriver.current) return;
+    scrollDriverReleaseDelay.current = delay;
+    scrollDriverRelease.current = window.setTimeout(() => {
+      scrollDriver.current = null;
+      scrollDriverRelease.current = null;
+    }, delay);
+  };
+
+  const markScrollGesture = (event: { type: string; target: EventTarget | null }) => {
+    const pane = scrollGesturePane(event.target);
+    if (!pane) return;
+    if (scrollDriverRelease.current !== null) {
+      window.clearTimeout(scrollDriverRelease.current);
+      scrollDriverRelease.current = null;
+    }
+    scrollDriver.current = pane;
+    // Pointer and touch gestures release from the window listeners when they end.
+    if (event.type === "wheel" || event.type === "keydown") {
+      releaseScrollDriverAfter(SCROLL_DRIVER_IDLE_MS);
+    }
+  };
+
+  useEffect(() => {
+    if (!active) return;
+    const release = () => releaseScrollDriverAfter(SCROLL_DRIVER_SETTLE_MS);
+    const names = ["pointerup", "pointercancel", "touchend", "touchcancel"];
+    for (const name of names) window.addEventListener(name, release, true);
+    return () => {
+      for (const name of names) window.removeEventListener(name, release, true);
+    };
+  }, [active]);
+
   const syncScroll = ({ target }: UIEvent) => {
     const source = sourceScroller.current;
     const translation = translationScroller.current;
     if (!source || !translation || (target !== source && target !== translation)) return;
     const [scrolled, other] = target === source ? [source, translation] : [translation, source];
+    const owner = scrollDriver.current;
+    // A programmatic mirror, including CodeMirror's own measurement adjustment,
+    // is not a user scroll while another pane owns the gesture.
+    if (owner && owner !== scrolled) return;
+    // Keep ownership through momentum or trailing gesture scroll events.
+    if (owner === scrolled && scrollDriverRelease.current !== null) {
+      releaseScrollDriverAfter(scrollDriverReleaseDelay.current);
+    }
     const top = scrolled.scrollTop;
     // The browser also emits a scroll event for the mirrored pane.
-    if (mirroredScroll.current.get(scrolled) === top) return;
+    if (!owner && mirroredScroll.current.get(scrolled) === top) return;
     mirroredScroll.current.delete(scrolled);
     syncMarkdownScroll(scrolled, other, mirroredScroll.current);
   };
+
+  const chapterScrollHandlers = scrollSynced && active && chapterTab === "manuscript"
+    ? {
+        onScrollCapture: syncScroll,
+        onWheelCapture: markScrollGesture,
+        onPointerDownCapture: markScrollGesture,
+        onTouchStartCapture: markScrollGesture,
+        onKeyDownCapture: markScrollGesture,
+      }
+    : undefined;
 
   return (
     <section aria-label={t("editor.workspace")} className="flex min-h-0 flex-1 flex-col gap-3">
@@ -949,7 +1033,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                 {editor.view.chapters.map(item => (
                   <div key={item.id} hidden={item.id !== chapter.id}
                     className={item.id !== chapter.id ? "hidden" : cn("grid h-full min-h-0 min-w-0 gap-3", fullscreen ? "grid-cols-2" : "md:grid-cols-2")}
-                    onScrollCapture={scrollSynced && active && chapterTab === "manuscript" && item.id === chapter.id ? syncScroll : undefined}>
+                    {...(item.id === chapter.id && chapterScrollHandlers ? chapterScrollHandlers : {})}>
                     <div className="native-actions flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border bg-muted/25">
                       <MarkdownEditor documentKey={`${item.id}:${item.source}`} initialText={item.source} label={t("editor.source")} readOnly paragraphNumbers
                         className={manuscriptEditorClassName}
