@@ -15,6 +15,13 @@ opening a chapter again restores whichever step is still unfinished.
   connection settings — also run on the blocking worker and fill in as they arrive. A
   response for a chapter or revision that has since been superseded is ignored, so the
   editor shows the latest requested projection.
+- Once a workspace is open, reading the editor view and these projections does not take the
+  edition writer lease; only writes and the first open (history migration, retention and
+  checkpoint creation) do. Auto-translation previews wait until the workspace is open so
+  they do not race the initial load.
+- A projection that finds a pending operation dispatch marker while another writer holds
+  the lease leaves the stored operation unchanged and lets the next inspection or settled
+  event recover it, instead of failing with a lock-busy error.
 
 ## Review connection in the chapter header
 

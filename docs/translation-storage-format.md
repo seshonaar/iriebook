@@ -61,6 +61,12 @@ excluded; arbitrary JSON/config files and Google sync links are not copied.
   process exit/crash. Explicit unlock prevents a concurrently forked/duplicated file
   descriptor from extending the writer's lock lifetime. A leftover lock filename is
   not itself a live lock.
+- Read-only projections (editor view, operation listings, assessment, knowledge and
+  generation views) do not take the writer lease: atomically published files let them see
+  a complete old or new record. An already-cached editorial session also reopens without
+  the lease unless a pending editorial intent needs full recovery validation. A projection
+  that finds a pending dispatch marker while another writer holds the lease leaves the
+  stored operation unchanged so the next inspection or settled event can recover it.
 - Manifest saves compare the complete loaded baseline with current state. A stale
   save fails without replacement. Identity, source lineage, and manuscript filename
   cannot change through the edition-save API.
