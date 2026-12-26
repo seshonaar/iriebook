@@ -38,9 +38,9 @@ use iriebook::utilities::print_cover::{
 use iriebook::utilities::types::PdfPageProfile;
 use iriebook_ui_common::cover_panel::{
     CoverPanelFailure, CoverPanelState, CoverSetupInput, adopt_approved_front, adopt_front,
-    associate_design, export_profile_wrap, export_wrap, panel_state, preview_front, preview_wrap,
-    preview_wrap_for, production_workflow, profile_panel_state, read_profile_page_count,
-    save_profile_setup, save_setup,
+    associate_design, export_profile_wrap, export_wrap, panel_state, preview_front,
+    production_workflow, profile_panel_state, read_profile_page_count, save_profile_setup,
+    save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
 
@@ -204,7 +204,7 @@ fn validate_pdf(path: &Path) {
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
-fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
+fn cover_panel_workflow_keeps_front_preview_separate_and_exports_a_valid_wrap() {
     let root = tempfile::tempdir().unwrap();
     let book_path = book(root.path(), "pass");
     let fixture = fixture_dir();
@@ -252,19 +252,6 @@ fn cover_panel_workflow_keeps_preview_separate_and_exports_a_valid_wrap() {
         sentinel_bytes(&book_path),
         sentinel,
         "adoption must not touch profile artwork"
-    );
-
-    let wrap = preview_wrap(&workflow, &book_path, 320).unwrap();
-    assert!(Path::new(&wrap.path).is_file(), "wrap preview PDF missing");
-    assert_eq!(
-        cover_bytes(&book_path),
-        adopted_bytes,
-        "wrap preview must not adopt"
-    );
-    assert_eq!(
-        sentinel_bytes(&book_path),
-        sentinel,
-        "wrap preview must not touch profile artwork"
     );
 
     let exported = export_wrap(&workflow, &book_path, 320).unwrap();
@@ -1444,36 +1431,37 @@ fn a_stale_requested_page_count_does_not_override_the_generated_pdf() {
     write_profile_pdf(&book_path, profile, 23);
 
     // The caller still passes the stale typed 320; the PDF's 23 must win.
-    let preview = preview_wrap_for(&workflow, &book_path, 320, Some(profile)).unwrap();
+    let exported = export_profile_wrap(&workflow, &book_path, profile, 320).unwrap();
     assert_eq!(
-        preview.page_count, 23,
-        "the preview reports its effective count"
-    );
-    assert_eq!(
-        preview.detected_page_count,
+        exported.panel.detected_page_count,
         Some(23),
-        "the preview marks the count as read from the profile PDF"
+        "the panel reports the count read from the profile PDF"
     );
-    let (width_pt, _) = pdf_media_size(Path::new(&preview.path));
+    assert_eq!(exported.panel.setup.unwrap().page_count, Some(23));
+    let export_path = PathBuf::from(
+        exported
+            .panel
+            .last_export
+            .as_ref()
+            .expect("the export records a snapshot")
+            .path
+            .clone(),
+    );
+    let (width_pt, _) = pdf_media_size(&export_path);
     let fresh_spine_mm = (0.1 / 2.0) * 23.0 + 0.5;
     let stale_spine_mm = (0.1 / 2.0) * 320.0 + 0.5;
     let fresh = expected_media_for_spine(profile, 3.0, fresh_spine_mm);
     let stale = expected_media_for_spine(profile, 3.0, stale_spine_mm);
     assert!(
         (width_pt - fresh.0).abs() < 0.5,
-        "the preview media must follow the 23-page PDF: {width_pt} pt vs {} pt",
+        "the exported wrap media must follow the 23-page PDF: {width_pt} pt vs {} pt",
         fresh.0
     );
     assert!(
         (width_pt - stale.0).abs() > 10.0,
-        "the preview must not keep the stale 320-page spine: {width_pt} pt vs {} pt",
+        "the export must not keep the stale 320-page spine: {width_pt} pt vs {} pt",
         stale.0
     );
-
-    // Exporting with the same stale request records the PDF count.
-    let exported = export_profile_wrap(&workflow, &book_path, profile, 320).unwrap();
-    assert_eq!(exported.panel.detected_page_count, Some(23));
-    assert_eq!(exported.panel.setup.unwrap().page_count, Some(23));
     assert_eq!(saved_profile_page_count(&book_path, profile), Some(23));
     let state = load_cover_state(&book_path).unwrap().unwrap();
     let last = state
@@ -1558,22 +1546,6 @@ fn draft2digital_and_bookbite_export_independent_pdfx1a_wraps() {
     );
     assert_eq!(d2d_setup.page_count, Some(320));
     assert_eq!(d2d.export_state, "never_exported");
-
-    let d2d_preview = preview_wrap_for(
-        &workflow,
-        &book_path,
-        320,
-        Some(PdfPageProfile::Draft2Digital),
-    )
-    .unwrap();
-    assert_eq!(
-        Path::new(&d2d_preview.path),
-        cover_root(&book_path)
-            .join("previews")
-            .join("draft_2_digital")
-            .join("wrap-preview.pdf")
-    );
-    assert!(Path::new(&d2d_preview.path).is_file());
 
     let d2d_state =
         export_profile_wrap(&workflow, &book_path, PdfPageProfile::Draft2Digital, 320).unwrap();

@@ -24,8 +24,8 @@ use iriebook::managers::cover_workflow::CoverWorkflow;
 use iriebook::resource_access::cover_store::cover_root;
 use iriebook_ui_common::cover_composition::production_workflow;
 use iriebook_ui_common::cover_panel::{
-    CoverPanelFailure, CoverPanelState, CoverSetupInput, associate_design, panel_state,
-    preview_front, preview_wrap, save_setup,
+    CoverPanelFailure, CoverPanelState, CoverSetupInput, associate_design, export_wrap,
+    panel_state, preview_front, save_setup,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -78,6 +78,11 @@ fn book_folder(workspace: &Path, name: &str) -> PathBuf {
 
 fn manuscript(folder: &Path) -> PathBuf {
     folder.join("manuscript.md")
+}
+
+fn export_wrap_pdf(workflow: &CoverWorkflow, manuscript: &Path) -> PathBuf {
+    let exported = export_wrap(workflow, manuscript, 320).expect("wrap export should render");
+    PathBuf::from(exported.panel.last_export.expect("wrap export record").path)
 }
 
 fn base_input() -> CoverSetupInput {
@@ -366,9 +371,9 @@ fn mixed_blurb_aligns_paragraphs_and_keeps_emphasis_in_the_wrap() {
     );
     saved_setup(&folder, workspace);
 
-    let preview = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    keep_evidence(Path::new(&preview.path), "mixed-alignment-wrap.pdf");
-    let words = pdf_words(Path::new(&preview.path));
+    let wrap_path = export_wrap_pdf(&workflow, &manuscript(&folder));
+    keep_evidence(&wrap_path, "mixed-alignment-wrap.pdf");
+    let words = pdf_words(&wrap_path);
     let back = back_words(&words);
     assert_markers_stripped(&back);
 
@@ -427,7 +432,7 @@ fn mixed_blurb_aligns_paragraphs_and_keeps_emphasis_in_the_wrap() {
         "the justified last line must stay short: {last:?}"
     );
 
-    let fonts = pdf_fonts(Path::new(&preview.path));
+    let fonts = pdf_fonts(&wrap_path);
     assert!(
         fonts.contains("Bold"),
         "the wrap must embed a bold face: {fonts}"
@@ -579,9 +584,9 @@ fn render_support_pair(workspace: &Path, art: &Path, tag: &str, blurb: &str) -> 
         let workflow = workflow_for(workspace);
         associate_design(&workflow, &manuscript(&folder), design).unwrap();
         saved_setup(&folder, workspace);
-        let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-        keep_evidence(Path::new(&wrap.path), &format!("{name}.pdf"));
-        wraps.push(PathBuf::from(wrap.path));
+        let wrap_path = export_wrap_pdf(&workflow, &manuscript(&folder));
+        keep_evidence(&wrap_path, &format!("{name}.pdf"));
+        wraps.push(wrap_path);
     }
     (wraps.remove(0), wraps.remove(0))
 }
@@ -703,9 +708,9 @@ fn the_blurb_wears_the_title_gold_in_regular_bold_and_italic_runs() {
     );
     saved_setup(&folder, workspace);
 
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    keep_evidence(Path::new(&wrap.path), "gold-blurb-wrap.pdf");
-    let runs = pdf_text_runs(Path::new(&wrap.path));
+    let wrap_path = export_wrap_pdf(&workflow, &manuscript(&folder));
+    keep_evidence(&wrap_path, "gold-blurb-wrap.pdf");
+    let runs = pdf_text_runs(&wrap_path);
 
     for needle in [
         "LEFTSTART",
@@ -745,7 +750,7 @@ fn the_blurb_wears_the_title_gold_in_regular_bold_and_italic_runs() {
             );
         }
     }
-    let words = pdf_words(Path::new(&wrap.path));
+    let words = pdf_words(&wrap_path);
     let back = back_words(&words);
     let justified = paragraph_between(&back, "JUSTSTART", &[]);
     let lines = lines_of(&justified);
@@ -773,9 +778,9 @@ fn a_long_justified_paragraph_wraps_and_a_marker_change_stales_the_front_preview
 
     let before = preview_front(&workflow, &manuscript(&folder)).unwrap();
     keep_evidence(Path::new(&before.path), "long-justify-front-before.png");
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    keep_evidence(Path::new(&wrap.path), "long-justify-wrap.pdf");
-    let words = pdf_words(Path::new(&wrap.path));
+    let wrap_path = export_wrap_pdf(&workflow, &manuscript(&folder));
+    keep_evidence(&wrap_path, "long-justify-wrap.pdf");
+    let words = pdf_words(&wrap_path);
     let back = back_words(&words);
     assert_markers_stripped(&back);
     let lines = lines_of(&back);
@@ -842,9 +847,9 @@ fn an_unmarked_blurb_uses_the_starter_justify_and_paragraph_gap() {
     );
     saved_setup(&folder, workspace);
 
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    keep_evidence(Path::new(&wrap.path), "default-justify-wrap.pdf");
-    let words = pdf_words(Path::new(&wrap.path));
+    let wrap_path = export_wrap_pdf(&workflow, &manuscript(&folder));
+    keep_evidence(&wrap_path, "default-justify-wrap.pdf");
+    let words = pdf_words(&wrap_path);
     let back = back_words(&words);
     assert_markers_stripped(&back);
 
@@ -900,9 +905,9 @@ fn an_unmarked_blurb_uses_the_starter_justify_and_paragraph_gap() {
          [center] OVERRIDETWO the southern road bent toward the harbour where lanterns gathered the last light of the day\n\
          [right] OVERRIDETHREE the river speaks in a steady voice while the ferryman measures the returning season",
     );
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    keep_evidence(Path::new(&wrap.path), "explicit-overrides-wrap.pdf");
-    let words = pdf_words(Path::new(&wrap.path));
+    let wrap_path = export_wrap_pdf(&workflow, &manuscript(&folder));
+    keep_evidence(&wrap_path, "explicit-overrides-wrap.pdf");
+    let words = pdf_words(&wrap_path);
     let back = back_words(&words);
     let p1 = paragraph_between(&back, "OVERRIDEONE", &["OVERRIDETWO", "OVERRIDETHREE"]);
     let p2 = paragraph_between(&back, "OVERRIDETWO", &["OVERRIDETHREE"]);
@@ -953,36 +958,28 @@ fn malformed_blurb_markup_fails_with_a_paragraph_number_and_writes_no_wrap() {
     let (folder, workflow) = prepared_book(workspace);
     saved_setup(&folder, workspace);
 
-    let wrap_preview = cover_root(&manuscript(&folder))
-        .join("previews")
-        .join("wrap-preview.pdf");
     let wrap_export = cover_root(&manuscript(&folder))
         .join("exports")
         .join("wrap.pdf");
-    assert!(!wrap_preview.exists());
     assert!(!wrap_export.exists());
 
     with_blurb(&folder, "[left] A fine paragraph.\n[rigth] A typo marker.");
-    let failure = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap_err();
+    let failure = export_wrap(&workflow, &manuscript(&folder), 320).unwrap_err();
     assert_blurb_error(&failure, "paragraph 2", "[rigth]");
     assert!(
-        !wrap_preview.exists(),
-        "a rejected preview must not publish a partial wrap"
+        !wrap_export.exists(),
+        "a rejected export must not publish a partial wrap"
     );
 
     with_blurb(
         &folder,
         "[left] A fine paragraph.\n**open bold on the second line",
     );
-    let failure = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap_err();
+    let failure = export_wrap(&workflow, &manuscript(&folder), 320).unwrap_err();
     assert_blurb_error(&failure, "paragraph 2", "unmatched");
     assert!(
-        !wrap_preview.exists(),
-        "an unmatched emphasis must not publish a partial wrap"
-    );
-    assert!(
         !wrap_export.exists(),
-        "malformed markup must not reach the wrap export"
+        "an unmatched emphasis must not publish a partial wrap"
     );
 }
 
@@ -1014,16 +1011,12 @@ fn a_fresh_starter_wrap_has_no_hairline_around_the_back_cover() {
     with_blurb(&folder, "[justify] A short fresh-starter blurb.");
     saved_setup(&folder, workspace);
 
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    keep_evidence(Path::new(&wrap.path), "fresh-starter-wrap.pdf");
-    let raster = rasterize(
-        Path::new(&wrap.path),
-        &root.path().join("starter-wrap"),
-        150,
-    );
+    let wrap_path = export_wrap_pdf(&workflow, &manuscript(&folder));
+    keep_evidence(&wrap_path, "fresh-starter-wrap.pdf");
+    let raster = rasterize(&wrap_path, &root.path().join("starter-wrap"), 150);
     let pixels = image::open(&raster).unwrap().to_rgb8();
     assert!(
-        dark_back_edge(&pixels, back_edge_px(Path::new(&wrap.path), &pixels)).is_none(),
+        dark_back_edge(&pixels, back_edge_px(&wrap_path, &pixels)).is_none(),
         "a fresh starter must not draw a hairline around the back cover"
     );
 
@@ -1036,20 +1029,12 @@ fn a_fresh_starter_wrap_has_no_hairline_around_the_back_cover() {
     with_blurb(&old_folder, "[justify] A short legacy blurb.");
     associate_design(&workflow, &manuscript(&old_folder), "BOTH_SLOTS").unwrap();
     saved_setup(&old_folder, workspace);
-    let old_wrap = preview_wrap(&workflow, &manuscript(&old_folder), 320).unwrap();
-    keep_evidence(Path::new(&old_wrap.path), "old-stroke-fixture-wrap.pdf");
-    let old_raster = rasterize(
-        Path::new(&old_wrap.path),
-        &root.path().join("old-wrap"),
-        150,
-    );
+    let old_wrap_path = export_wrap_pdf(&workflow, &manuscript(&old_folder));
+    keep_evidence(&old_wrap_path, "old-stroke-fixture-wrap.pdf");
+    let old_raster = rasterize(&old_wrap_path, &root.path().join("old-wrap"), 150);
     let old_pixels = image::open(&old_raster).unwrap().to_rgb8();
     assert!(
-        dark_back_edge(
-            &old_pixels,
-            back_edge_px(Path::new(&old_wrap.path), &old_pixels)
-        )
-        .is_some(),
+        dark_back_edge(&old_pixels, back_edge_px(&old_wrap_path, &old_pixels)).is_some(),
         "the detector must see the old stroke that live designs still carry"
     );
 }

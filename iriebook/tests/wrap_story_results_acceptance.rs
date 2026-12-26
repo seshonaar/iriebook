@@ -57,7 +57,7 @@ fn assert_pdf(path: &Path) -> u64 {
 }
 
 #[test]
-fn real_designcraft_wrap_with_story_checks_previews_and_exports() {
+fn real_designcraft_wrap_with_story_checks_exports() {
     let cli = DesignCraftCli::from_path();
     let version = cli.executable_version().unwrap();
     assert!(
@@ -120,19 +120,6 @@ fn real_designcraft_wrap_with_story_checks_previews_and_exports() {
         .with_volume("2")
         .with_blurb("A short synthetic blurb that fits the back panel.");
 
-    let preview = workflow
-        .preview_wrap(&book, &merge, Some(320))
-        .expect("preview wrap should render with story checks on designcraft-cli 0.23.0");
-    assert!(preview.path.ends_with("wrap-preview.pdf"));
-    assert!(preview.printed_edges.is_none());
-    assert!(preview.printed_edges_error.is_none());
-    let preview_bytes = assert_pdf(&preview.path);
-    let after_preview = load_cover_state(&book).unwrap().unwrap();
-    assert!(
-        after_preview.receipts.last_export.is_none(),
-        "preview must not record an export"
-    );
-
     let export = workflow
         .export_wrap(&book, &merge, Some(320))
         .expect("wrap export should render with story checks on designcraft-cli 0.23.0");
@@ -140,7 +127,6 @@ fn real_designcraft_wrap_with_story_checks_previews_and_exports() {
     assert!(export.printed_edges.is_none());
     assert!(export.printed_edges_error.is_none());
     let export_bytes = assert_pdf(&export.path);
-    assert!(preview.path.exists(), "export must not remove the preview");
 
     let after_export = load_cover_state(&book).unwrap().unwrap();
     assert_eq!(after_export.config.interior_page_count, Some(320));
@@ -153,6 +139,6 @@ fn real_designcraft_wrap_with_story_checks_previews_and_exports() {
     assert_eq!(last_export.snapshot.design_sha256, config.design.sha256);
 
     println!(
-        "designcraft-cli {version}: {story_count} story checks; wrap preview {preview_bytes} bytes, wrap export {export_bytes} bytes"
+        "designcraft-cli {version}: {story_count} story checks; wrap export {export_bytes} bytes"
     );
 }

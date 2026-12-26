@@ -90,7 +90,7 @@ pub use content_images::{
 pub use cover_panel::{
     CoverDesignView, CoverFieldInput, CoverFieldKind, CoverFieldRowView, CoverLastExportView,
     CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput, CoverSetupView,
-    CoverVariableView, CoverWrapPreviewView,
+    CoverVariableView,
 };
 pub use default_paths::get_default_library_path;
 pub use diff_commands::{

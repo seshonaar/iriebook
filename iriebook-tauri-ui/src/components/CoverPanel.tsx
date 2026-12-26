@@ -65,21 +65,6 @@ function storedPreview(state: CoverPanelState): {
   };
 }
 
-function storedWrapPreview(state: CoverPanelState): {
-  path: string;
-  revision: string;
-  edgesPath: string | null;
-} | null {
-  if (!state.wrap_preview_path) {
-    return null;
-  }
-  return {
-    path: state.wrap_preview_path,
-    revision: state.wrap_preview_revision ?? "0",
-    edgesPath: state.wrap_edges_preview_path ?? null,
-  };
-}
-
 function formFromSetup(setup: CoverSetupView | null): CoverFormState {
   if (!setup) return emptyForm;
   return {
@@ -246,11 +231,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     contentSha256: string;
   } | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
-  const [wrapPreview, setWrapPreview] = useState<{
-    path: string;
-    revision: string;
-    edgesPath: string | null;
-  } | null>(null);
   const [error, setError] = useState<CoverPanelFailure | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [detectedPageCount, setDetectedPageCount] = useState<number | null>(null);
@@ -291,7 +271,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     applyPanel(result.data);
     syncVariables(result.data);
     setPreview(storedPreview(result.data));
-    setWrapPreview(storedWrapPreview(result.data));
   }, [applyPanel, bookPath, fail, profile, syncVariables]);
 
   useEffect(() => {
@@ -314,7 +293,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
   const update = <K extends keyof CoverFormState>(field: K, value: CoverFormState[K]) => {
     setForm((previous) => ({ ...previous, [field]: value }));
     setSetupDirty(true);
-    setWrapPreview(null);
   };
 
   const openVariablesFile = async () => {
@@ -337,7 +315,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     }
     applyPanel(result.data);
     setPreview(null);
-    setWrapPreview(null);
     setAdoption("preview");
     toast.success(t("cover.toasts.designAssociated"));
   };
@@ -375,7 +352,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     }
     applyPanel(result.data);
     setPreview(null);
-    setWrapPreview(null);
     setAdoption("preview");
     toast.success(t(ARTWORK_COPY[slot].setToast));
   };
@@ -393,7 +369,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     }
     applyPanel(result.data);
     setPreview(null);
-    setWrapPreview(null);
     setAdoption("preview");
     toast.success(t("cover.artwork.removed"));
   };
@@ -493,37 +468,8 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
     setDetectedPageCount(result.data);
     if (result.data != null) {
       setForm((previous) => ({ ...previous, pageCount: String(result.data) }));
-      setWrapPreview(null);
     } else {
       toast.info(t("cover.setup.pageCountMissing"));
-    }
-  };
-
-  const previewWrap = async () => {
-    setError(null);
-    setBusy("preview-wrap");
-    const result = await commands.coverPreviewWrap(bookPath, pageCountValue(), profile);
-    setBusy(null);
-    if (result.status === "error") {
-      fail(result.error);
-      return;
-    }
-    setDetectedPageCount(result.data.detected_page_count);
-    setForm((previous) => ({
-      ...previous,
-      pageCount: String(result.data.page_count),
-    }));
-    setWrapPreview({
-      path: result.data.path,
-      revision: result.data.revision,
-      edgesPath: result.data.printed_edges_path ?? null,
-    });
-    if (result.data.printed_edges_error) {
-      toast.warning(
-        t("cover.toasts.printedEdgesFailed", {
-          message: result.data.printed_edges_error,
-        })
-      );
     }
   };
 
@@ -537,7 +483,7 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
       return;
     }
     applyPanel(result.data.panel);
-    toast.success(t("cover.toasts.exported"));
+    toast.success(t("cover.toasts.generated"));
     if (result.data.printed_edges_error) {
       toast.warning(
         t("cover.toasts.printedEdgesFailed", {
@@ -699,7 +645,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
           disabled={busy !== null}
           onChange={(event) => {
             const selected = profiles.find((item) => item.profile === event.target.value);
-            setWrapPreview(null);
             setError(null);
             setForm(emptyForm);
             setDetectedPageCount(null);
@@ -978,26 +923,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
         {profile && <div className="flex flex-wrap gap-2">
           <Button
             type="button"
-            variant="outline"
-            size="sm"
-            data-testid="cover-wrap-preview"
-            aria-busy={busy === "preview-wrap"}
-            onClick={previewWrap}
-            disabled={busy !== null || !panel?.setup || setupDirty || variablesDirty}
-          >
-            {busy === "preview-wrap" && (
-              <LoaderCircle
-                aria-hidden="true"
-                data-testid="cover-wrap-preview-spinner"
-                className="size-4 motion-safe:animate-spin"
-              />
-            )}
-            {busy === "preview-wrap"
-              ? t("cover.preview.renderingWrap")
-              : t("cover.wrap.preview")}
-          </Button>
-          <Button
-            type="button"
             size="sm"
             data-testid="cover-wrap-export"
             aria-busy={busy === "export"}
@@ -1011,20 +936,9 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
                 className="size-4 motion-safe:animate-spin"
               />
             )}
-            {busy === "export" ? t("cover.wrap.exporting") : t("cover.wrap.export")}
+            {busy === "export" ? t("cover.wrap.generating") : t("cover.wrap.generate")}
           </Button>
         </div>}
-        {profile && busy === "preview-wrap" && (
-          <p
-            className="flex items-center gap-2 text-sm text-muted-foreground"
-            data-testid="cover-wrap-preview-loading"
-            role="status"
-            aria-live="polite"
-          >
-            <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
-            <span>{t("cover.preview.wait")}</span>
-          </p>
-        )}
         {profile && busy === "export" && (
           <p
             className="flex items-center gap-2 text-sm text-muted-foreground"
@@ -1035,37 +949,6 @@ export function CoverPanel({ bookPath, onAdopted }: CoverPanelProps) {
             <LoaderCircle aria-hidden="true" className="size-4 motion-safe:animate-spin" />
             <span>{t("cover.preview.wait")}</span>
           </p>
-        )}
-        {wrapPreview && (
-          <div
-            className="flex flex-wrap items-center gap-2 text-sm"
-            data-testid="cover-wrap-preview-result"
-            data-path={wrapPreview.path}
-          >
-            <span>{t("cover.wrap.previewReady")}</span>
-            <Button
-              type="button"
-              variant="link"
-              size="sm"
-              className="h-auto px-0 text-sky-300 hover:text-sky-200"
-              data-testid="cover-open-wrap-preview"
-              onClick={() => void commands.openFile(wrapPreview.path)}
-            >
-              {t("cover.wrap.openPreview")}
-            </Button>
-            {wrapPreview.edgesPath && (
-              <Button
-                type="button"
-                variant="link"
-                size="sm"
-                className="h-auto px-0 text-sky-300 hover:text-sky-200"
-                data-testid="cover-open-printed-edges-preview"
-                onClick={() => void commands.openFile(wrapPreview.edgesPath!)}
-              >
-                {t("cover.printedEdges.openPreview")}
-              </Button>
-            )}
-          </div>
         )}
         <div
           className="space-y-2 rounded border bg-background/40 p-3 text-sm"

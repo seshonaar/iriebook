@@ -79,11 +79,9 @@ fn write_metadata(folder: &Path, language: &str) {
 }
 
 fn compute(fixture: &Fixture, force: bool) -> Result<AnalysisResponse, String> {
-    fixture.service.get_or_compute(
-        &fixture.book_path,
-        &fixture.library,
-        force,
-    )
+    fixture
+        .service
+        .get_or_compute(&fixture.book_path, &fixture.library, force)
 }
 
 #[test]

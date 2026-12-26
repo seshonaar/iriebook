@@ -147,7 +147,6 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             cover::cover_profile_page_count,
             cover::cover_preview_front,
             cover::cover_adopt_front,
-            cover::cover_preview_wrap,
             cover::cover_export_wrap,
             // Content images: catalog and mutations for a book's images/ folder
             content_images::content_images_state,

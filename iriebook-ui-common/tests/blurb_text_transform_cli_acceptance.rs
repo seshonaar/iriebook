@@ -5,7 +5,7 @@
 //! extracted text and styled runs. Also verifies nested restore, combination
 //! with colour/size/bold, that transform-only spans add no styling, that the
 //! master design is unchanged, and that malformed text-transform markup fails
-//! with its paragraph number while preserving the last good preview.
+//! with its paragraph number while preserving the last good export.
 //!
 //! Run:
 //! ```text
@@ -14,10 +14,9 @@
 //!   -- --ignored --test-threads=1
 //! ```
 
-use iriebook::resource_access::cover_store::cover_root;
 use iriebook_ui_common::cover_composition::production_workflow;
 use iriebook_ui_common::cover_panel::{
-    CoverPanelFailure, CoverSetupInput, associate_design, preview_front, preview_wrap, save_setup,
+    CoverPanelFailure, CoverSetupInput, associate_design, export_wrap, preview_front, save_setup,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -84,6 +83,14 @@ fn prepared_book(workspace: &Path) -> (PathBuf, PathBuf) {
 
 fn with_blurb(folder: &Path, blurb: &str) {
     fs::write(folder.join("blurb.md"), blurb).unwrap();
+}
+
+fn export_wrap_pdf(
+    workflow: &iriebook::managers::cover_workflow::CoverWorkflow,
+    manuscript: &Path,
+) -> PathBuf {
+    let exported = export_wrap(workflow, manuscript, 320).expect("wrap export should render");
+    PathBuf::from(exported.panel.last_export.expect("wrap export record").path)
 }
 
 fn keep_evidence(path: &Path, name: &str) {
@@ -271,10 +278,9 @@ fn real_cli_wrap_renders_transformed_case_nested_restore_and_combined_styles() {
         "front render must not modify the master design"
     );
 
-    let wrap = preview_wrap(&workflow, &manuscript, 320).unwrap();
-    let wrap_path = PathBuf::from(&wrap.path);
-    assert!(wrap_path.is_file(), "wrap preview PDF missing");
-    keep_evidence(&wrap_path, "wrap-preview.pdf");
+    let wrap_path = export_wrap_pdf(&workflow, &manuscript);
+    assert!(wrap_path.is_file(), "wrap export PDF missing");
+    keep_evidence(&wrap_path, "wrap.pdf");
     assert_eq!(
         fs::read(&master).unwrap(),
         master_before,
@@ -353,7 +359,7 @@ fn real_cli_wrap_renders_transformed_case_nested_restore_and_combined_styles() {
 
 #[test]
 #[ignore = "requires designcraft-cli, poppler, starter fonts, and COVER_DESIGN_FIXTURE_DIR artwork"]
-fn malformed_text_transform_fails_with_paragraph_and_preserves_last_good_preview() {
+fn malformed_text_transform_fails_with_paragraph_and_preserves_last_good_export() {
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path();
     let (folder, manuscript) = prepared_book(workspace);
@@ -362,9 +368,8 @@ fn malformed_text_transform_fails_with_paragraph_and_preserves_last_good_preview
         "[left] Good first paragraph\n[left] Good second paragraph",
     );
     let workflow = production_workflow(workspace);
-    let first = preview_wrap(&workflow, &manuscript, 320).unwrap();
-    let preview_pdf = PathBuf::from(&first.path);
-    let original_bytes = fs::read(&preview_pdf).unwrap();
+    let export_pdf = export_wrap_pdf(&workflow, &manuscript);
+    let original_bytes = fs::read(&export_pdf).unwrap();
     let master = workspace.join("designs/fresh-starter.designcraft");
     let master_before = fs::read(&master).unwrap();
 
@@ -372,12 +377,12 @@ fn malformed_text_transform_fails_with_paragraph_and_preserves_last_good_preview
         &folder,
         "[left] A fine paragraph.\n[left] <span style=\"text-transform: shout\">bad case</span>.",
     );
-    let failure = preview_wrap(&workflow, &manuscript, 320).unwrap_err();
+    let failure = export_wrap(&workflow, &manuscript, 320).unwrap_err();
     assert_blurb_error(&failure, "paragraph 2", "text-transform");
     assert_eq!(
-        fs::read(&preview_pdf).unwrap(),
+        fs::read(&export_pdf).unwrap(),
         original_bytes,
-        "a rejected render must not replace the last good preview"
+        "a rejected render must not replace the last good export"
     );
     assert_eq!(fs::read(&master).unwrap(), master_before);
 
@@ -389,17 +394,12 @@ fn malformed_text_transform_fails_with_paragraph_and_preserves_last_good_preview
         "[left] A fine paragraph.\n[left] <span style=\"text-transform: uppercase; \
          text-transform: lowercase\">repeated case</span>.",
     );
-    let failure = preview_wrap(&workflow, &manuscript, 320).unwrap_err();
+    let failure = export_wrap(&workflow, &manuscript, 320).unwrap_err();
     assert_blurb_error(&failure, "paragraph 2", "repeats");
     assert_eq!(
-        fs::read(&preview_pdf).unwrap(),
+        fs::read(&export_pdf).unwrap(),
         original_bytes,
-        "repeated text-transform must not replace the last good preview"
-    );
-
-    assert!(
-        !cover_root(&manuscript).join("exports/wrap.pdf").exists(),
-        "malformed text-transform markup must not export a wrap"
+        "repeated text-transform must not replace the last good export"
     );
     assert_eq!(fs::read(&master).unwrap(), master_before);
 }

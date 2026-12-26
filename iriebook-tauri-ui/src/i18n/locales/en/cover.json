@@ -23,7 +23,6 @@
   "retry": "Retry",
   "preview": {
     "renderingFront": "Generating cover…",
-    "renderingWrap": "Generating wrap…",
     "wait": "The renderer is working — this can take a moment."
   },
   "setup": {
@@ -72,11 +71,8 @@
   },
   "wrap": {
     "title": "Paperback wrap",
-    "preview": "Generate wrap",
-    "previewReady": "Wrap generated.",
-    "openPreview": "Open wrap",
-    "export": "Export wrap",
-    "exporting": "Exporting wrap…"
+    "generate": "Generate wrap",
+    "generating": "Generating wrap…"
   },
   "exportState": {
     "never_exported": "Never exported",
@@ -97,9 +93,9 @@
   "toasts": {
     "setupSaved": "Cover print setup saved.",
     "adopted": "Ebook cover adopted.",
-    "exported": "Wrap export completed.",
+    "generated": "Wrap generated.",
     "designAssociated": "Cover design selected.",
-    "printedEdgesFailed": "Wrap exported, but the printed edges failed: {{message}}"
+    "printedEdgesFailed": "Wrap generated, but the printed edges failed: {{message}}"
   },
   "design": {
     "label": "Cover design",
@@ -214,7 +210,6 @@
   },
   "printedEdges": {
     "title": "Printed edges",
-    "open": "Open printed edges",
-    "openPreview": "Open edges proof"
+    "open": "Open printed edges"
   }
 }

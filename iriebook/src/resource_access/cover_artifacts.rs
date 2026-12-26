@@ -19,10 +19,8 @@ pub fn export_dir(book_path: &Path) -> Result<PathBuf, IrieBookError> {
 pub fn profile_wrap_dir(
     book_path: &Path,
     profile: crate::utilities::types::PdfPageProfile,
-    preview: bool,
 ) -> Result<PathBuf, IrieBookError> {
-    let category = if preview { "previews" } else { "exports" };
-    prepare_dir(book_path, &format!("{category}/{}", profile.path_key()))
+    prepare_dir(book_path, &format!("exports/{}", profile.path_key()))
 }
 
 fn prepare_dir(book_path: &Path, name: &str) -> Result<PathBuf, IrieBookError> {

@@ -5,7 +5,7 @@
 //! color, named colors, nested inheritance, emphasis combination, and point
 //! sizes actually render; the master design bytes stay unchanged on front and
 //! wrap renders (transient swatches live only in the staged render). Malformed
-//! span markup fails with the paragraph number and leaves the last good preview
+//! span markup fails with the paragraph number and leaves the last good export
 //! intact. Ignored by default because it needs `designcraft-cli`, poppler tools,
 //! starter fonts, and the generated fixtures:
 //!
@@ -15,10 +15,9 @@
 //!   -- --ignored --test-threads=1
 //! ```
 
-use iriebook::resource_access::cover_store::cover_root;
 use iriebook_ui_common::cover_composition::production_workflow;
 use iriebook_ui_common::cover_panel::{
-    CoverPanelFailure, CoverSetupInput, associate_design, preview_front, preview_wrap, save_setup,
+    CoverPanelFailure, CoverSetupInput, associate_design, export_wrap, preview_front, save_setup,
 };
 use std::collections::BTreeMap;
 use std::fs;
@@ -85,6 +84,14 @@ fn prepared_book(workspace: &Path) -> (PathBuf, PathBuf) {
 
 fn with_blurb(folder: &Path, blurb: &str) {
     fs::write(folder.join("blurb.md"), blurb).unwrap();
+}
+
+fn export_wrap_pdf(
+    workflow: &iriebook::managers::cover_workflow::CoverWorkflow,
+    manuscript: &Path,
+) -> PathBuf {
+    let exported = export_wrap(workflow, manuscript, 320).expect("wrap export should render");
+    PathBuf::from(exported.panel.last_export.expect("wrap export record").path)
 }
 
 fn keep_evidence(path: &Path, name: &str) {
@@ -287,10 +294,9 @@ fn real_cli_front_and_wrap_render_blurb_color_and_size_without_master_swatches()
         "front render must not modify the master design"
     );
 
-    let wrap = preview_wrap(&workflow, &manuscript, 320).unwrap();
-    let wrap_path = PathBuf::from(&wrap.path);
-    assert!(wrap_path.is_file(), "wrap preview PDF missing");
-    keep_evidence(&wrap_path, "wrap-preview.pdf");
+    let wrap_path = export_wrap_pdf(&workflow, &manuscript);
+    assert!(wrap_path.is_file(), "wrap export PDF missing");
+    keep_evidence(&wrap_path, "wrap.pdf");
     assert_eq!(
         fs::read(&master).unwrap(),
         master_before,
@@ -388,19 +394,18 @@ fn real_cli_front_and_wrap_render_blurb_color_and_size_without_master_swatches()
 
 #[test]
 #[ignore = "requires designcraft-cli, poppler, starter fonts, and COVER_DESIGN_FIXTURE_DIR artwork"]
-fn malformed_blurb_span_fails_with_paragraph_number_and_writes_no_artifacts() {
+fn malformed_blurb_span_fails_with_paragraph_number_and_keeps_last_good_export() {
     let root = tempfile::tempdir().unwrap();
     let workspace = root.path();
     let (folder, manuscript) = prepared_book(workspace);
-    // Seed one good preview first, then verify malformed markup does not replace it.
+    // Seed one good export first, then verify malformed markup does not replace it.
     with_blurb(
         &folder,
         "[left] Good first paragraph\n[left] Good second paragraph",
     );
     let workflow = production_workflow(workspace);
-    let first = preview_wrap(&workflow, &manuscript, 320).unwrap();
-    let preview_pdf = PathBuf::from(&first.path);
-    let original_bytes = fs::read(&preview_pdf).unwrap();
+    let export_pdf = export_wrap_pdf(&workflow, &manuscript);
+    let original_bytes = fs::read(&export_pdf).unwrap();
     let master = workspace.join("designs/fresh-starter.designcraft");
     let master_before = fs::read(&master).unwrap();
 
@@ -408,12 +413,12 @@ fn malformed_blurb_span_fails_with_paragraph_number_and_writes_no_artifacts() {
         &folder,
         "[left] A fine paragraph.\n[left] <span style=\"color: #12345\">bad token</span>.",
     );
-    let failure = preview_wrap(&workflow, &manuscript, 320).unwrap_err();
+    let failure = export_wrap(&workflow, &manuscript, 320).unwrap_err();
     assert_blurb_error(&failure, "paragraph 2", "color");
     assert_eq!(
-        fs::read(&preview_pdf).unwrap(),
+        fs::read(&export_pdf).unwrap(),
         original_bytes,
-        "a rejected render must not replace the last good preview"
+        "a rejected render must not replace the last good export"
     );
     assert_eq!(fs::read(&master).unwrap(), master_before);
 
@@ -424,12 +429,12 @@ fn malformed_blurb_span_fails_with_paragraph_number_and_writes_no_artifacts() {
         &folder,
         "[left] A fine paragraph.\n[left] <span style=\"font-size: 12px\">bad size</span>.",
     );
-    let failure = preview_wrap(&workflow, &manuscript, 320).unwrap_err();
+    let failure = export_wrap(&workflow, &manuscript, 320).unwrap_err();
     assert_blurb_error(&failure, "paragraph 2", "pt");
-
-    assert!(
-        !cover_root(&manuscript).join("exports/wrap.pdf").exists(),
-        "malformed span markup must not export a wrap"
+    assert_eq!(
+        fs::read(&export_pdf).unwrap(),
+        original_bytes,
+        "malformed span markup must not replace the last good export"
     );
     assert_eq!(fs::read(&master).unwrap(), master_before);
 }

@@ -243,11 +243,6 @@ pub struct CoverPanelState {
     /// operator sees when the preview was rendered in an earlier session.
     pub preview_content_sha256: Option<String>,
     pub preview_stale: bool,
-    /// Last wrap preview PDF for the selected profile, when present on disk.
-    pub wrap_preview_path: Option<String>,
-    pub wrap_preview_revision: Option<String>,
-    /// Disposable edge proof written by "Generate wrap", when present on disk.
-    pub wrap_edges_preview_path: Option<String>,
     /// Freshness of `printed_edges.pdf` for the selected setup.
     pub printed_edges_state: String,
     /// Absolute path of the edge PDF when it exists on disk.
@@ -290,22 +285,6 @@ pub struct CoverPreviewView {
     pub design_sha256: String,
     pub content_sha256: String,
     pub revision: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
-pub struct CoverWrapPreviewView {
-    pub path: String,
-    pub revision: String,
-    /// Disposable edge proof written by the same "Generate wrap" run, when the
-    /// book had a full wrap and all three edge pictures.
-    pub printed_edges_path: Option<String>,
-    /// Set when the edge proof was requested but could not be produced.
-    pub printed_edges_error: Option<String>,
-    /// Effective count the preview was rendered with (the profile PDF wins).
-    pub page_count: u32,
-    /// Count read from the profile PDF; `None` when the typed fallback was used.
-    /// This is the marker the panel uses for the read-only "detected" state.
-    pub detected_page_count: Option<u32>,
 }
 
 pub use crate::cover_composition::production_workflow;
@@ -559,22 +538,6 @@ fn panel_state_for(
         }
         (true, None) => true,
     };
-    let wrap_preview_dir = match profile {
-        Some(profile) => cover_root(book_path)
-            .join("previews")
-            .join(profile.path_key()),
-        None => cover_root(book_path).join("previews"),
-    };
-    let wrap_preview = wrap_preview_dir.join("wrap-preview.pdf");
-    let wrap_preview_path = wrap_preview.is_file().then(|| path_string(&wrap_preview));
-    let wrap_preview_revision = wrap_preview_path.as_ref().map(|_| {
-        cover_artifacts::preview_revision(&wrap_preview).unwrap_or_else(|_| "0".to_string())
-    });
-    let wrap_edges_preview = wrap_preview_dir.join("printed-edges-preview.pdf");
-    let wrap_edges_preview_path = wrap_edges_preview
-        .is_file()
-        .then(|| path_string(&wrap_edges_preview));
-
     Ok(CoverPanelState {
         design,
         artwork: artwork_view(book_path),
@@ -594,9 +557,6 @@ fn panel_state_for(
         preview_revision,
         preview_content_sha256,
         preview_stale,
-        wrap_preview_path,
-        wrap_preview_revision,
-        wrap_edges_preview_path,
         printed_edges_state: printed_edges_state.as_str().to_string(),
         printed_edges_path,
     })
@@ -842,33 +802,6 @@ pub fn adopt_front(
         .map_err(|_| CoverPanelFailure::new("resource_failure", "cover cache is unavailable"))?
         .refresh_cover(&cover_path);
     panel_state(book_path, workflow.workspace())
-}
-
-pub fn preview_wrap(
-    workflow: &CoverWorkflow,
-    book_path: &Path,
-    page_count: u32,
-) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
-    preview_wrap_for(workflow, book_path, page_count, None)
-}
-
-pub fn preview_wrap_for(
-    workflow: &CoverWorkflow,
-    book_path: &Path,
-    page_count: u32,
-    profile: Option<PdfPageProfile>,
-) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
-    let (page_count, detected_page_count) = page_count_for_render(book_path, profile, page_count);
-    let merge = wrap_merge_fields(book_path, profile)?;
-    let preview = workflow.preview_wrap_for(book_path, &merge, Some(page_count), profile)?;
-    Ok(CoverWrapPreviewView {
-        revision: cover_artifacts::preview_revision(&preview.path).map_err(resource_failure)?,
-        path: path_string(&preview.path),
-        printed_edges_path: preview.printed_edges.as_deref().map(path_string),
-        printed_edges_error: preview.printed_edges_error,
-        page_count,
-        detected_page_count,
-    })
 }
 
 pub fn export_wrap(

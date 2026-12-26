@@ -45,9 +45,7 @@ use iriebook::utilities::cover_starter;
 use iriebook::utilities::hash::sha256_hex_bytes;
 use iriebook_ui_common::cover_composition::production_workflow;
 use iriebook_ui_common::cover_designs_panel::{designs_state, reset_design};
-use iriebook_ui_common::cover_panel::{
-    CoverSetupInput, associate_design, preview_wrap, save_setup,
-};
+use iriebook_ui_common::cover_panel::{CoverSetupInput, associate_design, export_wrap, save_setup};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -148,17 +146,18 @@ fn render_wrap(
     let workflow = workflow_for(workspace);
     associate_design(&workflow, &book, design).unwrap();
     save_setup(&book, workspace, &setup_input()).unwrap();
-    let preview = preview_wrap(&workflow, &book, 320).unwrap();
+    let exported = export_wrap(&workflow, &book, 320).unwrap();
+    let wrap_path = PathBuf::from(exported.panel.last_export.expect("wrap export record").path);
 
     let evidence = std::env::var_os("COVER_VOLUME_TITLE_EVIDENCE").map(PathBuf::from);
     let pdf = match &evidence {
         Some(directory) => {
             fs::create_dir_all(directory).unwrap();
             let kept = directory.join(format!("{tag}.pdf"));
-            fs::copy(&preview.path, &kept).unwrap();
+            fs::copy(&wrap_path, &kept).unwrap();
             kept
         }
-        None => PathBuf::from(&preview.path),
+        None => wrap_path,
     };
     (pdf, folder)
 }

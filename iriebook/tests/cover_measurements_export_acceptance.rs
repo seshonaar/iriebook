@@ -358,7 +358,7 @@ fn assert_geometry_matches_report_and_pdf(
 }
 
 #[test]
-fn real_legacy_export_writes_measurements_matching_pdf_and_preview_or_failure_preserves_it() {
+fn real_legacy_export_writes_measurements_matching_pdf_and_failure_preserves_it() {
     let real = associated_book();
     let book = &real.book;
     write_front_artwork(book.parent().unwrap());
@@ -373,15 +373,8 @@ fn real_legacy_export_writes_measurements_matching_pdf_and_preview_or_failure_pr
     setup.use_front_artwork_on_wrap = true;
     save_legacy_setup(book, setup);
     let export_merge = merge("Synthetic Printed Title");
-
-    // Preview only: never writes the measurement sidecar.
-    real.workflow
-        .preview_wrap(book, &export_merge, Some(320))
-        .expect("first preview should render with real designcraft-cli");
     let sidecar = cover_root(book).join("exports/wrap-measurements.txt");
     let wrap_pdf = cover_root(book).join("exports/wrap.pdf");
-    assert!(!sidecar.exists(), "preview must not create measurements");
-    assert!(!wrap_pdf.exists(), "preview must not create wrap.pdf");
 
     let export = real
         .workflow
@@ -506,28 +499,7 @@ fn real_legacy_export_writes_measurements_matching_pdf_and_preview_or_failure_pr
     let wrap_bytes = fs::read(&wrap_pdf).unwrap();
     assert_no_html_artifacts(book.parent().unwrap());
 
-    // A failed preview leaves both export artifacts untouched too.
-    let failing_preview_merge = merge("Failed Preview").with_isbn("not-an-isbn");
-    let preview_error = real
-        .workflow
-        .preview_wrap(book, &failing_preview_merge, Some(410))
-        .expect_err("invalid ISBN preview must fail");
-    assert!(
-        preview_error.to_string().to_lowercase().contains("isbn"),
-        "unexpected preview failure: {preview_error}"
-    );
-    assert_eq!(fs::read(&sidecar).unwrap(), sidecar_bytes);
-    assert_eq!(fs::read(&wrap_pdf).unwrap(), wrap_bytes);
-
-    // A later preview of a changed page count/merge leaves both export artifacts untouched.
-    let preview_merge = CoverMergeFields::new("Preview Only", "Another Author");
-    real.workflow
-        .preview_wrap(book, &preview_merge, Some(410))
-        .expect("preview after export should render");
-    assert_eq!(fs::read(&sidecar).unwrap(), sidecar_bytes);
-    assert_eq!(fs::read(&wrap_pdf).unwrap(), wrap_bytes);
-
-    // A failed export (invalid ISBN fails before rendering) also leaves both untouched.
+    // A failed export (invalid ISBN fails before rendering) leaves both untouched.
     let failing_merge = merge("Failed Export").with_isbn("not-an-isbn");
     let error = real
         .workflow
@@ -567,26 +539,9 @@ fn real_profile_export_writes_profile_measurements_with_optional_printed_edges()
     let setup = print_defaults::for_profile(profile, Some(400));
     save_profile_wrap(book, profile, setup.clone(), Some(400)).unwrap();
     let export_merge = merge("Profile Printed Title");
-
-    real.workflow
-        .preview_wrap_for(book, &export_merge, Some(400), Some(profile))
-        .expect("profile preview should render");
     let profile_dir = cover_root(book).join("exports/bookbite");
     let sidecar = profile_dir.join("wrap-measurements.txt");
     let wrap_pdf = profile_dir.join("wrap.pdf");
-    assert!(
-        !sidecar.exists(),
-        "profile preview must not create measurements"
-    );
-    assert!(
-        !wrap_pdf.exists(),
-        "profile preview must not create wrap.pdf"
-    );
-    assert!(
-        !cover_root(book)
-            .join("exports/wrap-measurements.txt")
-            .exists()
-    );
 
     let export = real
         .workflow

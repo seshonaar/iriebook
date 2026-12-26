@@ -27,8 +27,8 @@ use iriebook_ui_common::cover_designs_panel::{
 };
 use iriebook_ui_common::cover_panel::{
     CoverPanelFailure, CoverPanelState, CoverSetupInput, adopt_approved_front, associate_design,
-    export_profile_wrap, export_wrap, panel_state, preview_front, preview_wrap,
-    profile_panel_state, save_profile_setup, save_setup,
+    export_profile_wrap, export_wrap, panel_state, preview_front, profile_panel_state,
+    save_profile_setup, save_setup,
 };
 use iriebook_ui_common::managers::book_ui::BookUIManager;
 use std::fs;
@@ -54,8 +54,6 @@ fn fixture(name: &str) -> PathBuf {
 fn workflow_for(workspace: &Path) -> CoverWorkflow {
     production_workflow(workspace)
 }
-
-
 
 fn design_path(workspace: &Path, name: &str) -> PathBuf {
     workspace
@@ -101,10 +99,6 @@ fn book_folder(workspace: &Path, name: &str) -> PathBuf {
 fn manuscript(folder: &Path) -> PathBuf {
     folder.join("manuscript.md")
 }
-
-
-
-
 
 fn base_input(page_count: &str) -> CoverSetupInput {
     CoverSetupInput {
@@ -160,14 +154,6 @@ fn design_row<'a>(
         })
 }
 
-
-
-
-
-
-
-
-
 fn validate_pdf(path: &Path) {
     let output = Command::new("designcraft-cli")
         .args(["validate-pdf", &path.to_string_lossy(), "--standard", "x1a"])
@@ -220,8 +206,6 @@ fn expected_media(profile: PdfPageProfile, bleed_mm: f64, spine_width_mm: f64) -
     )
 }
 
-
-
 fn no_design_copied_under_book(folder: &Path) {
     let mut stack = vec![folder.to_path_buf()];
     while let Some(directory) = stack.pop() {
@@ -241,7 +225,6 @@ fn no_design_copied_under_book(folder: &Path) {
 }
 
 // ---- A. Library and workspace ------------------------------------------------
-
 
 fn assert_used_by(
     row: &iriebook_ui_common::cover_designs_panel::CoverDesignRow,
@@ -419,14 +402,8 @@ fn l3_library_names_are_unique() {
 
     let second = duplicate_design(workspace, "irie", "noir").unwrap();
     assert_eq!(design_row(&second, "noir").name, "noir");
-    assert_code(
-        duplicate_design(workspace, "irie", "noir"),
-        "design_exists",
-    );
-    assert_code(
-        rename_design(workspace, "irie", "noir"),
-        "design_exists",
-    );
+    assert_code(duplicate_design(workspace, "irie", "noir"), "design_exists");
+    assert_code(rename_design(workspace, "irie", "noir"), "design_exists");
     assert_eq!(sha_file(&design_path(workspace, "irie")), digest);
 }
 
@@ -441,10 +418,7 @@ fn l4_rename_and_delete_guarded_while_a_book_names_the_design() {
     let workflow = workflow_for(workspace);
     associate_design(&workflow, &manuscript(&folder), &name).unwrap();
 
-    assert_code(
-        rename_design(workspace, &name, "renamed"),
-        "design_in_use",
-    );
+    assert_code(rename_design(workspace, &name, "renamed"), "design_in_use");
     assert_code(delete_design(workspace, &name), "design_in_use");
     assert!(design_path(workspace, &name).is_file());
 
@@ -547,7 +521,7 @@ fn l7_usage_scan_reports_the_naming_books_only() {
     let workflow = workflow_for(workspace);
     for name in ["book-a", "book-b"] {
         let folder = book_folder(workspace, name);
-            associate_design(&workflow, &manuscript(&folder), &a).unwrap();
+        associate_design(&workflow, &manuscript(&folder), &a).unwrap();
     }
     let third = book_folder(workspace, "book-c");
     associate_design(&workflow, &manuscript(&third), "other").unwrap();
@@ -560,8 +534,6 @@ fn l7_usage_scan_reports_the_naming_books_only() {
 }
 
 // ---- B. Slots and artwork ----------------------------------------------------
-
-
 
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
@@ -578,13 +550,7 @@ fn f1_a_design_edit_stales_the_epub_preview() {
     assert_eq!(design_of(&state).sha256, original);
 
     let manager = Arc::new(Mutex::new(BookUIManager::new(true)));
-    adopt_approved_front(
-        &workflow,
-        &manager,
-        &book,
-        &preview.content_sha256,
-    )
-    .unwrap();
+    adopt_approved_front(&workflow, &manager, &book, &preview.content_sha256).unwrap();
     let adopted = panel_state(&book, workspace).unwrap();
     assert_eq!(
         design_of(&adopted).sha256,
@@ -604,11 +570,7 @@ fn f1_a_design_edit_stales_the_epub_preview() {
 
     let fresh = preview_front(&workflow, &book).unwrap();
     assert_eq!(fresh.design_sha256, edited);
-    assert!(
-        !panel_state(&book, workspace)
-            .unwrap()
-            .preview_stale
-    );
+    assert!(!panel_state(&book, workspace).unwrap().preview_stale);
 }
 
 #[test]
@@ -790,11 +752,7 @@ fn f5_metadata_and_settings_freshness_carry_forward() {
     let workflow = workflow_for(workspace);
     let book = manuscript(&folder);
     let cover_yaml = folder.join("cover.yaml");
-    let state = || {
-        panel_state(&book, workspace)
-            .unwrap()
-            .export_state
-    };
+    let state = || panel_state(&book, workspace).unwrap().export_state;
 
     fs::write(&cover_yaml, "Tagline: Night\n").unwrap();
     save_setup(&book, workspace, &base_input("320")).unwrap();
@@ -856,23 +814,13 @@ fn f6_one_design_edit_reaches_every_naming_book() {
 
     edit_design(workspace, &name);
     for book in &books {
-        assert!(
-            panel_state(book, workspace)
-                .unwrap()
-                .preview_stale
-        );
+        assert!(panel_state(book, workspace).unwrap().preview_stale);
     }
 
     preview_front(&workflow, &books[0]).unwrap();
+    assert!(!panel_state(&books[0], workspace).unwrap().preview_stale);
     assert!(
-        !panel_state(&books[0], workspace)
-            .unwrap()
-            .preview_stale
-    );
-    assert!(
-        panel_state(&books[1], workspace)
-            .unwrap()
-            .preview_stale,
+        panel_state(&books[1], workspace).unwrap().preview_stale,
         "re-rendering one book must not refresh another"
     );
 
@@ -984,7 +932,6 @@ fn assert_association_refused(fixture_name: &str) {
     );
 }
 
-
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn s1a_missing_slots_are_refused_at_association() {
@@ -1032,12 +979,7 @@ fn s2_both_slots_substitute_absolute_book_paths() {
     give_wrap_art(&folder);
     let workflow = workflow_for(workspace);
     associate_design(&workflow, &manuscript(&folder), &name).unwrap();
-    save_setup(
-        &manuscript(&folder),
-        workspace,
-        &base_input("320"),
-    )
-    .unwrap();
+    save_setup(&manuscript(&folder), workspace, &base_input("320")).unwrap();
 
     let preview = preview_front(&workflow, &manuscript(&folder)).unwrap();
     assert_eq!((preview.width_px, preview.height_px), (864, 1296));
@@ -1050,8 +992,9 @@ fn s2_both_slots_substitute_absolute_book_paths() {
 
     // Default full-only wrap: the wrap picture fills both halves, so its own
     // green front region shows and the book front artwork is not sent.
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    let raster = rasterize(Path::new(&wrap.path), &root.path().join("wrap-s2-full"));
+    let wrap = export_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    let wrap_path = wrap.panel.last_export.expect("wrap export").path;
+    let raster = rasterize(Path::new(&wrap_path), &root.path().join("wrap-s2-full"));
     let back = sample_rgb(&raster, 100, 300);
     let full_only_front = sample_rgb(&raster, 800, 300);
     assert!(
@@ -1071,8 +1014,9 @@ fn s2_both_slots_substitute_absolute_book_paths() {
     let mut dual = base_input("320");
     dual.use_front_artwork_on_wrap = true;
     save_setup(&manuscript(&folder), workspace, &dual).unwrap();
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    let raster = rasterize(Path::new(&wrap.path), &root.path().join("wrap-s2-dual"));
+    let wrap = export_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    let wrap_path = wrap.panel.last_export.expect("wrap export").path;
+    let raster = rasterize(Path::new(&wrap_path), &root.path().join("wrap-s2-dual"));
     let magenta = sample_rgb(&raster, 800, 300);
     let red = sample_rgb(&raster, 100, 300);
     assert!(
@@ -1099,15 +1043,11 @@ fn s3_a_blank_slot_stays_blank() {
     give_front_art(&folder); // no cover-wrap.jpg
     let workflow = workflow_for(workspace);
     associate_design(&workflow, &manuscript(&folder), &name).unwrap();
-    save_setup(
-        &manuscript(&folder),
-        workspace,
-        &base_input("320"),
-    )
-    .unwrap();
+    save_setup(&manuscript(&folder), workspace, &base_input("320")).unwrap();
 
-    let wrap = preview_wrap(&workflow, &manuscript(&folder), 320).unwrap();
-    let raster = rasterize(Path::new(&wrap.path), &root.path().join("wrap-s3"));
+    let wrap = export_wrap(&workflow, &manuscript(&folder), 320).unwrap();
+    let wrap_path = wrap.panel.last_export.expect("wrap export").path;
+    let raster = rasterize(Path::new(&wrap_path), &root.path().join("wrap-s3"));
     // The intentional blank is white (no design background in the fixture). The
     // accompanying merge warning is informational; warnings must not be required
     // to be empty.
@@ -1141,20 +1081,12 @@ fn s4_no_artwork_is_refused_before_the_cli_runs() {
     let workflow = workflow_for(workspace);
     associate_design(&workflow, &manuscript(&folder), &name).unwrap();
 
-    let missing_cli = workflow_without_cli(
-        workspace,
-        &root.path().join("no-such-designcraft-cli"),
-    );
+    let missing_cli = workflow_without_cli(workspace, &root.path().join("no-such-designcraft-cli"));
     assert_code(
         preview_front(&missing_cli, &manuscript(&folder)),
         "missing_artwork",
     );
-    save_setup(
-        &manuscript(&folder),
-        workspace,
-        &base_input("320"),
-    )
-    .unwrap();
+    save_setup(&manuscript(&folder), workspace, &base_input("320")).unwrap();
     assert_code(
         export_wrap(&missing_cli, &manuscript(&folder), 320),
         "missing_artwork",
@@ -1192,7 +1124,6 @@ fn s5_a_wrap_only_book_yields_the_front_crop_of_its_full_picture() {
 
 // ---- C. Rendering and freshness ---------------------------------------------
 
-
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn s0_missing_executable_is_distinct_from_invalid_design() {
@@ -1203,10 +1134,7 @@ fn s0_missing_executable_is_distinct_from_invalid_design() {
     give_front_art(&folder);
     give_wrap_art(&folder);
 
-    let fake = workflow_without_cli(
-        workspace,
-        &root.path().join("no-such-designcraft-cli"),
-    );
+    let fake = workflow_without_cli(workspace, &root.path().join("no-such-designcraft-cli"));
     assert_code(
         associate_design(&fake, &manuscript(&folder), &name),
         "missing_executable",

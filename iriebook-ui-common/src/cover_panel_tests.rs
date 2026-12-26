@@ -384,22 +384,10 @@ fn preview_and_adoption_use_the_existing_cover_boundary() {
 }
 
 #[test]
-fn overset_and_wrap_preview_surface_codes_without_recording_an_export() {
+fn wrap_export_surfaces_codes_without_recording_a_blocked_export() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
-
-    let clean = workflow(directory.path(), FakeWrap { warnings: vec![] });
-    let preview = preview_wrap(&clean, &book, 320).unwrap();
-    assert!(Path::new(&preview.path).is_file());
-    assert!(
-        load_cover_state(&book)
-            .unwrap()
-            .unwrap()
-            .receipts
-            .last_export
-            .is_none()
-    );
 
     let blocked = workflow(
         directory.path(),
@@ -1350,39 +1338,6 @@ fn a_preview_record_without_metadata_identity_is_stale() {
     );
 }
 
-#[test]
-fn a_stored_wrap_preview_is_matched_to_its_profile() {
-    use iriebook::utilities::types::PdfPageProfile::{Bookbite, Draft2Digital};
-
-    let directory = TempDir::new().unwrap();
-    let book = book(&directory);
-    save_template_and_setup(&book, &directory);
-    let profile_dir = cover_artifacts::profile_wrap_dir(&book, Draft2Digital, true).unwrap();
-    let path = profile_dir.join("wrap-preview.pdf");
-    std::fs::write(&path, b"pdf").unwrap();
-
-    let matching = profile_panel_state(&book, directory.path(), Draft2Digital).unwrap();
-    assert_eq!(
-        matching.wrap_preview_path.as_deref(),
-        Some(path.to_str().unwrap())
-    );
-    assert!(matching.wrap_preview_revision.is_some());
-    let other = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
-    assert_eq!(other.wrap_preview_path, None);
-
-    let legacy_path = cover_artifacts::preview_dir(&book)
-        .unwrap()
-        .join("wrap-preview.pdf");
-    std::fs::write(&legacy_path, b"legacy").unwrap();
-    let legacy = panel_state(&book, directory.path()).unwrap();
-    assert_eq!(
-        legacy.wrap_preview_path.as_deref(),
-        Some(legacy_path.to_str().unwrap())
-    );
-    let profile_legacy = profile_panel_state(&book, directory.path(), Bookbite).unwrap();
-    assert_eq!(profile_legacy.wrap_preview_path, None);
-}
-
 fn write_profile_isbn(
     directory: &TempDir,
     profile: iriebook::utilities::types::PdfPageProfile,
@@ -1663,10 +1618,6 @@ fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
     write_pdf(&path, 17);
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
-    let preview = preview_wrap_for(&workflow, &book, 320, Some(Bookbite)).unwrap();
-    assert_eq!(preview.page_count, 17);
-    assert_eq!(preview.detected_page_count, Some(17));
-
     let exported = export_profile_wrap(&workflow, &book, Bookbite, 320).unwrap();
     let state = load_cover_state(&book).unwrap().unwrap();
     let snapshot = state.receipts.pdf_profiles[&Bookbite]
@@ -1681,7 +1632,7 @@ fn a_profile_render_prefers_the_generated_pdf_count_over_a_stale_request() {
 }
 
 #[test]
-fn a_profile_preview_without_a_pdf_reports_the_requested_fallback() {
+fn a_profile_export_without_a_pdf_reports_the_requested_fallback() {
     use iriebook::utilities::types::PdfPageProfile::Bookbite;
 
     let directory = TempDir::new().unwrap();
@@ -1690,13 +1641,18 @@ fn a_profile_preview_without_a_pdf_reports_the_requested_fallback() {
     save_profile_setup(&book, directory.path(), Bookbite, &setup_input()).unwrap();
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
-    let preview = preview_wrap_for(&workflow, &book, 320, Some(Bookbite)).unwrap();
+    let exported = export_profile_wrap(&workflow, &book, Bookbite, 320).unwrap();
+    let state = load_cover_state(&book).unwrap().unwrap();
+    let snapshot = state.receipts.pdf_profiles[&Bookbite]
+        .last_export
+        .as_ref()
+        .unwrap()
+        .snapshot
+        .clone();
 
-    assert_eq!(preview.page_count, 320);
-    assert_eq!(
-        preview.detected_page_count, None,
-        "a fallback count must not be labelled as read from the PDF"
-    );
+    assert_eq!(snapshot.page_count, 320);
+    assert_eq!(exported.panel.detected_page_count, None);
+    assert_eq!(exported.panel.setup.unwrap().page_count, Some(320));
 }
 
 #[test]
@@ -1731,7 +1687,7 @@ fn a_regenerated_profile_pdf_makes_the_export_out_of_date_without_saving() {
 }
 
 #[test]
-fn generate_wrap_reports_a_disposable_edge_proof_beside_the_wrap() {
+fn generate_wrap_exports_printed_edges_beside_the_wrap() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
@@ -1745,32 +1701,19 @@ fn generate_wrap_reports_a_disposable_edge_proof_beside_the_wrap() {
     }
     let workflow = workflow_with_ready_edges(directory.path(), FakeWrap { warnings: vec![] });
 
-    let preview = preview_wrap(&workflow, &book, 320).unwrap();
+    let exported = export_wrap(&workflow, &book, 320).unwrap();
 
-    assert!(preview.printed_edges_error.is_none());
-    let proof = preview.printed_edges_path.expect("edge proof rendered");
-    assert!(proof.contains("previews/printed-edges-preview.pdf"));
-    assert!(std::path::Path::new(&proof).is_file());
-
+    assert!(exported.printed_edges_error.is_none());
+    assert!(Path::new(&exported.panel.last_export.as_ref().unwrap().path).is_file());
     let state = panel_state(&book, directory.path()).unwrap();
-    assert_eq!(
-        state.printed_edges_state, "never_exported",
-        "a proof must not be mistaken for the exported artifact"
-    );
-    assert_eq!(
-        state.wrap_edges_preview_path.as_deref(),
-        Some(proof.as_str())
-    );
-    assert!(
-        !directory
-            .path()
-            .join(".iriebook/covers/exports/printed_edges.pdf")
-            .exists()
-    );
+    assert_eq!(state.printed_edges_state, "current");
+    let edges_path = state.printed_edges_path.expect("printed edges exported");
+    assert!(edges_path.ends_with(".iriebook/covers/exports/printed_edges.pdf"));
+    assert!(Path::new(&edges_path).is_file());
 }
 
 #[test]
-fn generate_wrap_reports_an_edge_proof_failure_without_losing_the_wrap() {
+fn generate_wrap_reports_an_edges_failure_without_losing_the_wrap() {
     let directory = TempDir::new().unwrap();
     let book = book(&directory);
     save_template_and_setup(&book, &directory);
@@ -1784,11 +1727,11 @@ fn generate_wrap_reports_an_edge_proof_failure_without_losing_the_wrap() {
     }
     let workflow = workflow(directory.path(), FakeWrap { warnings: vec![] });
 
-    let preview = preview_wrap(&workflow, &book, 320).unwrap();
+    let exported = export_wrap(&workflow, &book, 320).unwrap();
 
-    assert!(std::path::Path::new(&preview.path).is_file());
-    assert!(preview.printed_edges_path.is_none());
-    assert!(preview.printed_edges_error.is_some());
+    assert!(Path::new(&exported.panel.last_export.as_ref().unwrap().path).is_file());
+    assert!(exported.printed_edges_error.is_some());
+    assert_eq!(exported.panel.printed_edges_state, "never_exported");
 }
 
 fn standard_field_inputs() -> Vec<CoverFieldInput> {

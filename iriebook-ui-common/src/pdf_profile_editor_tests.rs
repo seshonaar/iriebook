@@ -52,10 +52,13 @@ fn save_round_trips_the_edited_document() {
     document.render.font_family = "EB Garamond".to_string();
     document.render.outer_margin = "2.4cm".to_string();
     document.render.justified = false;
-    document.title_page.bottom_lines.push(PdfProfileTitlePageLine {
-        text: "A doua linie".to_string(),
-        style: Some("italic".to_string()),
-    });
+    document
+        .title_page
+        .bottom_lines
+        .push(PdfProfileTitlePageLine {
+            text: "A doua linie".to_string(),
+            style: Some("italic".to_string()),
+        });
     document.copyright = CopyrightRenderingConfig::BibliotecaNationalaRomaniei {
         author_heading: "DOE, JANE".to_string(),
         title: "Example Book".to_string(),

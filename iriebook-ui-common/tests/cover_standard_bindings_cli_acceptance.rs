@@ -24,7 +24,7 @@ use iriebook::utilities::cover_style::TextTransform;
 use iriebook_ui_common::cover_composition::production_workflow;
 use iriebook_ui_common::cover_panel::{
     CoverSetupInput, CoverVariableView, associate_design, export_wrap, panel_state, preview_front,
-    preview_wrap, save_custom_variables, save_setup,
+    save_custom_variables, save_setup,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -126,6 +126,14 @@ fn front_pixels(png: &Path) -> (u32, u32, Vec<u8>) {
     (image.width(), image.height(), image.into_raw())
 }
 
+fn export_wrap_pdf(
+    workflow: &iriebook::managers::cover_workflow::CoverWorkflow,
+    book: &Path,
+) -> PathBuf {
+    let exported = export_wrap(workflow, book, 320).expect("wrap export should render");
+    PathBuf::from(exported.panel.last_export.expect("wrap export record").path)
+}
+
 fn keep_evidence(path: &Path, name: &str) {
     let Ok(directory) = std::env::var("COVER_STANDARD_BINDINGS_EVIDENCE") else {
         return;
@@ -166,8 +174,7 @@ fn standard_overrides_render_and_blank_overrides_revert_to_metadata_defaults() {
     assert_eq!((width, height), (864, 1296));
     keep_evidence(Path::new(&front.path), "override-front.png");
 
-    let wrap = preview_wrap(&workflow, &book, 320).unwrap();
-    let wrap_path = PathBuf::from(&wrap.path);
+    let wrap_path = export_wrap_pdf(&workflow, &book);
     keep_evidence(&wrap_path, "override-wrap.pdf");
     let override_text = normalized_pdf_text(&wrap_path);
     for expected in [
@@ -215,8 +222,7 @@ fn standard_overrides_render_and_blank_overrides_revert_to_metadata_defaults() {
     );
     keep_evidence(Path::new(&default_front.path), "defaults-front.png");
 
-    let default_wrap = preview_wrap(&workflow, &book, 320).unwrap();
-    let default_wrap_path = PathBuf::from(&default_wrap.path);
+    let default_wrap_path = export_wrap_pdf(&workflow, &book);
     keep_evidence(&default_wrap_path, "defaults-wrap.pdf");
     let default_text = normalized_pdf_text(&default_wrap_path);
     for expected in ["METADATA AUTHOR", "METADATA BLURB SENTENCE.", "XVII"] {
@@ -277,8 +283,7 @@ fn side_volume_default_is_independent_of_volume_override_and_starter_binds_stand
     let workflow = production_workflow(workspace);
     let cover_yaml = folder.join("cover.yaml");
 
-    let first = preview_wrap(&workflow, &book, 320).unwrap();
-    let first_path = PathBuf::from(&first.path);
+    let first_path = export_wrap_pdf(&workflow, &book);
     keep_evidence(&first_path, "volume-only-wrap.pdf");
     let first_text = normalized_pdf_text(&first_path);
     assert!(
@@ -295,8 +300,7 @@ fn side_volume_default_is_independent_of_volume_override_and_starter_binds_stand
     );
 
     fs::write(&cover_yaml, "Volume: CARTEA IX\nSideVolume: XXI\n").unwrap();
-    let second = preview_wrap(&workflow, &book, 320).unwrap();
-    let second_path = PathBuf::from(&second.path);
+    let second_path = export_wrap_pdf(&workflow, &book);
     keep_evidence(&second_path, "side-override-wrap.pdf");
     let second_text = normalized_pdf_text(&second_path);
     assert!(

@@ -387,14 +387,6 @@ async coverAdoptFront(bookPath: string, previewSha256: string) : Promise<Result<
     else return { status: "error", error: e  as any };
 }
 },
-async coverPreviewWrap(bookPath: string, pageCount: number, profile: PdfPageProfile | null) : Promise<Result<CoverWrapPreviewView, CoverPanelFailure>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("cover_preview_wrap", { bookPath, pageCount, profile }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async coverExportWrap(bookPath: string, pageCount: number, profile: PdfPageProfile | null) : Promise<Result<CoverExportView, CoverPanelFailure>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cover_export_wrap", { bookPath, pageCount, profile }) };
@@ -1974,14 +1966,6 @@ effective_cover_path: string | null; preview_path: string | null; preview_revisi
  */
 preview_content_sha256: string | null; preview_stale: boolean;
 /**
- * Last wrap preview PDF for the selected profile, when present on disk.
- */
-wrap_preview_path: string | null; wrap_preview_revision: string | null;
-/**
- * Disposable edge proof written by "Generate wrap", when present on disk.
- */
-wrap_edges_preview_path: string | null;
-/**
  * Freshness of `printed_edges.pdf` for the selected setup.
  */
 printed_edges_state: string;
@@ -2018,25 +2002,6 @@ export type CoverStatus =
  */
 { type: "error"; message: string }
 export type CoverVariableView = { name: string; value: string }
-export type CoverWrapPreviewView = { path: string; revision: string;
-/**
- * Disposable edge proof written by the same "Generate wrap" run, when the
- * book had a full wrap and all three edge pictures.
- */
-printed_edges_path: string | null;
-/**
- * Set when the edge proof was requested but could not be produced.
- */
-printed_edges_error: string | null;
-/**
- * Effective count the preview was rendered with (the profile PDF wins).
- */
-page_count: number;
-/**
- * Count read from the profile PDF; `None` when the typed fallback was used.
- * This is the marker the panel uses for the read-only "detected" state.
- */
-detected_page_count: number | null }
 /**
  * GitHub Device Flow information for UI display
  */

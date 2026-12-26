@@ -26,7 +26,7 @@ use iriebook::resource_access::designcraft::{
 use iriebook::utilities::cover_template::TemplatePlaceholderAnchor;
 use iriebook_ui_common::cover_composition::workflow_with_executable;
 use iriebook_ui_common::cover_panel::{
-    CoverSetupInput, associate_design, preview_front, preview_wrap, save_setup,
+    CoverSetupInput, associate_design, export_wrap, preview_front, save_setup,
 };
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -279,6 +279,14 @@ fn front_pixels(png: &Path) -> Vec<u8> {
         .into_raw()
 }
 
+fn export_wrap_pdf(
+    workflow: &iriebook::managers::cover_workflow::CoverWorkflow,
+    book: &Path,
+) -> PathBuf {
+    let exported = export_wrap(workflow, book, 320).expect("wrap export should render");
+    PathBuf::from(exported.panel.last_export.expect("wrap export record").path)
+}
+
 fn keep_evidence(path: &Path, name: &str) {
     let Ok(directory) = std::env::var("COVER_PER_FIELD_EVIDENCE") else {
         return;
@@ -397,8 +405,7 @@ Motto:
 
     // Wrap render through the real CLI and production workflow.
     fs::write(&trace, "").unwrap();
-    let wrap = preview_wrap(&workflow, &book, 320).unwrap();
-    let wrap_path = PathBuf::from(&wrap.path);
+    let wrap_path = export_wrap_pdf(&workflow, &book);
     keep_evidence(&wrap_path, "per-field-wrap.pdf");
     let wrap_args = merge_invocation(&trace);
     let wrap_row = merge_row(&wrap_args);
@@ -614,8 +621,7 @@ Blurb:
     );
 
     fs::write(&trace, "").unwrap();
-    let wrap_initial = preview_wrap(&workflow, &book, 320).unwrap();
-    let wrap_initial_path = PathBuf::from(&wrap_initial.path);
+    let wrap_initial_path = export_wrap_pdf(&workflow, &book);
     keep_evidence(&wrap_initial_path, "field-style-default-wrap.pdf");
     let wrap_initial_args = merge_invocation(&trace);
     let wrap_initial_row = merge_row(&wrap_initial_args);
@@ -718,8 +724,7 @@ Blurb:
     );
 
     fs::write(&trace, "").unwrap();
-    let wrap_override = preview_wrap(&workflow, &book, 320).unwrap();
-    let wrap_override_path = PathBuf::from(&wrap_override.path);
+    let wrap_override_path = export_wrap_pdf(&workflow, &book);
     keep_evidence(&wrap_override_path, "field-style-override-wrap.pdf");
     let override_args = merge_invocation(&trace);
     let override_row = merge_row(&override_args);

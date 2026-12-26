@@ -201,7 +201,6 @@ vi.mock("../bindings", () => ({
     contentImagesSaveLayout: vi.fn(),
     coverPreviewFront: vi.fn(),
     coverAdoptFront: vi.fn(),
-    coverPreviewWrap: vi.fn(),
     coverExportWrap: vi.fn(),
     loadBookMetadata: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: {} })

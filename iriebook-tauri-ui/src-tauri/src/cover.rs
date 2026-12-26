@@ -10,7 +10,6 @@ use iriebook_ui_common::cover_designs_panel::{self, CoverDesignsState};
 use iriebook_ui_common::cover_panel::{
     self, CoverArtworkSlot, CoverExportView, CoverFieldFormattingView, CoverFieldInput,
     CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput, CoverVariableView,
-    CoverWrapPreviewView,
 };
 use std::path::Path;
 use std::sync::Arc;
@@ -168,30 +167,6 @@ pub fn cover_profile_page_count(
     profile: PdfPageProfile,
 ) -> Result<Option<u32>, CoverPanelFailure> {
     cover_panel::read_profile_page_count(Path::new(&book_path), profile)
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn cover_preview_wrap(
-    app_state_holder: State<'_, AppStateHolder>,
-    book_path: String,
-    page_count: u32,
-    profile: Option<PdfPageProfile>,
-) -> Result<CoverWrapPreviewView, CoverPanelFailure> {
-    let state = require_state(&app_state_holder)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        cover_panel::preview_wrap_for(
-            &state.cover_workflow(),
-            Path::new(&book_path),
-            page_count,
-            profile,
-        )
-    })
-    .await
-    .map_err(|error| CoverPanelFailure {
-        code: "resource_failure".to_string(),
-        message: format!("cover preview worker failed: {error}"),
-    })?
 }
 
 #[tauri::command]

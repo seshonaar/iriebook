@@ -46,15 +46,6 @@ pub trait PrintedEdgesExport: Send + Sync {
         &self,
         request: PrintedEdgesRequest<'_>,
     ) -> Result<PrintedEdgesArtifact, PrintedEdgesExportError>;
-
-    /// Render and validate the same three pages at `destination` without
-    /// publishing or recording anything. "Generate wrap" uses this for a
-    /// disposable proof; only [`Self::export`] changes the book's edge state.
-    fn preview(
-        &self,
-        request: PrintedEdgesRequest<'_>,
-        destination: &Path,
-    ) -> Result<PrintedEdgesArtifact, PrintedEdgesExportError>;
 }
 
 #[derive(Debug, Error)]
@@ -81,8 +72,6 @@ impl PrintedEdgesExporter {
     }
 
     /// Stage the three pictures and render the validated PDF to `output`.
-    /// Publication and recording stay with the caller so preview and export can
-    /// share one render path.
     fn render(
         &self,
         request: &PrintedEdgesRequest<'_>,
@@ -118,14 +107,12 @@ impl PrintedEdgesExporter {
             ));
         }
         Ok(RenderedPrintedEdges {
-            path: output.to_path_buf(),
             digests: images.digests,
         })
     }
 }
 
 struct RenderedPrintedEdges {
-    path: PathBuf,
     digests: PrintedEdgeDigests,
 }
 
@@ -171,57 +158,15 @@ impl PrintedEdgesExport for PrintedEdgesExporter {
         }
         Ok(PrintedEdgesArtifact { path: destination })
     }
-
-    fn preview(
-        &self,
-        request: PrintedEdgesRequest<'_>,
-        destination: &Path,
-    ) -> Result<PrintedEdgesArtifact, PrintedEdgesExportError> {
-        let temporary = cover_artifacts::temporary_sibling(request.book_path, destination)
-            .map_err(|error| PrintedEdgesExportError::Publish(error.to_string()))?;
-        let rendered = match self.render(&request, &temporary) {
-            Ok(rendered) => rendered,
-            Err(error) => {
-                cover_artifacts::discard(&temporary);
-                return Err(error);
-            }
-        };
-        if let Err(error) =
-            cover_artifacts::publish_generated(request.book_path, &rendered.path, destination)
-        {
-            cover_artifacts::discard(&rendered.path);
-            return Err(PrintedEdgesExportError::Publish(error.to_string()));
-        }
-        Ok(PrintedEdgesArtifact {
-            path: destination.to_path_buf(),
-        })
-    }
 }
 
 fn destination(
     book_path: &Path,
     profile: Option<PdfPageProfile>,
 ) -> Result<PathBuf, IrieBookError> {
-    Ok(edge_directory(book_path, profile, false)?.join("printed_edges.pdf"))
-}
-
-/// Disposable proof written by "Generate wrap"; never recorded and never
-/// mistaken for the exported artifact.
-pub fn printed_edges_preview_destination(
-    book_path: &Path,
-    profile: Option<PdfPageProfile>,
-) -> Result<PathBuf, IrieBookError> {
-    Ok(edge_directory(book_path, profile, true)?.join("printed-edges-preview.pdf"))
-}
-
-fn edge_directory(
-    book_path: &Path,
-    profile: Option<PdfPageProfile>,
-    preview: bool,
-) -> Result<PathBuf, IrieBookError> {
-    match profile {
-        Some(profile) => cover_artifacts::profile_wrap_dir(book_path, profile, preview),
-        None if preview => cover_artifacts::preview_dir(book_path),
-        None => cover_artifacts::export_dir(book_path),
-    }
+    let directory = match profile {
+        Some(profile) => cover_artifacts::profile_wrap_dir(book_path, profile)?,
+        None => cover_artifacts::export_dir(book_path)?,
+    };
+    Ok(directory.join("printed_edges.pdf"))
 }

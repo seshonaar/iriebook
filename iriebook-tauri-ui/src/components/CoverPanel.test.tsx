@@ -72,9 +72,6 @@ const panelState: CoverPanelState = {
   preview_revision: null,
   preview_content_sha256: null,
   preview_stale: false,
-  wrap_preview_path: null,
-  wrap_preview_revision: null,
-  wrap_edges_preview_path: null,
   printed_edges_state: "never_exported",
   printed_edges_path: null,
 };
@@ -517,7 +514,6 @@ describe("CoverPanel", () => {
       "cover-spine-allowance",
       "cover-page-count",
       "cover-use-front-artwork-on-wrap",
-      "cover-wrap-preview",
       "cover-wrap-export",
       "cover-export-facts",
       "cover-export-state",
@@ -629,55 +625,7 @@ describe("CoverPanel", () => {
     expect(screen.getByTestId("cover-ebook-preview")).toHaveAttribute("aria-busy", "false");
   });
 
-  it("shows a loading animation while the wrap preview renders", async () => {
-    let resolvePreview!: (value: Awaited<ReturnType<typeof commands.coverPreviewWrap>>) => void;
-    mockedCommands.coverPreviewWrap.mockReturnValue(
-      new Promise((resolve) => {
-        resolvePreview = resolve;
-      })
-    );
-
-    render(<CoverPanel bookPath="/tmp/book.md" />);
-    const user = userEvent.setup();
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "cover.output.label" }),
-      "draft_2_digital"
-    );
-    await user.click(await screen.findByTestId("cover-wrap-preview"));
-
-    expect(await screen.findByTestId("cover-wrap-preview-loading")).toHaveTextContent(
-      "cover.preview.wait"
-    );
-    expect(screen.getByTestId("cover-wrap-preview")).toHaveAttribute("aria-busy", "true");
-    expect(screen.getByTestId("cover-wrap-preview")).toHaveTextContent(
-      "cover.preview.renderingWrap"
-    );
-    expect(screen.getByTestId("cover-wrap-preview-spinner")).toHaveClass(
-      "motion-safe:animate-spin"
-    );
-
-    await act(async () => {
-      resolvePreview({
-        status: "ok",
-        data: {
-          path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
-          revision: "9",
-          printed_edges_path: null,
-          printed_edges_error: null,
-          page_count: 320,
-          detected_page_count: 320,
-        },
-      });
-    });
-
-    await waitFor(() =>
-      expect(screen.queryByTestId("cover-wrap-preview-loading")).not.toBeInTheDocument()
-    );
-    expect(screen.getByTestId("cover-wrap-preview")).toHaveAttribute("aria-busy", "false");
-  });
-
-  it("shows a loading animation while the wrap exports", async () => {
+  it("shows a loading animation while the wrap generates", async () => {
     let resolveExport!: (value: Awaited<ReturnType<typeof commands.coverExportWrap>>) => void;
     mockedCommands.coverExportWrap.mockReturnValue(
       new Promise((resolve) => {
@@ -699,12 +647,12 @@ describe("CoverPanel", () => {
     );
     const exportButton = screen.getByTestId("cover-wrap-export");
     expect(exportButton).toHaveAttribute("aria-busy", "true");
-    expect(exportButton).toHaveTextContent("cover.wrap.exporting");
+    expect(exportButton).toHaveTextContent("cover.wrap.generating");
     expect(screen.getByTestId("cover-wrap-export-spinner")).toHaveClass(
       "motion-safe:animate-spin"
     );
     expect(exportButton).toBeDisabled();
-    expect(screen.getByTestId("cover-wrap-preview")).toBeDisabled();
+    expect(screen.queryByTestId("cover-wrap-preview")).not.toBeInTheDocument();
 
     await act(async () => {
       resolveExport({
@@ -717,22 +665,40 @@ describe("CoverPanel", () => {
       expect(screen.queryByTestId("cover-wrap-export-loading")).not.toBeInTheDocument()
     );
     expect(exportButton).toHaveAttribute("aria-busy", "false");
-    expect(exportButton).toHaveTextContent("cover.wrap.export");
+    expect(exportButton).toHaveTextContent("cover.wrap.generate");
     expect(exportButton).toBeEnabled();
   });
 
-  it("offers the edge proof beside the wrap when Generate wrap renders both", async () => {
+  it("generates the wrap directly as the only wrap action", async () => {
     const user = userEvent.setup();
-    mockedCommands.coverPreviewWrap.mockResolvedValue({
+    mockedCommands.coverExportWrap.mockResolvedValue({
       status: "ok",
       data: {
-        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
-        revision: "9",
-        printed_edges_path:
-          "/tmp/book/.iriebook/covers/previews/draft_2_digital/printed-edges-preview.pdf",
+        panel: {
+          ...panelState,
+          export_state: "current",
+          last_export: {
+            path: "/tmp/book/.iriebook/covers/exports/draft_2_digital/wrap.pdf",
+            measurements_path:
+              "/tmp/book/.iriebook/covers/exports/draft_2_digital/wrap-measurements.txt",
+            exported_at: "2026-12-26T12:00:00Z",
+            pdf_standard: "pdf_x_1a",
+            page_count: 320,
+            binding: "perfect_bound",
+            printer: "Synthetic Printer",
+            interior_paper: "Cream 80gsm",
+            cover_stock: "Matte 300gsm",
+            cover_finish: "Matte",
+            trim_width_mm: 152.4,
+            trim_height_mm: 228.6,
+            spine_mode: "given",
+            spine_width_mm: 19.05,
+            design_sha256: "a".repeat(64),
+            metadata_title: "Synthetic Title",
+            metadata_author: "Synthetic Author",
+          },
+        },
         printed_edges_error: null,
-        page_count: 320,
-        detected_page_count: 320,
       },
     });
 
@@ -743,50 +709,25 @@ describe("CoverPanel", () => {
       "draft_2_digital"
     );
 
-    const previewButton = await screen.findByTestId("cover-wrap-preview");
-    expect(previewButton).toHaveTextContent("cover.wrap.preview");
-    await user.click(previewButton);
+    expect(screen.queryByTestId("cover-wrap-preview")).not.toBeInTheDocument();
+    const generateButton = await screen.findByTestId("cover-wrap-export");
+    expect(generateButton).toHaveTextContent("cover.wrap.generate");
+    await user.click(generateButton);
 
-    const result = await screen.findByTestId("cover-wrap-preview-result");
-    expect(result).toHaveTextContent("cover.wrap.previewReady");
-    expect(screen.getByTestId("cover-open-wrap-preview")).toHaveTextContent(
-      "cover.wrap.openPreview"
+    await waitFor(() =>
+      expect(mockedCommands.coverExportWrap).toHaveBeenCalledWith(
+        "/tmp/book.md",
+        320,
+        "draft_2_digital"
+      )
     );
-    const edges = screen.getByTestId("cover-open-printed-edges-preview");
-    expect(edges).toHaveTextContent("cover.printedEdges.openPreview");
-
-    await user.click(edges);
-    expect(mockedCommands.openFile).toHaveBeenCalledWith(
-      "/tmp/book/.iriebook/covers/previews/draft_2_digital/printed-edges-preview.pdf"
-    );
-  });
-
-  it("warns when Generate wrap rendered the wrap but the edge proof failed", async () => {
-    const user = userEvent.setup();
-    const warning = vi.spyOn(toast, "warning").mockImplementation(() => "");
-    mockedCommands.coverPreviewWrap.mockResolvedValue({
-      status: "ok",
-      data: {
-        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
-        revision: "9",
-        printed_edges_path: null,
-        printed_edges_error: "edge render failed",
-        page_count: 320,
-        detected_page_count: 320,
-      },
-    });
-
-    render(<CoverPanel bookPath="/tmp/book.md" />);
-    await screen.findByRole("option", { name: /Draft2Digital/ });
+    expect(await screen.findByTestId("cover-open-export")).toBeInTheDocument();
+    expect(mockedCommands.openFile).not.toHaveBeenCalled();
     await user.selectOptions(
       screen.getByRole("combobox", { name: "cover.output.label" }),
-      "draft_2_digital"
+      "bookbite"
     );
-    await user.click(await screen.findByTestId("cover-wrap-preview"));
-
-    await screen.findByTestId("cover-wrap-preview-result");
-    expect(screen.queryByTestId("cover-open-printed-edges-preview")).not.toBeInTheDocument();
-    expect(warning).toHaveBeenCalledWith("cover.toasts.printedEdgesFailed");
+    expect(screen.queryByTestId("cover-open-export")).not.toBeInTheDocument();
   });
 
   it("previews, adopts, and reports the adopted state", async () => {
@@ -860,104 +801,17 @@ describe("CoverPanel", () => {
     ).toBeInTheDocument();
   });
 
-  it("loads a stored wrap preview for the selected profile", async () => {
-    mockedCommands.coverPanelState.mockResolvedValue({
+  it("shows the effective page count returned by Generate wrap without saving setup", async () => {
+    mockedCommands.coverExportWrap.mockResolvedValue({
       status: "ok",
       data: {
-        ...panelState,
-        wrap_preview_path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
-        wrap_preview_revision: "7",
-      },
-    });
-
-    render(<CoverPanel bookPath="/tmp/book.md" />);
-    const user = userEvent.setup();
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "cover.output.label" }),
-      "draft_2_digital"
-    );
-
-    const link = await screen.findByTestId("cover-wrap-preview-result");
-    expect(link).toHaveAttribute(
-      "data-path",
-      "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf"
-    );
-    expect(screen.getByTestId("cover-open-wrap-preview")).toHaveClass("text-sky-300");
-    expect(mockedCommands.coverPreviewWrap).not.toHaveBeenCalled();
-  });
-
-  it("keeps a stored wrap preview link usable", async () => {
-    mockedCommands.coverPanelState.mockResolvedValue({
-      status: "ok",
-      data: {
-        ...panelState,
-        wrap_preview_path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
-        wrap_preview_revision: "7",
-      },
-    });
-    mockedCommands.openFile.mockResolvedValue({ status: "ok", data: null });
-
-    render(<CoverPanel bookPath="/tmp/book.md" />);
-    const user = userEvent.setup();
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(
-      screen.getByRole("combobox", { name: "cover.output.label" }),
-      "draft_2_digital"
-    );
-    await user.click(await screen.findByTestId("cover-open-wrap-preview"));
-
-    await waitFor(() =>
-      expect(mockedCommands.openFile).toHaveBeenCalledWith(
-        "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf"
-      )
-    );
-  });
-
-  it("renders a wrap preview without opening an external viewer", async () => {
-    mockedCommands.coverPreviewWrap.mockResolvedValue({
-      status: "ok",
-      data: {
-        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
-        revision: "7",
-        printed_edges_path: null,
+        panel: {
+          ...panelState,
+          detected_page_count: 342,
+          setup: { ...panelState.setup!, page_count: 342 },
+          export_state: "current",
+        },
         printed_edges_error: null,
-        page_count: 320,
-        detected_page_count: 320,
-      },
-    });
-
-    render(<CoverPanel bookPath="/tmp/book.md" />);
-    const user = userEvent.setup();
-    await screen.findByRole("option", { name: /Draft2Digital/ });
-    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
-    await waitFor(() => expect(screen.getByTestId("cover-wrap-preview")).toBeEnabled());
-    await user.click(await screen.findByTestId("cover-wrap-preview"));
-
-    await waitFor(() =>
-      expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith("/tmp/book.md", 320, "draft_2_digital")
-    );
-    expect(await screen.findByTestId("cover-wrap-preview-result")).toHaveAttribute(
-      "data-path",
-      "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf"
-    );
-    expect(screen.getByTestId("cover-open-wrap-preview")).toHaveClass("text-sky-300");
-    expect(mockedCommands.openFile).not.toHaveBeenCalled();
-    await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "bookbite");
-    expect(screen.queryByTestId("cover-wrap-preview-result")).not.toBeInTheDocument();
-    expect(mockedCommands.coverPanelState).toHaveBeenLastCalledWith("/tmp/book.md", "bookbite");
-  });
-
-  it("shows the effective page count returned by the wrap preview without saving setup", async () => {
-    mockedCommands.coverPreviewWrap.mockResolvedValue({
-      status: "ok",
-      data: {
-        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
-        revision: "9",
-        printed_edges_path: null,
-        printed_edges_error: null,
-        page_count: 342,
-        detected_page_count: 342,
       },
     });
     mockedCommands.coverProfilePageCount.mockResolvedValue({
@@ -972,10 +826,10 @@ describe("CoverPanel", () => {
 
     const input = screen.getByTestId("cover-page-count");
     await waitFor(() => expect(input).toHaveValue(320));
-    await user.click(screen.getByTestId("cover-wrap-preview"));
+    await user.click(screen.getByTestId("cover-wrap-export"));
 
     await waitFor(() =>
-      expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith(
+      expect(mockedCommands.coverExportWrap).toHaveBeenCalledWith(
         "/tmp/book.md",
         320,
         "draft_2_digital"
@@ -995,20 +849,21 @@ describe("CoverPanel", () => {
     expect(mockedCommands.coverSaveSetup).not.toHaveBeenCalled();
   });
 
-  it("keeps the typed page count editable when the preview used the fallback", async () => {
+  it("keeps the typed page count editable when Generate wrap used the fallback", async () => {
     mockedCommands.coverPanelState.mockResolvedValue({
       status: "ok",
       data: { ...panelState, detected_page_count: null },
     });
-    mockedCommands.coverPreviewWrap.mockResolvedValue({
+    mockedCommands.coverExportWrap.mockResolvedValue({
       status: "ok",
       data: {
-        path: "/tmp/book/.iriebook/covers/previews/draft_2_digital/wrap-preview.pdf",
-        revision: "10",
-        printed_edges_path: null,
+        panel: {
+          ...panelState,
+          detected_page_count: null,
+          export_state: "current",
+          setup: { ...panelState.setup!, page_count: 320 },
+        },
         printed_edges_error: null,
-        page_count: 320,
-        detected_page_count: null,
       },
     });
 
@@ -1018,10 +873,10 @@ describe("CoverPanel", () => {
     await user.selectOptions(screen.getByRole("combobox", { name: "cover.output.label" }), "draft_2_digital");
 
     const input = screen.getByTestId("cover-page-count");
-    await user.click(screen.getByTestId("cover-wrap-preview"));
+    await user.click(screen.getByTestId("cover-wrap-export"));
 
     await waitFor(() =>
-      expect(mockedCommands.coverPreviewWrap).toHaveBeenCalledWith(
+      expect(mockedCommands.coverExportWrap).toHaveBeenCalledWith(
         "/tmp/book.md",
         320,
         "draft_2_digital"

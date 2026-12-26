@@ -1,8 +1,6 @@
 use iriebook::engines::validation::pdf_profile::validate_pdf_profile_document;
 use iriebook::resource_access::file;
-use iriebook::utilities::types::{
-    IdentifierDisplayMode, PdfPageProfile, PdfProfileDocument,
-};
+use iriebook::utilities::types::{IdentifierDisplayMode, PdfPageProfile, PdfProfileDocument};
 use serde::{Deserialize, Serialize};
 use specta::Type;
 use std::path::{Path, PathBuf};
