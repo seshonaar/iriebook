@@ -406,7 +406,7 @@ Ten or more prose paragraphs...</code></pre>
 [IMAGE: images/map.png | The old city]{width=60%}</code></pre>
 </div>
 <p>The examples expand to normal Markdown images during sync. Google Docs may export the brackets as escaped characters (<code>\[IMAGE: ...\]</code>); IrieBook recognizes both forms.</p>
-<p>Open the <strong>Content images</strong> tab to inspect the active book's <code>images/</code> folder, see whether the manuscript or a book satellite references each file, and copy its matching <code>[IMAGE: ...]</code> directive.</p>
+<p>Open the <strong>Content images</strong> tab to inspect the active book's <code>images/</code> folder, see whether the manuscript or a book satellite references each file, and copy its matching <code>[IMAGE: ...]</code> directive. You can also import PNG or JPEG images, replace an image's contents in place, rename a file, or delete it; renaming and deleting never rewrite manuscript references, so update them yourself when the image is used.</p>
 <ul>
     <li>The path is relative to the <strong>book folder</strong>, not to the Google Doc or the <code>irie/</code> output folder.</li>
     <li>The file must already exist in the book folder when sync runs. A missing, absolute, or <code>..</code> path stops the sync before the local manuscript is replaced.</li>

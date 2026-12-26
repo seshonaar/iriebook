@@ -46,5 +46,50 @@ active book folder's `images/` directory.
   `[IMAGE: images/map.png]`.
 - The copy button copies that directive to the clipboard. Presentation displays and copies
   the core string; it never assembles the syntax itself.
-- The catalog is read-only: it does not create, replace, rename, or delete files, and it
-  does not edit the manuscript or satellites.
+- Listing, usage scanning, and copying do not write files.
+
+## Mutation actions
+
+The tab manages only files under `<book folder>/images/`. Mutations never edit the
+manuscript, `blurb.md`, or `copyright.txt`.
+
+### Import
+
+- **Import images** opens a multi-select file picker. It accepts PNG and JPEG images
+  (`.png`, `.jpg`, and `.jpeg`, case-insensitive) and copies the selected files
+  byte-for-byte into the root of `<book folder>/images/` under their original filenames.
+  Imported images are not resized, downscaled, or re-encoded.
+- Unsupported formats, hidden names, missing sources, and multiple selected files that
+  share a basename are rejected before any file is written.
+- When a selected filename already exists in `images/`, the tab prompts for that conflict
+  with **Overwrite** or **Skip**. The **Apply to all** checkbox applies the chosen action
+  to the current and all remaining conflicts. No files are written until every conflict has
+  an explicit choice; cancelling writes nothing.
+- Overwriting replaces the existing regular file with the selected file's bytes. Skipping
+  keeps the existing file. Selecting a file that already lives in the same destination
+  does not rewrite or truncate itself.
+
+### Replace contents
+
+- **Replace contents** selects one PNG or JPEG replacement file and replaces the bytes of
+  the row's existing image in place, keeping its filename and relative path.
+- The replacement must match the existing file's format family (`.png` for PNG,
+  `.jpg`/`.jpeg` for JPEG). Other formats or mismatched replacements are rejected and leave
+  the existing file unchanged. Replacement does not edit references.
+
+### Rename
+
+- **Rename** changes a single file's name inside its current folder under `images/`. The
+  new name must be a non-hidden filename with no path separators and must not already
+  exist in that folder.
+- Renaming is a filesystem rename only: manuscript and satellite references are not
+  updated. When the image is marked **Used**, the rename dialog warns that references will
+  be left unchanged.
+- Missing-image validation remains with Google Docs sync and publication preflight.
+
+### Delete
+
+- **Delete** removes one regular file from `images/` after confirmation. When the image is
+  marked **Used** by the active manuscript or a known satellite, the confirmation warns
+  that deletion leaves broken references.
+- Deleting does not edit the manuscript or satellites.
