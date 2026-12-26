@@ -1,13 +1,15 @@
-//! Acceptance for off-main-thread wrap export progress in the Cover panel
-//! (production 096fd30, docs/designcraft-covers.md 3f0e133).
+//! Acceptance for direct wrap generation progress in the Cover panel
+//! (production b75a440, docs/designcraft-covers.md f1d0900).
 //!
 //! Drives the real CoverPanel with a deferred Tauri export command to pin the
-//! pending spinner, label, aria-busy, polite status line, control lockout,
-//! cleanup on success, and error recovery without optimistic state.
+//! single Generate wrap action, pending spinner, label, aria-busy, polite status
+//! line, control lockout, refresh/toast on success, and error recovery without
+//! optimistic state.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { toast } from "sonner";
 import { CoverPanel } from "./CoverPanel";
 import coverCopy from "../i18n/locales/en/cover.json";
 import {
@@ -92,9 +94,6 @@ function panelState(overrides: Partial<CoverPanelState> = {}): CoverPanelState {
     preview_revision: null,
     preview_content_sha256: null,
     preview_stale: false,
-    wrap_preview_path: null,
-    wrap_preview_revision: null,
-    wrap_edges_preview_path: null,
     printed_edges_state: "never_exported",
     printed_edges_path: null,
     ...overrides,
@@ -157,12 +156,21 @@ beforeEach(() => {
   });
 });
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
 
 describe("CoverPanel wrap export progress acceptance", () => {
-  it("shows spinner, exporting label, polite status, and disables controls while a profile export is pending", async () => {
-    expect(coverCopy.wrap.exporting).toBe("Exporting wrap…");
-    expect(coverCopy.preview.wait).toBeTruthy();
+  it("shows spinner, generating label, polite status, and disables controls while a profile export is pending", async () => {
+    expect(coverCopy.wrap.generate).toBe("Generate wrap");
+    expect(coverCopy.wrap.generating).toBe("Generating wrap…");
+    expect("exporting" in coverCopy.wrap).toBe(false);
+    expect(coverCopy.preview.wait).toBe("The renderer is working — this can take a moment.");
+    expect(coverCopy.toasts.generated).toBe("Wrap generated.");
+    expect(coverCopy.toasts.printedEdgesFailed).toBe(
+      "Wrap generated, but the printed edges failed: {{message}}"
+    );
     let resolveExport!: (value: Awaited<ReturnType<typeof commands.coverExportWrap>>) => void;
     mockedCommands.coverExportWrap.mockReturnValue(
       new Promise(resolve => { resolveExport = resolve; })
@@ -170,10 +178,12 @@ describe("CoverPanel wrap export progress acceptance", () => {
     const user = await openPanelWithProfile();
 
     const exportButton = screen.getByTestId("cover-wrap-export");
-    const previewButton = screen.getByTestId("cover-wrap-preview");
     const saveButton = screen.getByTestId("cover-save-setup");
+    expect(screen.queryByTestId("cover-wrap-preview")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cover-open-wrap-preview")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("cover-open-printed-edges-preview")).not.toBeInTheDocument();
     expect(exportButton).toHaveAttribute("aria-busy", "false");
-    expect(exportButton).toHaveTextContent("cover.wrap.export");
+    expect(exportButton).toHaveTextContent("cover.wrap.generate");
 
     await user.click(exportButton);
 
@@ -182,13 +192,12 @@ describe("CoverPanel wrap export progress acceptance", () => {
     expect(status).toHaveAttribute("aria-live", "polite");
     expect(status).toHaveTextContent("cover.preview.wait");
     expect(exportButton).toHaveAttribute("aria-busy", "true");
-    expect(exportButton).toHaveTextContent("cover.wrap.exporting");
+    expect(exportButton).toHaveTextContent("cover.wrap.generating");
     expect(exportButton).toBeDisabled();
     const spinner = screen.getByTestId("cover-wrap-export-spinner");
     expect(spinner).toHaveAttribute("aria-hidden", "true");
     expect(spinner).toHaveClass("motion-safe:animate-spin");
-    expect(previewButton).toBeDisabled();
-    expect(previewButton).toHaveAttribute("aria-busy", "false");
+    expect(screen.queryByTestId("cover-wrap-preview")).not.toBeInTheDocument();
     expect(saveButton).toBeDisabled();
     expect(mockedCommands.coverExportWrap).toHaveBeenCalledWith(
       "/tmp/book.md",
@@ -211,11 +220,44 @@ describe("CoverPanel wrap export progress acceptance", () => {
       expect(screen.queryByTestId("cover-wrap-export-loading")).not.toBeInTheDocument()
     );
     expect(exportButton).toHaveAttribute("aria-busy", "false");
-    expect(exportButton).toHaveTextContent("cover.wrap.export");
+    expect(exportButton).toHaveTextContent("cover.wrap.generate");
     expect(exportButton).toBeEnabled();
     expect(screen.queryByTestId("cover-wrap-export-spinner")).not.toBeInTheDocument();
-    expect(previewButton).toBeEnabled();
+    expect(screen.queryByTestId("cover-wrap-preview")).not.toBeInTheDocument();
     expect(saveButton).toBeEnabled();
+  });
+
+  it("generates the wrap directly in one action, refreshes the panel, and warns when printed edges fail", async () => {
+    const success = vi.spyOn(toast, "success").mockImplementation(() => "");
+    const warning = vi.spyOn(toast, "warning").mockImplementation(() => "");
+    mockedCommands.coverExportWrap.mockResolvedValue({
+      status: "ok",
+      data: {
+        panel: panelState({ export_state: "current" }),
+        printed_edges_error: "the printed edges need a full wrap picture",
+      },
+    });
+    const user = await openPanelWithProfile();
+    const exportButton = screen.getByTestId("cover-wrap-export");
+    expect(exportButton).toHaveTextContent("cover.wrap.generate");
+
+    await user.click(exportButton);
+
+    await waitFor(() =>
+      expect(mockedCommands.coverExportWrap).toHaveBeenCalledWith(
+        "/tmp/book.md",
+        320,
+        "draft_2_digital"
+      )
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("cover-export-state")).toHaveAttribute("data-state", "current")
+    );
+    expect(success).toHaveBeenCalledWith("cover.toasts.generated");
+    expect(warning).toHaveBeenCalledWith("cover.toasts.printedEdgesFailed");
+    expect(exportButton).toHaveTextContent("cover.wrap.generate");
+    expect(screen.queryByTestId("cover-wrap-preview")).not.toBeInTheDocument();
+    expect(mockedCommands.openFile).not.toHaveBeenCalled();
   });
 
   it("clears export progress and re-enables controls while surfacing a refused worker result", async () => {
@@ -246,9 +288,9 @@ describe("CoverPanel wrap export progress acceptance", () => {
     expect(error).toHaveTextContent("cover export worker failed");
     const exportButton = screen.getByTestId("cover-wrap-export");
     expect(exportButton).toHaveAttribute("aria-busy", "false");
-    expect(exportButton).toHaveTextContent("cover.wrap.export");
+    expect(exportButton).toHaveTextContent("cover.wrap.generate");
     expect(exportButton).toBeEnabled();
-    expect(screen.getByTestId("cover-wrap-preview")).toBeEnabled();
+    expect(screen.queryByTestId("cover-wrap-preview")).not.toBeInTheDocument();
     expect(screen.queryByTestId("cover-wrap-export-spinner")).not.toBeInTheDocument();
   });
 });

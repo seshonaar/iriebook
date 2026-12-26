@@ -3,14 +3,14 @@
 //
 // Seeds one book with the bundled starter design and the Romanian blurb whose
 // "să-l" reaches a line end at the pre-fix behaviour. The bind is bold-marked,
-// so the run also pins bold+No Break overlap. Drives a normal Generate wrap and
-// Export wrap, extracts the blurb block with pdftotext, and checks:
+// so the run also pins bold+No Break overlap. Drives the direct Generate wrap
+// action, extracts the blurb block with pdftotext, and checks:
 //
 //   BLURB_EXPECT=broken  the pre-fix split is reproduced ("să-" / "l ...")
 //   BLURB_EXPECT=fixed   no blurb line ends in a hyphen, "să-l" stays whole,
 //                        a bold "să-i" stays whole, the text layer is unchanged
-//                        (no U+2011/U+2060/U+FEFF/U+200B), and Generate wrap does
-//                        not touch the export.
+//                        (no U+2011/U+2060/U+FEFF/U+200B), and old preview files
+//                        on disk stay untouched.
 //
 // The same script at the parent proves the fixture reproduces the bug; at the
 // fix it proves the contract. No production edit.
@@ -109,6 +109,10 @@ function seedBook() {
 
   const coverDir = path.join(book, ".iriebook", "covers");
   mkdirSync(coverDir, { recursive: true });
+  const previewDir = path.join(coverDir, "previews", "bookbite");
+  mkdirSync(previewDir, { recursive: true });
+  const oldPreviewPdf = path.join(previewDir, "wrap-preview.pdf");
+  writeFileSync(oldPreviewPdf, "old wrap preview sentinel\n");
   const printSetup = setup();
   const config = {
     format: "iriebook-designcraft-cover",
@@ -131,8 +135,9 @@ function seedBook() {
     manuscript: path.join(book, "novel.md"),
     configPath: path.join(coverDir, "config.json"),
     receiptsPath: path.join(coverDir, "exports", "receipts.json"),
-    previewPdf: path.join(coverDir, "previews", "bookbite", "wrap-preview.pdf"),
     exportPdf: path.join(coverDir, "exports", "bookbite", "wrap.pdf"),
+    measurementsPath: path.join(coverDir, "exports", "bookbite", "wrap-measurements.txt"),
+    oldPreviewPdf,
   };
 }
 
@@ -293,21 +298,7 @@ function exportStamp(book) {
   }
 }
 
-async function generatePreview(driver, book) {
-  await driver.wait(async () => {
-    const buttons = await driver.findElements(By.css(byTestId("cover-wrap-preview")));
-    return buttons.length > 0 && await buttons[0].isEnabled();
-  }, 20000, "generate wrap did not become enabled");
-  await press(driver, "cover-wrap-preview");
-  await driver.wait(until.elementLocated(By.css(byTestId("cover-wrap-preview-result"))), 120000,
-    "wrap preview result missing");
-  await driver.wait(async () => {
-    const buttons = await driver.findElements(By.css(byTestId("cover-wrap-preview")));
-    return buttons.length > 0 && await buttons[0].isEnabled();
-  }, 120000, "generate wrap did not finish");
-}
-
-async function exportWrap(driver, book) {
+async function generateWrap(driver, book) {
   const before = exportStamp(book);
   await press(driver, "cover-wrap-export");
   const deadline = Date.now() + 180000;
@@ -315,7 +306,7 @@ async function exportWrap(driver, book) {
   while (Date.now() < deadline) {
     const errors = await driver.findElements(By.css(byTestId("cover-error")));
     if (errors.length > 0) {
-      throw new Error(`${book.key}: export failed with `
+      throw new Error(`${book.key}: generate wrap failed with `
         + `${await errors[0].getAttribute("data-error-code")}: ${await errors[0].getText()}`);
     }
     if (exportStamp(book) !== before && exportStamp(book) !== null) {
@@ -324,13 +315,13 @@ async function exportWrap(driver, book) {
     }
     await sleep(200);
   }
-  if (!committed) throw new Error(`${book.key}: the wrap export never committed`);
+  if (!committed) throw new Error(`${book.key}: the wrap generation never committed`);
   await driver.wait(async () => {
     const buttons = await driver.findElements(By.css(byTestId("cover-wrap-export")));
     return buttons.length > 0 && await buttons[0].isEnabled();
-  }, 120000, `${book.key}: the export command did not finish`);
+  }, 120000, `${book.key}: the generate command did not finish`);
   assert.equal(await readAttribute(driver, "cover-export-state", "data-state"), "current",
-    "the wrap export must finish current");
+    "the wrap generation must finish current");
 }
 
 const normalized = value => value.replace(/\s+/g, " ").trim();
@@ -440,15 +431,17 @@ try {
   await selectOutput(driver, "bookbite");
   await waitPageCount(driver, 397, "blurb bookbite");
 
-  // Generate wrap writes the preview only; the exported artifact stays absent.
-  await generatePreview(driver, book);
-  assert(existsSync(book.previewPdf), "Generate wrap must write the wrap preview");
-  assert.equal(existsSync(book.exportPdf), false,
-    "Generate wrap must not write the exported wrap");
-  assertBlurb(blurbBlock(book.previewPdf), book.previewPdf);
-
-  await exportWrap(driver, book);
-  assert(existsSync(book.exportPdf), "Export wrap must write wrap.pdf");
+  // One direct Generate wrap action writes the exported wrap and measurements.
+  assert.equal((await driver.findElements(By.css(byTestId("cover-wrap-preview")))).length, 0,
+    "the removed wrap preview button must stay absent");
+  assert.equal((await (await driver.findElement(By.css(byTestId("cover-wrap-export")))).getText()).trim(),
+    "Generate wrap", "the single wrap action must be labeled Generate wrap");
+  const oldPreviewBytes = readFileSync(book.oldPreviewPdf);
+  await generateWrap(driver, book);
+  assert.ok(existsSync(book.exportPdf), "Generate wrap must write wrap.pdf directly");
+  assert.ok(existsSync(book.measurementsPath), "Generate wrap must write wrap-measurements.txt");
+  assert.deepEqual(readFileSync(book.oldPreviewPdf), oldPreviewBytes,
+    "old preview files on disk must be left untouched");
   assertBlurb(blurbBlock(book.exportPdf), book.exportPdf);
   const config = JSON.parse(readFileSync(book.configPath, "utf8"));
   assert.equal("last_export" in config, false, "config.json must not store last_export");
@@ -458,17 +451,14 @@ try {
   assert.equal("last_printed_edges" in (config.pdf_profiles?.bookbite ?? {}), false,
     "profile config must not store last_printed_edges");
   const receipts = readReceipts(book);
-  assert(receipts, "Export wrap must write the ignored exports/receipts.json sidecar");
+  assert(receipts, "Generate wrap must write the ignored exports/receipts.json sidecar");
   assert.match(receipts.pdf_profiles?.bookbite?.last_export?.exported_at ?? "", /\d{4}-\d{2}-\d{2}T/,
     "the sidecar must record the bookbite wrap export");
-  console.log("[EVIDENCE] export wrote the ignored receipts sidecar and left versioned config free of receipts");
-
-  // Generate again after the export: the exported artifact must stay untouched.
-  const exportedBytes = readFileSync(book.exportPdf);
-  await generatePreview(driver, book);
-  assert.deepEqual(readFileSync(book.exportPdf), exportedBytes,
-    "Generate wrap must not change the exported wrap");
-  console.log("[EVIDENCE] generate after export left wrap.pdf byte-identical");
+  for (const removed of ["cover-wrap-preview", "cover-open-wrap-preview", "cover-open-printed-edges-preview"]) {
+    assert.equal((await driver.findElements(By.css(byTestId(removed)))).length, 0,
+      `${removed} must stay absent after direct generation`);
+  }
+  console.log("[EVIDENCE] direct generate wrote wrap.pdf + measurements and the ignored receipts sidecar, left old preview files untouched, and kept versioned config free of receipts");
 
   console.log(`[SUCCESS] cover blurb acceptance passed (${expectation}, workspace ${library})`);
 } finally {

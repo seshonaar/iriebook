@@ -3,8 +3,10 @@
 //
 // Seeds a synthetic book with a contract-compliant template and a deterministic legacy JPEG, then
 // verifies the disk facts the contract makes: preview never adopts, explicit adoption changes the
-// book-root cover, setup survives a restart, the wrap export is independent of the ebook cover,
-// freshness flips, and a print-only spine-safety refusal does not block the ebook front.
+// book-root cover, setup survives a restart, direct wrap generation writes the export and
+// measurements without a preview stage (leaving old preview files untouched), the wrap is
+// independent of the ebook cover, freshness flips, and a print-only spine-safety refusal does not
+// block the ebook front.
 //
 // Fixtures come from scripts/designcraft-cover-fixture.py (COVER_FIXTURE_DIR). No production edit.
 import assert from "node:assert/strict";
@@ -107,8 +109,17 @@ function seedBook(library, name, templateName, { spineWidthMm, foldSafety, pageC
     },
   };
   writeFileSync(path.join(coverDir, "config.json"), JSON.stringify(config, null, 2));
+  // Old preview-stage files from before direct generation stay on disk untouched.
+  const previewDir = path.join(coverDir, "previews", "draft_2_digital");
+  mkdirSync(previewDir, { recursive: true });
+  const oldWrapPreview = path.join(previewDir, "wrap-preview.pdf");
+  const oldEdgeProof = path.join(previewDir, "printed-edges-preview.pdf");
+  writeFileSync(oldWrapPreview, "stale wrap preview sentinel\n");
+  writeFileSync(oldEdgeProof, "stale edge proof sentinel\n");
   return { book, manuscript: path.join(book, "novel.md"), cover: path.join(book, "cover.jpg"),
     coverDir, exportPdf: path.join(coverDir, "exports", "draft_2_digital", "wrap.pdf"),
+    measurements: path.join(coverDir, "exports", "draft_2_digital", "wrap-measurements.txt"),
+    oldWrapPreview, oldEdgeProof,
     sentinel: path.join(profileDir, "printcover.jpg") };
 }
 
@@ -411,40 +422,33 @@ try {
   await driver.wait(async () => (await driver.findElements(By.css(byTestId("cover-error")))).length === 0,
     15000, "save must not surface an error");
 
-  await press(driver, "cover-wrap-preview");
-  let wrap;
-  try {
-    wrap = await driver.wait(until.elementLocated(By.css(byTestId("cover-wrap-preview-result"))),
-      60000, "wrap preview result missing");
-  } catch (error) {
-    const dump = await driver.executeScript(`
-      const error = document.querySelector("[data-testid='cover-error']");
-      const button = document.querySelector("[data-testid='cover-wrap-preview']");
-      return {
-        errorCode: error?.getAttribute("data-error-code") ?? null,
-        errorText: error?.textContent?.trim() ?? null,
-        buttonDisabled: button ? button.disabled : null,
-        busy: button?.getAttribute("aria-busy") ?? null,
-        body: document.body.innerText.slice(0, 500),
-      };
-    `);
-    debug(`wrap preview failure ${JSON.stringify(dump)}`);
-    throw error;
-  }
-  const wrapPath = await wrap.getAttribute("data-path");
-  assert.ok(wrapPath && existsSync(wrapPath), "the wrap preview PDF must exist");
-  assert.deepEqual(readFileSync(fixture.cover), adopted, "wrap preview must not touch the ebook cover");
-  assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "wrap preview must not touch printcover.jpg");
-  console.log("WRAP PREVIEW ok: separate PDF, ebook cover unchanged");
-
+  await driver.wait(async () => {
+    const buttons = await driver.findElements(By.css(byTestId("cover-wrap-export")));
+    return buttons.length > 0 && await buttons[0].isEnabled();
+  }, 20000, "direct generate wrap did not become enabled");
+  assert.equal((await driver.findElements(By.css(byTestId("cover-wrap-preview")))).length, 0,
+    "the removed wrap preview button must stay absent");
+  assert.equal(await (await driver.findElement(By.css(byTestId("cover-wrap-export")))).getText(),
+    "Generate wrap", "the single wrap action must be labeled Generate wrap");
+  const oldWrapPreview = readFileSync(fixture.oldWrapPreview);
+  const oldEdgeProof = readFileSync(fixture.oldEdgeProof);
   await press(driver, "cover-wrap-export");
   await waitState(driver, "cover-export-state", "current", 60000);
-  assert.ok(existsSync(fixture.exportPdf), "the exported wrap PDF must exist");
-  assert.deepEqual(readFileSync(fixture.cover), adopted, "export must not touch the ebook cover");
-  assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "export must not touch printcover.jpg");
+  assert.ok(existsSync(fixture.exportPdf), "Generate wrap must write wrap.pdf directly");
+  assert.ok(existsSync(fixture.measurements), "Generate wrap must write the measurements sidecar");
+  assert.deepEqual(readFileSync(fixture.cover), adopted, "wrap generation must not touch the ebook cover");
+  assert.deepEqual(readFileSync(fixture.sentinel), sentinel, "wrap generation must not touch printcover.jpg");
+  assert.deepEqual(readFileSync(fixture.oldWrapPreview), oldWrapPreview,
+    "old wrap preview files on disk must be left untouched");
+  assert.deepEqual(readFileSync(fixture.oldEdgeProof), oldEdgeProof,
+    "old edge proof files on disk must be left untouched");
+  for (const removed of ["cover-wrap-preview", "cover-open-wrap-preview", "cover-open-printed-edges-preview"]) {
+    assert.equal((await driver.findElements(By.css(byTestId(removed)))).length, 0,
+      `${removed} must stay absent after direct generation`);
+  }
   const facts = await text(driver, "cover-export-facts");
   assert.match(facts, /320/, "export facts must show the page count used");
-  console.log("EXPORT ok: PDF written, facts show 320 pages, ebook cover unchanged");
+  console.log("GENERATE ok: direct wrap.pdf + measurements written, facts show 320 pages, ebook cover and old preview files untouched");
 
   // Freshness: a persisted geometry input change marks the export out of date. (For a
   // printer-given spine the page count is only carried by the export snapshot, so it is not the

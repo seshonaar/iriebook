@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Native acceptance for off-main-thread wrap export progress (production 096fd30).
-// Seeds a synthetic book, delays the first designcraft-cli invocation during export,
+// Native acceptance for off-main-thread direct wrap generation progress
+// (off-main-thread export production 096fd30; single Generate wrap action
+// production b75a440 / docs f1d0900).
+// Seeds a synthetic book, delays the first designcraft-cli invocation during generation,
 // and verifies the webview paints the busy spinner/status and stays responsive before
 // the worker finishes, then clears progress and writes wrap.pdf + measurements sidecar.
 // Fixtures come from scripts/designcraft-cover-fixture.py (COVER_FIXTURE_DIR). No production edit.
@@ -279,6 +281,8 @@ exec '${realCli}' "$@"
       const status = document.querySelector("[data-testid='cover-wrap-export-loading']");
       const spinner = document.querySelector("[data-testid='cover-wrap-export-spinner']");
       const preview = document.querySelector("[data-testid='cover-wrap-preview']");
+      const previewLink = document.querySelector("[data-testid='cover-open-wrap-preview']");
+      const proofLink = document.querySelector("[data-testid='cover-open-printed-edges-preview']");
       const save = document.querySelector("[data-testid='cover-save-setup']");
       return {
         hasStatus: Boolean(status),
@@ -289,7 +293,9 @@ exec '${realCli}' "$@"
         label: button?.textContent?.trim() ?? null,
         disabled: button ? button.disabled : null,
         spinnerClass: spinner?.getAttribute("class") ?? null,
-        previewDisabled: preview ? preview.disabled : null,
+        hasPreview: Boolean(preview),
+        hasPreviewLink: Boolean(previewLink),
+        hasProofLink: Boolean(proofLink),
         saveDisabled: save ? save.disabled : null,
       };
     `);
@@ -299,19 +305,21 @@ exec '${realCli}' "$@"
     }
     await new Promise(resolve => setTimeout(resolve, 40));
   }
-  assert.ok(busy, "export busy status did not paint before the delayed worker finished");
+  assert.ok(busy, "generation busy status did not paint before the delayed worker finished");
   assert.equal(busy.exportExists, false,
     "busy state must be observable while wrap.pdf has not been written yet");
   assert.equal(busy.busy, "true");
-  assert.equal(busy.label, "Exporting wrap…");
+  assert.equal(busy.label, "Generating wrap…");
   assert.equal(busy.disabled, true);
   assert.equal(busy.statusRole, "status");
   assert.equal(busy.statusLive, "polite");
   assert.equal(busy.statusText, "The renderer is working — this can take a moment.");
   assert.match(busy.spinnerClass ?? "", /motion-safe:animate-spin/);
-  assert.equal(busy.previewDisabled, true, "preview must be disabled during export");
-  assert.equal(busy.saveDisabled, true, "save setup must be disabled during export");
-  console.log(`BUSY ok: painted in ${busy.elapsed}ms before delayed export completed`);
+  assert.equal(busy.hasPreview, false, "the removed wrap preview button must stay absent");
+  assert.equal(busy.hasPreviewLink, false, "no stored wrap preview link may appear");
+  assert.equal(busy.hasProofLink, false, "no edge proof link may appear");
+  assert.equal(busy.saveDisabled, true, "save setup must be disabled during generation");
+  console.log(`BUSY ok: painted in ${busy.elapsed}ms before delayed generate completed`);
 
   stage = "export-complete";
   try {
@@ -344,12 +352,12 @@ exec '${realCli}' "$@"
     const button = document.querySelector("[data-testid='cover-wrap-export']");
     const preview = document.querySelector("[data-testid='cover-wrap-preview']");
     return { label: button?.textContent?.trim() ?? null, disabled: button ? button.disabled : null,
-      previewDisabled: preview ? preview.disabled : null };
+      hasPreview: Boolean(preview) };
   `);
-  assert.equal(final.label, "Export wrap");
+  assert.equal(final.label, "Generate wrap");
   assert.equal(final.disabled, false);
-  assert.equal(final.previewDisabled, false);
-  console.log(`PASS: native cover export off-main-thread progress in ${completedElapsed}ms; exports at ${fixture.coverDir}/exports/draft_2_digital`);
+  assert.equal(final.hasPreview, false, "the removed wrap preview button must stay absent");
+  console.log(`PASS: native direct wrap generation progress in ${completedElapsed}ms; exports at ${fixture.coverDir}/exports/draft_2_digital`);
   stage = "done";
 } finally {
   if (stage !== "done") console.error(`[STAGE] cover export progress failed during: ${stage}`);
