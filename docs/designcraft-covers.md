@@ -1008,6 +1008,12 @@ The **Preview ebook front** and **Preview wrap** buttons show a spinning
 the renderer can take a moment, and both buttons expose `aria-busy` while the
 command is pending. Reduced-motion users get the same status without the spin.
 
+**Export wrap** also renders and writes the wrap PDF plus its measurement
+sidecar, so its Tauri command runs on the same blocking worker rather than the
+main thread. While it runs, the button shows a spinner, changes to “Exporting
+wrap…”, exposes `aria-busy`, and the status line below the controls remains
+visible.
+
 Tests use a deferred preview promise so the loading state is observed, then
 assert the spinner, `aria-busy`, and status text disappear when the render
 resolves. The async transport adds no TypeScript binding change.
