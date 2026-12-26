@@ -17,12 +17,20 @@ import { toast } from "sonner";
 import {
   commands,
   type BookInfo,
+  type ContentImageLayoutSettings,
   type ContentImageRow,
   type ContentImagesState,
 } from "../bindings";
 import { AppProvider, useAppContext } from "../contexts/AppContext";
 import { setLibraryView, setViewedBook } from "../contexts/actions";
 import { ContentImagesTab } from "./ContentImagesTab";
+
+const emptyLayout: ContentImageLayoutSettings = {
+  description: null,
+  width: null,
+  height: null,
+  page_break: false,
+};
 
 vi.mock("sonner", () => ({
   toast: {
@@ -85,6 +93,7 @@ function row(
     byte_size: byteSize,
     revision,
     used,
+    layout: emptyLayout,
     syntax,
   };
 }
@@ -242,6 +251,9 @@ describe("Content images tab acceptance", () => {
     const copyButton = screen.getByTestId(
       "content-image-copy-images/map.png"
     );
+    const attributesButton = screen.getByTestId(
+      "content-image-attributes-images/map.png"
+    );
     const renameButton = screen.getByTestId(
       "content-image-rename-images/map.png"
     );
@@ -254,12 +266,14 @@ describe("Content images tab acceptance", () => {
     expect(previewButton).toHaveAccessibleName("contentImages.preview");
     expect(copyButton).toHaveAccessibleName("contentImages.copyLabel");
     expect(copyButton).toHaveAttribute("title", "contentImages.copy");
+    expect(attributesButton).toHaveAccessibleName("contentImages.attributesLabel");
     expect(renameButton).toHaveAccessibleName("contentImages.renameLabel");
     expect(replaceButton).toHaveAccessibleName("contentImages.replaceLabel");
     expect(deleteButton).toHaveAccessibleName("contentImages.deleteLabel");
     expect(within(mapRow).getAllByRole("button")).toEqual([
       previewButton,
       copyButton,
+      attributesButton,
       renameButton,
       replaceButton,
       deleteButton,

@@ -86,6 +86,12 @@ describe("App Content images tab acceptance", () => {
             byte_size: 128,
             revision: "11",
             used: true,
+            layout: {
+              description: null,
+              width: null,
+              height: null,
+              page_break: false,
+            },
             syntax: "[IMAGE: images/map.png]",
           },
         ],

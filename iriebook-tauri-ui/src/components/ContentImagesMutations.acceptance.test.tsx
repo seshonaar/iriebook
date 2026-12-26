@@ -75,6 +75,12 @@ function row(
     byte_size: byteSize,
     revision,
     used,
+    layout: {
+      description: null,
+      width: null,
+      height: null,
+      page_break: false,
+    },
     syntax: `[IMAGE: ${relative}]`,
   };
 }
