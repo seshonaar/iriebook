@@ -6,9 +6,13 @@
 use crate::resource_access::file;
 use crate::utilities::error::IrieBookError;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const CONTENT_IMAGES_FOLDER: &str = "images";
+pub const IMPORT_EXTENSIONS: &[&str] = &["png", "jpg", "jpeg"];
+
+static COPY_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// One regular file discovered under the book's `images/` folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +29,196 @@ pub struct ContentImageFile {
 /// The book's content image folder.
 pub fn folder(book_path: &Path) -> PathBuf {
     file::get_book_folder(book_path).join(CONTENT_IMAGES_FOLDER)
+}
+
+/// Whether a selected source file carries one of the accepted content image extensions.
+pub fn is_supported_import_path(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .map(|extension| {
+            let extension = extension.to_ascii_lowercase();
+            IMPORT_EXTENSIONS.contains(&extension.as_str())
+        })
+        .unwrap_or(false)
+}
+
+/// Extract the final file name of a selected source path.
+pub fn source_file_name(path: &Path) -> Result<String, IrieBookError> {
+    path.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_string)
+        .ok_or_else(|| {
+            IrieBookError::ContentImage(format!("Invalid image file name: {}", path.display()))
+        })
+}
+
+/// Validate a single file-name component used in a book's `images/` folder.
+pub fn validate_file_name(name: &str) -> Result<(), IrieBookError> {
+    if name.trim().is_empty()
+        || name == "."
+        || name == ".."
+        || name.starts_with('.')
+        || name.contains('/')
+        || name.contains('\\')
+        || name.contains('\0')
+        || name.chars().any(char::is_control)
+    {
+        return Err(IrieBookError::ContentImage(format!(
+            "Invalid image file name: {name}"
+        )));
+    }
+    Ok(())
+}
+
+/// Resolve a book-relative catalog path (`images/...`) to a safe path under `images/`.
+pub fn resolve_relative(book_path: &Path, relative_path: &str) -> Result<PathBuf, IrieBookError> {
+    let prefix = format!("{CONTENT_IMAGES_FOLDER}/");
+    let Some(rest) = relative_path.strip_prefix(&prefix) else {
+        return Err(IrieBookError::ContentImage(format!(
+            "Content image path must be under {CONTENT_IMAGES_FOLDER}/: {relative_path}"
+        )));
+    };
+    if rest.is_empty() {
+        return Err(IrieBookError::ContentImage(format!(
+            "Content image path is empty: {relative_path}"
+        )));
+    }
+    let mut path = folder(book_path);
+    for segment in rest.split('/') {
+        validate_file_name(segment)?;
+        let mut components = Path::new(segment).components();
+        if !matches!(
+            (components.next(), components.next()),
+            (Some(Component::Normal(_)), None)
+        ) {
+            return Err(IrieBookError::ContentImage(format!(
+                "Invalid content image path: {relative_path}"
+            )));
+        }
+        path.push(segment);
+    }
+    Ok(path)
+}
+
+/// Create the book's `images/` folder when absent and verify it is a directory.
+pub fn ensure_images_folder(book_path: &Path) -> Result<PathBuf, IrieBookError> {
+    let root = folder(book_path);
+    match fs::symlink_metadata(&root) {
+        Ok(metadata) => {
+            if !metadata.file_type().is_dir() {
+                return Err(IrieBookError::ContentImage(format!(
+                    "images path is not a directory: {}",
+                    root.display()
+                )));
+            }
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            fs::create_dir_all(&root).map_err(|source| IrieBookError::FileWrite {
+                path: root.display().to_string(),
+                source,
+            })?;
+        }
+        Err(source) => {
+            return Err(IrieBookError::FileRead {
+                path: root.display().to_string(),
+                source,
+            });
+        }
+    }
+    Ok(root)
+}
+
+/// Whether any filesystem entry (file, directory, or symlink) exists at `path`.
+pub fn path_exists(path: &Path) -> Result<bool, IrieBookError> {
+    match fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(source) => Err(IrieBookError::FileRead {
+            path: path.display().to_string(),
+            source,
+        }),
+    }
+}
+
+/// Verify `path` exists as a regular non-symlink file.
+pub fn require_regular_file(path: &Path, label: &str) -> Result<(), IrieBookError> {
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_file() => Ok(()),
+        Ok(_) => Err(IrieBookError::ContentImage(format!(
+            "{label} is not a regular file: {}",
+            path.display()
+        ))),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Err(
+            IrieBookError::ContentImage(format!("{label} not found: {}", path.display())),
+        ),
+        Err(source) => Err(IrieBookError::FileRead {
+            path: path.display().to_string(),
+            source,
+        }),
+    }
+}
+
+/// Whether two existing paths resolve to the same file.
+pub fn same_file(first: &Path, second: &Path) -> Result<bool, IrieBookError> {
+    let first = fs::canonicalize(first).map_err(|source| IrieBookError::FileRead {
+        path: first.display().to_string(),
+        source,
+    })?;
+    let second = fs::canonicalize(second).map_err(|source| IrieBookError::FileRead {
+        path: second.display().to_string(),
+        source,
+    })?;
+    Ok(first == second)
+}
+
+/// Copy `source` bytes to `destination`, replacing any existing regular file atomically.
+pub fn copy_contents(source: &Path, destination: &Path) -> Result<(), IrieBookError> {
+    let parent = destination.parent().ok_or_else(|| {
+        IrieBookError::ContentImage(format!(
+            "Cannot determine parent folder for content image: {}",
+            destination.display()
+        ))
+    })?;
+    fs::create_dir_all(parent).map_err(|error| IrieBookError::FileWrite {
+        path: parent.display().to_string(),
+        source: error,
+    })?;
+    let counter = COPY_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let temporary = parent.join(format!(
+        ".iriebook-content-image-{}-{counter}.tmp",
+        std::process::id()
+    ));
+    if let Err(source_error) = fs::copy(source, &temporary) {
+        let _ = fs::remove_file(&temporary);
+        return Err(IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source: source_error,
+        });
+    }
+    if let Err(source_error) = fs::rename(&temporary, destination) {
+        let _ = fs::remove_file(&temporary);
+        return Err(IrieBookError::FileWrite {
+            path: destination.display().to_string(),
+            source: source_error,
+        });
+    }
+    Ok(())
+}
+
+/// Rename one content image path to another path inside the same book folder.
+pub fn rename_path(source: &Path, destination: &Path) -> Result<(), IrieBookError> {
+    fs::rename(source, destination).map_err(|error| IrieBookError::FileWrite {
+        path: destination.display().to_string(),
+        source: error,
+    })
+}
+
+/// Delete one content image file.
+pub fn remove_path(path: &Path) -> Result<(), IrieBookError> {
+    fs::remove_file(path).map_err(|error| IrieBookError::FileWrite {
+        path: path.display().to_string(),
+        source: error,
+    })
 }
 
 /// List regular files under the book's `images/` folder, recursively and sorted by path.

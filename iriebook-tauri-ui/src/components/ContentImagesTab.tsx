@@ -1,19 +1,40 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Copy } from "lucide-react";
+import { Copy, PencilLine, RefreshCw, Trash, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { commands, type ContentImageRow } from "../bindings";
+import {
+  commands,
+  type ContentImageImportConflict,
+  type ContentImageImportDecision,
+  type ContentImageRow,
+  type ContentImagesState,
+} from "../bindings";
 import { useAppContext } from "../contexts/AppContext";
 import { setViewedBook } from "../contexts/actions";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { ContentImageImportConflictDialog } from "./ContentImageImportConflictDialog";
 import { ImagePreviewDialog } from "./ImagePreviewDialog";
+import { PromptDialog } from "./PromptDialog";
 import { Badge } from "./ui/badge";
 import { Button } from "./ui/button";
+
+const IMAGE_FILTER_EXTENSIONS = ["png", "jpg", "jpeg"];
 
 function fileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   if (bytes >= 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${bytes} B`;
+}
+
+function fileName(relativePath: string): string {
+  return relativePath.split("/").pop() ?? relativePath;
+}
+
+interface PendingImport {
+  bookPath: string;
+  sources: string[];
+  conflicts: ContentImageImportConflict[];
 }
 
 export function ContentImagesTab() {
@@ -22,14 +43,24 @@ export function ContentImagesTab() {
   const activeBook =
     state.viewedBookIndex !== null ? state.books[state.viewedBookIndex] ?? null : null;
   const activePath = activeBook?.path ?? null;
+  const activePathRef = useRef<string | null>(activePath);
+  activePathRef.current = activePath;
   const [images, setImages] = useState<ContentImageRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ContentImageRow | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [pendingImport, setPendingImport] = useState<PendingImport | null>(null);
+  const [renameTarget, setRenameTarget] = useState<ContentImageRow | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<ContentImageRow | null>(null);
 
   useEffect(() => {
     let cancelled = false;
     setPreview(null);
+    setPendingImport(null);
+    setRenameTarget(null);
+    setDeleteTarget(null);
+    setBusy(null);
     if (!activePath) {
       setImages([]);
       setLoading(false);
@@ -63,6 +94,17 @@ export function ContentImagesTab() {
     };
   }, [activePath]);
 
+  const fail = (message: string) => {
+    setError(message);
+    toast.error(message);
+  };
+
+  const applyStateFor = (bookPath: string, updated: ContentImagesState) => {
+    if (activePathRef.current !== bookPath) return;
+    setImages(updated.images);
+    setError(null);
+  };
+
   const copySyntax = async (row: ContentImageRow) => {
     try {
       await navigator.clipboard.writeText(row.syntax);
@@ -72,6 +114,167 @@ export function ContentImagesTab() {
     }
   };
 
+  const imageFilters = (): [string, string[]][] => [
+    [t("contentImages.imageFilter"), IMAGE_FILTER_EXTENSIONS],
+  ];
+
+  const importImages = async () => {
+    if (!activePath) return;
+    const bookPath = activePath;
+    setError(null);
+    const picked = await commands.selectFiles(
+      t("contentImages.importPickerTitle"),
+      imageFilters()
+    );
+    if (picked.status === "error") {
+      fail(picked.error);
+      return;
+    }
+    if (picked.data.length === 0) return;
+    setBusy("import");
+    try {
+      const result = await commands.contentImagesImport(bookPath, picked.data, []);
+      if (result.status === "error") {
+        fail(result.error);
+        return;
+      }
+      if (result.data.status === "needs_decisions") {
+        if (activePathRef.current === bookPath) {
+          setPendingImport({
+            bookPath,
+            sources: picked.data,
+            conflicts: result.data.conflicts,
+          });
+        }
+        return;
+      }
+      applyStateFor(bookPath, result.data.state);
+      toast.success(t("contentImages.imported"));
+    } catch (reason) {
+      fail(String(reason));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const resolveImport = async (decisions: ContentImageImportDecision[]) => {
+    const pending = pendingImport;
+    if (!pending) return;
+    setBusy("import");
+    setError(null);
+    try {
+      const result = await commands.contentImagesImport(
+        pending.bookPath,
+        pending.sources,
+        decisions
+      );
+      if (result.status === "error") {
+        setPendingImport(null);
+        fail(result.error);
+        return;
+      }
+      if (result.data.status === "needs_decisions") {
+        if (activePathRef.current === pending.bookPath) {
+          setPendingImport({ ...pending, conflicts: result.data.conflicts });
+        }
+        return;
+      }
+      applyStateFor(pending.bookPath, result.data.state);
+      setPendingImport(null);
+      toast.success(t("contentImages.imported"));
+    } catch (reason) {
+      setPendingImport(null);
+      fail(String(reason));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const replaceImage = async (row: ContentImageRow) => {
+    if (!activePath) return;
+    const bookPath = activePath;
+    setError(null);
+    const picked = await commands.selectFile(
+      t("contentImages.replacePickerTitle"),
+      imageFilters()
+    );
+    if (picked.status === "error") {
+      fail(picked.error);
+      return;
+    }
+    if (!picked.data) return;
+    setBusy(`replace-${row.relative_path}`);
+    try {
+      const result = await commands.contentImagesReplace(
+        bookPath,
+        row.relative_path,
+        picked.data
+      );
+      if (result.status === "error") {
+        fail(result.error);
+        return;
+      }
+      applyStateFor(bookPath, result.data);
+      toast.success(t("contentImages.replaced", { name: row.relative_path }));
+    } catch (reason) {
+      fail(String(reason));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const submitRename = async (newFileName: string) => {
+    const target = renameTarget;
+    if (!target || !activePath) return;
+    const bookPath = activePath;
+    setRenameTarget(null);
+    setBusy(`rename-${target.relative_path}`);
+    setError(null);
+    try {
+      const result = await commands.contentImagesRename(
+        bookPath,
+        target.relative_path,
+        newFileName
+      );
+      if (result.status === "error") {
+        fail(result.error);
+        return;
+      }
+      applyStateFor(bookPath, result.data);
+      toast.success(t("contentImages.renamed", { name: target.relative_path }));
+    } catch (reason) {
+      fail(String(reason));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const confirmDelete = async () => {
+    const target = deleteTarget;
+    if (!target || !activePath) return;
+    const bookPath = activePath;
+    setBusy(`delete-${target.relative_path}`);
+    setError(null);
+    try {
+      const result = await commands.contentImagesDelete(bookPath, target.relative_path);
+      if (result.status === "error") {
+        fail(result.error);
+        return;
+      }
+      applyStateFor(bookPath, result.data);
+      toast.success(t("contentImages.deleted", { name: target.relative_path }));
+    } catch (reason) {
+      fail(String(reason));
+    } finally {
+      setBusy(null);
+      setDeleteTarget(null);
+    }
+  };
+
+  const renameDescription = renameTarget?.used
+    ? `${t("contentImages.renameDescription")} ${t("contentImages.renameUsedWarning")}`
+    : t("contentImages.renameDescription");
+
   return (
     <div className="space-y-4" data-testid="content-images-tab">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -79,30 +282,42 @@ export function ContentImagesTab() {
           <h2 className="text-lg font-semibold">{t("contentImages.title")}</h2>
           <p className="text-sm text-muted-foreground">{t("contentImages.subtitle")}</p>
         </div>
-        <label className="flex items-center gap-2 text-sm font-medium">
-          <span className="whitespace-nowrap">{t("contentImages.book.label")}</span>
-          <select
-            aria-label={t("contentImages.book.label")}
-            className="h-9 min-w-48 rounded-md border border-input bg-background px-2 text-sm text-foreground"
-            value={activeBook && state.viewedBookIndex !== null ? state.viewedBookIndex : ""}
-            disabled={state.books.length === 0}
-            onChange={(event) => {
-              const value = event.target.value;
-              dispatch(setViewedBook(value === "" ? null : Number(value)));
-            }}
-          >
-            <option value="">
-              {state.books.length === 0
-                ? t("contentImages.book.noBooks")
-                : t("contentImages.book.choose")}
-            </option>
-            {state.books.map((book, index) => (
-              <option key={book.path} value={index}>
-                {book.display_name}
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex items-center gap-2 text-sm font-medium">
+            <span className="whitespace-nowrap">{t("contentImages.book.label")}</span>
+            <select
+              aria-label={t("contentImages.book.label")}
+              className="h-9 min-w-48 rounded-md border border-input bg-background px-2 text-sm text-foreground"
+              value={activeBook && state.viewedBookIndex !== null ? state.viewedBookIndex : ""}
+              disabled={state.books.length === 0}
+              onChange={(event) => {
+                const value = event.target.value;
+                dispatch(setViewedBook(value === "" ? null : Number(value)));
+              }}
+            >
+              <option value="">
+                {state.books.length === 0
+                  ? t("contentImages.book.noBooks")
+                  : t("contentImages.book.choose")}
               </option>
-            ))}
-          </select>
-        </label>
+              {state.books.map((book, index) => (
+                <option key={book.path} value={index}>
+                  {book.display_name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="content-images-import"
+            disabled={!activeBook || busy !== null}
+            onClick={() => void importImages()}
+          >
+            <Upload className="mr-2 h-4 w-4" />
+            {t("contentImages.import")}
+          </Button>
+        </div>
       </div>
 
       {error && (
@@ -115,7 +330,7 @@ export function ContentImagesTab() {
         </div>
       )}
 
-      {!error &&
+      {(!error || images.length > 0) &&
         (!activeBook ? (
           <p
             className="rounded border border-dashed p-6 text-sm text-muted-foreground"
@@ -210,12 +425,103 @@ export function ContentImagesTab() {
                         <Copy className="h-4 w-4" />
                       </Button>
                     </div>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        data-testid={`content-image-rename-${row.relative_path}`}
+                        aria-label={t("contentImages.renameLabel", {
+                          name: row.relative_path,
+                        })}
+                        disabled={busy !== null}
+                        onClick={() => setRenameTarget(row)}
+                      >
+                        <PencilLine className="mr-1 h-3.5 w-3.5" />
+                        {t("contentImages.rename")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        data-testid={`content-image-replace-${row.relative_path}`}
+                        aria-label={t("contentImages.replaceLabel", {
+                          name: row.relative_path,
+                        })}
+                        disabled={busy !== null}
+                        onClick={() => void replaceImage(row)}
+                      >
+                        <RefreshCw className="mr-1 h-3.5 w-3.5" />
+                        {t("contentImages.replace")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs text-destructive hover:text-destructive"
+                        data-testid={`content-image-delete-${row.relative_path}`}
+                        aria-label={t("contentImages.deleteLabel", {
+                          name: row.relative_path,
+                        })}
+                        disabled={busy !== null}
+                        onClick={() => setDeleteTarget(row)}
+                      >
+                        <Trash className="mr-1 h-3.5 w-3.5" />
+                        {t("contentImages.delete")}
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </article>
             ))}
           </div>
         ))}
+
+      <ContentImageImportConflictDialog
+        conflicts={pendingImport?.conflicts ?? []}
+        busy={busy === "import"}
+        onCancel={() => {
+          if (busy !== "import") setPendingImport(null);
+        }}
+        onResolve={(decisions) => void resolveImport(decisions)}
+      />
+
+      <PromptDialog
+        open={renameTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setRenameTarget(null);
+        }}
+        title={t("contentImages.renameTitle")}
+        description={renameDescription}
+        label={t("contentImages.renameField")}
+        initialValue={renameTarget ? fileName(renameTarget.relative_path) : ""}
+        confirmText={t("contentImages.renameConfirm")}
+        busy={busy !== null}
+        onSubmit={(value) => void submitRename(value)}
+      />
+
+      <ConfirmDialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        title={
+          deleteTarget?.used
+            ? t("contentImages.deleteUsedTitle")
+            : t("contentImages.deleteTitle")
+        }
+        description={
+          deleteTarget?.used
+            ? t("contentImages.deleteUsedDescription")
+            : t("contentImages.deleteDescription")
+        }
+        confirmText={t("contentImages.deleteConfirm")}
+        variant="destructive"
+        onConfirm={() => void confirmDelete()}
+        onCancel={() => setDeleteTarget(null)}
+      />
 
       <ImagePreviewDialog
         open={preview !== null}

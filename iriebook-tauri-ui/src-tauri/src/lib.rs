@@ -103,6 +103,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             infrastructure::init_mock_state,
             infrastructure::select_folder,
             infrastructure::select_file,
+            infrastructure::select_files,
             infrastructure::open_folder,
             infrastructure::open_file,
             infrastructure::get_book_satellite_files,
@@ -147,8 +148,12 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             cover::cover_adopt_front,
             cover::cover_preview_wrap,
             cover::cover_export_wrap,
-            // Content images: read-only catalog for a book's images/ folder
+            // Content images: catalog and mutations for a book's images/ folder
             content_images::content_images_state,
+            content_images::content_images_import,
+            content_images::content_images_replace,
+            content_images::content_images_rename,
+            content_images::content_images_delete,
             books::get_book_outputs,
             books::start_processing,
             books::add_book,

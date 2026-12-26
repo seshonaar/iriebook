@@ -194,6 +194,10 @@ vi.mock("../bindings", () => ({
     coverDesignImport: vi.fn(),
     coverDesignPath: vi.fn(),
     contentImagesState: vi.fn(),
+    contentImagesImport: vi.fn(),
+    contentImagesReplace: vi.fn(),
+    contentImagesRename: vi.fn(),
+    contentImagesDelete: vi.fn(),
     coverPreviewFront: vi.fn(),
     coverAdoptFront: vi.fn(),
     coverPreviewWrap: vi.fn(),
@@ -223,6 +227,9 @@ vi.mock("../bindings", () => ({
     ),
     selectFile: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: null })
+    ),
+    selectFiles: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: [] })
     ),
     addBook: vi.fn(() =>
       Promise.resolve({

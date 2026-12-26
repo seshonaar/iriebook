@@ -82,7 +82,7 @@ function renderTab(viewedBookIndex: number | null = 0, bookList = books) {
 
 describe("ContentImagesTab", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     mockedCommands.contentImagesState.mockResolvedValue({
       status: "ok",
       data: catalog,
@@ -228,5 +228,337 @@ describe("ContentImagesTab", () => {
       "images path is not a directory"
     );
     expect(screen.queryByTestId("content-images-empty")).not.toBeInTheDocument();
+  });
+
+  it("imports multiple selected images through the core operation", async () => {
+    const sources = ["/incoming/map.png", "/incoming/chart.jpg"];
+    const updated = {
+      images: [
+        ...catalog.images,
+        {
+          relative_path: "images/chart.jpg",
+          path: "/library/alpha/images/chart.jpg",
+          width_px: 320,
+          height_px: 180,
+          byte_size: 1024,
+          revision: "90",
+          used: false,
+          syntax: "[IMAGE: images/chart.jpg]",
+        },
+      ],
+    };
+    mockedCommands.selectFiles.mockResolvedValue({ status: "ok", data: sources });
+    mockedCommands.contentImagesImport.mockResolvedValue({
+      status: "ok",
+      data: { status: "completed", state: updated, imported: 1, overwritten: 1, skipped: 0 },
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-images-import"));
+
+    await waitFor(() =>
+      expect(mockedCommands.selectFiles).toHaveBeenCalledWith(
+        "contentImages.importPickerTitle",
+        [["contentImages.imageFilter", ["png", "jpg", "jpeg"]]]
+      )
+    );
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesImport).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        sources,
+        []
+      )
+    );
+    expect(await screen.findByTestId("content-image-row-images/chart.jpg")).toBeInTheDocument();
+    expect(mockedToastSuccess).toHaveBeenCalledWith("contentImages.imported");
+    expect(screen.queryByTestId("content-image-import-dialog")).not.toBeInTheDocument();
+  });
+
+  it("asks overwrite or skip for each conflicting import", async () => {
+    const sources = ["/incoming/map.png", "/incoming/vector.svg"];
+    const conflicts = [
+      {
+        source_path: sources[0],
+        file_name: "map.png",
+        relative_path: "images/map.png",
+      },
+      {
+        source_path: sources[1],
+        file_name: "vector.svg",
+        relative_path: "images/vector.svg",
+      },
+    ];
+    mockedCommands.selectFiles.mockResolvedValue({ status: "ok", data: sources });
+    mockedCommands.contentImagesImport
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: { status: "needs_decisions", conflicts },
+      })
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: {
+          status: "completed",
+          state: catalog,
+          imported: 0,
+          overwritten: 1,
+          skipped: 1,
+        },
+      });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-images-import"));
+    const dialog = await screen.findByTestId("content-image-import-dialog");
+    expect(dialog).toHaveAttribute("data-conflict", "images/map.png");
+
+    fireEvent.click(screen.getByTestId("content-image-import-skip"));
+    await waitFor(() =>
+      expect(screen.getByTestId("content-image-import-dialog")).toHaveAttribute(
+        "data-conflict",
+        "images/vector.svg"
+      )
+    );
+    fireEvent.click(screen.getByTestId("content-image-import-overwrite"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesImport).toHaveBeenLastCalledWith(
+        "/library/alpha/manuscript.md",
+        sources,
+        [
+          { source_path: sources[0], decision: "skip" },
+          { source_path: sources[1], decision: "overwrite" },
+        ]
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("content-image-import-dialog")).not.toBeInTheDocument()
+    );
+    expect(mockedToastSuccess).toHaveBeenCalledWith("contentImages.imported");
+  });
+
+  it("applies one overwrite or skip choice to all remaining conflicts", async () => {
+    const sources = ["/incoming/map.png", "/incoming/vector.svg"];
+    const conflicts = [
+      {
+        source_path: sources[0],
+        file_name: "map.png",
+        relative_path: "images/map.png",
+      },
+      {
+        source_path: sources[1],
+        file_name: "vector.svg",
+        relative_path: "images/vector.svg",
+      },
+    ];
+    mockedCommands.selectFiles.mockResolvedValue({ status: "ok", data: sources });
+    mockedCommands.contentImagesImport
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: { status: "needs_decisions", conflicts },
+      })
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: {
+          status: "completed",
+          state: catalog,
+          imported: 0,
+          overwritten: 2,
+          skipped: 0,
+        },
+      });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-images-import"));
+    await screen.findByTestId("content-image-import-dialog");
+    fireEvent.click(screen.getByTestId("content-image-import-apply-all"));
+    fireEvent.click(screen.getByTestId("content-image-import-overwrite"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesImport).toHaveBeenLastCalledWith(
+        "/library/alpha/manuscript.md",
+        sources,
+        [
+          { source_path: sources[0], decision: "overwrite" },
+          { source_path: sources[1], decision: "overwrite" },
+        ]
+      )
+    );
+  });
+
+  it("cancels a conflicting import without running it again", async () => {
+    const sources = ["/incoming/map.png"];
+    mockedCommands.selectFiles.mockResolvedValue({ status: "ok", data: sources });
+    mockedCommands.contentImagesImport.mockResolvedValue({
+      status: "ok",
+      data: {
+        status: "needs_decisions",
+        conflicts: [
+          {
+            source_path: sources[0],
+            file_name: "map.png",
+            relative_path: "images/map.png",
+          },
+        ],
+      },
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-images-import"));
+    await screen.findByTestId("content-image-import-dialog");
+    fireEvent.click(screen.getByTestId("content-image-import-cancel"));
+
+    await waitFor(() =>
+      expect(screen.queryByTestId("content-image-import-dialog")).not.toBeInTheDocument()
+    );
+    expect(mockedCommands.contentImagesImport).toHaveBeenCalledTimes(1);
+  });
+
+  it("replaces an image's contents while keeping its filename", async () => {
+    mockedCommands.selectFile.mockResolvedValue({
+      status: "ok",
+      data: "/incoming/replacement.png",
+    });
+    const updated = {
+      images: [
+        {
+          ...catalog.images[0],
+          width_px: 800,
+          height_px: 400,
+          revision: "99",
+        },
+        catalog.images[1],
+      ],
+    };
+    mockedCommands.contentImagesReplace.mockResolvedValue({
+      status: "ok",
+      data: updated,
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-replace-images/map.png"));
+
+    await waitFor(() =>
+      expect(mockedCommands.selectFile).toHaveBeenCalledWith(
+        "contentImages.replacePickerTitle",
+        [["contentImages.imageFilter", ["png", "jpg", "jpeg"]]]
+      )
+    );
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesReplace).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png",
+        "/incoming/replacement.png"
+      )
+    );
+    await waitFor(() =>
+      expect(screen.getByTestId("content-image-thumbnail-images/map.png")).toHaveAttribute(
+        "src",
+        "file:///library/alpha/images/map.png?v=99"
+      )
+    );
+    expect(mockedToastSuccess).toHaveBeenCalledWith("contentImages.replaced");
+  });
+
+  it("renames a used image with a warning and without editing references", async () => {
+    const updated = {
+      images: [
+        {
+          ...catalog.images[0],
+          relative_path: "images/atlas.png",
+          path: "/library/alpha/images/atlas.png",
+          syntax: "[IMAGE: images/atlas.png]",
+        },
+        catalog.images[1],
+      ],
+    };
+    mockedCommands.contentImagesRename.mockResolvedValue({
+      status: "ok",
+      data: updated,
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-rename-images/map.png"));
+
+    expect(await screen.findByTestId("prompt-dialog")).toHaveTextContent(
+      "contentImages.renameUsedWarning"
+    );
+    const input = screen.getByTestId("prompt-dialog-input");
+    expect(input).toHaveValue("map.png");
+    fireEvent.change(input, { target: { value: "atlas.png" } });
+    fireEvent.click(screen.getByTestId("prompt-dialog-submit"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesRename).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png",
+        "atlas.png"
+      )
+    );
+    expect(await screen.findByTestId("content-image-row-images/atlas.png")).toBeInTheDocument();
+    expect(screen.queryByTestId("content-image-row-images/map.png")).not.toBeInTheDocument();
+    expect(mockedToastSuccess).toHaveBeenCalledWith("contentImages.renamed");
+  });
+
+  it("does not show the used warning when renaming an unused image", async () => {
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-rename-images/vector.svg"));
+
+    const dialog = await screen.findByTestId("prompt-dialog");
+    expect(dialog).toHaveTextContent("contentImages.renameDescription");
+    expect(dialog).not.toHaveTextContent("contentImages.renameUsedWarning");
+  });
+
+  it("confirms deletion of a used image with a warning and refreshes the catalog", async () => {
+    const updated = { images: [catalog.images[1]] };
+    mockedCommands.contentImagesDelete.mockResolvedValue({
+      status: "ok",
+      data: updated,
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-delete-images/map.png"));
+    const dialog = await screen.findByTestId("confirm-dialog");
+    expect(dialog).toHaveTextContent("contentImages.deleteUsedTitle");
+    expect(dialog).toHaveTextContent("contentImages.deleteUsedDescription");
+
+    fireEvent.click(screen.getByTestId("confirm-dialog-confirm"));
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesDelete).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png"
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("content-image-row-images/map.png")).not.toBeInTheDocument()
+    );
+    expect(mockedToastSuccess).toHaveBeenCalledWith("contentImages.deleted");
+  });
+
+  it("confirms deletion of an unused image and keeps the row when deletion fails", async () => {
+    mockedCommands.contentImagesDelete.mockResolvedValue({
+      status: "error",
+      error: "Content image problem: permission denied",
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-delete-images/vector.svg"));
+    const dialog = await screen.findByTestId("confirm-dialog");
+    expect(dialog).toHaveTextContent("contentImages.deleteTitle");
+    expect(dialog).not.toHaveTextContent("contentImages.deleteUsedTitle");
+
+    fireEvent.click(screen.getByTestId("confirm-dialog-confirm"));
+    expect(await screen.findByTestId("content-images-error")).toHaveTextContent(
+      "Content image problem: permission denied"
+    );
+    expect(screen.getByTestId("content-image-row-images/vector.svg")).toBeInTheDocument();
   });
 });

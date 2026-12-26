@@ -1,18 +1,19 @@
-//! Read-only content image catalog for one book's `images/` folder.
+//! Content image catalog and mutations for one book's `images/` folder.
 //!
 //! The catalog reports files, header facts, manuscript/satellite usage, and the core-owned
-//! Google Docs directive for each image. Mutations are separate operations; this module
-//! never writes to the book folder.
+//! Google Docs directive for each image. Mutations manage only files under the book's
+//! `images/` folder; they never edit the manuscript or satellite files.
 
 use crate::book_satellites::known_book_satellite_files;
 use iriebook::engines::{default_content_image_reference_engine, format_content_image_directive};
 use iriebook::resource_access::content_images as content_image_store;
 use iriebook::resource_access::file;
+use iriebook::utilities::error::IrieBookError;
 use serde::{Deserialize, Serialize};
 use specta::Type;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ContentImageRow {
@@ -35,6 +36,41 @@ pub struct ContentImagesState {
     pub images: Vec<ContentImageRow>,
 }
 
+/// Explicit user choice for one conflicting import destination.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentImageImportDecisionKind {
+    Overwrite,
+    Skip,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ContentImageImportDecision {
+    pub source_path: String,
+    pub decision: ContentImageImportDecisionKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub struct ContentImageImportConflict {
+    pub source_path: String,
+    pub file_name: String,
+    pub relative_path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ContentImageImportOutcome {
+    NeedsDecisions {
+        conflicts: Vec<ContentImageImportConflict>,
+    },
+    Completed {
+        state: ContentImagesState,
+        imported: u32,
+        overwritten: u32,
+        skipped: u32,
+    },
+}
+
 /// Read the content image catalog for the book at `book_path`.
 pub fn content_images_state(book_path: &Path) -> Result<ContentImagesState, String> {
     let files = content_image_store::list(book_path).map_err(|error| error.to_string())?;
@@ -53,6 +89,250 @@ pub fn content_images_state(book_path: &Path) -> Result<ContentImagesState, Stri
         })
         .collect();
     Ok(ContentImagesState { images })
+}
+
+struct ImportCandidate {
+    source_path: String,
+    source: PathBuf,
+    file_name: String,
+    relative_path: String,
+    destination: PathBuf,
+    exists: bool,
+}
+
+fn content_image_error(message: impl Into<String>) -> String {
+    IrieBookError::ContentImage(message.into()).to_string()
+}
+
+fn count(value: usize) -> u32 {
+    value.min(u32::MAX as usize) as u32
+}
+
+fn import_format_family(path: &Path) -> Option<&'static str> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    match extension.as_str() {
+        "png" => Some("png"),
+        "jpg" | "jpeg" => Some("jpeg"),
+        _ => None,
+    }
+}
+
+fn validate_import_source(source_path: &str) -> Result<(PathBuf, String), String> {
+    let source = PathBuf::from(source_path);
+    let file_name =
+        content_image_store::source_file_name(&source).map_err(|error| error.to_string())?;
+    content_image_store::validate_file_name(&file_name).map_err(|error| error.to_string())?;
+    if !content_image_store::is_supported_import_path(&source) {
+        return Err(content_image_error(format!(
+            "Unsupported image format for '{file_name}': expected png, jpg, or jpeg"
+        )));
+    }
+    let metadata = fs::metadata(&source).map_err(|error| {
+        content_image_error(format!(
+            "Failed to read source image '{}': {error}",
+            source.display()
+        ))
+    })?;
+    if !metadata.is_file() {
+        return Err(content_image_error(format!(
+            "Source image is not a regular file: {}",
+            source.display()
+        )));
+    }
+    Ok((source, file_name))
+}
+
+/// Import selected image files into the book's `images/` folder, resolving conflicts only
+/// with explicit per-file decisions.
+pub fn content_images_import(
+    book_path: &Path,
+    source_paths: &[String],
+    decisions: &[ContentImageImportDecision],
+) -> Result<ContentImageImportOutcome, String> {
+    content_images_state(book_path)?;
+
+    let mut candidates = Vec::with_capacity(source_paths.len());
+    let mut seen_names = HashSet::new();
+    for source_path in source_paths {
+        let (source, file_name) = validate_import_source(source_path)?;
+        if !seen_names.insert(file_name.clone()) {
+            return Err(content_image_error(format!(
+                "Multiple selected images have the same file name: {file_name}"
+            )));
+        }
+        let relative_path = format!("images/{file_name}");
+        let destination = content_image_store::folder(book_path).join(&file_name);
+        let exists =
+            content_image_store::path_exists(&destination).map_err(|error| error.to_string())?;
+        candidates.push(ImportCandidate {
+            source_path: source_path.clone(),
+            source,
+            file_name,
+            relative_path,
+            destination,
+            exists,
+        });
+    }
+
+    let mut decisions_by_source: HashMap<&str, ContentImageImportDecisionKind> = HashMap::new();
+    for decision in decisions {
+        if !candidates
+            .iter()
+            .any(|candidate| candidate.source_path == decision.source_path)
+        {
+            return Err(content_image_error(format!(
+                "Import decision references an unselected image: {}",
+                decision.source_path
+            )));
+        }
+        if decisions_by_source
+            .insert(decision.source_path.as_str(), decision.decision)
+            .is_some()
+        {
+            return Err(content_image_error(format!(
+                "Duplicate import decision for: {}",
+                decision.source_path
+            )));
+        }
+    }
+
+    let unresolved: Vec<&ImportCandidate> = candidates
+        .iter()
+        .filter(|candidate| {
+            candidate.exists && !decisions_by_source.contains_key(candidate.source_path.as_str())
+        })
+        .collect();
+    if !unresolved.is_empty() {
+        return Ok(ContentImageImportOutcome::NeedsDecisions {
+            conflicts: unresolved
+                .into_iter()
+                .map(|candidate| ContentImageImportConflict {
+                    source_path: candidate.source_path.clone(),
+                    file_name: candidate.file_name.clone(),
+                    relative_path: candidate.relative_path.clone(),
+                })
+                .collect(),
+        });
+    }
+
+    for candidate in &candidates {
+        if candidate.exists
+            && decisions_by_source.get(candidate.source_path.as_str())
+                == Some(&ContentImageImportDecisionKind::Overwrite)
+        {
+            content_image_store::require_regular_file(&candidate.destination, "Destination image")
+                .map_err(|error| error.to_string())?;
+        }
+    }
+
+    let has_writes = candidates.iter().any(|candidate| {
+        decisions_by_source.get(candidate.source_path.as_str())
+            != Some(&ContentImageImportDecisionKind::Skip)
+    });
+    if has_writes {
+        content_image_store::ensure_images_folder(book_path).map_err(|error| error.to_string())?;
+    }
+
+    let mut imported = 0usize;
+    let mut overwritten = 0usize;
+    let mut skipped = 0usize;
+    for candidate in &candidates {
+        let decision = decisions_by_source
+            .get(candidate.source_path.as_str())
+            .copied();
+        if decision == Some(ContentImageImportDecisionKind::Skip) {
+            skipped += 1;
+            continue;
+        }
+        if candidate.exists {
+            content_image_store::require_regular_file(&candidate.destination, "Destination image")
+                .map_err(|error| error.to_string())?;
+            if content_image_store::same_file(&candidate.source, &candidate.destination)
+                .map_err(|error| error.to_string())?
+            {
+                skipped += 1;
+                continue;
+            }
+        }
+        content_image_store::copy_contents(&candidate.source, &candidate.destination)
+            .map_err(|error| error.to_string())?;
+        if candidate.exists {
+            overwritten += 1;
+        } else {
+            imported += 1;
+        }
+    }
+
+    let state = content_images_state(book_path)?;
+    Ok(ContentImageImportOutcome::Completed {
+        state,
+        imported: count(imported),
+        overwritten: count(overwritten),
+        skipped: count(skipped),
+    })
+}
+
+/// Replace an existing content image's bytes in place while keeping its filename.
+pub fn content_images_replace(
+    book_path: &Path,
+    relative_path: &str,
+    source_path: &str,
+) -> Result<ContentImagesState, String> {
+    let state = content_images_state(book_path)?;
+    let destination = content_image_store::resolve_relative(book_path, relative_path)
+        .map_err(|error| error.to_string())?;
+    content_image_store::require_regular_file(&destination, "Content image")
+        .map_err(|error| error.to_string())?;
+    let (source, _) = validate_import_source(source_path)?;
+    if import_format_family(&destination) != import_format_family(&source) {
+        return Err(content_image_error(format!(
+            "Replacement image format must match the existing image format for {relative_path}"
+        )));
+    }
+    if content_image_store::same_file(&source, &destination).map_err(|error| error.to_string())? {
+        return Ok(state);
+    }
+    content_image_store::copy_contents(&source, &destination).map_err(|error| error.to_string())?;
+    content_images_state(book_path)
+}
+
+/// Rename a content image in its current folder without touching manuscript references.
+pub fn content_images_rename(
+    book_path: &Path,
+    relative_path: &str,
+    new_file_name: &str,
+) -> Result<ContentImagesState, String> {
+    let state = content_images_state(book_path)?;
+    content_image_store::validate_file_name(new_file_name).map_err(|error| error.to_string())?;
+    let source = content_image_store::resolve_relative(book_path, relative_path)
+        .map_err(|error| error.to_string())?;
+    content_image_store::require_regular_file(&source, "Content image")
+        .map_err(|error| error.to_string())?;
+    let destination = source.with_file_name(new_file_name);
+    if destination == source {
+        return Ok(state);
+    }
+    if content_image_store::path_exists(&destination).map_err(|error| error.to_string())? {
+        return Err(content_image_error(format!(
+            "An image named '{new_file_name}' already exists"
+        )));
+    }
+    content_image_store::rename_path(&source, &destination).map_err(|error| error.to_string())?;
+    content_images_state(book_path)
+}
+
+/// Delete one content image file without touching manuscript or satellite references.
+pub fn content_images_delete(
+    book_path: &Path,
+    relative_path: &str,
+) -> Result<ContentImagesState, String> {
+    content_images_state(book_path)?;
+    let path = content_image_store::resolve_relative(book_path, relative_path)
+        .map_err(|error| error.to_string())?;
+    content_image_store::require_regular_file(&path, "Content image")
+        .map_err(|error| error.to_string())?;
+    content_image_store::remove_path(&path).map_err(|error| error.to_string())?;
+    content_images_state(book_path)
 }
 
 fn referenced_targets(book_path: &Path) -> Result<HashSet<String>, String> {

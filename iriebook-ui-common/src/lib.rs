@@ -81,7 +81,11 @@ pub use collection_management::{
     AddBookError, AddBookErrorCode, AddBookResult, ChangeBookResult, EpubImportSummary,
     add_book_with_rescan, change_book_with_rescan, check_for_duplicate, delete_book_with_rescan,
 };
-pub use content_images::{ContentImageRow, ContentImagesState, content_images_state};
+pub use content_images::{
+    ContentImageImportConflict, ContentImageImportDecision, ContentImageImportDecisionKind,
+    ContentImageImportOutcome, ContentImageRow, ContentImagesState, content_images_delete,
+    content_images_import, content_images_rename, content_images_replace, content_images_state,
+};
 pub use cover_panel::{
     CoverDesignView, CoverFieldInput, CoverFieldKind, CoverFieldRowView, CoverLastExportView,
     CoverPanelFailure, CoverPanelState, CoverPreviewView, CoverSetupInput, CoverSetupView,

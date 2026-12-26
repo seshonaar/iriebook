@@ -73,3 +73,115 @@ fn rejects_an_images_path_that_is_not_a_directory() {
 
     assert!(error.to_string().contains("not a directory"), "{error}");
 }
+
+#[test]
+fn resolves_only_safe_catalog_paths() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+
+    let nested = resolve_relative(&book_path, "images/nested/chart.png").unwrap();
+    assert_eq!(nested, directory.path().join("images/nested/chart.png"));
+
+    for invalid in [
+        "chart.png",
+        "/images/chart.png",
+        "images",
+        "images/",
+        "images//chart.png",
+        "images/../book.md",
+        "images/nested/../../book.md",
+        "images/.hidden.png",
+        "images/.cache/chart.png",
+        "images/nested\\chart.png",
+        "images/bad\nname.png",
+    ] {
+        assert!(
+            resolve_relative(&book_path, invalid).is_err(),
+            "expected {invalid:?} to be rejected"
+        );
+    }
+}
+
+#[test]
+fn validates_file_names_and_supported_import_formats() {
+    for valid in ["map.png", "nested name.jpeg", "Chart.JPG", "vector.svg"] {
+        assert!(
+            validate_file_name(valid).is_ok(),
+            "expected {valid:?} valid"
+        );
+    }
+    for invalid in [
+        "",
+        "   ",
+        ".",
+        "..",
+        ".hidden.png",
+        "folder/map.png",
+        "folder\\map.png",
+        "map\0.png",
+        "map\n.png",
+    ] {
+        assert!(
+            validate_file_name(invalid).is_err(),
+            "expected {invalid:?} rejected"
+        );
+    }
+
+    for supported in [
+        "map.png",
+        "photo.jpg",
+        "photo.jpeg",
+        "PHOTO.JPEG",
+        "mixed.PnG",
+    ] {
+        assert!(
+            is_supported_import_path(Path::new(supported)),
+            "expected {supported:?} supported"
+        );
+    }
+    for unsupported in ["vector.svg", "cover.gif", "map.webp", "map", ".png"] {
+        assert!(
+            !is_supported_import_path(Path::new(unsupported)),
+            "expected {unsupported:?} unsupported"
+        );
+    }
+}
+
+#[test]
+fn copies_replaces_renames_and_removes_files_without_leaving_temporary_entries() {
+    let directory = TempDir::new().unwrap();
+    let book_path = book(&directory);
+    fs::write(&book_path, "# Book").unwrap();
+    let sources = TempDir::new().unwrap();
+    let first = sources.path().join("first.png");
+    let second = sources.path().join("second.png");
+    fs::write(&first, b"first bytes").unwrap();
+    fs::write(&second, b"second bytes").unwrap();
+
+    let images = ensure_images_folder(&book_path).unwrap();
+    assert!(images.is_dir());
+    let destination = images.join("map.png");
+    copy_contents(&first, &destination).unwrap();
+    assert_eq!(fs::read(&destination).unwrap(), b"first bytes");
+    copy_contents(&second, &destination).unwrap();
+    assert_eq!(fs::read(&destination).unwrap(), b"second bytes");
+
+    let renamed = images.join("atlas.png");
+    rename_path(&destination, &renamed).unwrap();
+    assert!(!destination.exists());
+    assert_eq!(fs::read(&renamed).unwrap(), b"second bytes");
+
+    remove_path(&renamed).unwrap();
+    assert!(!renamed.exists());
+    let leftovers = fs::read_dir(&images)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with('.'))
+        .collect::<Vec<_>>();
+    assert!(leftovers.is_empty(), "leftovers: {leftovers:?}");
+
+    fs::remove_dir(&images).unwrap();
+    fs::write(&images, "not a directory").unwrap();
+    let error = ensure_images_folder(&book_path).unwrap_err();
+    assert!(error.to_string().contains("not a directory"), "{error}");
+}

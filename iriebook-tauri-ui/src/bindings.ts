@@ -69,6 +69,14 @@ async selectFile(title: string, filters: ([string, string[]])[]) : Promise<Resul
     else return { status: "error", error: e  as any };
 }
 },
+async selectFiles(title: string, filters: ([string, string[]])[]) : Promise<Result<string[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("select_files", { title, filters }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async openFolder(path: string) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("open_folder", { path }) };
@@ -398,6 +406,38 @@ async coverExportWrap(bookPath: string, pageCount: number, profile: PdfPageProfi
 async contentImagesState(bookPath: string) : Promise<Result<ContentImagesState, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("content_images_state", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async contentImagesImport(bookPath: string, sourcePaths: string[], decisions: ContentImageImportDecision[]) : Promise<Result<ContentImageImportOutcome, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("content_images_import", { bookPath, sourcePaths, decisions }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async contentImagesReplace(bookPath: string, relativePath: string, sourcePath: string) : Promise<Result<ContentImagesState, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("content_images_replace", { bookPath, relativePath, sourcePath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async contentImagesRename(bookPath: string, relativePath: string, newFileName: string) : Promise<Result<ContentImagesState, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("content_images_rename", { bookPath, relativePath, newFileName }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async contentImagesDelete(bookPath: string, relativePath: string) : Promise<Result<ContentImagesState, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("content_images_delete", { bookPath, relativePath }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1745,6 +1785,13 @@ reasoning_effort: string | null;
  * `present`, `absent` or `unavailable`. Never the secret itself.
  */
 credential: string }
+export type ContentImageImportConflict = { source_path: string; file_name: string; relative_path: string }
+export type ContentImageImportDecision = { source_path: string; decision: ContentImageImportDecisionKind }
+/**
+ * Explicit user choice for one conflicting import destination.
+ */
+export type ContentImageImportDecisionKind = "overwrite" | "skip"
+export type ContentImageImportOutcome = { status: "needs_decisions"; conflicts: ContentImageImportConflict[] } | { status: "completed"; state: ContentImagesState; imported: number; overwritten: number; skipped: number }
 export type ContentImageRow = {
 /**
  * Book-relative path with `/` separators, e.g. `images/map.png`.

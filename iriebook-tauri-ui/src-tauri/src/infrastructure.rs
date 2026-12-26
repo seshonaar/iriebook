@@ -122,6 +122,31 @@ pub fn select_file(
     }
 }
 
+#[tauri::command]
+#[specta::specta]
+pub fn select_files(
+    title: String,
+    filters: Vec<(String, Vec<String>)>,
+) -> Result<Vec<String>, String> {
+    let mut dialog = rfd::FileDialog::new().set_title(&title);
+
+    for (name, extensions) in filters {
+        dialog = dialog.add_filter(&name, &extensions);
+    }
+
+    match dialog.pick_files() {
+        Some(files) => files
+            .into_iter()
+            .map(|file| {
+                file.to_str()
+                    .map(str::to_string)
+                    .ok_or_else(|| "Invalid file path".to_string())
+            })
+            .collect(),
+        None => Ok(Vec::new()),
+    }
+}
+
 // ============= SYSTEM UTILITIES =============
 
 #[tauri::command]
