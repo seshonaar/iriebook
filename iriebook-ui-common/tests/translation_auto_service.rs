@@ -8,6 +8,7 @@ use iriebook::{
         generation_locks::ChapterGenerationLocks, source_structure::SourceStructureManager,
     },
     resource_access::{
+        editorial_store::EditorialStore,
         translation_connections::{ConnectionRecord, CredentialVault, TranslationConnections},
         translation_providers::ProviderKind,
         translation_store::TranslationStore,
@@ -197,6 +198,15 @@ impl Fixture {
             intent: AutoTranslationIntent::DraftChapter { chapter },
         }
     }
+}
+
+#[test]
+fn preview_reads_while_another_writer_holds_the_edition_lease() {
+    let fixture = Fixture::new();
+    let _held = EditorialStore::lease(&fixture.edition).unwrap();
+    let preview = fixture.auto.preview(&fixture.book_request(false)).unwrap();
+    assert_eq!(preview.total_chapters, 2);
+    assert!(preview.can_start);
 }
 
 #[test]

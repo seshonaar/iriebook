@@ -70,4 +70,38 @@ describe("translation view opening", () => {
       "Source text.",
     );
   });
+
+  it("waits for the workspace before scheduling auto-translation previews", async () => {
+    let resolveOpen!: (value: Awaited<ReturnType<typeof commands.editorialInspectOpen>>) => void;
+    vi.mocked(commands.editorialInspectOpen).mockReturnValue(
+      new Promise((resolve) => {
+        resolveOpen = resolve;
+      }),
+    );
+
+    render(
+      <EditionEditor
+        bookPath="/library/edition/manuscript.md"
+        libraryPath="/library"
+        active
+      />,
+    );
+
+    await screen.findByTestId("editor-opening");
+    await new Promise(resolve => setTimeout(resolve, 500));
+    expect(commands.translationAutoPreview).not.toHaveBeenCalled();
+
+    await act(async () => {
+      resolveOpen({ status: "ok", data: { type: "opened", workspace: workspace() } });
+    });
+
+    await waitFor(
+      () => expect(commands.translationAutoPreview).toHaveBeenCalledWith({
+        book_path: "/library/edition/manuscript.md",
+        library_path: "/library",
+        intent: { kind: "translate_remaining", include_existing: false },
+      }),
+      { timeout: 2000 },
+    );
+  });
 });

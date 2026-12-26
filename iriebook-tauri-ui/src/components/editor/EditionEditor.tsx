@@ -465,7 +465,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
   const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
   const chapterAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && chapter), editor.view?.revision ?? "", { kind: "chapter_draft", chapter: chapter?.id ?? "" });
-  const bookAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath), editor.view?.revision ?? "", { kind: "book" });
+  const bookAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && editor.view), editor.view?.revision ?? "", { kind: "book" });
   const draftRunning = chapterAuto.running || chapterAuto.busy || bookAuto.running || bookAuto.busy;
   const draftChapterHasText = (chapter?.text ?? "").trim().length > 0;
   const knowledgeToolsOpen = chapterTab === "tools" && toolTab === "knowledge";

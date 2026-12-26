@@ -53,10 +53,6 @@ impl KnowledgeRevisionStore {
     }
 
     pub fn read(&self, operation: OperationId) -> Result<Option<KnowledgeRevisionRecord>> {
-        let _lock = lock(
-            &state_folder(&self.edition, &[".iriebook"], false)?
-                .context("Edition storage is missing")?,
-        )?;
         self.read_path(operation)
     }
 
@@ -110,10 +106,6 @@ impl KnowledgeRevisionStore {
     /// Every readable record, oldest first. An unreadable record is an error, never silently
     /// skipped: a review that cannot be interpreted must not look absent.
     pub fn list(&self) -> Result<Vec<KnowledgeRevisionRecord>> {
-        let _lock = lock(
-            &state_folder(&self.edition, &[".iriebook"], false)?
-                .context("Edition storage is missing")?,
-        )?;
         let Some(folder) = local_folder(&self.edition, PARTS, false)? else {
             return Ok(Vec::new());
         };
@@ -226,6 +218,18 @@ mod tests {
         store.publish(&record).unwrap();
         assert_eq!(store.read(record.operation).unwrap().unwrap(), record);
         assert!(store.publish(&record).is_err());
+    }
+
+    #[test]
+    fn reads_do_not_take_the_writer_lease() {
+        let (_root, edition, acceptance, knowledge) = fixture();
+        let record = record(edition.clone(), acceptance, knowledge);
+        let store = KnowledgeRevisionStore::new(&edition);
+        store.publish(&record).unwrap();
+        let root = edition.join(".iriebook");
+        let _held = lock(&root).unwrap();
+        assert_eq!(store.read(record.operation).unwrap().unwrap(), record);
+        assert_eq!(store.list().unwrap(), vec![record]);
     }
 
     #[test]

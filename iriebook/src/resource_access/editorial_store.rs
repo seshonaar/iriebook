@@ -72,6 +72,14 @@ impl EditorialStore {
             .transpose()
     }
 
+    /// Whether a pending editorial intent exists, read without taking writer ownership.
+    /// A present intent still requires full validation under the lease.
+    pub(crate) fn pending_present(edition: &Path) -> Result<bool> {
+        let folder = folder(edition)?;
+        let pending: Option<PendingEditorialWrite> = read_manifest(&folder.join(PENDING))?;
+        Ok(pending.is_some())
+    }
+
     pub fn lease(edition: &Path) -> Result<EditorialLease<'_>> {
         let folder = folder(edition)?;
         let guard = lock(folder.parent().unwrap())?;

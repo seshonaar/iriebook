@@ -188,18 +188,16 @@ impl EditorialSessions {
 
     pub fn inspect_open(&self, edition: &Path) -> Result<EditorialOpeningState> {
         let (edition, source) = self.resolve_paths(edition)?;
-        if let Err(error) = self.editorial.migrate_local_history(&edition) {
-            tracing::warn!(
-                edition = %edition.display(),
-                error = %format!("{error:#}"),
-                "Local history migration was skipped"
-            );
-        }
+        // Opening serializes with every other session operation, including a cached
+        // session read. Holding the session lock before file leases keeps concurrent
+        // callers from racing the edition writer lock.
         let mut sessions = self.lock()?;
-        if self.editorial.recovery_required(&edition)? {
-            return Ok(EditorialOpeningState::RecoveryRequired);
-        }
         if let Some(session) = sessions.values().find(|s| s.edition == edition) {
+            if self.editorial.pending_editorial_present(&edition)?
+                && self.editorial.recovery_required(&edition)?
+            {
+                return Ok(EditorialOpeningState::RecoveryRequired);
+            }
             if session.requires_resume {
                 return Ok(EditorialOpeningState::ResumeRequired {
                     checkpoints: self.drafts.list_checkpoints(&edition)?,
@@ -210,6 +208,18 @@ impl EditorialSessions {
                 session,
                 &self.drafts,
             )?)));
+        }
+        if let Err(error) = self.editorial.migrate_local_history(&edition) {
+            tracing::warn!(
+                edition = %edition.display(),
+                error = %format!("{error:#}"),
+                "Local history migration was skipped"
+            );
+        }
+        if self.editorial.pending_editorial_present(&edition)?
+            && self.editorial.recovery_required(&edition)?
+        {
+            return Ok(EditorialOpeningState::RecoveryRequired);
         }
         let checkpoints = self.drafts.list_checkpoints(&edition)?;
         if checkpoints.iter().any(|c| c.is_dirty()) {

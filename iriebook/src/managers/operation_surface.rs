@@ -4,6 +4,7 @@
 //! ordering rules. The surface owns no kind-specific dispatch or result shaping; it only
 //! enforces the kind discriminator and the shared durable-operation rules.
 
+use crate::resource_access::translation_store::TranslationLockBusy;
 use crate::{
     managers::{generation_locks::ChapterGenerationLocks, operation_runs::OperationRuns},
     resource_access::chapter_operations::OperationStore,
@@ -61,7 +62,16 @@ pub(crate) fn inspect(
     if !store.has_pending(id)? {
         return Ok(operation);
     }
-    match store.lease_wait()?.recover(&operation, Utc::now())? {
+    let lease = match store.lease() {
+        Ok(lease) => lease,
+        // A projection read stays readable while another operation holds the writer
+        // lease; recovery is retried by the next inspection or settled event.
+        Err(error) if error.downcast_ref::<TranslationLockBusy>().is_some() => {
+            return Ok(operation);
+        }
+        Err(error) => return Err(error),
+    };
+    match lease.recover(&operation, Utc::now())? {
         Some(recovered) => Ok(recovered),
         None => Ok(operation),
     }

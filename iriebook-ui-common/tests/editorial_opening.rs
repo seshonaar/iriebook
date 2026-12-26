@@ -2,7 +2,7 @@ use iriebook::managers::generation_locks::ChapterGenerationLocks;
 use iriebook::{
     engines::translation::editorial_state::plan_chapter_edits,
     managers::editorial_manager::EditorialManager,
-    resource_access::translation_store::TranslationStore,
+    resource_access::{editorial_store::EditorialStore, translation_store::TranslationStore},
     utilities::{
         editorial_drafts::{ChapterEdit, EditorialToken},
         translation::EditionManifest,
@@ -67,6 +67,16 @@ impl Fixture {
             )
             .unwrap();
     }
+}
+
+#[test]
+fn cached_open_does_not_collide_with_another_writer_lease() {
+    let f = Fixture::new();
+    let sessions = f.sessions();
+    api::open(&sessions, f.path()).unwrap();
+    let _held = EditorialStore::lease(f.book.parent().unwrap()).unwrap();
+    let opening = api::inspect_open(&sessions, f.path()).unwrap();
+    assert!(matches!(opening, api::EditorOpening::Opened { .. }));
 }
 
 #[test]

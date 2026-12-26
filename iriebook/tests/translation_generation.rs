@@ -1120,6 +1120,22 @@ async fn the_deterministic_connection_completes_a_run_without_a_network() {
     assert_eq!(done.completed_outputs().len(), done.batches.len());
 }
 
+#[test]
+fn operations_listing_stays_readable_while_another_writer_holds_the_lease() {
+    let f = Fixture::new();
+    let operation = f.preview();
+    let store = f.store();
+    let lease = store.lease().unwrap();
+    let planned = lease.load(operation.id).unwrap();
+    lease
+        .dispatch(&planned, 0, "sha256:abandoned", chrono::Utc::now())
+        .unwrap();
+    drop(lease);
+    let _held = store.lease().unwrap();
+    let listed = f.manager().operations(&f.edition).unwrap();
+    assert!(listed.iter().any(|candidate| candidate.id == operation.id));
+}
+
 #[tokio::test]
 async fn inspect_recovers_an_abandoned_marker_but_leaves_a_live_run_alone() {
     let f = Fixture::new();

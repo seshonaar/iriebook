@@ -308,6 +308,12 @@ impl EditorialManager {
         Ok(self.validated_recovery(&lease)?.is_some())
     }
 
+    /// Read whether an interrupted editorial intent exists without taking the writer lease.
+    /// A present intent still goes through `recovery_required` under the lease.
+    pub fn pending_editorial_present(&self, edition: &Path) -> Result<bool> {
+        EditorialStore::pending_present(edition)
+    }
+
     fn validated_recovery(
         &self,
         lease: &EditorialLease<'_>,
