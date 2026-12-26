@@ -28,6 +28,10 @@ a view optimistically: a rejected write leaves the interface showing exactly wha
 last said. A draft that names an identity which no longer exists is a stale edit, not a silent
 create.
 
+The assessor role can also be reassigned from the compact selector beside **Review with AI** in
+the chapter header. That selector uses the same revision-checked role write and never clears an
+assignment; clearing remains available here in the AI Connection settings.
+
 ## Duplicate
 
 `Duplicate` is a per-connection row action, in the same overflow menu as edit, credential and

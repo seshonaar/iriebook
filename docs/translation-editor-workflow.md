@@ -4,6 +4,20 @@ One visible sequence per chapter: draft, review and edit the text, accept, decid
 knowledge suggestions, then move on. The ribbon in the chapter header names those steps;
 opening a chapter again restores whichever step is still unfinished.
 
+## Review connection in the chapter header
+
+- A compact selector immediately after **Review with AI** shows the machine-local connection
+  assigned to the assessor role. Selecting another saved connection assigns that role
+  immediately through the revision-checked connection settings write; there is no separate
+  save step.
+- The selector is offered wherever **Review with AI** is offered. It is disabled while the
+  connection view is loading or a write is in flight, shows a placeholder when no assessor
+  connection is assigned, and shows a disabled empty state when no connections are saved.
+- A refused write leaves the previous assignment displayed and reports the error.
+- **Review with AI** keeps using the saved assessor role at start (`connection: null` in the
+  start request), so the next review uses the selected connection. Changing it does not
+  change the translator or knowledge role.
+
 ## Knowledge review and the way onward
 
 - The guided knowledge panel opens above the bilingual editors. It keeps the review and
