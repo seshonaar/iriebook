@@ -751,7 +751,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
               "m-0 flex min-h-0 max-h-none w-full min-w-0 max-w-none flex-col gap-3 text-foreground",
               fullscreen
                 ? "fixed inset-0 h-dvh max-h-none overflow-auto bg-background p-3 sm:p-5"
-                : "relative overflow-visible bg-transparent lg:flex-1",
+                : "relative overflow-auto bg-transparent lg:flex-1",
             )}>
             <header className="min-w-0 shrink-0 rounded-lg border bg-card p-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">

@@ -240,7 +240,9 @@ describe("mounted bilingual chapter presentation", () => {
 
     fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
     fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.toolsTab.instructions" }), { button: 0 });
-    expect(await screen.findByTestId("instructions-panel")).toBeVisible();
+    const instructions = await screen.findByTestId("instructions-panel");
+    expect(instructions).toBeVisible();
+    expect(instructions.closest("dialog")).toHaveClass("overflow-auto");
     expect(commands.translationInstructionsView).toHaveBeenCalledWith("/edition/manuscript.md", "/library");
     expect(screen.queryByTestId("knowledge-panel")).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: "editor.toolsTab.knowledge" })).not.toBeInTheDocument();
