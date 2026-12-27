@@ -43,9 +43,11 @@ whichever step is still unfinished.
   rewritten by AI. Book guidance lives beside the source and is shared by every edition;
   edition guidance specialises that edition. Both are composed verbatim into translation,
   assessment and source-update prompts as binding instructions.
-- The Instructions tool in the chapter workspace edits the two homes independently. A save
-  is compare-and-swap against the hash the form read; a stale write is refused and reported
-  without changing either home. Empty text removes that home.
+- The Instructions tool in the chapter workspace shows Edition guidance first and Book
+  guidance second, with each save button beside its field label; it edits the two homes
+  independently. A save is compare-and-swap against the hash the form read; a stale write
+  is refused and reported without changing either home. Empty text removes that home. The
+  guidance explanation lives in the Authoring Guide rather than the panel.
 - There is no automatic knowledge extraction, glossary entry store, review gate or world-fact
   memory. A `knowledge.json` left on disk by an older build is ignored and not rewritten.
 - After a chapter is accepted, **Next chapter** appears directly in the chapter header

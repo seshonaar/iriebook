@@ -123,6 +123,20 @@ mod tests {
     }
 
     #[test]
+    fn bundled_guide_explains_manual_translation_guidance() {
+        let html = render_authoring_guide();
+        assert!(html.contains("Manual translation guidance"));
+        assert!(html.contains("<strong>Edition guidance</strong> (shown first)"));
+        assert!(html.contains("<strong>Book guidance</strong>"));
+        assert!(html.contains("never generated or rewritten by AI"));
+        assert!(html.contains("translation, review and source-update prompts"));
+        assert!(html.contains("passed verbatim"));
+        assert!(html.contains("refuses a stale save"));
+        assert!(html.contains("saving an empty field removes that guidance"));
+        assert!(!html.contains("for reusable terminology and notes"));
+    }
+
+    #[test]
     fn bundled_guide_covers_cover_design() {
         let html = render_authoring_guide();
         assert!(html.contains("id=\"cover-design\""));

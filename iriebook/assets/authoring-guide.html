@@ -632,7 +632,15 @@ group-position: 3</code></pre>
 </ol>
 
 <h3>Connect an AI helper (optional)</h3>
-<p>Open the gear beside the workspace title and choose <strong>AI Connection</strong>. Add a connection, choose its model, and assign it to the roles you want: <strong>Translator</strong> for drafts, <strong>Assessor</strong> for review suggestions, and <strong>Knowledge</strong> for reusable terminology and notes. Credentials are stored on this machine. Without a connection you can still write every translation by hand.</p>
+<p>Open the gear beside the workspace title and choose <strong>AI Connection</strong>. Add a connection, choose its model, and assign it to the roles you want: <strong>Translator</strong> for drafts and <strong>Assessor</strong> for review suggestions. Credentials are stored on this machine. Without a connection you can still write every translation by hand.</p>
+
+<h3>Manual translation guidance</h3>
+<p>Open the chapter workspace's <strong>Tools</strong> tab and choose <strong>Instructions</strong>. This tool holds optional, human-authored guidance for AI work; it is never generated or rewritten by AI.</p>
+<ul>
+    <li><strong>Edition guidance</strong> (shown first) applies only to the edition you are editing.</li>
+    <li><strong>Book guidance</strong> is shared by every edition of the source book.</li>
+</ul>
+<p>Both fields are passed verbatim to translation, review and source-update prompts as binding instructions. Nothing resolves or merges their wording: edition guidance and book guidance are each sent exactly as written. A save checks that the guidance has not changed since you loaded it and refuses a stale save; saving an empty field removes that guidance.</p>
 
 <h3>Translate one chapter</h3>
 <ol>
