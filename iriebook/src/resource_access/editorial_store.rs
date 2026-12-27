@@ -108,13 +108,15 @@ impl EditorialStore {
     }
 
     pub fn read_snapshot(edition: &Path, id: &SnapshotId) -> Result<String> {
-        Self::read_snapshot_optional(edition, id)?
-            .context("Editorial snapshot is missing; preserve files and restore it from history")
+        Self::read_snapshot_optional(edition, id)?.context(
+            "Some saved book content could not be found. Nothing was deleted; restore this book folder from a backup or Git history, then try opening it again.",
+        )
     }
 
     /// Read a snapshot while distinguishing absence from unreadability. A caller that may
     /// refuse on a missing snapshot (the assessment gate) must not turn a permission or
-    /// corruption error into "it is gone".
+    /// corruption error into "it is gone". Absent immutables are restored from the local
+    /// Git object history when available and hash-verified before use.
     pub fn read_snapshot_optional(edition: &Path, id: &SnapshotId) -> Result<Option<String>> {
         let tracked = state_folder(edition, &[".iriebook", "translation", "snapshots"], false)?;
         let local = local_folder(edition, &["snapshots"], false)?;
@@ -128,6 +130,15 @@ impl EditorialStore {
                 SnapshotId::for_text(&text) == *id,
                 "Editorial snapshot content hash does not match; preserve files and resolve externally"
             );
+            return Ok(Some(text));
+        }
+        if let Some(text) = super::git_snapshot_recovery::recover_snapshot(edition, id) {
+            // Best-effort local cache: the verified bytes are returned even if the
+            // cache cannot be written (for example a read-only inspection).
+            if let Ok(Some(folder)) = local_folder(edition, &["snapshots"], true) {
+                let path = folder.join(format!("{}.md", id.as_str()));
+                let _ = atomic_write_bytes(&path, text.as_bytes(), false);
+            }
             return Ok(Some(text));
         }
         Ok(None)

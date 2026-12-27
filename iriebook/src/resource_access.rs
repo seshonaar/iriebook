@@ -47,6 +47,7 @@ pub mod embedded_config;
 pub mod epub_package;
 pub mod file;
 pub mod git;
+mod git_snapshot_recovery;
 pub mod github_auth;
 pub mod google_auth;
 pub mod google_docs;

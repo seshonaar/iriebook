@@ -185,12 +185,20 @@ Review and generation history is local-only under `.iriebook/local/translation/`
 - `assessments/`: local assessment reports; assessment findings are advisory and never a
   publication or acceptance gate;
 - `refresh-reviews/`: immutable Refresh captures.
+- `quarantine/`: local editor checkpoints that could not be validated and were parked
+  rather than blocking the edition from opening.
 
 These files are ignored by Git. A clone or another machine may have none of them.
 Missing local review history is an absent feature, not a corrupt workspace: opening,
 editing, accepting, saving and publishing the translation never require it. Snapshot
-reads check the portable `snapshots/` folder first and then the local cache; immutable
-writes remain hash-verified in either location.
+reads check the portable `snapshots/` folder first, then the local cache. Before treating
+a snapshot as missing, the store checks the local Git history for the exact snapshot
+path and accepts the bytes only when their SHA-256 matches the reference; recovered text
+is cached locally on a best-effort basis. This recovery is optional and non-Git libraries
+continue to use the filesystem store alone. Local draft checkpoints that still cannot
+be validated are moved to `quarantine/` and skipped during opening, preserving their
+files without blocking the saved edition. Immutable writes remain hash-verified in either
+snapshot location.
 
 Retired knowledge files from older builds are not active state. An existing
 `knowledge.json` stays untouched in the edition folder and is never read for prompts,
@@ -252,7 +260,11 @@ Each submitted editor edit writes its text snapshot and checkpoint **before** at
 canonical autosave. A conflicting external file or failed canonical save therefore
 leaves the newest successfully checkpointed local text recoverable on restart. A clone
 carries the saved manuscript and its state-referenced snapshots, but not the local draft
-head, so resume-unsubmitted-work across machines is not claimed.
+head, so resume-unsubmitted-work across machines is not claimed. Local checkpoints that
+cannot be validated after Git recovery and local-cache fallback are preserved under
+`.iriebook/local/translation/quarantine/drafts/` and skipped for opening instead of
+making the saved edition unopenable. Explicit edit/resume operations still reject an
+invalid selected checkpoint rather than replacing it.
 An I/O failure before checkpoint publication still requires the widget to retain its
 input and show the error; persistence cannot guarantee a write to an unavailable disk.
 

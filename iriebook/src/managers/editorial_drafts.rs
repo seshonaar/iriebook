@@ -36,11 +36,34 @@ impl EditorialDraftManager {
         Self { editorial }
     }
 
+    /// List usable local checkpoints. An unavailable or malformed local branch is parked
+    /// under the ignored local quarantine folder and skipped: local history is optional
+    /// evidence and must never make the saved edition unopenable.
     pub fn list_checkpoints(&self, edition: &Path) -> Result<Vec<DraftCheckpoint>> {
         let lease = EditorialStore::lease(edition)?;
-        let checkpoints = lease.list_checkpoints()?;
-        for checkpoint in &checkpoints {
-            self.validate_checkpoint(&lease, checkpoint)?;
+        let mut checkpoints = Vec::new();
+        for id in lease.checkpoint_ids()? {
+            let loaded = lease.load_checkpoint(id).and_then(|checkpoint| {
+                self.validate_checkpoint(&lease, &checkpoint)?;
+                Ok(checkpoint)
+            });
+            match loaded {
+                Ok(checkpoint) => checkpoints.push(checkpoint),
+                Err(error) => match lease.quarantine_checkpoint(id) {
+                    Ok(path) => tracing::warn!(
+                        checkpoint = %id,
+                        error = %format!("{error:#}"),
+                        quarantine = %path.display(),
+                        "Parked unusable local editor checkpoint"
+                    ),
+                    Err(quarantine_error) => tracing::warn!(
+                        checkpoint = %id,
+                        error = %format!("{error:#}"),
+                        quarantine_error = %format!("{quarantine_error:#}"),
+                        "Skipped unusable local editor checkpoint without blocking open"
+                    ),
+                },
+            }
         }
         Ok(checkpoints)
     }

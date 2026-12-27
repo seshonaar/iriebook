@@ -52,6 +52,32 @@ impl EditorialLease<'_> {
         read_draft(self.edition, id)
     }
 
+    pub fn checkpoint_ids(&self) -> Result<Vec<EditorialToken>> {
+        identifiers(self.edition, "drafts")
+    }
+
+    pub fn quarantine_checkpoint(&self, id: EditorialToken) -> Result<PathBuf> {
+        let source = draft_path(self.edition, id)?;
+        let metadata = fs::symlink_metadata(&source)
+            .with_context(|| format!("Editor checkpoint is unavailable: {}", source.display()))?;
+        ensure!(
+            metadata.is_file() && !metadata.file_type().is_symlink(),
+            "Local editor checkpoint is not a regular file; preserve it externally: {}",
+            source.display()
+        );
+        let folder = local_folder(self.edition, &["quarantine", "drafts"], true)?
+            .context("Local quarantine storage is unavailable")?;
+        let destination = unused_quarantine_path(&folder, id)?;
+        fs::rename(&source, &destination).with_context(|| {
+            format!(
+                "Cannot move local editor checkpoint {} to {}",
+                source.display(),
+                destination.display()
+            )
+        })?;
+        Ok(destination)
+    }
+
     pub fn list_checkpoints(&self) -> Result<Vec<DraftCheckpoint>> {
         identifiers(self.edition, "drafts")?
             .into_iter()
@@ -179,6 +205,23 @@ fn subfolder(edition: &Path, name: &str, create: bool) -> Result<Option<PathBuf>
     } else {
         state_folder(edition, &[".iriebook", "translation", name], create)
     }
+}
+
+fn unused_quarantine_path(folder: &Path, id: EditorialToken) -> Result<PathBuf> {
+    for attempt in 0u32.. {
+        let name = if attempt == 0 {
+            format!("{id}.json")
+        } else {
+            format!("{id}-{attempt}.json")
+        };
+        let candidate = folder.join(name);
+        match fs::symlink_metadata(&candidate) {
+            Ok(_) => continue,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(candidate),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    unreachable!("a finite quarantine directory cannot exhaust names")
 }
 
 fn draft_path(edition: &Path, id: EditorialToken) -> Result<PathBuf> {
