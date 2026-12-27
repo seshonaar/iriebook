@@ -38,10 +38,7 @@ pub struct AnalysisContext {
 }
 
 impl AnalysisContext {
-    pub fn for_book(
-        book_path: &Path,
-        library_root: &Path,
-    ) -> Result<Self, AnalysisContextError> {
+    pub fn for_book(book_path: &Path, library_root: &Path) -> Result<Self, AnalysisContextError> {
         Self::for_book_with_home(book_path, library_root, dirs::home_dir().as_deref())
     }
 

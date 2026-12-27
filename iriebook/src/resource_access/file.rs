@@ -937,8 +937,8 @@ pub fn delete_book_folder(book_path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use crate::utilities::types::PdfProfileTitlePageLine;
     use super::*;
+    use crate::utilities::types::PdfProfileTitlePageLine;
     use serial_test::serial;
     use tempfile::TempDir;
 
@@ -1403,7 +1403,10 @@ identifier:
         let path = temp_dir.path().join("profiles/pdf/bookbite/profile.json");
         assert!(path.exists());
         let content = fs::read_to_string(&path)?;
-        assert!(content.ends_with('\n'), "the artifact keeps its trailing newline");
+        assert!(
+            content.ends_with('\n'),
+            "the artifact keeps its trailing newline"
+        );
         let reloaded = read_pdf_profile_document(&book_path, PdfPageProfile::Bookbite)?
             .expect("the saved document is readable");
         assert_eq!(reloaded, document);

@@ -1,6 +1,4 @@
-use super::{
-    ANALYSIS_CACHE_FORMAT_VERSION, AnalysisCacheKey, canonical_excluded_words_digest,
-};
+use super::{ANALYSIS_CACHE_FORMAT_VERSION, AnalysisCacheKey, canonical_excluded_words_digest};
 use crate::utilities::hash::is_lowercase_sha256;
 use crate::utilities::translation::LanguageTag;
 use std::collections::HashSet;

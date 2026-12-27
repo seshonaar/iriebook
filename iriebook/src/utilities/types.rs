@@ -1048,10 +1048,9 @@ mod tests {
 
     #[test]
     fn book_config_ignores_the_retired_per_book_pdf_section() {
-        let config: BookConfig = serde_json::from_str(
-            r#"{"replace-pairs": [], "pdf": {"active_profile": "bookbite"}}"#,
-        )
-        .unwrap();
+        let config: BookConfig =
+            serde_json::from_str(r#"{"replace-pairs": [], "pdf": {"active_profile": "bookbite"}}"#)
+                .unwrap();
 
         assert_eq!(config.replace_pairs, Some(Vec::new()));
     }

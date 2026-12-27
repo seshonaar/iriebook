@@ -55,7 +55,10 @@ fn selector_maps_primary_language_subtags() {
         AnalysisLanguageDefaults::for_tag(Some(&tag("fr-FR"))),
         AnalysisDefaultsKind::None
     );
-    assert_eq!(AnalysisLanguageDefaults::for_tag(None), AnalysisDefaultsKind::None);
+    assert_eq!(
+        AnalysisLanguageDefaults::for_tag(None),
+        AnalysisDefaultsKind::None
+    );
 }
 
 #[test]
@@ -120,7 +123,15 @@ fn composer_merges_global_and_library_layers_additively() {
 fn legacy_layer_strips_generated_romanian_words_but_keeps_custom_words() {
     let legacy = layer(
         0,
-        &["într", "care", "este", "sunt", "dacă", "pentru", "customword"],
+        &[
+            "într",
+            "care",
+            "este",
+            "sunt",
+            "dacă",
+            "pentru",
+            "customword",
+        ],
     );
     let composition = AnalysisConfigComposer::compose(None, Some(&legacy), Some(&tag("en")));
 
@@ -138,7 +149,15 @@ fn legacy_layer_strips_generated_romanian_words_but_keeps_custom_words() {
 fn current_layer_keeps_legacy_words_when_explicitly_configured() {
     let current = layer(
         2,
-        &["într", "care", "este", "sunt", "dacă", "pentru", "explicitword"],
+        &[
+            "într",
+            "care",
+            "este",
+            "sunt",
+            "dacă",
+            "pentru",
+            "explicitword",
+        ],
     );
     let composition = AnalysisConfigComposer::compose(None, Some(&current), Some(&tag("en")));
 
@@ -151,11 +170,8 @@ fn current_layer_keeps_legacy_words_when_explicitly_configured() {
 fn an_explicit_current_layer_can_restore_a_legacy_word_after_an_older_layer() {
     let legacy = layer(0, &["care"]);
     let current = layer(2, &["care"]);
-    let composition = AnalysisConfigComposer::compose(
-        Some(&legacy),
-        Some(&current),
-        Some(&tag("fr-FR")),
-    );
+    let composition =
+        AnalysisConfigComposer::compose(Some(&legacy), Some(&current), Some(&tag("fr-FR")));
 
     assert!(composition.legacy_words_removed);
     assert!(

@@ -305,7 +305,10 @@ fn unsafe_rendered_image_targets_abort_import() {
 
     let error = manager.import(&source, &library).unwrap_err();
 
-    assert!(matches!(error, super::EpubImportError::InvalidSource { .. }));
+    assert!(matches!(
+        error,
+        super::EpubImportError::InvalidSource { .. }
+    ));
     assert!(error.to_string().contains("invalid image references"));
     assert!(!library.join("book").exists());
     assert!(hidden_staging_entries(&library).is_empty());

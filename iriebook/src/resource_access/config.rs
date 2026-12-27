@@ -281,8 +281,9 @@ pub fn ensure_config_defaults(config_root: &Path) -> Result<()> {
     // Never promote an existing legacy section by stamping a new version onto it. Only a
     // newly created file or a newly added word_analysis section gets version 2.
     if current.get("word_analysis").is_some()
-        && let Some(default_word_analysis) =
-            default_value.get_mut("word_analysis").and_then(|value| value.as_object_mut())
+        && let Some(default_word_analysis) = default_value
+            .get_mut("word_analysis")
+            .and_then(|value| value.as_object_mut())
     {
         default_word_analysis.remove("defaults_version");
     }
@@ -464,7 +465,13 @@ mod tests {
 
         let config = try_load_config(&config_path)?;
         assert_eq!(config.word_analysis.defaults_version, 0);
-        assert!(config.word_analysis.config.excluded_words.contains("custom"));
+        assert!(
+            config
+                .word_analysis
+                .config
+                .excluded_words
+                .contains("custom")
+        );
         assert_eq!(config.pdf, PdfConfig::default());
 
         Ok(())

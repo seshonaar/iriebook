@@ -52,10 +52,7 @@ mod tests {
     fn the_tokens_are_the_print_wrap_contract() {
         assert_eq!(WrapPdfStandard::CURRENT.cli_token(), "x1a");
         assert_eq!(WrapPdfStandard::CURRENT.snapshot_key(), "pdf_x_1a");
-        assert_eq!(
-            WrapPdfStandard::CURRENT.reported_label(),
-            "PDF/X-1a:2003"
-        );
+        assert_eq!(WrapPdfStandard::CURRENT.reported_label(), "PDF/X-1a:2003");
     }
 
     #[test]

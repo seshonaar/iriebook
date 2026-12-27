@@ -62,7 +62,9 @@ fn publish_stats(
             replace_pairs: Some(&replace_pairs),
         })
         .unwrap();
-    result.word_analysis.expect("word analysis should be present")
+    result
+        .word_analysis
+        .expect("word analysis should be present")
 }
 
 #[test]
@@ -75,11 +77,19 @@ fn metadata_language_selects_romanian_word_defaults() {
     assert!(stats.excluded_count >= 3);
     for word in ["care", "este", "sunt"] {
         assert!(
-            !stats.top_words.iter().any(|(candidate, _)| candidate == word),
+            !stats
+                .top_words
+                .iter()
+                .any(|(candidate, _)| candidate == word),
             "Romanian default appeared in stats: {word}"
         );
     }
-    assert!(stats.top_words.iter().any(|(candidate, _)| candidate == "hello"));
+    assert!(
+        stats
+            .top_words
+            .iter()
+            .any(|(candidate, _)| candidate == "hello")
+    );
 }
 
 #[test]
@@ -96,7 +106,10 @@ fn english_book_does_not_inherit_legacy_romanian_config_words() {
     let stats = publish_stats(&folder, Some(temp.path()));
     for word in ["care", "este", "sunt"] {
         assert!(
-            stats.top_words.iter().any(|(candidate, _)| candidate == word),
+            stats
+                .top_words
+                .iter()
+                .any(|(candidate, _)| candidate == word),
             "legacy Romanian default leaked into English stats: {word}"
         );
     }
@@ -121,7 +134,10 @@ fn edition_target_language_wins_over_stale_metadata_for_word_stats() {
     assert!(stats.excluded_count >= 3);
     for word in ["care", "este", "sunt"] {
         assert!(
-            !stats.top_words.iter().any(|(candidate, _)| candidate == word),
+            !stats
+                .top_words
+                .iter()
+                .any(|(candidate, _)| candidate == word),
             "Romanian default missing from edition stats: {word}"
         );
     }
@@ -135,5 +151,10 @@ fn generic_language_has_no_romanian_defaults() {
 
     let stats = publish_stats(&folder, Some(temp.path()));
     assert_eq!(stats.excluded_count, 0);
-    assert!(stats.top_words.iter().any(|(candidate, _)| candidate == "care"));
+    assert!(
+        stats
+            .top_words
+            .iter()
+            .any(|(candidate, _)| candidate == "care")
+    );
 }

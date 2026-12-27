@@ -38,12 +38,9 @@ fn malformed_library_config_is_typed_and_does_not_compose_neutral_silently() {
     fs::create_dir_all(&library).unwrap();
     fs::write(library.join("config.json"), "{ invalid json }").unwrap();
 
-    let error = AnalysisContext::for_book_with_home(
-        &folder.join("book.md"),
-        &library,
-        Some(temp.path()),
-    )
-    .unwrap_err();
+    let error =
+        AnalysisContext::for_book_with_home(&folder.join("book.md"), &library, Some(temp.path()))
+            .unwrap_err();
     assert!(matches!(error, AnalysisContextError::Config(_)));
 }
 
@@ -66,9 +63,12 @@ fn source_and_edition_conflict_is_typed() {
     fs::create_dir_all(manifest.parent().unwrap()).unwrap();
     fs::write(manifest, serde_json::to_string_pretty(&edition).unwrap()).unwrap();
 
-    let error =
-        AnalysisContext::for_book_with_home(&folder.join("book.md"), temp.path(), Some(temp.path()))
-            .unwrap_err();
+    let error = AnalysisContext::for_book_with_home(
+        &folder.join("book.md"),
+        temp.path(),
+        Some(temp.path()),
+    )
+    .unwrap_err();
     assert!(matches!(error, AnalysisContextError::Book(_)));
     assert!(error.to_string().contains("Conflicting source and edition"));
 }

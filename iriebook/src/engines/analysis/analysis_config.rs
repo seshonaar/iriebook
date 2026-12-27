@@ -92,9 +92,7 @@ impl AnalysisConfigComposer {
         let mut legacy_words_removed = false;
         for layer in [global, local].into_iter().flatten() {
             for word in &layer.config.excluded_words {
-                if layer.defaults_version < 2
-                    && LEGACY_ROMANIAN_DEFAULTS.contains(&word.as_str())
-                {
+                if layer.defaults_version < 2 && LEGACY_ROMANIAN_DEFAULTS.contains(&word.as_str()) {
                     legacy_words_removed = true;
                     continue;
                 }

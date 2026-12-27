@@ -10,10 +10,7 @@ fn edition_target_wins_over_metadata() {
         selected.selected_tag,
         Some(LanguageTag::parse("de-DE").unwrap())
     );
-    assert_eq!(
-        selected.mismatch.as_ref().unwrap().edition_target,
-        "de-de"
-    );
+    assert_eq!(selected.mismatch.as_ref().unwrap().edition_target, "de-de");
 }
 
 #[test]

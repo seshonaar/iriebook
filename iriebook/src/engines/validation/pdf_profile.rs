@@ -26,12 +26,7 @@ pub fn validate_pdf_profile_document(document: &PdfProfileDocument) -> Vec<Strin
 
     check_length(&mut problems, "Page width", &document.page.width, true);
     check_length(&mut problems, "Page height", &document.page.height, true);
-    check_length(
-        &mut problems,
-        "Font size",
-        &document.render.font_size,
-        true,
-    );
+    check_length(&mut problems, "Font size", &document.render.font_size, true);
     check_length(
         &mut problems,
         "Inner margin",
@@ -109,9 +104,7 @@ fn check_length(problems: &mut Vec<String>, field: &str, value: &str, must_be_po
 /// Returns `None` when the unit is unknown or the number is not finite.
 pub fn parse_length(value: &str) -> Option<f64> {
     let value = value.trim().to_lowercase();
-    let unit = LENGTH_UNITS
-        .iter()
-        .find(|unit| value.ends_with(*unit))?;
+    let unit = LENGTH_UNITS.iter().find(|unit| value.ends_with(*unit))?;
     let number = value[..value.len() - unit.len()].trim();
     let number: f64 = number.parse().ok()?;
     number.is_finite().then_some(number)

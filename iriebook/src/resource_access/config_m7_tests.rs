@@ -2,9 +2,7 @@ use super::{
     ConfigLayer, ConfigLayers, PdfConfig, RawIrieBookConfig, ensure_config_defaults,
     load_config_layers_with_home, try_load_config,
 };
-use crate::engines::analysis::analysis_config::{
-    AnalysisConfigComposer, AnalysisDefaultsKind,
-};
+use crate::engines::analysis::analysis_config::{AnalysisConfigComposer, AnalysisDefaultsKind};
 use crate::utilities::translation::LanguageTag;
 use std::fs;
 use tempfile::TempDir;
@@ -94,7 +92,11 @@ fn load_config_layers_reads_global_and_library_versions_without_writing() {
 
     let mut global_words = LEGACY_WORDS.to_vec();
     global_words.push("globalcustom");
-    fs::write(home.join(".iriebook/config.json"), legacy_config(&global_words)).unwrap();
+    fs::write(
+        home.join(".iriebook/config.json"),
+        legacy_config(&global_words),
+    )
+    .unwrap();
     fs::write(
         library.join("config.json"),
         r#"{"word_analysis":{"excluded_words":["localcustom"]}}"#,
@@ -110,11 +112,23 @@ fn load_config_layers_reads_global_and_library_versions_without_writing() {
     assert_eq!(before_global, after_global);
     assert_eq!(before_local, after_local);
     assert_eq!(
-        layers.global.config.as_ref().unwrap().word_analysis.defaults_version,
+        layers
+            .global
+            .config
+            .as_ref()
+            .unwrap()
+            .word_analysis
+            .defaults_version,
         0
     );
     assert_eq!(
-        layers.local.config.as_ref().unwrap().word_analysis.defaults_version,
+        layers
+            .local
+            .config
+            .as_ref()
+            .unwrap()
+            .word_analysis
+            .defaults_version,
         0
     );
 
