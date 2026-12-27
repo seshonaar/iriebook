@@ -262,7 +262,7 @@ export function CoverDesignsTab() {
           {t("cover.designs.empty")}
         </p>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="cover-designs-list">
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3" data-testid="cover-designs-list" data-cat-perch="panel">
           {rows.map((row) => (
             <article
               key={row.name}

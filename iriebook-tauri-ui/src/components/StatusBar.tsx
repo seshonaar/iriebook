@@ -70,7 +70,7 @@ export function StatusBar() {
 
   return (
     <>
-      <div className="shrink-0 flex items-center h-8 bg-secondary/30 border-t border-border px-3 gap-2">
+      <div className="shrink-0 flex items-center h-8 bg-secondary/30 border-t border-border px-3 gap-2" data-cat-perch="status">
         {/* Last log message */}
         <div className="flex-1 min-w-0">
           {lastEntry ? (
@@ -90,6 +90,7 @@ export function StatusBar() {
         <Button
           variant="ghost"
           size="sm"
+          data-cat-perch="control"
           className={`h-6 px-2 text-xs gap-1 ${logAttention ? "animate-pulse text-destructive" : ""}`}
           data-attention={logAttention ? "true" : "false"}
           onClick={openLog}

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { commands, type GitWorkspaceMode } from "../bindings";
 import { getLatestEditorial, saveEditorialGit } from "../editorialGitTransport";
+import { emitCatSignal } from "../cat/catEvents";
 import { useAppContext } from "../contexts/AppContext";
 import {
   setGitSyncStatus,
@@ -71,10 +72,12 @@ export function useGitOperations() {
       dispatch(gitOperationCompleted({ success: true, message: t('git.sync.messages.saveSuccess') }));
       await refreshStatus();
       await refreshWorkspaceMode();
+      emitCatSignal({ type: "happy" });
     } catch (err) {
       const msg = String(err);
       setSyncStatusMessage(msg);
       dispatch(gitOperationCompleted({ success: false, message: msg }));
+      emitCatSignal({ type: "concern" });
     }
   };
 
@@ -90,10 +93,12 @@ export function useGitOperations() {
       dispatch(gitOperationCompleted({ success: true, message: t('git.sync.messages.syncSuccess') }));
       await refreshStatus();
       await refreshWorkspaceMode();
+      emitCatSignal({ type: "happy" });
     } catch (err) {
       const msg = String(err);
       setSyncStatusMessage(msg);
       dispatch(gitOperationCompleted({ success: false, message: msg }));
+      emitCatSignal({ type: "concern" });
     }
   };
 
@@ -125,10 +130,12 @@ export function useGitOperations() {
       dispatch(gitOperationCompleted({ success: true, message: t('git.sync.messages.syncSuccess') }));
       await refreshStatus();
       await refreshWorkspaceMode();
+      emitCatSignal({ type: "happy" });
     } catch (err) {
       const msg = String(err);
       setSyncStatusMessage(msg);
       dispatch(gitOperationCompleted({ success: false, message: msg }));
+      emitCatSignal({ type: "concern" });
     }
   };
 
@@ -149,10 +156,12 @@ export function useGitOperations() {
       dispatch(gitOperationCompleted({ success: true, message: t("git.sync.messages.resetSuccess") }));
       await refreshStatus();
       await refreshWorkspaceMode();
+      emitCatSignal({ type: "happy" });
     } catch (err) {
       const msg = String(err);
       setSyncStatusMessage(msg);
       dispatch(gitOperationCompleted({ success: false, message: msg }));
+      emitCatSignal({ type: "concern" });
     }
   };
 

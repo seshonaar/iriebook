@@ -289,3 +289,14 @@ body {
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+
+/* Ducesa's floating petting hearts */
+@keyframes ducesa-heart {
+  0% { opacity: 0; transform: translate(-50%, 4px) scale(0.6); }
+  12% { opacity: 1; }
+  100% { opacity: 0; transform: translate(-50%, -34px) scale(1.05); }
+}
+.ducesa-heart { animation: ducesa-heart 1.2s ease-out forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .ducesa-heart { animation: none; opacity: 0; }
+}

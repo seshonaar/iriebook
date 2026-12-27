@@ -114,7 +114,7 @@ export function GitHistoryPanel() {
   }
 
   return (
-    <div className="flex flex-col h-full space-y-2">
+    <div className="flex flex-col h-full space-y-2" data-cat-perch="panel">
       <div className="flex justify-between items-center gap-2 px-1">
         <label className="flex items-center gap-2 text-xs text-muted-foreground">
           <span>{t('git.history.range.label')}</span>

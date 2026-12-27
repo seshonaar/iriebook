@@ -1,0 +1,26 @@
+{
+  "name": "Ducesa",
+  "petLabel": "Pet Ducesa",
+  "bubbles": {
+    "mrrp": "mrrp?",
+    "mew": "mew!",
+    "prrt": "prrt…",
+    "mrrrow": "mrrrow~",
+    "purr": "purrrrr…",
+    "zzz": "zzz…",
+    "happy": "mrrp mrrp!",
+    "concern": "mrr…?"
+  },
+  "settings": {
+    "title": "Ducesa",
+    "description": "A calmer office cat. She naps on the status bar, hops between panels and controls, and purrs when petted.",
+    "show": "Show Ducesa",
+    "showHint": "Turn the office cat on or off. Respects reduced-motion settings.",
+    "position": {
+      "title": "Preferred spot",
+      "hint": "Drag Ducesa to pin her in a cozy spot.",
+      "hintChosen": "Ducesa is staying where you placed her.",
+      "reset": "Reset position"
+    }
+  }
+}

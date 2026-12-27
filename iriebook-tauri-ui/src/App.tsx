@@ -23,12 +23,14 @@ import { CoverDesignsTab } from "./components/CoverDesignsTab";
 import { ContentImagesTab } from "./components/ContentImagesTab";
 import ErrorBoundary from "./components/ErrorBoundary";
 import { MenuBar } from "./components/MenuBar";
+import { CatOverlay } from "./cat/CatOverlay";
+import { emitCatSignal } from "./cat/catEvents";
 import { Toaster } from "@/components/ui/sonner";
 import { Button } from "./components/ui/button";
 import { FolderOpen, X } from "lucide-react";
 import { commands } from "./bindings";
 import { toast } from "sonner";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 
@@ -53,6 +55,31 @@ function AppContent() {
   useProcessingEvents();
 
   const handleSelectFolder = useFolderSelection();
+
+  // Small presentation signals for Ducesa. She reacts to app moments without
+  // owning any workflow state.
+  const previousTabRef = useRef(state.activeTab);
+  useEffect(() => {
+    if (previousTabRef.current === state.activeTab) return;
+    previousTabRef.current = state.activeTab;
+    emitCatSignal({ type: "tab-change" });
+  }, [state.activeTab]);
+
+  const previousErrorRef = useRef<string | null>(state.error);
+  useEffect(() => {
+    const changed = state.error !== previousErrorRef.current;
+    previousErrorRef.current = state.error;
+    if (changed && state.error) emitCatSignal({ type: "concern" });
+  }, [state.error]);
+
+  const previousProcessingRef = useRef(state.isProcessing);
+  useEffect(() => {
+    const wasProcessing = previousProcessingRef.current;
+    previousProcessingRef.current = state.isProcessing;
+    if (wasProcessing && !state.isProcessing && !state.error) {
+      emitCatSignal({ type: "happy" });
+    }
+  }, [state.isProcessing, state.error]);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -244,6 +271,7 @@ function App() {
       <AppProvider>
         <BuildReportProvider>
           <AppContent />
+          <CatOverlay />
           <Toaster />
         </BuildReportProvider>
       </AppProvider>
