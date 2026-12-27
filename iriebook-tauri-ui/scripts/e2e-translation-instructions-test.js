@@ -1,13 +1,13 @@
 #!/usr/bin/env node
-// Native manual-instructions journey (automatic knowledge retired; production 0b5d503,
-// docs a283d1e).
+// Native manual-instructions journey.
 //
 // Asserts durable truth across worker, webview and disk:
-// 1. Seeded retired knowledge.json yields no Knowledge tab/controls and no instruction text.
-// 2. Book and edition manual guidance save to their two durable homes through Instructions.
-// 3. A fresh process reopens both homes from disk with their read hashes.
-// 4. Empty save removes only that home; the retired knowledge file stays byte-identical.
-// 5. A stale save after an external edit is refused without overwriting the external file.
+// 1. The normal non-fullscreen chapter workspace scrolls the Instructions content itself.
+// 2. Only edition-first guidance cards remain, each with an aligned icon+Save action after
+//    its label, disabled/dark when clean, primary/enabled when dirty, full accessible label.
+// 3. Book and edition manual guidance save to their two durable homes through Instructions.
+// 4. A fresh process reopens both homes from disk with the retired knowledge file untouched.
+// 5. Empty save removes only that home; a stale save is refused without overwriting edits.
 
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -26,6 +26,8 @@ assert(existsSync(nativeDriver), "Native instructions E2E requires WebKitWebDriv
 
 const scratch = mkdtempSync(path.join(os.tmpdir(), "iriebook-instructions-e2e-"));
 const port = Number(process.env.INSTRUCTIONS_DRIVER_PORT || 9834);
+const vitePort = Number(process.env.IRIEBOOK_E2E_VITE_PORT || 1420);
+const viteUrl = `http://127.0.0.1:${vitePort}`;
 const library = path.join(scratch, "library");
 const originalDir = path.join(library, "original");
 const editionDir = path.join(originalDir, "translations", "en");
@@ -80,13 +82,22 @@ async function bootSession(driverPort, sessionName) {
   return driver;
 }
 
-const button = text => By.xpath(`//button[normalize-space()='${text}']`);
+async function prepareNormalViewport(driver, sessionName) {
+  await driver.manage().window().maximize().catch(() => {});
+  await driver.manage().window().setRect({ width: 1180, height: 560 }).catch(() => {});
+  await driver.sleep(300);
+  const viewport = await driver.executeScript("return { width: window.innerWidth, height: window.innerHeight };");
+  console.log(`[EVIDENCE] ${sessionName} viewport=${viewport.width}x${viewport.height}`);
+}
+
 const chapterOne = By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']");
 const translationEditor = By.css(".cm-content[aria-label='Translation Markdown']");
 const bookField = By.css("textarea[id='manual-instructions-book']");
 const editionField = By.css("textarea[id='manual-instructions-edition']");
-const bookCard = By.css("[data-testid='manual-instructions-book']");
-const editionCard = By.css("[data-testid='manual-instructions-edition']");
+const bookCard = "[data-testid='manual-instructions-book']";
+const editionCard = "[data-testid='manual-instructions-edition']";
+const bookSave = By.css(`${bookCard} button`);
+const editionSave = By.css(`${editionCard} button`);
 
 async function locate(driver, loc, timeout = 20000, message) {
   return driver.wait(until.elementLocated(loc), timeout, message ?? `Element not found: ${loc}`);
@@ -139,11 +150,6 @@ async function waitForFile(file, expected, timeout = 15000) {
   throw new Error(`${file} did not become ${expected === null ? "<absent>" : JSON.stringify(expected)}; saw ${actual}`);
 }
 
-async function cardText(driver, loc) {
-  const element = await locate(driver, loc, 10000, "missing instruction card");
-  return (await element.getText()).trim();
-}
-
 async function openInstructions(driver) {
   await openManuscript(driver);
   await press(driver, chapterOne, 20000, "Chapter One button missing");
@@ -182,6 +188,187 @@ async function assertNoKnowledgeControls(driver, label) {
     `retired knowledge controls were visible after ${label}: ${JSON.stringify(found)}`);
 }
 
+async function saveState(driver, cardSelector) {
+  return driver.executeScript(`
+    const button = document.querySelector(arguments[0])?.querySelector("button");
+    if (!button) return null;
+    const style = getComputedStyle(button);
+    return {
+      disabled: button.disabled,
+      classes: button.className,
+      text: (button.textContent || "").trim(),
+      aria: button.getAttribute("aria-label"),
+      background: style.backgroundColor,
+      color: style.color,
+    };
+  `, cardSelector);
+}
+
+async function waitForSaveState(driver, cardSelector, dirty, label, timeout = 10000) {
+  await driver.wait(async () => {
+    const state = await saveState(driver, cardSelector);
+    if (!state) return false;
+    return dirty
+      ? !state.disabled && state.classes.includes("bg-primary") && !state.classes.includes("bg-background")
+      : state.disabled && state.classes.includes("bg-background") && !state.classes.includes("bg-primary");
+  }, timeout, `${label}: save button did not become ${dirty ? "dirty primary enabled" : "clean outline disabled"}`);
+  return saveState(driver, cardSelector);
+}
+
+async function assertPanelContract(driver, label) {
+  const state = await driver.executeScript(`
+    const panel = document.querySelector("[data-testid='instructions-panel']");
+    const editionCard = document.querySelector("[data-testid='manual-instructions-edition']");
+    const bookCard = document.querySelector("[data-testid='manual-instructions-book']");
+    if (!panel || !editionCard || !bookCard) return { present: false };
+    const editionLabel = editionCard.querySelector("label");
+    const bookLabel = bookCard.querySelector("label");
+    const editionButton = editionCard.querySelector("button");
+    const bookButton = bookCard.querySelector("button");
+    const fieldFor = card => {
+      const label = card.querySelector("label");
+      const id = label?.getAttribute("for");
+      const field = id ? document.getElementById(id) : null;
+      return { id, tag: field?.tagName ?? null };
+    };
+    const buttonState = button => {
+      const svg = button?.querySelector("svg");
+      const text = button?.querySelector("span.inline-flex > span");
+      const wrapper = button?.querySelector("span.inline-flex");
+      return {
+        text: (button?.textContent || "").trim(),
+        aria: button?.getAttribute("aria-label") ?? null,
+        hasIcon: Boolean(svg),
+        hasWrapper: Boolean(wrapper && wrapper.classList.contains("inline-flex")
+          && wrapper.classList.contains("items-center") && wrapper.classList.contains("leading-none")),
+        hasNudge: Boolean(text && [...text.classList].some(name => name.startsWith("translate-y-"))),
+      };
+    };
+    const removedPhrases = ["Translation instructions", "Manual instructions", "No guidance recorded"];
+    const leaves = [...panel.querySelectorAll("*")]
+      .filter(element => element.children.length === 0)
+      .map(element => (element.textContent || "").trim())
+      .filter(Boolean);
+    return {
+      present: true,
+      ariaLabel: panel.getAttribute("aria-label"),
+      editionFirst: Boolean(editionCard.compareDocumentPosition(bookCard) & Node.DOCUMENT_POSITION_FOLLOWING),
+      editionLabelFor: editionLabel?.getAttribute("for") ?? null,
+      bookLabelFor: bookLabel?.getAttribute("for") ?? null,
+      editionField: fieldFor(editionCard),
+      bookField: fieldFor(bookCard),
+      editionSaveAfterLabel: editionLabel?.nextElementSibling === editionButton,
+      bookSaveAfterLabel: bookLabel?.nextElementSibling === bookButton,
+      editionSave: buttonState(editionButton),
+      bookSave: buttonState(bookButton),
+      removedFound: leaves.filter(text =>
+        removedPhrases.some(phrase => text.includes(phrase)) || text.startsWith("Read at ")),
+    };
+  `);
+  assert.equal(state.present, true, `${label}: instructions panel or cards missing`);
+  assert.equal(state.ariaLabel, "Instructions", `${label}: panel label changed`);
+  assert.equal(state.editionFirst, true, `${label}: edition guidance must render before book guidance`);
+  assert.equal(state.editionLabelFor, "manual-instructions-edition", `${label}: edition label target changed`);
+  assert.equal(state.bookLabelFor, "manual-instructions-book", `${label}: book label target changed`);
+  assert.deepEqual(state.editionField, { id: "manual-instructions-edition", tag: "TEXTAREA" },
+    `${label}: edition label does not bound its field`);
+  assert.deepEqual(state.bookField, { id: "manual-instructions-book", tag: "TEXTAREA" },
+    `${label}: book label does not bound its field`);
+  assert.equal(state.editionSaveAfterLabel, true, `${label}: edition save must follow its label`);
+  assert.equal(state.bookSaveAfterLabel, true, `${label}: book save must follow its label`);
+  assert.equal(state.editionSave.text, "Save", `${label}: edition save visible copy changed`);
+  assert.equal(state.bookSave.text, "Save", `${label}: book save visible copy changed`);
+  assert.equal(state.editionSave.aria, "Save edition guidance", `${label}: edition accessible label changed`);
+  assert.equal(state.bookSave.aria, "Save book guidance", `${label}: book accessible label changed`);
+  for (const [name, save] of [["edition", state.editionSave], ["book", state.bookSave]]) {
+    assert.equal(save.hasIcon, true, `${label}: ${name} save icon missing`);
+    assert.equal(save.hasWrapper, true, `${label}: ${name} save icon/text wrapper missing`);
+    assert.equal(save.hasNudge, true, `${label}: ${name} save text alignment nudge missing`);
+  }
+  assert.deepEqual(state.removedFound, [],
+    `${label}: removed instructions headings/status/hash text is still rendered`);
+  return state;
+}
+
+async function assertNormalWindowScroll(driver) {
+  const state = await driver.executeScript(`
+    const panel = document.querySelector("[data-testid='instructions-panel']");
+    const dialog = panel?.closest("dialog");
+    if (!panel || !dialog) return { present: false };
+    const style = getComputedStyle(dialog);
+    const rect = dialog.getBoundingClientRect();
+    return {
+      present: true,
+      role: dialog.getAttribute("role"),
+      modal: dialog.matches(":modal"),
+      position: style.position,
+      overflowY: style.overflowY,
+      scrollHeight: dialog.scrollHeight,
+      clientHeight: dialog.clientHeight,
+      scrollTop: dialog.scrollTop,
+      rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+      innerWidth: window.innerWidth,
+      innerHeight: window.innerHeight,
+    };
+  `);
+  assert.equal(state.present, true, "normal-window instructions panel missing");
+  assert.equal(state.role, "presentation", `workspace must stay in normal non-fullscreen mode: ${JSON.stringify(state)}`);
+  assert.equal(state.modal, false, `normal workspace dialog must not be modal: ${JSON.stringify(state)}`);
+  assert.equal(state.position, "relative", `normal workspace dialog must stay in flow: ${JSON.stringify(state)}`);
+  assert.match(state.overflowY, /^(auto|scroll)$/, `normal workspace dialog must own its overflow: ${JSON.stringify(state)}`);
+  assert.ok(state.scrollHeight > state.clientHeight + 2,
+    `normal workspace dialog content must overflow at this viewport: ${JSON.stringify(state)}`);
+  const x = Math.round(state.rect.x + state.rect.width / 2);
+  const y = Math.round(state.rect.y + 22);
+  let after = null;
+  for (let step = 0; step < 10; step++) {
+    await driver.actions().scroll(x, y, 0, 450).perform();
+    await driver.sleep(200);
+    after = await driver.executeScript(`
+      const dialog = document.querySelector("[data-testid='instructions-panel']").closest("dialog");
+      const book = document.querySelector("[data-testid='manual-instructions-book']");
+      const dialogRect = dialog.getBoundingClientRect();
+      const bookRect = book.getBoundingClientRect();
+      return {
+        scrollTop: dialog.scrollTop,
+        atBottom: dialog.scrollTop + dialog.clientHeight >= dialog.scrollHeight - 2,
+        bookVisible: bookRect.top >= dialogRect.top - 1 && bookRect.bottom <= dialogRect.bottom + 1,
+        scrollY: window.scrollY,
+      };
+    `);
+    if (after.atBottom) break;
+  }
+  assert.ok(after.scrollTop > 0, `wheel did not scroll the normal-window dialog: ${JSON.stringify(after)}`);
+  assert.equal(after.atBottom, true, `wheel did not reach the dialog bottom: ${JSON.stringify(after)}`);
+  assert.equal(after.bookVisible, true, `book guidance card not reachable inside dialog: ${JSON.stringify(after)}`);
+  assert.equal(after.scrollY, 0, "dialog scrolling must not scroll the app shell");
+  console.log(`SCROLL ok: normal-window dialog overflowY=${state.overflowY} content=${state.scrollHeight}/${state.clientHeight} scrollTop=${after.scrollTop} viewport=${state.innerWidth}x${state.innerHeight}`);
+  await driver.executeScript(`
+    const dialog = document.querySelector("[data-testid='instructions-panel']").closest("dialog");
+    dialog.scrollTop = 0;
+  `);
+}
+
+async function assertSaveTooltip(driver, cardSelector, expected) {
+  const button = await locate(driver, By.css(`${cardSelector} button`), 10000, "save button missing");
+  await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", button);
+  const point = await driver.executeScript(`
+    const rect = arguments[0].getBoundingClientRect();
+    return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+  `, button);
+  await driver.actions().move({ x: point.x, y: point.y }).perform();
+  await driver.wait(async () => {
+    const tooltips = await driver.executeScript(`
+      return [...document.querySelectorAll("[role='tooltip']")]
+        .filter(element => element.offsetParent !== null)
+        .map(element => (element.textContent || "").trim());
+    `);
+    return tooltips.includes(expected);
+  }, 5000, `tooltip ${expected} did not appear on hover`);
+  await driver.actions().move({ x: 4, y: 4 }).perform();
+  await driver.sleep(250);
+}
+
 async function typeInto(driver, loc, text) {
   const field = await locate(driver, loc, 10000, "instruction field missing");
   await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", field);
@@ -196,7 +383,7 @@ async function typeInto(driver, loc, text) {
 let driver = null;
 let stage = "init";
 try {
-  for (const candidate of [1420, port, port + 1, port + 2, port + 3]) {
+  for (const candidate of [vitePort, port, port + 1, port + 2, port + 3]) {
     let busy = false;
     try { await fetch(`http://127.0.0.1:${candidate}`); busy = true; } catch { /* free */ }
     try { await fetch(`http://127.0.0.1:${candidate}/status`); busy = true; } catch { /* free */ }
@@ -206,13 +393,13 @@ try {
   stage = "build";
   await buildTauriBinary(path.join(ui, "src-tauri", "Cargo.toml"));
   try {
-    const current = await fetch("http://127.0.0.1:1420");
+    const current = await fetch(viteUrl);
     if (!current.ok) throw new Error(`Vite returned ${current.status}`);
   } catch {
     vite = start(process.execPath,
-      [path.join(ui, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", "1420", "--strictPort"],
+      [path.join(ui, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", String(vitePort), "--strictPort"],
       { cwd: ui });
-    await ready("http://127.0.0.1:1420", vite);
+    await ready(viteUrl, vite);
   }
 
   stage = "create-edition";
@@ -239,47 +426,62 @@ try {
   writeFileSync(retiredKnowledge, retiredBytes);
 
   stage = "open-instructions";
+  await prepareNormalViewport(driver, "instructions-a");
   await openInstructions(driver);
+  await driver.sleep(250);
   await assertNoKnowledgeControls(driver, "opening Instructions");
   assert.equal(await valueOf(driver, bookField), "", "book guidance must start absent, not derived from knowledge.json");
   assert.equal(await valueOf(driver, editionField), "", "edition guidance must start absent");
-  assert.match(await cardText(driver, bookCard), /No guidance recorded\./,
-    "book guidance must show its empty state");
-  assert.match(await cardText(driver, editionCard), /No guidance recorded\./,
-    "edition guidance must show its empty state");
+  const openBookClean = await waitForSaveState(driver, bookCard, false, "opening book save");
+  const openEditionClean = await waitForSaveState(driver, editionCard, false, "opening edition save");
+  assert.equal(openBookClean.background, openEditionClean.background,
+    "both clean save buttons must share the outline background");
+  await assertPanelContract(driver, "opening Instructions");
   assert.equal(existsSync(bookInstructions), false, "book guidance file must not exist before a save");
   assert.equal(existsSync(editionInstructions), false, "edition guidance file must not exist before a save");
   assert.equal(readFileSync(retiredKnowledge, "utf8"), retiredBytes,
     "opening Instructions must not rewrite the retired knowledge file");
-  console.log("OPEN ok: both manual homes empty, no Knowledge controls, retired knowledge untouched");
+  await assertNormalWindowScroll(driver);
+  console.log("OPEN ok: edition-first simplified panel, both homes empty, clean disabled saves, normal-window dialog scroll, no Knowledge controls, retired knowledge untouched");
 
   stage = "save-book";
   const BOOK_TEXT = "Keep the dry irony and the quiet harbour tone.";
   const EDITION_TEXT = "Use Romanian place names in this edition.";
+  const bookClean = await saveState(driver, bookCard);
   await typeInto(driver, bookField, BOOK_TEXT);
-  await press(driver, button("Save book guidance"));
+  const bookDirty = await waitForSaveState(driver, bookCard, true, "book save after typing");
+  assert.notEqual(bookDirty.background, bookClean.background,
+    `dirty primary save must differ from clean outline: ${JSON.stringify({ clean: bookClean, dirty: bookDirty })}`);
+  await waitForSaveState(driver, editionCard, false, "edition save while book is dirty");
+  await assertSaveTooltip(driver, bookCard, "Save book guidance");
+  await press(driver, bookSave);
   await waitForFile(bookInstructions, BOOK_TEXT);
   await waitForValue(driver, bookField, BOOK_TEXT);
-  await driver.wait(async () => /Read at /.test(await cardText(driver, bookCard)), 15000,
-    "book guidance did not show its saved hash");
+  await waitForSaveState(driver, bookCard, false, "book save after persisting");
+  await waitForSaveState(driver, editionCard, false, "edition save after book save");
+  await assertPanelContract(driver, "after book save");
   assert.equal(existsSync(editionInstructions), false,
     "saving book guidance must not create the edition home");
   assert.equal(readFileSync(retiredKnowledge, "utf8"), retiredBytes,
     "saving book guidance must not touch the retired knowledge file");
-  console.log("BOOK ok: book guidance persisted and displayed at its read hash");
+  console.log("BOOK ok: book guidance persisted, save returned clean disabled, tooltip shown, edition untouched");
 
   stage = "save-edition";
   await typeInto(driver, editionField, EDITION_TEXT);
-  await press(driver, button("Save edition guidance"));
+  await waitForSaveState(driver, editionCard, true, "edition save after typing");
+  await waitForSaveState(driver, bookCard, false, "book save while edition is dirty");
+  await assertSaveTooltip(driver, editionCard, "Save edition guidance");
+  await press(driver, editionSave);
   await waitForFile(editionInstructions, EDITION_TEXT);
   await waitForValue(driver, editionField, EDITION_TEXT);
-  await driver.wait(async () => /Read at /.test(await cardText(driver, editionCard)), 15000,
-    "edition guidance did not show its saved hash");
+  await waitForSaveState(driver, editionCard, false, "edition save after persisting");
+  await waitForSaveState(driver, bookCard, false, "book save after edition save");
+  await assertPanelContract(driver, "after edition save");
   assert.equal(readFileSync(bookInstructions, "utf8"), BOOK_TEXT,
     "saving edition guidance must leave the book home unchanged");
   assert.equal(readFileSync(retiredKnowledge, "utf8"), retiredBytes,
     "saving edition guidance must not touch the retired knowledge file");
-  console.log("EDITION ok: edition guidance persisted separately from the book home");
+  console.log("EDITION ok: edition guidance persisted separately, save returned clean disabled, tooltip shown");
 
   stage = "reopen";
   await driver.quit();
@@ -287,33 +489,43 @@ try {
   await press(driver, By.xpath(`//li[@data-book-path='${editionBookPath}']//div[contains(@class,'font-medium')]`));
   await switchTab(driver, "Translations");
   await waitForTranslationWorkspace(driver);
+  await prepareNormalViewport(driver, "instructions-b");
   await openInstructions(driver);
   await waitForValue(driver, bookField, BOOK_TEXT);
   await waitForValue(driver, editionField, EDITION_TEXT);
-  assert.match(await cardText(driver, bookCard), /Read at /, "reopened book guidance must keep its hash");
-  assert.match(await cardText(driver, editionCard), /Read at /, "reopened edition guidance must keep its hash");
+  await waitForSaveState(driver, bookCard, false, "reopened book save");
+  await waitForSaveState(driver, editionCard, false, "reopened edition save");
+  await assertPanelContract(driver, "reopening Instructions in a fresh process");
   await assertNoKnowledgeControls(driver, "reopening Instructions in a fresh process");
+  assert.equal(readFileSync(bookInstructions, "utf8"), BOOK_TEXT,
+    "reopening must read the persisted book guidance");
+  assert.equal(readFileSync(editionInstructions, "utf8"), EDITION_TEXT,
+    "reopening must read the persisted edition guidance");
   assert.equal(readFileSync(retiredKnowledge, "utf8"), retiredBytes,
     "reopening must not rewrite the retired knowledge file");
-  console.log("REOPEN ok: a fresh process loads both manual homes from disk");
+  console.log("REOPEN ok: a fresh process reloads both manual homes with clean disabled saves and no Knowledge controls");
 
   stage = "clear-book";
   await typeInto(driver, bookField, "");
-  await press(driver, button("Save book guidance"));
+  await waitForSaveState(driver, bookCard, true, "book save after clearing");
+  await waitForSaveState(driver, editionCard, false, "edition save while clearing book");
+  await press(driver, bookSave);
   await waitForFile(bookInstructions, null);
-  await driver.wait(async () => /No guidance recorded\./.test(await cardText(driver, bookCard)), 15000,
-    "cleared book guidance did not show the empty state");
+  await waitForValue(driver, bookField, "");
+  await waitForSaveState(driver, bookCard, false, "book save after removal");
+  await assertPanelContract(driver, "after clearing book guidance");
   assert.equal(readFileSync(editionInstructions, "utf8"), EDITION_TEXT,
     "clearing book guidance must leave the edition home untouched");
   assert.equal(readFileSync(retiredKnowledge, "utf8"), retiredBytes,
     "clearing book guidance must not touch the retired knowledge file");
-  console.log("CLEAR ok: empty save removes only the book home");
+  console.log("CLEAR ok: empty save removes only the book home and returns clean disabled");
 
   stage = "stale-refusal";
   const EXTERNAL = "External book edit.\n";
   writeFileSync(bookInstructions, EXTERNAL);
   await typeInto(driver, bookField, "Stale overwrite attempt.");
-  await press(driver, button("Save book guidance"));
+  await waitForSaveState(driver, bookCard, true, "book save before stale attempt");
+  await press(driver, bookSave);
   const alert = await driver.wait(async () => {
     const texts = await driver.executeScript(`
       return [...document.querySelectorAll("[role='alert']")]
@@ -324,13 +536,16 @@ try {
   }, 15000, "stale save refusal did not surface an alert");
   assert.match(alert, /Manual instructions changed since they were loaded/,
     `stale save refusal copy changed: ${alert}`);
+  assert.equal(await valueOf(driver, bookField), "Stale overwrite attempt.",
+    "stale refusal must keep the attempted text available for retry");
+  await waitForSaveState(driver, bookCard, true, "book save remains retryable after stale refusal");
   assert.equal(readFileSync(bookInstructions, "utf8"), EXTERNAL,
     "a stale save must not overwrite the external edit");
   assert.equal(readFileSync(editionInstructions, "utf8"), EDITION_TEXT,
     "a stale save must not alter the other manual home");
   assert.equal(readFileSync(retiredKnowledge, "utf8"), retiredBytes,
     "a stale save must not touch the retired knowledge file");
-  console.log("STALE ok: compare-and-swap refusal left the external edit untouched");
+  console.log("STALE ok: compare-and-swap refusal kept attempted text and retryable dirty save, external edit untouched");
 
   console.log(`PASS: native manual instructions journey; fixtures retained at ${scratch}`);
   stage = "done";

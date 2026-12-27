@@ -1,14 +1,14 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { commands, type InstructionsView } from "../../bindings";
 import { TranslationInstructionsPanel } from "./TranslationInstructionsPanel";
 import { EditionEditor } from "./EditionEditor";
 
 /**
- * Independent acceptance for the manual Instructions panel (production 0b5d503,
- * docs a283d1e). The panel renders the two durable manual homes only, saves each against
- * the hash it was read at, waits for command truth rather than predicting a new hash,
- * surfaces refusals, and refreshes the overlay projection through EditionEditor.
+ * Independent acceptance for the manual Instructions panel. The panel renders the two
+ * durable manual homes with edition first, saves each against the hash it was read at,
+ * disables clean and busy save actions, waits for command truth rather than predicting a
+ * new hash, surfaces refusals, and refreshes the overlay projection through EditionEditor.
  */
 
 function view(partial: Partial<InstructionsView> = {}): InstructionsView {
@@ -34,6 +34,18 @@ function renderPanel(onChanged = vi.fn()) {
   return { onChanged };
 }
 
+function expectCleanSave(button: HTMLElement) {
+  expect(button).toBeDisabled();
+  expect(button).toHaveClass("bg-background");
+  expect(button).not.toHaveClass("bg-primary");
+}
+
+function expectDirtySave(button: HTMLElement) {
+  expect(button).toBeEnabled();
+  expect(button).toHaveClass("bg-primary");
+  expect(button).not.toHaveClass("bg-background");
+}
+
 describe("manual instructions panel acceptance", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -46,35 +58,86 @@ describe("manual instructions panel acceptance", () => {
     });
   });
 
-  it("loads both manual homes from the command and renders no knowledge controls", async () => {
+  it("loads edition before book with only guidance fields and dirty-aware save actions", async () => {
     renderPanel();
-    const book = await screen.findByRole("textbox", { name: "instructions.manualInstructions.book" });
-    const edition = screen.getByRole("textbox", { name: "instructions.manualInstructions.edition" });
+    const edition = await screen.findByRole("textbox", { name: "instructions.manualInstructions.edition" });
+    const book = screen.getByRole("textbox", { name: "instructions.manualInstructions.book" });
     await waitFor(() => expect(book).toHaveValue("Keep the irony."));
     expect(edition).toHaveValue("Use British spelling.");
     expect(commands.translationInstructionsView).toHaveBeenCalledWith(
       "/library/edition/manuscript.md", "/library",
     );
-    expect(screen.getByTestId("instructions-panel")).toBeVisible();
-    expect(screen.getByRole("button", { name: "instructions.manualInstructions.save.book" })).toBeEnabled();
-    expect(screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" })).toBeEnabled();
-    expect(screen.getAllByText("instructions.manualInstructions.hash")).toHaveLength(2);
+
+    const panel = screen.getByTestId("instructions-panel");
+    expect(panel).toBeVisible();
+    expect(panel).toHaveAttribute("aria-label", "instructions.ariaLabel");
+    const editionCard = screen.getByTestId("manual-instructions-edition");
+    const bookCard = screen.getByTestId("manual-instructions-book");
+    expect(editionCard.compareDocumentPosition(bookCard) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(edition.compareDocumentPosition(book) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const editionLabel = within(editionCard).getByText("instructions.manualInstructions.edition");
+    const bookLabel = within(bookCard).getByText("instructions.manualInstructions.book");
+    expect(editionLabel).toHaveAttribute("for", "manual-instructions-edition");
+    expect(bookLabel).toHaveAttribute("for", "manual-instructions-book");
+
+    const editionSave = within(editionCard).getByRole("button", {
+      name: "instructions.manualInstructions.save.edition",
+    });
+    const bookSave = within(bookCard).getByRole("button", {
+      name: "instructions.manualInstructions.save.book",
+    });
+    for (const [label, save] of [[editionLabel, editionSave], [bookLabel, bookSave]] as const) {
+      expect(label.nextElementSibling).toBe(save);
+      expect(save).toHaveTextContent("instructions.manualInstructions.save.action");
+      expect(save.querySelector("svg")).toBeInTheDocument();
+      expect(save.querySelector("span.inline-flex")).toHaveClass("items-center", "leading-none");
+      const text = save.querySelector("span.inline-flex > span");
+      expect(text).toHaveTextContent("instructions.manualInstructions.save.action");
+      expect(text?.className).toMatch(/\btranslate-y-/);
+      expectCleanSave(save);
+    }
+
+    fireEvent.change(edition, { target: { value: "Edition note." } });
+    expectDirtySave(editionSave);
+    expectCleanSave(bookSave);
+    expect(editionSave).toHaveAccessibleName("instructions.manualInstructions.save.edition");
+
+    fireEvent.change(book, { target: { value: "Book note." } });
+    expectDirtySave(bookSave);
+
+    for (const removed of [
+      "instructions.explanation",
+      "instructions.manualInstructions.title",
+      "instructions.manualInstructions.explanation",
+      "instructions.manualInstructions.hash",
+      "instructions.manualInstructions.none",
+    ]) {
+      expect(screen.queryByText(removed)).not.toBeInTheDocument();
+    }
     expect(screen.queryByText(/knowledge/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId("knowledge-panel")).not.toBeInTheDocument();
     expect(screen.queryByTestId("knowledge-revision")).not.toBeInTheDocument();
     expect(screen.queryByTestId("knowledge-flow-panel")).not.toBeInTheDocument();
   });
 
-  it("saves each home with its read hash, blocks while pending, and adopts only command results", async () => {
+  it("saves each home with its read hash, blocks both while pending, and adopts only command results", async () => {
     const pendingSave = deferred<Awaited<ReturnType<typeof commands.translationInstructionsSave>>>();
     vi.mocked(commands.translationInstructionsSave).mockReturnValueOnce(pendingSave.promise);
     const { onChanged } = renderPanel();
     const book = await screen.findByRole("textbox", { name: "instructions.manualInstructions.book" });
     const edition = screen.getByRole("textbox", { name: "instructions.manualInstructions.edition" });
     await waitFor(() => expect(book).toHaveValue("Keep the irony."));
+    const saveBook = screen.getByRole("button", { name: "instructions.manualInstructions.save.book" });
+    const saveEdition = screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" });
+    expectCleanSave(saveBook);
+    expectCleanSave(saveEdition);
 
     fireEvent.change(book, { target: { value: "New book guidance." } });
-    const saveBook = screen.getByRole("button", { name: "instructions.manualInstructions.save.book" });
+    fireEvent.change(edition, { target: { value: "Edition guidance." } });
+    expectDirtySave(saveBook);
+    expectDirtySave(saveEdition);
+
     fireEvent.click(saveBook);
     await waitFor(() => expect(commands.translationInstructionsSave).toHaveBeenCalledWith(
       "/library/edition/manuscript.md",
@@ -84,7 +147,7 @@ describe("manual instructions panel acceptance", () => {
       "New book guidance.",
     ));
     expect(saveBook).toBeDisabled();
-    expect(screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" })).toBeDisabled();
+    expect(saveEdition).toBeDisabled();
 
     await act(async () => {
       pendingSave.resolve({
@@ -95,10 +158,12 @@ describe("manual instructions panel acceptance", () => {
         }),
       });
     });
-    await waitFor(() => expect(saveBook).toBeEnabled());
+    await waitFor(() => expectCleanSave(saveBook));
     expect(onChanged).toHaveBeenCalledTimes(1);
+    // The untouched edition draft stayed local and remains saveable against its read hash.
+    expect(edition).toHaveValue("Edition guidance.");
+    expectDirtySave(saveEdition);
 
-    fireEvent.change(edition, { target: { value: "Edition guidance." } });
     vi.mocked(commands.translationInstructionsSave).mockResolvedValueOnce({
       status: "ok",
       data: view({
@@ -106,7 +171,7 @@ describe("manual instructions panel acceptance", () => {
         edition: { text: "Edition guidance.", hash: "edition-2" },
       }),
     });
-    fireEvent.click(screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" }));
+    fireEvent.click(saveEdition);
     await waitFor(() => expect(commands.translationInstructionsSave).toHaveBeenLastCalledWith(
       "/library/edition/manuscript.md",
       "/library",
@@ -114,6 +179,8 @@ describe("manual instructions panel acceptance", () => {
       "edition-hash",
       "Edition guidance.",
     ));
+    await waitFor(() => expectCleanSave(saveEdition));
+    expect(onChanged).toHaveBeenCalledTimes(2);
 
     // The next book save must use the command-returned hash, never a locally computed one.
     fireEvent.change(book, { target: { value: "Third book wording." } });
@@ -124,7 +191,7 @@ describe("manual instructions panel acceptance", () => {
         edition: { text: "Edition guidance.", hash: "edition-2" },
       }),
     });
-    fireEvent.click(screen.getByRole("button", { name: "instructions.manualInstructions.save.book" }));
+    fireEvent.click(saveBook);
     await waitFor(() => expect(commands.translationInstructionsSave).toHaveBeenLastCalledWith(
       "/library/edition/manuscript.md",
       "/library",
@@ -132,6 +199,7 @@ describe("manual instructions panel acceptance", () => {
       "book-2",
       "Third book wording.",
     ));
+    await waitFor(() => expectCleanSave(saveBook));
     expect(onChanged).toHaveBeenCalledTimes(3);
     expect(screen.queryByText(/knowledge/i)).not.toBeInTheDocument();
   });
@@ -144,19 +212,22 @@ describe("manual instructions panel acceptance", () => {
       })
       .mockResolvedValueOnce({
         status: "ok",
-        data: view({ book: { text: "After retry.", hash: "book-retry" }, edition: null }),
+        data: view({ book: { text: "After retry.", hash: "book-retry" }, edition: { text: "Use British spelling.", hash: "edition-hash" } }),
       });
     const { onChanged } = renderPanel();
     const book = await screen.findByRole("textbox", { name: "instructions.manualInstructions.book" });
     await waitFor(() => expect(book).toHaveValue("Keep the irony."));
-    fireEvent.change(book, { target: { value: "Refused edit." } });
     const saveBook = screen.getByRole("button", { name: "instructions.manualInstructions.save.book" });
+    expectCleanSave(saveBook);
+    fireEvent.change(book, { target: { value: "Refused edit." } });
+    expectDirtySave(saveBook);
     fireEvent.click(saveBook);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Manual instructions changed since they were loaded",
     );
     expect(onChanged).not.toHaveBeenCalled();
-    await waitFor(() => expect(saveBook).toBeEnabled());
+    expect(book).toHaveValue("Refused edit.");
+    await waitFor(() => expectDirtySave(saveBook));
 
     fireEvent.change(book, { target: { value: "After retry." } });
     fireEvent.click(saveBook);
@@ -168,6 +239,8 @@ describe("manual instructions panel acceptance", () => {
       "After retry.",
     ));
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    await waitFor(() => expectCleanSave(saveBook));
+    expect(book).toHaveValue("After retry.");
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
@@ -176,11 +249,14 @@ describe("manual instructions panel acceptance", () => {
       status: "ok",
       data: view({ book: { text: "Keep the irony.", hash: "book-hash" }, edition: null }),
     });
-    renderPanel();
+    const { onChanged } = renderPanel();
     const edition = await screen.findByRole("textbox", { name: "instructions.manualInstructions.edition" });
     await waitFor(() => expect(edition).toHaveValue("Use British spelling."));
+    const saveEdition = screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" });
+    expectCleanSave(saveEdition);
     fireEvent.change(edition, { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" }));
+    expectDirtySave(saveEdition);
+    fireEvent.click(saveEdition);
     await waitFor(() => expect(commands.translationInstructionsSave).toHaveBeenCalledWith(
       "/library/edition/manuscript.md",
       "/library",
@@ -189,6 +265,8 @@ describe("manual instructions panel acceptance", () => {
       "",
     ));
     await waitFor(() => expect(edition).toHaveValue(""));
+    await waitFor(() => expectCleanSave(saveEdition));
+    expect(onChanged).toHaveBeenCalledTimes(1);
     expect(commands.translationInstructionsSave).toHaveBeenCalledTimes(1);
   });
 
@@ -244,12 +322,16 @@ describe("manual instructions panel acceptance", () => {
     fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.toolsTab.instructions" }), { button: 0 });
     const panel = await screen.findByTestId("instructions-panel");
     expect(panel).toBeVisible();
+    expect(panel.closest("dialog")).toHaveClass("overflow-auto");
     const book = await screen.findByRole("textbox", { name: "instructions.manualInstructions.book" });
     await waitFor(() => expect(book).toHaveValue("Initial guidance."));
+    const saveBook = screen.getByRole("button", { name: "instructions.manualInstructions.save.book" });
+    expectCleanSave(saveBook);
     await waitFor(() => expect(commands.translationOverlays).toHaveBeenCalled());
     vi.mocked(commands.translationOverlays).mockClear();
     fireEvent.change(book, { target: { value: "Saved guidance." } });
-    fireEvent.click(screen.getByRole("button", { name: "instructions.manualInstructions.save.book" }));
+    expectDirtySave(saveBook);
+    fireEvent.click(saveBook);
     await waitFor(() => expect(commands.translationInstructionsSave).toHaveBeenCalledWith(
       "/library/edition/manuscript.md",
       "/library",
@@ -265,6 +347,8 @@ describe("manual instructions panel acceptance", () => {
       "Source text.",
       "Accepted wording.",
     );
+    expect(screen.queryByText("instructions.manualInstructions.hash")).not.toBeInTheDocument();
+    expect(screen.queryByText("instructions.manualInstructions.none")).not.toBeInTheDocument();
     expect(screen.queryByTestId("knowledge-panel")).not.toBeInTheDocument();
     expect(screen.queryByTestId("knowledge-revision")).not.toBeInTheDocument();
   });
