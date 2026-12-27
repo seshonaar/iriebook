@@ -255,7 +255,7 @@ fn preview_persists_paired_batches_and_freezes_the_framing() {
         iriebook::utilities::editorial::SnapshotId::for_text(TRANSLATION)
     );
     assert_eq!(work.inputs.source_language, "ro");
-    assert_eq!(work.inputs.target_language, "en");
+    assert_eq!(work.inputs.target_language, "en-US");
     assert_eq!(work.inputs.review_language, "en");
     assert!(work.inputs.instructions.is_none());
     assert!(work.inputs.legacy_knowledge.is_none());

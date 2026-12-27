@@ -170,6 +170,18 @@ impl EditionManifest {
         );
         validate_manuscript(&self.manuscript)
     }
+
+    /// Target language used when preparing translation context and prompts.
+    ///
+    /// A bare `en` target defaults to US English (`en-US`); explicit regional
+    /// tags such as `en-GB` are preserved so other English variants remain
+    /// expressible.
+    pub fn resolved_target_language(&self) -> &str {
+        match self.target_language.as_str() {
+            "en" | "en-us" => "en-US",
+            other => other,
+        }
+    }
 }
 
 /// Edition-internal files are STRICT: one version, anything else refused.
@@ -207,3 +219,7 @@ fn validate_manuscript(value: &str) -> Result<()> {
     );
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "translation_language_tests.rs"]
+mod translation_language_tests;

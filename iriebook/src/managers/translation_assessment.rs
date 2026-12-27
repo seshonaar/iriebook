@@ -276,7 +276,7 @@ impl TranslationAssessmentManager {
             request.chapter,
             frozen.instructions,
             manifest.source_language.as_str(),
-            manifest.target_language.as_str(),
+            manifest.resolved_target_language(),
             &review_language,
         )?;
         let batches = plan
@@ -814,7 +814,7 @@ impl TranslationAssessmentManager {
             instructions: planned.instructions.clone(),
             legacy_knowledge: None,
             source_language: manifest.source_language.as_str().to_owned(),
-            target_language: manifest.target_language.as_str().to_owned(),
+            target_language: manifest.resolved_target_language().to_owned(),
             review_language: planned.review_language.clone(),
         }))
     }

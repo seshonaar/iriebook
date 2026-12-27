@@ -259,7 +259,7 @@ impl TranslationGenerationManager {
                 request.chapter,
                 instructions,
                 manifest.source_language.as_str(),
-                manifest.target_language.as_str(),
+                manifest.resolved_target_language(),
             )?
             .context("Chapter does not belong to this edition")?;
         let segmented = self.contexts.segment(&chapter_source);
@@ -408,7 +408,7 @@ impl TranslationGenerationManager {
             let messages = self.prompts.messages(&BatchPrompt {
                 instructions: &instructions,
                 source_language: manifest.source_language.as_str(),
-                target_language: manifest.target_language.as_str(),
+                target_language: manifest.resolved_target_language(),
                 previous_accepted: None,
                 neighbours: &[],
                 passages: &slice,
@@ -620,7 +620,7 @@ impl TranslationGenerationManager {
             operation.chapter,
             operation.translation()?.inputs.instructions.clone(),
             manifest.source_language.as_str(),
-            manifest.target_language.as_str(),
+            manifest.resolved_target_language(),
         )
     }
 }

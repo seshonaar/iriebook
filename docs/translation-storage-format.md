@@ -19,7 +19,9 @@ An edition manifest records `format_version`, UUID `edition_id`, `source_id`, it
 editorial `name`, `source_language`, `target_language`, and `manuscript` filename.
 Multiple editions may share a language or label; IDs distinguish them. Language tags
 are case-insensitive and normalized to lowercase. Validation checks tag shape rather
-than registry membership; this does not claim full BCP 47 registry validation.
+than registry membership; this does not claim full BCP 47 registry validation. A bare
+`en` target language resolves to US English (`en-US`) in translation context and
+prompts; explicit regional tags such as `en-GB` are preserved.
 
 Lineage is an ID relationship. Discovery must resolve it against source manifests in
 the library, detect duplicate IDs or missing sources, and surface ambiguity. There is

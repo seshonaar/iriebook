@@ -279,7 +279,7 @@ impl TranslationSourceUpdateManager {
             evidence.chapter.working.clone(),
             instructions,
             evidence.chapter.manifest.source_language.as_str(),
-            evidence.chapter.manifest.target_language.as_str(),
+            evidence.chapter.manifest.resolved_target_language(),
             review_language,
             &evidence.chapter.change_set,
         )?;
@@ -978,7 +978,7 @@ impl TranslationSourceUpdateManager {
         let sources = translation_evidence::read(edition, source)?;
         let counts = budget_counts(&SourceUpdatePrompt {
             source_language: chapter.manifest.source_language.as_str(),
-            target_language: chapter.manifest.target_language.as_str(),
+            target_language: chapter.manifest.resolved_target_language(),
             review_language,
             instructions: &sources.instructions,
             accepted: chapter.accepted_text.as_deref(),
@@ -1004,7 +1004,7 @@ impl TranslationSourceUpdateManager {
         };
         let counts = budget_counts(&SourceUpdatePrompt {
             source_language: chapter.manifest.source_language.as_str(),
-            target_language: chapter.manifest.target_language.as_str(),
+            target_language: chapter.manifest.resolved_target_language(),
             review_language: &planned.inputs.review_language,
             instructions: &instructions,
             accepted: chapter.accepted_text.as_deref(),
@@ -1019,7 +1019,7 @@ impl TranslationSourceUpdateManager {
             chapter.working.clone(),
             planned.inputs.instructions.clone(),
             chapter.manifest.source_language.as_str(),
-            chapter.manifest.target_language.as_str(),
+            chapter.manifest.resolved_target_language(),
             planned.inputs.review_language.clone(),
             &chapter.change_set,
         )?;
