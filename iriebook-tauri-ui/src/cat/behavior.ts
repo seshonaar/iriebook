@@ -82,7 +82,8 @@ export const CAT_DISPLAY_CELL = 96;
 /** Where the paws/ground line sit inside the 160-unit stage art. */
 export const CAT_BASELINE_RATIO = 148 / 160;
 export const CAT_BASELINE_PX = CAT_DISPLAY_CELL * CAT_BASELINE_RATIO;
-export const CAT_HOP_DURATION_MS = 520;
+export const CAT_HOP_LAUNCH_FRACTION = 0.25;
+export const CAT_HOP_LAND_FRACTION = 0.75;
 export const CAT_BUBBLE_HOLD_MS = 1800;
 export const CAT_PET_HOLD_MS = 1800;
 
@@ -210,19 +211,30 @@ export function walkDuration(from: CatPoint, to: CatPoint): number {
   return Math.round(clamp(distance / WALK_SPEED_PX_PER_MS, 700, 3400));
 }
 
+export function hopDuration(from: CatPoint, to: CatPoint): number {
+  const distance = Math.hypot(to.x - from.x, to.y - from.y);
+  return Math.round(clamp(620 + distance * 0.4, 700, 1100));
+}
+
 export function arcHeight(from: CatPoint, to: CatPoint): number {
   const distance = Math.hypot(to.x - from.x, to.y - from.y);
-  return 24 + Math.min(34, distance * 0.12);
+  return 28 + Math.min(42, distance * 0.14);
 }
 
 export function positionAlongMove(from: CatPoint, move: CatMove, progress: number): CatPoint {
   const p = clamp(progress, 0, 1);
   if (move.mode === "hop") {
-    const eased = p * p * (3 - 2 * p);
-    const lift = arcHeight(from, move.to) * 4 * eased * (1 - eased);
+    // Crouch at the takeoff spot for the first quarter, launch on a ballistic
+    // parabola (constant horizontal speed, gravity on the vertical axis) for
+    // the middle half, then settle at the landing spot during recovery.
+    if (p <= CAT_HOP_LAUNCH_FRACTION) return { ...from };
+    if (p >= CAT_HOP_LAND_FRACTION) return { ...move.to };
+    const flight =
+      (p - CAT_HOP_LAUNCH_FRACTION) / (CAT_HOP_LAND_FRACTION - CAT_HOP_LAUNCH_FRACTION);
+    const lift = arcHeight(from, move.to) * 4 * flight * (1 - flight);
     return {
-      x: from.x + (move.to.x - from.x) * eased,
-      y: from.y + (move.to.y - from.y) * eased - lift,
+      x: from.x + (move.to.x - from.x) * flight,
+      y: from.y + (move.to.y - from.y) * flight - lift,
     };
   }
   return {
@@ -329,7 +341,7 @@ export function planAmbient(world: CatWorld, state: CatState, random: CatRandom)
           to: target.anchor,
           perchId: target.perch.id,
           mode: "hop",
-          durationMs: CAT_HOP_DURATION_MS,
+          durationMs: hopDuration(state.anchor, target.anchor),
         },
         bubble: random() < 0.25 ? pickBubble("meow", random) : undefined,
       };
@@ -373,7 +385,7 @@ export function planReaction(
             to: target.anchor,
             perchId: target.perch.id,
             mode: "hop",
-            durationMs: CAT_HOP_DURATION_MS,
+            durationMs: hopDuration(state.anchor, target.anchor),
           },
           bubble: random() < 0.35 ? pickBubble("meow", random) : undefined,
         };
@@ -389,7 +401,7 @@ export function planReaction(
               to: home.anchor,
               perchId: home.perch.id,
               mode: "hop",
-              durationMs: CAT_HOP_DURATION_MS,
+              durationMs: hopDuration(state.anchor, home.anchor),
             },
           };
         }

@@ -38,6 +38,21 @@ describe("CatSprite", () => {
     expect(sprite.getAttribute("data-frame")).toBe(String(CAT_CLIPS.hop.frames - 1));
   });
 
+  it("honours an explicit frame duration for a synced hop move", () => {
+    vi.useFakeTimers();
+    render(<CatSprite clip="hop" frameMs={100} />);
+    const sprite = screen.getByTestId("ducesa-sprite");
+    expect(sprite).toHaveAttribute("data-frame", "0");
+    act(() => {
+      vi.advanceTimersByTime(200);
+    });
+    expect(sprite).toHaveAttribute("data-frame", "2");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(sprite).toHaveAttribute("data-frame", String(CAT_CLIPS.hop.frames - 1));
+  });
+
   it("stays on frame zero when animation is off and flips direction", () => {
     vi.useFakeTimers();
     const { rerender } = render(<CatSprite clip="idle" animate={false} />);

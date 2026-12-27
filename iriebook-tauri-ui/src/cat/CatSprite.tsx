@@ -6,17 +6,22 @@ interface CatSpriteProps {
   clip: CatClip;
   direction?: 1 | -1;
   animate?: boolean;
+  /** Optional per-frame duration override (used to sync a hop move to its flight). */
+  frameMs?: number | null;
 }
 
 /** Renders one frame of Ducesa's AniCraft-exported sprite sheet. */
-export function CatSprite({ clip, direction = 1, animate = true }: CatSpriteProps) {
+export function CatSprite({ clip, direction = 1, animate = true, frameMs = null }: CatSpriteProps) {
   const asset = CAT_CLIPS[clip];
   const [frame, setFrame] = useState(0);
 
   useEffect(() => {
     setFrame(0);
     if (!animate || asset.frames <= 1) return;
-    const interval = Math.max(16, Math.round(1000 / asset.fps));
+    const baseInterval = Math.max(16, Math.round(1000 / asset.fps));
+    const interval = frameMs && Number.isFinite(frameMs) && frameMs > 0
+      ? Math.max(16, Math.round(frameMs))
+      : baseInterval;
     const id = window.setInterval(() => {
       setFrame((previous) => {
         const next = previous + 1;
@@ -25,7 +30,7 @@ export function CatSprite({ clip, direction = 1, animate = true }: CatSpriteProp
       });
     }, interval);
     return () => window.clearInterval(id);
-  }, [clip, animate, asset.frames, asset.fps, asset.loop]);
+  }, [clip, animate, frameMs, asset.frames, asset.fps, asset.loop]);
 
   const safeFrame = Math.min(frame, Math.max(0, asset.frames - 1));
   const column = safeFrame % asset.columns;

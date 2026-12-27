@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   CAT_BASELINE_PX,
   CAT_DISPLAY_CELL,
-  CAT_HOP_DURATION_MS,
+  CAT_HOP_LAND_FRACTION,
+  CAT_HOP_LAUNCH_FRACTION,
   chooseHomePerch,
   chooseWalkTarget,
   clampAnchor,
@@ -12,6 +13,7 @@ import {
   planAmbient,
   planPet,
   planReaction,
+  hopDuration,
   positionAlongMove,
   validPerches,
   walkDuration,
@@ -118,16 +120,46 @@ describe("Ducesa geometry", () => {
     expect(chooseWalkTarget(perch({ left: 100, right: 150 }), { x: 125, y: 300 }, w, () => 0.5)).toBeNull();
   });
 
-  it("interpolates walk lines and hop arcs, ending exactly at the target", () => {
+  it("walks in a straight line", () => {
     const from = { x: 100, y: 300 };
     const walk: CatMove = { to: { x: 300, y: 300 }, perchId: "perch", mode: "walk", durationMs: 800 };
     expect(positionAlongMove(from, walk, 0.5)).toEqual({ x: 200, y: 300 });
-    const hop: CatMove = { to: { x: 300, y: 300 }, perchId: "perch", mode: "hop", durationMs: CAT_HOP_DURATION_MS };
-    const mid = positionAlongMove(from, hop, 0.5);
-    expect(mid.x).toBe(200);
-    expect(mid.y).toBeLessThan(300);
-    expect(positionAlongMove(from, hop, 1)).toEqual(hop.to);
-    expect(positionAlongMove(from, hop, 2)).toEqual(hop.to);
+  });
+
+  it("hops on a ballistic arc after a crouch and settles on landing", () => {
+    const from = { x: 100, y: 300 };
+    const to = { x: 300, y: 300 };
+    const hop: CatMove = { to, perchId: "perch", mode: "hop", durationMs: hopDuration(from, to) };
+    expect(positionAlongMove(from, hop, 0)).toEqual(from);
+    expect(positionAlongMove(from, hop, CAT_HOP_LAUNCH_FRACTION - 0.01)).toEqual(from);
+    expect(positionAlongMove(from, hop, CAT_HOP_LAND_FRACTION)).toEqual(to);
+    expect(positionAlongMove(from, hop, 1)).toEqual(to);
+
+    const atFlight = (t: number) =>
+      positionAlongMove(
+        from,
+        hop,
+        CAT_HOP_LAUNCH_FRACTION + t * (CAT_HOP_LAND_FRACTION - CAT_HOP_LAUNCH_FRACTION),
+      );
+    const quarter = atFlight(0.25);
+    const half = atFlight(0.5);
+    const threeQuarter = atFlight(0.75);
+    // Constant horizontal velocity across equal time slices.
+    expect(quarter.x).toBeCloseTo(150, 5);
+    expect(half.x).toBeCloseTo(200, 5);
+    expect(half.x - quarter.x).toBeCloseTo(threeQuarter.x - half.x, 5);
+    // Symmetric parabola: equal heights either side of the apex.
+    expect(quarter.y).toBeCloseTo(threeQuarter.y, 5);
+    expect(quarter.y).toBeLessThan(300);
+    expect(half.y).toBeLessThan(quarter.y);
+  });
+
+  it("hops higher and longer for longer jumps", () => {
+    const short = hopDuration({ x: 0, y: 0 }, { x: 30, y: 0 });
+    const long = hopDuration({ x: 0, y: 0 }, { x: 600, y: 0 });
+    expect(short).toBeGreaterThanOrEqual(700);
+    expect(long).toBeGreaterThan(short);
+    expect(long).toBeLessThanOrEqual(1100);
   });
 });
 
@@ -181,7 +213,7 @@ describe("Ducesa planning", () => {
     const hop = planAmbient(roomy, onStatus, () => 0.6);
     expect(hop.clip).toBe("hop");
     expect(hop.move?.mode).toBe("hop");
-    expect(hop.move?.durationMs).toBe(CAT_HOP_DURATION_MS);
+    expect(hop.move?.durationMs).toBe(hopDuration(onStatus.anchor, hop.move!.to));
     expect(hop.move?.perchId).not.toBe("status");
 
     const meow = planAmbient(roomy, onStatus, () => 0.78);

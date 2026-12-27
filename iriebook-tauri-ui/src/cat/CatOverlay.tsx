@@ -5,8 +5,8 @@ import {
   CAT_BASELINE_PX,
   CAT_BUBBLE_HOLD_MS,
   CAT_DISPLAY_CELL,
-  CAT_HOP_DURATION_MS,
   chooseHomePerch,
+  hopDuration,
   clampAnchor,
   defaultAnchor,
   perchIsPettable,
@@ -49,6 +49,7 @@ interface HeartState {
 interface ViewState {
   anchor: CatPoint;
   clip: CatClip;
+  clipFrameMs: number | null;
   direction: 1 | -1;
   bubble: BubbleState | null;
   hearts: HeartState[];
@@ -68,6 +69,7 @@ interface PointerState {
 const INITIAL_VIEW: ViewState = {
   anchor: { x: 0, y: 0 },
   clip: "idle",
+  clipFrameMs: null,
   direction: 1,
   bubble: null,
   hearts: [],
@@ -231,7 +233,7 @@ export function CatOverlay() {
             to: home.anchor,
             perchId: home.perch.id,
             mode: "hop",
-            durationMs: CAT_HOP_DURATION_MS,
+            durationMs: hopDuration(viewRef.current.anchor, home.anchor),
           };
           playPlan({ clip: "hop", holdMs: 900, move });
           return;
@@ -255,7 +257,16 @@ export function CatOverlay() {
       const direction: 1 | -1 =
         move.to.x < from.x - 1 ? -1 : move.to.x > from.x + 1 ? 1 : viewRef.current.direction;
       movingRef.current = true;
-      patchView({ clip: move.mode, direction, pettable: false, dragging: false });
+      const clipFrameMs = move.mode === "hop"
+        ? move.durationMs / CAT_CLIPS.hop.frames
+        : null;
+      patchView({
+        clip: move.mode,
+        clipFrameMs,
+        direction,
+        pettable: false,
+        dragging: false,
+      });
       const startedAt = nowMs();
       const step = (frameNow: number) => {
         if (!mountedRef.current) return;
@@ -274,6 +285,7 @@ export function CatOverlay() {
         patchView({
           anchor: move.to,
           clip: baseRef.current,
+          clipFrameMs: null,
           pettable: perchIsPettable(move.perchId, false, fresh),
         });
         schedule(plan.holdMs, decideAmbient);
@@ -285,13 +297,14 @@ export function CatOverlay() {
     const asset = CAT_CLIPS[plan.clip];
     patchView({
       clip: plan.clip,
+      clipFrameMs: null,
       dragging: false,
       pettable: perchIsPettable(perchIdRef.current, pinnedRef.current, world),
     });
     if (!asset.loop) {
       const clipMs = Math.max(1, Math.round((asset.frames / asset.fps) * 1000));
       schedule(clipMs, () => {
-        patchView({ clip: baseRef.current });
+        patchView({ clip: baseRef.current, clipFrameMs: null });
       });
     }
     schedule(plan.holdMs, decideAmbient);
@@ -308,6 +321,7 @@ export function CatOverlay() {
       patchView({
         anchor,
         clip: "idle",
+        clipFrameMs: null,
         direction: 1,
         bubble: null,
         hearts: [],
@@ -326,6 +340,7 @@ export function CatOverlay() {
     patchView({
       anchor,
       clip: "idle",
+      clipFrameMs: null,
       direction: 1,
       bubble: null,
       hearts: [],
@@ -365,10 +380,11 @@ export function CatOverlay() {
         anchor: home.anchor,
         pettable: perchIsPettable(home.perch.id, false, world),
         clip: "idle",
+        clipFrameMs: null,
       });
     } else {
       const anchor = clampAnchor(currentView.anchor, world.width, world.height);
-      patchView({ anchor, pettable: false, clip: "idle" });
+      patchView({ anchor, pettable: false, clip: "idle", clipFrameMs: null });
     }
     schedule(1600, decideAmbient);
   };
@@ -402,7 +418,7 @@ export function CatOverlay() {
       if (Math.hypot(dx, dy) < 6) return;
       pointer.dragging = true;
       clearTimers();
-      patchView({ dragging: true, clip: "idle", bubble: null });
+      patchView({ dragging: true, clip: "idle", clipFrameMs: null, bubble: null });
     }
     const world = measureWorld();
     patchView({
@@ -425,7 +441,7 @@ export function CatOverlay() {
     }
     if (!pointer.dragging) return;
     if (cancelled) {
-      patchView({ anchor: pointer.anchor, dragging: false, clip: "idle" });
+      patchView({ anchor: pointer.anchor, dragging: false, clip: "idle", clipFrameMs: null });
       schedule(1400 + random() * 1000, decideAmbient);
       return;
     }
@@ -438,7 +454,7 @@ export function CatOverlay() {
     perchIdRef.current = null;
     pinnedRef.current = true;
     baseRef.current = "idle";
-    patchView({ anchor, dragging: false, pettable: true, clip: "idle" });
+    patchView({ anchor, dragging: false, pettable: true, clip: "idle", clipFrameMs: null });
     setCatPosition(anchor);
     schedule(2000 + random() * 1500, decideAmbient);
   };
@@ -550,7 +566,7 @@ export function CatOverlay() {
       baseRef.current = "idle";
       const world = measureWorld();
       const anchor = clampAnchor(storedPosition, world.width, world.height);
-      patchView({ anchor, clip: "idle", pettable: true, dragging: false });
+      patchView({ anchor, clip: "idle", clipFrameMs: null, pettable: true, dragging: false });
       schedule(2000 + random() * 1500, decideAmbient);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -563,7 +579,12 @@ export function CatOverlay() {
   const left = view.anchor.x - CAT_DISPLAY_CELL / 2;
   const top = view.anchor.y - CAT_BASELINE_PX;
   const sprite = (
-    <CatSprite clip={view.clip} direction={view.direction} animate={!reducedMotion} />
+    <CatSprite
+      clip={view.clip}
+      direction={view.direction}
+      animate={!reducedMotion}
+      frameMs={view.clipFrameMs}
+    />
   );
 
   return (

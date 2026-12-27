@@ -221,7 +221,7 @@ describe("Ducesa overlay", () => {
     expect(screen.getByTestId("ducesa-cat")).toHaveAttribute("data-clip", "hop");
 
     act(() => {
-      vi.advanceTimersByTime(700);
+      vi.advanceTimersByTime(1200);
     });
     const cat = screen.getByTestId("ducesa-cat");
     expect(cat).toHaveAttribute("data-clip", "idle");
@@ -251,7 +251,7 @@ describe("Ducesa overlay", () => {
     expect(screen.getByTestId("ducesa-cat")).toHaveAttribute("data-clip", "hop");
 
     act(() => {
-      vi.advanceTimersByTime(800);
+      vi.advanceTimersByTime(1200);
     });
     const cat = screen.getByTestId("ducesa-cat");
     expect(cat).toHaveAttribute("data-clip", "idle");
