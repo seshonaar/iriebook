@@ -32,8 +32,8 @@ never on snapshots named by the portable editorial state, and keeps:
 - the newest two clean checkpoints;
 - the active checkpoint explicitly, on the settlement trigger;
 - every local snapshot named by the current state, a retained checkpoint, acceptance,
-  operation, assessment, knowledge record, before record, Refresh evidence, pending
-  intent, or any other local record that contains a content hash.
+  operation, assessment, Refresh evidence, pending intent, or any other local record that
+  contains a content hash.
 
 It removes only unreferenced clean checkpoints and local snapshots no retained local record
 names. Portable state snapshots are never candidates.

@@ -1,8 +1,8 @@
 # Translation chapter workflow
 
-One visible sequence per chapter: draft, review and edit the text, accept, decide the
-knowledge suggestions, then move on. The ribbon in the chapter header names those steps;
-opening a chapter again restores whichever step is still unfinished.
+One visible sequence per chapter: draft, review and edit the text, accept, then move on.
+The ribbon in the chapter header names those steps; opening a chapter again restores
+whichever step is still unfinished.
 
 ## Opening a translation
 
@@ -11,8 +11,8 @@ opening a chapter again restores whichever step is still unfinished.
   editorial work…” status line with a spinner is shown until the workspace arrives; retry
   remains available if opening fails.
 - The projections read alongside the workspace — overlays, assessment view, generation and
-  source-update records, auto-translation previews, knowledge instructions and records, and
-  connection settings — also run on the blocking worker and fill in as they arrive. A
+  source-update records, auto-translation previews, manual instructions, and connection
+  settings — also run on the blocking worker and fill in as they arrive. A
   response for a chapter or revision that has since been superseded is ignored, so the
   editor shows the latest requested projection.
 - Once a workspace is open, reading the editor view and these projections does not take the
@@ -35,21 +35,24 @@ opening a chapter again restores whichever step is still unfinished.
 - A refused write leaves the previous assignment displayed and reports the error.
 - **Review with AI** keeps using the saved assessor role at start (`connection: null` in the
   start request), so the next review uses the selected connection. Changing it does not
-  change the translator or knowledge role.
+  change the translator role.
 
-## Knowledge review and the way onward
+## Manual instructions and the way onward
 
-- The guided knowledge panel opens above the bilingual editors. It keeps the review and
-  its approval in one place so the reviewer does not have to hunt in the header.
-- When knowledge is finished (`applied` or `no_change`), or when the review proposed no
-  changes and needs only completion, the primary **Next chapter** action appears in the
-  chapter header ribbon as a first-class action. It stays there whether the knowledge panel
-  is open, closed, or hidden by another workspace tab, and the review panel never hosts or
-  duplicates it. Exactly one is shown at a time.
-- On the last chapter the action reads **Finish knowledge review**.
-- Skipping knowledge remains an explicit secondary action. The header's compact next
-  arrow stays available only while knowledge is still pending or the chapter is retired,
-  so browsing chapters never silently implies the review is done.
+- Manual instructions are optional, human-authored guidance. They are never generated or
+  rewritten by AI. Book guidance lives beside the source and is shared by every edition;
+  edition guidance specialises that edition. Both are composed verbatim into translation,
+  assessment and source-update prompts as binding instructions.
+- The Instructions tool in the chapter workspace edits the two homes independently. A save
+  is compare-and-swap against the hash the form read; a stale write is refused and reported
+  without changing either home. Empty text removes that home.
+- There is no automatic knowledge extraction, glossary entry store, review gate or world-fact
+  memory. A `knowledge.json` left on disk by an older build is ignored and not rewritten.
+- After a chapter is accepted, **Next chapter** appears directly in the chapter header
+  ribbon when a later chapter exists. It is the only onward primary action; there is no
+  knowledge review step or "Finish knowledge review" action. The header's compact next
+  arrow is hidden while that primary action is shown. On the last chapter, no onward action
+  is shown; the accepted chapter stays available for editing.
 
 ## Bilingual scroll sync
 
@@ -82,9 +85,8 @@ opening a chapter again restores whichever step is still unfinished.
   chapter in publication order, accepts manuscript chapters, drafts metadata without
   accepting it, and carries the explicit overwrite checkbox as `include_existing`.
 - **DraftChapter** is the single-chapter Draft with AI intent: the manager targets only
-  that chapter, allows replacing its text for review, never accepts it, and records the
-  knowledge-before version.
-- The manager resolves scope, acceptance, overwrite and knowledge policy; Tauri commands
-  and React/TS hooks only choose the intent and expose explicit user choices. Both
+  that chapter, allows replacing its text for review, and never accepts it.
+- The manager resolves scope, acceptance and overwrite; Tauri commands and React/TS hooks
+  only choose the intent and expose explicit user choices. Both
   surfaces observe the same live run events; progress and stop remain available wherever
   the active run is shown.

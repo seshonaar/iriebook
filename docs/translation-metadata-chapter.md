@@ -147,7 +147,7 @@ the latest values.
   auto-translation. A generated metadata draft is always saved for review and
   is never auto-accepted, because acceptance writes `metadata.yaml`,
   `blurb.md`, `copyright.txt` and `cover.yaml`; the editor still accepts it
-  explicitly. Assessment, knowledge and source tools remain manuscript-only.
+  explicitly. Assessment, instructions and source tools remain manuscript-only.
 - Metadata refresh is an explicit chapter action. The manuscript Refresh and the
   source-update panel do not silently rebase metadata.
 - The PDF profile copyright block (`author_heading`, `title`, `title_suffix`,

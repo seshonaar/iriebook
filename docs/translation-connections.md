@@ -43,8 +43,8 @@ remove.
   `Primary (copy 2)`, and so on.
 - The stored credential is copied onto the new identity when the machine can read it, so the copy
   is usable for model discovery and generation without retyping the key.
-- Roles are untouched. Duplicating a connection never reassigns the translator, assessor or
-  knowledge job; a copy is a candidate until someone selects it.
+- Roles are untouched. Duplicating a connection never reassigns the translator or assessor
+  job; a copy is a candidate until someone selects it.
 - The copy is written immediately. Abandoning the idea leaves an unused record, removable like any
   other.
 - The action does not open the editor. It adds the row; `Edit` tunes the copy through the same
@@ -68,5 +68,5 @@ remove.
   a duplicate adds a second entry of the same shape.
 - The `(copy)` suffix is saved record data, not rendered chrome. Changing the wording later is a
   migration of stored names, not a translation-file edit.
-- Duplicate does not copy history: no generation operation, assessment or knowledge revision
-  refers to a copy just because it referred to the original.
+- Duplicate does not copy history: no generation operation or assessment refers to a copy
+  just because it referred to the original.
