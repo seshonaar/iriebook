@@ -423,115 +423,119 @@ def draw_ducesa(b: Builder, p):
             translate(p["head_dx"], p["head_dy"]),
             rotate_about(p["head_tilt"], 80, 86),
         )
-        with b.group(head_m):
-            # ears behind the head
-            with b.group(rotate_about(p["ear_l"], 52, 40)):
-                left_outer = (
-                    "M 46 43 C 42 31 41 18 47 11 C 50 8 54 8 57 12 "
-                    "C 62 19 67 27 70 33 Z"
-                )
-                left_inner = (
-                    "M 50 36 C 48 27 48 19 51 15 C 53 14 55 15 57 18 "
-                    "C 60 23 63 28 64 32 Z"
-                )
-                b.shape(left_outer, fill="#f8f0e4", stroke=OUTLINE, width=2.0, gradient=FUR_LIGHT)
-                b.shape(left_inner, fill="#eeabb0", gradient=PINK)
-            with b.group(rotate_about(p["ear_r"], 108, 40)):
-                right_outer = (
-                    "M 114 43 C 118 31 119 18 113 11 C 110 8 106 8 103 12 "
-                    "C 98 19 93 27 90 33 Z"
-                )
-                right_inner = (
-                    "M 110 36 C 112 27 112 19 109 15 C 107 14 105 15 103 18 "
-                    "C 100 23 97 28 96 32 Z"
-                )
-                b.shape(right_outer, fill="#f8f0e4", stroke=OUTLINE, width=2.0, gradient=FUR_LIGHT)
-                b.shape(right_inner, fill="#eeabb0", gradient=PINK)
+        draw_front_head(b, p, head_m)
 
-            # head
-            head = (
-                "M 80 27 C 68 27 57 30 49 37 C 43 42 39 49 37 56 "
-                "C 34 62 36 66 41 68 C 37 73 41 78 48 79 "
-                "C 53 84 64 87 80 87 C 96 87 107 84 112 79 "
-                "C 119 78 123 73 119 68 C 124 66 126 62 123 56 "
-                "C 121 49 117 42 111 37 C 103 30 92 27 80 27 Z"
+
+def draw_front_head(b, p, head_m):
+    with b.group(head_m):
+        # ears behind the head
+        with b.group(rotate_about(p["ear_l"], 52, 40)):
+            left_outer = (
+                "M 46 43 C 42 31 41 18 47 11 C 50 8 54 8 57 12 "
+                "C 62 19 67 27 70 33 Z"
             )
-            b.shape(head, fill="#f8f0e4", stroke=OUTLINE, width=2.1, gradient=FUR_HEAD)
-
-            for tuft in [
-                leaf(73, 31, 11, 10, rot=-18, bend=-1),
-                leaf(80, 30, 12, 11, rot=0, bend=0),
-                leaf(87, 31, 11, 10, rot=18, bend=1),
-            ]:
-                b.shape(tuft, fill="#fdf9f1", stroke=OUTLINE_SOFT, width=1.4)
-
-            b.shape(ellipse(101, 68, 17, 13, rot=-18), fill="#e2cdb100", gradient=SHADE)
-            b.shape(ellipse(48, 64, 12, 11, rot=22), fill="#fffdf800", gradient=GLOW)
-
-            blush_alpha = p["blush"]
-            if blush_alpha == 1.0:
-                left_blush = ellipse(53, 67.5, 9, 5.0, rot=-8)
-                right_blush = ellipse(107, 67.5, 9, 5.0, rot=8)
-            else:
-                left_blush = ellipse(53, 67.5, 9 * 1.12, 5.0 * 1.18, rot=-8)
-                right_blush = ellipse(107, 67.5, 9 * 1.12, 5.0 * 1.18, rot=8)
-            blush = BLUSH if blush_alpha == 1.0 else radial([
-                (0.0, "#f3a8adc4"),
-                (0.6, "#f3a8ad60"),
-                (1.0, "#f3a8ad00"),
-            ])
-            b.shape(left_blush, fill="#f4b4b700", gradient=blush)
-            b.shape(right_blush, fill="#f4b4b700", gradient=blush)
-
-            eyes = p["eyes"]
-            if eyes == "open":
-                for cx in (62, 98):
-                    b.shape(ellipse(cx, 56.5, 7.6, 8.2), fill="#b9793f", stroke="#6e5b4d",
-                            width=1.35, gradient=IRIS)
-                    b.shape(ellipse(cx, 57, 2.9, 5.0), fill="#3c2d25")
-                    b.shape(ellipse(cx - 2.7, 53.6, 2.15, 2.35), fill="#fffdf8")
-                    b.shape(ellipse(cx + 2.5, 59.5, 1.0, 1.1), fill="#fff8ea")
-                    b.shape(f"M {cx - 4.8} 61.6 Q {cx} 64.0 {cx + 4.8} 61.6",
-                            fill=None, stroke="#e6c49399", width=0.85, cap="round")
-            else:
-                for cx in (62, 98):
-                    if eyes == "blink":
-                        d = f"M {cx - 6.2} 56 Q {cx} 59.4 {cx + 6.2} 56"
-                    elif eyes == "sleepy":
-                        d = f"M {cx - 6.6} 56.2 Q {cx} 61.0 {cx + 6.6} 56.2"
-                    else:  # happy, closed upward smiles
-                        d = f"M {cx - 6.6} 58.2 Q {cx} 50.6 {cx + 6.6} 58.2"
-                    b.shape(d, fill=None, stroke="#6b584a", width=1.9, cap="round")
-
-            # nose
-            nose = (
-                "M 75.8 63.2 C 77.2 61.6 82.8 61.6 84.2 63.2 "
-                "C 84.6 64.6 82.2 67.6 80 69.0 C 77.8 67.6 75.4 64.6 75.8 63.2 Z"
+            left_inner = (
+                "M 50 36 C 48 27 48 19 51 15 C 53 14 55 15 57 18 "
+                "C 60 23 63 28 64 32 Z"
             )
-            b.shape(nose, fill="#e89aa0", stroke="#b57d7c", width=1.05)
-            b.shape(ellipse(78.5, 62.8, 1.5, 0.75, rot=-15), fill="#fbd7d8")
+            b.shape(left_outer, fill="#f8f0e4", stroke=OUTLINE, width=2.0, gradient=FUR_LIGHT)
+            b.shape(left_inner, fill="#eeabb0", gradient=PINK)
+        with b.group(rotate_about(p["ear_r"], 108, 40)):
+            right_outer = (
+                "M 114 43 C 118 31 119 18 113 11 C 110 8 106 8 103 12 "
+                "C 98 19 93 27 90 33 Z"
+            )
+            right_inner = (
+                "M 110 36 C 112 27 112 19 109 15 C 107 14 105 15 103 18 "
+                "C 100 23 97 28 96 32 Z"
+            )
+            b.shape(right_outer, fill="#f8f0e4", stroke=OUTLINE, width=2.0, gradient=FUR_LIGHT)
+            b.shape(right_inner, fill="#eeabb0", gradient=PINK)
 
-            if p["mouth"] == "open":
-                b.shape("M 80 69.2 L 80 72.0", fill=None, stroke=INK, width=1.3, cap="round")
-                b.shape(ellipse(80, 75.4, 3.8, 4.4), fill="#7d454e", stroke="#6b3f46", width=1.0)
-                b.shape(ellipse(80, 77.7, 2.4, 1.7), fill="#f0a4aa")
-            else:
-                for d in [
-                    "M 80 69.2 L 80 72.6",
-                    "M 80 72.6 Q 75.6 77.0 70.8 73.6",
-                    "M 80 72.6 Q 84.4 77.0 89.2 73.6",
-                ]:
-                    b.shape(d, fill=None, stroke=INK, width=1.4, cap="round", join="round")
+        # head
+        head = (
+            "M 80 27 C 68 27 57 30 49 37 C 43 42 39 49 37 56 "
+            "C 34 62 36 66 41 68 C 37 73 41 78 48 79 "
+            "C 53 84 64 87 80 87 C 96 87 107 84 112 79 "
+            "C 119 78 123 73 119 68 C 124 66 126 62 123 56 "
+            "C 121 49 117 42 111 37 C 103 30 92 27 80 27 Z"
+        )
+        b.shape(head, fill="#f8f0e4", stroke=OUTLINE, width=2.1, gradient=FUR_HEAD)
 
+        for tuft in [
+            leaf(73, 31, 11, 10, rot=-18, bend=-1),
+            leaf(80, 30, 12, 11, rot=0, bend=0),
+            leaf(87, 31, 11, 10, rot=18, bend=1),
+        ]:
+            b.shape(tuft, fill="#fdf9f1", stroke=OUTLINE_SOFT, width=1.4)
+
+        b.shape(ellipse(101, 68, 17, 13, rot=-18), fill="#e2cdb100", gradient=SHADE)
+        b.shape(ellipse(48, 64, 12, 11, rot=22), fill="#fffdf800", gradient=GLOW)
+
+        blush_alpha = p["blush"]
+        if blush_alpha == 1.0:
+            left_blush = ellipse(53, 67.5, 9, 5.0, rot=-8)
+            right_blush = ellipse(107, 67.5, 9, 5.0, rot=8)
+        else:
+            left_blush = ellipse(53, 67.5, 9 * 1.12, 5.0 * 1.18, rot=-8)
+            right_blush = ellipse(107, 67.5, 9 * 1.12, 5.0 * 1.18, rot=8)
+        blush = BLUSH if blush_alpha == 1.0 else radial([
+            (0.0, "#f3a8adc4"),
+            (0.6, "#f3a8ad60"),
+            (1.0, "#f3a8ad00"),
+        ])
+        b.shape(left_blush, fill="#f4b4b700", gradient=blush)
+        b.shape(right_blush, fill="#f4b4b700", gradient=blush)
+
+        eyes = p["eyes"]
+        if eyes == "open":
+            for cx in (62, 98):
+                b.shape(ellipse(cx, 56.5, 7.6, 8.2), fill="#b9793f", stroke="#6e5b4d",
+                        width=1.35, gradient=IRIS)
+                b.shape(ellipse(cx, 57, 2.9, 5.0), fill="#3c2d25")
+                b.shape(ellipse(cx - 2.7, 53.6, 2.15, 2.35), fill="#fffdf8")
+                b.shape(ellipse(cx + 2.5, 59.5, 1.0, 1.1), fill="#fff8ea")
+                b.shape(f"M {cx - 4.8} 61.6 Q {cx} 64.0 {cx + 4.8} 61.6",
+                        fill=None, stroke="#e6c49399", width=0.85, cap="round")
+        else:
+            for cx in (62, 98):
+                if eyes == "blink":
+                    d = f"M {cx - 6.2} 56 Q {cx} 59.4 {cx + 6.2} 56"
+                elif eyes == "sleepy":
+                    d = f"M {cx - 6.6} 56.2 Q {cx} 61.0 {cx + 6.6} 56.2"
+                else:  # happy, closed upward smiles
+                    d = f"M {cx - 6.6} 58.2 Q {cx} 50.6 {cx + 6.6} 58.2"
+                b.shape(d, fill=None, stroke="#6b584a", width=1.9, cap="round")
+
+        # nose
+        nose = (
+            "M 75.8 63.2 C 77.2 61.6 82.8 61.6 84.2 63.2 "
+            "C 84.6 64.6 82.2 67.6 80 69.0 C 77.8 67.6 75.4 64.6 75.8 63.2 Z"
+        )
+        b.shape(nose, fill="#e89aa0", stroke="#b57d7c", width=1.05)
+        b.shape(ellipse(78.5, 62.8, 1.5, 0.75, rot=-15), fill="#fbd7d8")
+
+        if p["mouth"] == "open":
+            b.shape("M 80 69.2 L 80 72.0", fill=None, stroke=INK, width=1.3, cap="round")
+            b.shape(ellipse(80, 75.4, 3.8, 4.4), fill="#7d454e", stroke="#6b3f46", width=1.0)
+            b.shape(ellipse(80, 77.7, 2.4, 1.7), fill="#f0a4aa")
+        else:
             for d in [
-                "M 45 63 Q 33 59 22 60",
-                "M 44 67.5 Q 31 67 19 69",
-                "M 45.5 72 Q 33 75 24 79",
-                "M 115 63 Q 127 59 138 60",
-                "M 116 67.5 Q 129 67 141 69",
-                "M 114.5 72 Q 127 75 136 79",
+                "M 80 69.2 L 80 72.6",
+                "M 80 72.6 Q 75.6 77.0 70.8 73.6",
+                "M 80 72.6 Q 84.4 77.0 89.2 73.6",
             ]:
-                b.shape(d, fill=None, stroke="#a99684cc", width=1.05, cap="round")
+                b.shape(d, fill=None, stroke=INK, width=1.4, cap="round", join="round")
+
+        for d in [
+            "M 45 63 Q 33 59 22 60",
+            "M 44 67.5 Q 31 67 19 69",
+            "M 45.5 72 Q 33 75 24 79",
+            "M 115 63 Q 127 59 138 60",
+            "M 116 67.5 Q 129 67 141 69",
+            "M 114.5 72 Q 127 75 136 79",
+        ]:
+            b.shape(d, fill=None, stroke="#a99684cc", width=1.05, cap="round")
 
 
 
@@ -621,23 +625,32 @@ def draw_ducesa_sleep(b: Builder, p):
             b.shape(d, fill=None, stroke="#bda992", width=1.05, cap="round")
 
     # The curled tail and tucked paws rest on the ground through each breath.
-    tail_d = (
-        "M 36 130 C 24 136 26 147 45 148 C 67 150 92 147 110 146 "
-        "C 121 145 126 139 119 135 C 112 132 105 139 95 142"
+    tail = (
+        "M 40 122 C 29 123 20 132 21 141 C 23 153 38 155 56 154 "
+        "C 81 153 105 152 116 147 C 123 144 123 137 118 136 "
+        "C 113 134 109 141 101 142 C 88 145 70 145 53 144 "
+        "C 41 144 32 141 34 136 Q 35 132 42 129"
     )
-    b.shape(tail_d, fill=None, stroke=OUTLINE, width=15.8, cap="round")
-    b.shape(tail_d, fill=None, stroke="#f8f0e4", width=12.0, cap="round")
-    b.shape(leaf(117, 137, 12, 11, rot=74, bend=1), fill="#f8f0e4", stroke=OUTLINE, width=1.8)
-    b.shape("M 38 140 Q 52 146 72 146", fill=None, stroke="#fffdf899", width=2.0, cap="round")
+    b.shape(tail + " Z", fill="#f8f0e4", gradient=FUR_LIGHT)
+    b.shape(tail, fill=None, stroke=OUTLINE, width=1.8, cap="round")
+    b.shape("M 28 141 Q 33 151 68 149", fill=None, stroke="#fffdf899", width=1.6, cap="round")
 
     b.shape(ellipse(116, 144.4, 9.0, 5.2), fill="#f6eddd", stroke=OUTLINE, width=1.8, gradient=FUR_LIGHT)
     b.shape(ellipse(129, 143.4, 8.0, 4.8), fill="#f6eddd", stroke=OUTLINE, width=1.8, gradient=FUR_LIGHT)
     b.shape("M 114 144.6 Q 114.6 146.6 116 147", fill=None, stroke="#b7a38c", width=0.9, cap="round")
     b.shape("M 127 143.8 Q 127.4 145.6 128.8 146", fill=None, stroke="#b7a38c", width=0.9, cap="round")
 
-    head_m = mat_mul(translate(-7, 42 - 0.55 * breathe), rotate_about(8, 111, 84))
-    draw_profile_collar(b, head_m)
-    draw_profile_head(b, side_pose(eyes="sleepy", ear_near=p["ear_near"]), head_m)
+    # She curls side-on but turns her face toward us and rests it on her paws.
+    chin_y = 140 - 0.55 * breathe
+    head_m = mat_mul(
+        translate(31, chin_y - 87),
+        mat_mul(rotate_about(9, 80, 87), scale_about(0.79, 0.72, 80, 87)),
+    )
+    with b.group(head_m):
+        b.shape("M 62 81 Q 80 88 98 81 L 95 89 Q 80 94 65 88 Z",
+                fill="#cd8d9c", stroke="#9d6875", width=1.2, gradient=COLLAR)
+        b.shape(heart(80, 92, 3.8), fill="#efc86a", stroke="#b18538", width=0.9)
+    draw_front_head(b, pose(eyes="sleepy", ear_r=p["ear_near"]), head_m)
 
 # ---------------------------------------------------------------------------
 # Animation clips
