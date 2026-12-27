@@ -73,8 +73,10 @@ function InstructionCard({
                 aria-label={t(`instructions.manualInstructions.save.${level}`)}
                 onClick={() => void save(value?.hash ?? null, text)}
               >
-                <Save aria-hidden="true" />
-                {t("instructions.manualInstructions.save.action")}
+                <span className="inline-flex items-center gap-2 leading-none">
+                  <Save aria-hidden="true" />
+                  <span className="translate-y-px">{t("instructions.manualInstructions.save.action")}</span>
+                </span>
               </Button>
             </TooltipTrigger>
             <TooltipContent>{t(`instructions.manualInstructions.save.${level}`)}</TooltipContent>

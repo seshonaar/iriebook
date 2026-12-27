@@ -37,8 +37,9 @@ describe("manual translation instructions presentation", () => {
     const editionSave = screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" });
     const bookSave = screen.getByRole("button", { name: "instructions.manualInstructions.save.book" });
     expect(editionSave).toHaveClass("h-9", "px-4", "py-2");
+    expect(editionSave.firstElementChild).toHaveClass("inline-flex", "items-center", "leading-none");
     expect(editionSave.querySelector("svg")).toBeInTheDocument();
-    expect(editionSave).toHaveTextContent("instructions.manualInstructions.save.action");
+    expect(editionSave.querySelector("span.translate-y-px")).toHaveTextContent("instructions.manualInstructions.save.action");
     expect(editionSave).toHaveAccessibleName("instructions.manualInstructions.save.edition");
     expect(editionSave.parentElement).toBe(editionLabel.parentElement);
     expect(editionSave.parentElement).not.toHaveClass("justify-between");
