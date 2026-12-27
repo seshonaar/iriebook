@@ -3,9 +3,10 @@
 //
 // SCOPE. A bounded slice at the revision it runs on: not the M4.13 matrix, not a seal.
 //
-// The overlay projection is one command-owned list: findings first, overlapping terminology
-// omitted, sorted once. This journey asserts what the contract promises and nothing the widget
-// could invent:
+// The overlay projection is one command-owned list: findings first, quotes and source updates
+// below, sorted once. Automatic knowledge retirement (production 0b5d503, docs a283d1e) means
+// terminology and knowledge ids never appear, and a retired knowledge.json is untouched.
+// This journey asserts what the contract promises and nothing the widget could invent:
 //
 // 1. Overlays appear with no user action once the chapter is open and an assessment settles.
 // 2. Every mark carries its durable identity, side, per-side snapshot id, UTF-16 range, unit,
@@ -14,12 +15,11 @@
 //    before the target, the assessment anchor's BYTE start and the overlay's UTF-16 start differ
 //    by exactly the bytes-minus-units of the preceding text. A surface that reported bytes in
 //    the overlay would fail this instead of passing quietly.
-// 4. SUPPRESSION IS ABSENCE: terminology inside a finding has no element on that side, while the
-//    same entry still renders on the other side. Nothing hidden, disabled or lower-ranked.
-// 5. Per-side snapshots are independent: a translation-only save moves the translation snapshot
-//    id and leaves the source spans' ids alone.
-// 6. Activation (mouse and keyboard) writes the status region and nothing else: same span order,
-//    same manuscript bytes, same editorial revision.
+// 4. RETIRED KNOWLEDGE IS ABSENCE: seeded terminology in knowledge.json produces no mark, no
+//    knowledge id, no visible Knowledge control, and the file stays byte-identical.
+// 5. A translation-only save moves the translation snapshot id and brings its marks back.
+// 6. Activation (mouse click and highlight selector) selects the finding, shows its correction
+//    bubble and writes nothing: same span order, same manuscript bytes, same editorial revision.
 // 7. A side without spans offers no combobox, and a chapter without spans shows neither.
 //
 // The model endpoint is the same local, credential-free stub the assessment journey uses; see
@@ -36,7 +36,7 @@ import { Builder, By, Key, until } from "selenium-webdriver";
 import { closeSettings, openConnections as openSettingsConnections } from "./e2e-translation-settings.js";
 import { buildTauriBinary } from "./e2e-framework.js";
 import { createTranslationEdition } from "./e2e-translation-creation.js";
-import { openTool } from "./e2e-translation-layout.js";
+import { openManuscript, openTool } from "./e2e-translation-layout.js";
 
 const ui = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const nativeDriver = process.env.WEBKIT_WEBDRIVER_PATH || "/usr/bin/WebKitWebDriver";
@@ -66,14 +66,9 @@ const SECOND = "At dusk the ferry left the harbour.";
 const THIRD = "Mara counted the coins twice.";
 const BODY = `${FIRST} ${SECOND} ${THIRD}`;
 
-// Terminology is seeded as the edition's own durable file: entries the projection reads the same
-// way the knowledge panel does. Three entries cover the whole rule at this revision:
-// - a term outside every finding, so it renders on both sides;
-// - a term whose only occurrence sits inside a finding, so it is absent on that side and still
-//   present on the source side (suppression by absence, not by ranking);
-// - a term that occurs TWICE per side, so the every-occurrence rule is pinned: both occurrences
-//   are decorated on the source side, and on the translation side only the one outside the
-//   finding survives. A rule that collapsed or omitted repeated terms would fail here.
+// Retired terminology is seeded in the edition's knowledge.json. The file is an ordinary
+// leftover on disk: the projection must ignore it completely, emit no terminology marks and
+// leave the bytes untouched across assessment, activation and saves.
 const VISIBLE_TERM = { source: "watched", preferred: "watched",
   rationale: "Keep the watching as the fixed action of the sentence." };
 const OVERLAP_TERM = { source: "Mara", preferred: "Mara",
@@ -96,7 +91,7 @@ function makeLibrary(name) {
     knowledgePath: path.join(editionDir, ".iriebook", "translation", "knowledge.json") };
 }
 
-/** Seed the edition's knowledge file. Two active terminology entries, each with a durable id. */
+/** Seed the edition's retired knowledge file. Active terminology entries with durable ids. */
 function writeKnowledge(workspace, terms) {
   const state = JSON.parse(readFileSync(workspace.chaptersJson, "utf8"));
   const now = new Date().toISOString();
@@ -122,7 +117,6 @@ const assessmentSection = By.css("[data-testid='assessment-section']");
 const startButton = By.xpath("//button[normalize-space()='Assess this chapter']");
 const statusState = By.css("[data-testid='assessment-status-state']");
 const reportSection = By.css("[data-testid='assessment-report']");
-const activation = By.css("[data-testid='overlay-activation']");
 const connectionName = By.xpath("//input[@aria-label='Name']");
 const kindSelect = By.xpath("//select[@aria-label='Kind']");
 const modelInput = By.xpath("//input[@aria-label='Model']");
@@ -230,7 +224,13 @@ function locatorHelpers(driver, workspace, connectionsFile) {
       return saved && saved.kind === "open_ai_compatible" && saved.model === "stub-reviewer"
         && saved.base_url === endpoint && saved.context_window === 8192;
     }, 15000, `the saved connection ${name} was not persisted as a local OpenAI-compatible endpoint`);
-    assert.equal(await text(By.css(`[data-testid='credential-${saved.id}']`)), "No credential stored",
+    const credential = By.css(`[data-testid='credential-${saved.id}']`);
+    let credentialText = null;
+    await driver.wait(async () => {
+      credentialText = await text(credential);
+      return credentialText !== null;
+    }, 15000, "the saved connection's credential status did not render");
+    assert.equal(credentialText, "No credential stored",
       "the stub connection must hold no credential");
     return saved;
   };
@@ -248,6 +248,19 @@ function locatorHelpers(driver, workspace, connectionsFile) {
     await press(By.xpath(`//li[@data-book-path='${workspace.editionBookPath}']//div[contains(@class,'font-medium')]`));
     await openTranslations();
     await driver.wait(async () => existsSync(workspace.chaptersJson), 15000, "editorial state not initialized");
+    await press(By.xpath("//button[starts-with(@data-testid,'chapter-') and @aria-label='Chapter One']"),
+      20000, "Chapter One button did not appear");
+    await driver.wait(async () => {
+      const editors = await visibleTranslationEditors(driver);
+      return editors.length === 1;
+    }, 20000, "the Chapter One translation editor did not open");
+    await driver.wait(async () => {
+      const facts = await driver.findElements(savedFact);
+      for (const fact of facts) {
+        try { if (await fact.isDisplayed() && (await fact.getText()).trim() === "Saved") return true; } catch { /* re-render */ }
+      }
+      return false;
+    }, 20000, "the opened chapter did not settle as Saved before typing");
   };
   return { locate, press, pressElement, text, rows, settleToasts, createEdition,
     openTranslations, addStubConnection, assignRole, setSelectValue };
@@ -346,25 +359,6 @@ async function settledMarks(driver) {
   return overlayMarks(driver);
 }
 
-async function activationFacts(driver) {
-  const elements = await driver.findElements(activation);
-  if (!elements.length) return null;
-  return driver.executeScript(`
-    const element = arguments[0];
-    return {
-      id: element.getAttribute("data-overlay-id"),
-      kind: element.getAttribute("data-overlay-kind"),
-      side: element.getAttribute("data-overlay-side"),
-      snapshot: element.getAttribute("data-snapshot-id"),
-      start: element.getAttribute("data-overlay-start"),
-      end: element.getAttribute("data-overlay-end"),
-      unit: element.getAttribute("data-overlay-offset-unit"),
-      findingId: element.getAttribute("data-finding-id") || null,
-      knowledgeId: element.getAttribute("data-knowledge-id") || null,
-      role: element.getAttribute("role"),
-      label: element.querySelector("p")?.textContent ?? "",
-    };`, elements[0]);
-}
 
 /** Bytes minus UTF-16 units of a prefix: the exact delta between a byte offset and a UTF-16
  *  offset for the same position. */
@@ -406,17 +400,21 @@ try {
     assert.ok(typed.includes(FIRST) && typed.includes(SECOND) && typed.includes(THIRD),
       `the working translation must hold the fixture text; saw ${JSON.stringify(typed)}`);
 
-    const terms = writeKnowledge(w, [VISIBLE_TERM, OVERLAP_TERM, REPEATED_TERM]);
-    const [visibleTerm, overlapTerm, repeatedTerm] = terms;
+    writeKnowledge(w, [VISIBLE_TERM, OVERLAP_TERM, REPEATED_TERM]);
+    const knowledgeBytes = readFileSync(w.knowledgePath, "utf8");
 
     const connection = await helpers.addStubConnection("Stub assessor", endpoint);
     await helpers.assignRole("Assessor", connection.id);
 
-    // Nothing has been assessed yet, so no finding can be decorated. Terminology may already
-    // be there if a revision-driven projection ran after the knowledge file was written; the
-    // contract makes that refresh automatic, so it is not an error.
-    assert.equal((await overlayMarks(driver)).filter(mark => mark.kind === "finding").length, 0,
+    // Nothing has been assessed yet, so no finding can be decorated, and the seeded retired
+    // knowledge must not create terminology marks or knowledge ids.
+    const preAssessment = await overlayMarks(driver);
+    assert.equal(preAssessment.filter(mark => mark.kind === "finding").length, 0,
       "no finding may be decorated before an assessment settles");
+    assert.equal(preAssessment.filter(mark => mark.kind === "terminology").length, 0,
+      "retired knowledge must not emit terminology marks before an assessment");
+    assert.equal(preAssessment.filter(mark => mark.knowledgeId).length, 0,
+      "retired knowledge must not emit knowledge ids");
 
     // Capture the finished event so a run that settles without dispatch names itself instead of
     // looking like a hang.
@@ -466,33 +464,39 @@ try {
     await helpers.locate(reportSection, 15000, "the assessment report never appeared");
 
     // ---- The projection appears with no user action -------------------------
+    // Return from Tools to Manuscript; the overlays are live in the chapter panes with no
+    // refresh action or event replay.
+    await openManuscript(driver);
     await driver.wait(async () => (await overlayMarks(driver)).some(mark => mark.kind === "finding"), 20000,
       "the finding overlays never appeared after the assessment settled");
     const marks = await settledMarks(driver);
     const findings = marks.filter(mark => mark.kind === "finding");
     const terminology = marks.filter(mark => mark.kind === "terminology");
     assert.equal(findings.length, 2, `expected both findings as overlays, saw ${findings.length}`);
-    // Source: "watched", "Mara", and BOTH "harbour" occurrences - no finding overlaps anything.
-    // Translation: "watched" and the first "harbour"; "Mara" and the second "harbour" sit inside
-    // findings and are absent, not hidden.
-    assert.equal(terminology.filter(mark => mark.side === "source").length, 4,
-      `the source side must render every occurrence of every term; saw ${JSON.stringify(terminology.map(mark => mark.id))}`);
-    assert.equal(terminology.filter(mark => mark.side === "translation").length, 2,
-      `the translation side must render only the occurrences outside every finding; saw ${JSON.stringify(terminology.map(mark => mark.id))}`);
-    const sourceRepeated = terminology.filter(mark =>
-      mark.side === "source" && mark.knowledgeId === repeatedTerm.id);
-    assert.equal(sourceRepeated.length, 2,
-      "a term that occurs twice must be decorated twice, not collapsed to one occurrence");
-    assert.notEqual(sourceRepeated[0].id, sourceRepeated[1].id,
-      "each occurrence must carry its own span id");
-    assert.notEqual(sourceRepeated[0].start, sourceRepeated[1].start,
-      "each occurrence must keep its own range");
+    assert.equal(terminology.length, 0,
+      `retired knowledge must emit no terminology marks; saw ${JSON.stringify(terminology)}`);
+    assert.equal(marks.filter(mark => mark.knowledgeId).length, 0,
+      "no overlay mark may carry a retired knowledge id");
+    assert.equal(marks.filter(mark => mark.id.startsWith("knowledge:")).length, 0,
+      "no overlay mark may use a knowledge span id");
+    assert.equal(marks.filter(mark => mark.side === "source").length, 0,
+      "retired terminology must not decorate the source side");
     assert.equal(new Set(marks.map(mark => mark.id)).size, marks.length,
-      "every span id must be unique across both sides");
-    const translationRepeated = terminology.filter(mark =>
-      mark.side === "translation" && mark.knowledgeId === repeatedTerm.id);
-    assert.equal(translationRepeated.length, 1,
-      "the occurrence inside a finding must be absent, the one outside must remain");
+      "every span id must be unique");
+    const knowledgeAttributes = await driver.executeScript(`
+      return [...document.querySelectorAll("[data-knowledge-id]")].length;`);
+    assert.equal(knowledgeAttributes, 0, "retired data-knowledge-id attributes must not render");
+    const knowledgeUi = await driver.executeScript(`
+      const visible = element => Boolean(element && element.offsetParent !== null);
+      return {
+        knowledgeTestIds: [...document.querySelectorAll("[data-testid*='knowledge']")]
+          .filter(visible).map(element => element.getAttribute("data-testid")),
+        knowledgeTabs: [...document.querySelectorAll("[role='tab'], button")]
+          .filter(element => visible(element) && (element.textContent || "").trim() === "Knowledge")
+          .map(element => element.textContent.trim()),
+      };`);
+    assert.deepEqual(knowledgeUi, { knowledgeTestIds: [], knowledgeTabs: [] },
+      `retired knowledge controls were visible: ${JSON.stringify(knowledgeUi)}`);
     for (const mark of marks) {
       assert.equal(mark.editor, mark.side === "source" ? "Source Markdown" : "Translation Markdown",
         `a ${mark.side} mark must be decorated in its own editor; ${mark.id} was in ${mark.editor}`);
@@ -501,14 +505,11 @@ try {
       assert.ok(mark.snapshot, `every mark must carry its side's snapshot id: ${mark.id}`);
       assert.ok(mark.label && mark.label.length > 0, `every mark must carry an accessible name: ${mark.id}`);
       assert.ok(Number(mark.end) > Number(mark.start), `every mark needs a non-empty range: ${mark.id}`);
-      if (mark.kind === "finding") {
-        assert.equal(mark.side, "translation", "findings decorate the translation side");
-        assert.ok(mark.findingId, "a finding mark must carry its durable finding id");
-      } else {
-        assert.ok(mark.knowledgeId, "a terminology mark must carry its knowledge entry id");
-      }
+      assert.equal(mark.side, "translation", "only findings decorate the translation side now");
+      assert.ok(mark.findingId, "a finding mark must carry its durable finding id");
+      assert.equal(mark.knowledgeId, null, "a mark must expose no retired knowledge id");
     }
-    console.log("PROJECTION ok: finding and terminology marks appear with their identity, side, snapshot and unit");
+    console.log("PROJECTION ok: finding marks appear with their identity, side, snapshot and unit; retired terminology is absent");
 
     // ---- The offset space is real, not asserted by not comparing ------------
     // The anchor start is a BYTE offset from the assessment service; the overlay start is a
@@ -519,7 +520,6 @@ try {
     // accessible name is composed for humans and is not a status source.
     const anchors = await driver.executeScript(`
       return [...document.querySelectorAll("li[data-testid^='assessment-finding-']")]
-        .filter(row => row.offsetParent !== null)
         .map(row => ({
           id: row.getAttribute("data-testid").replace("assessment-finding-", ""),
           applicability: row.getAttribute("data-applicability"),
@@ -547,31 +547,17 @@ try {
       + `exactly the unit delta of the preceding text (${delta})`);
     console.log(`OFFSET ok: byte anchor minus UTF-16 overlay start is ${delta}, the exact unit delta of the prefix`);
 
-    // ---- Suppression is absence --------------------------------------------
-    const overlapOnTranslation = marks.filter(mark =>
-      mark.kind === "terminology" && mark.side === "translation" && mark.knowledgeId === overlapTerm.id);
-    assert.equal(overlapOnTranslation.length, 0,
-      "terminology inside a finding must have no element on that side");
-    const overlapOnSource = marks.filter(mark =>
-      mark.kind === "terminology" && mark.side === "source" && mark.knowledgeId === overlapTerm.id);
-    assert.equal(overlapOnSource.length, 1,
-      "the same entry must still render where no finding overlaps it");
-    const visibleOnTranslation = marks.filter(mark =>
-      mark.kind === "terminology" && mark.side === "translation" && mark.knowledgeId === visibleTerm.id);
-    assert.equal(visibleOnTranslation.length, 1,
-      "terminology outside every finding must render on the translation side");
-    // No surviving translation terminology may sit inside a finding: suppression is by absence.
-    for (const mark of terminology.filter(candidate => candidate.side === "translation")) {
-      const inside = findings.some(finding =>
-        Number(finding.start) < Number(mark.end) && Number(mark.start) < Number(finding.end));
-      assert.ok(!inside, `a translation terminology span overlaps a finding and should be absent: ${mark.id}`);
-    }
-    console.log("SUPPRESSION ok: the overlapping term is absent on that side and present on the other");
+    // ---- Retired knowledge is absence --------------------------------------
+    assert.equal(readFileSync(w.knowledgePath, "utf8"), knowledgeBytes,
+      "the retired knowledge.json must stay byte-identical after assessment settles");
+    assert.equal((await overlayMarks(driver)).filter(mark => mark.kind === "terminology").length, 0,
+      "retired terminology must never appear on either side");
+    console.log("RETIRED ok: seeded terminology emits no marks and knowledge.json stays untouched");
 
     // ---- Comboboxes follow spans -------------------------------------------
     const selectors = await overlaySelectors(driver);
-    assert.deepEqual(selectors.map(select => select.side).sort(), ["source", "translation"],
-      `both sides have spans, so both must offer the selector; saw ${JSON.stringify(selectors)}`);
+    assert.deepEqual(selectors.map(select => select.side).sort(), ["translation"],
+      `only the translation side has span marks, so only it offers the selector; saw ${JSON.stringify(selectors)}`);
     for (const select of selectors) {
       assert.equal(select.testId, `overlay-select-${select.side}`, "each selector must be side-addressable");
     }
@@ -581,27 +567,34 @@ try {
     const beforeRevision = JSON.parse(readFileSync(w.chaptersJson, "utf8")).revision;
     const orderBefore = marks.map(mark => ({ id: mark.id, editor: mark.editor }));
 
-    await helpers.pressElement(await driver.findElement(By.css(`[data-testid='overlay-${readyMark.id}']`)),
-      "the finding mark must be clickable");
-    await helpers.locate(activation, 10000, "clicking a mark must write the activation region");
-    const clicked = await activationFacts(driver);
-    assert.equal(clicked.id, readyMark.id, "activation must name the mark that was clicked");
-    assert.equal(clicked.findingId, readyMark.findingId, "activation must carry the durable finding id");
-    assert.equal(clicked.kind, "finding", "activation must carry the kind");
-    assert.equal(clicked.unit, "utf16", "activation must carry the offset unit");
-    assert.equal(clicked.label, readyMark.label, "activation must carry the overlay's accessible name");
+    const readyMarkElement = await driver.findElement(By.css(`[data-testid='overlay-${readyMark.id}']`));
+    await helpers.pressElement(readyMarkElement, "the finding mark must be clickable");
+    const correctionBubble = By.css("[data-testid='correction-bubble']");
+    const bubble = await helpers.locate(correctionBubble, 10000,
+      "clicking a mark must select its finding and show the correction bubble");
+    const clickedBubble = (await bubble.getText()).trim();
+    assert.ok(clickedBubble.length > 0, "clicking a finding mark must show its correction bubble");
+    await driver.wait(async () =>
+      (await helpers.locate(By.css("[data-testid='overlay-select-translation']"), 10000))
+        && (await driver.findElement(By.css("[data-testid='overlay-select-translation']")).getAttribute("value")) === readyMark.id,
+    10000, "clicking a finding mark must select it in the highlight selector");
 
-    const sourceSelector = await helpers.locate(By.css("[data-testid='overlay-select-source']"), 10000,
-      "the source selector must exist");
-    const sourceSpan = marks.find(mark => mark.kind === "terminology" && mark.side === "source");
-    await helpers.setSelectValue(By.css("[data-testid='overlay-select-source']"), sourceSpan.id,
-      "the source selector never took the span id");
-    await driver.wait(async () => (await activationFacts(driver))?.id === sourceSpan.id, 10000,
-      "selecting a span must write the activation region");
-    const selected = await activationFacts(driver);
-    assert.equal(selected.knowledgeId, sourceSpan.knowledgeId, "activation must carry the knowledge id");
-    assert.equal(selected.side, "source", "activation must carry the side");
-    assert.equal(selected.label, sourceSpan.label, "activation must carry the accessible name");
+    const otherSpan = marks.find(mark => mark.id !== readyMark.id);
+    assert.ok(otherSpan, "a second finding span must offer selector activation");
+    await helpers.setSelectValue(By.css("[data-testid='overlay-select-translation']"), otherSpan.id,
+      "the translation selector never took the span id");
+    await driver.wait(async () => {
+      const select = await driver.findElement(By.css("[data-testid='overlay-select-translation']"));
+      return (await select.getAttribute("value")) === otherSpan.id;
+    }, 10000, "selecting another finding must update the highlight selector");
+    await driver.wait(async () => {
+      const currentBubble = await (await driver.findElement(correctionBubble)).getText();
+      return currentBubble.trim().length > 0 && currentBubble.trim() !== clickedBubble;
+    }, 10000, "selecting another finding must update the correction bubble");
+    const sourceSelectorCount = await driver.executeScript(`
+      return [...document.querySelectorAll("[data-testid='overlay-select-source']")]
+        .filter(select => select.offsetParent !== null).length;`);
+    assert.equal(sourceSelectorCount, 0, "a side without spans must offer no source selector");
 
     const afterActivation = await overlayMarks(driver);
     assert.deepEqual(afterActivation.map(mark => `${mark.id}@${mark.editor}`), orderBefore.map(mark => `${mark.id}@${mark.editor}`),
@@ -610,14 +603,10 @@ try {
       "activation must not write the manuscript");
     assert.equal(JSON.parse(readFileSync(w.chaptersJson, "utf8")).revision, beforeRevision,
       "activation must not move the editorial revision");
-    console.log("ACTIVATION ok: mouse and keyboard both write only the status region, with stable order and no write");
+    console.log("ACTIVATION ok: mouse and selector selection update the correction bubble without reordering or writing");
 
-    // ---- Per-side snapshots are independent --------------------------------
-    const sourceSnapshot = marks.find(mark => mark.side === "source").snapshot;
+    // ---- A translation-only save moves its snapshot and returns marks ------
     const translationSnapshot = marks.find(mark => mark.side === "translation").snapshot;
-    assert.notEqual(sourceSnapshot, translationSnapshot,
-      "the two sides are different texts, so their snapshot ids must differ");
-
     const editors = await visibleTranslationEditors(driver);
     assert.equal(editors.length, 1, "one visible translation editor");
     await editors[0].click();
@@ -626,16 +615,20 @@ try {
     await driver.actions().sendKeys("Z").perform();
     await driver.wait(async () => (await helpers.text(savedFact)) === "Saved", 30000,
       "the appended edit never settled as saved");
-    await driver.wait(async () => (await overlayMarks(driver)).length >= 5, 20000,
+    await driver.wait(async () => (await overlayMarks(driver)).length >= 2, 20000,
       "the projection must return after the durable save");
     const afterMarks = await settledMarks(driver);
-    const afterSource = afterMarks.find(mark => mark.side === "source");
+    assert.equal(afterMarks.filter(mark => mark.side === "source").length, 0,
+      "a translation-only save must not create source terminology marks");
     const afterTranslation = afterMarks.find(mark => mark.side === "translation");
-    assert.equal(afterSource.snapshot, sourceSnapshot,
-      "a translation-only edit must not move the source snapshot id");
+    assert.ok(afterTranslation, "the translation finding marks must return after the save");
     assert.notEqual(afterTranslation.snapshot, translationSnapshot,
       "a translation-only edit must move the translation snapshot id");
-    console.log("PER-SIDE ok: only the translation snapshot id moved, and its marks came back");
+    assert.equal((await overlayMarks(driver)).filter(mark => mark.kind === "terminology").length, 0,
+      "no retired terminology may appear after the save");
+    assert.equal(readFileSync(w.knowledgePath, "utf8"), knowledgeBytes,
+      "the retired knowledge.json must stay untouched across saves");
+    console.log("SNAPSHOT ok: the translation snapshot id moved, findings returned, and no retired terminology appeared");
 
     // ---- A chapter without spans offers no selector ------------------------
     const state = JSON.parse(readFileSync(w.chaptersJson, "utf8"));
@@ -649,7 +642,9 @@ try {
       "a chapter without spans must offer no overlay selector on either side");
     console.log("ABSENCE ok: a chapter with no spans shows neither marks nor selectors");
 
-    console.log(`PASS: native overlay journey; fixtures retained at ${scratch}`);
+    assert.equal(readFileSync(w.knowledgePath, "utf8"), knowledgeBytes,
+      "the retired knowledge.json must stay byte-identical for the whole journey");
+    console.log(`PASS: native overlay journey with retired knowledge ignored; fixtures retained at ${scratch}`);
   } finally {
     try { await driver.quit(); } catch { /* gone */ }
   }

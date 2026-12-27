@@ -39,7 +39,7 @@ export async function openChapterTools(driver) {
   await clickTab(driver, "Chapter tools");
 }
 
-/** Open Chapter tools, then one of its subtabs: Translate, Review & assess, Knowledge, Source freshness. */
+/** Open Chapter tools, then one of its subtabs: Translate, Review & assess, Instructions, Source freshness. */
 export async function openTool(driver, label) {
   await openChapterTools(driver);
   await clickTab(driver, label);

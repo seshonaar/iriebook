@@ -36,8 +36,8 @@ const start = TEXT.indexOf("The lantern burned low.");
 const span: OverlaySpan = {
   id: "finding:first", side: "translation", kind: "finding", start, end: start + 21,
   snapshot_id: "snapshot", detail: "First issue.", suggested_text: null, finding_id: "first",
-  knowledge_id: null, category: "phrasing", severity: "minor", target: "The lantern burned low.",
-  applicability: "ready", source_term: null, preferred: null, change_id: null, action: null, target_state: null,
+  category: "phrasing", severity: "minor", target: "The lantern burned low.",
+  applicability: "ready", change_id: null, action: null, target_state: null,
 };
 
 const assessment: AssessmentView = {

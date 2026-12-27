@@ -421,10 +421,16 @@ try {
   await waitForTabSelected(driver, "Review & assess");
   await visiblePanel("assessment-section");
   await assertNoVisibleAlerts("opening Review & assess");
-  await openTool(driver, "Knowledge");
-  await waitForTabSelected(driver, "Knowledge");
-  await visiblePanel("knowledge-panel", 15000, "knowledge-empty");
-  await assertNoVisibleAlerts("opening Knowledge");
+  await openTool(driver, "Instructions");
+  await waitForTabSelected(driver, "Instructions");
+  await visiblePanel("instructions-panel", 15000, "manual-instructions-book");
+  const knowledgeTabs = await driver.executeScript(`
+    return [...document.querySelectorAll("[role='tab'], button")]
+      .filter(element => element.offsetParent !== null && element.textContent?.trim() === "Knowledge")
+      .length;
+  `);
+  assert.equal(knowledgeTabs, 0, "the retired Knowledge tab must not be visible");
+  await assertNoVisibleAlerts("opening Instructions");
   await openTool(driver, "Source freshness");
   await waitForTabSelected(driver, "Source freshness");
   await visiblePanel("source-update-section", 15000, "source-coverage-counts");

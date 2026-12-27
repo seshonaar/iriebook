@@ -15,7 +15,6 @@ import {
   type ConnectionSettingsView,
   type GenerationOperationView,
   type InstructionsView,
-  type KnowledgeView,
   type OverlayView,
   type Result,
   type SourceCoverageView,
@@ -25,7 +24,7 @@ import {
 import { useTranslationAssessment } from "./useTranslationAssessment";
 import { useTranslationConnections } from "./useTranslationConnections";
 import { useTranslationGeneration } from "./useTranslationGeneration";
-import { useTranslationKnowledge } from "./useTranslationKnowledge";
+import { useTranslationInstructions } from "./useTranslationInstructions";
 import { useTranslationOverlays } from "./useTranslationOverlays";
 import { useTranslationSourceUpdate } from "./useTranslationSourceUpdate";
 
@@ -47,7 +46,7 @@ function connectionSettings(revision: string): ConnectionSettingsView {
   return {
     revision,
     connections: [],
-    roles: { translator: null, assessor: null, knowledge: null },
+    roles: { translator: null, assessor: null },
   };
 }
 
@@ -71,7 +70,6 @@ function generationOperation(
     rejected_batches: [],
     unknown_batches: [],
     acknowledged_batches: [],
-    knowledge: null,
     batches: [],
     ...overrides,
   };
@@ -199,63 +197,52 @@ describe("translation projection latest-response acceptance", () => {
     expect(result.current.error).toBeNull();
   });
 
-  it("ignores stale knowledge instructions and entries after a newer reload succeeds", async () => {
+  it("ignores a stale manual instructions read after a newer reload succeeds", async () => {
     const firstInstructions = deferred<Result<InstructionsView, string>>();
     const secondInstructions = deferred<Result<InstructionsView, string>>();
-    const firstKnowledge = deferred<Result<KnowledgeView, string>>();
-    const secondKnowledge = deferred<Result<KnowledgeView, string>>();
     const instructions = [firstInstructions, secondInstructions];
-    const knowledge = [firstKnowledge, secondKnowledge];
     let instructionCall = 0;
-    let knowledgeCall = 0;
     vi.mocked(commands.translationInstructionsView).mockImplementation(() =>
       instructions[instructionCall++].promise);
-    vi.mocked(commands.translationKnowledgeView).mockImplementation(() =>
-      knowledge[knowledgeCall++].promise);
 
     const { result } = renderHook(() =>
-      useTranslationKnowledge(
+      useTranslationInstructions(
         "/library/edition/manuscript.md",
         "/library",
         true,
       ),
     );
     await waitFor(() => expect(commands.translationInstructionsView).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(commands.translationKnowledgeView).toHaveBeenCalledTimes(1));
 
     let secondReload!: Promise<void>;
     await act(async () => {
       secondReload = result.current.reload();
     });
     await waitFor(() => expect(commands.translationInstructionsView).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(commands.translationKnowledgeView).toHaveBeenCalledTimes(2));
 
     await act(async () => {
       secondInstructions.resolve({
         status: "ok",
-        data: { book: { text: "Latest instruction", hash: "hash-latest" }, edition: null },
-      });
-      secondKnowledge.resolve({
-        status: "ok",
-        data: { revision: "knowledge-latest", entries: [] },
+        data: {
+          book: { text: "Latest book guidance", hash: "hash-book-latest" },
+          edition: { text: "Latest edition guidance", hash: "hash-edition-latest" },
+        },
       });
       await secondReload;
     });
     await waitFor(() =>
-      expect(result.current.instructions.book?.hash).toBe("hash-latest"),
+      expect(result.current.instructions.book?.hash).toBe("hash-book-latest"),
     );
-    expect(result.current.knowledge.revision).toBe("knowledge-latest");
+    expect(result.current.instructions.edition?.hash).toBe("hash-edition-latest");
 
     await act(async () => {
       firstInstructions.resolve({ status: "error", error: "stale instructions failure" });
-      firstKnowledge.resolve({ status: "error", error: "stale knowledge failure" });
-      await Promise.all([firstInstructions.promise, firstKnowledge.promise]);
       await Promise.resolve();
     });
     await act(async () => { await Promise.resolve(); });
 
-    expect(result.current.instructions.book?.hash).toBe("hash-latest");
-    expect(result.current.knowledge.revision).toBe("knowledge-latest");
+    expect(result.current.instructions.book?.hash).toBe("hash-book-latest");
+    expect(result.current.instructions.edition?.hash).toBe("hash-edition-latest");
     expect(result.current.error).toBeNull();
   });
 

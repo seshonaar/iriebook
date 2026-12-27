@@ -34,7 +34,6 @@ function settings(
   options: {
     connections?: ReturnType<typeof connection>[];
     translator?: string | null;
-    knowledge?: string | null;
     revision?: string;
   } = {},
 ): ConnectionSettingsView {
@@ -44,7 +43,6 @@ function settings(
     roles: {
       translator: options.translator !== undefined ? options.translator : "primary",
       assessor,
-      knowledge: options.knowledge !== undefined ? options.knowledge : "second",
     },
   };
 }
@@ -112,7 +110,6 @@ describe("Review connection selector acceptance", () => {
         data: settings("second", {
           revision: "rev-8",
           translator: "primary",
-          knowledge: "second",
         }),
       })
       .mockResolvedValueOnce({
@@ -120,7 +117,6 @@ describe("Review connection selector acceptance", () => {
         data: settings("third", {
           revision: "rev-9",
           translator: "primary",
-          knowledge: "second",
         }),
       });
     const select = await openReadyEditor("primary");
@@ -181,7 +177,7 @@ describe("Review connection selector acceptance", () => {
   it("renders a disabled empty state when no connections are saved", async () => {
     vi.mocked(commands.translationConnectionsView).mockResolvedValue({
       status: "ok",
-      data: settings(null, { connections: [], translator: null, knowledge: null }),
+      data: settings(null, { connections: [], translator: null }),
     });
     const select = await openEditor();
     await waitFor(() => expect(select).toHaveDisplayValue("editor.workflow.reviewConnectionEmpty"));
@@ -305,7 +301,7 @@ describe("Review connection selector acceptance", () => {
     });
     vi.mocked(commands.translationConnectionsView).mockResolvedValue({
       status: "ok",
-      data: settings("primary", { translator: null, knowledge: "second" }),
+      data: settings("primary", { translator: null }),
     });
     render(
       <EditionEditor bookPath={editorPath} libraryPath="/library" active
