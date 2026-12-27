@@ -128,48 +128,44 @@ async function run() {
       console.log("[DEBUG] Diff view appeared");
       await slowModeDelay(1500, SLOW_MODE);
 
-      // Assert expected content in diff view
-      console.log("[DEBUG] Verifying diff content");
-
-      // Look for left side (original) content
-      const leftContent = await driver.findElements(By.css("[data-testid='diff-left'], .diff-left, .diff-original"));
-      if (leftContent.length === 0) {
-        throw new Error("Left side of diff not found");
+      // Assert expected virtual-book content in diff view
+      console.log("[DEBUG] Verifying virtual-book diff content");
+      const diffTabs = await driver.findElements(By.css("[role='tab'][title]"));
+      const diffTabTitles = await Promise.all(diffTabs.map((tab) => tab.getAttribute("title")));
+      if (diffTabTitles.length !== 1 || diffTabTitles[0] !== "book.md") {
+        throw new Error(`Expected one book.md virtual diff tab, found ${JSON.stringify(diffTabTitles)}`);
       }
-      const leftText = await leftContent[0].getText();
+      console.log(`[DEBUG] Virtual diff tabs: ${JSON.stringify(diffTabTitles)}`);
+
+      const collectText = async (selectors) => {
+        const cells = await driver.findElements(By.css(selectors));
+        if (cells.length === 0) {
+          throw new Error(`Diff side not found: ${selectors}`);
+        }
+        const texts = [];
+        for (const cell of cells) {
+          texts.push(await cell.getText());
+        }
+        return texts.join("\n");
+      };
+      const leftText = await collectText("[data-testid='diff-left'], .diff-left, .diff-original");
+      const rightText = await collectText("[data-testid='diff-right'], .diff-right, .diff-modified");
       console.log(`[DEBUG] Left side content length: ${leftText.length} chars`);
-
-      // Look for right side (modified) content
-      const rightContent = await driver.findElements(By.css("[data-testid='diff-right'], .diff-right, .diff-modified"));
-      if (rightContent.length === 0) {
-        throw new Error("Right side of diff not found");
-      }
-      const rightText = await rightContent[0].getText();
       console.log(`[DEBUG] Right side content length: ${rightText.length} chars`);
 
-      // Basic assertion: both sides should have content and be different
       if (leftText.length === 0 || rightText.length === 0) {
         throw new Error("Diff view is empty");
       }
-
       if (leftText === rightText) {
-        console.log("[WARN] Left and right sides are identical - expected some differences");
-      } else {
-        console.log("[DEBUG] Diff shows different content on left vs right - GOOD!");
+        throw new Error("Virtual-book left and right sides should differ");
       }
-
-      // Look for expected mock content from git history
-      if (rightText.includes("Chapter 3") || rightText.includes("And so it ends")) {
-        console.log("[DEBUG] Found expected Chapter 3 content in right side of diff");
+      if (!rightText.includes("Chapter 3") && !rightText.includes("And so it ends")) {
+        throw new Error("Right virtual-book side must contain Chapter 3");
       }
-
-      if (!leftText.includes("Chapter 3")) {
-        console.log("[DEBUG] Left side correctly does not have Chapter 3");
+      if (leftText.includes("Chapter 3") || leftText.includes("And so it ends")) {
+        throw new Error("Left virtual-book side must not contain Chapter 3");
       }
-
-      if (rightText.includes('"Hello," she said') && rightText.includes('"World," he replied')) {
-        console.log("[DEBUG] Found expected dialogue in diff content");
-      }
+      console.log("[DEBUG] Virtual-book diff shows the new chapter on the right and not the left - GOOD!");
 
       console.log("[SUCCESS] Diff visualization test passed!");
     } catch (e) {
