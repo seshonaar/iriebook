@@ -86,7 +86,7 @@ export function BookList() {
 
   if (state.books.length === 0) {
     return (
-      <div className="bg-card border border-border rounded-lg p-8 text-center">
+      <div className="bg-card border border-border rounded-lg p-8 text-center" data-cat-perch="panel">
         <p className="mb-4 text-muted-foreground">
           {t('books.list.noBooks')}
         </p>
@@ -99,7 +99,7 @@ export function BookList() {
   }
 
   return (
-    <div className="bg-card border border-border rounded-lg p-4">
+    <div className="bg-card border border-border rounded-lg p-4" data-cat-perch="panel">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h3 className="text-lg font-semibold">
           {t('books.list.count', { count: state.books.length })}
@@ -161,6 +161,7 @@ export function BookList() {
           <Button
             variant="ghost"
             size="icon"
+            data-cat-perch="control"
             onClick={handleBookUpdated}
             title={t('books.list.refresh')}
             className="h-8 w-8"

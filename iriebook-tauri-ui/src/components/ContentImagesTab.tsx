@@ -408,7 +408,7 @@ export function ContentImagesTab() {
             {t("contentImages.empty")}
           </p>
         ) : (
-          <div className="grid gap-3 xl:grid-cols-2" data-testid="content-images-list">
+          <div className="grid gap-3 xl:grid-cols-2" data-testid="content-images-list" data-cat-perch="panel">
             {images.map((row) => (
               <article
                 key={row.relative_path}

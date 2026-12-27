@@ -107,7 +107,7 @@ export function BookViewer({
 
   if (loading) {
     return (
-      <div className="bg-card border border-border rounded-lg p-6">
+      <div className="bg-card border border-border rounded-lg p-6" data-cat-perch="panel">
         <div className="flex items-center justify-center min-h-[400px]">
           <div className="text-muted-foreground">{t('books.viewer.loading')}</div>
         </div>
@@ -117,7 +117,7 @@ export function BookViewer({
 
   if (error || !metadata) {
     return (
-      <div className="bg-card border border-border rounded-lg p-6">
+      <div className="bg-card border border-border rounded-lg p-6" data-cat-perch="panel">
         <div className="flex items-center justify-center min-h-[400px]">
           <div className="text-destructive">
             {error || t('errors.operations.loadMetadata')}
@@ -128,7 +128,7 @@ export function BookViewer({
   }
 
   return (
-    <div className="bg-card border border-border rounded-lg p-6">
+    <div className="bg-card border border-border rounded-lg p-6" data-cat-perch="panel">
       <div className="mb-4">
         <h2 className="text-2xl font-bold break-words">{book.display_name}</h2>
       </div>

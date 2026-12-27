@@ -4,6 +4,7 @@ import cover from './cover.json';
 import menu from './menu.json';
 import books from './books.json';
 import build from './build.json';
+import cat from './cat.json';
 import metadata from './metadata.json';
 import style from './style.json';
 import pdfProfile from './pdfProfile.json';
@@ -28,6 +29,7 @@ export default {
   menu,
   books,
   build,
+  cat,
   metadata,
   style,
   pdfProfile,

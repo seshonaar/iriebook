@@ -35,5 +35,10 @@
     "books": "Books",
     "history": "Changes",
     "analysis": "Analysis"
+  },
+  "settings": {
+    "title": "Settings",
+    "description": "Application preferences.",
+    "open": "Settings"
   }
 }

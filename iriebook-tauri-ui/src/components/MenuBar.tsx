@@ -9,7 +9,8 @@ import {
   DropdownMenuShortcut,
 } from "@/components/ui/dropdown-menu";
 import { AboutDialog } from "./AboutDialog";
-import { FolderOpenIcon, XIcon, HelpCircleIcon, DownloadIcon, BookOpenIcon, ShieldAlertIcon } from "lucide-react";
+import { SettingsDialog } from "./SettingsDialog";
+import { FolderOpenIcon, XIcon, HelpCircleIcon, DownloadIcon, BookOpenIcon, ShieldAlertIcon, SettingsIcon } from "lucide-react";
 import { commands } from "../bindings";
 import { toast } from "sonner";
 import { useAppContext } from "../contexts/AppContext";
@@ -24,6 +25,7 @@ export function MenuBar({ onSelectFolder, currentFolder }: MenuBarProps) {
   const { t } = useTranslation();
   const { dispatch } = useAppContext();
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const handleOpenWorkspace = async () => {
     if (currentFolder) {
@@ -124,10 +126,22 @@ export function MenuBar({ onSelectFolder, currentFolder }: MenuBarProps) {
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
+
+        <button
+          type="button"
+          className="ml-auto flex items-center rounded px-2 py-1 text-sm hover:bg-accent hover:text-accent-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={t('common.settings.open')}
+          title={t('common.settings.open')}
+          data-testid="open-settings"
+          onClick={() => setSettingsOpen(true)}
+        >
+          <SettingsIcon className="h-4 w-4" />
+        </button>
       </div>
 
       {/* About Dialog */}
       <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </>
   );
 }

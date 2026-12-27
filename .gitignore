@@ -30,3 +30,8 @@ settings.local.json
 # Acceptance / review observation logs live in ../devlogs, outside this repository
 /scripts/*-evidence.md
 
+# Ducesa's generated AniCraft working documents and export sidecars.
+# The generator, exported sprite sheets and runtime atlas are tracked.
+/art/ducesa/source/
+/art/ducesa/export/
+/art/ducesa/__pycache__/
