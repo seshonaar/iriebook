@@ -15,8 +15,8 @@ export function SettingsDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto" data-testid="settings-dialog">
         <DialogHeader>
-          <DialogTitle>{t("settings.title")}</DialogTitle>
-          <DialogDescription>{t("settings.description")}</DialogDescription>
+          <DialogTitle>{t("common.settings.title")}</DialogTitle>
+          <DialogDescription>{t("common.settings.description")}</DialogDescription>
         </DialogHeader>
         <div className="mt-2">
           <h3 className="mb-2 text-sm font-semibold">{t("cat.settings.title")}</h3>
