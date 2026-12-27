@@ -574,15 +574,6 @@ def side_pose(**overrides):
     return p
 
 
-SIDE_LEGS = {
-    # key: (joint in body-local stage space, rest foot centre)
-    "fb": ((64, 113), (67, 143.5)),
-    "ff": ((105, 115), (109, 143.5)),
-    "bn": ((56, 115), (59, 145)),
-    "fn": ((99, 117), (101, 145)),
-}
-
-
 def side_body_matrix(p):
     return mat_mul(
         translate(p["body_dx"], p["body_dy"]),
@@ -593,189 +584,6 @@ def side_body_matrix(p):
     )
 
 
-def draw_side_leg(b, body_m, key, offsets, far):
-    joint_local, foot_rest = SIDE_LEGS[key]
-    joint = apply_mat(body_m, joint_local[0], joint_local[1])
-    fx = foot_rest[0] + offsets[0]
-    fy = foot_rest[1] + offsets[1]
-    d = f"M {f(joint[0])} {f(joint[1])} L {f(fx)} {f(fy)}"
-    outline = OUTLINE_SOFT if far else OUTLINE
-    b.shape(d, fill=None, stroke=outline, width=12.8 if far else 13.6, cap="round")
-    b.shape(d, fill=None, stroke="#efe1cf" if far else "#f8f0e4",
-            width=9.6 if far else 10.4, cap="round")
-    if not far:
-        b.shape(f"M {f(joint[0] - 2.4)} {f(joint[1] + 5)} L {f(fx - 2.4)} {f(fy - 4)}",
-                fill=None, stroke="#fffdf8aa", width=1.9, cap="round")
-    b.shape(ellipse(fx, fy + 0.6, 8.4 if far else 9.0, 5.5 if far else 6.0),
-            fill="#f6eddd", stroke=outline, width=1.9,
-            gradient=FUR_FAR if far else FUR_LIGHT)
-    b.shape(
-        f"M {f(fx - 1.2)} {f(fy)} Q {f(fx - 0.6)} {f(fy + 2.1)} {f(fx + 0.8)} {f(fy + 2.3)}",
-        fill=None, stroke="#b7a38c", width=0.9, cap="round",
-    )
-
-
-def draw_side_head(b, p, head_m):
-    with b.group(head_m):
-        # far ear peeks from behind the near ear
-        with b.group(rotate_about(p["ear_far"], 110, 72)):
-            far_outer = (
-                "M 101 76 C 100 64 103 53 110 50 C 115 48 119 51 120 58 L 123 75 Z"
-            )
-            b.shape(far_outer, fill="#efe2cf", stroke=OUTLINE_SOFT, width=1.8, gradient=FUR_FAR)
-        with b.group(rotate_about(p["ear_near"], 128, 72)):
-            near_outer = (
-                "M 114 75 C 115 61 121 49 129 46 C 134 44 139 47 140 53 "
-                "C 142 61 141 70 138 80 Z"
-            )
-            near_inner = (
-                "M 120 73 C 121 63 125 55 130 53 C 133 51 136 53 137 57 "
-                "C 138 63 137 70 135 78 Z"
-            )
-            b.shape(near_outer, fill="#f8f0e4", stroke=OUTLINE, width=2.0, gradient=FUR_LIGHT)
-            b.shape(near_inner, fill="#eeabb0", gradient=PINK)
-
-        head = (
-            "M 98 102 C 92 92 94 78 102 69 C 110 61 121 58 130 59 "
-            "C 139 60 145 67 146 76 C 148 82 147 88 144 93 "
-            "C 151 93 153 96 150 99 C 146 103 141 108 135 112 "
-            "C 127 117 117 118 109 115 C 103 113 99 108 98 102 Z"
-        )
-        b.shape(head, fill="#f8f0e4", stroke=OUTLINE, width=2.1, gradient=FUR_HEAD)
-
-        for tuft in [leaf(121, 63, 9, 9, rot=-12, bend=-1), leaf(129, 61, 9, 8, rot=12, bend=1)]:
-            b.shape(tuft, fill="#fdf9f1", stroke=OUTLINE_SOFT, width=1.3)
-        for tuft in [leaf(101, 96, 12, 10, rot=-78, bend=-1), leaf(103, 106, 11, 9, rot=-102, bend=-1)]:
-            b.shape(tuft, fill="#fdf9f1", stroke=OUTLINE_SOFT, width=1.3)
-
-        b.shape(ellipse(112, 106, 14, 9, rot=18), fill="#e2cdb100", gradient=SHADE)
-        b.shape(ellipse(108, 78, 12, 10, rot=-15), fill="#fffdf800", gradient=GLOW)
-
-        if p["blush"] == 1.0:
-            b.shape(ellipse(125, 97, 8.5, 4.6, rot=8), fill="#f4b4b700", gradient=BLUSH)
-        else:
-            b.shape(
-                ellipse(125, 97, 10.0, 5.4, rot=8), fill="#f4b4b700",
-                gradient=radial([(0, "#f3a8adc4"), (0.6, "#f3a8ad60"), (1, "#f3a8ad00")]),
-            )
-
-        eyes = p["eyes"]
-        if eyes == "open":
-            cx, cy = 131, 85
-            b.shape(ellipse(cx, cy, 6.4, 7.2), fill="#b9793f", stroke="#6e5b4d",
-                    width=1.3, gradient=IRIS)
-            b.shape(ellipse(cx + 0.4, cy + 0.4, 2.5, 4.4), fill="#3c2d25")
-            b.shape(ellipse(cx - 2.1, cy - 2.6, 1.8, 2.0), fill="#fffdf8")
-            b.shape(ellipse(cx + 2.2, cy + 2.8, 0.9, 1.0), fill="#fff8ea")
-            b.shape(f"M {cx - 4.0} {cy + 4.4} Q {cx} {cy + 6.6} {cx + 4.0} {cy + 4.4}",
-                    fill=None, stroke="#e6c49399", width=0.8, cap="round")
-        else:
-            if eyes == "blink":
-                d = "M 124.5 85.5 Q 131 89 137.5 85.5"
-            elif eyes == "sleepy":
-                d = "M 124.5 85 Q 131 90.2 137.5 85"
-            else:
-                d = "M 124.5 87.5 Q 131 80 137.5 87.5"
-            b.shape(d, fill=None, stroke="#6b584a", width=1.9, cap="round")
-
-        nose = (
-            "M 145.2 88 C 147.8 86.6 151.4 87.8 152.2 90.6 "
-            "C 152.6 93.2 150.6 95.4 147.8 95.2 C 145.6 95.0 144.2 90.0 145.2 88 Z"
-        )
-        b.shape(nose, fill="#e89aa0", stroke="#b57d7c", width=1.05)
-        b.shape(ellipse(150.0, 89.2, 1.2, 0.7, rot=20), fill="#fbd7d8")
-
-        if p["mouth"] == "open":
-            b.shape("M 148.6 95.2 L 148.2 97.6", fill=None, stroke=INK, width=1.25, cap="round")
-            b.shape(ellipse(146.6, 100.2, 3.2, 3.6), fill="#7d454e", stroke="#6b3f46", width=1.0)
-            b.shape(ellipse(146.2, 102.2, 2.0, 1.4), fill="#f0a4aa")
-        else:
-            for d in [
-                "M 148.4 95.2 L 148.0 97.4",
-                "M 148.0 97.4 Q 144.6 101.2 140.8 99.0",
-                "M 148.0 97.4 Q 149.8 100.6 152.0 99.4",
-            ]:
-                b.shape(d, fill=None, stroke=INK, width=1.3, cap="round", join="round")
-
-        for d in [
-            "M 147 91.5 Q 152 90 157 90.5",
-            "M 147.5 95.5 Q 153 95.8 158 97.2",
-            "M 146 99 Q 151 101.5 155 104",
-        ]:
-            b.shape(d, fill=None, stroke="#a99684cc", width=1.0, cap="round")
-
-
-def draw_ducesa_side(b: Builder, p):
-    b.shape(ellipse(80, 146.5, 51, 7.2), fill="#5b463800", gradient=SHADOW)
-    body_m = side_body_matrix(p)
-
-    # tail behind the body
-    with b.group(body_m):
-        with b.group(rotate_about(p["tail_rot"], 40, 110)):
-            tail_d = "M 42 113 C 38 101 35 89 30 78 C 27 70 23 65 18 61"
-            b.shape(tail_d, fill=None, stroke=OUTLINE, width=16.2, cap="round")
-            b.shape(tail_d, fill=None, stroke="#f8f0e4", width=12.4, cap="round")
-            b.shape(leaf(18, 63, 12, 11, rot=-50, bend=-1), fill="#f8f0e4", stroke=OUTLINE, width=1.8)
-            b.shape("M 37 106 C 33 95 30 84 25 74", fill=None, stroke="#fffdf899", width=2.2, cap="round")
-
-    # four real legs: far pair first, then near pair; the body covers their tops
-    draw_side_leg(b, body_m, "fb", p["fb"], far=True)
-    draw_side_leg(b, body_m, "ff", p["ff"], far=True)
-    draw_side_leg(b, body_m, "bn", p["bn"], far=False)
-    draw_side_leg(b, body_m, "fn", p["fn"], far=False)
-
-    with b.group(body_m):
-        body = (
-            "M 34 107 C 34 93 48 81 72 79 C 97 77 120 85 128 101 "
-            "C 134 113 126 125 110 129 C 96 133 66 133 51 129 "
-            "C 38 125 33 117 34 107 Z"
-        )
-        b.shape(body, fill="#f8f0e4", stroke=OUTLINE, width=2.1, gradient=FUR_LIGHT)
-        b.shape(ellipse(98, 121, 21, 13, rot=12), fill="#e2cdb100", gradient=SHADE)
-        b.shape(ellipse(66, 94, 18, 12, rot=-16), fill="#fffdf800", gradient=GLOW)
-        for d in [
-            "M 46 100 Q 48 110 53 118",
-            "M 70 86 Q 82 89 92 96",
-            "M 112 108 Q 108 119 101 124",
-            "M 58 123 Q 69 129 82 129",
-        ]:
-            b.shape(d, fill=None, stroke="#bda992", width=1.05, cap="round")
-
-        # chest ruff under the chin
-        for tuft in [
-            leaf(114, 108, 13, 18, rot=8, bend=1),
-            leaf(123, 110, 12, 16, rot=24, bend=1),
-            leaf(105, 108, 11, 16, rot=-8, bend=1),
-        ]:
-            b.shape(tuft, fill="#fdf8f0", stroke=OUTLINE_SOFT, width=1.25, gradient=RUFF)
-
-        # collar band around the neck
-        band = (
-            "M 94 100 C 99 106 107 110 116 111 L 114 118 "
-            "C 104 117 96 113 90 107 Z"
-        )
-        b.shape(band, fill="#cd8d9c", stroke="#9d6875", width=1.35, gradient=COLLAR)
-
-    # head above the collar
-    head_m = mat_mul(
-        body_m,
-        mat_mul(translate(p["head_dx"], p["head_dy"]), rotate_about(p["head_tilt"], 108, 100)),
-    )
-    draw_side_head(b, p, head_m)
-
-    # gold heart tag hangs below the chin
-    with b.group(body_m):
-        b.shape(heart(108, 120.2, 4.8), fill="#efc86a", stroke="#b18538", width=1.05, gradient=GOLD)
-        b.shape(ellipse(106.5, 118.6, 1.0, 0.75, rot=-25), fill="#fff7d8")
-
-        if p["swat_lines"]:
-            for d in [
-                "M 125 112 Q 131 118 133 126",
-                "M 132 112 Q 138 119 140 128",
-            ]:
-                b.shape(d, fill=None, stroke="#b9a58f", width=1.25, cap="round")
-
-
 # ---------------------------------------------------------------------------
 # Sleeping Ducesa: a fluffy loaf with tucked paws and tail wrapped in front
 # ---------------------------------------------------------------------------
@@ -783,7 +591,6 @@ def draw_ducesa_side(b: Builder, p):
 SLEEP_POSE = {
     "breath": 0.0,
     "ear_near": 0.0,
-    "tail_rot": 0.0,
 }
 
 
@@ -796,10 +603,7 @@ def sleep_pose(**overrides):
 def draw_ducesa_sleep(b: Builder, p):
     b.shape(ellipse(81, 146.5, 53, 7.2), fill="#5b463800", gradient=SHADOW)
     breathe = p["breath"]
-    body_m = mat_mul(
-        translate(0, 0.7 * breathe),
-        scale_about(1.0, 1.0 + 0.012 * breathe, 80, 147),
-    )
+    body_m = scale_about(1.0 + 0.012 * breathe, 1.0 + 0.055 * breathe, 80, 147)
 
     with b.group(body_m):
         loaf = (
@@ -816,42 +620,24 @@ def draw_ducesa_sleep(b: Builder, p):
         ]:
             b.shape(d, fill=None, stroke="#bda992", width=1.05, cap="round")
 
-    with b.group(body_m):
-        with b.group(rotate_about(p["tail_rot"], 34, 134)):
-            tail_d = (
-                "M 36 130 C 24 136 26 147 45 148 C 67 150 92 147 110 146 "
-                "C 121 145 126 139 119 135 C 112 132 105 139 95 142"
-            )
-            b.shape(tail_d, fill=None, stroke=OUTLINE, width=15.8, cap="round")
-            b.shape(tail_d, fill=None, stroke="#f8f0e4", width=12.0, cap="round")
-            b.shape(leaf(117, 137, 12, 11, rot=74, bend=1), fill="#f8f0e4", stroke=OUTLINE, width=1.8)
-            b.shape("M 38 140 Q 52 146 72 146", fill=None, stroke="#fffdf899", width=2.0, cap="round")
-
-        # tucked paws beneath the chin
-        b.shape(ellipse(116, 144.4, 9.0, 5.2), fill="#f6eddd", stroke=OUTLINE, width=1.8, gradient=FUR_LIGHT)
-        b.shape(ellipse(129, 143.4, 8.0, 4.8), fill="#f6eddd", stroke=OUTLINE, width=1.8, gradient=FUR_LIGHT)
-        b.shape("M 114 144.6 Q 114.6 146.6 116 147", fill=None, stroke="#b7a38c", width=0.9, cap="round")
-        b.shape("M 127 143.8 Q 127.4 145.6 128.8 146", fill=None, stroke="#b7a38c", width=0.9, cap="round")
-
-    head_m = mat_mul(
-        body_m,
-        mat_mul(translate(-10, 22), rotate_about(8, 108, 108)),
+    # The curled tail and tucked paws rest on the ground through each breath.
+    tail_d = (
+        "M 36 130 C 24 136 26 147 45 148 C 67 150 92 147 110 146 "
+        "C 121 145 126 139 119 135 C 112 132 105 139 95 142"
     )
-    # collar peeks out under the cheek, with the gold heart tag
-    with b.group(head_m):
-        band = (
-            "M 96 108 C 101 114 109 118 117 118 L 115 125 "
-            "C 106 124 98 120 92 114 Z"
-        )
-        b.shape(band, fill="#cd8d9c", stroke="#9d6875", width=1.35, gradient=COLLAR)
-    draw_side_head(
-        b,
-        side_pose(eyes="sleepy", mouth="closed", blush=1.0, ear_near=p["ear_near"]),
-        head_m,
-    )
-    with b.group(head_m):
-        b.shape(heart(109, 127.2, 4.8), fill="#efc86a", stroke="#b18538", width=1.05, gradient=GOLD)
-        b.shape(ellipse(107.5, 125.6, 1.0, 0.75, rot=-25), fill="#fff7d8")
+    b.shape(tail_d, fill=None, stroke=OUTLINE, width=15.8, cap="round")
+    b.shape(tail_d, fill=None, stroke="#f8f0e4", width=12.0, cap="round")
+    b.shape(leaf(117, 137, 12, 11, rot=74, bend=1), fill="#f8f0e4", stroke=OUTLINE, width=1.8)
+    b.shape("M 38 140 Q 52 146 72 146", fill=None, stroke="#fffdf899", width=2.0, cap="round")
+
+    b.shape(ellipse(116, 144.4, 9.0, 5.2), fill="#f6eddd", stroke=OUTLINE, width=1.8, gradient=FUR_LIGHT)
+    b.shape(ellipse(129, 143.4, 8.0, 4.8), fill="#f6eddd", stroke=OUTLINE, width=1.8, gradient=FUR_LIGHT)
+    b.shape("M 114 144.6 Q 114.6 146.6 116 147", fill=None, stroke="#b7a38c", width=0.9, cap="round")
+    b.shape("M 127 143.8 Q 127.4 145.6 128.8 146", fill=None, stroke="#b7a38c", width=0.9, cap="round")
+
+    head_m = mat_mul(translate(-7, 42 - 0.55 * breathe), rotate_about(8, 111, 84))
+    draw_profile_collar(b, head_m)
+    draw_profile_head(b, side_pose(eyes="sleepy", ear_near=p["ear_near"]), head_m)
 
 # ---------------------------------------------------------------------------
 # Animation clips
@@ -885,22 +671,142 @@ def clip_sleep():
         frames.append(sleep_pose(
             breath=breath,
             ear_near=ear_near,
-            tail_rot=1.8 * math.sin(ph + 0.5),
         ))
     return {"fps": 4, "loop": True, "frames": frames, "draw": draw_ducesa_sleep}
 
+def draw_walk_limb(b, body_m, hip, foot, stride, hind, far):
+    x, y = apply_mat(body_m, *hip)
+    px, py = foot[0] + stride[0], foot[1] + stride[1]
+    color = "#e0cbb3" if far else "#f8f0e4"
+    edge = OUTLINE_SOFT if far else OUTLINE
+    if hind:
+        # Thigh reaches forward; the hock sits behind the toes.
+        knee = (x + 12 + stride[0] * 0.35, y + 23)
+        hock = (px - 10, py - 14)
+        leg = (
+            f"M {x-9} {y} C {x-14} {y+14} {hock[0]-5} {hock[1]-7} "
+            f"{hock[0]-4} {hock[1]} Q {px-9} {py-4} {px-4} {py+2} "
+            f"L {px+6} {py+2} Q {px+10} {py-1} {px+3} {py-4} "
+            f"L {hock[0]+5} {hock[1]-1} Q {knee[0]+4} {knee[1]+3} "
+            f"{knee[0]+5} {knee[1]-4} Q {x+14} {y+4} {x+7} {y-2} Z"
+        )
+    else:
+        elbow_x = x - 5 + stride[0] * 0.3
+        elbow_y = y + 18
+        leg = (
+            f"M {x-6} {y} Q {elbow_x-6} {elbow_y-4} {elbow_x-4} {elbow_y+3} "
+            f"L {px-5} {py-4} Q {px-6} {py+2} {px-2} {py+2} "
+            f"L {px+7} {py+2} Q {px+10} {py-1} {px+4} {py-4} "
+            f"L {elbow_x+5} {elbow_y} Q {x+7} {y+8} {x+6} {y} Z"
+        )
+    b.shape(leg, fill=color, stroke=edge, width=1.65,
+            join="round", gradient=FUR_FAR if far else FUR_LIGHT)
+
+
+def draw_ducesa_profile(b, p):
+    b.shape(ellipse(80, 148, 48, 5), fill="#5b463800", gradient=SHADOW)
+    body = side_body_matrix(p)
+    with b.group(body):
+        with b.group(rotate_about(p["tail_rot"], 37, 97)):
+            b.shape(
+                "M 41 104 C 25 101 18 86 18 71 C 18 60 21 51 18 46 "
+                "C 16 42 21 39 24 43 C 29 49 26 60 26 70 "
+                "C 26 83 32 91 44 94 Z",
+                fill="#f3e7d6", stroke=OUTLINE, width=1.8, gradient=FUR_LIGHT,
+            )
+
+    draw_walk_limb(b, body, (53, 101), (57, 141), p["fb"], hind=True, far=True)
+    draw_walk_limb(b, body, (109, 105), (110, 141), p["ff"], hind=False, far=True)
+    with b.group(body):
+        b.shape(
+            "M 35 108 C 30 96 37 84 50 82 C 67 78 79 87 94 85 "
+            "Q 103 83 110 75 L 126 86 Q 126 95 120 104 "
+            "C 117 115 108 122 95 124 C 82 133 64 132 51 126 "
+            "Q 40 122 35 108 Z",
+            fill="#f8f0e4", stroke=OUTLINE, width=1.9, gradient=FUR_LIGHT,
+        )
+        b.shape(ellipse(79, 119, 23, 8), fill="#e2cdb100", gradient=SHADE)
+
+    draw_walk_limb(b, body, (47, 105), (48, 145), p["bn"], hind=True, far=False)
+    draw_walk_limb(b, body, (102, 106), (101, 145), p["fn"], hind=False, far=False)
+    with b.group(body):
+        # Overlap the limb roots with the same coat color, retaining the haunch contour.
+        b.shape(
+            "M 38 108 Q 34 95 43 90 C 58 86 69 102 63 116 Q 60 124 54 128 "
+            "Q 45 127 40 119 Z",
+            fill="#f8f0e4", gradient=FUR_LIGHT,
+        )
+        b.shape("M 48 90 C 63 93 69 108 61 120", fill=None,
+                stroke=OUTLINE_SOFT, width=1.2, cap="round")
+        b.shape("M 96 100 Q 105 93 112 102 L 108 114 Q 101 112 95 115 Z",
+                fill="#f8f0e4", gradient=FUR_LIGHT)
+        b.shape("M 111 97 Q 108 104 108 113", fill=None,
+                stroke=OUTLINE_SOFT, width=1.15, cap="round")
+        if p["swat_lines"]:
+            for path in ("M 126 116 Q 131 121 133 127", "M 132 114 Q 139 120 141 126"):
+                b.shape(path, fill=None, stroke=OUTLINE_SOFT, width=1.0, cap="round")
+
+    head = mat_mul(
+        body,
+        mat_mul(translate(p["head_dx"], p["head_dy"]), rotate_about(p["head_tilt"], 111, 84)),
+    )
+    draw_profile_collar(b, head)
+    draw_profile_head(b, p, head)
+
+
+def draw_profile_collar(b, head):
+    with b.group(head):
+        b.shape("M 105 83 Q 111 92 121 96 L 119 100 Q 108 98 102 88 Z",
+                fill="#cd8d9c", stroke="#9d6875", width=1.0, gradient=COLLAR)
+        b.shape(heart(118, 102, 3.8), fill="#efc86a", stroke="#b18538", width=0.9)
+
+
+def draw_profile_head(b, p, head):
+    with b.group(head):
+        b.shape("M 124 70 Q 125 60 132 55 Q 135 61 135 74 Z",
+                fill="#e0cbb3", stroke=OUTLINE_SOFT, width=1.4)
+        b.shape(
+            "M 103 80 Q 101 72 105 66 Q 103 59 105 52 "
+            "Q 106 50 108 52 Q 116 56 121 64 Q 133 65 138 73 "
+            "Q 139 78 145 82 Q 148 85 144 88 Q 145 94 137 97 "
+            "Q 127 101 116 95 L 110 94 Q 106 89 103 80 Z",
+            fill="#f8f0e4", stroke=OUTLINE, width=1.8, gradient=FUR_HEAD,
+        )
+        with b.group(rotate_about(p["ear_near"], 111, 66)):
+            b.shape("M 108 56 Q 114 60 117 65 L 108 69 Q 110 63 108 56 Z",
+                    fill="#eeabb0", gradient=PINK)
+        if p["eyes"] == "open":
+            b.shape("M 123 77 Q 129 71 135 75 Q 131 82 123 77 Z",
+                    fill="#b9793f", stroke=INK, width=1.15, gradient=IRIS)
+            b.shape(ellipse(130, 76.6, 1.15, 2.7), fill="#3c2d25")
+            b.shape(ellipse(129, 75.5, 0.7, 0.7), fill="#fffdf8")
+        else:
+            eyelid = "M 123 77 Q 128 81 134 76" if p["eyes"] == "sleepy" else "M 123 78 Q 129 71 134 76"
+            b.shape(eyelid, fill=None, stroke=INK, width=1.25, cap="round")
+        b.shape("M 142 81 Q 145 80 147 83 Q 147 85 144 86 Z",
+                fill="#e89aa0", stroke="#b57d7c", width=0.9)
+        b.shape("M 144 86 L 143 89 Q 140 92 135 89.5",
+                fill=None, stroke=INK, width=1.05, cap="round")
+        for whisker in (
+            "M 136 85 Q 130 82 123 83",
+            "M 136 87 Q 129 85 121 87",
+            "M 135 89 Q 128 89 123 92",
+        ):
+            b.shape(whisker, fill=None, stroke="#a99684cc", width=0.8, cap="round")
+
+
 def clip_walk():
+    def stride(phase, offset):
+        progress = (phase + offset) % 1
+        if progress < 0.6:
+            return (9 - 18 * progress / 0.6, 0)
+        swing = (progress - 0.6) / 0.4
+        return (-9 * math.cos(math.pi * swing), -7 * math.sin(math.pi * swing))
+
     frames = []
     for i in range(10):
-        ph = i / 10 * math.tau
-        swing = 26.0 * math.sin(ph)
-        lift_forward = max(0.0, math.cos(ph)) * 4.2
-        lift_back = max(0.0, -math.cos(ph)) * 4.2
-
-        def leg_offset(angle, lift, length=18.0):
-            a = math.radians(angle)
-            return (math.sin(a) * length, -lift + (math.cos(a) - 1.0) * length)
-
+        phase = i / 10
+        ph = phase * math.tau
         frames.append(side_pose(
             body_dy=-0.9 * abs(math.sin(ph)),
             body_tilt=1.3 * math.sin(ph),
@@ -908,12 +814,12 @@ def clip_walk():
             head_dy=0.5 * math.sin(ph + 0.4),
             tail_rot=8.0 * math.sin(ph + 0.9),
             eyes="open",
-            fn=leg_offset(swing, lift_forward),
-            fb=leg_offset(swing * 0.9, lift_forward * 0.85),
-            ff=leg_offset(-swing, lift_back),
-            bn=leg_offset(-swing * 0.9, lift_back * 0.85),
+            bn=stride(phase, 0),
+            fn=stride(phase, 0.75),
+            fb=stride(phase, 0.5),
+            ff=stride(phase, 0.25),
         ))
-    return {"fps": 10, "loop": True, "frames": frames, "draw": draw_ducesa_side}
+    return {"fps": 10, "loop": True, "frames": frames, "draw": draw_ducesa_profile}
 
 def clip_hop():
     frames = [
@@ -937,7 +843,7 @@ def clip_hop():
                   fn=(3.0, 0.0), ff=(3.0, 0.0), bn=(-3.0, 0.0), fb=(-3.0, 0.0)),
         side_pose(body_dy=1.0, body_sy=0.97, tail_rot=2.0, head_dy=0.5),
     ]
-    return {"fps": 12, "loop": False, "frames": frames, "draw": draw_ducesa_side}
+    return {"fps": 12, "loop": False, "frames": frames, "draw": draw_ducesa_profile}
 
 def clip_meow():
     frames = [
@@ -971,7 +877,7 @@ def clip_stretch():
             bn=(-2.0 * e, 0.0),
             fb=(-2.0 * e, 0.0),
         ))
-    return {"fps": 8, "loop": False, "frames": frames, "draw": draw_ducesa_side}
+    return {"fps": 8, "loop": False, "frames": frames, "draw": draw_ducesa_profile}
 
 def clip_purr():
     frames = []
@@ -1003,7 +909,7 @@ def clip_swat():
         side_pose(fn=(4.0, -4.0), body_tilt=0.0),
         side_pose(),
     ]
-    return {"fps": 10, "loop": False, "frames": frames, "draw": draw_ducesa_side}
+    return {"fps": 10, "loop": False, "frames": frames, "draw": draw_ducesa_profile}
 
 CLIPS = {
     "idle": clip_idle,
