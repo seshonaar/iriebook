@@ -14,7 +14,6 @@ use iriebook::{
         translation_assessment::{
             AssessmentPreview, AssessmentRequest, TranslationAssessmentManager,
         },
-        translation_knowledge::TranslationKnowledgeManager,
     },
     resource_access::{
         translation_connections::{ConnectionRecord, ConnectionSettings, TranslationConnections},
@@ -26,7 +25,6 @@ use iriebook::{
         editorial::SnapshotId,
         translation::EditionManifest,
         translation_chapters::ChapterId,
-        translation_knowledge::{KnowledgeKind, Terminology},
     },
 };
 use iriebook_test_support::ScriptedProvider;
@@ -208,24 +206,6 @@ impl Fixture {
             }
             _ => panic!("editor did not open"),
         }
-    }
-
-    fn add_terminology(&self, source: &str, preferred: &str) {
-        let revision = TranslationKnowledgeManager
-            .read(&self.edition)
-            .unwrap()
-            .map(|file| file.revision);
-        TranslationKnowledgeManager
-            .add(
-                &self.edition,
-                revision,
-                KnowledgeKind::Terminology(Terminology {
-                    source: source.into(),
-                    preferred: preferred.into(),
-                }),
-                "Reviewed terminology",
-            )
-            .unwrap();
     }
 }
 
@@ -475,14 +455,16 @@ async fn overlays_include_an_unpaired_double_quote_as_a_structured_issue() {
 }
 
 #[tokio::test]
-async fn overlays_use_one_projection_and_findings_outrank_terminology() {
+async fn overlays_use_one_projection_and_retired_knowledge_emits_no_spans() {
     let f = Fixture::new();
     f.publish_finding().await;
-    f.add_terminology("Prima propoziție", "quiet");
-    // Repeated in the source and therefore ambiguous: no source overlay may be invented.
-    f.add_terminology("propoziție", "sentence");
-    // This terminology span exactly overlaps the finding on the translation side.
-    f.add_terminology("A doua propoziție arde lin.", "The lantern burned low.");
+    // A retired knowledge file on disk must not create terminology overlays.
+    std::fs::create_dir_all(f.edition.join(".iriebook/translation")).unwrap();
+    std::fs::write(
+        f.edition.join(".iriebook/translation/knowledge.json"),
+        r#"{"format_version":1,"edition_id":"retired","revision":"r","entries":[{"id":"t","status":"active","kind":{"category":"terminology","source":"propoziție","preferred":"sentence"}}]}"#,
+    )
+    .unwrap();
 
     let service = f.service();
     let finding = service
@@ -531,35 +513,7 @@ async fn overlays_use_one_projection_and_findings_outrank_terminology() {
     );
     assert_eq!(finding_span.applicability.as_deref(), Some("ready"));
 
-    assert!(overlay.spans.iter().any(|span| {
-        span.kind == "terminology"
-            && span.side == "translation"
-            && span.preferred.as_deref() == Some("sentence")
-    }));
-    assert!(overlay.spans.iter().any(|span| {
-        span.kind == "terminology"
-            && span.side == "source"
-            && span.source_term.as_deref() == Some("Prima propoziție")
-    }));
-    let repeated_source_spans = overlay
-        .spans
-        .iter()
-        .filter(|span| {
-            span.kind == "terminology"
-                && span.side == "source"
-                && span.source_term.as_deref() == Some("propoziție")
-        })
-        .count();
-    assert_eq!(repeated_source_spans, 3, "every occurrence is highlighted");
-
-    let finding_start = finding.navigation_start.unwrap();
-    let finding_end = finding.navigation_end.unwrap();
-    assert!(!overlay.spans.iter().any(|span| {
-        span.kind == "terminology"
-            && span.side == "translation"
-            && span.start < finding_end
-            && finding_start < span.end
-    }));
+    assert!(!overlay.spans.iter().any(|span| span.kind == "terminology"));
 
     // Removing the finding target from the current text removes its overlay; the projection is
     // not allowed to keep a stale range merely because the report still names it.

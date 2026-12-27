@@ -10,11 +10,10 @@ use crate::{
         translation::{
             context_budget::{
                 Assembly, ContextBudget, ContextRefusal, ContextRequest, ContextSummary,
-                RefusalReason, segmentation_digest,
+                segmentation_digest,
             },
             generation_assembly,
             generation_validation::ValidationRequest,
-            knowledge_selection,
             prompt_assembly::BatchPrompt,
         },
     },
@@ -102,11 +101,6 @@ pub enum GenerationOutcome {
     /// A different segmentation would send different text for the same plan. Refuse rather
     /// than silently translating a different division of the source.
     SegmentationChanged {
-        operation: ChapterOperation,
-    },
-    /// The build would select knowledge differently for the same frozen evidence. Refuse
-    /// rather than silently send a different block.
-    KnowledgeSelectionChanged {
         operation: ChapterOperation,
     },
     AlreadyFinished(ChapterOperation),
@@ -223,8 +217,6 @@ impl TranslationGenerationManager {
         // Both homes, labelled and verbatim, through the one canonical reader assessment also
         // uses. Callers supply no guidance text: the plan reads what is durable now.
         let sources = translation_evidence::read(edition, &request.source)?;
-        let knowledge_allowance = sources.allowance(request.budget);
-        let plan_knowledge = sources.plan_knowledge(knowledge_allowance);
 
         let workspace = self.editorial.open(edition)?;
         let chapter_source = workspace
@@ -249,7 +241,6 @@ impl TranslationGenerationManager {
                 // Surrounding material is optional and currently omitted: the workspace cannot
                 // yet offer adjacent chapters without inventing relevance.
                 neighbours: &[],
-                knowledge_reserve_tokens: knowledge_allowance,
             },
             request.effort,
         )?;
@@ -257,56 +248,25 @@ impl TranslationGenerationManager {
             Assembly::Refused(refusal) => return Ok(GenerationPreview::Refused(refusal)),
             Assembly::Fits(plan) => plan,
         };
-        // Guidance goes in first and refuses if it cannot fit. Terminology is trimmed instead,
-        // and the trim is disclosed by the preview. Never the other way round.
-        let guidance_tokens = sources.guidance_tokens();
-        if guidance_tokens > knowledge_allowance {
-            return Ok(GenerationPreview::Refused(ContextRefusal {
-                message: format!(
-                    "Active authorial guidance needs {guidance_tokens} tokens but one batch's \
-                     knowledge allowance is {knowledge_allowance}. Disable knowledge entries or \
-                     choose a model with a larger window; guidance is never shortened silently."
-                ),
-                reason: RefusalReason::KnowledgeExceedsReserve {
-                    knowledge_tokens: guidance_tokens,
-                    allowance_tokens: knowledge_allowance,
-                },
-                summary: plan.summary,
-            }));
-        }
-
         let store = OperationStore::new(edition);
         let lease = store.lease()?;
 
         let frozen = translation_evidence::freeze(&lease, &sources)?;
         let instructions = frozen.instructions;
-        let knowledge_snapshot = frozen.knowledge;
-        let knowledge_selector = sources.selector(self.contexts.estimator());
         let inputs = self
             .evidence(
                 &workspace,
                 request.chapter,
                 instructions,
-                knowledge_snapshot,
                 manifest.source_language.as_str(),
                 manifest.target_language.as_str(),
             )?
             .context("Chapter does not belong to this edition")?;
         let segmented = self.contexts.segment(&chapter_source);
-        // Freeze what each batch will send. The selection is computed once, here, from the
-        // snapshot and the planned passage range; a resume reads it instead of asking a later
-        // build to agree.
-        let mut planned_batches = Vec::with_capacity(plan.batches.len());
-        for batch in &plan.batches {
-            let slice: Vec<&str> = segmented
-                .get(batch.passage_start as usize..batch.passage_end as usize)
-                .context("Planned passage range is outside the captured chapter")?
-                .iter()
-                .map(|passage| passage.text)
-                .collect();
-            let frozen =
-                translation_evidence::freeze_batch(&lease, &sources, knowledge_allowance, &slice)?;
-            planned_batches.push(
+        let planned_batches = plan
+            .batches
+            .iter()
+            .map(|batch| {
                 PlannedBatch::planned(
                     batch.index,
                     batch.passage_start,
@@ -314,10 +274,8 @@ impl TranslationGenerationManager {
                     batch.estimated_input_tokens,
                     batch.reserved_output_tokens,
                 )
-                .with_knowledge(frozen.knowledge)
-                .with_knowledge_facts(frozen.facts),
-            );
-        }
+            })
+            .collect();
 
         let (attempt, supersedes) = match &prior {
             Some(prior) => (prior.regeneration_attempt()?, Some(prior.id)),
@@ -344,8 +302,6 @@ impl TranslationGenerationManager {
                     self.contexts.segmenter(),
                     segmentation_digest(&segmented),
                 )?,
-                knowledge_selector,
-                knowledge_facts: plan_knowledge,
             },
             Utc::now(),
         )?;
@@ -408,22 +364,11 @@ impl TranslationGenerationManager {
         let segmented = self.contexts.segment(&source_text);
         // The whole resume decision is one call: inputs and partition together, compared by
         // the aggregate over the kind-exhaustive pair. This loop holds no half of the rule.
-        // The selector is part of the work identity: a build that would choose differently must
-        // refuse the resume rather than send a block the plan never saw.
-        let knowledge_selector = operation
-            .translation()?
-            .inputs
-            .knowledge
-            .is_some()
-            .then(|| knowledge_selection::selector_identity(self.contexts.estimator()));
-        // The facts are frozen plan state, not something a resume recomputes; carry the
-        // recorded value so the comparison stays about evidence and partition.
-        let knowledge_facts = operation.translation()?.knowledge_facts;
         let current_work = OperationWork::TranslateChapter(TranslationWork {
             inputs: current,
             partition: Partition::new(self.contexts.segmenter(), segmentation_digest(&segmented))?,
-            knowledge_selector,
-            knowledge_facts,
+            legacy_knowledge_selector: operation.translation()?.legacy_knowledge_selector.clone(),
+            legacy_knowledge_facts: operation.translation()?.legacy_knowledge_facts,
         });
         match operation.resume_verdict(&current_work) {
             ResumeVerdict::Matches => {}
@@ -432,9 +377,6 @@ impl TranslationGenerationManager {
             }
             ResumeVerdict::PartitionChanged => {
                 return Ok(GenerationOutcome::SegmentationChanged { operation });
-            }
-            ResumeVerdict::KnowledgeSelectionChanged => {
-                return Ok(GenerationOutcome::KnowledgeSelectionChanged { operation });
             }
         }
         let instructions = match &operation.translation()?.inputs.instructions {
@@ -463,13 +405,8 @@ impl TranslationGenerationManager {
                 .iter()
                 .map(|passage| passage.text)
                 .collect();
-            let knowledge = match &batch.knowledge {
-                Some(id) => EditorialStore::read_snapshot(edition, id)?,
-                None => String::new(),
-            };
             let messages = self.prompts.messages(&BatchPrompt {
                 instructions: &instructions,
-                knowledge: &knowledge,
                 source_language: manifest.source_language.as_str(),
                 target_language: manifest.target_language.as_str(),
                 previous_accepted: None,
@@ -555,44 +492,6 @@ impl TranslationGenerationManager {
         operation_surface::inspect(edition, id, OperationKind::TranslateChapter, &self.locks)
     }
 
-    /// Save the newest completed generated draft for one chapter as the before version that
-    /// knowledge review compares against. A chapter with no completed attempt has nothing to
-    /// declare, and an older attempt is never chosen silently.
-    pub fn set_knowledge_before_for_chapter(
-        &self,
-        edition: &Path,
-        chapter: ChapterId,
-    ) -> Result<()> {
-        let operation = self
-            .operations(edition)?
-            .into_iter()
-            .find(|operation| {
-                operation.chapter == chapter && operation.status == OperationStatus::Completed
-            })
-            .context("This chapter has no completed generated draft to set as before")?;
-        self.set_knowledge_before(edition, operation.id)
-    }
-
-    pub fn set_knowledge_before(&self, edition: &Path, id: OperationId) -> Result<()> {
-        let operation = self.read(edition, id)?;
-        ensure!(
-            operation.status == OperationStatus::Completed,
-            "Only a completed translation can be set as before"
-        );
-        let source = operation.translation()?.inputs.chapter_source.clone();
-        let text = self.assemble_completed(edition, &operation)?;
-        let lease = EditorialStore::lease(edition)?;
-        let state = lease.load()?.context("Editorial workspace is missing")?;
-        ensure!(
-            state
-                .chapters
-                .iter()
-                .any(|chapter| chapter.id == operation.chapter && chapter.source == source),
-            "The generated draft no longer matches the chapter source"
-        );
-        lease.set_knowledge_before(operation.chapter, source, text)
-    }
-
     pub fn assemble_completed(
         &self,
         edition: &Path,
@@ -672,7 +571,6 @@ impl TranslationGenerationManager {
         workspace: &EditorialWorkspace,
         chapter: ChapterId,
         instructions: Option<SnapshotId>,
-        knowledge: Option<SnapshotId>,
         source_language: &str,
         target_language: &str,
     ) -> Result<Option<TranslationInputs>> {
@@ -701,14 +599,14 @@ impl TranslationGenerationManager {
             // resuming with different inputs. Acceptance history is not generation evidence.
             previous_accepted: None,
             instructions,
-            knowledge,
+            legacy_knowledge: None,
             source_language: Some(source_language.to_owned()),
             target_language: Some(target_language.to_owned()),
         }))
     }
 
-    /// Recompute the evidence a resume must still match. Instructions and knowledge are
-    /// pinned by the plan itself, so only editorial state can drift here.
+    /// Recompute the evidence a resume must still match. Instructions are pinned by the plan
+    /// itself, so only editorial state can drift here.
     fn current_inputs(
         &self,
         edition: &Path,
@@ -721,7 +619,6 @@ impl TranslationGenerationManager {
             &workspace,
             operation.chapter,
             operation.translation()?.inputs.instructions.clone(),
-            operation.translation()?.inputs.knowledge.clone(),
             manifest.source_language.as_str(),
             manifest.target_language.as_str(),
         )

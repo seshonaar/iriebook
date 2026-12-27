@@ -161,7 +161,6 @@ pub enum AssessmentOutcome {
     },
     InputsChanged(ChapterOperation),
     SegmentationChanged(ChapterOperation),
-    KnowledgeSelectionChanged(ChapterOperation),
 }
 
 /// What a reader is allowed to do with a stored report. Only `Applicable` carries findings, and
@@ -214,7 +213,6 @@ impl TranslationAssessmentManager {
             .to_owned();
 
         let sources = translation_evidence::read(edition, &request.source)?;
-        let knowledge_allowance = sources.allowance(request.budget);
         let workspace = self.editorial.open(edition)?;
         let chapter = workspace
             .state
@@ -236,7 +234,6 @@ impl TranslationAssessmentManager {
             chapter_source: &source_text,
             previous_accepted: None,
             neighbours: &[],
-            knowledge_reserve_tokens: knowledge_allowance,
         };
         let mut assembly = self.contexts.assemble_units(&context, &pairing.units())?;
         // Blank lines mark scene breaks; an oversized scene can still be reviewed in
@@ -271,22 +268,6 @@ impl TranslationAssessmentManager {
             }
             Assembly::Fits(plan) => plan,
         };
-        let guidance_tokens = sources.guidance_tokens();
-        if guidance_tokens > knowledge_allowance {
-            return Ok(AssessmentPreview::Refused(ContextRefusal {
-                message: format!(
-                    "Active authorial guidance needs {guidance_tokens} tokens but one batch's \
-                     knowledge allowance is {knowledge_allowance}. Disable knowledge entries or \
-                     choose a model with a larger window; guidance is never shortened silently."
-                ),
-                reason: RefusalReason::KnowledgeExceedsReserve {
-                    knowledge_tokens: guidance_tokens,
-                    allowance_tokens: knowledge_allowance,
-                },
-                summary: plan.summary,
-            }));
-        }
-
         let store = OperationStore::new(edition);
         let lease = store.lease()?;
         let frozen = translation_evidence::freeze(&lease, &sources)?;
@@ -294,24 +275,14 @@ impl TranslationAssessmentManager {
             &workspace,
             request.chapter,
             frozen.instructions,
-            frozen.knowledge,
             manifest.source_language.as_str(),
             manifest.target_language.as_str(),
             &review_language,
         )?;
-        let knowledge_selector = sources.selector(self.contexts.estimator());
-        let mut batches = Vec::with_capacity(plan.batches.len());
-        for batch in &plan.batches {
-            let slice: Vec<&str> = pairing
-                .source
-                .get(batch.passage_start as usize..batch.passage_end as usize)
-                .context("Planned passage range is outside the captured chapter")?
-                .iter()
-                .map(|passage| passage.text)
-                .collect();
-            let frozen =
-                translation_evidence::freeze_batch(&lease, &sources, knowledge_allowance, &slice)?;
-            batches.push(
+        let batches = plan
+            .batches
+            .iter()
+            .map(|batch| {
                 PlannedBatch::planned(
                     batch.index,
                     batch.passage_start,
@@ -323,10 +294,8 @@ impl TranslationAssessmentManager {
                     batch.passage_start,
                     batch.passage_end,
                 ))
-                .with_knowledge(frozen.knowledge)
-                .with_knowledge_facts(frozen.facts),
-            );
-        }
+            })
+            .collect();
 
         let operation = ChapterOperation::assess(
             AssessmentPlan {
@@ -346,7 +315,6 @@ impl TranslationAssessmentManager {
                 batches,
                 estimator: plan.summary.estimator.clone(),
                 partition: Partition::new(pairing.algorithm, segmentation_digest(&pairing.source))?,
-                knowledge_selector,
             },
             Utc::now(),
         )?;
@@ -405,14 +373,10 @@ impl TranslationAssessmentManager {
         else {
             return Ok(AssessmentOutcome::SegmentationChanged(operation));
         };
-        let knowledge_selector = translation_evidence::selector_identity(
-            operation.assessment()?.inputs.knowledge.is_some(),
-            self.contexts.estimator(),
-        );
         let current_work = OperationWork::AssessChapter(AssessmentWork {
             inputs: current,
             partition: Partition::new(algorithm, segmentation_digest(&segmented))?,
-            knowledge_selector,
+            legacy_knowledge_selector: operation.assessment()?.legacy_knowledge_selector.clone(),
         });
         match operation.resume_verdict(&current_work) {
             ResumeVerdict::Matches => {}
@@ -421,9 +385,6 @@ impl TranslationAssessmentManager {
             }
             ResumeVerdict::PartitionChanged => {
                 return Ok(AssessmentOutcome::SegmentationChanged(operation));
-            }
-            ResumeVerdict::KnowledgeSelectionChanged => {
-                return Ok(AssessmentOutcome::KnowledgeSelectionChanged(operation));
             }
         }
 
@@ -466,10 +427,6 @@ impl TranslationAssessmentManager {
                 .iter()
                 .map(|passage| passage.text)
                 .collect();
-            let knowledge = match &batch.knowledge {
-                Some(snapshot) => EditorialStore::read_snapshot(edition, snapshot)?,
-                None => String::new(),
-            };
             let make_request = |range: Range<usize>| TranslationRequest {
                 model: operation.model.model.clone(),
                 messages: assessment_prompt::messages(&AssessmentPrompt {
@@ -477,7 +434,6 @@ impl TranslationAssessmentManager {
                     target_language: &work.inputs.target_language,
                     review_language: &work.inputs.review_language,
                     instructions: &instructions,
-                    knowledge: &knowledge,
                     source: &source_slice[range.clone()],
                     translation: &translation_slice[range],
                 }),
@@ -642,7 +598,6 @@ impl TranslationAssessmentManager {
                 chapter_source: chapter.source.clone(),
                 translation: chapter.working.clone(),
                 instructions: sources.instructions_snapshot(),
-                knowledge: sources.knowledge_snapshot(),
             },
         ))
     }
@@ -789,7 +744,7 @@ impl TranslationAssessmentManager {
                 chapter_source: work.inputs.chapter_source.clone(),
                 translation: work.inputs.translation.clone(),
                 instructions: work.inputs.instructions.clone(),
-                knowledge: work.inputs.knowledge.clone(),
+                legacy_knowledge: work.inputs.legacy_knowledge.clone(),
                 source_language: work.inputs.source_language.clone(),
                 target_language: work.inputs.target_language.clone(),
                 review_language: work.inputs.review_language.clone(),
@@ -811,7 +766,6 @@ impl TranslationAssessmentManager {
         workspace: &EditorialWorkspace,
         chapter: ChapterId,
         instructions: Option<SnapshotId>,
-        knowledge: Option<SnapshotId>,
         source_language: &str,
         target_language: &str,
         review_language: &str,
@@ -827,15 +781,15 @@ impl TranslationAssessmentManager {
             chapter_source: found.source.clone(),
             translation: found.working.clone(),
             instructions,
-            knowledge,
+            legacy_knowledge: None,
             source_language: source_language.to_owned(),
             target_language: target_language.to_owned(),
             review_language: review_language.to_owned(),
         })
     }
 
-    /// Recompute the evidence a resume must still match. Instructions, knowledge and the review
-    /// language are pinned by the plan; editorial state and the manifest can drift.
+    /// Recompute the evidence a resume must still match. Instructions and the review language
+    /// are pinned by the plan; editorial state and the manifest can drift.
     fn current_inputs(
         &self,
         edition: &Path,
@@ -858,7 +812,7 @@ impl TranslationAssessmentManager {
             chapter_source: found.source.clone(),
             translation: found.working.clone(),
             instructions: planned.instructions.clone(),
-            knowledge: planned.knowledge.clone(),
+            legacy_knowledge: None,
             source_language: manifest.source_language.as_str().to_owned(),
             target_language: manifest.target_language.as_str().to_owned(),
             review_language: planned.review_language.clone(),

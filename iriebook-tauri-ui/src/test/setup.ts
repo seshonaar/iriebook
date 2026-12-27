@@ -332,7 +332,7 @@ vi.mock("../bindings", () => ({
     translationConnectionsView: vi.fn(() =>
       Promise.resolve({
         status: "ok" as const,
-        data: { revision: "revision-0", connections: [], roles: { translator: null, assessor: null, knowledge: null } },
+        data: { revision: "revision-0", connections: [], roles: { translator: null, assessor: null } },
       })
     ),
     translationConnectionsUpsert: vi.fn(),
@@ -460,23 +460,6 @@ vi.mock("../bindings", () => ({
       Promise.resolve({ status: "ok" as const, data: { book: null, edition: null } })
     ),
     translationInstructionsSave: vi.fn(),
-    translationKnowledgeView: vi.fn(() =>
-      Promise.resolve({ status: "ok" as const, data: { revision: null, entries: [] } })
-    ),
-    translationKnowledgeAdd: vi.fn(),
-    translationKnowledgeReplace: vi.fn(),
-    translationKnowledgeSetStatus: vi.fn(),
-    translationKnowledgeRemove: vi.fn(),
-    translationKnowledgeRevisionView: vi.fn(() =>
-      Promise.resolve({ status: "ok" as const, data: { chapter: "chapter-1", operations: [], latest: null } })
-    ),
-    translationKnowledgeRevisionStart: vi.fn(),
-    translationKnowledgeRevisionApply: vi.fn(),
-    translationKnowledgeRevisionReconcile: vi.fn(),
-    translationKnowledgeRevisionCancel: vi.fn(),
-    translationKnowledgeImportPreview: vi.fn(),
-    translationKnowledgeImportAdopt: vi.fn(),
-    translationKnowledgeImportCopyInstructions: vi.fn(),
   },
   events: {
     processingUpdateEvent: {
@@ -565,21 +548,6 @@ vi.mock("../bindings", () => ({
       emit: vi.fn(),
     },
     translationSourceUpdateFailedEvent: {
-      listen: vi.fn(() => Promise.resolve(() => {})),
-      once: vi.fn(() => Promise.resolve(() => {})),
-      emit: vi.fn(),
-    },
-    knowledgeRevisionProgressEvent: {
-      listen: vi.fn(() => Promise.resolve(() => {})),
-      once: vi.fn(() => Promise.resolve(() => {})),
-      emit: vi.fn(),
-    },
-    knowledgeRevisionFinishedEvent: {
-      listen: vi.fn(() => Promise.resolve(() => {})),
-      once: vi.fn(() => Promise.resolve(() => {})),
-      emit: vi.fn(),
-    },
-    knowledgeRevisionFailedEvent: {
       listen: vi.fn(() => Promise.resolve(() => {})),
       once: vi.fn(() => Promise.resolve(() => {})),
       emit: vi.fn(),

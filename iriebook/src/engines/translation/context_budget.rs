@@ -91,10 +91,7 @@ impl ContextBudget {
     pub const FALLBACK_CONTEXT_WINDOW: u32 = 128_000;
 
     /// Fixed per-batch protocol cost, independent of window size: role instructions and frame
-    /// scaffolding do not grow with the model. This also owns the fixed label that introduces a
-    /// non-empty knowledge block ("Learned knowledge from this edition..."), which is prompt
-    /// scaffolding rather than selected knowledge: the knowledge reserve bounds the selected
-    /// text alone.
+    /// scaffolding do not grow with the model.
     pub const PROTOCOL_OVERHEAD: u32 = 512;
 
     /// Translation output length relative to the source it translates, in percent.
@@ -140,32 +137,6 @@ impl ContextBudget {
     pub fn for_assessment_window(window: Option<u32>, effort: ReasoningEffort) -> Self {
         const FINDINGS_TO_PAIRED_INPUT_PERCENT: u32 = 50;
         Self::with_output_ratio(window, effort, FINDINGS_TO_PAIRED_INPUT_PERCENT)
-    }
-
-    /// Knowledge review reads the whole chapter source, the accepted translation and the
-    /// before draft in one call, then answers with a compact change set. Its answer does not
-    /// grow with the reading, so the declared window stays usable for input and only a bounded
-    /// answer reserve is withheld.
-    ///
-    /// A proportional output ratio is wrong for this shape: at `medium` effort the reserve is
-    /// mostly reasoning, and deriving the usable window from that reserve shrank a
-    /// million-token connection to a few thousand input tokens, refusing ordinary chapters.
-    pub fn for_knowledge_review_window(window: Option<u32>, effort: ReasoningEffort) -> Self {
-        /// Answer room after reasoning, enough for a chapter's consolidated change set.
-        const ANSWER_TOKENS: u32 = 4_096;
-
-        let declared = window.unwrap_or(Self::FALLBACK_CONTEXT_WINDOW);
-        let answer = ANSWER_TOKENS.min(declared / 4).max(256);
-        let reserved_output = answer
-            .saturating_mul(100)
-            .saturating_div(100 - Self::reasoning_share_percent(effort))
-            .min(declared / 4);
-        Self {
-            context_window: declared,
-            reserved_output,
-            safety_headroom: (declared / 16).clamp(256, 8_192),
-            protocol_overhead: Self::PROTOCOL_OVERHEAD,
-        }
     }
 
     /// Generation sends the accepted translation as reference input. It needs room in the
@@ -328,8 +299,6 @@ pub struct ContextSummary {
     pub available_input: u32,
     pub instructions_tokens: u32,
     pub previous_accepted_tokens: u32,
-    /// Input space the plan reserved for per-batch knowledge. A cap, decided before packing.
-    pub knowledge_reserve_tokens: u32,
     pub passage_count: u32,
     pub included_neighbour_tokens: u32,
     pub omitted_neighbour_count: u32,
@@ -352,16 +321,6 @@ pub enum RefusalReason {
     },
     /// The window leaves no room for context at all.
     WindowTooSmall { context_window: u32, reserved: u32 },
-    /// Required context plus the declared knowledge reserve leaves no room for source.
-    KnowledgeReserveExceedsBudget {
-        required_tokens: u32,
-        available_input: u32,
-    },
-    /// Active guidance alone needs more than one batch's knowledge allowance.
-    KnowledgeExceedsReserve {
-        knowledge_tokens: u32,
-        allowance_tokens: u32,
-    },
     /// The chapter has no translatable passages.
     EmptyChapter,
 }
@@ -388,9 +347,6 @@ pub struct ContextRequest<'a> {
     pub previous_accepted: Option<&'a str>,
     /// Surrounding material, most relevant first. Elastic: included only as it fits.
     pub neighbours: &'a [&'a str],
-    /// Input space reserved for the batch's selected knowledge. Elastic material with a
-    /// declared cap: packing accounts for it before source, so selection can never overflow.
-    pub knowledge_reserve_tokens: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -462,15 +418,8 @@ fn pack_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>], source_limit
         .unwrap_or(0);
     let essential = instructions_tokens.saturating_add(previous_tokens);
 
-    // Knowledge is reserved before neighbours and source so the selector can never be handed
-    // more space than the request has left.
-    let knowledge_reserve = request.knowledge_reserve_tokens;
-    let (selected_neighbours, included_neighbour_tokens) = select_neighbours(
-        request.neighbours,
-        available
-            .saturating_sub(essential)
-            .saturating_sub(knowledge_reserve),
-    );
+    let (selected_neighbours, included_neighbour_tokens) =
+        select_neighbours(request.neighbours, available.saturating_sub(essential));
     let neighbour_tokens = included_neighbour_tokens;
 
     if units.is_empty() {
@@ -506,32 +455,10 @@ fn pack_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>], source_limit
         });
     }
 
-    let with_reserve = per_batch_essential.saturating_add(knowledge_reserve);
-    if with_reserve >= available {
-        return Assembly::Refused(ContextRefusal {
-            message: format!(
-                "Frozen instructions, required baseline and the {knowledge_reserve}-token \
-                 knowledge reserve need {with_reserve} tokens but only {available} fit. Disable \
-                 knowledge entries, shorten the instructions, or choose a model with a larger \
-                 window; nothing is shortened automatically."
-            ),
-            reason: RefusalReason::KnowledgeReserveExceedsBudget {
-                required_tokens: with_reserve,
-                available_input: available,
-            },
-            summary: ContextSummary {
-                included_neighbour_tokens: neighbour_tokens,
-                omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len())
-                    as u32,
-                ..empty_summary(budget, request, units.len() as u32)
-            },
-        });
-    }
-
     // Every accepted batch also pays the protocol overhead, and that cost is part of the
     // available input. Reserving it here is what keeps a plan from being accepted at the
     // input ceiling and then overflowing the answer budget by exactly one protocol header.
-    let fixed_input = with_reserve.saturating_add(budget.protocol_overhead);
+    let fixed_input = per_batch_essential.saturating_add(budget.protocol_overhead);
     let capacity = available.saturating_sub(fixed_input).min(source_limit);
     let preferred_capacity = request
         .preferred_input_tokens
@@ -575,7 +502,7 @@ fn pack_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>], source_limit
                 current_start,
                 unit.index(),
                 current_tokens,
-                with_reserve,
+                per_batch_essential,
                 budget,
             ));
             current_start = unit.index();
@@ -587,7 +514,7 @@ fn pack_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>], source_limit
         current_start,
         units.len() as u32,
         current_tokens,
-        with_reserve,
+        per_batch_essential,
         budget,
     ));
 
@@ -604,7 +531,6 @@ fn pack_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>], source_limit
         available_input: available,
         instructions_tokens,
         previous_accepted_tokens: previous_tokens,
-        knowledge_reserve_tokens: knowledge_reserve,
         passage_count: units.len() as u32,
         included_neighbour_tokens: neighbour_tokens,
         omitted_neighbour_count: (request.neighbours.len() - selected_neighbours.len()) as u32,
@@ -667,7 +593,6 @@ fn empty_summary(
             .filter(|text| !text.trim().is_empty())
             .map(estimate_tokens)
             .unwrap_or(0),
-        knowledge_reserve_tokens: request.knowledge_reserve_tokens,
         passage_count: unit_count,
         included_neighbour_tokens: 0,
         omitted_neighbour_count: request.neighbours.len() as u32,
@@ -697,31 +622,6 @@ fn select_neighbours(neighbours: &[&str], capacity: u32) -> (Vec<usize>, u32) {
 #[cfg(test)]
 mod budget_policy_tests {
     use super::*;
-
-    #[test]
-    fn a_knowledge_review_keeps_the_declared_window_for_input() {
-        for effort in [
-            ReasoningEffort::None,
-            ReasoningEffort::Low,
-            ReasoningEffort::Medium,
-            ReasoningEffort::High,
-        ] {
-            let budget = ContextBudget::for_knowledge_review_window(Some(1_000_000), effort);
-            assert_eq!(budget.context_window, 1_000_000);
-            assert!(
-                budget.available_input() > 900_000,
-                "{effort:?} review left only {} input tokens",
-                budget.available_input()
-            );
-            let answer = budget.reserved_output
-                * (100 - ContextBudget::reasoning_share_percent(effort))
-                / 100;
-            assert!(
-                answer >= 4_000,
-                "{effort:?} review left only {answer} answer tokens"
-            );
-        }
-    }
 
     #[test]
     fn a_declared_window_never_packs_more_input_than_the_output_reservation_can_answer() {

@@ -65,7 +65,7 @@ fn inputs(tag: &str) -> TranslationInputs {
         previous_source: None,
         previous_accepted: None,
         instructions: None,
-        knowledge: None,
+        legacy_knowledge: None,
         source_language: Some("ro".into()),
         target_language: Some("en".into()),
     }
@@ -97,8 +97,6 @@ fn plan(chapter: ChapterId, inputs: TranslationInputs) -> ChapterOperation {
             ],
             estimator: "utf8_bytes/3_round_up".into(),
             partition: Partition::new("blank_line_paragraphs/v1", "sha256:fixture").unwrap(),
-            knowledge_selector: None,
-            knowledge_facts: None,
         },
         chrono::Utc::now(),
     )
@@ -367,8 +365,6 @@ fn explicit_regeneration_retains_the_previous_attempt() {
             batches: vec![PlannedBatch::planned(0, 0, 4, 120, 400)],
             estimator: done.estimator.clone(),
             partition: done.translation().unwrap().partition.clone(),
-            knowledge_selector: None,
-            knowledge_facts: None,
         },
         chrono::Utc::now(),
     )

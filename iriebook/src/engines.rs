@@ -107,8 +107,6 @@ pub mod translation {
     pub mod generation_assembly;
     pub mod generation_validation;
     pub mod guidance;
-    pub mod knowledge_revision_prompt;
-    pub mod knowledge_selection;
     pub mod packing;
     pub mod prompt_assembly;
     pub mod protocol;

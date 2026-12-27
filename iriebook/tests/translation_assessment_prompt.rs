@@ -9,7 +9,6 @@ fn prompt<'a>(source: &'a [&'a str], translation: &'a [&'a str]) -> AssessmentPr
         target_language: "en",
         review_language: "en",
         instructions: "",
-        knowledge: "",
         source,
         translation,
     }

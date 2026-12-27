@@ -163,16 +163,9 @@ impl TranslationAutoService {
             });
         }
         if !accept {
-            let message = self
-                .generation
-                .set_knowledge_before(book_path, &id.to_string())
-                .err()
-                .map(|error| {
-                    format!("Draft saved, but the before version was not recorded: {error:#}")
-                });
             return Ok(ApplyOutcome::Applied {
                 accepted: false,
-                message,
+                message: None,
             });
         }
         let settlement =

@@ -174,9 +174,9 @@ describe("assessment apply in the mounted editor", () => {
     const secondStart = appliedText.indexOf("Three.");
     const span = (id: string, findingId: string, start: number, end: number, detail: string): OverlaySpan => ({
       id, side: "translation", kind: "finding", start, end, snapshot_id: "snapshot", detail,
-      suggested_text: null, finding_id: findingId, knowledge_id: null, category: "phrasing",
+      suggested_text: null, finding_id: findingId, category: "phrasing",
       severity: "minor", target: id === "finding:first" ? "The lantern burned low." : "Three.",
-      applicability: "ready", source_term: null, preferred: null,
+      applicability: "ready",
       change_id: null, action: null, target_state: null,
     });
     let applied = false;
@@ -283,9 +283,9 @@ describe("assessment apply in the mounted editor", () => {
     const secondStart = text.indexOf("Three.");
     const span = (id: string, findingId: string, start: number, end: number, detail: string): OverlaySpan => ({
       id, side: "translation", kind: "finding", start, end, snapshot_id: "snapshot", detail,
-      suggested_text: null, finding_id: findingId, knowledge_id: null, category: "phrasing",
+      suggested_text: null, finding_id: findingId, category: "phrasing",
       severity: "minor", target: id === "finding:first" ? "The lantern burned low." : "Three.",
-      applicability: "ready", source_term: null, preferred: null,
+      applicability: "ready",
       change_id: null, action: null, target_state: null,
     });
     const firstFinding = {
@@ -347,8 +347,8 @@ describe("assessment apply in the mounted editor", () => {
     const first: OverlaySpan = {
       id: "finding:first", side: "translation", kind: "finding", start: 0, end: 3,
       snapshot_id: "snapshot-current", detail: "An earlier finding", suggested_text: null,
-      finding_id: "first", knowledge_id: null, category: "phrasing", severity: "minor",
-      target: "One", applicability: "no-suggestion", source_term: null, preferred: null,
+      finding_id: "first", category: "phrasing", severity: "minor",
+      target: "One", applicability: "no-suggestion",
       change_id: null, action: null, target_state: null,
     };
     vi.mocked(commands.translationOverlays).mockResolvedValue({

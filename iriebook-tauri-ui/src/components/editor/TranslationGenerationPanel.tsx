@@ -116,15 +116,8 @@ export function TranslationGenerationPanel({
                   <dt>{t("translation.generation.batches")}</dt><dd>{generation.preview.summary.batch_count}</dd>
                   <dt>{t("translation.generation.availableInput")}</dt><dd>{generation.preview.summary.available_input}</dd>
                   <dt>{t("translation.generation.estimator")}</dt><dd>{generation.preview.summary.estimator}</dd>
-                  <dt>{t("translation.generation.knowledge.protocolOverhead")}</dt><dd>{generation.preview.summary.protocol_overhead}</dd>
+                  <dt>{t("translation.generation.protocolOverhead")}</dt><dd>{generation.preview.summary.protocol_overhead}</dd>
                 </dl>
-                {view?.knowledge && (
-                  <dl aria-label={t("translation.generation.knowledge.title")} data-testid="knowledge-disclosure" className="mt-2 grid grid-cols-2 gap-1 text-xs">
-                    <dt>{t("translation.generation.knowledge.reserve")}</dt><dd>{view.knowledge.allowance_tokens}</dd>
-                    <dt>{t("translation.generation.knowledge.guidanceEntries")}</dt><dd>{view.knowledge.guidance_entries}</dd>
-                    <dt>{t("translation.generation.knowledge.activeTerminology")}</dt><dd>{view.knowledge.active_terminology}</dd>
-                  </dl>
-                )}
               </details>
             </section>
           )}
@@ -149,14 +142,6 @@ export function TranslationGenerationPanel({
                   {view.batches.map(batch => (
                     <li key={batch.index} data-testid={`batch-${batch.index}`} data-batch-state={batch.state}>
                       {batch.index + 1}: {t(`translation.generation.batchState.${batch.state}`)}
-                      {batch.knowledge && <span data-testid={`batch-knowledge-${batch.index}`}>
-                        {" · "}{t("translation.generation.knowledge.batch", {
-                          selected: batch.knowledge.selected_tokens,
-                          included: batch.knowledge.terminology_included,
-                          omitted: batch.knowledge.terminology_omitted,
-                          irrelevant: batch.knowledge.terminology_irrelevant,
-                        })}
-                      </span>}
                     </li>
                   ))}
                 </ul>

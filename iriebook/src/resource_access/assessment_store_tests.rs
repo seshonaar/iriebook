@@ -28,7 +28,7 @@ fn provenance(operation: OperationId) -> AssessmentProvenance {
         chapter_source: SnapshotId::for_text("source"),
         translation: SnapshotId::for_text("translation"),
         instructions: None,
-        knowledge: None,
+        legacy_knowledge: None,
         source_language: "ro".into(),
         target_language: "en".into(),
         review_language: "en".into(),

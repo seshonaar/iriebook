@@ -70,7 +70,6 @@ pub struct ConnectionView {
 pub struct RoleSelectionView {
     pub translator: Option<String>,
     pub assessor: Option<String>,
-    pub knowledge: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -171,7 +170,6 @@ fn view(
         roles: RoleSelectionView {
             translator: settings.roles.translator.map(|id| id.to_string()),
             assessor: settings.roles.assessor.map(|id| id.to_string()),
-            knowledge: settings.roles.knowledge.map(|id| id.to_string()),
         },
     })
 }
@@ -441,7 +439,6 @@ pub fn set_role(
         match role {
             "translator" => settings.roles.translator = id,
             "assessor" => settings.roles.assessor = id,
-            "knowledge" => settings.roles.knowledge = id,
             other => anyhow::bail!("Unknown role: {other}"),
         }
         Ok(())

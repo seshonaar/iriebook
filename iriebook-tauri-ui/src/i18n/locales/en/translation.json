@@ -48,8 +48,7 @@
     "noRole": "Not assigned",
     "role": {
       "translator": "Translator",
-      "assessor": "Assessor",
-      "knowledge": "Knowledge"
+      "assessor": "Assessor"
     },
     "kind": {
       "open_router": "OpenRouter",
@@ -81,8 +80,7 @@
     },
     "missing": {
       "translate": "No translator connection is assigned yet.",
-      "assess": "No assessor connection is assigned yet.",
-      "knowledge": "No knowledge connection is assigned yet."
+      "assess": "No assessor connection is assigned yet."
     }
   },
   "structureValidation": {
@@ -148,8 +146,7 @@
     "changed": {
       "chapter_source": "chapter source",
       "translation": "working translation",
-      "instructions": "manual instructions",
-      "knowledge": "knowledge"
+      "instructions": "manual instructions"
     },
     "verdict": {
       "acceptable": "Acceptable",
@@ -213,7 +210,6 @@
       "needs_acknowledgement": "Waiting for acknowledgement",
       "inputs_changed": "The chapter changed since this assessment was planned",
       "segmentation_changed": "The chapter is divided differently now",
-      "knowledge_selection_changed": "This build would select knowledge differently; assess again",
       "already_finished": "This assessment is already finished"
     },
     "unaligned": "Could not align this chapter for review: {{source}} source blocks and {{translation}} translation blocks, with different numbers of nonblank lines. Check for paragraphs that were split, merged, added, or removed.",
@@ -224,9 +220,7 @@
       "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window.",
       "passage_exceeds_budget": "A paired passage exceeds the review batch budget.",
       "window_too_small": "The connection's context window leaves no room for the chapter.",
-      "empty_chapter": "This chapter has no translatable text.",
-      "knowledge_reserve_exceeds_budget": "Knowledge reserve leaves no room for the chapter.",
-      "knowledge_exceeds_reserve": "Active guidance needs more room than one batch allows for knowledge."
+      "empty_chapter": "This chapter has no translatable text."
     },
     "uninterpretable": {
       "missing_operation": "The assessment operation is missing; this report cannot be read as findings.",
@@ -341,14 +335,6 @@
     "batches": "Batches",
     "availableInput": "Available input tokens",
     "estimator": "Estimator",
-    "knowledge": {
-      "title": "Knowledge selection",
-      "reserve": "Knowledge reserve per batch",
-      "guidanceEntries": "Active guidance entries",
-      "activeTerminology": "Active terminology",
-      "protocolOverhead": "Protocol overhead (includes the knowledge label)",
-      "batch": "knowledge: {{selected}} tokens, {{included}} terms used, {{omitted}} out of room, {{irrelevant}} not in this batch"
-    },
     "provider": "Provider",
     "model": "Model",
     "modelHint": "Leave empty to use the recommended model",
@@ -364,9 +350,7 @@
       "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window. Reduce them or use a connection with a larger window.",
       "passage_exceeds_budget": "One paragraph cannot fit a single batch. Split the paragraph in the source.",
       "window_too_small": "The connection's context window leaves no room for the chapter.",
-      "empty_chapter": "This chapter has no translatable text.",
-      "knowledge_reserve_exceeds_budget": "The instructions, required baseline and knowledge reserve leave no room for the chapter. Disable knowledge entries, reduce the instructions, or use a connection with a larger window.",
-      "knowledge_exceeds_reserve": "The active authorial guidance needs more room than one batch allows for knowledge. Disable knowledge entries or use a connection with a larger window."
+      "empty_chapter": "This chapter has no translatable text."
     },
     "state": {
       "planned": "Planned",
@@ -379,7 +363,6 @@
       "needs_acknowledgement": "Waiting for acknowledgement",
       "inputs_changed": "The chapter changed since this plan was made",
       "segmentation_changed": "The chapter is divided differently now",
-      "knowledge_selection_changed": "This build would select knowledge differently; plan a new attempt",
       "already_finished": "This attempt is already finished"
     },
     "batchState": {
@@ -390,7 +373,8 @@
       "rejected": "rejected (output kept)",
       "outcome_unknown": "outcome unknown",
       "cancelled": "stopped"
-    }
+    },
+    "protocolOverhead": "Protocol overhead"
   },
   "sourceUpdate": {
     "title": "Source freshness",
@@ -455,12 +439,6 @@
       "outcome_unknown": "outcome unknown",
       "cancelled": "stopped"
     },
-    "knowledge": {
-      "title": "Knowledge selection",
-      "reserve": "Knowledge reserve per batch",
-      "guidanceEntries": "Active guidance entries",
-      "activeTerminology": "Active terminology"
-    },
     "unknown": "Unacknowledged batches",
     "unknownExplanation": "Batches {{batches}} were dispatched and their outcome is unknown. They may already have run and been billed. Acknowledge them before resuming.",
     "acknowledge": "I understand these may have been billed",
@@ -475,14 +453,12 @@
       "needs_acknowledgement": "Waiting for acknowledgement",
       "inputs_changed": "The chapter changed since this plan was made",
       "partition_changed": "The source changes are divided differently now",
-      "knowledge_selection_changed": "This build would select knowledge differently; plan a new attempt",
       "already_finished": "This attempt is already finished",
       "refused": "Planning refused"
     },
     "reason": {
       "essential_context_exceeds_budget": "The instructions and required baseline alone exceed the context window. Reduce them or use a connection with a larger window.",
-      "change_exceeds_budget": "One source change cannot fit a single batch. Split the changed region in the source.",
-      "knowledge_selection_exceeds_allowance": "The active authorial guidance needs more room than one batch allows for knowledge. Disable knowledge entries or use a connection with a larger window."
+      "change_exceeds_budget": "One source change cannot fit a single batch. Split the changed region in the source."
     },
     "action": {
       "insert_before": "Insert before",

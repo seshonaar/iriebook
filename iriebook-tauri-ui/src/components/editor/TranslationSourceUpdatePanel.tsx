@@ -420,13 +420,6 @@ export function TranslationSourceUpdatePanel({
                 </span>
               </p>
               <p data-testid="source-update-attempt">{t("translation.sourceUpdate.attemptNumber", { attempt: view.attempt })}</p>
-              {view.knowledge && (
-                <dl aria-label={t("translation.sourceUpdate.knowledge.title")} data-testid="source-knowledge-disclosure" className="grid grid-cols-2 gap-1">
-                  <dt>{t("translation.sourceUpdate.knowledge.reserve")}</dt><dd>{view.knowledge.allowance_tokens}</dd>
-                  <dt>{t("translation.sourceUpdate.knowledge.guidanceEntries")}</dt><dd>{view.knowledge.guidance_entries}</dd>
-                  <dt>{t("translation.sourceUpdate.knowledge.activeTerminology")}</dt><dd>{view.knowledge.active_terminology}</dd>
-                </dl>
-              )}
               <ul aria-label={t("translation.sourceUpdate.batchList")} className="flex flex-wrap gap-2">
                 {view.batches.map(batch => (
                   <li key={batch.index} data-testid={`source-batch-${batch.index}`} data-batch-state={batch.state}>

@@ -364,7 +364,7 @@ export function TranslationConnectionsSettings() {
       <fieldset className="flex flex-col gap-3 rounded-lg border bg-muted/10 p-4">
         <legend className="px-1 text-sm font-semibold">{t("translation.connections.roles")}</legend>
         <div className="grid gap-3 sm:grid-cols-3">
-          {(["translator", "assessor", "knowledge"] as const).map(role => (
+          {(["translator", "assessor"] as const).map(role => (
             <label key={role} className={fieldClass}>
               {t(`translation.connections.role.${role}`)}
               <select

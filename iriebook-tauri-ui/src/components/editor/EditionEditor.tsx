@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   ArrowRight,
-  BookmarkPlus,
   CheckCircle2,
   FileSearch,
   History,
@@ -28,8 +27,7 @@ import { EditorialSourceAdoption } from "./EditorialSourceAdoption";
 import { TranslationGenerationPanel } from "./TranslationGenerationPanel";
 import { AutoTranslationPanel } from "./AutoTranslationPanel";
 import { TranslationSourceUpdatePanel } from "./TranslationSourceUpdatePanel";
-import { TranslationKnowledgePanel } from "./TranslationKnowledgePanel";
-import { TranslationKnowledgeRevision } from "./TranslationKnowledgeRevision";
+import { TranslationInstructionsPanel } from "./TranslationInstructionsPanel";
 import { TranslationAssessmentPanel, type AssessmentNavigationTarget, type TranslationAssessmentActions } from "./TranslationAssessmentPanel";
 import { ReviewConnectionSelector } from "./ReviewConnectionSelector";
 import { StructureValidationPanel, type StructureValidationActions } from "./StructureValidationPanel";
@@ -50,7 +48,6 @@ import { toast } from "sonner";
 import { useTranslationOverlays } from "../../hooks/useTranslationOverlays";
 import { useTranslationAuto } from "../../hooks/useTranslationAuto";
 import { useTranslationConnections } from "../../hooks/useTranslationConnections";
-import { isKnowledgeRevisionFinished, knowledgeReviewForAcceptance, useKnowledgeRevision } from "../../hooks/useKnowledgeRevision";
 import { overlayLabel } from "./overlayText";
 import { useManuscriptFontSize, useManuscriptTheme, useScrollSync } from "./manuscriptPreferences";
 import { syncMarkdownScroll } from "./markdownScrollSync";
@@ -81,7 +78,7 @@ export interface EditionEditorActions {
   openAutoTranslation: () => void;
 }
 
-type ToolTab = "translate" | "assess" | "knowledge" | "source";
+type ToolTab = "translate" | "assess" | "instructions" | "source";
 type ChapterTab = "manuscript" | "tools";
 type ChapterPresentation = "retired" | "retained" | "pending" | "edited" | "accepted" | "draft";
 
@@ -165,11 +162,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     }
   };
   const [autoRunning, setAutoRunning] = useState(false);
-  const [beforeState, setBeforeState] = useState<{ chapterId: string; status: "saving" | "saved" } | null>(null);
   const [draftConfirmOpen, setDraftConfirmOpen] = useState(false);
-  const [beforeError, setBeforeError] = useState<string | null>(null);
-  const [knowledgePanel, setKnowledgePanel] = useState<{ acceptance: string; open: boolean } | null>(null);
-  const [skippedKnowledge, setSkippedKnowledge] = useState<string | null>(null);
   const autoReloadedRun = useRef<{ id: string; reload: Promise<void> } | null>(null);
   const draftRequestedFor = useRef<string | null>(null);
   const draftRef = useRef<HTMLButtonElement>(null);
@@ -189,8 +182,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     openAutoTranslation: () => setAutoTranslationOpen(true),
   }), []);
   const acceptRef = useRef<HTMLButtonElement | null>(null);
-  const knowledgeActionRef = useRef<HTMLButtonElement>(null);
-  const knowledgePanelRef = useRef<HTMLDivElement>(null);
   const translationPaneRef = useRef<HTMLDivElement>(null);
   const sourceScroller = useRef<HTMLElement | null>(null);
   const translationScroller = useRef<HTMLElement | null>(null);
@@ -234,8 +225,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   const presentation = chapter ? chapterPresentation(chapter, pendingHere) : "draft";
   const hasText = currentText.trim().length > 0;
   const isAccepted = chapter?.accepted && !chapter.edited_since_acceptance && !pendingHere;
-  const latestAcceptance = chapter?.acceptances[chapter.acceptances.length - 1]?.id ?? null;
-  const acceptance = isAccepted && !isMetadata ? latestAcceptance : null;
   const hasLibrary = Boolean(libraryPath);
   const canReviewWithAi = hasLibrary && !isMetadata && hasText && !isAccepted && !chapter?.retired;
   // The header review selector and the tools-tab role hints share one settings view.
@@ -246,12 +235,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
   );
   const requiredRole = toolTab === "translate" ? "translator"
     : toolTab === "assess" ? "assessor"
-      : toolTab === "knowledge" ? "knowledge"
-        : null;
+      : null;
   const roleMissing = requiredRole !== null && connections.view !== null
     && connections.view.roles[requiredRole] === null;
-  const currentAcceptance = useRef(acceptance);
-  currentAcceptance.current = acceptance;
   const previousChapter = chapterIndex > 0 ? editor.view?.chapters[chapterIndex - 1] : undefined;
   const nextChapter = chapterIndex >= 0 ? editor.view?.chapters[chapterIndex + 1] : undefined;
   const overlays = useTranslationOverlays(
@@ -343,7 +329,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
       data-overlay-start={overlayDetail.start} data-overlay-end={overlayDetail.end}
       data-overlay-offset-unit="utf16"
       data-finding-id={overlayDetail.finding_id ?? undefined}
-      data-knowledge-id={overlayDetail.knowledge_id ?? undefined}
       className={cn("min-w-0 break-words rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-sm",
         selectedFinding && "mx-2 mt-2 max-h-[25dvh] shrink-0 overflow-y-auto text-base leading-relaxed")}>
       <p className="text-sm font-medium">{overlayLabel(overlayDetail, t)}</p>
@@ -463,30 +448,13 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     </Button>
   );
   const actionDisabled = editor.busy || editor.needsReconnect || durablePaused || !attached;
-  const beforeSaved = chapter !== undefined && beforeState?.chapterId === chapter.id && beforeState.status === "saved";
   const chapterAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && chapter), editor.view?.revision ?? "", { kind: "chapter_draft", chapter: chapter?.id ?? "" });
   const bookAuto = useTranslationAuto(bookPath, libraryPath ?? "", Boolean(active && attached && libraryPath && editor.view), editor.view?.revision ?? "", { kind: "book" });
   const draftRunning = chapterAuto.running || chapterAuto.busy || bookAuto.running || bookAuto.busy;
   const draftChapterHasText = (chapter?.text ?? "").trim().length > 0;
-  const knowledgeToolsOpen = chapterTab === "tools" && toolTab === "knowledge";
-  const knowledge = useKnowledgeRevision(bookPath, libraryPath ?? "", chapter?.id ?? "",
-    active && hasLibrary && attached && !isMetadata && !editor.needsReconnect && (Boolean(acceptance) || knowledgeToolsOpen),
-    () => void overlays.reload());
-  const knowledgeReview = knowledgeReviewForAcceptance(knowledge.view, chapter?.id ?? "", acceptance);
-  const navigationDisabled = actionDisabled || editor.pending || draftRunning || knowledge.busy;
-  const knowledgeMounted = acceptance !== null && knowledgePanel?.acceptance === acceptance;
-  const knowledgeOpen = knowledgeMounted && knowledgePanel?.open === true;
-  const knowledgeRecord = knowledgeReview.record;
-  const knowledgeReady = knowledgeRecord?.can_review || knowledgeRecord?.status === "applying";
-  const knowledgeDone = Boolean(isAccepted && (!hasLibrary || isKnowledgeRevisionFinished(knowledgeRecord)
-    || (acceptance !== null && skippedKnowledge === acceptance)));
-  const emptyKnowledge = knowledgeRecord?.can_review && knowledgeRecord.changes.length === 0;
-  const nextStepAvailable = knowledgeDone || emptyKnowledge;
-  // The onward action belongs in the chapter header ribbon as a first-class action; never
-  // buried in the knowledge panel where a long review can push it out of view.
-  const canSkipKnowledge = !emptyKnowledge || knowledge.error || knowledge.approval?.state === "conflict"
-    || knowledge.approval?.state === "needs_reconciliation";
-  const workflowStep = chapter?.retired ? 0 : !hasText ? 1 : !isAccepted ? 2 : knowledgeDone ? 5 : 4;
+  const instructionsToolsOpen = chapterTab === "tools" && toolTab === "instructions";
+  const navigationDisabled = actionDisabled || editor.pending || draftRunning;
+  const workflowStep = chapter?.retired ? 0 : !hasText ? 1 : !isAccepted ? 2 : 4;
   const startDraft = async () => {
     if (!chapter) return;
     setChapterTab("manuscript");
@@ -502,19 +470,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     }
     await startDraft();
   };
-  const setDraftAsBefore = async () => {
-    if (!chapter) return;
-    setBeforeError(null);
-    setBeforeState({ chapterId: chapter.id, status: "saving" });
-    try {
-      const result = await commands.translationGenerationSetKnowledgeBefore(bookPath, chapter.id);
-      if (result.status === "error") throw new Error(result.error);
-      setBeforeState({ chapterId: chapter.id, status: "saved" });
-    } catch (error) {
-      setBeforeState(null);
-      setBeforeError(String(error));
-    }
-  };
   const manuscriptEditorClassName = cn(
     "manuscript-editor min-h-0 flex-1 rounded-none border-0 [--markdown-editor-min-height:0px]",
     manuscriptTheme === "old-book" && "manuscript-old-book",
@@ -528,16 +483,15 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
         : chapter?.edited_since_acceptance
           ? t("editor.workflow.edited")
           : isAccepted
-            ? t(knowledgeDone ? "editor.workflow.done" : "editor.workflow.accepted")
+            ? t("editor.workflow.done")
             : t(hasLibrary ? "editor.workflow.draft" : "editor.workflow.draftManual");
   const workflow = [
     { key: "translate", label: t("editor.workflow.translate") },
     { key: "review", label: t("editor.workflow.review") },
     { key: "accept", label: t("editor.workflow.accept") },
-    ...(hasLibrary ? [{ key: "knowledge", label: t("editor.workflow.knowledge") }] : []),
   ];
+  const nextStepAvailable = Boolean(!chapter?.retired && isAccepted && hasLibrary && nextChapter);
   const reviewTranslation = () => {
-    setKnowledgePanel(previous => previous && { ...previous, open: false });
     setChapterTab("manuscript");
     requestAnimationFrame(focusTranslation);
   };
@@ -547,29 +501,12 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
     assessmentActions.current?.start();
     requestAnimationFrame(() => assessTabRef.current?.focus());
   };
-  const showKnowledge = () => {
-    if (!acceptance) return;
-    setKnowledgePanel({ acceptance, open: true });
-    setChapterTab("manuscript");
-    requestAnimationFrame(() => knowledgePanelRef.current?.focus());
-  };
   const nextInWorkflow = () => {
-    setKnowledgePanel(null);
     if (nextChapter) {
       selectChapter(nextChapter.id);
       setChapterTab("manuscript");
       requestAnimationFrame(() => manuscriptTabRef.current?.focus());
-    } else if (acceptance) {
-      setSkippedKnowledge(acceptance);
     }
-  };
-  const finishAndContinue = async () => {
-    if (emptyKnowledge && knowledgeRecord) {
-      showKnowledge();
-      const result = await knowledge.apply(knowledgeRecord.operation, []);
-      if (!isKnowledgeRevisionFinished(result?.record) || currentAcceptance.current !== acceptance) return;
-    }
-    nextInWorkflow();
   };
   const openWorkflowStep = (key: string) => {
     switch (key) {
@@ -577,13 +514,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
       case "accept":
         if (acceptRef.current) acceptRef.current.focus();
         else reviewTranslation();
-        break;
-      case "knowledge":
-        if (knowledgeReview.record || knowledgeReview.running) showKnowledge();
-        else {
-          setSkippedKnowledge(null);
-          requestAnimationFrame(() => knowledgeActionRef.current?.focus());
-        }
         break;
       default: reviewTranslation();
     }
@@ -886,10 +816,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                   <Button type="button" size="sm" variant="outline" disabled={actionDisabled || draftRunning} onClick={() => void editor.write({ type: "save" })}>
                     <Save />{t("editor.save")}
                   </Button>
-                  {beforeSaved && <span role="status" data-testid="editor-before-saved" className="text-xs font-medium text-status-blue">
-                    {t("editor.beforeSaved")}
-                  </span>}
-                  {beforeError && <p role="alert" className="w-full text-sm text-destructive">{beforeError}</p>}
                   {canReviewWithAi && (
                     <>
                       <Button type="button" size="sm" variant="outline" disabled={navigationDisabled} onClick={reviewWithAi}>
@@ -912,31 +838,10 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                       <CheckCircle2 />{t(chapter.acceptances.length ? "editor.workflow.acceptChanges" : "editor.accept")}
                     </Button>
                   )}
-                  {!chapter.retired && acceptance && hasLibrary && !knowledgeDone && (
-                    <>
-                      {!emptyKnowledge && (!knowledgeReady || !knowledgeOpen || chapterTab !== "manuscript") && (
-                        <Button ref={knowledgeActionRef} type="button" size="sm"
-                          disabled={actionDisabled || knowledge.busy || draftRunning}
-                          onClick={() => {
-                            showKnowledge();
-                            if (!knowledgeReady && !knowledgeReview.running) void knowledge.start(acceptance);
-                          }}>
-                          {t(knowledgeReview.running ? "editor.workflow.generatingKnowledge"
-                            : knowledgeReady ? "editor.workflow.reviewKnowledge"
-                            : knowledgeReview.operation?.status === "incomplete" ? "editor.workflow.resumeKnowledge"
-                            : "editor.workflow.generateKnowledge")}
-                        </Button>
-                      )}
-                      {canSkipKnowledge && <Button type="button" size="sm" variant="ghost"
-                        disabled={navigationDisabled} onClick={nextInWorkflow}>
-                        {t(nextChapter ? "editor.workflow.skipToNextChapter" : "editor.workflow.skipKnowledge")}
-                      </Button>}
-                    </>
-                  )}
-                  {!chapter.retired && nextStepAvailable && (
-                    <Button type="button" size="sm" disabled={navigationDisabled} onClick={() => void finishAndContinue()}>
-                      {t(nextChapter ? "editor.workflow.nextChapter" : "editor.workflow.finishKnowledge")}
-                      {nextChapter && <ArrowRight aria-hidden="true" />}
+                  {nextStepAvailable && (
+                    <Button type="button" size="sm" disabled={navigationDisabled} onClick={nextInWorkflow}>
+                      {t("editor.workflow.nextChapter")}
+                      <ArrowRight aria-hidden="true" />
                     </Button>
                   )}
                   {(chapterAuto.error ?? bookAuto.error) && <p role="alert" data-testid="draft-error" className="w-full text-sm text-destructive">{chapterAuto.error ?? bookAuto.error}</p>}
@@ -948,13 +853,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-64">
-                      {!isMetadata && (
-                        <DropdownMenuItem disabled={actionDisabled || beforeState?.status === "saving"}
-                          title={t("editor.setBeforeHint")} onSelect={() => void setDraftAsBefore()}>
-                          <BookmarkPlus aria-hidden="true" />
-                          {t("editor.setBefore")}
-                        </DropdownMenuItem>
-                      )}
                       {isMetadata ? (
                         <DropdownMenuItem disabled={actionDisabled || editor.pending} onSelect={() => void requestMetadataRefresh()}>
                           <RefreshCw aria-hidden="true" />
@@ -1004,8 +902,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                           data-workflow-step={step.key}
                           onClick={() => openWorkflowStep(step.key)}
                           disabled={(step.key === "accept" && actionDisabled)
-                            || (step.key === "translate" && (!hasLibrary || chapter.retired))
-                            || (step.key === "knowledge" && (!acceptance || chapter.retired))}
+                            || (step.key === "translate" && (!hasLibrary || chapter.retired))}
                           className={cn(
                             "flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-60",
                             current ? "bg-status-blue/10 text-status-blue" : "text-muted-foreground",
@@ -1038,20 +935,6 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
               className={cn("mt-0 flex min-h-0 min-w-0 flex-1 flex-col gap-3", fullscreen && "min-h-72")}>
               {overlays.error && <p role="alert" className="text-destructive">{overlays.error}</p>}
               {!selectedFinding && overlayExplanation}
-
-              {knowledgeMounted && !chapter.retired && (
-                <div key={acceptance} ref={knowledgePanelRef} tabIndex={-1} hidden={!knowledgeOpen}
-                  data-testid="knowledge-flow-panel"
-                  className={cn("native-actions shrink-0", fullscreen && "max-h-[42dvh] overflow-y-auto")}>
-                  <div className="mb-2 flex flex-wrap gap-2">
-                    <Button type="button" size="sm" variant="outline" onClick={reviewTranslation}>
-                      <ArrowLeft aria-hidden="true" />{t("editor.workflow.backToTranslation")}
-                    </Button>
-                  </div>
-                  <TranslationKnowledgeRevision revision={knowledge} chapter={chapter.id} acceptance={acceptance}
-                    guided disabled={actionDisabled || draftRunning} />
-                </div>
-              )}
 
               <div className="min-h-0 flex-1">
                 {editor.view.chapters.map(item => (
@@ -1095,7 +978,7 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                 <TabsList aria-label={t("editor.chapterTools")} className="flex h-auto w-fit max-w-full flex-wrap justify-start gap-1">
                   <TabsTrigger value="translate" className="whitespace-normal px-2">{t("editor.toolsTab.translate")}</TabsTrigger>
                   {hasLibrary && <TabsTrigger ref={assessTabRef} value="assess" className="whitespace-normal px-2">{t("editor.toolsTab.assess")}</TabsTrigger>}
-                  {hasLibrary && <TabsTrigger value="knowledge" className="whitespace-normal px-2">{t("editor.toolsTab.knowledge")}</TabsTrigger>}
+                  {hasLibrary && <TabsTrigger value="instructions" className="whitespace-normal px-2">{t("editor.toolsTab.instructions")}</TabsTrigger>}
                   {hasLibrary && <TabsTrigger value="source" className="whitespace-normal px-2">{t("editor.toolsTab.source")}</TabsTrigger>}
                 </TabsList>
                 {roleMissing && onOpenTranslationSettings && (
@@ -1150,13 +1033,9 @@ export function EditionEditor({ ref, bookPath, active, libraryPath, attached = t
                   </TabsContent>
                 )}
                 {hasLibrary && (
-                  <TabsContent forceMount value="knowledge" className="native-actions mt-4 data-[state=inactive]:hidden">
-                    <TranslationKnowledgePanel bookPath={bookPath} libraryPath={libraryPath!}
-                      chapterReview={knowledgeToolsOpen && (
-                        <TranslationKnowledgeRevision revision={knowledge} chapter={chapter.id}
-                          acceptance={latestAcceptance} disabled={actionDisabled || draftRunning} />
-                      )}
-                      active={active && knowledgeToolsOpen}
+                  <TabsContent forceMount value="instructions" className="native-actions mt-4 data-[state=inactive]:hidden">
+                    <TranslationInstructionsPanel bookPath={bookPath} libraryPath={libraryPath!}
+                      active={active && instructionsToolsOpen}
                       attached={attached && !editor.needsReconnect && !durablePaused}
                       onChanged={() => void overlays.reload()} />
                   </TabsContent>

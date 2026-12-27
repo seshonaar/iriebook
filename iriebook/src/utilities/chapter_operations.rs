@@ -7,8 +7,8 @@
 //! The spine — identity, revision, lifecycle, batch outcomes, acknowledgement, supersession
 //! and resume matching — is shared by every kind of AI work a chapter can undergo. What
 //! differs per kind is the evidence the work was planned against (`OperationWork`), because
-//! that is the part whose reasons for change differ. Translation arrived first; assessment
-//! and knowledge revision join it in M4 without copying this lifecycle.
+//! that is the part whose reasons for change differ. Translation, assessment and source
+//! update are active kinds; retired knowledge-revision records remain decodable only.
 
 use crate::utilities::{
     editorial::SnapshotId,
@@ -34,8 +34,8 @@ use uuid::Uuid;
 /// `High` would make every pre-existing plan demand reasoning its reservation never budgeted, and
 /// the failure would be a paid truncation rather than a schema error.
 ///
-/// Version 2 (M4.1) makes the record kind-tagged so assessment and knowledge revision can share
-/// the lifecycle. `passage_start`/`passage_end` became a typed `BatchScope`, and the translation
+/// Version 2 (M4.1) makes the record kind-tagged so translation, assessment and source
+/// update share the lifecycle. `passage_start`/`passage_end` became a typed `BatchScope`, and the translation
 /// inputs and segmentation identity moved into `OperationWork`. Version 1 records are refused
 /// explicitly: the format is pre-release, and guessing a migration would invent evidence.
 pub const CHAPTER_OPERATION_FORMAT_VERSION: u32 = 2;
@@ -155,29 +155,12 @@ pub enum ResumeVerdict {
     Matches,
     EvidenceChanged,
     PartitionChanged,
-    /// The build would select knowledge differently for the same frozen evidence. Refuse
-    /// rather than silently send a different block.
-    KnowledgeSelectionChanged,
 }
 
 /// The one resume rule, applied per kind by `resume_verdict`. Order is meaningful: changed
-/// evidence outranks a changed selector, which outranks changed boundaries. Each kind supplies
-/// its own fields, but the rule itself has one home.
-fn same_work(inputs_match: bool, selector_matches: bool, partition_matches: bool) -> ResumeVerdict {
-    if !inputs_match {
-        ResumeVerdict::EvidenceChanged
-    } else if !selector_matches {
-        ResumeVerdict::KnowledgeSelectionChanged
-    } else if !partition_matches {
-        ResumeVerdict::PartitionChanged
-    } else {
-        ResumeVerdict::Matches
-    }
-}
-
-/// The same ordering for kinds that carry explicit evidence and no selectable knowledge block.
-/// Encoding "no selector half" in the signature keeps a boolean constant out of the call site.
-fn same_work_without_selector(inputs_match: bool, partition_matches: bool) -> ResumeVerdict {
+/// evidence outranks changed boundaries. Each kind supplies its own fields, but the rule
+/// itself has one home.
+fn same_work(inputs_match: bool, partition_matches: bool) -> ResumeVerdict {
     if !inputs_match {
         ResumeVerdict::EvidenceChanged
     } else if !partition_matches {
@@ -231,8 +214,8 @@ pub enum BatchOutcome {
 pub enum BatchScope {
     /// Half-open passage range inside the captured chapter source.
     SourcePassages { start: u32, end: u32 },
-    /// Half-open passage range covered on both sides of an assessment or knowledge-revision
-    /// pair. The kind decides which texts the pair names.
+    /// Half-open passage range covered on both sides of an assessment pair. The kind decides
+    /// which texts the pair names.
     PairedPassages { start: u32, end: u32 },
     /// Half-open range of ordered source changes covered by one update batch.
     ChangeClusters { start: u32, end: u32 },
@@ -291,8 +274,8 @@ impl BatchScope {
     }
 }
 
-/// What the selection chose for one batch, frozen with it. Counts only: the text itself lives
-/// in the batch's knowledge snapshot, so a preview never has to parse prose to report facts.
+/// Retired knowledge-selection counts. Retained only to decode operation records written before
+/// automatic knowledge was retired; new plans never set it and no reader interprets it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BatchKnowledge {
@@ -305,7 +288,7 @@ pub struct BatchKnowledge {
     pub terminology_irrelevant: u32,
 }
 
-/// Plan-level knowledge facts: the cap and the population the selection was drawn from.
+/// Retired plan-level knowledge counts. Retained only to decode legacy operation records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlanKnowledge {
@@ -321,14 +304,17 @@ pub struct PlannedBatch {
     pub scope: BatchScope,
     pub estimated_input_tokens: u32,
     pub reserved_output_tokens: u32,
-    /// The exact knowledge block this batch was planned to send, when the plan used any.
-    /// The text is frozen here so the record says *what* was selected, not merely how to
-    /// re-derive it. Optional so a record that used no knowledge stays readable.
-    #[serde(default)]
-    pub knowledge: Option<SnapshotId>,
-    /// The selection's counts, frozen beside the text. Optional for the same reason.
-    #[serde(default)]
-    pub knowledge_facts: Option<BatchKnowledge>,
+    /// Legacy knowledge block identity from records written before automatic knowledge was
+    /// retired. Kept under its persisted name so old records decode; new batches leave it None.
+    #[serde(default, rename = "knowledge", skip_serializing_if = "Option::is_none")]
+    pub legacy_knowledge: Option<SnapshotId>,
+    /// Legacy knowledge counts, retained for the same compatibility reason.
+    #[serde(
+        default,
+        rename = "knowledge_facts",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub legacy_knowledge_facts: Option<BatchKnowledge>,
     pub outcome: BatchOutcome,
 }
 
@@ -358,22 +344,10 @@ impl PlannedBatch {
             scope: BatchScope::source_passages(passage_start, passage_end),
             estimated_input_tokens,
             reserved_output_tokens,
-            knowledge: None,
-            knowledge_facts: None,
+            legacy_knowledge: None,
+            legacy_knowledge_facts: None,
             outcome: BatchOutcome::Planned,
         }
-    }
-
-    /// Attach the frozen selection this batch will send. A batch with no selected knowledge
-    /// keeps `None`, which is the one representation of "nothing".
-    pub fn with_knowledge(mut self, knowledge: Option<SnapshotId>) -> Self {
-        self.knowledge = knowledge;
-        self
-    }
-
-    pub fn with_knowledge_facts(mut self, facts: Option<BatchKnowledge>) -> Self {
-        self.knowledge_facts = facts;
-        self
     }
 
     /// Replace the scope. The scope variant must match the operation kind; validation refuses
@@ -463,7 +437,10 @@ pub struct TranslationInputs {
     pub previous_source: Option<SnapshotId>,
     pub previous_accepted: Option<SnapshotId>,
     pub instructions: Option<SnapshotId>,
-    pub knowledge: Option<SnapshotId>,
+    /// Legacy knowledge snapshot from records written before automatic knowledge was retired.
+    /// New plans leave it None; old plans carrying one refuse resume against a current plan.
+    #[serde(default, rename = "knowledge", skip_serializing_if = "Option::is_none")]
+    pub legacy_knowledge: Option<SnapshotId>,
     /// The framing this attempt was planned under. Optional only for records written before the
     /// pair was frozen; a new plan always fills both. A resume treats `None` as a legacy wildcard
     /// for these two fields, never for any source or partition fact.
@@ -495,15 +472,20 @@ impl TranslationInputs {
 pub struct TranslationWork {
     pub inputs: TranslationInputs,
     pub partition: Partition,
-    /// Identity of the knowledge selection rules this work was planned under. Absent when the
-    /// plan used no knowledge. Optional so a field added after format 2 does not invalidate
-    /// records that honestly have no selector.
-    #[serde(default)]
-    pub knowledge_selector: Option<String>,
-    /// The cap and population the selection was drawn from, frozen with the plan. Optional for
-    /// the same reason as the selector.
-    #[serde(default)]
-    pub knowledge_facts: Option<PlanKnowledge>,
+    /// Legacy knowledge-selection identity, retained only to decode old operation records.
+    #[serde(
+        default,
+        rename = "knowledge_selector",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub legacy_knowledge_selector: Option<String>,
+    /// Legacy knowledge-selection counts, retained only to decode old operation records.
+    #[serde(
+        default,
+        rename = "knowledge_facts",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub legacy_knowledge_facts: Option<PlanKnowledge>,
 }
 
 /// Immutable evidence an assessment was computed against. Its own shape, not translation
@@ -517,7 +499,9 @@ pub struct AssessmentInputs {
     /// The working translation this assessment reads.
     pub translation: SnapshotId,
     pub instructions: Option<SnapshotId>,
-    pub knowledge: Option<SnapshotId>,
+    /// Legacy knowledge snapshot, retained only to decode old operation records.
+    #[serde(default, rename = "knowledge", skip_serializing_if = "Option::is_none")]
+    pub legacy_knowledge: Option<SnapshotId>,
     /// The framing the prompt and the report were planned under. Frozen here rather than read
     /// from the manifest at report time: a language edit after planning must refuse a resume, and
     /// a report must name the languages its findings were actually produced under. Staleness
@@ -533,15 +517,17 @@ pub struct AssessmentInputs {
 pub struct AssessmentWork {
     pub inputs: AssessmentInputs,
     pub partition: Partition,
-    /// Identity of the knowledge selection rules used, when knowledge was selected.
-    #[serde(default)]
-    pub knowledge_selector: Option<String>,
+    /// Legacy knowledge-selection identity, retained only to decode old operation records.
+    #[serde(
+        default,
+        rename = "knowledge_selector",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub legacy_knowledge_selector: Option<String>,
 }
 
-/// Immutable evidence a knowledge revision was computed against. The revision is being
-/// consolidated against the accepted chapter and whatever AI proposal informed it, not against
-/// today's working text; the current working text may have moved on without invalidating the
-/// lesson. The knowledge snapshot and revision are both present exactly when a file existed.
+/// Retired knowledge-revision evidence. Retained only so operation records written before the
+/// automatic knowledge workflow was retired still decode; no new revision operation is created.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KnowledgeRevisionInputs {
@@ -582,10 +568,7 @@ impl TranslationWork {
                 ("target", self.inputs.target_language.as_deref()),
             ],
         )?;
-        ensure_selector_explains_knowledge(
-            self.inputs.knowledge.is_some(),
-            &self.knowledge_selector,
-        )
+        Ok(())
     }
 }
 
@@ -600,10 +583,7 @@ impl AssessmentWork {
                 ("review", Some(self.inputs.review_language.as_str())),
             ],
         )?;
-        ensure_selector_explains_knowledge(
-            self.inputs.knowledge.is_some(),
-            &self.knowledge_selector,
-        )
+        Ok(())
     }
 }
 
@@ -645,7 +625,9 @@ pub struct SourceUpdateInputs {
     /// The current working translation the proposal must edit, not replace wholesale.
     pub working: SnapshotId,
     pub instructions: Option<SnapshotId>,
-    pub knowledge: Option<SnapshotId>,
+    /// Legacy knowledge snapshot, retained only to decode old operation records.
+    #[serde(default, rename = "knowledge", skip_serializing_if = "Option::is_none")]
+    pub legacy_knowledge: Option<SnapshotId>,
     pub source_language: String,
     pub target_language: String,
     pub review_language: String,
@@ -665,7 +647,6 @@ impl SourceUpdateInputs {
         previous_accepted: Option<SnapshotId>,
         working: SnapshotId,
         instructions: Option<SnapshotId>,
-        knowledge: Option<SnapshotId>,
         source_language: impl Into<String>,
         target_language: impl Into<String>,
         review_language: impl Into<String>,
@@ -679,7 +660,7 @@ impl SourceUpdateInputs {
             previous_accepted,
             working,
             instructions,
-            knowledge,
+            legacy_knowledge: None,
             source_language: source_language.into(),
             target_language: target_language.into(),
             review_language: review_language.into(),
@@ -725,22 +706,27 @@ impl SourceUpdateInputs {
 pub struct SourceUpdateWork {
     pub inputs: SourceUpdateInputs,
     pub partition: Partition,
-    /// Identity of the knowledge selection rules used, when knowledge was selected.
-    #[serde(default)]
-    pub knowledge_selector: Option<String>,
-    /// The cap and population the selection was drawn from, frozen with the plan.
-    #[serde(default)]
-    pub knowledge_facts: Option<PlanKnowledge>,
+    /// Legacy knowledge-selection identity, retained only to decode old operation records.
+    #[serde(
+        default,
+        rename = "knowledge_selector",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub legacy_knowledge_selector: Option<String>,
+    /// Legacy knowledge-selection counts, retained only to decode old operation records.
+    #[serde(
+        default,
+        rename = "knowledge_facts",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub legacy_knowledge_facts: Option<PlanKnowledge>,
 }
 
 impl SourceUpdateWork {
     fn validate(&self) -> Result<()> {
         self.partition.validate()?;
         self.inputs.validate()?;
-        ensure_selector_explains_knowledge(
-            self.inputs.knowledge.is_some(),
-            &self.knowledge_selector,
-        )
+        Ok(())
     }
 }
 
@@ -756,20 +742,6 @@ fn validate_languages<'a>(
                 .map_err(|error| anyhow::anyhow!("{kind} {label} language: {error}"))?;
         }
     }
-    Ok(())
-}
-
-/// Shared spine invariant: a record carries a knowledge selector exactly when it used
-/// knowledge. A record that cannot explain how its frozen knowledge was chosen is wrong for
-/// every kind, not just assessment.
-fn ensure_selector_explains_knowledge(
-    has_knowledge: bool,
-    selector: &Option<String>,
-) -> Result<()> {
-    ensure!(
-        has_knowledge == selector.is_some(),
-        "A record must carry a knowledge selector exactly when it used knowledge"
-    );
     Ok(())
 }
 
@@ -878,11 +850,6 @@ pub struct TranslationPlan {
     pub batches: Vec<PlannedBatch>,
     pub estimator: String,
     pub partition: Partition,
-    /// Identity of the selection rules this attempt was planned under; `None` when it used no
-    /// knowledge. A resume by a build with a different selector refuses.
-    pub knowledge_selector: Option<String>,
-    /// The cap and population the selection was drawn from; `None` when it used no knowledge.
-    pub knowledge_facts: Option<PlanKnowledge>,
 }
 
 /// Everything the plan step must supply to create a durable assessment attempt.
@@ -895,22 +862,6 @@ pub struct AssessmentPlan {
     pub model: ModelProvenance,
     pub budget: OperationBudget,
     pub inputs: AssessmentInputs,
-    pub batches: Vec<PlannedBatch>,
-    pub estimator: String,
-    pub partition: Partition,
-    pub knowledge_selector: Option<String>,
-}
-
-/// Everything the plan step must supply to create a durable knowledge-revision attempt.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct KnowledgeRevisionPlan {
-    pub edition_id: EditionId,
-    pub chapter: ChapterId,
-    pub attempt: u32,
-    pub supersedes: Option<OperationId>,
-    pub model: ModelProvenance,
-    pub budget: OperationBudget,
-    pub inputs: KnowledgeRevisionInputs,
     pub batches: Vec<PlannedBatch>,
     pub estimator: String,
     pub partition: Partition,
@@ -929,8 +880,6 @@ pub struct SourceUpdatePlan {
     pub batches: Vec<PlannedBatch>,
     pub estimator: String,
     pub partition: Partition,
-    pub knowledge_selector: Option<String>,
-    pub knowledge_facts: Option<PlanKnowledge>,
 }
 
 impl ChapterOperation {
@@ -971,8 +920,8 @@ impl ChapterOperation {
             work: OperationWork::TranslateChapter(TranslationWork {
                 inputs: plan.inputs,
                 partition: plan.partition,
-                knowledge_selector: plan.knowledge_selector,
-                knowledge_facts: plan.knowledge_facts,
+                legacy_knowledge_selector: None,
+                legacy_knowledge_facts: None,
             }),
         };
         operation.validate()?;
@@ -1001,35 +950,7 @@ impl ChapterOperation {
             work: OperationWork::AssessChapter(AssessmentWork {
                 inputs: plan.inputs,
                 partition: plan.partition,
-                knowledge_selector: plan.knowledge_selector,
-            }),
-        };
-        operation.validate()?;
-        Ok(operation)
-    }
-
-    /// Create a durable knowledge-revision attempt. The only constructor for this kind, so a
-    /// proposal cannot be built out of another kind's evidence.
-    pub fn revise_knowledge(plan: KnowledgeRevisionPlan, at: DateTime<Utc>) -> Result<Self> {
-        let operation = Self {
-            format_version: CHAPTER_OPERATION_FORMAT_VERSION,
-            id: OperationId::new(),
-            edition_id: plan.edition_id,
-            chapter: plan.chapter,
-            attempt: plan.attempt,
-            supersedes: plan.supersedes,
-            revision: Uuid::new_v4(),
-            model: plan.model,
-            budget: plan.budget,
-            status: OperationStatus::Planned,
-            estimator: plan.estimator,
-            created_at: at,
-            updated_at: at,
-            acknowledged_unknown: Vec::new(),
-            batches: plan.batches,
-            work: OperationWork::ReviseKnowledge(KnowledgeRevisionWork {
-                inputs: plan.inputs,
-                partition: plan.partition,
+                legacy_knowledge_selector: None,
             }),
         };
         operation.validate()?;
@@ -1058,8 +979,8 @@ impl ChapterOperation {
             work: OperationWork::SourceUpdate(SourceUpdateWork {
                 inputs: plan.inputs,
                 partition: plan.partition,
-                knowledge_selector: plan.knowledge_selector,
-                knowledge_facts: plan.knowledge_facts,
+                legacy_knowledge_selector: None,
+                legacy_knowledge_facts: None,
             }),
         };
         operation.validate()?;
@@ -1091,18 +1012,6 @@ impl ChapterOperation {
             | OperationWork::ReviseKnowledge(_)
             | OperationWork::SourceUpdate(_) => {
                 anyhow::bail!("This operation is not an assessment")
-            }
-        }
-    }
-
-    /// The knowledge-revision evidence, or an error when this record is another kind.
-    pub fn knowledge_revision(&self) -> Result<&KnowledgeRevisionWork> {
-        match &self.work {
-            OperationWork::ReviseKnowledge(work) => Ok(work),
-            OperationWork::TranslateChapter(_)
-            | OperationWork::AssessChapter(_)
-            | OperationWork::SourceUpdate(_) => {
-                anyhow::bail!("This operation is a knowledge revision, not the requested kind")
             }
         }
     }
@@ -1569,18 +1478,16 @@ impl ChapterOperation {
                 OperationWork::TranslateChapter(current),
             ) => same_work(
                 planned.inputs.resume_matches(&current.inputs),
-                planned.knowledge_selector == current.knowledge_selector,
                 planned.partition == current.partition,
             ),
             (OperationWork::AssessChapter(planned), OperationWork::AssessChapter(current)) => {
                 same_work(
                     planned.inputs == current.inputs,
-                    planned.knowledge_selector == current.knowledge_selector,
                     planned.partition == current.partition,
                 )
             }
             (OperationWork::ReviseKnowledge(planned), OperationWork::ReviseKnowledge(current)) => {
-                same_work_without_selector(
+                same_work(
                     planned.inputs == current.inputs,
                     planned.partition == current.partition,
                 )
@@ -1588,7 +1495,6 @@ impl ChapterOperation {
             (OperationWork::SourceUpdate(planned), OperationWork::SourceUpdate(current)) => {
                 same_work(
                     planned.inputs == current.inputs,
-                    planned.knowledge_selector == current.knowledge_selector,
                     planned.partition == current.partition,
                 )
             }
@@ -1651,7 +1557,7 @@ mod tests {
             previous_source: None,
             previous_accepted: None,
             instructions: None,
-            knowledge: None,
+            legacy_knowledge: None,
             source_language: Some("ro".into()),
             target_language: Some("en".into()),
         }
@@ -1680,31 +1586,6 @@ mod tests {
                 batches,
                 estimator: "test-estimator".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
-                knowledge_selector: None,
-                knowledge_facts: None,
-            },
-            Utc::now(),
-        )
-    }
-
-    fn translation_plan_with(
-        inputs: TranslationInputs,
-        knowledge_selector: Option<String>,
-    ) -> Result<ChapterOperation> {
-        ChapterOperation::translate(
-            TranslationPlan {
-                edition_id: EditionId::new(),
-                chapter: ChapterId::new(),
-                attempt: 1,
-                supersedes: None,
-                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
-                budget: budget(),
-                inputs,
-                batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
-                estimator: "test-estimator".into(),
-                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
-                knowledge_selector,
-                knowledge_facts: None,
             },
             Utc::now(),
         )
@@ -1724,8 +1605,8 @@ mod tests {
         OperationWork::TranslateChapter(TranslationWork {
             inputs: inputs(tag),
             partition: Partition::new(algorithm, digest).unwrap(),
-            knowledge_selector: None,
-            knowledge_facts: None,
+            legacy_knowledge_selector: None,
+            legacy_knowledge_facts: None,
         })
     }
 
@@ -1783,13 +1664,13 @@ mod tests {
     }
 
     #[test]
-    fn a_different_knowledge_selector_is_not_the_same_work() {
+    fn retired_knowledge_evidence_on_an_old_record_still_counts_as_changed_evidence() {
         let operation = operation();
         let mut current = operation.translation().unwrap().clone();
-        current.knowledge_selector = Some("knowledge_selection/v2".into());
+        current.inputs.legacy_knowledge = Some(SnapshotId::for_text("old knowledge"));
         assert_eq!(
             operation.resume_verdict(&OperationWork::TranslateChapter(current)),
-            ResumeVerdict::KnowledgeSelectionChanged
+            ResumeVerdict::EvidenceChanged
         );
     }
 
@@ -1823,8 +1704,6 @@ mod tests {
                 batches: prior.batches.clone(),
                 estimator: prior.estimator.clone(),
                 partition: prior.translation().unwrap().partition.clone(),
-                knowledge_selector: None,
-                knowledge_facts: None,
             },
             Utc::now(),
         )
@@ -1927,7 +1806,7 @@ mod tests {
             chapter_source: SnapshotId::for_text(&format!("assessment chapter {tag}")),
             translation: SnapshotId::for_text(&format!("assessment translation {tag}")),
             instructions: None,
-            knowledge: None,
+            legacy_knowledge: None,
             source_language: "ro".into(),
             target_language: "en".into(),
             review_language: "en".into(),
@@ -1938,7 +1817,6 @@ mod tests {
         supersedes: Option<OperationId>,
         attempt: u32,
         inputs: AssessmentInputs,
-        knowledge_selector: Option<String>,
     ) -> Result<ChapterOperation> {
         ChapterOperation::assess(
             AssessmentPlan {
@@ -1955,21 +1833,20 @@ mod tests {
                 ],
                 estimator: "test-estimator".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
-                knowledge_selector,
             },
             Utc::now(),
         )
     }
 
     fn assessment_operation() -> ChapterOperation {
-        assessment_plan_with(None, 1, assessment_inputs(1), None).unwrap()
+        assessment_plan_with(None, 1, assessment_inputs(1)).unwrap()
     }
 
     fn assessment_work(tag: u8) -> OperationWork {
         OperationWork::AssessChapter(AssessmentWork {
             inputs: assessment_inputs(tag),
             partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
-            knowledge_selector: None,
+            legacy_knowledge_selector: None,
         })
     }
 
@@ -2023,7 +1900,6 @@ mod tests {
                 batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
                 estimator: "test-estimator".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
-                knowledge_selector: None,
             },
             Utc::now(),
         )
@@ -2052,174 +1928,10 @@ mod tests {
     }
 
     #[test]
-    fn a_translation_selector_must_match_its_knowledge_snapshot() {
-        let selector = Some("knowledge_selection/v1/test".to_string());
-        let mut with_knowledge = inputs(1);
-        with_knowledge.knowledge = Some(SnapshotId::for_text("frozen knowledge"));
-
-        let error = translation_plan_with(inputs(1), selector.clone()).unwrap_err();
-        assert!(error.to_string().contains("knowledge selector"), "{error}");
-        let error = translation_plan_with(with_knowledge.clone(), None).unwrap_err();
-        assert!(error.to_string().contains("knowledge selector"), "{error}");
-        translation_plan_with(with_knowledge, selector).unwrap();
-    }
-
-    #[test]
-    fn a_knowledge_revision_owns_its_evidence_and_its_paired_scope() {
-        let operation = ChapterOperation::revise_knowledge(
-            KnowledgeRevisionPlan {
-                edition_id: EditionId::new(),
-                chapter: ChapterId::new(),
-                attempt: 1,
-                supersedes: None,
-                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
-                budget: budget(),
-                inputs: KnowledgeRevisionInputs {
-                    source_manuscript: SnapshotId::for_text("manuscript"),
-                    chapter_source: SnapshotId::for_text("chapter"),
-                    acceptance: Uuid::new_v4(),
-                    accepted: SnapshotId::for_text("accepted"),
-                    proposal: Some(SnapshotId::for_text("proposal")),
-                    instructions: None,
-                    knowledge: None,
-                    knowledge_revision: None,
-                    source_language: "ro".into(),
-                    target_language: "en".into(),
-                    review_language: "en".into(),
-                },
-                batches: vec![
-                    PlannedBatch::planned(0, 0, 2, 100, 200)
-                        .with_scope(BatchScope::paired_passages(0, 2)),
-                ],
-                estimator: "test-estimator".into(),
-                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
-            },
-            Utc::now(),
-        )
-        .unwrap();
-        assert_eq!(operation.kind(), OperationKind::ReviseKnowledge);
-        assert!(operation.knowledge_revision().is_ok());
-        assert!(operation.assessment().is_err());
-        assert!(operation.translation().is_err());
-        assert_eq!(
-            operation.batches[0].scope.as_paired_passages(),
-            Some((0, 2))
-        );
-
-        let mut wrong_scope = operation.clone();
-        wrong_scope.batches[0].scope = BatchScope::source_passages(0, 2);
-        assert!(wrong_scope.validate().is_err());
-    }
-
-    #[test]
-    fn a_knowledge_revision_resume_prefers_evidence_over_partition() {
-        let operation = ChapterOperation::revise_knowledge(
-            KnowledgeRevisionPlan {
-                edition_id: EditionId::new(),
-                chapter: ChapterId::new(),
-                attempt: 1,
-                supersedes: None,
-                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
-                budget: budget(),
-                inputs: KnowledgeRevisionInputs {
-                    source_manuscript: SnapshotId::for_text("manuscript"),
-                    chapter_source: SnapshotId::for_text("chapter"),
-                    acceptance: Uuid::new_v4(),
-                    accepted: SnapshotId::for_text("accepted"),
-                    proposal: None,
-                    instructions: None,
-                    knowledge: None,
-                    knowledge_revision: None,
-                    source_language: "ro".into(),
-                    target_language: "en".into(),
-                    review_language: "en".into(),
-                },
-                batches: vec![
-                    PlannedBatch::planned(0, 0, 1, 100, 200)
-                        .with_scope(BatchScope::paired_passages(0, 1)),
-                ],
-                estimator: "test-estimator".into(),
-                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
-            },
-            Utc::now(),
-        )
-        .unwrap();
-        let mut changed = operation.knowledge_revision().unwrap().clone();
-        changed.inputs.proposal = Some(SnapshotId::for_text("another proposal"));
-        changed.partition = Partition::new("blank_line_paragraphs/v2", "sha256:test").unwrap();
-        // Evidence outranks partition in both resume helpers. If the shared prefix drifts, this
-        // names the ordering failure instead of presenting it as a boundary change.
-        assert_eq!(
-            operation.resume_verdict(&OperationWork::ReviseKnowledge(changed)),
-            ResumeVerdict::EvidenceChanged
-        );
-    }
-
-    #[test]
-    fn a_knowledge_revision_resume_compares_its_partition() {
-        let operation = ChapterOperation::revise_knowledge(
-            KnowledgeRevisionPlan {
-                edition_id: EditionId::new(),
-                chapter: ChapterId::new(),
-                attempt: 1,
-                supersedes: None,
-                model: ModelProvenance::new("openrouter", "example/model").unwrap(),
-                budget: budget(),
-                inputs: KnowledgeRevisionInputs {
-                    source_manuscript: SnapshotId::for_text("manuscript"),
-                    chapter_source: SnapshotId::for_text("chapter"),
-                    acceptance: Uuid::new_v4(),
-                    accepted: SnapshotId::for_text("accepted"),
-                    proposal: None,
-                    instructions: None,
-                    knowledge: None,
-                    knowledge_revision: None,
-                    source_language: "ro".into(),
-                    target_language: "en".into(),
-                    review_language: "en".into(),
-                },
-                batches: vec![
-                    PlannedBatch::planned(0, 0, 1, 100, 200)
-                        .with_scope(BatchScope::paired_passages(0, 1)),
-                ],
-                estimator: "test-estimator".into(),
-                partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
-            },
-            Utc::now(),
-        )
-        .unwrap();
-        let work = operation.knowledge_revision().unwrap();
-        assert_eq!(
-            operation.resume_verdict(&OperationWork::ReviseKnowledge(work.clone())),
-            ResumeVerdict::Matches
-        );
-        let mut changed = work.clone();
-        changed.partition = Partition::new("blank_line_paragraphs/v2", "sha256:test").unwrap();
-        assert_eq!(
-            operation.resume_verdict(&OperationWork::ReviseKnowledge(changed)),
-            ResumeVerdict::PartitionChanged
-        );
-    }
-
-    #[test]
-    fn an_assessment_selector_must_match_its_knowledge_snapshot() {
-        let selector = Some("knowledge_selection/v1/test".to_string());
-        let error =
-            assessment_plan_with(None, 1, assessment_inputs(1), selector.clone()).unwrap_err();
-        assert!(error.to_string().contains("knowledge selector"), "{error}");
-
-        let mut with_knowledge = assessment_inputs(2);
-        with_knowledge.knowledge = Some(SnapshotId::for_text("frozen knowledge"));
-        let error = assessment_plan_with(None, 1, with_knowledge.clone(), None).unwrap_err();
-        assert!(error.to_string().contains("knowledge selector"), "{error}");
-        assessment_plan_with(None, 1, with_knowledge, selector).unwrap();
-    }
-
-    #[test]
     fn an_assessment_cannot_supersede_a_translation_and_the_reverse() {
         let translation = operation();
         let assessment =
-            assessment_plan_with(Some(translation.id), 2, assessment_inputs(1), None).unwrap();
+            assessment_plan_with(Some(translation.id), 2, assessment_inputs(1)).unwrap();
         let error = ChapterOperation::ensure_supersedes(&assessment, &translation).unwrap_err();
         assert!(error.to_string().contains("same kind"), "{error}");
 
@@ -2235,8 +1947,6 @@ mod tests {
                 batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
                 estimator: "test-estimator".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
-                knowledge_selector: None,
-                knowledge_facts: None,
             },
             Utc::now(),
         )
@@ -2281,15 +1991,13 @@ mod provenance_tests {
                     previous_source: None,
                     previous_accepted: None,
                     instructions: None,
-                    knowledge: None,
+                    legacy_knowledge: None,
                     source_language: None,
                     target_language: None,
                 },
                 batches: vec![PlannedBatch::planned(0, 0, 1, 100, 200)],
                 estimator: "utf8_bytes/3_round_up".into(),
                 partition: Partition::new("blank_line_paragraphs/v1", "sha256:test").unwrap(),
-                knowledge_selector: None,
-                knowledge_facts: None,
             },
             Utc::now(),
         )

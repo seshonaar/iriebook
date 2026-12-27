@@ -21,8 +21,8 @@ pub const SOURCE_UPDATE_PLANNER: &str = "source_update_clusters/v1";
 pub struct SourceUpdatePlanningRequest<'a> {
     pub changes: &'a SourceChangeSet,
     pub budget: ContextBudget,
-    /// Tokens required by context that every batch must carry: instructions, knowledge,
-    /// accepted wording, and current working text. It excludes `protocol_overhead`, which
+    /// Tokens required by context that every batch must carry: instructions, accepted
+    /// wording, and current working text. It excludes `protocol_overhead`, which
     /// `available_input()` already subtracts; the planner adds that overhead back into the
     /// per-batch estimate for disclosure. The caller computes this from the exact prompt
     /// inputs; the planner never sees or guesses text.
@@ -72,10 +72,6 @@ pub enum SourceUpdateRefusalReason {
         change: SourceChangeId,
         change_tokens: u32,
         available_after_essential: u32,
-    },
-    KnowledgeSelectionExceedsAllowance {
-        guidance_tokens: u32,
-        allowance_tokens: u32,
     },
 }
 

@@ -37,15 +37,6 @@ fn request<'a>(
     instructions: &'a str,
     neighbours: &'a [&'a str],
 ) -> ContextRequest<'a> {
-    request_with_reserve(source, instructions, neighbours, 0)
-}
-
-fn request_with_reserve<'a>(
-    source: &'a str,
-    instructions: &'a str,
-    neighbours: &'a [&'a str],
-    knowledge_reserve_tokens: u32,
-) -> ContextRequest<'a> {
     ContextRequest {
         budget: BUDGET,
         preferred_input_tokens: None,
@@ -53,7 +44,6 @@ fn request_with_reserve<'a>(
         chapter_source: source,
         previous_accepted: None,
         neighbours,
-        knowledge_reserve_tokens,
     }
 }
 
@@ -218,7 +208,6 @@ fn a_window_that_cannot_reserve_output_is_refused() {
                 chapter_source: &source,
                 previous_accepted: None,
                 neighbours: &[],
-                knowledge_reserve_tokens: 0,
             })
             .unwrap(),
     );
@@ -265,7 +254,7 @@ fn a_planned_context_maps_onto_a_durable_operation() {
                 previous_source: None,
                 previous_accepted: None,
                 instructions: None,
-                knowledge: None,
+                legacy_knowledge: None,
                 source_language: Some("ro".into()),
                 target_language: Some("en".into()),
             },
@@ -284,8 +273,6 @@ fn a_planned_context_maps_onto_a_durable_operation() {
                 .collect(),
             estimator: ESTIMATOR.into(),
             partition: Partition::new("blank_line_paragraphs/v1", "sha256:fixture").unwrap(),
-            knowledge_selector: None,
-            knowledge_facts: None,
         },
         chrono::Utc::now(),
     )
@@ -303,52 +290,6 @@ fn segmentation_keeps_every_byte_of_the_source() {
         .map(|passage| passage.text)
         .collect::<String>();
     assert_eq!(rebuilt, source);
-}
-
-#[test]
-fn a_knowledge_reserve_is_reported_and_packing_accounts_for_it() {
-    let source: String = ["a", "b", "c"]
-        .iter()
-        .map(|c| paragraph(c.chars().next().unwrap()))
-        .collect::<String>();
-    let without = fits(
-        ContextBudgetEngine
-            .assemble(&request(&source, "", &[]))
-            .unwrap(),
-    );
-    assert_eq!(without.summary.knowledge_reserve_tokens, 0);
-    assert_eq!(without.batches.len(), 1);
-    assert_eq!(without.summary.batches[0].estimated_input_tokens, 120 + 10);
-
-    let with = fits(
-        ContextBudgetEngine
-            .assemble(&request_with_reserve(&source, "", &[], 20))
-            .unwrap(),
-    );
-    assert_eq!(with.summary.knowledge_reserve_tokens, 20);
-    // 130 available - 20 reserved leaves room for two paragraphs, so the third needs a batch.
-    assert_eq!(with.batches.len(), 2);
-    assert_eq!(with.summary.batches[0].estimated_input_tokens, 20 + 80 + 10);
-    assert_eq!(with.summary.batches[1].estimated_input_tokens, 20 + 40 + 10);
-}
-
-#[test]
-fn a_reserve_that_leaves_no_room_for_source_refuses_with_its_own_reason() {
-    let source = paragraph('a');
-    let instructions = "x".repeat(240); // 80 estimated tokens
-    let refusal = refused(
-        ContextBudgetEngine
-            .assemble(&request_with_reserve(&source, &instructions, &[], 60))
-            .unwrap(),
-    );
-    assert!(
-        matches!(
-            refusal.reason,
-            iriebook::engines::translation::context_budget::RefusalReason::KnowledgeReserveExceedsBudget { .. }
-        ),
-        "{refusal:?}"
-    );
-    assert!(refusal.message.contains("knowledge reserve"), "{refusal:?}");
 }
 
 #[test]

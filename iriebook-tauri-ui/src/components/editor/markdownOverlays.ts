@@ -31,7 +31,6 @@ export const markdownOverlays = StateField.define<DecorationSet>({
             "data-overlay-kind": span.kind,
             "data-overlay-side": span.side,
             "data-finding-id": span.finding_id ?? "",
-            "data-knowledge-id": span.knowledge_id ?? "",
             "data-snapshot-id": span.snapshot_id,
             "data-overlay-start": String(span.start),
             "data-overlay-end": String(span.end),

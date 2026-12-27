@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { commands, events, type OverlayView } from "../bindings";
 
 /** The overlay command is the only source of ranges, labels and priority. The hook never
- * searches text; it re-reads after a durable editor revision, assessment settlement, or an
- * explicit knowledge edit. */
+ * searches text; it re-reads after a durable editor revision, assessment settlement, or a
+ * manual-instructions edit. */
 export function useTranslationOverlays(
   bookPath: string,
   libraryPath: string,

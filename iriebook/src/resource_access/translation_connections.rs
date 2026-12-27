@@ -120,6 +120,9 @@ impl ConnectionRecord {
 pub struct RoleDefaults {
     pub translator: Option<ConnectionId>,
     pub assessor: Option<ConnectionId>,
+    /// Legacy retired knowledge-review role. Kept only so older settings files still load;
+    /// no current operation resolves a connection through it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub knowledge: Option<ConnectionId>,
 }
 
@@ -361,8 +364,7 @@ impl TranslationConnections {
     /// Resolve one connection into everything an adapter needs. The adapter receives this; it
     /// never reads the settings or the keyring itself.
     /// Resolve an explicit connection or one role default, then compose it. The role
-    /// resolver is supplied by the caller so knowledge revision can keep its
-    /// knowledge-or-translator fallback without a second copy of the surrounding rule.
+    /// resolver is supplied by the caller so each role keeps its own fallback rule.
     pub fn compose_for(
         &self,
         connection: Option<&str>,

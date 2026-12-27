@@ -9,7 +9,6 @@ const target = "The lantern burned low.";
 const start = text.indexOf(target);
 const end = start + target.length;
 const findingLabel = "editor.overlay.finding";
-const terminologyLabel = "editor.overlay.terminology";
 
 function workspace(): EditorWorkspace {
   return {
@@ -45,15 +44,8 @@ describe("editor overlays", () => {
           id: "finding:finding-1", kind: "finding", side: "translation",
           start, end, snapshot_id: "translation-snapshot",
           detail: "The dry tone turned lyrical.", suggested_text: "The lantern guttered.",
-          finding_id: "finding-1", knowledge_id: null, category: "voice", severity: "major",
-          target, applicability: "ready", source_term: null, preferred: null,
-          change_id: null, action: null, target_state: null,
-        }, {
-          id: "knowledge:term-1:source:0", kind: "terminology", side: "source",
-          start: 0, end: 5, snapshot_id: "source-snapshot",
-          detail: "Reviewed terminology", suggested_text: null, finding_id: null, knowledge_id: "term-1",
-          category: null, severity: null, target: null, applicability: null,
-          source_term: "source", preferred: "preferred",
+          finding_id: "finding-1", category: "voice", severity: "major",
+          target, applicability: "ready",
           change_id: null, action: null, target_state: null,
         }],
       },
@@ -76,16 +68,6 @@ describe("editor overlays", () => {
     fireEvent.change(navigator, { target: { value: "finding:finding-1" } });
     expect(navigator).toHaveValue("finding:finding-1");
 
-    const source = screen.getByRole("region", { name: "editor.source" });
-    const sourceOverlay = source.querySelector<HTMLElement>("[data-overlay-kind='terminology']");
-    expect(sourceOverlay).not.toBeNull();
-    expect(sourceOverlay).toHaveAttribute("data-knowledge-id", "term-1");
-    expect(sourceOverlay).toHaveAttribute("data-snapshot-id", "source-snapshot");
-    const sourceNavigator = within(source).getByTestId("overlay-select-source");
-    fireEvent.change(sourceNavigator, { target: { value: "knowledge:term-1:source:0" } });
-    const termActivated = await screen.findByTestId("overlay-activation");
-    expect(termActivated).toHaveAttribute("data-knowledge-id", "term-1");
-    expect(termActivated).toHaveTextContent(terminologyLabel);
   });
 
   it("hides review highlights while editing and brings them back without losing the review", async () => {
@@ -110,7 +92,7 @@ describe("editor overlays", () => {
     expect(document.querySelector(".cm-editor-target")).toBeNull();
     expect(screen.getByRole("textbox", { name: "editor.translation" })).toHaveAttribute("contenteditable", "true");
     expect(within(screen.getByRole("region", { name: "editor.source" }))
-      .getByTestId("overlay-select-source")).toBeInTheDocument();
+      .queryByTestId("overlay-select-source")).toBeNull();
 
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-pressed", "true");

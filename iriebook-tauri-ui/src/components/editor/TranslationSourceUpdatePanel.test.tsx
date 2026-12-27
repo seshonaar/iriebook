@@ -115,7 +115,6 @@ function operation(overrides: Partial<SourceUpdateOperationView> = {}): SourceUp
     rejected_batches: [],
     unknown_batches: [],
     acknowledged_batches: [],
-    knowledge: null,
     batches: [{ index: 0, change_start: 0, change_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" }],
     ...overrides,
   };

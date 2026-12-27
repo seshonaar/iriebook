@@ -6,13 +6,12 @@
 //! replaced unless they still exactly match the transaction's recorded baseline.
 
 use super::translation_store::{
-    TranslationStore, TranslationWriteLock, VersionedFile, atomic_write, atomic_write_bytes,
-    ensure_regular_file, local_folder, lock, read_manifest, state_folder,
+    TranslationStore, TranslationWriteLock, atomic_write, atomic_write_bytes, ensure_regular_file,
+    local_folder, lock, read_manifest, state_folder,
 };
 use crate::utilities::{
     editorial::{EditorialState, PendingEditorialWrite, Snapshot, SnapshotContents, SnapshotId},
     translation::{EditionManifest, TRANSLATION_FORMAT_VERSION, validate_version},
-    translation_chapters::ChapterId,
 };
 use anyhow::{Context, Result, ensure};
 use std::{
@@ -25,29 +24,6 @@ const PARTS: &[&str] = &[".iriebook", "translation"];
 const STATE: &str = "chapters.json";
 const PENDING: &str = "pending-editorial.json";
 
-#[derive(serde::Serialize, serde::Deserialize)]
-#[serde(deny_unknown_fields)]
-struct KnowledgeBefore {
-    format_version: u32,
-    source: SnapshotId,
-    translation: SnapshotId,
-}
-
-impl VersionedFile for KnowledgeBefore {
-    const FORMAT_VERSION: u32 = TRANSLATION_FORMAT_VERSION;
-}
-
-fn before_path(edition: &Path, chapter: ChapterId, create: bool) -> Result<PathBuf> {
-    let name = format!("knowledge-before-{chapter}.json");
-    if let Some(folder) = local_folder(edition, &[], create)? {
-        let current = folder.join(&name);
-        if current.try_exists()? || create {
-            return Ok(current);
-        }
-    }
-    Ok(folder(edition)?.join(name))
-}
-
 pub struct EditorialStore;
 
 /// Owns one book's writer lock. All reads, staging, intent publication and
@@ -59,19 +35,6 @@ pub struct EditorialLease<'a> {
 }
 
 impl EditorialStore {
-    pub fn knowledge_before(
-        edition: &Path,
-        chapter: ChapterId,
-        source: &SnapshotId,
-    ) -> Result<Option<String>> {
-        let before: Option<KnowledgeBefore> =
-            read_manifest(&before_path(edition, chapter, false)?)?;
-        before
-            .filter(|before| &before.source == source)
-            .map(|before| Self::read_snapshot(edition, &before.translation))
-            .transpose()
-    }
-
     /// Whether a pending editorial intent exists, read without taking writer ownership.
     /// A present intent still requires full validation under the lease.
     pub(crate) fn pending_present(edition: &Path) -> Result<bool> {
@@ -338,27 +301,6 @@ impl EditorialLease<'_> {
     /// Edition path owning this writer lease, for edition-local config reads.
     pub fn edition(&self) -> &Path {
         self.edition
-    }
-
-    pub fn set_knowledge_before(
-        &self,
-        chapter: ChapterId,
-        source: SnapshotId,
-        text: String,
-    ) -> Result<()> {
-        let snapshot = Snapshot::new(text);
-        self.stage(std::slice::from_ref(&snapshot))?;
-        let path = before_path(self.edition, chapter, true)?;
-        let existing: Option<KnowledgeBefore> = read_manifest(&path)?;
-        atomic_write(
-            &path,
-            &KnowledgeBefore {
-                format_version: KnowledgeBefore::FORMAT_VERSION,
-                source,
-                translation: snapshot.id,
-            },
-            existing.is_some(),
-        )
     }
 
     pub fn load(&self) -> Result<Option<EditorialState>> {

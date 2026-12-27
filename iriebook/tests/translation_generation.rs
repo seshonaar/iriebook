@@ -16,7 +16,6 @@ use iriebook::{
             GenerationOutcome, GenerationPreview, GenerationRequest, TranslationGenerationManager,
         },
         translation_guidance::TranslationGuidanceManager,
-        translation_knowledge::TranslationKnowledgeManager,
     },
     resource_access::{
         chapter_operations::OperationStore,
@@ -32,9 +31,6 @@ use iriebook::{
         chapter_operations::{ModelProvenance, OperationStatus},
         translation::EditionManifest,
         translation_chapters::ChapterId,
-        translation_knowledge::{
-            Guidance, KnowledgeFile, KnowledgeKind, KnowledgeStatus, Terminology,
-        },
     },
 };
 use iriebook_test_support::ScriptedProvider;
@@ -134,26 +130,6 @@ impl Fixture {
 
     fn chapter(&self) -> ChapterId {
         self.editorial.open(&self.edition).unwrap().state.chapters[0].id
-    }
-
-    fn knowledge(&self) -> TranslationKnowledgeManager {
-        TranslationKnowledgeManager
-    }
-
-    fn add_knowledge(
-        &self,
-        kind: KnowledgeKind,
-    ) -> iriebook::utilities::translation_knowledge::KnowledgeId {
-        let expected = self
-            .knowledge()
-            .read(&self.edition)
-            .unwrap()
-            .map(|file| file.revision);
-        let file = self
-            .knowledge()
-            .add(&self.edition, expected, kind, "reviewed rationale")
-            .unwrap();
-        file.entries.last().unwrap().id
     }
 
     fn store(&self) -> OperationStore {
@@ -312,14 +288,6 @@ async fn a_successful_run_completes_every_batch_and_releases_the_chapter() {
     };
     assert_eq!(done.completed_outputs().len(), done.batches.len());
     assert_eq!(provider.calls().len(), done.batches.len());
-    f.manager()
-        .set_knowledge_before(&f.edition, done.id)
-        .unwrap();
-    let source = &done.translation().unwrap().inputs.chapter_source;
-    assert_eq!(
-        EditorialStore::knowledge_before(&f.edition, done.chapter, source).unwrap(),
-        Some(f.manager().assemble_completed(&f.edition, &done).unwrap())
-    );
     for (_, output) in done.completed_outputs() {
         assert!(
             !EditorialStore::read_snapshot(&f.edition, &output)
@@ -996,8 +964,6 @@ async fn an_interrupted_regeneration_cannot_produce_two_attempts_with_one_number
             batches: done.batches.clone(),
             estimator: done.estimator.clone(),
             partition: done.translation().unwrap().partition.clone(),
-            knowledge_selector: None,
-            knowledge_facts: None,
         },
         chrono::Utc::now(),
     )
@@ -1046,8 +1012,6 @@ async fn following_the_refusal_to_the_child_cannot_fork_the_lineage() {
                 batches: prior.batches.clone(),
                 estimator: prior.estimator.clone(),
                 partition: prior.translation().unwrap().partition.clone(),
-                knowledge_selector: None,
-                knowledge_facts: None,
             },
             chrono::Utc::now(),
         )
@@ -1287,85 +1251,75 @@ async fn regenerating_during_a_live_run_is_refused_without_touching_its_record()
 }
 
 #[test]
-fn preview_freezes_active_knowledge_and_records_the_selector() {
+fn preview_freezes_only_manual_instructions_and_ignores_a_retired_knowledge_file() {
     let f = Fixture::new();
-    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
-        text: "Dry wit.".into(),
-    }));
+    TranslationGuidanceManager
+        .save(
+            &f.source,
+            &f.edition,
+            InstructionLevel::Book,
+            None,
+            "Keep the narrator dry.",
+        )
+        .unwrap();
+    TranslationGuidanceManager
+        .save(
+            &f.source,
+            &f.edition,
+            InstructionLevel::Edition,
+            None,
+            "Use Romanian names.",
+        )
+        .unwrap();
+    // A retired knowledge.json left on disk is ignored, never selected or snapshotted.
+    fs::create_dir_all(f.edition.join(".iriebook/translation")).unwrap();
+    fs::write(
+        f.edition.join(".iriebook/translation/knowledge.json"),
+        r#"{"format_version":1,"edition_id":"retired","revision":"r","entries":[{"id":"k","status":"active","kind":{"category":"authorial_voice","text":"SENTINEL_RETIRED_KNOWLEDGE"}},{"id":"t","status":"active","kind":{"category":"terminology","source":"Paragraph","preferred":"SENTINEL_TERM"}}]}"#,
+    )
+    .unwrap();
     let chapter = f.chapter();
     let preview = f.manager().preview(&f.edition, f.request(chapter)).unwrap();
     let (operation, summary) = match preview {
         GenerationPreview::Planned { operation, summary } => (operation, summary),
         GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
     };
-    let knowledge = operation
-        .translation()
-        .unwrap()
-        .knowledge_facts
-        .expect("the plan used knowledge");
-    assert_eq!(knowledge.guidance_entries, 1);
-    assert_eq!(knowledge.active_terminology, 0);
-    assert!(knowledge.allowance_tokens > 0);
-    assert_eq!(summary.knowledge_reserve_tokens, knowledge.allowance_tokens);
-    let batch = operation
+    let work = operation.translation().unwrap();
+    assert!(work.inputs.legacy_knowledge.is_none());
+    assert!(work.legacy_knowledge_selector.is_none());
+    assert!(work.legacy_knowledge_facts.is_none());
+    assert!(operation
         .batches
         .iter()
-        .find(|batch| batch.knowledge.is_some())
-        .unwrap();
-    let text =
-        EditorialStore::read_snapshot(&f.edition, batch.knowledge.as_ref().unwrap()).unwrap();
-    let facts = batch
-        .knowledge_facts
-        .expect("facts must be frozen with the block");
+        .all(|batch| batch.legacy_knowledge.is_none() && batch.legacy_knowledge_facts.is_none()));
+    let instructions =
+        EditorialStore::read_snapshot(&f.edition, work.inputs.instructions.as_ref().unwrap())
+            .unwrap();
     assert_eq!(
-        facts.selected_tokens,
-        iriebook::engines::translation::context_budget::estimate_tokens(&text)
+        instructions,
+        compose(Some("Keep the narrator dry."), Some("Use Romanian names.")).text
     );
-    assert!(facts.selected_tokens <= knowledge.allowance_tokens);
-    let work = operation.translation().unwrap();
-    let expected_selector = iriebook::engines::translation::knowledge_selection::selector_identity(
-        iriebook::engines::translation::context_budget::ESTIMATOR,
-    );
-    assert_eq!(
-        work.knowledge_selector.as_deref(),
-        Some(expected_selector.as_str())
-    );
-    assert!(summary.knowledge_reserve_tokens > 0);
-    let snapshot = work
-        .inputs
-        .knowledge
-        .as_ref()
-        .expect("active knowledge must be frozen");
-    let frozen = EditorialStore::read_snapshot(&f.edition, snapshot).unwrap();
-    let file: KnowledgeFile = serde_json::from_str(&frozen).unwrap();
-    assert_eq!(file.active().count(), 1);
-    // The record also says what was selected, not only where it came from.
-    assert!(text.contains("Dry wit."));
+    assert!(summary.instructions_tokens > 0);
 }
 
 #[tokio::test]
-async fn a_run_renders_selected_knowledge_and_never_a_disabled_entry() {
+async fn a_run_renders_manual_instructions_and_never_retired_knowledge() {
     let f = Fixture::new();
-    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
-        text: "Dry wit.".into(),
-    }));
-    f.add_knowledge(KnowledgeKind::Terminology(Terminology {
-        source: "Paragraph".into(),
-        preferred: "Secțiune".into(),
-    }));
-    let disabled = f.add_knowledge(KnowledgeKind::Terminology(Terminology {
-        source: "AbsentWord".into(),
-        preferred: "Nicăieri".into(),
-    }));
-    let file = f.knowledge().read(&f.edition).unwrap().unwrap();
-    f.knowledge()
-        .set_status(
+    TranslationGuidanceManager
+        .save(
+            &f.source,
             &f.edition,
-            file.revision,
-            disabled,
-            KnowledgeStatus::Disabled,
+            InstructionLevel::Edition,
+            None,
+            "Keep the narrator dry.",
         )
         .unwrap();
+    fs::create_dir_all(f.edition.join(".iriebook/translation")).unwrap();
+    fs::write(
+        f.edition.join(".iriebook/translation/knowledge.json"),
+        r#"{"format_version":1,"edition_id":"retired","revision":"r","entries":[{"id":"k","status":"active","kind":{"category":"authorial_voice","text":"SENTINEL_RETIRED_KNOWLEDGE"}}]}"#,
+    )
+    .unwrap();
 
     let operation = f.preview();
     let provider = ScriptedProvider::new();
@@ -1376,39 +1330,24 @@ async fn a_run_renders_selected_knowledge_and_never_a_disabled_entry() {
     let calls = provider.calls();
     assert!(!calls.is_empty());
     let system = &calls[0].messages[0].content;
-    assert!(system.contains("Dry wit."));
-    assert!(system.contains("Secțiune"), "{system}");
-    assert!(!system.contains("Nicăieri"), "{system}");
-}
-
-#[tokio::test]
-async fn knowledge_edited_after_planning_does_not_change_that_run() {
-    let f = Fixture::new();
-    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
-        text: "First wording.".into(),
-    }));
-    let operation = f.preview();
-    // Edited after the plan: the next attempt may see it, this one must not.
-    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
-        text: "Second wording.".into(),
-    }));
-
-    let provider = ScriptedProvider::new();
-    f.manager()
-        .run(&f.edition, operation.id, &provider)
-        .await
-        .unwrap();
-    let system = &provider.calls()[0].messages[0].content;
-    assert!(system.contains("First wording."));
-    assert!(!system.contains("Second wording."));
+    assert!(system.contains("Keep the narrator dry."));
+    assert!(system.contains("Authorial guidance (binding, apply consistently):"));
+    assert!(!system.contains("SENTINEL_RETIRED_KNOWLEDGE"));
+    assert!(!system.contains("Learned knowledge from this edition"));
 }
 
 #[test]
-fn guidance_that_exceeds_the_knowledge_allowance_refuses_before_persisting() {
+fn manual_instructions_that_do_not_fit_refuse_before_persisting() {
     let f = Fixture::new();
-    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
-        text: "x".repeat(200),
-    }));
+    TranslationGuidanceManager
+        .save(
+            &f.source,
+            &f.edition,
+            InstructionLevel::Book,
+            None,
+            &"x".repeat(1000),
+        )
+        .unwrap();
     let chapter = f.chapter();
     let preview = f
         .manager()
@@ -1429,7 +1368,7 @@ fn guidance_that_exceeds_the_knowledge_allowance_refuses_before_persisting() {
         GenerationPreview::Refused(refusal) => assert!(
             matches!(
                 refusal.reason,
-                iriebook::engines::translation::context_budget::RefusalReason::KnowledgeExceedsReserve { .. }
+                iriebook::engines::translation::context_budget::RefusalReason::EssentialContextExceedsBudget { .. }
             ),
             "{refusal:?}"
         ),
@@ -1439,102 +1378,57 @@ fn guidance_that_exceeds_the_knowledge_allowance_refuses_before_persisting() {
 }
 
 #[test]
-fn preview_discloses_omitted_and_not_applicable_terminology_from_the_plan() {
+fn legacy_operation_records_with_knowledge_evidence_still_load_but_refuse_resume() {
     let f = Fixture::new();
-    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
-        text: "Dry wit.".into(),
-    }));
-    f.add_knowledge(KnowledgeKind::Terminology(Terminology {
-        source: "Paragraph".into(),
-        preferred: "Secțiune foarte lungă pentru a nu încăpea".into(),
-    }));
-    f.add_knowledge(KnowledgeKind::Terminology(Terminology {
-        source: "text".into(),
-        preferred: "Text foarte lung pentru a nu încăpea deloc".into(),
-    }));
-    f.add_knowledge(KnowledgeKind::Terminology(Terminology {
-        source: "AbsentWord".into(),
-        preferred: "Nicăieri".into(),
-    }));
-    let chapter = f.chapter();
-    let preview = f
-        .manager()
-        .preview(
-            &f.edition,
-            f.request_with(
-                chapter,
-                ContextBudget {
-                    context_window: 240,
-                    reserved_output: 80,
-                    safety_headroom: 20,
-                    protocol_overhead: 10,
-                },
-            ),
-        )
-        .unwrap();
-    let (operation, summary) = match preview {
-        GenerationPreview::Planned { operation, summary } => (operation, summary),
-        GenerationPreview::Refused(refusal) => panic!("unexpected refusal: {refusal:?}"),
-    };
-    let knowledge = operation
-        .translation()
-        .unwrap()
-        .knowledge_facts
-        .expect("the plan used knowledge");
-    assert_eq!(knowledge.active_terminology, 3);
-    assert_eq!(knowledge.allowance_tokens, summary.knowledge_reserve_tokens);
-    // The first batch contains both real terms; the third occurs nowhere in the chapter.
-    let facts = operation.batches[0]
-        .knowledge_facts
-        .expect("facts must be frozen with the plan");
-    assert_eq!(facts.terminology_included, 0);
-    assert_eq!(facts.terminology_omitted, 2);
-    assert_eq!(facts.terminology_irrelevant, 1);
-    assert!(facts.selected_tokens <= knowledge.allowance_tokens);
-}
-
-#[test]
-fn a_record_without_knowledge_facts_still_loads_and_resumes() {
-    let f = Fixture::new();
-    f.add_knowledge(KnowledgeKind::AuthorialVoice(Guidance {
-        text: "Dry wit.".into(),
-    }));
     let operation = f.preview();
-    // A record written before M4.3c carried the snapshot and selector but no facts.
     let mut json = serde_json::to_value(&operation).unwrap();
-    assert!(json["work"]["knowledge_facts"].is_object());
-    assert!(json["batches"][0]["knowledge_facts"].is_object());
-    json["work"]
-        .as_object_mut()
-        .unwrap()
-        .remove("knowledge_facts");
-    for batch in json["batches"].as_array_mut().unwrap() {
-        batch.as_object_mut().unwrap().remove("knowledge_facts");
-    }
+    assert!(json["work"].get("knowledge_selector").is_none());
+    assert!(json["batches"][0].get("knowledge").is_none());
+    // Simulate a record written by the build that still planned knowledge.
+    let snapshot = EditorialStore::read_snapshot(
+        &f.edition,
+        &operation.translation().unwrap().inputs.chapter_source,
+    )
+    .unwrap_or_default();
+    let retired_snapshot = iriebook::utilities::editorial::SnapshotId::for_text(&snapshot);
+    json["work"]["inputs"]["knowledge"] = serde_json::json!(retired_snapshot);
+    json["work"]["knowledge_selector"] = serde_json::json!("knowledge_selection/v1/test");
+    json["work"]["knowledge_facts"] = serde_json::json!({
+        "allowance_tokens": 80,
+        "guidance_entries": 1,
+        "active_terminology": 0
+    });
+    json["batches"][0]["knowledge"] = serde_json::json!(retired_snapshot);
+    json["batches"][0]["knowledge_facts"] = serde_json::json!({
+        "selected_tokens": 12,
+        "terminology_included": 0,
+        "terminology_omitted": 0,
+        "terminology_irrelevant": 0
+    });
     let loaded: iriebook::utilities::chapter_operations::ChapterOperation =
         serde_json::from_value(json).unwrap();
     loaded.validate().unwrap();
     let work = loaded.translation().unwrap();
-    assert!(work.knowledge_selector.is_some());
-    assert!(work.knowledge_facts.is_none());
-    assert!(
-        loaded
-            .batches
-            .iter()
-            .all(|batch| batch.knowledge_facts.is_none())
-    );
-    // The run reconstructs the work with the recorded (absent) facts, so nothing refuses.
+    assert_eq!(work.inputs.legacy_knowledge, Some(retired_snapshot));
+    assert!(work.legacy_knowledge_selector.is_some());
+    assert!(work.legacy_knowledge_facts.is_some());
+    assert!(loaded.batches[0].legacy_knowledge.is_some());
+    // Recomputing today's work leaves the retired evidence out, so resuming an old plan is
+    // refused as changed evidence rather than sending a different prompt under its name.
     let current = iriebook::utilities::chapter_operations::OperationWork::TranslateChapter(
         iriebook::utilities::chapter_operations::TranslationWork {
-            inputs: work.inputs.clone(),
+            inputs: iriebook::utilities::chapter_operations::TranslationInputs {
+                legacy_knowledge: None,
+                ..work.inputs.clone()
+            },
             partition: work.partition.clone(),
-            knowledge_selector: work.knowledge_selector.clone(),
-            knowledge_facts: work.knowledge_facts,
+            legacy_knowledge_selector: work.legacy_knowledge_selector.clone(),
+            legacy_knowledge_facts: work.legacy_knowledge_facts,
         },
     );
     assert_eq!(
         loaded.resume_verdict(&current),
-        iriebook::utilities::chapter_operations::ResumeVerdict::Matches
+        iriebook::utilities::chapter_operations::ResumeVerdict::EvidenceChanged
     );
 }
 
@@ -1566,7 +1460,7 @@ async fn regenerating_a_translation_ignores_an_assessment_record() {
                     "working translation",
                 ),
                 instructions: None,
-                knowledge: None,
+                legacy_knowledge: None,
                 source_language: "ro".into(),
                 target_language: "en".into(),
                 review_language: "en".into(),
@@ -1576,7 +1470,6 @@ async fn regenerating_a_translation_ignores_an_assessment_record() {
             )],
             estimator: "utf8_bytes/3_round_up".into(),
             partition: Partition::new("blank_line_paragraphs/v1", "sha256:assess").unwrap(),
-            knowledge_selector: None,
         },
         chrono::Utc::now(),
     )

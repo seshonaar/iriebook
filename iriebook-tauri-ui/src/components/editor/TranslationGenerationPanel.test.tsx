@@ -31,10 +31,9 @@ function operation(overrides: Partial<GenerationOperationView> = {}): Generation
     rejected_batches: [],
     unknown_batches: [],
     acknowledged_batches: [],
-    knowledge: null,
     batches: [
-      { index: 0, passage_start: 0, passage_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, knowledge: null, state: "planned" },
-      { index: 1, passage_start: 1, passage_end: 2, estimated_input_tokens: 10, reserved_output_tokens: 5, knowledge: null, state: "planned" },
+      { index: 0, passage_start: 0, passage_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" },
+      { index: 1, passage_start: 1, passage_end: 2, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "planned" },
     ],
     ...overrides,
   };
@@ -52,7 +51,6 @@ function planned(overrides: Partial<GenerationPreviewView> = {}): GenerationPrev
       batch_count: 2,
       instructions_tokens: 0,
       previous_accepted_tokens: 0,
-      knowledge_reserve_tokens: 0,
       protocol_overhead: 512,
     },
     refusal: null,
@@ -93,7 +91,7 @@ describe("TranslationGenerationPanel", () => {
     });
     mocked.translationConnectionsView.mockResolvedValue({
       status: "ok",
-      data: { revision: "revision-1", connections: [], roles: { translator: null, assessor: null, knowledge: null } },
+      data: { revision: "revision-1", connections: [], roles: { translator: null, assessor: null } },
     });
     mocked.translationGenerationStart.mockResolvedValue({ status: "ok", data: null });
     (mockedEvents.translationGenerationProgressEvent.listen as unknown as Mock).mockImplementation(
@@ -154,26 +152,18 @@ describe("TranslationGenerationPanel", () => {
     ));
   });
 
-  it("discloses the reserve and the frozen selection without inventing a total", async () => {
+  it("discloses fixed protocol overhead without any knowledge selection panel", async () => {
     const view = planned();
-    view.summary!.knowledge_reserve_tokens = 20;
-    view.operation!.knowledge = { allowance_tokens: 20, guidance_entries: 1, active_terminology: 3 };
-    view.operation!.batches[0].knowledge = {
-      selected_tokens: 17,
-      terminology_included: 1,
-      terminology_omitted: 1,
-      terminology_irrelevant: 1,
-    };
+    view.summary!.protocol_overhead = 512;
     mocked.translationGenerationPreview.mockResolvedValue({ status: "ok", data: view });
     const user = userEvent.setup();
     render(<TranslationGenerationPanel bookPath="/library/book/manuscript.md" libraryPath="/library" chapterId="chapter-1" heading="One" disabled={false} />);
 
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
-    expect(await screen.findByTestId("knowledge-disclosure")).toHaveTextContent("20");
-    expect(screen.getByTestId("knowledge-disclosure")).toHaveTextContent("translation.generation.knowledge.activeTerminology");
-    // The batch line names the frozen facts; it does not compute a plan-wide "used" total.
-    expect(screen.getByTestId("batch-knowledge-0")).toHaveTextContent("translation.generation.knowledge.batch");
-    expect(screen.queryByTestId("batch-knowledge-1")).toBeNull();
+    expect(await screen.findByTestId("plan-summary")).toHaveTextContent("translation.generation.protocolOverhead");
+    expect(screen.getByTestId("plan-summary")).toHaveTextContent("512");
+    expect(screen.queryByTestId("knowledge-disclosure")).toBeNull();
+    expect(screen.queryByTestId("batch-knowledge-0")).toBeNull();
   });
 
   it("renders progress and the verdict carried by events, not by prediction", async () => {

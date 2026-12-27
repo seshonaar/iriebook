@@ -115,8 +115,7 @@ pub enum AutoTranslationIntent {
         /// generation result. The default keeps every existing or edited chapter untouched.
         include_existing: bool,
     },
-    /// Draft only this chapter. The draft is applied for review and never accepted, so
-    /// learned knowledge is never taught by machine text alone.
+    /// Draft only this chapter. The draft is applied for review and never accepted.
     DraftChapter { chapter: String },
 }
 

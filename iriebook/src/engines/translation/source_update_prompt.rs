@@ -18,7 +18,6 @@ pub struct SourceUpdatePrompt<'a> {
     pub target_language: &'a str,
     pub review_language: &'a str,
     pub instructions: &'a str,
-    pub knowledge: &'a str,
     pub accepted: Option<&'a str>,
     pub working: &'a str,
     pub changes: &'a [SourceChange],
@@ -45,7 +44,6 @@ pub fn budget_counts(prompt: &SourceUpdatePrompt<'_>) -> SourceUpdateBudgetCount
     };
     SourceUpdateBudgetCounts {
         essential_input_tokens: tokens(prompt.instructions)
-            .saturating_add(tokens(prompt.knowledge))
             .saturating_add(tokens(prompt.accepted.unwrap_or("")))
             .saturating_add(tokens(prompt.working)),
         per_change_context_tokens: 0,
@@ -75,10 +73,6 @@ pub fn messages(prompt: &SourceUpdatePrompt<'_>) -> Vec<Message> {
     if !prompt.instructions.trim().is_empty() {
         system.push_str("\n\nAuthorial guidance (binding, apply consistently):\n");
         system.push_str(prompt.instructions);
-    }
-    if !prompt.knowledge.trim().is_empty() {
-        system.push_str("\n\nLearned knowledge from this edition (binding, apply consistently):\n");
-        system.push_str(prompt.knowledge);
     }
 
     let mut user = String::new();

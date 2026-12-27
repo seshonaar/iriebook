@@ -18,7 +18,6 @@ use iriebook::{
             TranslationAssessmentManager,
         },
         translation_guidance::TranslationGuidanceManager,
-        translation_knowledge::TranslationKnowledgeManager,
     },
     resource_access::{
         chapter_operations::OperationStore,
@@ -35,7 +34,6 @@ use iriebook::{
         },
         translation::EditionManifest,
         translation_chapters::ChapterId,
-        translation_knowledge::{Guidance, KnowledgeKind},
     },
 };
 use iriebook_test_support::ScriptedProvider;
@@ -260,7 +258,7 @@ fn preview_persists_paired_batches_and_freezes_the_framing() {
     assert_eq!(work.inputs.target_language, "en");
     assert_eq!(work.inputs.review_language, "en");
     assert!(work.inputs.instructions.is_none());
-    assert!(work.inputs.knowledge.is_none());
+    assert!(work.inputs.legacy_knowledge.is_none());
     assert!(operation.translation().is_err());
     for (index, batch) in operation.batches.iter().enumerate() {
         assert_eq!(batch.index as usize, index);
@@ -297,24 +295,13 @@ fn preview_snapshots_the_same_canonical_forms_as_generation() {
             "British spelling.",
         )
         .unwrap();
-    let expected = TranslationKnowledgeManager
-        .read(&f.edition)
-        .unwrap()
-        .map(|file| file.revision);
-    TranslationKnowledgeManager
-        .add(
-            &f.edition,
-            expected,
-            KnowledgeKind::AuthorialVoice(Guidance {
-                text: "The narrator is dry.".into(),
-            }),
-            "reviewed",
-        )
-        .unwrap();
-    let file = TranslationKnowledgeManager
-        .read(&f.edition)
-        .unwrap()
-        .unwrap();
+    // A retired knowledge file on disk must have no effect on planning or evidence.
+    fs::create_dir_all(f.edition.join(".iriebook/translation")).unwrap();
+    fs::write(
+        f.edition.join(".iriebook/translation/knowledge.json"),
+        r#"{"format_version":1,"edition_id":"retired","revision":"r","entries":[{"id":"k","status":"active","kind":{"category":"authorial_voice","text":"wrong"}}]}"#,
+    )
+    .unwrap();
 
     let operation = f.preview();
     let work = operation.assessment().unwrap();
@@ -325,11 +312,8 @@ fn preview_snapshots_the_same_canonical_forms_as_generation() {
         instructions,
         compose(Some("Keep the narrator dry."), Some("British spelling.")).text
     );
-    let knowledge =
-        EditorialStore::read_snapshot(&f.edition, work.inputs.knowledge.as_ref().unwrap()).unwrap();
-    assert_eq!(knowledge, serde_json::to_string(&file).unwrap());
-    assert!(!knowledge.contains('\n'));
-    assert!(work.knowledge_selector.is_some());
+    assert!(work.inputs.legacy_knowledge.is_none());
+    assert!(work.legacy_knowledge_selector.is_none());
 }
 
 #[test]
@@ -997,23 +981,22 @@ async fn staleness_names_changed_text_facts_and_ignores_framing() {
         .unwrap();
     assert!(changed.is_stale());
 
-    let expected = TranslationKnowledgeManager
-        .read(&with_guidance.edition)
-        .unwrap()
-        .map(|file| file.revision);
-    TranslationKnowledgeManager
-        .add(
-            &with_guidance.edition,
-            expected,
-            KnowledgeKind::AuthorialVoice(Guidance {
-                text: "The narrator is dry.".into(),
-            }),
-            "reviewed",
-        )
-        .unwrap();
+    // A retired knowledge.json edit is not a staleness fact.
+    fs::create_dir_all(with_guidance.edition.join(".iriebook/translation")).unwrap();
+    fs::write(
+        with_guidance
+            .edition
+            .join(".iriebook/translation/knowledge.json"),
+        r#"{"format_version":1,"edition_id":"retired","revision":"r2","entries":[]}"#,
+    )
+    .unwrap();
     let changed = with_guidance
         .manager()
         .staleness(&with_guidance.edition, &with_guidance.source, &report)
         .unwrap();
     assert!(changed.is_stale());
+    assert_eq!(
+        changed.changed(),
+        &[iriebook::utilities::assessment::ChangedAssessmentFact::Instructions]
+    );
 }

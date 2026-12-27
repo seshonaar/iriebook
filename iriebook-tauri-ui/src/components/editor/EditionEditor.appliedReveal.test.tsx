@@ -87,8 +87,8 @@ function spansFor(findings: FindingFixture[], text: string, snapshot: string): O
       id: `finding:${fixture.id}`, side: "translation" as const, kind: "finding" as const,
       start, end: start + fixture.target.length, snapshot_id: snapshot,
       detail: fixture.rationale, suggested_text: fixture.suggestion, finding_id: fixture.id,
-      knowledge_id: null, category: "phrasing", severity: "minor", target: fixture.target,
-      applicability: "ready", source_term: null, preferred: null, change_id: null, action: null,
+      category: "phrasing", severity: "minor", target: fixture.target,
+      applicability: "ready", change_id: null, action: null,
       target_state: null,
     }];
   });

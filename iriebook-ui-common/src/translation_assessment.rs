@@ -109,7 +109,7 @@ pub struct AssessmentReportView {
     pub verdict: Option<String>,
     pub planned_batches: u32,
     pub stale: bool,
-    /// `chapter_source | translation | instructions | knowledge`
+    /// `chapter_source | translation | instructions`
     pub changed_facts: Vec<String>,
     pub findings: Vec<AssessmentFindingView>,
 }
@@ -894,7 +894,6 @@ fn changed_fact_label(fact: ChangedAssessmentFact) -> &'static str {
         ChangedAssessmentFact::ChapterSource => "chapter_source",
         ChangedAssessmentFact::Translation => "translation",
         ChangedAssessmentFact::Instructions => "instructions",
-        ChangedAssessmentFact::Knowledge => "knowledge",
     }
 }
 
@@ -909,9 +908,6 @@ fn outcome_view(outcome: AssessmentOutcome) -> Result<AssessmentOutcomeView> {
         }
         AssessmentOutcome::InputsChanged(operation) => ("inputs_changed", operation),
         AssessmentOutcome::SegmentationChanged(operation) => ("segmentation_changed", operation),
-        AssessmentOutcome::KnowledgeSelectionChanged(operation) => {
-            ("knowledge_selection_changed", operation)
-        }
     };
     Ok(AssessmentOutcomeView {
         state: state.into(),

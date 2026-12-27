@@ -20,8 +20,7 @@ use super::{
 
 enum ChapterStep {
     Accepted(AutoTranslationChapterResultView),
-    /// Draft saved without acceptance. The message carries a knowledge-before note or the
-    /// metadata review reminder.
+    /// Draft saved without acceptance. The message carries the metadata review reminder.
     Applied(AutoTranslationChapterResultView),
     Skipped(AutoTranslationChapterResultView),
 }
@@ -573,10 +572,6 @@ impl TranslationAutoService {
                     ),
                     "segmentation_changed" => bail!(
                         "The chapter segmentation changed since the attempt was planned. \
-                         Auto translation will not silently supersede it."
-                    ),
-                    "knowledge_selection_changed" => bail!(
-                        "Knowledge selection changed since the attempt was planned. \
                          Auto translation will not silently supersede it."
                     ),
                     "incomplete" => bail!(

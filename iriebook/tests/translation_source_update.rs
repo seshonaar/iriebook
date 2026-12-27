@@ -179,7 +179,6 @@ fn update_inputs(changes: &SourceChangeSet) -> SourceUpdateInputs {
         Some(SnapshotId::for_text("accepted translation\n")),
         SnapshotId::for_text("working translation\n"),
         None,
-        None,
         "ro",
         "en",
         "en",
@@ -210,8 +209,6 @@ fn update_plan(changes: &SourceChangeSet) -> SourceUpdatePlan {
         ],
         estimator: "test_estimator/v1".into(),
         partition: Partition::new(SOURCE_UPDATE_PLANNER, "sha256:test").unwrap(),
-        knowledge_selector: None,
-        knowledge_facts: None,
     }
 }
 
@@ -228,7 +225,6 @@ fn a_source_update_operation_names_its_kind_and_change_evidence() {
     );
     assert!(operation.translation().is_err());
     assert!(operation.assessment().is_err());
-    assert!(operation.knowledge_revision().is_err());
 }
 
 #[test]
@@ -282,7 +278,6 @@ fn source_update_inputs_refuse_an_empty_or_unchanged_change_set() {
             SnapshotId::for_text("A.\n"),
             None,
             SnapshotId::for_text("translation\n"),
-            None,
             None,
             "ro",
             "en",
@@ -339,7 +334,6 @@ fn source_update_uses_the_shared_language_shape_rule() {
             SnapshotId::for_text("## One\nNew\n\n"),
             None,
             SnapshotId::for_text("working translation\n"),
-            None,
             None,
             "not a language tag",
             "en",

@@ -23,7 +23,7 @@ pub const SOURCE_UPDATE_PROPOSAL_FORMAT_VERSION: u32 = 1;
 /// Identity of the prompt policy a proposal was produced under. Changing the reviewed
 /// prompt text in `source_update_prompt.rs` must bump this identity; the prompt policy
 /// test pins the text digest.
-pub const SOURCE_UPDATE_PROMPT: &str = "source_update_prompt/v1";
+pub const SOURCE_UPDATE_PROMPT: &str = "source_update_prompt/v2";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

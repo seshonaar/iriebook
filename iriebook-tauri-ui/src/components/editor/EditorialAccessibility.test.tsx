@@ -69,7 +69,6 @@ describe("editorial surface suitability and accessibility", () => {
     expect(announcements).toContain("editor.status.paused");
     await userEvent.setup().click(screen.getByTestId("editor-actions-menu"));
     expect(await screen.findByRole("menuitem", { name: "editor.refresh" })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByRole("menuitem", { name: "editor.setBefore" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("removes detached retained widgets from the accessibility tree while keeping them mounted", async () => {

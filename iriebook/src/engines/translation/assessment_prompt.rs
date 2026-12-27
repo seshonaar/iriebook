@@ -17,7 +17,6 @@ pub struct AssessmentPrompt<'a> {
     /// Language the rationale must be written in, independent of the target language.
     pub review_language: &'a str,
     pub instructions: &'a str,
-    pub knowledge: &'a str,
     pub source: &'a [&'a str],
     pub translation: &'a [&'a str],
 }
@@ -52,10 +51,6 @@ pub fn messages(prompt: &AssessmentPrompt<'_>) -> Vec<Message> {
     if !prompt.instructions.trim().is_empty() {
         system.push_str("\n\nAuthorial guidance (binding, assess against it):\n");
         system.push_str(prompt.instructions);
-    }
-    if !prompt.knowledge.trim().is_empty() {
-        system.push_str("\n\nLearned knowledge from this edition (binding, assess against it):\n");
-        system.push_str(prompt.knowledge);
     }
 
     let mut user = String::from("Assess each source/translation pair below.\n");
@@ -97,7 +92,6 @@ mod tests {
             target_language: "en",
             review_language: "en",
             instructions: "",
-            knowledge: "",
             source,
             translation,
         }
@@ -121,20 +115,6 @@ mod tests {
         assert!(system.contains("\"findings\""));
         assert!(system.contains("Never return a verdict"));
         assert!(system.contains("exactly once"));
-    }
-
-    #[test]
-    fn guidance_and_knowledge_are_binding_and_omitted_when_empty() {
-        let base = messages(&prompt(&["Unu."], &["One."]));
-        assert!(!base[0].content.contains("Authorial guidance"));
-        assert!(!base[0].content.contains("Learned knowledge"));
-
-        let mut with = prompt(&["Unu."], &["One."]);
-        with.instructions = "Keep the irony.";
-        with.knowledge = "Authorial voice:\n- Dry wit.\n";
-        let messages = messages(&with);
-        assert!(messages[0].content.contains("Keep the irony."));
-        assert!(messages[0].content.contains("Dry wit."));
     }
 
     #[test]

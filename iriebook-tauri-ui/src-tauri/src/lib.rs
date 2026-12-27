@@ -18,7 +18,7 @@ mod state;
 mod translation_assessment;
 mod translation_auto;
 mod translation_generation;
-mod translation_knowledge;
+mod translation_instructions;
 mod translation_source_update;
 mod translation_structure_validation;
 mod translations;
@@ -80,10 +80,6 @@ use iriebook_ui_common::{
     translation_generation::{
         TranslationGenerationFailedEvent, TranslationGenerationFinishedEvent,
         TranslationGenerationProgressEvent,
-    },
-    translation_knowledge_revision::{
-        KnowledgeRevisionFailedEvent, KnowledgeRevisionFinishedEvent,
-        KnowledgeRevisionProgressEvent,
     },
     translation_source_update::{
         TranslationSourceUpdateFailedEvent, TranslationSourceUpdateFinishedEvent,
@@ -211,7 +207,6 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_generation::translation_generation_operations,
             translation_generation::translation_generation_operation,
             translation_generation::translation_generation_assembled,
-            translation_generation::translation_generation_set_knowledge_before,
             // Translation: book-wide auto run over unaccepted chapters
             translation_auto::translation_auto_preview,
             translation_auto::translation_auto_start,
@@ -241,22 +236,9 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translation_source_update::translation_source_resolve,
             translation_source_update::translation_source_advance,
             translation_source_update::translation_source_retire,
-            // Translation: manual instructions and knowledge entries
-            translation_knowledge::translation_instructions_view,
-            translation_knowledge::translation_instructions_save,
-            translation_knowledge::translation_knowledge_view,
-            translation_knowledge::translation_knowledge_add,
-            translation_knowledge::translation_knowledge_replace,
-            translation_knowledge::translation_knowledge_set_status,
-            translation_knowledge::translation_knowledge_remove,
-            translation_knowledge::translation_knowledge_revision_view,
-            translation_knowledge::translation_knowledge_revision_start,
-            translation_knowledge::translation_knowledge_revision_apply,
-            translation_knowledge::translation_knowledge_revision_reconcile,
-            translation_knowledge::translation_knowledge_revision_cancel,
-            translation_knowledge::translation_knowledge_import_preview,
-            translation_knowledge::translation_knowledge_import_adopt,
-            translation_knowledge::translation_knowledge_import_copy_instructions,
+            // Translation: manual instructions
+            translation_instructions::translation_instructions_view,
+            translation_instructions::translation_instructions_save,
             // Cloud: GitHub auth
             cloud::github_device_flow_start,
             cloud::github_device_flow_poll,
@@ -307,9 +289,6 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             TranslationAssessmentProgressEvent,
             TranslationAssessmentFinishedEvent,
             TranslationAssessmentFailedEvent,
-            KnowledgeRevisionProgressEvent,
-            KnowledgeRevisionFinishedEvent,
-            KnowledgeRevisionFailedEvent,
             TranslationSourceUpdateProgressEvent,
             TranslationSourceUpdateFinishedEvent,
             TranslationSourceUpdateFailedEvent,

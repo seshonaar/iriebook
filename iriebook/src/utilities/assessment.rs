@@ -23,7 +23,7 @@ pub const ASSESSMENT_FORMAT_VERSION: u32 = 1;
 
 /// Identity of the assessment prompt policy. Recorded with a report, so a report made under an
 /// older policy is distinguishable from one made under the current rules.
-pub const ASSESSMENT_PROMPT: &str = "assessment_prompt/v2";
+pub const ASSESSMENT_PROMPT: &str = "assessment_prompt/v3";
 
 /// How much current text is recorded or shown on either side of a resolved target. Bytes, not
 /// characters: the same window is used by the recorded anchor and the application preview.
@@ -249,7 +249,6 @@ pub struct AssessmentEvidence {
     pub chapter_source: SnapshotId,
     pub translation: SnapshotId,
     pub instructions: Option<SnapshotId>,
-    pub knowledge: Option<SnapshotId>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -257,7 +256,6 @@ pub enum ChangedAssessmentFact {
     ChapterSource,
     Translation,
     Instructions,
-    Knowledge,
 }
 
 /// Which assessed facts moved. Outdated is not invalid: findings stay readable and each one's
@@ -293,9 +291,6 @@ pub fn staleness(report: &AssessmentReport, current: &AssessmentEvidence) -> Ass
     }
     if report.provenance.instructions != current.instructions {
         changed.push(ChangedAssessmentFact::Instructions);
-    }
-    if report.provenance.knowledge != current.knowledge {
-        changed.push(ChangedAssessmentFact::Knowledge);
     }
     AssessmentStaleness { changed }
 }
@@ -348,7 +343,10 @@ pub struct AssessmentProvenance {
     pub chapter_source: SnapshotId,
     pub translation: SnapshotId,
     pub instructions: Option<SnapshotId>,
-    pub knowledge: Option<SnapshotId>,
+    /// Legacy knowledge snapshot, retained only to decode existing reports. New reports leave
+    /// it None and staleness ignores it.
+    #[serde(default, rename = "knowledge", skip_serializing_if = "Option::is_none")]
+    pub legacy_knowledge: Option<SnapshotId>,
     /// The language pair the assessment read and the language its rationales were written in.
     /// Findings such as voice and terminology are meaningful only under these.
     pub source_language: String,
@@ -796,7 +794,7 @@ mod tests {
             chapter_source: SnapshotId::for_text("source"),
             translation: SnapshotId::for_text("translation"),
             instructions: None,
-            knowledge: None,
+            legacy_knowledge: None,
             source_language: "ro".into(),
             target_language: "en".into(),
             review_language: "en".into(),
@@ -1013,7 +1011,6 @@ mod tests {
             chapter_source: report.provenance.chapter_source.clone(),
             translation: report.provenance.translation.clone(),
             instructions: report.provenance.instructions.clone(),
-            knowledge: report.provenance.knowledge.clone(),
         };
         assert!(!staleness(&report, &evidence).is_stale());
 
@@ -1027,13 +1024,11 @@ mod tests {
         let mut changed = evidence.clone();
         changed.chapter_source = SnapshotId::for_text("other source");
         changed.instructions = Some(SnapshotId::for_text("new guidance"));
-        changed.knowledge = Some(SnapshotId::for_text("new knowledge"));
         assert_eq!(
             staleness(&report, &changed).changed(),
             &[
                 ChangedAssessmentFact::ChapterSource,
-                ChangedAssessmentFact::Instructions,
-                ChangedAssessmentFact::Knowledge
+                ChangedAssessmentFact::Instructions
             ]
         );
     }

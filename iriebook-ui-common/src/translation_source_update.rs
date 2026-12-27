@@ -115,13 +115,6 @@ pub struct SourceUpdateBatchView {
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
-pub struct SourceUpdateKnowledgeView {
-    pub allowance_tokens: u32,
-    pub guidance_entries: u32,
-    pub active_terminology: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Type)]
 pub struct SourceUpdateOperationView {
     pub id: String,
     pub chapter: String,
@@ -142,7 +135,6 @@ pub struct SourceUpdateOperationView {
     /// Dispatched but unresolved: may already have run and been billed.
     pub unknown_batches: Vec<u32>,
     pub acknowledged_batches: Vec<u32>,
-    pub knowledge: Option<SourceUpdateKnowledgeView>,
     pub batches: Vec<SourceUpdateBatchView>,
 }
 
@@ -285,7 +277,7 @@ pub struct SourceRetirementRequest {
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct SourceUpdateOutcomeView {
     /// `completed | already_finished | incomplete | cancelled | needs_acknowledgement |
-    /// inputs_changed | partition_changed | knowledge_selection_changed | refused`
+    /// inputs_changed | partition_changed | refused`
     pub state: String,
     pub operation: Option<SourceUpdateOperationView>,
     /// Batches whose outcome is unknown and which still need a human acknowledgement.
@@ -908,7 +900,7 @@ fn batch_view(batch: &SourceUpdateBatch) -> Result<SourceUpdateBatchView> {
 }
 
 fn operation_view(operation: &ChapterOperation) -> Result<SourceUpdateOperationView> {
-    let work = operation
+    operation
         .source_update()
         .context("Not a source-update operation")?;
     Ok(SourceUpdateOperationView {
@@ -939,11 +931,6 @@ fn operation_view(operation: &ChapterOperation) -> Result<SourceUpdateOperationV
         }),
         unknown_batches: operation.unacknowledged_unknown(),
         acknowledged_batches: operation.acknowledged_unknown.clone(),
-        knowledge: work.knowledge_facts.map(|facts| SourceUpdateKnowledgeView {
-            allowance_tokens: facts.allowance_tokens,
-            guidance_entries: facts.guidance_entries,
-            active_terminology: facts.active_terminology,
-        }),
         batches: operation
             .batches
             .iter()
@@ -1029,13 +1016,6 @@ fn outcome_view(outcome: SourceUpdateOutcome) -> Result<SourceUpdateOutcomeView>
         SourceUpdateOutcome::PartitionChanged(operation) => {
             ("partition_changed", Some(operation), Vec::new(), None, None)
         }
-        SourceUpdateOutcome::KnowledgeSelectionChanged(operation) => (
-            "knowledge_selection_changed",
-            Some(operation),
-            Vec::new(),
-            None,
-            None,
-        ),
         SourceUpdateOutcome::Refused(refusal) => (
             "refused",
             None,
@@ -1059,9 +1039,6 @@ fn refusal_reason(reason: &SourceUpdateRefusalReason) -> &'static str {
             "essential_context_exceeds_budget"
         }
         SourceUpdateRefusalReason::ChangeExceedsBudget { .. } => "change_exceeds_budget",
-        SourceUpdateRefusalReason::KnowledgeSelectionExceedsAllowance { .. } => {
-            "knowledge_selection_exceeds_allowance"
-        }
     }
 }
 

@@ -1,0 +1,16 @@
+{
+  "title": "Translation instructions",
+  "explanation": "Human-authored guidance only. It is passed verbatim to translation, review and source updates, and is never generated or rewritten by AI.",
+  "manualInstructions": {
+    "title": "Manual instructions",
+    "explanation": "Book guidance is shared by every edition of this source. Edition guidance specialises it. Both are passed verbatim; nothing resolves or merges their wording.",
+    "book": "Book guidance",
+    "edition": "Edition guidance",
+    "none": "No guidance recorded.",
+    "hash": "Read at {{hash}}",
+    "save": {
+      "book": "Save book guidance",
+      "edition": "Save edition guidance"
+    }
+  }
+}

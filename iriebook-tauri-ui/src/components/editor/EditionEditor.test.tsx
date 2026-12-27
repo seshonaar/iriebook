@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createRef } from "react";
 import { EditorView } from "@codemirror/view";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { commands, events, type AutoTranslationOutcomeView, type EditorWorkspace, type KnowledgeRevisionRecordView } from "../../bindings";
+import { commands, events, type AutoTranslationOutcomeView, type EditorWorkspace } from "../../bindings";
 import { chooseEditorMenuAction } from "../../test/editorMenu";
 import { setManuscriptFontSize, setManuscriptTheme, setScrollSync } from "./manuscriptPreferences";
 import { EditionEditor, type EditionEditorActions } from "./EditionEditor";
@@ -186,8 +186,7 @@ describe("mounted bilingual chapter presentation", () => {
     expect(screen.getByRole("textbox", { name: "editor.translation" })).toBe(translation);
   });
 
-  it.each(["empty", "suggestions", "reconciliation"])("advances after acceptance and knowledge for the current wording (%s)", async mode => {
-    const hasChanges = mode === "suggestions";
+  it("accepts the current wording and moves directly to the next chapter without a knowledge step", async () => {
     const draft = fixture();
     draft.chapters[0].text = "Reviewed wording.";
     const old = { id: "old", accepted_at: "", source_manuscript: "", source: "", translation: "" };
@@ -201,128 +200,29 @@ describe("mounted bilingual chapter presentation", () => {
     accepted.chapters[0].acceptances.push({ ...old, id: "current" });
     vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: draft } });
     vi.mocked(commands.editorialSettle).mockResolvedValue({ status: "ok", data: { workspace: accepted, operation_error: null } });
-    const oldRecord: KnowledgeRevisionRecordView = {
-      revision: "k1", operation: "op-old", acceptance: "old", status: "applied",
-      baseline_knowledge_revision: null, changes: [], decisions: [], applied_knowledge_revision: null,
-      reconciled: false, can_review: false,
-    };
-    const operation = {
-      id: "op-current", chapter: "c0", acceptance: "current", status: "completed",
-      provider: "deterministic", model: "deterministic/echo", created_at: "", updated_at: "",
-      total_batches: 1, completed_batches: 1, failed_batches: [], rejected_batches: [],
-      unknown_batches: [], acknowledged_batches: [],
-    };
-    vi.mocked(commands.translationKnowledgeRevisionView).mockResolvedValue({
-      status: "ok", data: { chapter: "c0", operations: [], latest: oldRecord, before_available: true },
-    });
-    const proposed: KnowledgeRevisionRecordView = {
-      ...oldRecord, revision: "k2", operation: operation.id, acceptance: "current", status: "proposed",
-      can_review: true,
-      changes: hasChanges ? [{
-        id: "voice-1", action: "add", category: "authorial_voice", text: "Keep the formal register.",
-        source_term: null, preferred: null, rationale: "This wording preserves the tone.", targets: [],
-      }] : [],
-    };
-    const showRecord = (latest: KnowledgeRevisionRecordView) => {
-      vi.mocked(commands.translationKnowledgeRevisionView).mockResolvedValue({
-        status: "ok", data: { chapter: "c0", operations: [operation], before_available: true, latest },
-      });
-    };
-    vi.mocked(commands.translationKnowledgeRevisionStart).mockImplementation(async () => {
-      showRecord(proposed);
-      return { status: "ok", data: { state: "planned", operation, message: null, reason: null, summary: null } };
-    });
-    vi.mocked(commands.translationKnowledgeRevisionApply).mockImplementation(async (_book, _library, _operation, decisions) => {
-      if (mode === "reconciliation") {
-        return { status: "ok", data: {
-          state: "needs_reconciliation", record: proposed, knowledge_revision: null,
-          changed: ["knowledge"], conflict_change: null, conflict_target: null,
-        } };
-      }
-      const applied = { ...proposed, revision: "k3", status: hasChanges ? "applied" : "no_change", can_review: false, decisions };
-      showRecord(applied);
-      return { status: "ok", data: {
-        state: applied.status, record: applied, knowledge_revision: hasChanges ? "knowledge-2" : null,
-        changed: [], conflict_change: null, conflict_target: null,
-      } };
-    });
-    vi.mocked(commands.translationKnowledgeRevisionReconcile).mockImplementation(async () => {
-      const finished = { ...proposed, revision: "k3", status: "no_change", can_review: false };
-      showRecord(finished);
-      return { status: "ok", data: {
-        state: "no_change", record: finished, knowledge_revision: null, changed: [], conflict_change: null, conflict_target: null,
-      } };
-    });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
 
-    const accept = await screen.findByRole("button", { name: "editor.workflow.acceptChanges" });
-    const translation = EditorView.findFromDOM(screen.getByRole("textbox", { name: "editor.translation" }))!;
-    act(() => translation.dispatch({ changes: { from: translation.state.doc.length, insert: " More edits." } }));
-    fireEvent.click(accept);
+    fireEvent.click(await screen.findByRole("button", { name: "editor.workflow.acceptChanges" }));
     await waitFor(() => expect(commands.editorialSettle).toHaveBeenCalledWith(
-      expect.objectContaining({
-        intent: { type: "accept", chapter_id: "c0" },
-        edit: { id: "c0", text: "Reviewed wording. More edits." },
-      }), "/library",
+      expect.objectContaining({ intent: { type: "accept", chapter_id: "c0" } }), "/library",
     ));
-    const generate = await screen.findByRole("button", { name: "editor.workflow.generateKnowledge" });
-    expect(commands.translationKnowledgeRevisionStart).not.toHaveBeenCalled();
-    fireEvent.click(generate);
-    await waitFor(() => expect(commands.translationKnowledgeRevisionStart).toHaveBeenCalledWith(
-      "/edition/manuscript.md", expect.objectContaining({ chapter: "c0", acceptance: "current" }),
-    ));
-    if (hasChanges) {
-      const keep = await screen.findByRole("button", { name: "editor.workflow.keepKnowledge" });
-      expect(screen.getByRole("button", { name: "editor.workflow.saveKnowledge" })).toBeDisabled();
-      fireEvent.click(keep);
-      fireEvent.click(screen.getByRole("button", { name: "editor.workflow.backToTranslation" }));
-      expect(screen.queryByRole("button", { name: "editor.workflow.keepKnowledge" })).not.toBeInTheDocument();
-      fireEvent.click(screen.getByRole("button", { name: "editor.workflow.reviewKnowledge" }));
-      expect(screen.getByRole("button", { name: "editor.workflow.keepKnowledge" })).toHaveAttribute("aria-pressed", "true");
-      fireEvent.click(screen.getByRole("button", { name: "editor.workflow.saveKnowledge" }));
-      await waitFor(() => expect(commands.translationKnowledgeRevisionApply).toHaveBeenCalledWith(
-        "/edition/manuscript.md", "/library", "op-current", [{ change: "voice-1", accepted: true }],
-      ));
-    } else {
-      expect(await screen.findByText("editor.workflow.noKnowledge")).toBeVisible();
-      expect(commands.translationKnowledgeRevisionApply).not.toHaveBeenCalled();
-    }
-    expect(screen.getByRole("textbox", { name: "editor.translation" })).toBeVisible();
-    // The onward action stays in the top header ribbon; the open knowledge panel never
-    // hosts or duplicates it.
-    const panel = screen.getByTestId("knowledge-flow-panel");
+    expect(screen.getByTestId("editor-accepted")).toHaveTextContent("editor.accepted");
+    expect(screen.getByTestId("chapter-workflow-hint")).toHaveTextContent("editor.workflow.done");
+    const workflow = screen.getByRole("list", { name: "editor.workflow.title" });
+    expect(within(workflow).queryByRole("button", { name: "editor.workflow.knowledge" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("knowledge-flow-panel")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "editor.nextChapter" })).not.toBeInTheDocument();
+
+    // The ribbon's primary Next chapter action moves onward without any knowledge review.
     const onward = screen.getByRole("button", { name: "editor.workflow.nextChapter" });
     expect(onward).toHaveClass("bg-primary");
-    expect(onward.closest("header")).not.toBeNull();
-    expect(within(panel).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
-    expect(panel).not.toBeVisible();
-    expect(screen.getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(onward);
-    expect(screen.getAllByRole("button", { name: "editor.workflow.nextChapter" })).toHaveLength(1);
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.manuscript" }), { button: 0 });
-    expect(panel).toBeVisible();
-    expect(screen.getByRole("button", { name: "editor.workflow.nextChapter" })).toBe(onward);
-    expect(within(panel).queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
     fireEvent.click(onward);
-    if (!hasChanges) {
-      await waitFor(() => expect(commands.translationKnowledgeRevisionApply).toHaveBeenCalledWith(
-        "/edition/manuscript.md", "/library", "op-current", [],
-      ));
-    }
-    if (mode === "reconciliation") {
-      const reconcile = await screen.findByRole("button", { name: "knowledge.revision.reconcile" });
-      expect(screen.getByRole("textbox", { name: "editor.source" })).toHaveTextContent("One");
-      fireEvent.click(reconcile);
-      await waitFor(() => expect(screen.getByRole("button", { name: "editor.workflow.nextChapter" })).toBeEnabled());
-      fireEvent.click(screen.getByRole("button", { name: "editor.workflow.nextChapter" }));
-    }
     await waitFor(() => expect(screen.getByRole("textbox", { name: "editor.source" })).toHaveTextContent("Two"));
     fireEvent.click(screen.getByRole("button", { name: "editor.previousChapter" }));
     expect(await screen.findByRole("button", { name: "editor.workflow.nextChapter" })).toBeVisible();
   });
 
-  it("offers Finish knowledge review on the last chapter after knowledge is applied with changes", async () => {
+  it("shows no onward action for an accepted last chapter and offers human instructions instead of knowledge", async () => {
     const accepted = fixture();
     accepted.chapters = [accepted.chapters[0]];
     Object.assign(accepted.chapters[0], {
@@ -330,56 +230,20 @@ describe("mounted bilingual chapter presentation", () => {
       acceptances: [{ id: "current", accepted_at: "", source_manuscript: "", source: "", translation: "" }],
     });
     vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: accepted } });
-    const applied: KnowledgeRevisionRecordView = {
-      revision: "k2", operation: "op-current", acceptance: "current", status: "applied",
-      baseline_knowledge_revision: null,
-      changes: [{
-        id: "voice-1", action: "add", category: "authorial_voice", text: "Keep the formal register.",
-        source_term: null, preferred: null, rationale: "This wording preserves the tone.", targets: [],
-      }],
-      decisions: [], applied_knowledge_revision: null, reconciled: false, can_review: false,
-    };
-    vi.mocked(commands.translationKnowledgeRevisionView).mockResolvedValue({
-      status: "ok", data: { chapter: "c0", operations: [], latest: applied, before_available: true },
-    });
     render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
     await screen.findByRole("textbox", { name: "editor.source" });
 
-    const headerFinish = await screen.findByRole("button", { name: "editor.workflow.finishKnowledge" });
-    expect(headerFinish).toHaveClass("bg-primary");
-    const workflow = screen.getByRole("list", { name: "editor.workflow.title" });
-    fireEvent.click(within(workflow).getByRole("button", { name: "editor.workflow.knowledge" }));
-    const panel = screen.getByTestId("knowledge-flow-panel");
-    await waitFor(() => expect(panel).toBeVisible());
-    expect(within(panel).queryByRole("button", { name: "editor.workflow.finishKnowledge" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "editor.workflow.finishKnowledge" })).toBe(headerFinish);
-    expect(headerFinish).toHaveClass("bg-primary");
-    expect(screen.getAllByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveLength(1);
-
-    fireEvent.click(within(panel).getByRole("button", { name: "editor.workflow.backToTranslation" }));
-    await waitFor(() => expect(panel).not.toBeVisible());
-    expect(screen.getByRole("button", { name: "editor.workflow.finishKnowledge" })).toBe(headerFinish);
-    expect(screen.getAllByRole("button", { name: "editor.workflow.finishKnowledge" })).toHaveLength(1);
-  });
-
-  it("lets the editor skip knowledge and generate it later after going back", async () => {
-    const accepted = fixture();
-    Object.assign(accepted.chapters[0], {
-      text: "Accepted wording.", accepted: true,
-      acceptances: [{ id: "current", accepted_at: "", source_manuscript: "", source: "", translation: "" }],
-    });
-    vi.mocked(commands.editorialInspectOpen).mockResolvedValue({ status: "ok", data: { type: "opened", workspace: accepted } });
-    vi.mocked(commands.translationKnowledgeRevisionView).mockResolvedValue({
-      status: "ok", data: { chapter: "c0", operations: [], latest: null, before_available: false },
-    });
-    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
-
-    fireEvent.click(await screen.findByRole("button", { name: "editor.workflow.skipToNextChapter" }));
-    expect(screen.getByRole("textbox", { name: "editor.source" })).toHaveTextContent("Two");
-    expect(commands.translationKnowledgeRevisionStart).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "editor.previousChapter" }));
-    expect(await screen.findByRole("button", { name: "editor.workflow.generateKnowledge" })).toBeVisible();
     expect(screen.getByTestId("editor-accepted")).toHaveTextContent("editor.accepted");
+    expect(screen.queryByRole("button", { name: "editor.workflow.nextChapter" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "editor.workflow.finishKnowledge" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "editor.workflow.skipKnowledge" })).not.toBeInTheDocument();
+
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.chapterTools" }), { button: 0 });
+    fireEvent.mouseDown(screen.getByRole("tab", { name: "editor.toolsTab.instructions" }), { button: 0 });
+    expect(await screen.findByTestId("instructions-panel")).toBeVisible();
+    expect(commands.translationInstructionsView).toHaveBeenCalledWith("/edition/manuscript.md", "/library");
+    expect(screen.queryByTestId("knowledge-panel")).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "editor.toolsTab.knowledge" })).not.toBeInTheDocument();
   });
 
   it("keeps both chapter tabs and the same editor in fullscreen, and reopens with saved appearance preferences", async () => {
@@ -423,36 +287,6 @@ describe("mounted bilingual chapter presentation", () => {
     expect(reopenedTranslation.closest("section")).toHaveClass("manuscript-old-book");
     act(() => setManuscriptTheme("default"));
     expect(reopenedTranslation.closest("section")).not.toHaveClass("manuscript-old-book");
-  });
-
-  it("sets the chapter's completed draft as before from the manuscript header", async () => {
-    vi.mocked(commands.translationGenerationSetKnowledgeBefore).mockResolvedValue({ status: "ok", data: null });
-    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
-
-    await screen.findByRole("textbox", { name: "editor.translation" });
-    await chooseEditorMenuAction(userEvent.setup(), "editor.setBefore");
-
-    await waitFor(() => expect(commands.translationGenerationSetKnowledgeBefore).toHaveBeenCalledWith(
-      "/edition/manuscript.md",
-      "c0",
-    ));
-    expect(await screen.findByTestId("editor-before-saved")).toHaveTextContent("editor.beforeSaved");
-  });
-
-  it("reports why a draft could not be set as before", async () => {
-    vi.mocked(commands.translationGenerationSetKnowledgeBefore).mockResolvedValue({
-      status: "error",
-      error: "This chapter has no completed generated draft to set as before",
-    });
-    render(<EditionEditor bookPath="/edition/manuscript.md" libraryPath="/library" active />);
-
-    await screen.findByRole("textbox", { name: "editor.translation" });
-    await chooseEditorMenuAction(userEvent.setup(), "editor.setBefore");
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This chapter has no completed generated draft to set as before",
-    );
-    expect(screen.queryByTestId("editor-before-saved")).not.toBeInTheDocument();
   });
 
   it("drafts the chapter with one confirmed action and leaves acceptance to the editor", async () => {
@@ -551,8 +385,8 @@ describe("mounted bilingual chapter presentation", () => {
         provider: "deterministic", model: "deterministic/echo",
         created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z",
         total_batches: 1, completed_batches: 1, resumable_batches: [], failed_batches: [],
-        rejected_batches: [], unknown_batches: [], acknowledged_batches: [], knowledge: null,
-        batches: [{ index: 0, passage_start: 0, passage_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, knowledge: null, state: "completed" }],
+        rejected_batches: [], unknown_batches: [], acknowledged_batches: [],
+        batches: [{ index: 0, passage_start: 0, passage_end: 1, estimated_input_tokens: 10, reserved_output_tokens: 5, state: "completed" }],
       }],
     });
     vi.mocked(commands.translationGenerationAssembled).mockResolvedValue({

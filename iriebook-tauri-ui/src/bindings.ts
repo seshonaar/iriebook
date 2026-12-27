@@ -861,14 +861,6 @@ async translationGenerationAssembled(bookPath: string, operation: string) : Prom
     else return { status: "error", error: e  as any };
 }
 },
-async translationGenerationSetKnowledgeBefore(bookPath: string, chapter: string) : Promise<Result<null, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_generation_set_knowledge_before", { bookPath, chapter }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
 async translationAutoPreview(request: AutoTranslationRequest) : Promise<Result<AutoTranslationPreviewView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_auto_preview", { request }) };
@@ -1088,110 +1080,6 @@ async translationInstructionsView(bookPath: string, libraryPath: string) : Promi
 async translationInstructionsSave(bookPath: string, libraryPath: string, level: string, expectedHash: string | null, text: string) : Promise<Result<InstructionsView, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("translation_instructions_save", { bookPath, libraryPath, level, expectedHash, text }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeView(bookPath: string) : Promise<Result<KnowledgeView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_view", { bookPath }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeAdd(bookPath: string, expectedRevision: string | null, draft: KnowledgeEntryDraft) : Promise<Result<KnowledgeView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_add", { bookPath, expectedRevision, draft }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeReplace(bookPath: string, expectedRevision: string | null, id: string, draft: KnowledgeEntryDraft) : Promise<Result<KnowledgeView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_replace", { bookPath, expectedRevision, id, draft }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeSetStatus(bookPath: string, expectedRevision: string | null, id: string, status: string) : Promise<Result<KnowledgeView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_set_status", { bookPath, expectedRevision, id, status }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeRemove(bookPath: string, expectedRevision: string | null, id: string) : Promise<Result<KnowledgeView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_remove", { bookPath, expectedRevision, id }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeRevisionView(bookPath: string, chapter: string) : Promise<Result<KnowledgeRevisionView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_view", { bookPath, chapter }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeRevisionStart(bookPath: string, request: KnowledgeRevisionStartRequest) : Promise<Result<KnowledgeRevisionStartView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_start", { bookPath, request }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeRevisionApply(bookPath: string, libraryPath: string, operation: string, decisions: KnowledgeDecisionInput[]) : Promise<Result<KnowledgeRevisionApprovalView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_apply", { bookPath, libraryPath, operation, decisions }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeRevisionReconcile(bookPath: string, libraryPath: string, operation: string) : Promise<Result<KnowledgeRevisionApprovalView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_reconcile", { bookPath, libraryPath, operation }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeRevisionCancel(bookPath: string, operation: string) : Promise<Result<KnowledgeRevisionOperationView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_revision_cancel", { bookPath, operation }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeImportPreview(bookPath: string, donorPath: string) : Promise<Result<KnowledgeImportPreviewView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_import_preview", { bookPath, donorPath }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeImportAdopt(bookPath: string, donorPath: string, expectedDonorRevision: string | null, expectedReceiverRevision: string | null, decisions: KnowledgeImportDecisionInput[]) : Promise<Result<KnowledgeImportOutcomeView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_import_adopt", { bookPath, donorPath, expectedDonorRevision, expectedReceiverRevision, decisions }) };
-} catch (e) {
-    if(e instanceof Error) throw e;
-    else return { status: "error", error: e  as any };
-}
-},
-async translationKnowledgeImportCopyInstructions(bookPath: string, libraryPath: string, donorPath: string, expectedReceiver: string | null) : Promise<Result<ManualInstructionCopyView, string>> {
-    try {
-    return { status: "ok", data: await TAURI_INVOKE("translation_knowledge_import_copy_instructions", { bookPath, libraryPath, donorPath, expectedReceiver }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -1427,9 +1315,6 @@ coverReloadEvent: CoverReloadEvent,
 gitOperationProgressEvent: GitOperationProgressEvent,
 googleDocsBatchSyncUpdateEvent: GoogleDocsBatchSyncUpdateEvent,
 googleDocsProgressEvent: GoogleDocsProgressEvent,
-knowledgeRevisionFailedEvent: KnowledgeRevisionFailedEvent,
-knowledgeRevisionFinishedEvent: KnowledgeRevisionFinishedEvent,
-knowledgeRevisionProgressEvent: KnowledgeRevisionProgressEvent,
 processingUpdateEvent: ProcessingUpdateEvent,
 translationAssessmentFailedEvent: TranslationAssessmentFailedEvent,
 translationAssessmentFinishedEvent: TranslationAssessmentFinishedEvent,
@@ -1450,9 +1335,6 @@ coverReloadEvent: "cover-reload-event",
 gitOperationProgressEvent: "git-operation-progress-event",
 googleDocsBatchSyncUpdateEvent: "google-docs-batch-sync-update-event",
 googleDocsProgressEvent: "google-docs-progress-event",
-knowledgeRevisionFailedEvent: "knowledge-revision-failed-event",
-knowledgeRevisionFinishedEvent: "knowledge-revision-finished-event",
-knowledgeRevisionProgressEvent: "knowledge-revision-progress-event",
 processingUpdateEvent: "processing-update-event",
 translationAssessmentFailedEvent: "translation-assessment-failed-event",
 translationAssessmentFinishedEvent: "translation-assessment-finished-event",
@@ -1567,7 +1449,7 @@ coverage: string; missing_batches: number[]; output_limited_batches: number[]; r
  */
 verdict: string | null; planned_batches: number; stale: boolean;
 /**
- * `chapter_source | translation | instructions | knowledge`
+ * `chapter_source | translation | instructions`
  */
 changed_facts: string[]; findings: AssessmentFindingView[] }
 export type AssessmentStartRequest = { chapter: string;
@@ -1626,8 +1508,7 @@ export type AutoTranslationIntent =
  */
 { kind: "translate_remaining"; include_existing: boolean } |
 /**
- * Draft only this chapter. The draft is applied for review and never accepted, so
- * learned knowledge is never taught by machine text alone.
+ * Draft only this chapter. The draft is applied for review and never accepted.
  */
 { kind: "draft_chapter"; chapter: string }
 export type AutoTranslationOutcomeView = { run_id: string; book_path: string;
@@ -1663,7 +1544,6 @@ chapter_index: number; total_candidates: number; processed: number;
  */
 accepted: number; skipped: number; failed: number; total_batches: number; completed_batches: number; operation: string | null; message: string | null }
 export type AutoTranslationRequest = { book_path: string; library_path: string; intent: AutoTranslationIntent }
-export type BatchKnowledgeView = { selected_tokens: number; terminology_included: number; terminology_omitted: number; terminology_irrelevant: number }
 /**
  * Book-local operational settings stored in config.json.
  */
@@ -2131,10 +2011,6 @@ export type GenerationBatchView = { index: number;
  */
 passage_start: number | null; passage_end: number | null; estimated_input_tokens: number; reserved_output_tokens: number;
 /**
- * The selection actually frozen with this batch; `None` when the plan used no knowledge.
- */
-knowledge: BatchKnowledgeView | null;
-/**
  * `planned | dispatched | completed | failed | rejected | outcome_unknown`
  */
 state: string }
@@ -2146,15 +2022,11 @@ status: string; provider: string; model: string; created_at: string; updated_at:
 /**
  * Dispatched but unresolved: may already have run and been billed.
  */
-unknown_batches: number[]; acknowledged_batches: number[];
-/**
- * The cap and active population this attempt's selection was drawn from.
- */
-knowledge: PlanKnowledgeView | null; batches: GenerationBatchView[] }
+unknown_batches: number[]; acknowledged_batches: number[]; batches: GenerationBatchView[] }
 export type GenerationOutcomeView = {
 /**
  * `completed | incomplete | cancelled | needs_acknowledgement | inputs_changed |
- * segmentation_changed | knowledge_selection_changed | already_finished`
+ * segmentation_changed | already_finished`
  */
 state: string; operation: GenerationOperationView;
 /**
@@ -2260,116 +2132,6 @@ export type Identifier = { scheme?: string | null; text?: string | null }
 export type IdentifierDisplayMode = "simple" | "biblioteca_nationala_romaniei"
 export type InstructionTextView = { text: string; hash: string }
 export type InstructionsView = { book: InstructionTextView | null; edition: InstructionTextView | null }
-export type KnowledgeChangeView = { id: string;
-/**
- * `add | revise | merge | remove`
- */
-action: string;
-/**
- * `authorial_voice | world_fact | edition_guidance | terminology`; absent for a removal,
- * which has no new kind of its own.
- */
-category: string | null; text: string | null; source_term: string | null; preferred: string | null; rationale: string;
-/**
- * Entries this change revises, keeps or removes, as they stood in the frozen baseline.
- */
-targets: KnowledgeEntryView[] }
-export type KnowledgeDecisionInput = { change: string; accepted: boolean }
-export type KnowledgeDecisionView = { change: string; accepted: boolean }
-export type KnowledgeEntryDraft = { kind: KnowledgeKindInput; rationale: string }
-export type KnowledgeEntryView = { id: string;
-/**
- * `active | disabled`
- */
-status: string;
-/**
- * `authorial_voice | world_fact | edition_guidance | terminology`
- */
-category: string;
-/**
- * Present for guidance categories.
- */
-text: string | null;
-/**
- * Present for terminology.
- */
-source_term: string | null; preferred: string | null; rationale: string; evidence: KnowledgeEvidenceView[]; created_at: string; updated_at: string }
-export type KnowledgeEvidenceView = {
-/**
- * `acceptance | import | manual_edit`
- */
-source: string; chapter: string | null; acceptance: string | null; donor_edition: string | null; donor_entry: string | null; donor_revision: string | null; donor_target_language: string | null; at: string | null }
-export type KnowledgeImportCandidateView = { id: string;
-/**
- * `active | disabled`
- */
-status: string;
-/**
- * `authorial_voice | world_fact | edition_guidance | terminology`
- */
-category: string; text: string | null; source_term: string | null; preferred: string | null; rationale: string; evidence: KnowledgeEvidenceView[]; language_specific: boolean }
-export type KnowledgeImportDecisionInput = { entry: string; accepted: boolean }
-export type KnowledgeImportOutcomeView = {
-/**
- * `imported | no_change | donor_changed | receiver_changed | unknown_entry`
- */
-state: string; knowledge: KnowledgeView | null; imported: string[]; unknown_entry: string | null }
-export type KnowledgeImportPreviewView = {
-/**
- * The donor manuscript path this preview was produced from. Adoption sends this identity,
- * not a mutable field from the dialog.
- */
-donor_path: string; donor_edition: string; donor_revision: string | null; receiver_revision: string | null; donor_target_language: string; receiver_target_language: string; entries: KnowledgeImportCandidateView[] }
-export type KnowledgeKindInput = {
-/**
- * `authorial_voice | world_fact | edition_guidance | terminology`
- */
-category: string; text: string | null; source_term: string | null; preferred: string | null }
-export type KnowledgeRevisionApprovalView = {
-/**
- * `applied | no_change | already_finished | already_learned | needs_reconciliation | conflict`
- */
-state: string; record: KnowledgeRevisionRecordView | null; knowledge_revision: string | null; changed: string[]; conflict_change: string | null; conflict_target: string | null }
-export type KnowledgeRevisionFailedEvent = string
-export type KnowledgeRevisionFinishedEvent = KnowledgeRevisionOutcomeView
-export type KnowledgeRevisionOperationView = { id: string; chapter: string; acceptance: string;
-/**
- * `planned | running | cancel_requested | incomplete | completed | superseded`
- */
-status: string; provider: string; model: string; created_at: string; updated_at: string; total_batches: number; completed_batches: number; failed_batches: number[]; rejected_batches: number[]; unknown_batches: number[]; acknowledged_batches: number[] }
-export type KnowledgeRevisionOutcomeView = { state: string; operation: KnowledgeRevisionOperationView }
-export type KnowledgeRevisionProgressEvent = KnowledgeRevisionOperationView
-export type KnowledgeRevisionRecordView = { revision: string; operation: string;
-/**
- * `draft | proposed | applying | applied | no_change`
- */
-status: string; acceptance: string; baseline_knowledge_revision: string | null; changes: KnowledgeChangeView[]; decisions: KnowledgeDecisionView[]; applied_knowledge_revision: string | null; reconciled: boolean; can_review: boolean }
-export type KnowledgeRevisionStartRequest = { chapter: string; acceptance: string; library_path: string; connection: string | null }
-export type KnowledgeRevisionStartView = {
-/**
- * `planned | refused | existing | finished`
- */
-state: string; operation: KnowledgeRevisionOperationView | null; message: string | null; reason: string | null; summary: KnowledgeRevisionSummaryView | null }
-export type KnowledgeRevisionSummaryView = { estimator: string; context_window: number; available_input: number; estimated_input: number; knowledge_entries: number; active_entries: number }
-export type KnowledgeRevisionView = { chapter: string;
-/**
- * Every revision operation for this chapter, newest first.
- */
-operations: KnowledgeRevisionOperationView[];
-/**
- * The newest operation and its durable review record.
- */
-latest: KnowledgeRevisionRecordView | null;
-/**
- * An explicit pre-edit draft was saved for the chapter's current source, so review can
- * compare target-language wording rather than only source against acceptance.
- */
-before_available: boolean }
-export type KnowledgeView = {
-/**
- * `None` means no knowledge file has been recorded yet.
- */
-revision: string | null; entries: KnowledgeEntryView[] }
 export type LanguageMismatchView = { edition_target: string; metadata_language: string }
 /**
  * Why the language was selected.
@@ -2378,11 +2140,6 @@ export type LanguageSelection = "edition" | "metadata" | "absent" | "invalid"
 export type LanguageSelectionView = "edition" | "metadata" | "absent" | "invalid"
 export type LanguageSupportView = "tested" | "generic"
 export type LineageIssue = "missing_source" | "ambiguous_source" | "duplicate_edition_id" | "duplicate_source_id"
-export type ManualInstructionCopyView = {
-/**
- * `copied | no_donor_instructions | no_change`
- */
-state: string; text: string | null; hash: string | null }
 export type MetadataRefreshFieldView = { label: string;
 /**
  * `added | changed | removed`
@@ -2404,11 +2161,11 @@ fields: MetadataRefreshFieldView[] }
 export type MetadataRefreshRequest = { edition_id: string; expected_revision: string }
 export type OverlaySpan = {
 /**
- * Stable within the snapshot: finding id or knowledge entry id plus occurrence.
+ * Stable within the snapshot: finding id, quote span or source-update change id.
  */
 id: string;
 /**
- * `finding | quote | source_update | terminology`
+ * `finding | quote | source_update`
  */
 kind: string;
 /**
@@ -2424,13 +2181,13 @@ start: number; end: number;
  */
 snapshot_id: string;
 /**
- * Rationale / source-to-preferred content, never a second status source.
+ * Finding rationale, quote context or source-update rationale, never a status source.
  */
 detail: string | null;
 /**
  * Finding suggestion as content; the presentation layer supplies the connector.
  */
-suggested_text: string | null; finding_id: string | null; knowledge_id: string | null;
+suggested_text: string | null; finding_id: string | null;
 /**
  * Source-update proposal facts. `kind == "source_update"` only.
  */
@@ -2442,11 +2199,7 @@ category: string | null; severity: string | null; target: string | null;
 /**
  * Findings only: `ready | no-suggestion | ambiguous | absent`.
  */
-applicability: string | null;
-/**
- * Terminology only: structured source and preferred forms.
- */
-source_term: string | null; preferred: string | null }
+applicability: string | null }
 export type OverlayView = { source_snapshot_id: string; translation_snapshot_id: string; spans: OverlaySpan[] }
 /**
  * Read-only PDF output profiles exposed in the UI.
@@ -2474,18 +2227,9 @@ export type PdfProfileRenderDocument = { enabled?: boolean; font_family?: string
 export type PdfProfileState = { active_profile: PdfPageProfile; active_label: string; width: string; height: string; identifier_display: IdentifierDisplayMode; profile_path: string }
 export type PdfProfileTitlePageDocument = { bottom_lines?: PdfProfileTitlePageLine[] }
 export type PdfProfileTitlePageLine = { text: string; style?: string | null }
-export type PlanKnowledgeView = {
-/**
- * The per-batch cap the plan reserved for knowledge.
- */
-allowance_tokens: number; guidance_entries: number; active_terminology: number }
 export type PlanSummaryView = { estimator: string; context_window: number; reserved_output_per_batch: number; available_input: number; passage_count: number; batch_count: number; instructions_tokens: number; previous_accepted_tokens: number;
 /**
- * Input space this plan reserved for per-batch knowledge.
- */
-knowledge_reserve_tokens: number;
-/**
- * Fixed prompt scaffolding, including the knowledge section label. Not part of the reserve.
+ * Fixed prompt scaffolding. Not part of the input packed for source passages.
  */
 protocol_overhead: number }
 export type PreparedAttemptView = { id: string; edition_id: string; request: PublicationOptions; readiness_fingerprint: string | null; readiness_requires_confirmation: boolean; readiness_unavailable: ReadinessUnavailableReasonView | null }
@@ -2558,7 +2302,7 @@ file_path: string;
  * Complete diff comparison for this file
  */
 comparison: DiffComparison }
-export type RoleSelectionView = { translator: string | null; assessor: string | null; knowledge: string | null }
+export type RoleSelectionView = { translator: string | null; assessor: string | null }
 /**
  * Type of diff segment for UI rendering
  */
@@ -2670,7 +2414,6 @@ range_start: number | null; range_end: number | null;
  * UTF-16 offsets for the CodeMirror widget; durable ranges stay in bytes.
  */
 navigation_start: number | null; navigation_end: number | null }
-export type SourceUpdateKnowledgeView = { allowance_tokens: number; guidance_entries: number; active_terminology: number }
 export type SourceUpdateOperationView = { id: string; chapter: string; attempt: number;
 /**
  * `planned | running | cancel_requested | incomplete | completed | superseded`
@@ -2679,11 +2422,11 @@ status: string; provider: string; model: string; created_at: string; updated_at:
 /**
  * Dispatched but unresolved: may already have run and been billed.
  */
-unknown_batches: number[]; acknowledged_batches: number[]; knowledge: SourceUpdateKnowledgeView | null; batches: SourceUpdateBatchView[] }
+unknown_batches: number[]; acknowledged_batches: number[]; batches: SourceUpdateBatchView[] }
 export type SourceUpdateOutcomeView = {
 /**
  * `completed | already_finished | incomplete | cancelled | needs_acknowledgement |
- * inputs_changed | partition_changed | knowledge_selection_changed | refused`
+ * inputs_changed | partition_changed | refused`
  */
 state: string; operation: SourceUpdateOperationView | null;
 /**

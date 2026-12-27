@@ -1,7 +1,7 @@
 //! Source-update orchestration over durable operations.
 //!
 //! The manager recomputes the source diff, plans bounded change clusters, freezes the
-//! selected knowledge and guidance, dispatches only missing batches, resolves every model
+//! manual guidance, dispatches only missing batches, resolves every model
 //! response against the exact change set, and publishes one immutable proposal. It holds no
 //! edition lease across a provider call and never applies an edit itself.
 
@@ -13,10 +13,9 @@ use crate::{
         },
         translation::{
             context_budget::ContextBudget,
-            knowledge_selection,
             source_update_planning::{
                 SourceUpdateBatch, SourceUpdatePlanOutcome, SourceUpdatePlanningRequest,
-                SourceUpdateRefusal, SourceUpdateRefusalReason,
+                SourceUpdateRefusal,
             },
             source_update_prompt::{SourceUpdatePrompt, budget_counts},
         },
@@ -140,7 +139,6 @@ pub enum SourceUpdateOutcome {
     },
     InputsChanged(ChapterOperation),
     PartitionChanged(ChapterOperation),
-    KnowledgeSelectionChanged(ChapterOperation),
     Refused(SourceUpdateRefusal),
 }
 
@@ -171,9 +169,6 @@ struct ChapterSources {
 struct ChapterEvidence {
     chapter: ChapterSources,
     instructions: String,
-    knowledge: String,
-    knowledge_selector: Option<String>,
-    knowledge_facts: Option<crate::utilities::chapter_operations::PlanKnowledge>,
     counts: crate::engines::translation::source_update_prompt::SourceUpdateBudgetCounts,
 }
 
@@ -181,10 +176,6 @@ struct ChapterEvidence {
 enum EvidenceLoad {
     Ready(ChapterEvidence),
     NoChanges,
-    KnowledgeRefused {
-        guidance_tokens: u32,
-        allowance_tokens: u32,
-    },
 }
 
 #[allow(clippy::large_enum_variant)]
@@ -252,26 +243,10 @@ impl TranslationSourceUpdateManager {
             edition,
             &request.source,
             request.chapter,
-            request.budget,
             &review_language,
         )? {
             EvidenceLoad::Ready(evidence) => evidence,
             EvidenceLoad::NoChanges => return Ok(SourceUpdatePreview::NoChanges),
-            EvidenceLoad::KnowledgeRefused {
-                guidance_tokens,
-                allowance_tokens,
-            } => {
-                return Ok(SourceUpdatePreview::Refused(SourceUpdateRefusal {
-                    message: format!(
-                        "Active guidance needs {guidance_tokens} tokens but the knowledge allowance \
-                         is {allowance_tokens}; guidance is never shortened silently."
-                    ),
-                    reason: SourceUpdateRefusalReason::KnowledgeSelectionExceedsAllowance {
-                        guidance_tokens,
-                        allowance_tokens,
-                    },
-                }));
-            }
         };
 
         let planner_request = SourceUpdatePlanningRequest {
@@ -296,11 +271,6 @@ impl TranslationSourceUpdateManager {
         } else {
             Some(lease.store_snapshot(&evidence.instructions)?)
         };
-        let knowledge = if evidence.knowledge.trim().is_empty() {
-            None
-        } else {
-            Some(lease.store_snapshot(&evidence.knowledge)?)
-        };
         let inputs = SourceUpdateInputs::new(
             evidence.chapter.observed_manuscript.clone(),
             evidence.chapter.covered_source.clone(),
@@ -308,7 +278,6 @@ impl TranslationSourceUpdateManager {
             evidence.chapter.previous_accepted.clone(),
             evidence.chapter.working.clone(),
             instructions,
-            knowledge.clone(),
             evidence.chapter.manifest.source_language.as_str(),
             evidence.chapter.manifest.target_language.as_str(),
             review_language,
@@ -329,7 +298,6 @@ impl TranslationSourceUpdateManager {
                     batch.change_start,
                     batch.change_end,
                 ))
-                .with_knowledge(knowledge.clone())
             })
             .collect();
         let operation = ChapterOperation::update_source(
@@ -344,8 +312,6 @@ impl TranslationSourceUpdateManager {
                 batches,
                 estimator: self.contexts.estimator().to_owned(),
                 partition: packing.partition.clone(),
-                knowledge_selector: evidence.knowledge_selector,
-                knowledge_facts: evidence.knowledge_facts,
             },
             Utc::now(),
         )?;
@@ -416,17 +382,10 @@ impl TranslationSourceUpdateManager {
             ResumeVerdict::PartitionChanged => {
                 return Ok(SourceUpdateOutcome::PartitionChanged(operation));
             }
-            ResumeVerdict::KnowledgeSelectionChanged => {
-                return Ok(SourceUpdateOutcome::KnowledgeSelectionChanged(operation));
-            }
         }
 
         let planned = operation.source_update()?.inputs.clone();
         let instructions = match &planned.instructions {
-            Some(id) => EditorialStore::read_snapshot(edition, id)?,
-            None => String::new(),
-        };
-        let knowledge = match &planned.knowledge {
             Some(id) => EditorialStore::read_snapshot(edition, id)?,
             None => String::new(),
         };
@@ -458,7 +417,6 @@ impl TranslationSourceUpdateManager {
                 target_language: planned.target_language.as_str(),
                 review_language: planned.review_language.as_str(),
                 instructions: &instructions,
-                knowledge: &knowledge,
                 accepted: accepted.as_deref(),
                 working: &working,
                 changes: batch_changes,
@@ -1000,7 +958,6 @@ impl TranslationSourceUpdateManager {
         edition: &Path,
         source: &Path,
         chapter: ChapterId,
-        budget: ContextBudget,
         review_language: &str,
     ) -> Result<EvidenceLoad> {
         let chapter = match self.chapter_sources(edition, chapter)? {
@@ -1019,41 +976,11 @@ impl TranslationSourceUpdateManager {
             "The source book does not belong to this edition's lineage"
         );
         let sources = translation_evidence::read(edition, source)?;
-        let allowance = sources.allowance(budget);
-        let passages: Vec<&str> = chapter
-            .change_set
-            .changes
-            .iter()
-            .flat_map(|change| [change.old.text.as_str(), change.new.text.as_str()])
-            .filter(|text| !text.is_empty())
-            .collect();
-        let selected = match knowledge_selection::select(&sources.active, &passages, allowance) {
-            Ok(selected) => selected,
-            Err(refusal) => {
-                return Ok(EvidenceLoad::KnowledgeRefused {
-                    guidance_tokens: refusal.guidance_tokens,
-                    allowance_tokens: refusal.allowance_tokens,
-                });
-            }
-        };
-        let knowledge_selector = if selected.text.trim().is_empty() {
-            None
-        } else {
-            Some(knowledge_selection::selector_identity(
-                self.contexts.estimator(),
-            ))
-        };
-        let knowledge_facts = if selected.text.trim().is_empty() {
-            None
-        } else {
-            sources.plan_knowledge(allowance)
-        };
         let counts = budget_counts(&SourceUpdatePrompt {
             source_language: chapter.manifest.source_language.as_str(),
             target_language: chapter.manifest.target_language.as_str(),
             review_language,
             instructions: &sources.instructions,
-            knowledge: &selected.text,
             accepted: chapter.accepted_text.as_deref(),
             working: &chapter.working_text,
             changes: &chapter.change_set.changes,
@@ -1061,9 +988,6 @@ impl TranslationSourceUpdateManager {
         Ok(EvidenceLoad::Ready(ChapterEvidence {
             chapter,
             instructions: sources.instructions,
-            knowledge: selected.text,
-            knowledge_selector,
-            knowledge_facts,
             counts,
         }))
     }
@@ -1078,16 +1002,11 @@ impl TranslationSourceUpdateManager {
             Some(id) => EditorialStore::read_snapshot(edition, id)?,
             None => String::new(),
         };
-        let knowledge = match &planned.inputs.knowledge {
-            Some(id) => EditorialStore::read_snapshot(edition, id)?,
-            None => String::new(),
-        };
         let counts = budget_counts(&SourceUpdatePrompt {
             source_language: chapter.manifest.source_language.as_str(),
             target_language: chapter.manifest.target_language.as_str(),
             review_language: &planned.inputs.review_language,
             instructions: &instructions,
-            knowledge: &knowledge,
             accepted: chapter.accepted_text.as_deref(),
             working: &chapter.working_text,
             changes: &chapter.change_set.changes,
@@ -1099,7 +1018,6 @@ impl TranslationSourceUpdateManager {
             chapter.previous_accepted.clone(),
             chapter.working.clone(),
             planned.inputs.instructions.clone(),
-            planned.inputs.knowledge.clone(),
             chapter.manifest.source_language.as_str(),
             chapter.manifest.target_language.as_str(),
             planned.inputs.review_language.clone(),
@@ -1119,17 +1037,12 @@ impl TranslationSourceUpdateManager {
                 return Ok(CurrentWork::Refused(refusal));
             }
         };
-        let knowledge_selector = planned
-            .inputs
-            .knowledge
-            .is_some()
-            .then(|| knowledge_selection::selector_identity(self.contexts.estimator()));
         Ok(CurrentWork::Ready {
             work: SourceUpdateWork {
                 inputs,
                 partition,
-                knowledge_selector,
-                knowledge_facts: planned.knowledge_facts,
+                legacy_knowledge_selector: planned.legacy_knowledge_selector,
+                legacy_knowledge_facts: planned.legacy_knowledge_facts,
             },
             change_set: chapter.change_set,
         })

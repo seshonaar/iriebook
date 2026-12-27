@@ -22,7 +22,7 @@ function settings(overrides: Partial<ConnectionSettingsView> = {}): ConnectionSe
         credential: "present",
       },
     ],
-    roles: { translator: "connection-1", assessor: null, knowledge: null },
+    roles: { translator: "connection-1", assessor: null },
     ...overrides,
   };
 }
@@ -153,7 +153,7 @@ describe("TranslationConnectionsSettings", () => {
   it("keeps every connection action in one row menu", async () => {
     mocked.translationConnectionsRemove.mockResolvedValue({
       status: "ok",
-      data: settings({ connections: [], roles: { translator: null, assessor: null, knowledge: null } }),
+      data: settings({ connections: [], roles: { translator: null, assessor: null } }),
     });
     const user = userEvent.setup();
     render(<TranslationConnectionsSettings />);
@@ -171,7 +171,7 @@ describe("TranslationConnectionsSettings", () => {
 describe("TranslationConnectionsSettings — a first connection stays simple", () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mocked.translationConnectionsView.mockResolvedValue({ status: "ok", data: settings({ connections: [], roles: { translator: null, assessor: null, knowledge: null } }) });
+    mocked.translationConnectionsView.mockResolvedValue({ status: "ok", data: settings({ connections: [], roles: { translator: null, assessor: null } }) });
     mocked.translationConnectionsDiscoverModels.mockResolvedValue({
       status: "ok",
       data: [],
@@ -224,7 +224,7 @@ describe("TranslationConnectionsSettings — a first connection stays simple", (
             credential: "present",
           },
         ],
-        roles: { translator: null, assessor: null, knowledge: null },
+        roles: { translator: null, assessor: null },
       }),
     });
     const user = userEvent.setup();

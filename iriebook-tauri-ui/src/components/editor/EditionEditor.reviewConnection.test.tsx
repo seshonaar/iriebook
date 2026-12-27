@@ -26,7 +26,7 @@ function settings(assessor: string | null, connections = [connection("primary", 
   return {
     revision: "rev-7",
     connections,
-    roles: { translator: null, assessor, knowledge: null },
+    roles: { translator: null, assessor },
   };
 }
 

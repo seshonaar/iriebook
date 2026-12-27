@@ -69,7 +69,6 @@ fn inputs(changes: &SourceChangeSet) -> SourceUpdateInputs {
         Some(SnapshotId::for_text("accepted translation\n")),
         SnapshotId::for_text(working()),
         Some(SnapshotId::for_text("Instructions\n")),
-        None,
         "ro",
         "en",
         "en",
@@ -111,7 +110,6 @@ fn the_prompt_carries_change_ids_working_text_and_the_json_contract() {
         target_language: "en",
         review_language: "en",
         instructions: "Keep the irony.",
-        knowledge: "Voice: dry.",
         accepted: Some("Accepted wording."),
         working: working(),
         changes: &changes.changes,
@@ -122,7 +120,7 @@ fn the_prompt_carries_change_ids_working_text_and_the_json_contract() {
     assert!(system.contains("strict JSON"));
     assert!(system.contains("exactly once"));
     assert!(system.contains("Keep the irony."));
-    assert!(system.contains("Voice: dry."));
+    assert!(!system.contains("Learned knowledge"));
     assert!(user.contains(&changes.changes[0].id.to_string()));
     assert!(user.contains("Current working translation"));
     assert!(user.contains("Old translation."));
@@ -138,7 +136,6 @@ fn prompt_budget_counts_are_derived_from_the_exact_prompt_inputs() {
         target_language: "en",
         review_language: "en",
         instructions: "Keep the irony.",
-        knowledge: "Voice: dry.",
         accepted: Some("Accepted wording."),
         working: working(),
         changes: &changes.changes,
@@ -147,7 +144,6 @@ fn prompt_budget_counts_are_derived_from_the_exact_prompt_inputs() {
     assert_eq!(
         counts.essential_input_tokens,
         estimate_tokens("Keep the irony.")
-            + estimate_tokens("Voice: dry.")
             + estimate_tokens("Accepted wording.")
             + estimate_tokens(working())
     );
@@ -162,7 +158,6 @@ fn prompt_assembly_is_deterministic() {
         target_language: "en",
         review_language: "en",
         instructions: "",
-        knowledge: "",
         accepted: None,
         working: working(),
         changes: &changes.changes,
@@ -381,7 +376,6 @@ fn the_prompt_policy_identity_is_pinned_to_its_reviewed_text() {
         target_language: "en",
         review_language: "en",
         instructions: "SENTINEL_INSTRUCTIONS",
-        knowledge: "SENTINEL_KNOWLEDGE",
         accepted: Some("SENTINEL_ACCEPTED"),
         working: "SENTINEL_WORKING",
         changes: &changes.changes,
@@ -390,7 +384,7 @@ fn the_prompt_policy_identity_is_pinned_to_its_reviewed_text() {
     let material = format!("{}\u{1e}{}", messages[0].content, messages[1].content);
     assert_eq!(
         sha256_hex(&material),
-        "37ed428d38f514e06ae60f0300976e60f00b5f8a92173990c1c4061f46e3a4a3",
+        "efd4eef990eddd944a8cf832b6228369e3f993cde16e6b44c54fb9e9d8007570",
         "The source-update prompt policy changed. Review it and bump SOURCE_UPDATE_PROMPT."
     );
 }

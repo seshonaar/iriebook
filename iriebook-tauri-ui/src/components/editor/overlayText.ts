@@ -34,10 +34,7 @@ export function overlayLabel(span: OverlaySpan, t: TFunction): string {
   if (span.kind === "quote") {
     return t(`translation.structureValidation.kind.${span.target ?? "double_closing"}`);
   }
-  return t("editor.overlay.terminology", {
-    preferred: span.preferred || t("editor.overlay.unknown"),
-    source: span.source_term || t("editor.overlay.unknown"),
-  });
+  return t("editor.overlay.unknown");
 }
 
 /** Widget title: composed label plus content, never a Rust-built connector. */

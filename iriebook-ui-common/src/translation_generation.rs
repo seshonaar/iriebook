@@ -29,14 +29,6 @@ use std::{
 use tauri_specta::Event;
 
 #[derive(Debug, Clone, Serialize, Type)]
-pub struct BatchKnowledgeView {
-    pub selected_tokens: u32,
-    pub terminology_included: u32,
-    pub terminology_omitted: u32,
-    pub terminology_irrelevant: u32,
-}
-
-#[derive(Debug, Clone, Serialize, Type)]
 pub struct GenerationBatchView {
     pub index: u32,
     /// Present only for translation batches: half-open source passage range. Other kinds scope
@@ -45,18 +37,8 @@ pub struct GenerationBatchView {
     pub passage_end: Option<u32>,
     pub estimated_input_tokens: u32,
     pub reserved_output_tokens: u32,
-    /// The selection actually frozen with this batch; `None` when the plan used no knowledge.
-    pub knowledge: Option<BatchKnowledgeView>,
     /// `planned | dispatched | completed | failed | rejected | outcome_unknown`
     pub state: String,
-}
-
-#[derive(Debug, Clone, Serialize, Type)]
-pub struct PlanKnowledgeView {
-    /// The per-batch cap the plan reserved for knowledge.
-    pub allowance_tokens: u32,
-    pub guidance_entries: u32,
-    pub active_terminology: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Type)]
@@ -79,8 +61,6 @@ pub struct GenerationOperationView {
     /// Dispatched but unresolved: may already have run and been billed.
     pub unknown_batches: Vec<u32>,
     pub acknowledged_batches: Vec<u32>,
-    /// The cap and active population this attempt's selection was drawn from.
-    pub knowledge: Option<PlanKnowledgeView>,
     pub batches: Vec<GenerationBatchView>,
 }
 
@@ -94,9 +74,7 @@ pub struct PlanSummaryView {
     pub batch_count: u32,
     pub instructions_tokens: u32,
     pub previous_accepted_tokens: u32,
-    /// Input space this plan reserved for per-batch knowledge.
-    pub knowledge_reserve_tokens: u32,
-    /// Fixed prompt scaffolding, including the knowledge section label. Not part of the reserve.
+    /// Fixed prompt scaffolding. Not part of the input packed for source passages.
     pub protocol_overhead: u32,
 }
 
@@ -120,7 +98,7 @@ pub struct GenerationPreviewView {
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct GenerationOutcomeView {
     /// `completed | incomplete | cancelled | needs_acknowledgement | inputs_changed |
-    /// segmentation_changed | knowledge_selection_changed | already_finished`
+    /// segmentation_changed | already_finished`
     pub state: String,
     pub operation: GenerationOperationView,
     /// Batches whose outcome is unknown and which still need a human acknowledgement.
@@ -332,15 +310,6 @@ impl TranslationGenerationService {
         Ok(operation_view(&self.manager.inspect(&edition, id)?))
     }
 
-    /// Turn a completed attempt's validated batch snapshots into editable chapter Markdown.
-    /// The durable operation remains the evidence; this method writes nothing.
-    pub fn set_knowledge_before(&self, book_path: &str, chapter: &str) -> Result<()> {
-        self.manager.set_knowledge_before_for_chapter(
-            &edition_folder(book_path)?,
-            ChapterId::try_from(chapter)?,
-        )
-    }
-
     pub fn assembled(&self, book_path: &str, operation: &str) -> Result<AssembledGenerationView> {
         let edition = edition_folder(book_path)?;
         let id = OperationId::try_from(operation)?;
@@ -482,15 +451,6 @@ fn operation_view(operation: &ChapterOperation) -> GenerationOperationView {
         }),
         unknown_batches: operation.unacknowledged_unknown(),
         acknowledged_batches: operation.acknowledged_unknown.clone(),
-        knowledge: operation
-            .translation()
-            .ok()
-            .and_then(|work| work.knowledge_facts)
-            .map(|facts| PlanKnowledgeView {
-                allowance_tokens: facts.allowance_tokens,
-                guidance_entries: facts.guidance_entries,
-                active_terminology: facts.active_terminology,
-            }),
         batches: operation
             .batches
             .iter()
@@ -500,12 +460,6 @@ fn operation_view(operation: &ChapterOperation) -> GenerationOperationView {
                 passage_end: batch.scope.as_source_passages().map(|(_, end)| end),
                 estimated_input_tokens: batch.estimated_input_tokens,
                 reserved_output_tokens: batch.reserved_output_tokens,
-                knowledge: batch.knowledge_facts.map(|facts| BatchKnowledgeView {
-                    selected_tokens: facts.selected_tokens,
-                    terminology_included: facts.terminology_included,
-                    terminology_omitted: facts.terminology_omitted,
-                    terminology_irrelevant: facts.terminology_irrelevant,
-                }),
                 state: batch_label(&batch.outcome).into(),
             })
             .collect(),
@@ -531,7 +485,6 @@ fn summary_view(summary: &ContextSummary) -> PlanSummaryView {
         batch_count: summary.batches.len() as u32,
         instructions_tokens: summary.instructions_tokens,
         previous_accepted_tokens: summary.previous_accepted_tokens,
-        knowledge_reserve_tokens: summary.knowledge_reserve_tokens,
         protocol_overhead: summary.protocol_overhead,
     }
 }
@@ -565,8 +518,6 @@ pub(crate) fn refusal_reason(
         PassageExceedsBudget { .. } => "passage_exceeds_budget",
         WindowTooSmall { .. } => "window_too_small",
         EmptyChapter => "empty_chapter",
-        KnowledgeReserveExceedsBudget { .. } => "knowledge_reserve_exceeds_budget",
-        KnowledgeExceedsReserve { .. } => "knowledge_exceeds_reserve",
     }
     .into()
 }
@@ -581,9 +532,6 @@ fn outcome_view(outcome: GenerationOutcome) -> Result<GenerationOutcomeView> {
         }
         GenerationOutcome::InputsChanged { operation } => ("inputs_changed", operation),
         GenerationOutcome::SegmentationChanged { operation } => ("segmentation_changed", operation),
-        GenerationOutcome::KnowledgeSelectionChanged { operation } => {
-            ("knowledge_selection_changed", operation)
-        }
         GenerationOutcome::AlreadyFinished(operation) => ("already_finished", operation),
     };
     let view = operation_view(&operation);

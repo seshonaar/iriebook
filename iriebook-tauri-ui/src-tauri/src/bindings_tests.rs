@@ -82,15 +82,10 @@ fn export_typescript_bindings() {
         bindings.contains("async contentImagesSaveLayout("),
         "Missing generated content-images command contentImagesSaveLayout"
     );
-    for command in [
-        "translationGenerationAssembled",
-        "translationGenerationSetKnowledgeBefore",
-    ] {
-        assert!(
-            bindings.contains(&format!("async {command}(")),
-            "Missing generated generation command {command}"
-        );
-    }
+    assert!(
+        bindings.contains("async translationGenerationAssembled("),
+        "Missing generated generation command translationGenerationAssembled"
+    );
     for command in [
         "translationAutoPreview",
         "translationAutoStart",
@@ -144,26 +139,10 @@ fn export_typescript_bindings() {
             "Missing generated source-update command {command}"
         );
     }
-    for command in [
-        "translationInstructionsView",
-        "translationInstructionsSave",
-        "translationKnowledgeView",
-        "translationKnowledgeAdd",
-        "translationKnowledgeReplace",
-        "translationKnowledgeSetStatus",
-        "translationKnowledgeRemove",
-        "translationKnowledgeRevisionView",
-        "translationKnowledgeRevisionStart",
-        "translationKnowledgeRevisionApply",
-        "translationKnowledgeRevisionReconcile",
-        "translationKnowledgeRevisionCancel",
-        "translationKnowledgeImportPreview",
-        "translationKnowledgeImportAdopt",
-        "translationKnowledgeImportCopyInstructions",
-    ] {
+    for command in ["translationInstructionsView", "translationInstructionsSave"] {
         assert!(
             bindings.contains(&format!("async {command}(")),
-            "Missing generated knowledge command {command}"
+            "Missing generated instruction command {command}"
         );
     }
     assert!(bindings.contains("export type EditorRequest = { edition_id: string; expected_revision: string; action: EditorAction }"));

@@ -37,7 +37,7 @@ pub struct RetentionFacts {
     pub checkpoints: Vec<RetentionCheckpoint>,
     pub snapshots: Vec<RetentionSnapshot>,
     /// Snapshot references found outside checkpoint files: current state, acceptances,
-    /// operations, assessments, knowledge records, before records, Refresh evidence, pending
+    /// operations, assessments, Refresh evidence, pending
     /// intents and any future state file that names a snapshot.
     pub external_snapshot_refs: HashSet<SnapshotId>,
     /// Checkpoints named by immutable Refresh evidence.

@@ -4,14 +4,10 @@ use iriebook::{
     managers::{
         editorial_drafts::EditorialDraftManager, editorial_manager::EditorialManager,
         editorial_retention::EditorialRetentionManager,
-        translation_knowledge::TranslationKnowledgeManager,
     },
     resource_access::{editorial_store::EditorialStore, translation_store::TranslationStore},
     utilities::{
-        editorial::SnapshotId,
-        translation::EditionManifest,
-        translation_chapters::ChapterId,
-        translation_knowledge::{Guidance, KnowledgeKind},
+        editorial::SnapshotId, translation::EditionManifest, translation_chapters::ChapterId,
     },
 };
 use std::{
@@ -119,18 +115,11 @@ fn legacy_open_migrates_history_without_rewriting_state_and_preserves_dirty_draf
         .unwrap();
     let accepted_working = accepted.state.chapters[0].working.clone();
 
-    // Active knowledge is portable edition data and must survive the migration untouched.
-    let knowledge = TranslationKnowledgeManager
-        .add(
-            &f.edition,
-            None,
-            KnowledgeKind::AuthorialVoice(Guidance {
-                text: "Dry, clipped narration.".into(),
-            }),
-            "Author's style",
-        )
-        .unwrap();
-    let knowledge_bytes = fs::read(f.translation().join("knowledge.json")).unwrap();
+    // A retired knowledge.json left by an older build is an ordinary user file: migration must
+    // leave it byte-for-byte untouched and never consult it.
+    let knowledge_bytes =
+        br#"{"format_version":1,"edition_id":"retired","revision":"r","entries":[]}"#.to_vec();
+    fs::write(f.translation().join("knowledge.json"), &knowledge_bytes).unwrap();
 
     // A dirty draft owns a local snapshot; simulate a legacy build that left that snapshot
     // in the portable snapshots folder.
@@ -250,15 +239,7 @@ fn legacy_open_migrates_history_without_rewriting_state_and_preserves_dirty_draf
     assert_eq!(
         fs::read(f.translation().join("knowledge.json")).unwrap(),
         knowledge_bytes,
-        "active knowledge.json remains portable and unchanged"
-    );
-    assert_eq!(
-        TranslationKnowledgeManager
-            .read(&f.edition)
-            .unwrap()
-            .unwrap()
-            .revision,
-        knowledge.revision
+        "retired knowledge.json remains untouched by migration"
     );
 
     let referenced: HashSet<String> = opened
