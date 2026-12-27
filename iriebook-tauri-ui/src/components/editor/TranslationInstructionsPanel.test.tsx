@@ -26,11 +26,38 @@ describe("manual translation instructions presentation", () => {
     });
   });
 
-  it("renders both instruction homes and no generated knowledge controls", async () => {
+  it("renders edition guidance before book guidance with only their fields and save buttons", async () => {
     renderPanel();
-    const book = await screen.findByLabelText("instructions.manualInstructions.book");
+    const edition = await screen.findByLabelText("instructions.manualInstructions.edition");
+    const book = screen.getByLabelText("instructions.manualInstructions.book");
     await waitFor(() => expect(book).toHaveValue("Keep the irony."));
-    expect(screen.getByLabelText("instructions.manualInstructions.edition")).toHaveValue("");
+    expect(edition).toHaveValue("");
+    expect(edition.compareDocumentPosition(book) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const editionLabel = screen.getByText("instructions.manualInstructions.edition");
+    const editionSave = screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" });
+    const bookSave = screen.getByRole("button", { name: "instructions.manualInstructions.save.book" });
+    expect(editionSave).toHaveClass("h-9", "px-4", "py-2");
+    expect(editionSave.querySelector("svg")).toBeInTheDocument();
+    expect(editionSave).toHaveTextContent("instructions.manualInstructions.save.action");
+    expect(editionSave).toHaveAccessibleName("instructions.manualInstructions.save.edition");
+    expect(editionSave.parentElement).toBe(editionLabel.parentElement);
+    expect(editionSave.parentElement).not.toHaveClass("justify-between");
+    expect(editionLabel.nextElementSibling).toBe(editionSave);
+    for (const save of [editionSave, bookSave]) {
+      expect(save).toBeDisabled();
+      expect(save).toHaveClass("bg-background");
+      expect(save).not.toHaveClass("bg-primary");
+    }
+    fireEvent.change(edition, { target: { value: "Edition note." } });
+    expect(editionSave).toBeEnabled();
+    expect(editionSave).toHaveClass("bg-primary");
+    expect(editionSave).not.toHaveClass("bg-background");
+    expect(bookSave).toBeDisabled();
+    expect(screen.queryByText("instructions.explanation")).not.toBeInTheDocument();
+    expect(screen.queryByText("instructions.manualInstructions.title")).not.toBeInTheDocument();
+    expect(screen.queryByText("instructions.manualInstructions.explanation")).not.toBeInTheDocument();
+    expect(screen.queryByText("instructions.manualInstructions.hash")).not.toBeInTheDocument();
+    expect(screen.queryByText("instructions.manualInstructions.none")).not.toBeInTheDocument();
     expect(screen.queryByTestId("knowledge-revision")).not.toBeInTheDocument();
     expect(screen.queryByText(/knowledge/i)).not.toBeInTheDocument();
   });
@@ -52,13 +79,15 @@ describe("manual translation instructions presentation", () => {
       "book-hash",
       "Kept.",
     ));
+    const edition = screen.getByLabelText("instructions.manualInstructions.edition");
+    fireEvent.change(edition, { target: { value: "Edition note." } });
     fireEvent.click(screen.getByRole("button", { name: "instructions.manualInstructions.save.edition" }));
     await waitFor(() => expect(commands.translationInstructionsSave).toHaveBeenCalledWith(
       "/library/english/manuscript.md",
       "/library",
       "edition",
       null,
-      "",
+      "Edition note.",
     ));
   });
 
@@ -75,6 +104,15 @@ describe("manual translation instructions presentation", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Manual instructions changed since they were loaded",
     );
-    expect(screen.getByText("instructions.manualInstructions.hash")).toBeInTheDocument();
+    expect(screen.queryByText("instructions.manualInstructions.hash")).not.toBeInTheDocument();
+    expect(screen.queryByText("instructions.manualInstructions.none")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "instructions.manualInstructions.save.book" }));
+    await waitFor(() => expect(commands.translationInstructionsSave).toHaveBeenLastCalledWith(
+      "/library/english/manuscript.md",
+      "/library",
+      "book",
+      "book-hash",
+      "Stale edit.",
+    ));
   });
 });

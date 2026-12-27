@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Save } from "lucide-react";
 import { Button } from "../ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
 import { useTranslationInstructions } from "../../hooks/useTranslationInstructions";
 
 /** Presentation only: durable rules and view shaping live in shared Rust. */
@@ -21,29 +23,20 @@ export function TranslationInstructionsPanel({
   const instructions = useTranslationInstructions(bookPath, libraryPath, active && attached, onChanged);
 
   return (
-    <section aria-label={t("instructions.title")} data-testid="instructions-panel" className="flex flex-col gap-4 border-t pt-4">
-      <div>
-        <h3>{t("instructions.title")}</h3>
-        <p>{t("instructions.explanation")}</p>
-      </div>
+    <section aria-label={t("instructions.ariaLabel")} data-testid="instructions-panel" className="flex flex-col gap-3">
       {instructions.error && <p role="alert" className="text-destructive">{instructions.error}</p>}
-
-      <section aria-label={t("instructions.manualInstructions.title")} className="flex flex-col gap-3">
-        <h4>{t("instructions.manualInstructions.title")}</h4>
-        <p>{t("instructions.manualInstructions.explanation")}</p>
-        <InstructionCard
-          level="book"
-          value={instructions.instructions.book}
-          busy={instructions.busy || !attached}
-          save={(expected, text) => instructions.saveInstructions("book", expected, text)}
-        />
-        <InstructionCard
-          level="edition"
-          value={instructions.instructions.edition}
-          busy={instructions.busy || !attached}
-          save={(expected, text) => instructions.saveInstructions("edition", expected, text)}
-        />
-      </section>
+      <InstructionCard
+        level="edition"
+        value={instructions.instructions.edition}
+        busy={instructions.busy || !attached}
+        save={(expected, text) => instructions.saveInstructions("edition", expected, text)}
+      />
+      <InstructionCard
+        level="book"
+        value={instructions.instructions.book}
+        busy={instructions.busy || !attached}
+        save={(expected, text) => instructions.saveInstructions("book", expected, text)}
+      />
     </section>
   );
 }
@@ -64,10 +57,30 @@ function InstructionCard({
   useEffect(() => {
     setText(value?.text ?? "");
   }, [value?.hash, value?.text]);
+  const dirty = text !== (value?.text ?? "");
 
   return (
     <div data-testid={`manual-instructions-${level}`} className="flex flex-col gap-2">
-      <label htmlFor={`manual-instructions-${level}`}>{t(`instructions.manualInstructions.${level}`)}</label>
+      <div className="flex items-center gap-2">
+        <label htmlFor={`manual-instructions-${level}`}>{t(`instructions.manualInstructions.${level}`)}</label>
+        <TooltipProvider delayDuration={200}>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant={dirty ? "default" : "outline"}
+                disabled={busy || !dirty}
+                aria-label={t(`instructions.manualInstructions.save.${level}`)}
+                onClick={() => void save(value?.hash ?? null, text)}
+              >
+                <Save aria-hidden="true" />
+                {t("instructions.manualInstructions.save.action")}
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>{t(`instructions.manualInstructions.save.${level}`)}</TooltipContent>
+          </Tooltip>
+        </TooltipProvider>
+      </div>
       <textarea
         id={`manual-instructions-${level}`}
         aria-label={t(`instructions.manualInstructions.${level}`)}
@@ -76,15 +89,6 @@ function InstructionCard({
         rows={8}
         className="rounded border p-2"
       />
-      <p>{value ? t("instructions.manualInstructions.hash", { hash: value.hash }) : t("instructions.manualInstructions.none")}</p>
-      <Button
-        type="button"
-        disabled={busy}
-        aria-label={t(`instructions.manualInstructions.save.${level}`)}
-        onClick={() => void save(value?.hash ?? null, text)}
-      >
-        {t(`instructions.manualInstructions.save.${level}`)}
-      </Button>
     </div>
   );
 }
