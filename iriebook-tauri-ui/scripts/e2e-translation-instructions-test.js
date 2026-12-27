@@ -233,15 +233,15 @@ async function assertPanelContract(driver, label) {
     };
     const buttonState = button => {
       const svg = button?.querySelector("svg");
-      const text = button?.querySelector("span.inline-flex > span");
-      const wrapper = button?.querySelector("span.inline-flex");
+      const label = [...(button?.children || [])].find(element => element.tagName === "SPAN");
       return {
         text: (button?.textContent || "").trim(),
         aria: button?.getAttribute("aria-label") ?? null,
-        hasIcon: Boolean(svg),
-        hasWrapper: Boolean(wrapper && wrapper.classList.contains("inline-flex")
-          && wrapper.classList.contains("items-center") && wrapper.classList.contains("leading-none")),
-        hasNudge: Boolean(text && [...text.classList].some(name => name.startsWith("translate-y-"))),
+        hasDirectIcon: Boolean(svg && svg.parentElement === button),
+        hasDirectLabel: Boolean(label && label.parentElement === button
+          && [...label.classList].some(name => name.startsWith("translate-y-"))
+          && (label.textContent || "").trim() === "Save"),
+        nestedLabelWrapper: Boolean(button?.querySelector("span span")),
       };
     };
     const removedPhrases = ["Translation instructions", "Manual instructions", "No guidance recorded"];
@@ -281,9 +281,9 @@ async function assertPanelContract(driver, label) {
   assert.equal(state.editionSave.aria, "Save edition guidance", `${label}: edition accessible label changed`);
   assert.equal(state.bookSave.aria, "Save book guidance", `${label}: book accessible label changed`);
   for (const [name, save] of [["edition", state.editionSave], ["book", state.bookSave]]) {
-    assert.equal(save.hasIcon, true, `${label}: ${name} save icon missing`);
-    assert.equal(save.hasWrapper, true, `${label}: ${name} save icon/text wrapper missing`);
-    assert.equal(save.hasNudge, true, `${label}: ${name} save text alignment nudge missing`);
+    assert.equal(save.hasDirectIcon, true, `${label}: ${name} save icon must be a direct button child`);
+    assert.equal(save.hasDirectLabel, true, `${label}: ${name} save label must be a direct translated span`);
+    assert.equal(save.nestedLabelWrapper, false, `${label}: ${name} save label must not add a nested wrapper span`);
   }
   assert.deepEqual(state.removedFound, [],
     `${label}: removed instructions headings/status/hash text is still rendered`);

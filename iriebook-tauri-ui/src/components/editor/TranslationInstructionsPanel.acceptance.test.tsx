@@ -91,10 +91,11 @@ describe("manual instructions panel acceptance", () => {
       expect(label.nextElementSibling).toBe(save);
       expect(save).toHaveTextContent("instructions.manualInstructions.save.action");
       expect(save.querySelector("svg")).toBeInTheDocument();
-      expect(save.querySelector("span.inline-flex")).toHaveClass("items-center", "leading-none");
-      const text = save.querySelector("span.inline-flex > span");
-      expect(text).toHaveTextContent("instructions.manualInstructions.save.action");
-      expect(text?.className).toMatch(/\btranslate-y-/);
+      const labelSpans = Array.from(save.children).filter(element => element.tagName === "SPAN");
+      expect(labelSpans).toHaveLength(1);
+      expect(labelSpans[0]).toHaveTextContent("instructions.manualInstructions.save.action");
+      expect(labelSpans[0].className).toMatch(/\btranslate-y-/);
+      expect(labelSpans[0].querySelector("span")).toBeNull();
       expectCleanSave(save);
     }
 
