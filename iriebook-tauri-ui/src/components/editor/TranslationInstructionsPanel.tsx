@@ -75,7 +75,7 @@ function InstructionCard({
               >
                 <span className="inline-flex items-center gap-2 leading-none">
                   <Save aria-hidden="true" />
-                  <span className="translate-y-px">{t("instructions.manualInstructions.save.action")}</span>
+                  <span className="translate-y-[2.5px]">{t("instructions.manualInstructions.save.action")}</span>
                 </span>
               </Button>
             </TooltipTrigger>
