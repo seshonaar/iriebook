@@ -773,12 +773,14 @@ pub struct DiffComparison {
     pub diff: DiffResult,
 }
 
-/// Single file diff result from a git revision
+/// Single file or virtual-book diff result from a git revision
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, Type)]
 pub struct RevisionDiff {
     /// Relative file path in the repository
     pub file_path: String,
-    /// Complete diff comparison for this file
+    /// Optional presentation label (an edition name for a virtual book)
+    pub display_name: Option<String>,
+    /// Complete diff comparison for this file or virtual book
     pub comparison: DiffComparison,
 }
 

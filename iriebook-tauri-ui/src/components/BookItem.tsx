@@ -53,10 +53,6 @@ export function BookItem({
 
   // Check if book is linked to Google Docs
   const isLinked = book.google_docs_sync_info != null;
-  const diffableChangedFiles = book.git_changed_files.filter((file) =>
-    file.toLowerCase().endsWith(".md")
-  );
-  const canShowLocalDiffs = diffableChangedFiles.length > 0;
 
   const handleDelete = async () => {
     if (!workspaceRoot) return;
@@ -93,30 +89,34 @@ export function BookItem({
 
     try {
       setLoadingDiffs(true);
-      const result = await (commands as any).gitGetLocalDiffs(workspaceRoot);
+      const result = await commands.gitGetLocalDiffs(workspaceRoot);
 
       if (result.status === "error") {
-        console.error("Failed to get local diffs:", result.error);
+        toast.error(t("books.list.localDiffFailed"), {
+          description: result.error,
+        });
         return;
       }
 
-      // Open a tab for each diff
-      result.data.forEach((revisionDiff: any) => {
+      // Open one tab per virtual book or changed file.
+      result.data.forEach((revisionDiff) => {
         const fileName = revisionDiff.file_path.split('/').pop() || revisionDiff.file_path;
+        const title = revisionDiff.display_name ?? fileName;
         dispatch(openDiffTab({
           commitHash: "local",
           filePath: revisionDiff.file_path,
-          title: `${fileName} (Local)`,
+          title: `${title} (Local)`,
           diffData: revisionDiff.comparison,
         }));
       });
 
-      // Show message if no .md files changed
       if (result.data.length === 0) {
-        console.log("No manuscript files changed");
+        toast.info(t("books.list.noManuscriptChanges"));
       }
     } catch (err) {
-      console.error("Failed to get local diffs:", err);
+      toast.error(t("books.list.localDiffFailed"), {
+        description: String(err),
+      });
     } finally {
       setLoadingDiffs(false);
     }
@@ -151,12 +151,11 @@ export function BookItem({
                     <button
                       onClick={(e) => {
                         e.stopPropagation();
-                        if (canShowLocalDiffs) {
-                          handleShowLocalDiffs();
-                        }
+                        handleShowLocalDiffs();
                       }}
                       className="inline-flex items-center hover:bg-accent rounded p-0.5 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
-                      disabled={loadingDiffs || !canShowLocalDiffs}
+                      aria-label={t("books.list.viewLocalChanges")}
+                      disabled={loadingDiffs}
                     >
                       <PencilLine className="h-3.5 w-3.5 text-amber-500" />
                     </button>
@@ -164,9 +163,7 @@ export function BookItem({
                   <TooltipContent>
                     <div className="text-xs">
                       <div className="font-semibold mb-1">
-                        {canShowLocalDiffs
-                          ? t("books.list.modifiedFilesDiffable")
-                          : t("books.list.modifiedFilesNoDiff")}
+                        {t("books.list.modifiedFilesDiffable")}
                       </div>
                       <ul className="list-disc list-inside">
                         {book.git_changed_files.map((file) => (

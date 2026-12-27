@@ -4,14 +4,113 @@
 //! Follows Righting Software Method - zero business logic, pure orchestration.
 
 use crate::engines::traits::DifferEngine;
+use crate::engines::translation::virtual_book::{
+    self as vb, VirtualBookInputs, compose_virtual_book,
+};
 use crate::resource_access::diff_source::DiffSourceAccess;
 use crate::utilities::diff_trimmer::{ContextConfig, trim_segments_with_context};
+use crate::utilities::editorial::EditorialState;
 use crate::utilities::error::IrieBookError;
+use crate::utilities::translation::{EditionManifest, SourceProject};
 use crate::utilities::types::{
-    DiffComparison, DiffRequest, DiffSourceId, DisplayName, SegmentType, WordChangeStats,
+    DiffComparison, DiffRequest, DiffSourceId, DisplayName, RevisionDiff, SegmentType,
+    WordChangeStats,
 };
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+/// One side of a change comparison: a git revision, a working tree, or nothing.
+#[derive(Clone)]
+enum ChangeSide {
+    Revision(String),
+    Worktree(PathBuf),
+    Absent,
+}
+
+impl ChangeSide {
+    async fn read(
+        &self,
+        source: &dyn DiffSourceAccess,
+        path: &str,
+    ) -> Result<Option<String>, IrieBookError> {
+        match self {
+            Self::Absent => Ok(None),
+            Self::Revision(revision) => {
+                source
+                    .get_content_optional(&DiffSourceId(revision.clone()), Path::new(path))
+                    .await
+            }
+            Self::Worktree(root) => {
+                let absolute = root.join(path);
+                source
+                    .get_content_optional(
+                        &DiffSourceId(absolute.to_string_lossy().into_owned()),
+                        Path::new(""),
+                    )
+                    .await
+            }
+        }
+    }
+
+    async fn exists(
+        &self,
+        source: &dyn DiffSourceAccess,
+        path: &str,
+    ) -> Result<bool, IrieBookError> {
+        match self {
+            Self::Absent => Ok(false),
+            Self::Revision(revision) => {
+                source
+                    .path_exists(&DiffSourceId(revision.clone()), Path::new(path))
+                    .await
+            }
+            Self::Worktree(root) => {
+                let absolute = root.join(path);
+                source
+                    .path_exists(
+                        &DiffSourceId(absolute.to_string_lossy().into_owned()),
+                        Path::new(""),
+                    )
+                    .await
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+struct OriginalTarget {
+    folder: String,
+    manuscript: String,
+}
+
+#[derive(Default)]
+struct DiscoveredBooks {
+    editions: BTreeSet<String>,
+    originals: BTreeSet<OriginalTarget>,
+}
+
+#[derive(Default)]
+struct CompanionTexts {
+    metadata: Option<String>,
+    cover: Option<String>,
+    blurb: Option<String>,
+    copyright: Option<String>,
+    content_images: Option<String>,
+    config: Option<String>,
+}
+
+struct PreparedBook {
+    file_path: String,
+    display_name: Option<String>,
+    inputs: VirtualBookInputs,
+}
+
+impl PreparedBook {
+    fn text(&self) -> String {
+        compose_virtual_book(&self.inputs)
+    }
+}
 
 /// Manager for orchestrating diff operations
 ///
@@ -25,10 +124,6 @@ pub struct DiffManager {
 
 impl DiffManager {
     /// Create new DiffManager with injected dependencies
-    ///
-    /// # Arguments
-    /// * `source_access` - Trait object for accessing file sources
-    /// * `differ` - Trait object for computing diffs
     pub fn new(source_access: Arc<dyn DiffSourceAccess>, differ: Arc<dyn DifferEngine>) -> Self {
         Self {
             source_access,
@@ -37,127 +132,82 @@ impl DiffManager {
     }
 
     /// Compare two sources and produce diff result
-    ///
-    /// # Arguments
-    /// * `request` - DiffRequest with source identifiers and display names
-    ///
-    /// # Returns
-    /// * `Ok(DiffComparison)` - Complete diff with metadata
-    /// * `Err(IrieBookError)` - If source access or diffing fails
-    ///
-    /// # Workflow
-    /// 1. Get content from left source
-    /// 2. Get content from right source
-    /// 3. Compute diff using differ engine
-    /// 4. Return structured result with display names
     pub async fn compare(&self, request: &DiffRequest) -> Result<DiffComparison, IrieBookError> {
         let relative_path = Path::new(&request.relative_path);
 
-        // Stage 1: Get content from left source
         let left_content = self
             .source_access
             .get_content(&request.left_source, relative_path)
             .await?;
-
-        // Stage 2: Get content from right source
         let right_content = self
             .source_access
             .get_content(&request.right_source, relative_path)
             .await?;
 
-        // Stage 3: Compute diff (offload to blocking thread)
-        let differ = self.differ.clone();
-        // Clone strings to move into closure
-        let left = left_content.clone();
-        let right = right_content.clone();
+        self.build_diff(
+            left_content,
+            right_content,
+            &request.left_display_name,
+            &request.right_display_name,
+        )
+        .await
+    }
 
+    async fn build_diff(
+        &self,
+        left: String,
+        right: String,
+        left_display_name: &DisplayName,
+        right_display_name: &DisplayName,
+    ) -> Result<DiffComparison, IrieBookError> {
+        let differ = self.differ.clone();
         let diff = tokio::task::spawn_blocking(move || differ.diff(&left, &right))
             .await
             .map_err(|e| IrieBookError::Diff(format!("Join error: {}", e)))??;
-
-        // Stage 4: Return structured result
         Ok(DiffComparison {
-            left_display_name: request.left_display_name.clone(),
-            right_display_name: request.right_display_name.clone(),
+            left_display_name: left_display_name.clone(),
+            right_display_name: right_display_name.clone(),
             diff,
         })
     }
 
     /// Compares two sources and returns a diff with trimmed context
-    ///
-    /// Unlike `compare()`, this trims large unchanged blocks to only keep
-    /// context around changes. Useful for comparing large files like books.
-    ///
-    /// # Arguments
-    /// * `request` - DiffRequest with source identifiers and display names
-    /// * `context_config` - Configuration for how much context to keep
-    ///
-    /// # Returns
-    /// * `Ok(DiffComparison)` - Complete diff with trimmed segments
-    /// * `Err(IrieBookError)` - If source access or diffing fails
-    ///
-    /// # Workflow
-    /// 1. Get full diff using compare()
-    /// 2. Trim unchanged segments to context windows
-    /// 3. Recalculate stats based on trimmed segments
-    /// 4. Return optimized result
     pub async fn compare_with_context(
         &self,
         request: &DiffRequest,
         context_config: ContextConfig,
     ) -> Result<DiffComparison, IrieBookError> {
-        // Get the full diff (unchanged)
-        let mut comparison = self.compare(request).await?;
+        let comparison = self.compare(request).await?;
+        Ok(trimmed_comparison(comparison, context_config))
+    }
 
-        // Trim segments to context windows
-        comparison.diff.segments =
-            trim_segments_with_context(comparison.diff.segments, context_config);
-
-        // Update stats to reflect trimmed segments
-        let mut stats = WordChangeStats {
-            added: 0,
-            removed: 0,
-            unchanged: 0,
-        };
-
-        for segment in &comparison.diff.segments {
-            match segment.segment_type {
-                SegmentType::Added => stats.added += 1,
-                SegmentType::Removed => stats.removed += 1,
-                SegmentType::Unchanged => stats.unchanged += 1,
-            }
-        }
-
-        comparison.diff.stats = stats;
-
-        Ok(comparison)
+    async fn compare_file_sides(
+        &self,
+        left: &ChangeSide,
+        right: &ChangeSide,
+        file_path: &str,
+        left_display_name: &DisplayName,
+        right_display_name: &DisplayName,
+        context_config: ContextConfig,
+    ) -> Result<DiffComparison, IrieBookError> {
+        let source = self.source_access.as_ref();
+        let left_text = left.read(source, file_path).await?.unwrap_or_default();
+        let right_text = right.read(source, file_path).await?.unwrap_or_default();
+        let comparison = self
+            .build_diff(left_text, right_text, left_display_name, right_display_name)
+            .await?;
+        Ok(trimmed_comparison(comparison, context_config))
     }
 
     /// Get all changed files in a git revision with their diffs
     ///
-    /// # Arguments
-    /// * `revision` - Git revision (commit hash, HEAD, etc.)
-    /// * `filter_extension` - Optional file extension filter (e.g., Some(".md"))
-    ///
-    /// # Returns
-    /// * `Ok(Vec<(String, DiffComparison)>)` - List of (file_path, diff) tuples
-    /// * `Err(IrieBookError)` - If revision not found or operation fails
-    ///
-    /// # Business Logic
-    /// This method abstracts the complete workflow for viewing revision changes:
-    /// 1. Get list of changed files in the revision
-    /// 2. Filter by extension if requested
-    /// 3. Compute diff for each file (revision vs parent)
-    /// 4. Return collection ready for UI display
+    /// Low-level extension-filtered file comparison; missing sides compare as empty.
     pub async fn get_revision_changes(
         &self,
         revision: &str,
         filter_extension: Option<&str>,
     ) -> Result<Vec<(String, DiffComparison)>, IrieBookError> {
-        // Stage 1: Get list of changed files using source_access
         let changed_files = self.source_access.get_changed_files(revision).await?;
-
-        // Stage 2: Filter by extension if provided
         let files_to_diff: Vec<String> = if let Some(ext) = filter_extension {
             changed_files
                 .into_iter()
@@ -167,57 +217,48 @@ impl DiffManager {
             changed_files
         };
 
-        // Stage 3: For each file, compute diff against parent with context trimming
-        let mut results = Vec::new();
+        let left = match self
+            .source_access
+            .resolve_revision(&format!("{revision}~1"))
+            .await?
+        {
+            Some(parent) => ChangeSide::Revision(parent),
+            None => ChangeSide::Absent,
+        };
+        let right = ChangeSide::Revision(revision.to_string());
         let short_hash = if revision.len() >= 7 {
             &revision[..7]
         } else {
             revision
         };
-
-        // Use context-aware comparison for book files (20 words default)
+        let left_name = DisplayName(format!("Previous ({})", short_hash));
+        let right_name = DisplayName(format!("Current ({})", short_hash));
         let context_config = ContextConfig::default();
-
+        let mut results = Vec::new();
         for file_path in files_to_diff {
-            let request = DiffRequest {
-                left_source: DiffSourceId(format!("{}~1", revision)),
-                left_display_name: DisplayName(format!("Previous ({})", short_hash)),
-                right_source: DiffSourceId(revision.to_string()),
-                right_display_name: DisplayName(format!("Current ({})", short_hash)),
-                relative_path: file_path.clone(),
-            };
-
-            // Use trimmed comparison to reduce payload size
-            let comparison = self.compare_with_context(&request, context_config).await?;
+            let comparison = self
+                .compare_file_sides(
+                    &left,
+                    &right,
+                    &file_path,
+                    &left_name,
+                    &right_name,
+                    context_config,
+                )
+                .await?;
             results.push((file_path, comparison));
         }
-
         Ok(results)
     }
 
     /// Get all uncommitted files with their diffs (working directory vs HEAD)
     ///
-    /// # Arguments
-    /// * `filter_extension` - Optional file extension filter (e.g., Some(".md"))
-    ///
-    /// # Returns
-    /// * `Ok(Vec<(String, DiffComparison)>)` - List of (file_path, diff) tuples
-    /// * `Err(IrieBookError)` - If operation fails or not a git repository
-    ///
-    /// # Business Logic
-    /// This method abstracts the complete workflow for viewing local uncommitted changes:
-    /// 1. Get list of uncommitted files
-    /// 2. Filter by extension if requested
-    /// 3. Compute diff for each file (HEAD vs working directory)
-    /// 4. Return collection ready for UI display
+    /// Low-level extension-filtered file comparison; missing sides compare as empty.
     pub async fn get_local_changes(
         &self,
         filter_extension: Option<&str>,
     ) -> Result<Vec<(String, DiffComparison)>, IrieBookError> {
-        // Stage 1: Get list of uncommitted files as (absolute_path, relative_path) tuples
         let changed_files = self.source_access.get_uncommitted_files().await?;
-
-        // Stage 2: Filter by extension if provided
         let files_to_diff: Vec<(String, String)> = if let Some(ext) = filter_extension {
             changed_files
                 .into_iter()
@@ -227,26 +268,591 @@ impl DiffManager {
             changed_files
         };
 
-        // Stage 3: For each file, compute diff HEAD vs working directory
-        let mut results = Vec::new();
+        let left = match self.source_access.resolve_revision("HEAD").await? {
+            Some(head) => ChangeSide::Revision(head),
+            None => ChangeSide::Absent,
+        };
+        let right = ChangeSide::Worktree(self.source_access.worktree_root());
+        let left_name = DisplayName("HEAD".to_string());
+        let right_name = DisplayName("Working Directory".to_string());
         let context_config = ContextConfig::default();
-
-        for (abs_path, rel_path) in files_to_diff {
-            let request = DiffRequest {
-                left_source: DiffSourceId("HEAD".to_string()),
-                left_display_name: DisplayName("HEAD".to_string()),
-                right_source: DiffSourceId(abs_path), // Absolute path for file reading
-                right_display_name: DisplayName("Working Directory".to_string()),
-                relative_path: rel_path.clone(), // Relative path for git lookup
-            };
-
-            // Use trimmed comparison to reduce payload size
-            let comparison = self.compare_with_context(&request, context_config).await?;
-            results.push((rel_path, comparison)); // Return relative path for UI
+        let mut results = Vec::new();
+        for (_abs_path, rel_path) in files_to_diff {
+            let comparison = self
+                .compare_file_sides(
+                    &left,
+                    &right,
+                    &rel_path,
+                    &left_name,
+                    &right_name,
+                    context_config,
+                )
+                .await?;
+            results.push((rel_path, comparison));
         }
-
         Ok(results)
     }
+
+    /// Get one virtual-book or file diff per affected book/edition in a revision.
+    pub async fn get_revision_diffs(
+        &self,
+        revision: &str,
+    ) -> Result<Vec<RevisionDiff>, IrieBookError> {
+        let source = self.source_access.as_ref();
+        let changed = sorted_unique(source.get_changed_files(revision).await?);
+        let left = match source.resolve_revision(&format!("{revision}~1")).await? {
+            Some(parent) => ChangeSide::Revision(parent),
+            None => ChangeSide::Absent,
+        };
+        let right = ChangeSide::Revision(revision.to_string());
+        let right_files = source
+            .list_files(&DiffSourceId(revision.to_string()))
+            .await?;
+        let left_files = match &left {
+            ChangeSide::Revision(parent) => {
+                source.list_files(&DiffSourceId(parent.clone())).await?
+            }
+            _ => Vec::new(),
+        };
+        let books = self
+            .discover_books(&left, &right, &left_files, &right_files)
+            .await?;
+        let short_hash = if revision.len() >= 7 {
+            &revision[..7]
+        } else {
+            revision
+        };
+        let left_name = DisplayName(format!("Previous ({})", short_hash));
+        let right_name = DisplayName(format!("Current ({})", short_hash));
+        let mut diffs = self
+            .compare_book_targets(&left, &right, &books, &changed, &left_name, &right_name)
+            .await?;
+        self.append_loose_file_diffs(
+            &left,
+            &right,
+            &books,
+            &changed,
+            (&left_name, &right_name),
+            &mut diffs,
+        )
+        .await?;
+        Ok(diffs)
+    }
+
+    /// Get one virtual-book or file diff per affected book/edition in the working tree.
+    pub async fn get_local_diffs(&self) -> Result<Vec<RevisionDiff>, IrieBookError> {
+        let source = self.source_access.as_ref();
+        let changed = sorted_unique(
+            source
+                .get_uncommitted_files()
+                .await?
+                .into_iter()
+                .map(|(_, relative)| relative)
+                .collect(),
+        );
+        let left = match source.resolve_revision("HEAD").await? {
+            Some(head) => ChangeSide::Revision(head),
+            None => ChangeSide::Absent,
+        };
+        let root = source.worktree_root();
+        let right = ChangeSide::Worktree(root.clone());
+        let right_files = source
+            .list_files(&DiffSourceId(root.to_string_lossy().into_owned()))
+            .await?;
+        let left_files = match &left {
+            ChangeSide::Revision(head) => source.list_files(&DiffSourceId(head.clone())).await?,
+            _ => Vec::new(),
+        };
+        let books = self
+            .discover_books(&left, &right, &left_files, &right_files)
+            .await?;
+        let left_name = DisplayName("HEAD".to_string());
+        let right_name = DisplayName("Working Directory".to_string());
+        let mut diffs = self
+            .compare_book_targets(&left, &right, &books, &changed, &left_name, &right_name)
+            .await?;
+        self.append_loose_file_diffs(
+            &left,
+            &right,
+            &books,
+            &changed,
+            (&left_name, &right_name),
+            &mut diffs,
+        )
+        .await?;
+        Ok(diffs)
+    }
+
+    async fn discover_books(
+        &self,
+        left: &ChangeSide,
+        right: &ChangeSide,
+        left_files: &[String],
+        right_files: &[String],
+    ) -> Result<DiscoveredBooks, IrieBookError> {
+        let union: BTreeSet<String> = left_files.iter().chain(right_files).cloned().collect();
+        let files: Vec<String> = union.into_iter().collect();
+        let editions = vb::edition_folders_from_files(&files);
+        let registered = vb::source_project_folders_from_files(&files);
+        let source = self.source_access.as_ref();
+        let mut originals = BTreeSet::new();
+        for folder in &registered {
+            let project_path = vb::join_folder(folder, vb::SOURCE_PROJECT_PATH);
+            let project_text = match right.read(source, &project_path).await? {
+                Some(text) => Some(text),
+                None => left.read(source, &project_path).await?,
+            };
+            let Some(project_text) = project_text else {
+                continue;
+            };
+            let project: SourceProject = serde_json::from_str(&project_text).map_err(|error| {
+                IrieBookError::Validation(format!(
+                    "Invalid source project manifest {project_path}: {error}"
+                ))
+            })?;
+            project.validate().map_err(|error| {
+                IrieBookError::Validation(format!(
+                    "Invalid source project manifest {project_path}: {error:#}"
+                ))
+            })?;
+            originals.insert(OriginalTarget {
+                folder: folder.clone(),
+                manuscript: vb::join_folder(folder, &project.manuscript),
+            });
+        }
+        for manuscript in vb::original_manuscript_candidates(&files, &editions, &registered) {
+            if let Some(folder) = vb::book_folder(&manuscript) {
+                originals.insert(OriginalTarget { folder, manuscript });
+            }
+        }
+        Ok(DiscoveredBooks {
+            editions,
+            originals,
+        })
+    }
+
+    async fn compare_book_targets(
+        &self,
+        left: &ChangeSide,
+        right: &ChangeSide,
+        books: &DiscoveredBooks,
+        changed: &[String],
+        left_name: &DisplayName,
+        right_name: &DisplayName,
+    ) -> Result<Vec<RevisionDiff>, IrieBookError> {
+        let context_config = ContextConfig::default();
+        let mut diffs = Vec::new();
+
+        let affected_editions = vb::affected_edition_folders(changed, &books.editions);
+        for edition in affected_editions {
+            let mut left_book = self.prepare_edition_book(left, &edition).await?;
+            let mut right_book = self.prepare_edition_book(right, &edition).await?;
+            let Some(file_path) = right_book
+                .as_ref()
+                .or(left_book.as_ref())
+                .map(|book| book.file_path.clone())
+            else {
+                continue;
+            };
+            let display_name = right_book
+                .as_ref()
+                .or(left_book.as_ref())
+                .and_then(|book| book.display_name.clone());
+            let mut consumed: BTreeSet<String> =
+                vb::companion_paths(&edition).into_iter().collect();
+            consumed.insert(file_path.clone());
+            if let Some(book) = &left_book {
+                consumed.insert(book.file_path.clone());
+            }
+            if let Some(book) = &right_book {
+                consumed.insert(book.file_path.clone());
+            }
+            let owned: Vec<String> = changed
+                .iter()
+                .filter(|path| vb::path_in_edition(path, &edition))
+                .cloned()
+                .collect();
+            let (left_assets, right_assets) = self
+                .asset_notes(left, right, &owned, &edition, &consumed)
+                .await?;
+            if let Some(book) = &mut left_book {
+                book.inputs.asset_changes = left_assets;
+            }
+            if let Some(book) = &mut right_book {
+                book.inputs.asset_changes = right_assets;
+            }
+            let left_text = left_book
+                .as_ref()
+                .map(PreparedBook::text)
+                .unwrap_or_default();
+            let right_text = right_book
+                .as_ref()
+                .map(PreparedBook::text)
+                .unwrap_or_default();
+            if left_text == right_text {
+                continue;
+            }
+            let comparison = self
+                .build_diff(left_text, right_text, left_name, right_name)
+                .await?;
+            diffs.push(RevisionDiff {
+                file_path,
+                display_name,
+                comparison: trimmed_comparison(comparison, context_config),
+            });
+        }
+
+        for target in &books.originals {
+            let owned: Vec<String> = changed
+                .iter()
+                .filter(|path| {
+                    if books
+                        .editions
+                        .iter()
+                        .any(|edition| vb::path_in_edition(path, edition))
+                    {
+                        return false;
+                    }
+                    if books.originals.iter().any(|other| {
+                        other != target
+                            && other.folder != target.folder
+                            && vb::path_in_folder(path, &other.folder)
+                    }) {
+                        return false;
+                    }
+                    vb::path_in_folder(path, &target.folder)
+                        || vb::book_guidance_source_folder(path).as_deref()
+                            == Some(target.folder.as_str())
+                })
+                .cloned()
+                .collect();
+            if owned.is_empty() {
+                continue;
+            }
+            let mut left_book = self.prepare_original_book(left, target).await?;
+            let mut right_book = self.prepare_original_book(right, target).await?;
+            if left_book.is_none() && right_book.is_none() {
+                continue;
+            }
+            let mut consumed: BTreeSet<String> =
+                vb::companion_paths(&target.folder).into_iter().collect();
+            consumed.insert(target.manuscript.clone());
+            let (left_assets, right_assets) = self
+                .asset_notes(left, right, &owned, &target.folder, &consumed)
+                .await?;
+            if let Some(book) = &mut left_book {
+                book.inputs.asset_changes = left_assets;
+            }
+            if let Some(book) = &mut right_book {
+                book.inputs.asset_changes = right_assets;
+            }
+            let left_text = left_book
+                .as_ref()
+                .map(PreparedBook::text)
+                .unwrap_or_default();
+            let right_text = right_book
+                .as_ref()
+                .map(PreparedBook::text)
+                .unwrap_or_default();
+            if left_text == right_text {
+                continue;
+            }
+            let comparison = self
+                .build_diff(left_text, right_text, left_name, right_name)
+                .await?;
+            diffs.push(RevisionDiff {
+                file_path: target.manuscript.clone(),
+                display_name: None,
+                comparison: trimmed_comparison(comparison, context_config),
+            });
+        }
+        Ok(diffs)
+    }
+
+    async fn append_loose_file_diffs(
+        &self,
+        left: &ChangeSide,
+        right: &ChangeSide,
+        books: &DiscoveredBooks,
+        changed: &[String],
+        labels: (&DisplayName, &DisplayName),
+        diffs: &mut Vec<RevisionDiff>,
+    ) -> Result<(), IrieBookError> {
+        let context_config = ContextConfig::default();
+        let (left_name, right_name) = labels;
+        for path in changed {
+            if books
+                .editions
+                .iter()
+                .any(|edition| vb::path_in_edition(path, edition))
+            {
+                continue;
+            }
+            if books
+                .originals
+                .iter()
+                .any(|target| vb::path_in_folder(path, &target.folder))
+            {
+                continue;
+            }
+            if vb::is_translation_internal_path(path) || !vb::is_diffable_text_path(path) {
+                continue;
+            }
+            let comparison = self
+                .compare_file_sides(left, right, path, left_name, right_name, context_config)
+                .await?;
+            diffs.push(RevisionDiff {
+                file_path: path.clone(),
+                display_name: None,
+                comparison,
+            });
+        }
+        Ok(())
+    }
+
+    async fn prepare_original_book(
+        &self,
+        side: &ChangeSide,
+        target: &OriginalTarget,
+    ) -> Result<Option<PreparedBook>, IrieBookError> {
+        let source = self.source_access.as_ref();
+        let manuscript = side.read(source, &target.manuscript).await?;
+        let companions = self.read_companions(side, &target.folder).await?;
+        if manuscript.is_none()
+            && companions.metadata.is_none()
+            && companions.cover.is_none()
+            && companions.blurb.is_none()
+            && companions.copyright.is_none()
+            && companions.content_images.is_none()
+            && companions.config.is_none()
+        {
+            return Ok(None);
+        }
+        let book_guidance = side
+            .read(
+                source,
+                &vb::join_folder(&target.folder, vb::BOOK_INSTRUCTIONS_PATH),
+            )
+            .await?;
+        let inputs = VirtualBookInputs {
+            metadata: companions.metadata,
+            cover: companions.cover,
+            blurb: companions.blurb,
+            copyright: companions.copyright,
+            content_images: companions.content_images,
+            config: companions.config,
+            manuscript: manuscript.unwrap_or_default(),
+            book_guidance,
+            edition_guidance: None,
+            asset_changes: Vec::new(),
+        };
+        Ok(Some(PreparedBook {
+            file_path: target.manuscript.clone(),
+            display_name: None,
+            inputs,
+        }))
+    }
+
+    async fn prepare_edition_book(
+        &self,
+        side: &ChangeSide,
+        edition: &str,
+    ) -> Result<Option<PreparedBook>, IrieBookError> {
+        let source = self.source_access.as_ref();
+        let manifest_path = vb::join_folder(edition, vb::EDITION_MANIFEST_PATH);
+        let Some(manifest_text) = side.read(source, &manifest_path).await? else {
+            return Ok(None);
+        };
+        let manifest: EditionManifest = serde_json::from_str(&manifest_text).map_err(|error| {
+            IrieBookError::Validation(format!("Invalid edition manifest {manifest_path}: {error}"))
+        })?;
+        manifest.validate().map_err(|error| {
+            IrieBookError::Validation(format!(
+                "Invalid edition manifest {manifest_path}: {error:#}"
+            ))
+        })?;
+        let state_path = vb::join_folder(edition, vb::EDITORIAL_STATE_PATH);
+        let manuscript_text = match side.read(source, &state_path).await? {
+            Some(state_text) => {
+                let state: EditorialState = serde_json::from_str(&state_text).map_err(|error| {
+                    IrieBookError::Validation(format!(
+                        "Invalid editorial state {state_path}: {error}"
+                    ))
+                })?;
+                let mut text = String::new();
+                for chapter in state
+                    .chapters
+                    .iter()
+                    .filter(|chapter| chapter.is_published())
+                {
+                    let snapshot_path = vb::join_folder(
+                        edition,
+                        &format!(
+                            "{}/{}.md",
+                            vb::EDITION_SNAPSHOTS_PATH,
+                            chapter.working.as_str()
+                        ),
+                    );
+                    let snapshot = match side.read(source, &snapshot_path).await? {
+                        Some(snapshot) => Some(snapshot),
+                        None => {
+                            self.read_local_snapshot(side, edition, chapter.working.as_str())
+                                .await?
+                        }
+                    };
+                    let Some(snapshot) = snapshot else {
+                        return Err(IrieBookError::Validation(format!(
+                            "Editorial snapshot is missing for {}: {}",
+                            state_path, snapshot_path
+                        )));
+                    };
+                    text.push_str(&snapshot);
+                }
+                text
+            }
+            None => side
+                .read(source, &vb::join_folder(edition, &manifest.manuscript))
+                .await?
+                .unwrap_or_default(),
+        };
+        let companions = self.read_companions(side, edition).await?;
+        let book_guidance = match vb::source_folder_for_edition(edition) {
+            Some(folder) => {
+                side.read(
+                    source,
+                    &vb::join_folder(&folder, vb::BOOK_INSTRUCTIONS_PATH),
+                )
+                .await?
+            }
+            None => None,
+        };
+        let edition_guidance = side
+            .read(
+                source,
+                &vb::join_folder(edition, vb::EDITION_INSTRUCTIONS_PATH),
+            )
+            .await?;
+        let inputs = VirtualBookInputs {
+            metadata: companions.metadata,
+            cover: companions.cover,
+            blurb: companions.blurb,
+            copyright: companions.copyright,
+            content_images: companions.content_images,
+            config: companions.config,
+            manuscript: manuscript_text,
+            book_guidance,
+            edition_guidance,
+            asset_changes: Vec::new(),
+        };
+        Ok(Some(PreparedBook {
+            file_path: vb::join_folder(edition, &manifest.manuscript),
+            display_name: Some(manifest.name),
+            inputs,
+        }))
+    }
+
+    async fn read_local_snapshot(
+        &self,
+        side: &ChangeSide,
+        edition: &str,
+        snapshot: &str,
+    ) -> Result<Option<String>, IrieBookError> {
+        let ChangeSide::Worktree(_) = side else {
+            return Ok(None);
+        };
+        side.read(
+            self.source_access.as_ref(),
+            &vb::join_folder(
+                edition,
+                &format!(".iriebook/local/translation/snapshots/{snapshot}.md"),
+            ),
+        )
+        .await
+    }
+
+    async fn read_companions(
+        &self,
+        side: &ChangeSide,
+        folder: &str,
+    ) -> Result<CompanionTexts, IrieBookError> {
+        let source = self.source_access.as_ref();
+        let read = |file: &str| {
+            let path = vb::join_folder(folder, file);
+            async move { side.read(source, &path).await }
+        };
+        Ok(CompanionTexts {
+            metadata: read(vb::METADATA_FILE).await?,
+            cover: read(vb::COVER_FILE).await?,
+            blurb: read(vb::BLURB_FILE).await?,
+            copyright: read(vb::COPYRIGHT_FILE).await?,
+            content_images: read(vb::CONTENT_IMAGES_FILE).await?,
+            config: read(vb::CONFIG_FILE).await?,
+        })
+    }
+
+    async fn asset_notes(
+        &self,
+        left: &ChangeSide,
+        right: &ChangeSide,
+        owned_changed: &[String],
+        folder: &str,
+        consumed: &BTreeSet<String>,
+    ) -> Result<(Vec<String>, Vec<String>), IrieBookError> {
+        let source = self.source_access.as_ref();
+        let prefix = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
+        let mut left_notes = Vec::new();
+        let mut right_notes = Vec::new();
+        for path in owned_changed {
+            if vb::is_translation_internal_path(path) || consumed.contains(path) {
+                continue;
+            }
+            let relative = path.strip_prefix(&prefix).unwrap_or(path);
+            let left_exists = left.exists(source, path).await?;
+            let right_exists = right.exists(source, path).await?;
+            match (left_exists, right_exists) {
+                (false, false) => {}
+                (true, false) => left_notes.push(format!("{relative} removed")),
+                (false, true) => right_notes.push(format!("{relative} added")),
+                (true, true) => right_notes.push(format!("{relative} changed")),
+            }
+        }
+        left_notes.sort();
+        right_notes.sort();
+        Ok((left_notes, right_notes))
+    }
+}
+
+fn trimmed_comparison(
+    mut comparison: DiffComparison,
+    context_config: ContextConfig,
+) -> DiffComparison {
+    comparison.diff.segments = trim_segments_with_context(comparison.diff.segments, context_config);
+    let mut stats = WordChangeStats {
+        added: 0,
+        removed: 0,
+        unchanged: 0,
+    };
+    for segment in &comparison.diff.segments {
+        match segment.segment_type {
+            SegmentType::Added => stats.added += 1,
+            SegmentType::Removed => stats.removed += 1,
+            SegmentType::Unchanged => stats.unchanged += 1,
+        }
+    }
+    comparison.diff.stats = stats;
+    comparison
+}
+
+fn sorted_unique(files: Vec<String>) -> Vec<String> {
+    files
+        .into_iter()
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect()
 }
 
 #[cfg(test)]
@@ -573,3 +1179,7 @@ mod tests {
         assert_eq!(comparison.right_display_name.0, "Working Directory");
     }
 }
+
+#[cfg(test)]
+#[path = "diff_manager_changes_tests.rs"]
+mod changes_tests;

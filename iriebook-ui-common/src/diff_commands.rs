@@ -1,24 +1,10 @@
 use iriebook::managers::diff_manager::DiffManager;
 pub use iriebook::utilities::types::RevisionDiff;
 
-/// Get diffs for all markdown files changed in a revision
+/// Get diffs for all books/editions and loose text files changed in a revision.
 ///
-/// Uses `DiffManager::get_revision_changes()` which already has filtering built-in.
-/// This is the proper way to get revision diffs - NO DUPLICATION of logic!
-///
-/// Following Volatility-Based Design:
-/// - The UI layer should NOT reimplement manager functionality
-/// - Progress callbacks abstract away framework-specific events
-/// - This delegates to the existing manager method
-///
-/// # Arguments
-/// * `commit_hash` - The git commit hash to analyze
-/// * `diff_manager` - The diff manager instance
-/// * `progress_callback` - Callback for progress updates
-///
-/// # Returns
-/// * `Ok(Vec<RevisionDiff>)` with diffs for all changed markdown files
-/// * `Err(String)` with error message
+/// Uses `DiffManager::get_revision_diffs()` so the manager owns virtual-book
+/// composition, added/deleted handling and file classification.
 pub async fn get_revision_diffs<F>(
     commit_hash: &str,
     diff_manager: &DiffManager,
@@ -27,50 +13,20 @@ pub async fn get_revision_diffs<F>(
 where
     F: Fn(String) + Send + 'static,
 {
-    progress_callback("Scanning for changed files...".to_string());
-
-    // Use existing DiffManager method - NO DUPLICATION!
-    // This method already:
-    // 1. Gets list of changed files
-    // 2. Filters by extension (.md)
-    // 3. Computes diffs with context trimming
-    let changes = diff_manager
-        .get_revision_changes(commit_hash, Some(".md"))
+    progress_callback("Scanning for changed books...".to_string());
+    let diffs = diff_manager
+        .get_revision_diffs(commit_hash)
         .await
         .map_err(|e| e.to_string())?;
-
-    progress_callback(format!("Comparing {} files...", changes.len()));
-
-    // Convert from Vec<(String, DiffComparison)> to Vec<RevisionDiff>
-    let diffs: Vec<RevisionDiff> = changes
-        .into_iter()
-        .map(|(file_path, comparison)| RevisionDiff {
-            file_path,
-            comparison,
-        })
-        .collect();
-
+    progress_callback(format!("Comparing {} books...", diffs.len()));
     progress_callback("Comparison complete".to_string());
     Ok(diffs)
 }
 
-/// Get diffs for all uncommitted markdown files (working directory vs HEAD)
+/// Get diffs for all books/editions and loose text files changed in the working tree.
 ///
-/// Uses `DiffManager::get_local_changes()` which gets uncommitted changes.
-/// This is the proper way to get local diffs - NO DUPLICATION of logic!
-///
-/// Following Volatility-Based Design:
-/// - The UI layer should NOT reimplement manager functionality
-/// - Progress callbacks abstract away framework-specific events
-/// - This delegates to the existing manager method
-///
-/// # Arguments
-/// * `diff_manager` - The diff manager instance
-/// * `progress_callback` - Callback for progress updates
-///
-/// # Returns
-/// * `Ok(Vec<RevisionDiff>)` with diffs for all uncommitted markdown files
-/// * `Err(String)` with error message
+/// Uses `DiffManager::get_local_diffs()` so the manager owns virtual-book
+/// composition, added/deleted handling and file classification.
 pub async fn get_local_diffs<F>(
     diff_manager: &DiffManager,
     progress_callback: F,
@@ -78,29 +34,12 @@ pub async fn get_local_diffs<F>(
 where
     F: Fn(String) + Send + 'static,
 {
-    progress_callback("Scanning for uncommitted files...".to_string());
-
-    // Use existing DiffManager method - NO DUPLICATION!
-    // This method already:
-    // 1. Gets list of uncommitted files
-    // 2. Filters by extension (.md)
-    // 3. Computes diffs with context trimming (HEAD vs working directory)
-    let changes = diff_manager
-        .get_local_changes(Some(".md"))
+    progress_callback("Scanning for uncommitted books...".to_string());
+    let diffs = diff_manager
+        .get_local_diffs()
         .await
         .map_err(|e| e.to_string())?;
-
-    progress_callback(format!("Comparing {} files...", changes.len()));
-
-    // Convert from Vec<(String, DiffComparison)> to Vec<RevisionDiff>
-    let diffs: Vec<RevisionDiff> = changes
-        .into_iter()
-        .map(|(file_path, comparison)| RevisionDiff {
-            file_path,
-            comparison,
-        })
-        .collect();
-
+    progress_callback(format!("Comparing {} books...", diffs.len()));
     progress_callback("Comparison complete".to_string());
     Ok(diffs)
 }

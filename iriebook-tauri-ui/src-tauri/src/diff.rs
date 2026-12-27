@@ -19,12 +19,15 @@ pub async fn git_get_revision_diffs(
     let app_state = app_state_holder
         .get()
         .ok_or_else(|| "App state not initialized".to_string())?;
-
+    let manager = app_state.diff_manager();
     let app_handle = app.clone();
 
-    // Use diff_commands module - all filtering and orchestration logic is there
-    iriebook_ui_common::get_revision_diffs(&commit_hash, &app_state.diff_manager(), move |msg| {
-        let _ = GitOperationProgressEvent(msg).emit(&app_handle);
+    // Build virtual books and diffs on the blocking pool so the webview stays snappy.
+    crate::blocking::run_future("revision diffs", async move {
+        iriebook_ui_common::get_revision_diffs(&commit_hash, &manager, move |msg| {
+            let _ = GitOperationProgressEvent(msg).emit(&app_handle);
+        })
+        .await
     })
     .await
 }
@@ -40,12 +43,15 @@ pub async fn git_get_local_diffs(
     let app_state = app_state_holder
         .get()
         .ok_or_else(|| "App state not initialized".to_string())?;
-
+    let manager = app_state.diff_manager();
     let app_handle = app.clone();
 
-    // Use diff_commands module - all filtering and orchestration logic is there
-    iriebook_ui_common::get_local_diffs(&app_state.diff_manager(), move |msg| {
-        let _ = GitOperationProgressEvent(msg).emit(&app_handle);
+    // Build virtual books and diffs on the blocking pool so the webview stays snappy.
+    crate::blocking::run_future("local diffs", async move {
+        iriebook_ui_common::get_local_diffs(&manager, move |msg| {
+            let _ = GitOperationProgressEvent(msg).emit(&app_handle);
+        })
+        .await
     })
     .await
 }

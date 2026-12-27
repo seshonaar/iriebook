@@ -2291,7 +2291,7 @@ export type ReconciledBooks = { books: BookInfo[]; viewed_book_index: number | n
  */
 export type ReplacePair = { source: string; target: string }
 /**
- * Single file diff result from a git revision
+ * Single file or virtual-book diff result from a git revision
  */
 export type RevisionDiff = {
 /**
@@ -2299,7 +2299,11 @@ export type RevisionDiff = {
  */
 file_path: string;
 /**
- * Complete diff comparison for this file
+ * Optional presentation label (an edition name for a virtual book)
+ */
+display_name: string | null;
+/**
+ * Complete diff comparison for this file or virtual book
  */
 comparison: DiffComparison }
 export type RoleSelectionView = { translator: string | null; assessor: string | null }

@@ -6,33 +6,41 @@ use anyhow::Result;
 use iriebook::resource_access::file::OUTPUT_DIR_NAME;
 use iriebook::resource_access::git::GitClient;
 use iriebook::resource_access::traits::GitAccess;
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tracing::warn;
 use walkdir::WalkDir;
 
-/// Get all folders that have git changes with their changed files
-/// Returns a map from folder path to list of changed file names (relative to folder)
-fn get_changed_folders(repo_path: &Path, git_client: &GitClient) -> HashMap<PathBuf, Vec<String>> {
-    let mut changed_folders: HashMap<PathBuf, Vec<String>> = HashMap::new();
-
-    // Get all changed files at once
-    if let Ok(changed_files) = git_client.get_all_changed_files(repo_path) {
-        // Group changed files by their parent folder
-        for file_path in changed_files {
-            if let Some(parent) = file_path.parent()
-                && let Some(file_name) = file_path.file_name()
-            {
-                let file_name_str = file_name.to_string_lossy().to_string();
-                changed_folders
-                    .entry(parent.to_path_buf())
-                    .or_default()
-                    .push(file_name_str);
-            }
+/// Assign uncommitted changed files to the most specific book folder.
+fn assign_git_changed_files(books: &mut [BookInfo], changed_files: &[PathBuf]) {
+    let folders: Vec<(usize, PathBuf)> = books
+        .iter()
+        .enumerate()
+        .filter_map(|(index, book)| {
+            book.path
+                .as_path()
+                .parent()
+                .map(|folder| (index, folder.to_path_buf()))
+        })
+        .collect();
+    for changed in changed_files {
+        let owner = folders
+            .iter()
+            .filter(|(_, folder)| changed.starts_with(folder))
+            .max_by_key(|(_, folder)| folder.components().count());
+        let Some((index, folder)) = owner else {
+            continue;
+        };
+        let Ok(relative) = changed.strip_prefix(folder) else {
+            continue;
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        if !relative.is_empty() && !books[*index].git_changed_files.contains(&relative) {
+            books[*index].git_changed_files.push(relative);
         }
     }
-
-    changed_folders
+    for book in books {
+        book.git_changed_files.sort();
+    }
 }
 
 /// Scan a directory for book files (.md files in subfolders)
@@ -48,12 +56,14 @@ fn get_changed_folders(repo_path: &Path, git_client: &GitClient) -> HashMap<Path
 pub fn scan_for_books(root_dir: &Path) -> Result<Vec<BookInfo>> {
     let mut books = Vec::new();
 
-    // Check if workspace is a git repository and get changed folders once
+    // Collect uncommitted files once; ownership is assigned after discovery.
     let git_client = GitClient;
-    let changed_folders = if git_client.is_repository(root_dir) {
-        get_changed_folders(root_dir, &git_client)
+    let changed_files = if git_client.is_repository(root_dir) {
+        git_client
+            .get_all_changed_files(root_dir)
+            .unwrap_or_default()
     } else {
-        HashMap::new()
+        Vec::new()
     };
 
     let walker = WalkDir::new(root_dir)
@@ -181,28 +191,18 @@ pub fn scan_for_books(root_dir: &Path) -> Result<Vec<BookInfo>> {
                 .ok()
                 .flatten();
 
-        // Get changed files for this book's folder (efficient lookup in pre-computed map)
-        let git_changed_files = if let Some(book_folder) = path.parent() {
-            changed_folders
-                .get(book_folder)
-                .cloned()
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-
         books.push(
             BookInfo::new(book_path, display_name)
                 .with_cover_image(cover_image)
                 .with_metadata(metadata)
-                .with_google_docs_sync_info(google_docs_sync_info)
-                .with_git_changed_files(git_changed_files),
+                .with_google_docs_sync_info(google_docs_sync_info),
         );
     }
 
     // Sort by display name for consistent ordering
     crate::book_catalog::classify(&mut books)?;
     books.sort_by(|a, b| a.display_name.cmp(&b.display_name));
+    assign_git_changed_files(&mut books, &changed_files);
 
     Ok(books)
 }
@@ -627,6 +627,75 @@ mod tests {
                 .contains(&"cover.jpg".to_string())
         );
 
+        Ok(())
+    }
+
+    #[test]
+    fn test_scan_attributes_nested_edition_changes_to_edition_not_source() -> Result<()> {
+        use iriebook::resource_access::git::GitClient;
+        use iriebook::resource_access::traits::GitAccess;
+        use iriebook::utilities::translation::{EditionManifest, SourceProject};
+
+        let temp_dir = TempDir::new()?;
+        let root = temp_dir.path();
+        for args in [
+            vec!["init"],
+            vec!["config", "user.name", "Test"],
+            vec!["config", "user.email", "test@test.com"],
+        ] {
+            std::process::Command::new("git")
+                .args(&args)
+                .current_dir(root)
+                .output()?;
+        }
+
+        fs::create_dir_all(root.join("book/.iriebook/translations"))?;
+        fs::write(root.join("book/story.md"), "# Story")?;
+        let project = SourceProject::new("story.md".into())?;
+        fs::write(
+            root.join("book/.iriebook/translations/project.json"),
+            serde_json::to_string_pretty(&project)?,
+        )?;
+
+        let manifest = EditionManifest::new(project.source_id, "English", "ro", "en")?;
+        let edition = root.join("book/translations/english");
+        let state_dir = edition.join(".iriebook/translation");
+        fs::create_dir_all(state_dir.join("snapshots"))?;
+        fs::write(
+            state_dir.join("edition.json"),
+            serde_json::to_string_pretty(&manifest)?,
+        )?;
+        fs::write(edition.join("manuscript.md"), "Translated")?;
+        fs::write(state_dir.join("snapshots/snap.md"), "snapshot v1")?;
+
+        let git_client = GitClient;
+        git_client.add_all(root)?;
+        git_client.commit(root, "initial")?;
+        fs::write(state_dir.join("snapshots/snap.md"), "snapshot v2")?;
+
+        let books = scan_for_books(root)?;
+        let source = books
+            .iter()
+            .find(|book| book.path.as_path().ends_with("book/story.md"))
+            .unwrap();
+        let edition_book = books
+            .iter()
+            .find(|book| {
+                book.path
+                    .as_path()
+                    .ends_with("book/translations/english/manuscript.md")
+            })
+            .unwrap();
+
+        assert!(
+            source.git_changed_files.is_empty(),
+            "{:?}",
+            source.git_changed_files
+        );
+        assert_eq!(
+            edition_book.git_changed_files,
+            vec![".iriebook/translation/snapshots/snap.md".to_string()]
+        );
         Ok(())
     }
 }

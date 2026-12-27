@@ -32,6 +32,10 @@ export function GitHistoryPanel() {
   const [hoveredCommit, setHoveredCommit] = useState<string | null>(null);
   const [loadingCommit, setLoadingCommit] = useState<string | null>(null);
   const [historyRange, setHistoryRange] = useState<HistoryRange>(defaultHistoryRange);
+  const [diffStatus, setDiffStatus] = useState<{
+    kind: "error" | "empty";
+    message: string;
+  } | null>(null);
 
   // Load commit history when folder changes or after git operations
   useEffect(() => {
@@ -73,34 +77,33 @@ export function GitHistoryPanel() {
 
     try {
       setLoadingCommit(commit.hash);
-      // Single command gets all diffs for .md files
-      const result = await (commands as any).gitGetRevisionDiffs(
+      setDiffStatus(null);
+      const result = await commands.gitGetRevisionDiffs(
         state.selectedFolder,
         commit.hash
       );
 
       if (result.status === "error") {
-        console.error("Failed to get revision diffs:", result.error);
+        setDiffStatus({ kind: "error", message: result.error });
         return;
       }
 
-      // Open a tab for each diff
-      result.data.forEach((revisionDiff: any) => {
+      // Open one tab per virtual book or changed file.
+      result.data.forEach((revisionDiff) => {
         const fileName = revisionDiff.file_path.split('/').pop() || revisionDiff.file_path;
         dispatch(openDiffTab({
           commitHash: commit.hash,
           filePath: revisionDiff.file_path,
-          title: fileName,
+          title: revisionDiff.display_name ?? fileName,
           diffData: revisionDiff.comparison,
         }));
       });
 
-      // Show message if no .md files changed
       if (result.data.length === 0) {
-        console.log("No manuscript files changed in this commit");
+        setDiffStatus({ kind: "empty", message: t('git.history.noChanges') });
       }
     } catch (err) {
-      console.error("Failed to get revision diffs:", err);
+      setDiffStatus({ kind: "error", message: String(err) });
     } finally {
       setLoadingCommit(null);
     }
@@ -142,6 +145,21 @@ export function GitHistoryPanel() {
           <RefreshCw className="h-3.5 w-3.5" />
         </Button>
       </div>
+
+      {diffStatus && (
+        <div
+          role={diffStatus.kind === "error" ? "alert" : "status"}
+          className={
+            diffStatus.kind === "error"
+              ? "rounded-md border border-destructive/50 bg-destructive/10 px-2 py-1.5 text-xs text-destructive"
+              : "rounded-md border border-border bg-muted/30 px-2 py-1.5 text-xs text-muted-foreground"
+          }
+        >
+          {diffStatus.kind === "error"
+            ? t('git.history.diffFailed', { error: diffStatus.message })
+            : diffStatus.message}
+        </div>
+      )}
 
       {state.commitHistory.length === 0 ? (
         <div className="text-center py-8 text-muted-foreground border border-dashed border-border rounded-lg bg-muted/20">

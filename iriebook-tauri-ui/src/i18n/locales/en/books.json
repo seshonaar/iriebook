@@ -18,9 +18,10 @@
     "multiSelectMode": "Multi-select",
     "currentBookStatus": "Current book: {{name}}",
     "noBookViewed": "No book selected - click a book to view",
-    "modifiedFilesDiffable": "Modified files (click to view manuscript diff):",
-    "modifiedFilesNoDiff": "Modified files (no manuscript diff available):",
-    "noManuscriptChanges": "No manuscript files changed"
+    "modifiedFilesDiffable": "Modified files (click to view changes):",
+    "viewLocalChanges": "View local changes",
+    "noManuscriptChanges": "No changes to display",
+    "localDiffFailed": "Failed to load local changes"
   },
   "filters": {
     "label": "Show books",

@@ -53,6 +53,8 @@
       "year": "Last year",
       "beginning": "Beginning"
     },
-    "showChanges": "Show Changes"
+    "showChanges": "Show Changes",
+    "noChanges": "No manuscript changes in this commit",
+    "diffFailed": "Failed to load changes: {{error}}"
   }
 }

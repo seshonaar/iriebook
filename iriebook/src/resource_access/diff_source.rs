@@ -31,6 +31,32 @@ pub trait DiffSourceAccess: Send + Sync {
         relative_path: &Path,
     ) -> Result<String, IrieBookError>;
 
+    /// Get file content when a missing path or deleted file is expected.
+    ///
+    /// Returns `Ok(None)` only when the path is absent from the source. Invalid
+    /// revisions and unreadable or invalid content remain errors.
+    async fn get_content_optional(
+        &self,
+        source_id: &DiffSourceId,
+        relative_path: &Path,
+    ) -> Result<Option<String>, IrieBookError>;
+
+    /// Whether a path exists in a source tree.
+    async fn path_exists(
+        &self,
+        source_id: &DiffSourceId,
+        relative_path: &Path,
+    ) -> Result<bool, IrieBookError>;
+
+    /// List files in a source tree (git revision or filesystem directory root).
+    async fn list_files(&self, source_id: &DiffSourceId) -> Result<Vec<String>, IrieBookError>;
+
+    /// Resolve a revision to its full commit hash, or `None` when it does not exist.
+    async fn resolve_revision(&self, revision: &str) -> Result<Option<String>, IrieBookError>;
+
+    /// Filesystem root of the working tree represented by this source.
+    fn worktree_root(&self) -> PathBuf;
+
     /// Get list of changed files in a git revision
     ///
     /// # Arguments
@@ -99,12 +125,12 @@ impl DiffSource {
         false
     }
 
-    /// Read content from git revision
-    fn read_from_git(
+    /// Read content from git revision, reporting absence as `None`.
+    fn read_from_git_optional(
         &self,
         source_id: &DiffSourceId,
         relative_path: &Path,
-    ) -> Result<String, IrieBookError> {
+    ) -> Result<Option<String>, IrieBookError> {
         let revision = &source_id.0;
 
         // Open repository using gitoxide
@@ -129,18 +155,17 @@ impl DiffSource {
 
         let tree = repo
             .find_object(tree_id)
-            .map_err(|e| IrieBookError::Git(format!("Failed to find tree: {}", e)))?
+            .map_err(|e| IrieBookError::Git(format!("Failed to get tree: {}", e)))?
             .try_into_tree()
             .map_err(|_| IrieBookError::Git("Not a tree".to_string()))?;
 
         // Find file in tree using relative path
-        let entry = tree
+        let Some(entry) = tree
             .lookup_entry_by_path(relative_path)
             .map_err(|e| IrieBookError::Git(format!("Failed to lookup path: {}", e)))?
-            .ok_or_else(|| IrieBookError::FileNotFoundInRevision {
-                file: relative_path.display().to_string(),
-                revision: revision.clone(),
-            })?;
+        else {
+            return Ok(None);
+        };
 
         // Get blob content
         let blob = repo
@@ -150,8 +175,66 @@ impl DiffSource {
             .map_err(|_| IrieBookError::Git("Not a blob".to_string()))?;
 
         // Convert to UTF-8 string (with proper error handling)
-        String::from_utf8(blob.data.to_vec()).map_err(|_| IrieBookError::InvalidUtf8InGitBlob)
+        String::from_utf8(blob.data.to_vec())
+            .map(Some)
+            .map_err(|_| IrieBookError::InvalidUtf8InGitBlob)
     }
+
+    /// Read content from git revision
+    fn read_from_git(
+        &self,
+        source_id: &DiffSourceId,
+        relative_path: &Path,
+    ) -> Result<String, IrieBookError> {
+        self.read_from_git_optional(source_id, relative_path)?
+            .ok_or_else(|| IrieBookError::FileNotFoundInRevision {
+                file: relative_path.display().to_string(),
+                revision: source_id.0.clone(),
+            })
+    }
+}
+
+fn list_directory_files(root: &Path) -> Result<Vec<String>, IrieBookError> {
+    fn walk(root: &Path, directory: &Path, files: &mut Vec<String>) -> Result<(), IrieBookError> {
+        let mut entries: Vec<_> = std::fs::read_dir(directory)
+            .map_err(|error| IrieBookError::FileRead {
+                path: directory.display().to_string(),
+                source: error,
+            })?
+            .collect::<Result<_, _>>()
+            .map_err(|error| IrieBookError::FileRead {
+                path: directory.display().to_string(),
+                source: error,
+            })?;
+        entries.sort_by_key(|entry| entry.file_name());
+        for entry in entries {
+            let file_type = entry.file_type().map_err(|error| IrieBookError::FileRead {
+                path: entry.path().display().to_string(),
+                source: error,
+            })?;
+            if file_type.is_dir() {
+                if entry.file_name() == ".git" {
+                    continue;
+                }
+                walk(root, &entry.path(), files)?;
+            } else if file_type.is_file() {
+                let relative = entry
+                    .path()
+                    .strip_prefix(root)
+                    .map_err(|error| {
+                        IrieBookError::Git(format!("Failed to list directory files: {}", error))
+                    })?
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                files.push(relative);
+            }
+        }
+        Ok(())
+    }
+
+    let mut files = Vec::new();
+    walk(root, root, &mut files)?;
+    Ok(files)
 }
 
 #[async_trait]
@@ -178,10 +261,8 @@ impl DiffSourceAccess for DiffSource {
             .await
             .map_err(|e| IrieBookError::Git(format!("Join error: {}", e)))?
         } else {
-            // Read from filesystem - async
-            let path = PathBuf::from(&source_id.0);
-
             // Read file with proper error handling
+            let path = PathBuf::from(&source_id.0);
             tokio::fs::read_to_string(&path)
                 .await
                 .map_err(|e| IrieBookError::FileRead {
@@ -200,6 +281,145 @@ impl DiffSourceAccess for DiffSource {
         }
     }
 
+    async fn get_content_optional(
+        &self,
+        source_id: &DiffSourceId,
+        relative_path: &Path,
+    ) -> Result<Option<String>, IrieBookError> {
+        if Self::is_git_revision(&source_id.0) {
+            let repo_path = self.repo_path.clone();
+            let source_id = source_id.clone();
+            let relative_path = relative_path.to_path_buf();
+
+            tokio::task::spawn_blocking(move || {
+                let source = DiffSource::new(repo_path);
+                source.read_from_git_optional(&source_id, &relative_path)
+            })
+            .await
+            .map_err(|e| IrieBookError::Git(format!("Join error: {}", e)))?
+        } else {
+            let path = PathBuf::from(&source_id.0);
+            match tokio::fs::read_to_string(&path).await {
+                Ok(content) => {
+                    const BOM: char = '\u{FEFF}';
+                    Ok(Some(
+                        content.strip_prefix(BOM).unwrap_or(&content).to_string(),
+                    ))
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+                Err(error) => Err(IrieBookError::FileRead {
+                    path: source_id.0.clone(),
+                    source: error,
+                }),
+            }
+        }
+    }
+
+    async fn path_exists(
+        &self,
+        source_id: &DiffSourceId,
+        relative_path: &Path,
+    ) -> Result<bool, IrieBookError> {
+        if Self::is_git_revision(&source_id.0) {
+            let repo_path = self.repo_path.clone();
+            let source_id = source_id.clone();
+            let relative_path = relative_path.to_path_buf();
+            tokio::task::spawn_blocking(move || {
+                let repo = gix::open(&repo_path)
+                    .map_err(|e| IrieBookError::Git(format!("Failed to open repository: {}", e)))?;
+                let commit_id = repo.rev_parse_single(source_id.0.as_str()).map_err(|e| {
+                    IrieBookError::GitRevisionNotFound(format!("'{}': {}", source_id.0, e))
+                })?;
+                let commit = repo
+                    .find_object(commit_id)
+                    .map_err(|e| IrieBookError::Git(format!("Failed to find commit: {}", e)))?
+                    .try_into_commit()
+                    .map_err(|_| IrieBookError::Git("Not a commit".to_string()))?;
+                let tree_id = commit
+                    .tree_id()
+                    .map_err(|e| IrieBookError::Git(format!("Failed to get tree: {}", e)))?;
+                let tree = repo
+                    .find_object(tree_id)
+                    .map_err(|e| IrieBookError::Git(format!("Failed to get tree: {}", e)))?
+                    .try_into_tree()
+                    .map_err(|_| IrieBookError::Git("Not a tree".to_string()))?;
+                Ok(tree
+                    .lookup_entry_by_path(&relative_path)
+                    .map_err(|e| IrieBookError::Git(format!("Failed to lookup path: {}", e)))?
+                    .is_some())
+            })
+            .await
+            .map_err(|e| IrieBookError::Git(format!("Join error: {}", e)))?
+        } else {
+            let path = PathBuf::from(&source_id.0);
+            match tokio::fs::metadata(&path).await {
+                Ok(_) => Ok(true),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+                Err(error) => Err(IrieBookError::FileRead {
+                    path: source_id.0.clone(),
+                    source: error,
+                }),
+            }
+        }
+    }
+
+    async fn list_files(&self, source_id: &DiffSourceId) -> Result<Vec<String>, IrieBookError> {
+        if Self::is_git_revision(&source_id.0) {
+            use tokio::process::Command;
+
+            let output = Command::new("git")
+                .args([
+                    "-c",
+                    "core.quotePath=false",
+                    "ls-tree",
+                    "-r",
+                    "-z",
+                    "--name-only",
+                    &source_id.0,
+                ])
+                .current_dir(&self.repo_path)
+                .output()
+                .await
+                .map_err(|e| IrieBookError::Git(format!("Failed to execute git ls-tree: {}", e)))?;
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                return Err(IrieBookError::Git(format!(
+                    "Failed to list revision files: {}",
+                    stderr
+                )));
+            }
+            Ok(String::from_utf8_lossy(&output.stdout)
+                .split('\0')
+                .filter(|entry| !entry.is_empty())
+                .map(str::to_owned)
+                .collect())
+        } else {
+            let root = PathBuf::from(&source_id.0);
+            tokio::task::spawn_blocking(move || list_directory_files(&root))
+                .await
+                .map_err(|e| IrieBookError::Git(format!("Join error: {}", e)))?
+        }
+    }
+
+    async fn resolve_revision(&self, revision: &str) -> Result<Option<String>, IrieBookError> {
+        let repo_path = self.repo_path.clone();
+        let revision = revision.to_string();
+        tokio::task::spawn_blocking(move || {
+            let repo = gix::open(&repo_path)
+                .map_err(|e| IrieBookError::Git(format!("Failed to open repository: {}", e)))?;
+            Ok(repo
+                .rev_parse_single(revision.as_str())
+                .ok()
+                .map(|id| id.to_string()))
+        })
+        .await
+        .map_err(|e| IrieBookError::Git(format!("Join error: {}", e)))?
+    }
+
+    fn worktree_root(&self) -> PathBuf {
+        self.repo_path.clone()
+    }
+
     async fn get_changed_files(&self, revision: &str) -> Result<Vec<String>, IrieBookError> {
         use tokio::process::Command;
 
@@ -209,6 +429,7 @@ impl DiffSourceAccess for DiffSource {
                 "-c",
                 "core.quotePath=false",
                 "diff-tree",
+                "--root",
                 "--no-commit-id",
                 "--name-only",
                 "-r",
@@ -626,5 +847,109 @@ mod tests {
 
         assert_eq!(changed.len(), 1);
         assert_eq!(changed[0], filename);
+    }
+
+    #[tokio::test]
+    async fn diff_source_optional_content_and_root_revision_files() {
+        let temp = TempDir::new().unwrap();
+        init_git_repo_with_file(temp.path(), "first.md", "first");
+        let source = DiffSource::new(temp.path().to_path_buf());
+        let root = source.resolve_revision("HEAD").await.unwrap().unwrap();
+        assert!(
+            source
+                .resolve_revision(&format!("{root}~1"))
+                .await
+                .unwrap()
+                .is_none()
+        );
+        let changed = source.get_changed_files(&root).await.unwrap();
+        assert_eq!(changed, vec!["first.md".to_string()]);
+        assert_eq!(
+            source
+                .get_content_optional(&DiffSourceId(root.clone()), Path::new("first.md"))
+                .await
+                .unwrap(),
+            Some("first".to_string())
+        );
+        assert_eq!(
+            source
+                .get_content_optional(&DiffSourceId(root), Path::new("missing.md"))
+                .await
+                .unwrap(),
+            None
+        );
+    }
+
+    #[tokio::test]
+    async fn diff_source_lists_revision_and_working_tree_files() {
+        let temp = TempDir::new().unwrap();
+        fs::create_dir_all(temp.path().join("book")).unwrap();
+        init_git_repo_with_file(temp.path(), "book/story.md", "story");
+        fs::create_dir_all(temp.path().join("book/.iriebook/translations")).unwrap();
+        fs::write(
+            temp.path().join("book/.iriebook/translations/project.json"),
+            "{}",
+        )
+        .unwrap();
+
+        let source = DiffSource::new(temp.path().to_path_buf());
+        let tree = source
+            .list_files(&DiffSourceId("HEAD".to_string()))
+            .await
+            .unwrap();
+        assert_eq!(tree, vec!["book/story.md".to_string()]);
+
+        let root = source.worktree_root();
+        let worktree = source
+            .list_files(&DiffSourceId(root.to_string_lossy().into_owned()))
+            .await
+            .unwrap();
+        assert!(worktree.contains(&"book/story.md".to_string()));
+        assert!(worktree.contains(&"book/.iriebook/translations/project.json".to_string()));
+        assert!(worktree.iter().all(|path| !path.starts_with(".git/")));
+    }
+
+    #[tokio::test]
+    async fn diff_source_path_exists_distinguishes_present_and_missing() {
+        let temp = TempDir::new().unwrap();
+        init_git_repo_with_file(temp.path(), "story.md", "story");
+        let source = DiffSource::new(temp.path().to_path_buf());
+        let revision = DiffSourceId("HEAD".to_string());
+        assert!(
+            source
+                .path_exists(&revision, Path::new("story.md"))
+                .await
+                .unwrap()
+        );
+        assert!(
+            !source
+                .path_exists(&revision, Path::new("missing.md"))
+                .await
+                .unwrap()
+        );
+        let present = temp.path().join("story.md");
+        assert!(
+            source
+                .path_exists(
+                    &DiffSourceId(present.to_string_lossy().into_owned()),
+                    Path::new("")
+                )
+                .await
+                .unwrap()
+        );
+        assert!(
+            !source
+                .path_exists(
+                    &DiffSourceId(
+                        temp.path()
+                            .join("missing.md")
+                            .to_string_lossy()
+                            .into_owned()
+                    ),
+                    Path::new("")
+                )
+                .await
+                .unwrap()
+        );
     }
 }
