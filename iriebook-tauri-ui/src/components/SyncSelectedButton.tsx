@@ -208,7 +208,7 @@ export function SyncSelectedButton({ onBookUpdated }: SyncSelectedButtonProps) {
               ) : (
                 <RefreshCw />
               )}
-              <span className="translate-y-px">{t("google.sync.button.syncSelected")}</span>
+              {t("google.sync.button.syncSelected")}
             </Button>
           </TooltipTrigger>
           <TooltipContent>

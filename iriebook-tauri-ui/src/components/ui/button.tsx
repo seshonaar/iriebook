@@ -39,14 +39,45 @@ export interface ButtonProps
   asChild?: boolean
 }
 
+function isTextOnly(children: React.ReactNode) {
+  const nodes = React.Children.toArray(children)
+  return nodes.length > 0 && nodes.every(node => typeof node === "string" || typeof node === "number")
+}
+
+/** Keep every button label optically centered beside its icon in WebKitGTK. */
+function alignedButtonContent(children: React.ReactNode): React.ReactNode {
+  return React.Children.map(children, child => {
+    if (typeof child === "string") {
+      return child.trim() ? <span className="translate-y-[2.5px]">{child}</span> : child
+    }
+    if (typeof child === "number") {
+      return <span className="translate-y-[2.5px]">{child}</span>
+    }
+    if (!React.isValidElement(child)) return child
+    if (child.type === React.Fragment) {
+      const fragment = child as React.ReactElement<{ children?: React.ReactNode }>
+      return React.cloneElement(fragment, undefined, alignedButtonContent(fragment.props.children))
+    }
+    if (child.type === "span") {
+      const span = child as React.ReactElement<{ children?: React.ReactNode; className?: string }>
+      if (isTextOnly(span.props.children)) {
+        return React.cloneElement(span, { className: cn(span.props.className, "translate-y-[2.5px]") })
+      }
+    }
+    return child
+  })
+}
+
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, ...props }, ref) => {
+  ({ className, variant, size, children, ...props }, ref) => {
     return (
       <button
         className={cn(buttonVariants({ variant, size, className }))}
         ref={ref}
         {...props}
-      />
+      >
+        {alignedButtonContent(children)}
+      </button>
     )
   }
 )

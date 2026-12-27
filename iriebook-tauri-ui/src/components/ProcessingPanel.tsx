@@ -97,7 +97,7 @@ export function ProcessingPanel() {
           size="lg"
         >
           <Upload />
-          <span className="translate-y-px">{t('git.sync.actions.saveToCloud')}</span>
+          {t('git.sync.actions.saveToCloud')}
         </Button>
 
         <Button
@@ -108,7 +108,7 @@ export function ProcessingPanel() {
           size="lg"
         >
           <RefreshCw className={isOperationInProgress ? 'animate-spin' : ''} />
-          <span className="translate-y-px">{t('git.sync.actions.sync')}</span>
+          {t('git.sync.actions.sync')}
         </Button>
 
         <Button
@@ -119,9 +119,9 @@ export function ProcessingPanel() {
           data-testid="generate-ebook"
         >
           <BookUp />
-          <span className="translate-y-px">{state.isProcessing && state.processingMode === 'publish'
+          {state.isProcessing && state.processingMode === 'publish'
             ? t('processing.panel.button.processing')
-            : t('processing.panel.button.publish')}</span>
+            : t('processing.panel.button.publish')}
         </Button>
 
         <Button
