@@ -77,6 +77,10 @@ const INITIAL_VIEW: ViewState = {
 };
 
 const random = Math.random;
+// Radix TabsContent mounts the newly active panel one render after the tab
+// switch, so a tab-change signal can arrive before the destination perch is
+// in the DOM. Re-measure over a short window before giving up.
+const SIGNAL_RETRY_DELAYS = [30, 80, 160, 300, 500];
 
 function nowMs(): number {
   return typeof performance !== "undefined" && typeof performance.now === "function"
@@ -113,6 +117,7 @@ export function CatOverlay() {
   const rafRef = useRef<number | null>(null);
   const timerIdsRef = useRef<Set<number>>(new Set());
   const bubbleTimerRef = useRef<number | null>(null);
+  const signalRetryRef = useRef<number | null>(null);
   const bubbleNonceRef = useRef(0);
   const heartTimersRef = useRef<Set<number>>(new Set());
   const heartIdRef = useRef(0);
@@ -447,13 +452,41 @@ export function CatOverlay() {
     playPlan(planPet(reducedRef.current));
   };
 
+  const cancelSignalRetry = () => {
+    if (signalRetryRef.current !== null) {
+      window.clearTimeout(signalRetryRef.current);
+      signalRetryRef.current = null;
+    }
+  };
+
+  const reactToSignal = (signal: CatSignal, attempt = 0) => {
+    if (!enabledRef.current || !mountedRef.current) return;
+    if (pointerRef.current?.dragging || viewRef.current.dragging) return;
+    const world = measureWorld();
+    if (signal.type === "tab-change") {
+      if (world.reducedMotion || pinnedRef.current) return;
+      const hasActivePanelPerch = world.perches.some((item) => item.activePanel);
+      if (!hasActivePanelPerch && attempt < SIGNAL_RETRY_DELAYS.length) {
+        signalRetryRef.current = window.setTimeout(() => {
+          signalRetryRef.current = null;
+          reactToSignal(signal, attempt + 1);
+        }, SIGNAL_RETRY_DELAYS[attempt]);
+        return;
+      }
+    }
+    const plan = planReaction(signal, world, snapshot(), random);
+    if (plan) playPlan(plan);
+  };
+
   useEffect(() => {
     if (!enabled) {
       mountedRef.current = false;
+      cancelSignalRetry();
       if (viewRef.current.ready) patchView({ ready: false });
       return;
     }
     mountedRef.current = true;
+    cancelSignalRetry();
     clearTimers();
     pointerRef.current = null;
     placeAtHome(true);
@@ -469,9 +502,8 @@ export function CatOverlay() {
     const unsubscribe = subscribeCatSignals((signal: CatSignal) => {
       if (!enabledRef.current || !mountedRef.current) return;
       if (pointerRef.current?.dragging || viewRef.current.dragging) return;
-      const world = measureWorld();
-      const plan = planReaction(signal, world, snapshot(), random);
-      if (plan) playPlan(plan);
+      cancelSignalRetry();
+      reactToSignal(signal);
     });
 
     window.addEventListener("resize", onResize);
@@ -481,6 +513,7 @@ export function CatOverlay() {
       window.removeEventListener("resize", onResize);
       document.removeEventListener("visibilitychange", onVisibility);
       unsubscribe();
+      cancelSignalRetry();
       clearTimers();
       if (bubbleTimerRef.current !== null) {
         window.clearTimeout(bubbleTimerRef.current);

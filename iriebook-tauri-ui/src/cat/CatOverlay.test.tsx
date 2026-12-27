@@ -230,6 +230,36 @@ describe("Ducesa overlay", () => {
     expect(cat).toHaveAttribute("data-pettable", "true");
   });
 
+  it("waits for a lazily mounted active panel before hopping on tab change", () => {
+    installFrameClock();
+    addPerch({ kind: "status", top: 768 });
+    vi.useFakeTimers();
+    render(<CatOverlay />);
+
+    act(() => {
+      emitCatSignal({ type: "tab-change" });
+    });
+    expect(screen.getByTestId("ducesa-cat")).toHaveAttribute("data-clip", "idle");
+
+    act(() => {
+      vi.advanceTimersByTime(50);
+    });
+    addPerch({ kind: "panel", top: 300, left: 100, right: 500, activePanel: true });
+    act(() => {
+      vi.advanceTimersByTime(120);
+    });
+    expect(screen.getByTestId("ducesa-cat")).toHaveAttribute("data-clip", "hop");
+
+    act(() => {
+      vi.advanceTimersByTime(800);
+    });
+    const cat = screen.getByTestId("ducesa-cat");
+    expect(cat).toHaveAttribute("data-clip", "idle");
+    expect(cat.style.transform).toContain("translate3d(252px");
+    expect(cat.style.transform).toContain("211.2px");
+    expect(cat).toHaveAttribute("data-pettable", "true");
+  });
+
   it("reacts happily to good moments and with concern to errors", () => {
     addPerch({ kind: "status", top: 768 });
     render(<CatOverlay />);
