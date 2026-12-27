@@ -96,9 +96,9 @@ pub use diff_commands::{
 };
 pub use git_operations::{
     check_initialized, clone_repository, get_commit_history, get_remote_url, get_sync_status,
-    reset_repository, save_repository, sync_repository,
+    get_workspace_mode, reset_repository, save_repository, sync_repository,
 };
-pub use git_state::{DeviceFlowInfo, GitAuthStatus, GitCommit, GitSyncStatus};
+pub use git_state::{DeviceFlowInfo, GitAuthStatus, GitCommit, GitSyncStatus, GitWorkspaceMode};
 pub use google_auth_operations::{check_authenticated, list_documents, logout, start_auth_flow};
 pub use google_docs_operations::{
     GoogleDocRef, add_book_from_google_doc, link_document, sync_document, unlink_document,

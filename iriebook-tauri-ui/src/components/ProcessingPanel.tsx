@@ -27,6 +27,7 @@ export function ProcessingPanel() {
     setCommitMessage,
     showCommitDialog,
     isOperationInProgress,
+    isLocalRevision,
     canSave,
     handleSave,
     handleGetLatest,
@@ -97,12 +98,13 @@ export function ProcessingPanel() {
           size="lg"
         >
           <Upload />
-          {t('git.sync.actions.saveToCloud')}
+          {isLocalRevision ? t('git.sync.actions.saveRevision') : t('git.sync.actions.saveToCloud')}
         </Button>
 
         <Button
           onClick={handleGetLatest}
-          disabled={isOperationInProgress || !canSave}
+          disabled={isOperationInProgress || !canSave || isLocalRevision}
+          title={isLocalRevision ? t('git.sync.actions.getLatestUnavailable') : undefined}
           variant="outline"
           className="min-w-max"
           size="lg"
@@ -171,7 +173,7 @@ export function ProcessingPanel() {
               disabled={!commitMessage.trim() || isOperationInProgress}
               size="sm"
             >
-              {t('git.sync.actions.saveToCloudGithub')}
+              {isLocalRevision ? t('git.sync.actions.saveRevision') : t('git.sync.actions.saveToCloudGithub')}
             </Button>
           </div>
         </div>

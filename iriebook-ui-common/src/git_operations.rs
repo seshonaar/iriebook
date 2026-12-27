@@ -4,35 +4,77 @@
 //! These functions orchestrate repository operations and provide user-friendly
 //! result messages for the UI layer.
 
-use crate::git_state::{GitCommit, GitSyncStatus};
+use crate::git_state::{GitCommit, GitSyncStatus, GitWorkspaceMode};
 use iriebook::managers::repository_manager::{RepositoryManager, SaveResult, SyncResult};
-use iriebook::resource_access::{CredentialStore, GitClient, traits::GitAccess};
+use iriebook::resource_access::{
+    GitClient,
+    remote_credentials::{GitHubRemoteCredentials, RemoteCredentialProvider},
+    traits::GitAccess,
+};
 use std::path::Path;
 
-/// Sync repository: pull with rebase + retry pending push
+/// Resolve an available credential for the repository's configured remote.
+fn remote_sync_credential(
+    workspace_path: &Path,
+    repo_manager: &RepositoryManager,
+    credentials: &dyn RemoteCredentialProvider,
+) -> Option<String> {
+    let remote_url = repo_manager.remote_url(workspace_path)?;
+    credentials.credential_for(&remote_url)
+}
+
+/// Core-owned workspace mode using an injected remote credential provider.
+pub fn workspace_mode_with_provider(
+    workspace_path: &Path,
+    repo_manager: &RepositoryManager,
+    credentials: &dyn RemoteCredentialProvider,
+) -> GitWorkspaceMode {
+    if remote_sync_credential(workspace_path, repo_manager, credentials).is_some() {
+        GitWorkspaceMode::RemoteSync
+    } else {
+        GitWorkspaceMode::LocalRevision
+    }
+}
+
+/// Workspace operation mode for the configured remote provider.
+pub fn get_workspace_mode(
+    workspace_path: &Path,
+    repo_manager: &RepositoryManager,
+) -> Result<GitWorkspaceMode, String> {
+    Ok(workspace_mode_with_provider(
+        workspace_path,
+        repo_manager,
+        &GitHubRemoteCredentials,
+    ))
+}
+
+/// Sync repository: pull with rebase + retry pending push.
 ///
-/// # Arguments
-/// * `workspace_path` - Path to the workspace repository
-/// * `repo_manager` - Repository manager instance
-///
-/// # Returns
-/// * `Ok(String)` with success message
-/// * `Err(String)` with error message
+/// Only available when a remote is configured and its provider supplies
+/// credentials. Local-only workspaces refuse remote sync.
 pub async fn sync_repository(
     workspace_path: &Path,
     repo_manager: &RepositoryManager,
 ) -> Result<String, String> {
-    // Get token from keyring
-    let token = CredentialStore::retrieve_github_token()
-        .map_err(|e| format!("Failed to retrieve GitHub token: {}", e))?;
+    sync_repository_with_provider(workspace_path, repo_manager, &GitHubRemoteCredentials).await
+}
 
-    // Perform sync
+/// Sync with an injected remote credential provider.
+pub async fn sync_repository_with_provider(
+    workspace_path: &Path,
+    repo_manager: &RepositoryManager,
+    credentials: &dyn RemoteCredentialProvider,
+) -> Result<String, String> {
+    let token = remote_sync_credential(workspace_path, repo_manager, credentials).ok_or_else(|| {
+        "Get latest is unavailable until a remote is configured and its credentials are available"
+            .to_string()
+    })?;
+
     let result = repo_manager
         .sync_workspace(workspace_path, &token)
         .await
         .map_err(|e| format!("Sync failed: {}", e))?;
 
-    // Return message based on result
     match result {
         SyncResult::Synced => Ok("Synced successfully".to_string()),
         SyncResult::SyncedAndPushed => Ok("Synced and pushed pending commits".to_string()),
@@ -40,30 +82,45 @@ pub async fn sync_repository(
     }
 }
 
-/// Save repository: commit + push
-///
-/// # Arguments
-/// * `workspace_path` - Path to the workspace repository
-/// * `message` - Commit message
-/// * `repo_manager` - Repository manager instance
-///
-/// # Returns
-/// * `Ok(String)` with success message
-/// * `Err(String)` with error message
+/// Save repository as a revision: local commit without remote, or commit + push
+/// when the configured remote has available credentials.
 pub async fn save_repository(
     workspace_path: &Path,
     message: &str,
     repo_manager: &RepositoryManager,
 ) -> Result<String, String> {
-    let token = CredentialStore::retrieve_github_token()
-        .map_err(|e| format!("Failed to retrieve GitHub token: {}", e))?;
+    save_repository_with_provider(
+        workspace_path,
+        message,
+        repo_manager,
+        &GitHubRemoteCredentials,
+    )
+    .await
+}
 
-    let result = repo_manager
-        .save_workspace(workspace_path, message, &token)
-        .await
-        .map_err(|e| format!("Save failed: {}", e))?;
+/// Save with an injected remote credential provider.
+pub async fn save_repository_with_provider(
+    workspace_path: &Path,
+    message: &str,
+    repo_manager: &RepositoryManager,
+    credentials: &dyn RemoteCredentialProvider,
+) -> Result<String, String> {
+    let result = match remote_sync_credential(workspace_path, repo_manager, credentials) {
+        Some(token) => {
+            repo_manager
+                .save_workspace(workspace_path, message, &token)
+                .await
+        }
+        None => {
+            repo_manager
+                .save_local_workspace(workspace_path, message)
+                .await
+        }
+    }
+    .map_err(|e| format!("Save failed: {}", e))?;
 
     match result {
+        SaveResult::SavedLocally => Ok("Revision saved successfully".to_string()),
         SaveResult::SavedAndPushed => Ok("Committed and pushed successfully".to_string()),
         SaveResult::SavedPushPending(msg) => Ok(format!("Committed, push pending: {}", msg)),
         SaveResult::NothingToCommit => Ok("No changes to commit".to_string()),
@@ -117,30 +174,47 @@ pub async fn get_sync_status(
     workspace_path: &Path,
     repo_manager: &RepositoryManager,
 ) -> Result<GitSyncStatus, String> {
+    get_sync_status_with_provider(workspace_path, repo_manager, &GitHubRemoteCredentials).await
+}
+
+/// Get sync status with an injected remote credential provider.
+pub async fn get_sync_status_with_provider(
+    workspace_path: &Path,
+    repo_manager: &RepositoryManager,
+    credentials: &dyn RemoteCredentialProvider,
+) -> Result<GitSyncStatus, String> {
     let status = repo_manager
         .get_sync_status(workspace_path)
         .map_err(|e| format!("Failed to get sync status: {}", e))?;
 
-    // Convert from manager GitSyncStatus to ui-common GitSyncStatus
-    match status {
+    let status = match status {
         iriebook::managers::repository_manager::GitSyncStatus::Uninitialized => {
-            Ok(GitSyncStatus::Uninitialized)
+            GitSyncStatus::Uninitialized
         }
-        iriebook::managers::repository_manager::GitSyncStatus::Clean => Ok(GitSyncStatus::Clean),
+        iriebook::managers::repository_manager::GitSyncStatus::Clean => GitSyncStatus::Clean,
         iriebook::managers::repository_manager::GitSyncStatus::NeedsPush => {
-            Ok(GitSyncStatus::NeedsPush)
+            GitSyncStatus::NeedsPush
         }
         iriebook::managers::repository_manager::GitSyncStatus::NeedsPull => {
-            Ok(GitSyncStatus::NeedsPull)
+            GitSyncStatus::NeedsPull
         }
-        iriebook::managers::repository_manager::GitSyncStatus::Dirty => Ok(GitSyncStatus::Dirty),
-    }
+        iriebook::managers::repository_manager::GitSyncStatus::Dirty => GitSyncStatus::Dirty,
+    };
+
+    let local_only = workspace_mode_with_provider(workspace_path, repo_manager, credentials)
+        == GitWorkspaceMode::LocalRevision;
+    Ok(match status {
+        GitSyncStatus::Uninitialized => GitSyncStatus::Uninitialized,
+        GitSyncStatus::Dirty => GitSyncStatus::Dirty,
+        _ if local_only => GitSyncStatus::Clean,
+        other => other,
+    })
 }
 
-/// Clone a GitHub repository and initialize workspace
+/// Clone a repository and initialize workspace
 ///
 /// # Arguments
-/// * `github_url` - GitHub repository URL
+/// * `remote_url` - Remote repository URL
 /// * `workspace_path` - Path where the workspace will be initialized
 /// * `repo_manager` - Repository manager instance
 ///
@@ -148,15 +222,16 @@ pub async fn get_sync_status(
 /// * `Ok(())` on success
 /// * `Err(String)` with error message
 pub async fn clone_repository(
-    github_url: &str,
+    remote_url: &str,
     workspace_path: &Path,
     repo_manager: &RepositoryManager,
 ) -> Result<(), String> {
-    let token = CredentialStore::retrieve_github_token()
-        .map_err(|e| format!("Failed to retrieve GitHub token: {}", e))?;
+    let token = GitHubRemoteCredentials
+        .credential_for(remote_url)
+        .ok_or_else(|| "No credentials are available for this remote".to_string())?;
 
     repo_manager
-        .initialize_workspace(workspace_path, github_url, &token)
+        .initialize_workspace(workspace_path, remote_url, &token)
         .await
         .map_err(|e| format!("Clone failed: {}", e))
 }
@@ -189,7 +264,6 @@ pub fn get_remote_url(workspace_path: &Path) -> Result<String, String> {
 
 #[cfg(test)]
 mod tests {
-
     // Note: These are integration tests that would require a real repository
     // For now, we're just testing that the functions are callable
     // Real tests would use a mock RepositoryManager

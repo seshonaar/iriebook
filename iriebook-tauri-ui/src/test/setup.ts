@@ -246,6 +246,9 @@ vi.mock("../bindings", () => ({
         data: { status: "Uninitialized" },
       })
     ),
+    gitGetWorkspaceMode: vi.fn(() =>
+      Promise.resolve({ status: "ok" as const, data: "LocalRevision" as const })
+    ),
     // GitHub auth commands
     githubCheckAuth: vi.fn(() =>
       Promise.resolve({ status: "ok" as const, data: false })

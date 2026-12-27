@@ -56,6 +56,7 @@ pub mod pdf_pages;
 pub mod printed_edges;
 pub mod publication_attempt_store;
 pub mod publication_context;
+pub mod remote_credentials;
 pub mod series_catalog;
 pub mod source_update_proposal_store;
 pub mod state_write;

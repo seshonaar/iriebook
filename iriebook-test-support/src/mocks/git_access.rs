@@ -22,6 +22,12 @@ pub enum GitCall {
     IsRepository {
         path: PathBuf,
     },
+    InitializeRepository {
+        path: PathBuf,
+    },
+    EnsureLocalCommitIdentity {
+        path: PathBuf,
+    },
     AddAll {
         path: PathBuf,
     },
@@ -206,6 +212,20 @@ impl GitAccess for MockGitAccess {
             path: path.to_path_buf(),
         });
         self.is_repo
+    }
+
+    fn initialize_repository(&self, path: &Path) -> Result<(), IrieBookError> {
+        self.record(GitCall::InitializeRepository {
+            path: path.to_path_buf(),
+        });
+        self.maybe_fail()
+    }
+
+    fn ensure_local_commit_identity(&self, repo_path: &Path) -> Result<(), IrieBookError> {
+        self.record(GitCall::EnsureLocalCommitIdentity {
+            path: repo_path.to_path_buf(),
+        });
+        self.maybe_fail()
     }
 
     fn add_all(&self, repo_path: &Path) -> Result<(), IrieBookError> {

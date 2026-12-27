@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { commands } from "../bindings";
+import { commands, type GitWorkspaceMode } from "../bindings";
 import { getLatestEditorial, saveEditorialGit } from "../editorialGitTransport";
 import { useAppContext } from "../contexts/AppContext";
 import {
@@ -16,6 +16,24 @@ export function useGitOperations() {
   const [commitMessage, setCommitMessage] = useState("");
   const [showCommitDialog, setShowCommitDialog] = useState(false);
   const [syncStatusMessage, setSyncStatusMessage] = useState<string | null>(null);
+  const [workspaceMode, setWorkspaceMode] = useState<GitWorkspaceMode>("LocalRevision");
+
+  const refreshWorkspaceMode = async () => {
+    if (!state.selectedFolder) return;
+
+    try {
+      const result = await commands.gitGetWorkspaceMode(state.selectedFolder);
+      if (result.status === "ok") {
+        setWorkspaceMode(result.data);
+      }
+    } catch (err) {
+      console.error("Failed to load workspace mode:", err);
+    }
+  };
+
+  useEffect(() => {
+    refreshWorkspaceMode();
+  }, [state.selectedFolder, state.gitAuthStatus]);
 
   const refreshStatus = async () => {
     if (!state.selectedFolder) return;
@@ -52,6 +70,7 @@ export function useGitOperations() {
 
       dispatch(gitOperationCompleted({ success: true, message: t('git.sync.messages.saveSuccess') }));
       await refreshStatus();
+      await refreshWorkspaceMode();
     } catch (err) {
       const msg = String(err);
       setSyncStatusMessage(msg);
@@ -70,6 +89,7 @@ export function useGitOperations() {
       setSyncStatusMessage(syncResult);
       dispatch(gitOperationCompleted({ success: true, message: t('git.sync.messages.syncSuccess') }));
       await refreshStatus();
+      await refreshWorkspaceMode();
     } catch (err) {
       const msg = String(err);
       setSyncStatusMessage(msg);
@@ -104,6 +124,7 @@ export function useGitOperations() {
 
       dispatch(gitOperationCompleted({ success: true, message: t('git.sync.messages.syncSuccess') }));
       await refreshStatus();
+      await refreshWorkspaceMode();
     } catch (err) {
       const msg = String(err);
       setSyncStatusMessage(msg);
@@ -127,6 +148,7 @@ export function useGitOperations() {
       setSyncStatusMessage(String(result.data));
       dispatch(gitOperationCompleted({ success: true, message: t("git.sync.messages.resetSuccess") }));
       await refreshStatus();
+      await refreshWorkspaceMode();
     } catch (err) {
       const msg = String(err);
       setSyncStatusMessage(msg);
@@ -147,6 +169,8 @@ export function useGitOperations() {
     setCommitMessage,
     showCommitDialog,
     syncStatusMessage,
+    workspaceMode,
+    isLocalRevision: workspaceMode === "LocalRevision",
     isOperationInProgress: state.gitOperationInProgress,
     canSave: !!state.selectedFolder && !state.gitOperationInProgress,
 
@@ -158,5 +182,6 @@ export function useGitOperations() {
     openCommitDialog,
     closeCommitDialog,
     refreshStatus,
+    refreshWorkspaceMode,
   };
 }

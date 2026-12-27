@@ -29,8 +29,10 @@
       "sync": "Get latest from Github",
       "syncing": "Syncing...",
       "clone": "Clone Repository",
+      "saveRevision": "Save revision",
       "saveToCloud": "Save to GitHub",
       "saveToCloudGithub": "Save to Cloud (Github)",
+      "getLatestUnavailable": "Configure a Git remote and connect its account to get latest changes",
       "enterRevision": "Enter revision description...",
       "reset": "Reset Local",
       "resetConfirm": "Discard all local uncommitted changes? This cannot be undone."

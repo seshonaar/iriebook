@@ -30,6 +30,12 @@ fn export_typescript_bindings() {
             "Missing generated editor command {command}"
         );
     }
+    for command in ["gitGetWorkspaceMode"] {
+        assert!(
+            bindings.contains(&format!("async {command}(")),
+            "Missing generated workspace mode command {command}"
+        );
+    }
     for command in [
         "publicationView",
         "publicationStart",

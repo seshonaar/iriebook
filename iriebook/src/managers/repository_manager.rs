@@ -32,6 +32,8 @@ pub enum SyncResult {
 /// Result of save operation
 #[derive(Debug, Clone, PartialEq)]
 pub enum SaveResult {
+    /// Successfully committed locally without a remote push
+    SavedLocally,
     /// Successfully committed and pushed
     SavedAndPushed,
     /// Successfully committed but push pending (offline or failed)
@@ -159,6 +161,50 @@ impl RepositoryManager {
         Ok(())
     }
 
+    /// Save a local revision: optional local-repository initialization, then commit.
+    ///
+    /// Never contacts or pushes to a remote. When the folder is not initialized yet,
+    /// creates a local repository and the standard `.gitignore`. Missing Git identity
+    /// receives a repository-local fallback without overriding configured values.
+    #[instrument(skip(self), fields(path = %workspace_path.display()))]
+    pub async fn save_local_workspace(
+        &self,
+        workspace_path: &Path,
+        message: &str,
+    ) -> Result<SaveResult, IrieBookError> {
+        info!("Saving local revision");
+
+        if !self.git_access.is_repository(workspace_path) {
+            self.git_access.initialize_repository(workspace_path)?;
+            self.ensure_gitignore(workspace_path)?;
+        }
+
+        if !self.git_access.has_uncommitted_changes(workspace_path)? {
+            debug!("No changes to commit");
+            return Ok(SaveResult::NothingToCommit);
+        }
+
+        self.git_access
+            .ensure_local_commit_identity(workspace_path)?;
+        self.git_access.add_all(workspace_path)?;
+        match self.git_access.commit(workspace_path, message) {
+            Ok(commit_hash) => {
+                debug!(hash = %commit_hash, "Local revision committed");
+                Ok(SaveResult::SavedLocally)
+            }
+            Err(error) if error.to_string().contains("Nothing to commit") => {
+                debug!("No stageable changes to commit after add_all");
+                Ok(SaveResult::NothingToCommit)
+            }
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Configured remote URL for the repository, when present.
+    pub fn remote_url(&self, workspace_path: &Path) -> Option<String> {
+        self.git_access.get_remote_url(workspace_path).ok()
+    }
+
     /// Save workspace: commit + push
     ///
     /// # Arguments
@@ -256,6 +302,15 @@ impl RepositoryManager {
         }
 
         let status = self.git_access.get_status(workspace_path)?;
+
+        // Without a remote, local commits are complete revisions rather than pending pushes.
+        if self.remote_url(workspace_path).is_none() {
+            return Ok(if status.has_uncommitted {
+                GitSyncStatus::Dirty
+            } else {
+                GitSyncStatus::Clean
+            });
+        }
 
         // Determine sync status based on git status
         let sync_status = match (
@@ -368,6 +423,14 @@ mod tests {
 
         fn is_repository(&self, _path: &Path) -> bool {
             self.is_repo
+        }
+
+        fn initialize_repository(&self, _path: &Path) -> Result<(), IrieBookError> {
+            Ok(())
+        }
+
+        fn ensure_local_commit_identity(&self, _repo_path: &Path) -> Result<(), IrieBookError> {
+            Ok(())
         }
 
         fn add_all(&self, _repo_path: &Path) -> Result<(), IrieBookError> {
@@ -554,6 +617,14 @@ mod tests {
             true
         }
 
+        fn initialize_repository(&self, _path: &Path) -> Result<(), IrieBookError> {
+            Ok(())
+        }
+
+        fn ensure_local_commit_identity(&self, _repo_path: &Path) -> Result<(), IrieBookError> {
+            Ok(())
+        }
+
         fn add_all(&self, _repo_path: &Path) -> Result<(), IrieBookError> {
             self.add_all_calls.fetch_add(1, Ordering::SeqCst);
             Ok(())
@@ -714,6 +785,14 @@ mod tests {
 
         fn is_repository(&self, _path: &Path) -> bool {
             true
+        }
+
+        fn initialize_repository(&self, _path: &Path) -> Result<(), IrieBookError> {
+            Ok(())
+        }
+
+        fn ensure_local_commit_identity(&self, _repo_path: &Path) -> Result<(), IrieBookError> {
+            Ok(())
         }
 
         fn add_all(&self, _repo_path: &Path) -> Result<(), IrieBookError> {

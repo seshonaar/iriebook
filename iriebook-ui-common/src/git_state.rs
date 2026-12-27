@@ -22,6 +22,15 @@ pub enum GitSyncStatus {
     Dirty,
 }
 
+/// Git workspace operation mode owned by core policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+pub enum GitWorkspaceMode {
+    /// No authenticated remote is available: commit revisions locally only.
+    LocalRevision,
+    /// An authenticated remote is available: save pushes and get latest pulls.
+    RemoteSync,
+}
+
 /// GitHub authentication status for UI
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(tag = "status")]

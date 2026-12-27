@@ -200,6 +200,22 @@ pub trait GitAccess: Send + Sync {
     /// * `false` otherwise
     fn is_repository(&self, path: &Path) -> bool;
 
+    /// Initialize a new local repository (no remote configured)
+    ///
+    /// # Arguments
+    /// * `path` - Directory where the repository should be created
+    ///
+    /// # Returns
+    /// * `Ok(())` if initialization succeeds
+    /// * `Err(IrieBookError)` if initialization fails
+    fn initialize_repository(&self, path: &Path) -> Result<(), IrieBookError>;
+
+    /// Ensure commit identity exists locally when Git identity is missing
+    ///
+    /// Never overwrites an existing local or global identity. Missing values are
+    /// set in repository-local config only.
+    fn ensure_local_commit_identity(&self, repo_path: &Path) -> Result<(), IrieBookError>;
+
     /// Add all changes to staging
     ///
     /// # Arguments

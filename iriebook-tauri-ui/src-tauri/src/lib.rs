@@ -265,6 +265,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             git::git_reset_local_changes,
             git::git_get_log,
             git::git_get_status,
+            git::git_get_workspace_mode,
             git::git_get_remote_url,
             // Diff: viewing changes
             diff::git_get_revision_diffs,

@@ -161,6 +161,20 @@ pub async fn git_get_status(
 
 #[tauri::command]
 #[specta::specta]
+pub async fn git_get_workspace_mode(
+    app_state_holder: State<'_, AppStateHolder>,
+    workspace_path: String,
+) -> Result<iriebook_ui_common::GitWorkspaceMode, String> {
+    let path = PathBuf::from(workspace_path);
+    let app_state = app_state_holder
+        .get()
+        .ok_or_else(|| "App state not initialized".to_string())?;
+
+    iriebook_ui_common::get_workspace_mode(&path, &app_state.repository_manager())
+}
+
+#[tauri::command]
+#[specta::specta]
 pub async fn git_get_remote_url(workspace_path: String) -> Result<String, String> {
     let path = PathBuf::from(workspace_path);
     iriebook_ui_common::get_remote_url(&path)

@@ -1261,6 +1261,14 @@ async gitGetStatus(workspacePath: string) : Promise<Result<GitSyncStatus, string
     else return { status: "error", error: e  as any };
 }
 },
+async gitGetWorkspaceMode(workspacePath: string) : Promise<Result<GitWorkspaceMode, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("git_get_workspace_mode", { workspacePath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async gitGetRemoteUrl(workspacePath: string) : Promise<Result<string, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("git_get_remote_url", { workspacePath }) };
@@ -2089,6 +2097,18 @@ export type GitSyncStatus =
  * Has uncommitted changes
  */
 { status: "Dirty" }
+/**
+ * Git workspace operation mode owned by core policy.
+ */
+export type GitWorkspaceMode =
+/**
+ * No authenticated remote is available: commit revisions locally only.
+ */
+"LocalRevision" |
+/**
+ * An authenticated remote is available: save pushes and get latest pulls.
+ */
+"RemoteSync"
 /**
  * Information about a Google Doc
  */

@@ -65,6 +65,31 @@ pub(super) fn ensure_idle(repo_path: &Path) -> Result<(), IrieBookError> {
     Ok(())
 }
 
+/// Initialize a local repository without configuring any remote.
+pub(super) fn initialize_repository(repo_path: &Path) -> Result<(), IrieBookError> {
+    let output = run(repo_path, &["init"])?;
+    if !output.status.success() {
+        return Err(IrieBookError::Git(format!(
+            "Git init failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(())
+}
+
+/// Set repository-local fallback identity only when Git has no identity configured.
+pub(super) fn ensure_local_commit_identity(repo_path: &Path) -> Result<(), IrieBookError> {
+    for (key, fallback) in [("user.name", "IrieBook"), ("user.email", "iriebook@local")] {
+        let current = run(repo_path, &["config", "--get", key])?;
+        let present =
+            current.status.success() && !String::from_utf8_lossy(&current.stdout).trim().is_empty();
+        if !present {
+            checked(repo_path, &["config", "--local", key, fallback])?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn has_uncommitted_changes(repo_path: &Path) -> Result<bool, IrieBookError> {
     // Unlike an index/worktree-only comparison, porcelain includes staged changes.
     // -z handles unusual filenames and --no-optional-locks avoids rewriting the index.

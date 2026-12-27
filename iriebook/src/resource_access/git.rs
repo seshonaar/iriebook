@@ -69,6 +69,14 @@ impl GitAccess for GitClient {
         gix::discover(path).is_ok()
     }
 
+    fn initialize_repository(&self, path: &Path) -> Result<(), IrieBookError> {
+        sync::initialize_repository(path)
+    }
+
+    fn ensure_local_commit_identity(&self, repo_path: &Path) -> Result<(), IrieBookError> {
+        sync::ensure_local_commit_identity(repo_path)
+    }
+
     fn add_all(&self, repo_path: &std::path::Path) -> Result<(), IrieBookError> {
         sync::add_all(repo_path)
     }
