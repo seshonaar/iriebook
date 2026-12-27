@@ -54,15 +54,29 @@ const cloneLibrary = path.join(scratch, "clone-library");
 const cloneBookPath = path.join(cloneLibrary, "original", "translations", "en", "manuscript.md");
 const cloneChaptersJson = path.join(cloneLibrary, "original", "translations", "en", ".iriebook", "translation", "chapters.json");
 const cloneManuscript = path.join(cloneLibrary, "original", "translations", "en", "manuscript.md");
-const remoteManuscriptPath = "original/translations/git-en/manuscript.md";
-const remoteChaptersPath = "original/translations/git-en/.iriebook/translation/chapters.json";
+const remoteManuscriptPath = "original/translations/en/manuscript.md";
+const remoteChaptersPath = "original/translations/en/.iriebook/translation/chapters.json";
 
 const port = Number(process.env.GIT_SETTLEMENT_DRIVER_PORT || 9699);
 const env = { ...process.env, TMPDIR: tmpDir,
   XDG_CONFIG_HOME: path.join(scratch, "config"), XDG_DATA_HOME: path.join(scratch, "data") };
+// Core policy needs a GitHub-looking remote plus the stored provider token to
+// choose remote sync. The app process's git CLI rewrites that URL to the local
+// bare origin; gix repository inspection still sees the configured GitHub URL.
+const settlementRemoteUrl = "https://github.com/e2e/git-settlement.git";
+const settlementRewriteEnv = {
+  GIT_CONFIG_PARAMETERS: [
+    `'url.file://${bare}.insteadOf'='${settlementRemoteUrl}'`,
+    `'url.file://${bare}.insteadOf'='https://e2e-settlement-token@github.com/e2e/git-settlement.git'`,
+  ].join(" "),
+};
 
-function git(args, cwd = library) {
-  return execSync(`git ${args}`, { cwd, encoding: "utf8" }).trim();
+function git(args, cwd = library, extraEnv) {
+  return execSync(`git ${args}`, {
+    cwd,
+    encoding: "utf8",
+    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
+  }).trim();
 }
 function chmodDirs(root, mode) {
   execSync(`find ${JSON.stringify(root)} -type d -exec chmod ${mode} {} +`);
@@ -94,10 +108,10 @@ async function ready(url, child) {
   }
   throw new Error(`Test service did not start: ${url}`);
 }
-async function bootSession(driverPort, workspacePath) {
+async function bootSession(driverPort, workspacePath, extraEnv = {}) {
   // tauri-driver spawns the app inheriting the driver's own environment, so
   // each session's IRIEBOOK_WORKSPACE rides on its driver process.
-  const sessionEnv = { ...env, IRIEBOOK_WORKSPACE: workspacePath };
+  const sessionEnv = { ...env, ...extraEnv, IRIEBOOK_WORKSPACE: workspacePath };
   const server = start(process.env.TAURI_DRIVER_PATH || "tauri-driver",
     ["--native-driver", nativeDriver, "--port", String(driverPort), "--native-port", String(driverPort + 1)],
     { env: sessionEnv });
@@ -121,6 +135,19 @@ const statusText = substring => By.xpath(`//p[contains(normalize-space(),'${subs
 // ---- Helpers --------------------------------------------------------------
 async function locate(driver, locator, timeout = 10000, message) {
   return driver.wait(until.elementLocated(locator), timeout, message ?? `Element not found: ${locator}`);
+}
+async function visibleAlertText(driver) {
+  for (const alert of await driver.findElements(editorAlert)) {
+    try {
+      if (!(await alert.isDisplayed())) continue;
+      const text = (await alert.getText()).trim();
+      if (text) return text;
+    } catch { /* re-render */ }
+  }
+  return null;
+}
+async function waitAlertText(driver, timeout = 10000, message) {
+  return driver.wait(async () => (await visibleAlertText(driver)) ?? false, timeout, message);
 }
 async function rows(driver) {
   try { return await driver.findElements(By.css("li[data-testid='book-item']")); }
@@ -224,18 +251,19 @@ try {
   git(`init --bare -b main ${JSON.stringify(bare)}`);
   git("add -A");
   git('commit -m "Initial library state"');
-  git(`remote add origin ${JSON.stringify(bare)}`);
-  git("push -q origin main");
+  git(`remote add origin ${JSON.stringify(settlementRemoteUrl)}`);
+  git("push -q origin main", library, settlementRewriteEnv);
 
   await buildTauriBinary(path.join(ui, "src-tauri/Cargo.toml"));
   const vite = start(process.execPath, [path.join(ui, "node_modules/vite/bin/vite.js"), "--host", "127.0.0.1", "--port", "1420", "--strictPort"], { cwd: ui });
   await ready("http://127.0.0.1:1420", vite);
-  driver1 = await bootSession(port, library);
+  driver1 = await bootSession(port, library, settlementRewriteEnv);
 
   // ---- Session 1: edition with deterministic pending input ----------------
   await createTranslationEdition(driver1, { name: "Git Settlement", folder: "en", returnToBooks: false });
   await locate(driver1, workspace, 20000, "Bilingual editorial workspace did not open");
   await driver1.wait(async () => existsSync(chaptersJson), 10000, "Editorial state was not initialized");
+  await clickChapter(driver1, "Chapter One");
   const before = await readState(chaptersJson);
   const ch1id = before.chapters[0].id;
   const revisionBefore = before.revision;
@@ -246,8 +274,8 @@ try {
   // no autosave can ever flush it.
   chmodDirs(editionDir, 555);
   await typeIntoCodeMirror(driver1, await visibleTranslationEditor(driver1), "Seed pending ");
-  await locate(driver1, editorAlert, 8000, "Failed-autosave error alert did not appear");
-  assert.ok((await (await locate(driver1, editorAlert)).getText()).length > 0, "Editor settlement error was empty");
+  const initialAlert = await waitAlertText(driver1, 8000, "Failed-autosave error alert did not appear");
+  assert.ok(initialAlert.length > 0, "Editor settlement error was empty");
   await driver1.actions().sendKeys("held for Git settlement.").perform();
   chmodDirs(editionDir, 755);
   const canonicalBeforeSave = existsSync(manuscript) ? readFileSync(manuscript, "utf8") : "";
@@ -261,7 +289,7 @@ try {
   await waitStatusContains(driver1, "Committed and pushed successfully");
   assert.equal((await driver1.findElements(dialogInput)).length, 0, "Commit dialog did not close on success");
   await (await locate(driver1, tab("Translations"))).click();
-  await driver1.wait(async () => (await driver1.findElements(editorAlert)).length === 0, 10000,
+  await driver1.wait(async () => (await visibleAlertText(driver1)) === null, 10000,
     "Editor settlement error did not clear after acknowledgment");
   assert.equal((await (await locate(driver1, savedFact)).getText()).trim(), "Saved", "Acknowledged input is not marked saved");
   const fullWording = "Seed pending held for Git settlement.";
@@ -285,11 +313,11 @@ try {
   assert.equal(stateAfterSave.revision, remoteState.revision,
     "Remote chapters revision differs from local settled revision");
   const tracked = remoteTracked();
-  assert.ok(tracked.includes(`original/translations/git-en/.iriebook/translation/snapshots/${workingHash}.md`),
+  assert.ok(tracked.includes(`original/translations/en/.iriebook/translation/snapshots/${workingHash}.md`),
     "Remote does not track the content-addressed settled snapshot");
-  assert.ok(/original\/translations\/git-en\/\.iriebook\/translation\/drafts\/.+\.json/.test(tracked),
-    "Remote does not track drafts checkpoints");
-  console.log("PASS 4: temporary remote carries manuscript, chapters revision, drafts checkpoints and immutable snapshot");
+  assert.ok(!/original\/translations\/en\/\.iriebook\/translation\/drafts\/.+\.json/.test(tracked),
+    "Remote must not track local drafts checkpoints");
+  console.log("PASS 4: temporary remote carries manuscript, chapters revision and immutable snapshot without local drafts");
 
   // ---- Phase B: clone the remote, continue in a second process -------------
   git(`clone -q ${JSON.stringify(bare)} ${JSON.stringify(cloneLibrary)}`);
@@ -298,6 +326,7 @@ try {
   await (await locate(driver2, By.xpath(`//li[@data-book-path='${cloneBookPath}']//div[contains(@class,'font-medium')]`))).click();
   await (await locate(driver2, button("Translations"))).click();
   await locate(driver2, workspace, 20000, "Cloned editorial workspace did not open");
+  await clickChapter(driver2, "Chapter One");
   const cloneState = await readState(cloneChaptersJson);
   assert.equal(cloneState.chapters[0].id, ch1id, "Chapter identity did not survive the clone");
   const cloneContent = await editorContentText(driver2);
@@ -328,7 +357,7 @@ try {
   chmodDirs(editionDir, 555);
   await clickChapter(driver1, "Chapter Two");
   await typeIntoCodeMirror(driver1, await visibleTranslationEditor(driver1), "Refusal guard input.");
-  await locate(driver1, editorAlert, 8000, "Refusal-phase autosave failure alert did not appear");
+  await waitAlertText(driver1, 8000, "Refusal-phase autosave failure alert did not appear");
   await openCommitDialogAndConfirm(driver1, "Refusal must not publish");
   await waitStatusContains(driver1, "Editor settlement failed; Git was not started");
   assert.equal((await driver1.findElements(dialogInput)).length, 1,

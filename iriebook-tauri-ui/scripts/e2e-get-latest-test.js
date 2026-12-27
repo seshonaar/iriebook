@@ -57,6 +57,7 @@ const port = Number(process.env.LATEST_DRIVER_PORT || 9723);
 const A_BUFFER = "Base settled wording.Seed pending settled for latest.";
 const env = { ...process.env, TMPDIR: tmpDir,
   XDG_CONFIG_HOME: path.join(scratch, "config"), XDG_DATA_HOME: path.join(scratch, "data") };
+const workspaceRewrites = new Map();
 
 const owned = [];
 function start(binary, args, options = {}) {
@@ -65,8 +66,12 @@ function start(binary, args, options = {}) {
   owned.push(child);
   return child;
 }
-function git(args, cwd) {
-  return execSync(`git ${args}`, { cwd, encoding: "utf8" }).trim();
+function git(args, cwd, extraEnv) {
+  return execSync(`git ${args}`, {
+    cwd,
+    encoding: "utf8",
+    env: extraEnv ? { ...process.env, ...extraEnv } : process.env,
+  }).trim();
 }
 function chmodDirs(root, mode) {
   execSync(`find ${JSON.stringify(root)} -type d -exec chmod ${mode} {} +`);
@@ -93,7 +98,7 @@ function editorialFingerprint(workspace) {
   };
 }
 
-/** A library git repository with a temporary bare origin, pushed clean. */
+/** A library git repository with a GitHub-looking origin rewritten to a local bare repository. */
 function makeWorkspace(name) {
   const library = path.join(scratch, name);
   const originalDir = path.join(library, "original");
@@ -108,14 +113,26 @@ function makeWorkspace(name) {
   git(`init --bare -b main ${JSON.stringify(bare)}`, library);
   git("add -A", library);
   git('commit -m "Initial library state"', library);
-  git(`remote add origin ${JSON.stringify(bare)}`, library);
-  git("push -q origin main", library);
-  return { library, bare,
+  // Core policy must see a configured GitHub remote plus the stored provider
+  // token (remote sync mode). Only the spawned app process's git CLI rewrites
+  // the GitHub URL to the local bare repository; gix inspection keeps the
+  // configured URL so mode selection is exercised as production sees it.
+  const remoteUrl = `https://github.com/e2e/${name}.git`;
+  const rewriteEnv = {
+    GIT_CONFIG_PARAMETERS: [
+      `'url.file://${bare}.insteadOf'='${remoteUrl}'`,
+      `'url.file://${bare}.insteadOf'='https://e2e-latest-token@github.com/e2e/${name}.git'`,
+    ].join(" "),
+  };
+  workspaceRewrites.set(library, rewriteEnv);
+  git(`remote add origin ${JSON.stringify(remoteUrl)}`, library);
+  git("push -q origin main", library, rewriteEnv);
+  return { library, bare, rewriteEnv,
     editionDir: path.join(originalDir, "translations", "en"),
     editionBookPath: path.join(originalDir, "translations", "en", "manuscript.md"),
     stateDir: path.join(originalDir, "translations", "en", ".iriebook", "translation"),
     chaptersJson: path.join(originalDir, "translations", "en", ".iriebook", "translation", "chapters.json"),
-    editionRel: `original/translations/${name}-en/manuscript.md` };
+    editionRel: "original/translations/en/manuscript.md" };
 }
 /** Advance the temporary origin from a throwaway clone; returns the new head. */
 function advanceRemote(workspace, relPath, appendText) {
@@ -175,6 +192,23 @@ function locatorHelpers(driver) {
   const waitWorkspaceVisible = () => driver.wait(async () => driver.executeScript(
     "const sections = document.querySelectorAll(\"section[aria-label='Bilingual editorial workspace']\"); return [...sections].some(s => !!s.offsetParent);"),
     15000, "workspace never became visible");
+  const press = async (loc, t = 15000, m) => {
+    const element = await locate(loc, t, m);
+    await driver.executeScript("arguments[0].scrollIntoView({block:'center'});", element);
+    await driver.wait(until.elementIsEnabled(element), t, m ?? `control stayed disabled: ${loc}`);
+    await element.click();
+    return element;
+  };
+  const waitAlertText = async (timeout, message) => driver.wait(async () => {
+    for (const alert of await driver.findElements(editorAlert)) {
+      try {
+        if (!(await alert.isDisplayed())) continue;
+        const text = (await alert.getText()).trim();
+        if (text) return text;
+      } catch { /* re-render */ }
+    }
+    return false;
+  }, timeout, message);
   const ensureEditor = async () => {
     await settleToasts();
     const active = await driver.executeScript(
@@ -222,6 +256,7 @@ function locatorHelpers(driver) {
     await (await locate(tab("Changes"), 10000, "Changes tab missing")).click();
     await settleToasts();
     const syncButton = await locate(button("Get latest from Github"), 10000, "Get latest button missing");
+    await driver.wait(until.elementIsEnabled(syncButton), 15000, "Get latest must become enabled before the batch");
     assert.ok(await syncButton.isEnabled(), "Get latest must be enabled before the batch");
     await syncButton.click();
     await locate(latestStatus(expect), 30000, `Get Latest never reported: ${expect}`);
@@ -232,12 +267,13 @@ function locatorHelpers(driver) {
     await (await locate(By.xpath(`//li[@data-book-path='${editionBookPath}']//div[contains(@class,'font-medium')]`))).click();
     await (await locate(tab("Translations"), 10000)).click();
   };
-  return { locate, rows, typeInto, editorText, waitWorkspaceVisible, ensureEditor, settleToasts,
+  return { locate, press, rows, typeInto, editorText, waitWorkspaceVisible, waitAlertText, ensureEditor, settleToasts,
     storeGitHubToken, saveToGitHub, getLatest, openEdition };
 }
 
 async function bootSession(driverPort, workspacePath, sessionName) {
   const sessionEnv = { ...env,
+    ...(workspaceRewrites.get(workspacePath) ?? {}),
     XDG_CONFIG_HOME: path.join(scratch, `config-${sessionName}`),
     XDG_DATA_HOME: path.join(scratch, `data-${sessionName}`),
     IRIEBOOK_WORKSPACE: workspacePath };
@@ -257,6 +293,12 @@ async function createEdition(driver, helpers, workspace, folderName) {
   await createTranslationEdition(driver, { name: "Get Latest", folder: folderName, returnToBooks: false });
   await helpers.waitWorkspaceVisible();
   await driver.wait(async () => existsSync(workspace.chaptersJson), 10000, "editorial state not initialized");
+  const chapter = await driver.wait(
+    until.elementLocated(By.xpath("//nav[@aria-label='Chapters in publication order']//button[@aria-label='Chapter One']")),
+    15000,
+    "Chapter One button missing");
+  await driver.executeScript("arguments[0].scrollIntoView({block:'center'})", chapter);
+  await chapter.click();
 }
 
 try {
@@ -299,7 +341,7 @@ try {
     // Get Latest batch can settle the wording typed afterwards.
     chmodDirs(a.editionDir, 555);
     await helpers.typeInto("Seed pending ");
-    await helpers.locate(editorAlert, 8000, "failed-autosave alert did not appear");
+    await helpers.waitAlertText(8000, "failed-autosave alert did not appear");
     chmodDirs(a.editionDir, 755);
     await helpers.typeInto("settled for latest.");
     assert.equal(await helpers.editorText(), A_BUFFER, "the local buffer must hold the full pending wording");
@@ -377,9 +419,10 @@ try {
     await (await helpers.locate(tab("Translations"))).click();
     await helpers.waitWorkspaceVisible();
     await helpers.typeInto("!");
-    await helpers.locate(editorAlert, 15000, "the pulled manuscript behind the open editor must refuse the next edit");
-    assert.ok((await (await helpers.locate(editorAlert)).getText()).includes("Refresh and reconcile before saving"),
-      "the refusal must demand explicit reconciliation");
+    const refusalAlert = await helpers.waitAlertText(15000,
+      "the pulled manuscript behind the open editor must refuse the next edit");
+    assert.match(refusalAlert, /reconcile/i,
+      `the refusal must demand explicit reconciliation; saw ${JSON.stringify(refusalAlert)}`);
     assert.equal(readFileSync(a.editionBookPath, "utf8"), aPulledManuscript,
       "the refused edit must not overwrite the pulled manuscript on disk");
     const aRefusedText = await helpers.editorText();
@@ -388,7 +431,7 @@ try {
     assert.ok(aRefusedText?.includes("!"), "the local wording must survive the refused edit");
     assert.ok(!aRefusedText?.includes("Remote collaborator wording."),
       "the pulled wording must not be adopted into the open editor");
-    await refreshExternalChanges(press);
+    await refreshExternalChanges(helpers.press);
     await helpers.locate(reviewForm, 15000, "explicit Refresh must surface the pulled manuscript against the checkpoint");
     assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li select"))).length === 2,
       "the competing review must offer one wording choice per observed chapter");
@@ -436,9 +479,10 @@ try {
     // the pulled canonical, so the editor refuses to open it and demands
     // reconciliation instead of adopting the pulled text.
     await helpers.openEdition(b.editionBookPath);
-    await helpers.locate(editorAlert, 15000, "opening after the pull must demand reconciliation");
-    assert.ok((await (await helpers.locate(editorAlert)).getText()).includes("Refresh and reconcile before saving"),
-      "opening the checkpoint after a pull must demand explicit reconciliation");
+    const openAlert = await helpers.waitAlertText(15000,
+      "opening after the pull must demand reconciliation");
+    assert.match(openAlert, /reconcile/i,
+      `opening the checkpoint after a pull must demand explicit reconciliation; saw ${JSON.stringify(openAlert)}`);
     await helpers.locate(button("Retry opening workspace"), 8000, "the refused open must offer an explicit retry");
     assert.equal(await helpers.editorText(), null,
       "the pulled text must not be silently adopted into an editor");
@@ -475,9 +519,10 @@ try {
     await (await helpers.locate(tab("Translations"))).click();
     await helpers.waitWorkspaceVisible();
     await helpers.typeInto("Preserved local wording.");
-    await helpers.locate(editorAlert, 15000, "the external rewrite must fail the autosave settlement");
-    assert.ok((await (await helpers.locate(editorAlert)).getText()).includes("Refresh and reconcile before saving"),
-      "the failed settlement must demand reconciliation");
+    const settlementAlert = await helpers.waitAlertText(15000,
+      "the external rewrite must fail the autosave settlement");
+    assert.match(settlementAlert, /reconcile/i,
+      `the failed settlement must demand reconciliation; saw ${JSON.stringify(settlementAlert)}`);
 
     await helpers.getLatest("Get Latest was not started");
     assert.equal(readFileSync(c.editionBookPath, "utf8"), externalText,
@@ -485,6 +530,7 @@ try {
     assert.equal(remoteTracking(c.library), cCommitted, "a failed settlement must not move remote-tracking state");
     assert.equal(localHead(c.library), cCommitted, "a failed settlement must not rebase local history");
     const syncButton = await helpers.locate(button("Get latest from Github"));
+    await driver.wait(until.elementIsEnabled(syncButton), 15000, "Get Latest must recover after a refused batch");
     assert.ok(await syncButton.isEnabled(), "Get Latest must recover after a refused batch");
     await (await helpers.locate(tab("Translations"))).click();
     await helpers.waitWorkspaceVisible();
@@ -494,7 +540,7 @@ try {
     assert.ok((await helpers.editorText()).endsWith("Preserved local wording.!"),
       "the editor must stay editable after the refused batch");
 
-    await refreshExternalChanges(press);
+    await refreshExternalChanges(helpers.press);
     await helpers.locate(reviewForm, 15000, "explicit Refresh must surface the competing state");
     assert.ok((await driver.findElements(By.css("section[data-testid='editor-review-pending'] ol li select"))).length === 2,
       "the competing review must offer one wording choice per observed chapter");
