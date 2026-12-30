@@ -444,6 +444,7 @@ images:
     width: 50%
     anchor: top-left
     page_break: true
+    page_container: printable-area
     placement:
       slot: before-chapter
       chapter: 1
@@ -496,6 +497,7 @@ images:
     width: 60%
     anchor: top-left
     page_break: true
+    page_container: printable-area
     placement:
       slot: after-dedication
 ";
@@ -573,6 +575,7 @@ images:
     height: 2in
     anchor: bottom-right
     page_break: true
+    page_container: printable-area
     placement:
       slot: before-chapter
       chapter: 1
@@ -660,12 +663,14 @@ images:
     description: After dedication
     width: 40%
     page_break: true
+    page_container: printable-area
     placement:
       slot: after-dedication
   images/before.png:
     description: Before chapter one
     width: 40%
     page_break: true
+    page_container: printable-area
     placement:
       slot: before-chapter
       chapter: 1
@@ -744,6 +749,7 @@ images:
     description: Before chapter two
     width: 50%
     page_break: true
+    page_container: printable-area
     placement:
       slot: before-chapter
       chapter: 2
@@ -813,6 +819,7 @@ images:
     width: 50%
     anchor: top-left
     page_break: true
+    page_container: printable-area
     placement:
       slot: before-chapter
       chapter: 2

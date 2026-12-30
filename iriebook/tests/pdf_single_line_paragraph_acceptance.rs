@@ -301,7 +301,7 @@ fn multi_line_paragraph_is_not_kept_with_previous_page_in_pdf() {
 fn page_break_figure_paragraph_remains_isolated_in_pdf() {
     let root = TempDir::new().unwrap();
     let manuscript = format!(
-        "## Chapter 1\n\nPRECEDING_START {} PRECEDING_END\n\n![Short caption](images/figure.png){{.page-break}}\n\nAFTER_FIGURE paragraph.\n",
+        "## Chapter 1\n\nPRECEDING_START {} PRECEDING_END\n\n![Short caption](images/figure.png){{.page-break .printable-area}}\n\nAFTER_FIGURE paragraph.\n",
         fill_words(250)
     );
     let book = write_book(root.path(), &manuscript);

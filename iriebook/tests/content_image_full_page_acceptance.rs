@@ -38,6 +38,17 @@ use tempfile::TempDir;
 const DPI: u32 = 144;
 const PAGE_WIDTH_PT: f64 = 5.5 * 72.0;
 const PAGE_HEIGHT_PT: f64 = 8.5 * 72.0;
+const INNER_MARGIN_CM: f64 = 2.2;
+const OUTER_MARGIN_CM: f64 = 1.8;
+const TOP_MARGIN_CM: f64 = 1.8;
+
+fn cm_to_pt(cm: f64) -> f64 {
+    cm * 72.0 / 2.54
+}
+
+fn printable_width_pt() -> f64 {
+    PAGE_WIDTH_PT - cm_to_pt(INNER_MARGIN_CM + OUTER_MARGIN_CM)
+}
 
 fn write_image(path: &Path, width: u32, height: u32, color: [u8; 3]) {
     if let Some(parent) = path.parent() {
@@ -565,6 +576,147 @@ After full-page images.
 }
 
 #[test]
+fn default_page_break_uses_full_page_and_printable_area_opts_into_printable_layout() {
+    let temp = TempDir::new().unwrap();
+    let root = temp.path();
+    let color = [220, 30, 30];
+    write_image(&root.join("images/wide.png"), 400, 200, color);
+    let markdown = "\
+# Synthetic Book
+
+## Chapter 1
+
+Before default page break.
+
+![Default crop caption](images/wide.png){.page-break}
+
+Between default and printable.
+
+![Default fit caption](images/wide.png){.page-break .full-page-fit}
+
+Before printable.
+
+![Printable caption](images/wide.png){width=50% anchor=top-left .page-break .printable-area}
+
+After printable.
+";
+    let pdf = convert_to_pdf(root, markdown);
+    let pages = pdf_pages(&pdf);
+    assert_eq!(pages.len(), 9, "{pages:#?}");
+    for caption in ["Default crop caption", "Default fit caption"] {
+        assert!(
+            pages.iter().all(|page| !page.contains(caption)),
+            "default full-page PDF must suppress caption {caption:?}: {pages:#?}"
+        );
+    }
+
+    let chapter_page = page_index_containing(&pages, "Before default page break.");
+    assert_printed_page_number(&pages[chapter_page], chapter_page + 1, "chapter page");
+    let crop_page = chapter_page + 1;
+    assert!(
+        pages[crop_page].is_empty(),
+        "hand-written .page-break without container defaults to full physical page with no text: {}",
+        pages[crop_page]
+    );
+    let between_page = page_index_containing(&pages, "Between default and printable.");
+    assert_eq!(between_page, crop_page + 1);
+    assert_printed_page_number(
+        &pages[between_page],
+        between_page + 1,
+        "normal page after default full-page crop",
+    );
+    let fit_page = between_page + 1;
+    assert!(
+        pages[fit_page].is_empty(),
+        ".page-break .full-page-fit without .full-page defaults to full-page fit with no text: {}",
+        pages[fit_page]
+    );
+    let before_printable_page = page_index_containing(&pages, "Before printable.");
+    assert_eq!(before_printable_page, fit_page + 1);
+    assert_printed_page_number(
+        &pages[before_printable_page],
+        before_printable_page + 1,
+        "normal page after default full-page fit",
+    );
+    let printable_page = before_printable_page + 1;
+    let printable_text = &pages[printable_page];
+    assert!(
+        printable_text.contains("Printable caption"),
+        "explicit .printable-area keeps its caption on the image page: {printable_text}"
+    );
+    let after_page = page_index_containing(&pages, "After printable.");
+    assert_eq!(after_page, printable_page + 1);
+    assert_printed_page_number(
+        &pages[after_page],
+        after_page + 1,
+        "normal page after printable-area image page",
+    );
+
+    let crop_raster = rasterize_page(root, &pdf, crop_page + 1);
+    let crop_bounds = color_bounds(&crop_raster, color).expect("default crop ink");
+    assert_full_bleed(
+        &crop_bounds,
+        &crop_raster,
+        "default .page-break full-page crop",
+    );
+    assert_centered_on_physical_page(&crop_bounds, &crop_raster, "default full-page crop");
+
+    let fit_raster = rasterize_page(root, &pdf, fit_page + 1);
+    let fit_bounds = color_bounds(&fit_raster, color).expect("default fit ink");
+    assert_only_image_ink(&fit_raster, fit_bounds, "default full-page fit");
+    assert_close(
+        px_to_pt(fit_bounds.width()),
+        PAGE_WIDTH_PT,
+        2.0,
+        "default .page-break .full-page-fit width",
+    );
+    assert_centered_on_physical_page(&fit_bounds, &fit_raster, "default full-page fit");
+
+    let printable_raster = rasterize_page(root, &pdf, printable_page + 1);
+    let printable_bounds = color_bounds(&printable_raster, color).expect("printable ink");
+    let expected_width = 0.50 * printable_width_pt();
+    assert_close(
+        px_to_pt(printable_bounds.width()),
+        expected_width,
+        2.0,
+        "printable-area 50% width resolves against printable width",
+    );
+    assert_close(
+        px_to_pt(printable_bounds.height()),
+        expected_width * 200.0 / 400.0,
+        2.0,
+        "printable-area aspect height",
+    );
+    assert_close(
+        px_to_pt(printable_bounds.left),
+        cm_to_pt(OUTER_MARGIN_CM),
+        2.0,
+        "printable-area top-left left margin on even physical page",
+    );
+    assert_close(
+        px_to_pt(printable_bounds.top),
+        cm_to_pt(TOP_MARGIN_CM),
+        2.0,
+        "printable-area top-left top margin",
+    );
+    assert!(
+        (printable_bounds.center_x() - f64::from(printable_raster.width()) / 2.0).abs() > 20.0,
+        "top-left printable-area anchor must not center on the physical sheet"
+    );
+    assert!(
+        px_to_pt(printable_bounds.width()) < PAGE_WIDTH_PT - 20.0,
+        "printable-area 50% width must be smaller than physical page width"
+    );
+
+    println!(
+        "default .page-break full-page crop/fit + printable-area 50% width={:.3}pt at ({:.3}, {:.3})pt",
+        px_to_pt(printable_bounds.width()),
+        px_to_pt(printable_bounds.left),
+        px_to_pt(printable_bounds.top)
+    );
+}
+
+#[test]
 fn full_page_pdf_explicit_dimensions_override_fill_and_use_physical_page_percentages() {
     let temp = TempDir::new().unwrap();
     let root = temp.path();
@@ -802,14 +954,12 @@ images:
   images/after.png:
     description: After dedication
     page_break: true
-    page_container: full-page
     page_fill: fit
     placement:
       slot: after-dedication
   images/before.png:
     description: Before chapter one
     page_break: true
-    page_container: full-page
     placement:
       slot: before-chapter
       chapter: 1

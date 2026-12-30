@@ -261,11 +261,11 @@ fn core_formatting_orders_description_dimensions_then_page_break_class() {
         ),
         (
             settings(None, None, None, true),
-            "[IMAGE: images/map.png]{.page-break}",
+            "[IMAGE: images/map.png]{.page-break .full-page}",
         ),
         (
             settings(Some("The old city"), Some("60%"), None, true),
-            "[IMAGE: images/map.png | The old city]{width=60% .page-break}",
+            "[IMAGE: images/map.png | The old city]{width=60% .page-break .full-page}",
         ),
         (
             settings(None, Some("60%"), Some("2in"), false),
@@ -273,11 +273,11 @@ fn core_formatting_orders_description_dimensions_then_page_break_class() {
         ),
         (
             settings(None, None, Some("2in"), true),
-            "[IMAGE: images/map.png]{height=2in .page-break}",
+            "[IMAGE: images/map.png]{height=2in .page-break .full-page}",
         ),
         (
             settings(Some("The old city"), Some("60%"), Some("2in"), true),
-            "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}",
+            "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break .full-page}",
         ),
     ];
     for (layout, expected) in cases {
@@ -297,7 +297,23 @@ fn anchored(
 ) -> ContentImageLayoutSettings {
     ContentImageLayoutSettings {
         anchor: Some(anchor),
+        page_container: if page_break {
+            ContentImagePageContainer::PrintableArea
+        } else {
+            ContentImagePageContainer::FullPage
+        },
         ..settings(description, width, height, page_break)
+    }
+}
+
+fn printable(
+    description: Option<&str>,
+    width: Option<&str>,
+    height: Option<&str>,
+) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        page_container: ContentImagePageContainer::PrintableArea,
+        ..settings(description, width, height, true)
     }
 }
 
@@ -391,6 +407,12 @@ fn manifest_persists_sparse_anchor_and_rejects_invalid_or_unpaired_anchor() {
     assert!(yaml.contains("anchor: top-left"), "{yaml}");
     assert!(yaml.contains("anchor: bottom-right"), "{yaml}");
     assert!(!yaml.contains("anchor: center"), "{yaml}");
+    assert_eq!(
+        yaml.matches("page_container: printable-area").count(),
+        3,
+        "{yaml}"
+    );
+    assert!(!yaml.contains("page_container: full-page"), "{yaml}");
     let parsed = parse_content_image_layout_manifest(&yaml).unwrap();
     assert_eq!(
         parsed.get("images/map.png").unwrap().anchor,
@@ -416,11 +438,11 @@ fn manifest_persists_sparse_anchor_and_rejects_invalid_or_unpaired_anchor() {
     );
 
     for invalid_yaml in [
-        "version: 1\nimages:\n  images/map.png:\n    anchor: diagonal\n    page_break: true\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: diagonal\n    page_break: true\n    page_container: printable-area\n",
         "version: 1\nimages:\n  images/map.png:\n    anchor: top-left\n",
         "version: 1\nimages:\n  images/map.png:\n    description: Map\n    anchor: bottom-right\n",
         "version: 1\nimages:\n  images/map.png:\n    anchor: center\n",
-        "version: 1\nimages:\n  images/map.png:\n    anchor: TOP-LEFT\n    page_break: true\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: TOP-LEFT\n    page_break: true\n    page_container: printable-area\n",
     ] {
         assert!(
             parse_content_image_layout_manifest(invalid_yaml).is_err(),
@@ -459,7 +481,7 @@ fn directives_order_non_center_anchor_between_height_and_page_break() {
         assert_eq!(
             format_content_image_directive_with_layout("images/map.png", &layout),
             format!(
-                "[IMAGE: images/map.png | The old city]{{width=60% height=2in anchor={token} .page-break}}"
+                "[IMAGE: images/map.png | The old city]{{width=60% height=2in anchor={token} .page-break .printable-area}}"
             )
         );
     }
@@ -474,14 +496,14 @@ fn directives_order_non_center_anchor_between_height_and_page_break() {
                 true,
             )
         ),
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break .printable-area}"
     );
     assert_eq!(
         format_content_image_directive_with_layout(
             "images/map.png",
             &anchored(None, None, None, ContentImageAnchor::TopLeft, true)
         ),
-        "[IMAGE: images/map.png]{anchor=top-left .page-break}"
+        "[IMAGE: images/map.png]{anchor=top-left .page-break .printable-area}"
     );
     assert_eq!(
         format_content_image_directive_with_layout(
@@ -500,12 +522,12 @@ fn directives_order_non_center_anchor_between_height_and_page_break() {
 }
 
 #[test]
-fn full_page_layout_normalizes_default_crop_and_rejects_invalid_combinations() {
+fn full_page_default_normalizes_default_crop_and_rejects_invalid_combinations() {
     assert_eq!(CONTENT_IMAGE_FULL_PAGE_CLASS, "full-page");
     assert_eq!(CONTENT_IMAGE_FULL_PAGE_FIT_CLASS, "full-page-fit");
     assert_eq!(
         ContentImagePageContainer::default(),
-        ContentImagePageContainer::PrintableArea
+        ContentImagePageContainer::FullPage
     );
     assert_eq!(
         ContentImagePageContainer::PrintableArea.as_str(),
@@ -536,6 +558,15 @@ fn full_page_layout_normalizes_default_crop_and_rejects_invalid_combinations() {
         );
     }
 
+    let default_page_break = settings(None, None, None, true).normalized().unwrap();
+    assert_eq!(
+        default_page_break.page_container,
+        ContentImagePageContainer::FullPage
+    );
+    assert_eq!(
+        default_page_break.page_fill, None,
+        "default crop fill is normalized away"
+    );
     let explicit_crop = ContentImageLayoutSettings {
         page_fill: Some(ContentImagePageFill::Crop),
         ..full_page(None, None, None, false)
@@ -552,41 +583,64 @@ fn full_page_layout_normalizes_default_crop_and_rejects_invalid_combinations() {
     );
     assert!(
         !explicit_crop.is_empty(),
-        "full physical page is an explicit layout choice"
+        "full physical page with page break is an explicit layout choice"
     );
     let fit = full_page(None, None, None, true).normalized().unwrap();
     assert_eq!(fit.page_fill, Some(ContentImagePageFill::Fit));
+    let no_page_break = settings(None, None, None, false).normalized().unwrap();
+    assert_eq!(
+        no_page_break.page_container,
+        ContentImagePageContainer::FullPage
+    );
+    assert!(no_page_break.is_empty());
 
     let error = ContentImageLayoutSettings {
-        page_container: ContentImagePageContainer::FullPage,
+        page_container: ContentImagePageContainer::PrintableArea,
         ..settings(None, None, None, false)
     }
     .normalized()
     .unwrap_err()
     .to_string();
     assert!(
-        error.contains("full physical page") && error.contains("page break"),
+        error.contains("page container") && error.contains("page break"),
         "{error}"
     );
-    for fill in [ContentImagePageFill::Crop, ContentImagePageFill::Fit] {
-        let error = ContentImageLayoutSettings {
-            page_break: true,
-            page_fill: Some(fill),
-            ..settings(None, None, None, true)
+    for (page_break, container) in [
+        (false, ContentImagePageContainer::FullPage),
+        (true, ContentImagePageContainer::PrintableArea),
+    ] {
+        for fill in [ContentImagePageFill::Crop, ContentImagePageFill::Fit] {
+            let error = ContentImageLayoutSettings {
+                page_break,
+                page_container: container,
+                page_fill: Some(fill),
+                ..settings(None, None, None, page_break)
+            }
+            .normalized()
+            .unwrap_err()
+            .to_string();
+            assert!(error.contains("page fill"), "{fill:?}: {error}");
         }
-        .normalized()
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("page fill"), "{fill:?}: {error}");
     }
     let error = ContentImageLayoutSettings {
         anchor: Some(ContentImageAnchor::TopLeft),
-        ..full_page(None, None, None, false)
+        ..settings(None, None, None, true)
     }
     .normalized()
     .unwrap_err()
     .to_string();
     assert!(error.contains("anchor"), "{error}");
+    let printable_anchor = anchored(None, None, None, ContentImageAnchor::BottomRight, true)
+        .normalized()
+        .unwrap();
+    assert_eq!(
+        printable_anchor.anchor,
+        Some(ContentImageAnchor::BottomRight)
+    );
+    assert_eq!(
+        printable_anchor.page_container,
+        ContentImagePageContainer::PrintableArea
+    );
 }
 
 #[test]
@@ -604,25 +658,37 @@ fn full_page_manifest_is_sparse_and_directives_append_classes_in_order() {
             "images/map.png".to_string(),
             settings(None, None, None, true),
         ),
+        (
+            "images/printable.png".to_string(),
+            printable(Some("Map"), Some("50%"), None),
+        ),
     ]);
     let yaml = format_content_image_layout_manifest(&entries).unwrap();
+    assert!(!yaml.contains("page_container: full-page"), "{yaml}");
     assert_eq!(
-        yaml.matches("page_container: full-page").count(),
-        2,
+        yaml.matches("page_container: printable-area").count(),
+        1,
         "{yaml}"
     );
     assert_eq!(yaml.matches("page_fill: fit").count(), 1, "{yaml}");
-    assert!(!yaml.contains("page_container: printable-area"), "{yaml}");
     assert!(!yaml.contains("page_fill: crop"), "{yaml}");
     assert!(!yaml.contains("page_fill: null"), "{yaml}");
     assert_eq!(parse_content_image_layout_manifest(&yaml).unwrap(), entries);
 
-    let explicit_crop_manifest = "version: 1\nimages:\n  images/crop.png:\n    page_break: true\n    page_container: full-page\n    page_fill: crop\n";
+    let explicit_crop_manifest =
+        "version: 1\nimages:\n  images/crop.png:\n    page_break: true\n    page_fill: crop\n";
     let parsed = parse_content_image_layout_manifest(explicit_crop_manifest).unwrap();
     assert_eq!(
         parsed.get("images/crop.png"),
         Some(&full_page(None, None, None, false)),
-        "explicit default crop is accepted but normalized out of the sparse manifest"
+        "omitted container defaults to full page and explicit crop is normalized out"
+    );
+    let printable_manifest = "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: printable-area\n";
+    let parsed = parse_content_image_layout_manifest(printable_manifest).unwrap();
+    assert_eq!(
+        parsed.get("images/map.png"),
+        Some(&printable(None, None, None)),
+        "explicit printable-area container is retained in normalized facts"
     );
 
     assert_eq!(
@@ -646,25 +712,34 @@ fn full_page_manifest_is_sparse_and_directives_append_classes_in_order() {
         ),
         "[IMAGE: images/plate.png]{width=25% .page-break .full-page .full-page-fit}"
     );
-    assert!(
-        !format_content_image_directive_with_layout(
+    assert_eq!(
+        format_content_image_directive_with_layout(
             "images/map.png",
             &settings(Some("The old city"), Some("60%"), None, true)
-        )
-        .contains(".full-page")
+        ),
+        "[IMAGE: images/map.png | The old city]{width=60% .page-break .full-page}"
+    );
+    assert_eq!(
+        format_content_image_directive_with_layout(
+            "images/printable.png",
+            &printable(Some("The old city"), Some("60%"), Some("2in"))
+        ),
+        "[IMAGE: images/printable.png | The old city]{width=60% height=2in .page-break .printable-area}"
     );
 
     for invalid_yaml in [
-        "version: 1\nimages:\n  images/map.png:\n    page_container: full-page\n",
-        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_fill: fit\n",
-        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_fill: crop\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_container: printable-area\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: printable-area\n    page_fill: fit\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: printable-area\n    page_fill: crop\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    anchor: top-left\n",
         "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: full-page\n    anchor: top-left\n",
         "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: full-page\n    page_fill: cover\n",
         "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: fullPage\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: false\n    page_container: full-page\n",
     ] {
         assert!(
             parse_content_image_layout_manifest(invalid_yaml).is_err(),
-            "expected invalid full-page manifest rejection for {invalid_yaml:?}"
+            "expected invalid default-full-page manifest rejection for {invalid_yaml:?}"
         );
     }
 }

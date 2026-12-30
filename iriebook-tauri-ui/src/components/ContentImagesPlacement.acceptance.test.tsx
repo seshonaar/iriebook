@@ -62,7 +62,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
-  page_container: "printable-area" as const,
+  page_container: "full-page" as const,
   page_fill: null,
   placement: null,
 };
@@ -175,7 +175,7 @@ describe("Content images placement acceptance", () => {
       height: null,
       anchor: null,
       page_break: true,
-      page_container: "printable-area" as const,
+      page_container: "full-page" as const,
       page_fill: null,
       placement: { slot: "after-dedication" },
     };
@@ -245,8 +245,8 @@ describe("Content images placement acceptance", () => {
           height: "",
           anchor: "center",
           page_break: true,
-          page_container: "printable-area" as const,
-          page_fill: null,
+          page_container: "full-page" as const,
+          page_fill: "crop" as const,
           placement: { slot: "after-dedication" },
         }
       )
@@ -297,7 +297,7 @@ describe("Content images placement acceptance", () => {
               height: null,
               anchor: null,
               page_break: true,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: {
                 slot: "before-chapter",
@@ -347,8 +347,8 @@ describe("Content images placement acceptance", () => {
           height: "",
           anchor: "center",
           page_break: true,
-          page_container: "printable-area" as const,
-          page_fill: null,
+          page_container: "full-page" as const,
+          page_fill: "crop" as const,
           placement: {
             slot: "before-chapter",
             chapter: 3,
@@ -420,7 +420,7 @@ describe("Content images placement acceptance", () => {
           height: "",
           anchor: "center",
           page_break: false,
-          page_container: "printable-area" as const,
+          page_container: "full-page" as const,
           page_fill: null,
           placement: null,
         }
@@ -660,8 +660,12 @@ describe("Content images placement acceptance", () => {
       within(dialog).getByTestId("content-image-attributes-cancel")
     ).toBeDisabled();
     expect(
-      within(dialog).getAllByRole("radio").every((radio) => (radio as HTMLInputElement).disabled)
-    ).toBe(true);
+      within(dialog).getByTestId("content-image-page-container")
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByTestId("content-image-page-fill")
+    ).toBeDisabled();
+    expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
 
     const sentinel = "[CORE-REFRESHED-PLACED]{.page-break}";
     await act(async () => {
@@ -675,7 +679,7 @@ describe("Content images placement acceptance", () => {
                 height: null,
                 anchor: null,
                 page_break: true,
-                page_container: "printable-area" as const,
+                page_container: "full-page" as const,
                 page_fill: null,
                 placement: {
                   slot: "before-chapter",

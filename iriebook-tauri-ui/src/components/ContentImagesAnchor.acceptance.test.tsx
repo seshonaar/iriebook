@@ -61,7 +61,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
-  page_container: "printable-area" as const,
+  page_container: "full-page" as const,
   page_fill: null,
   placement: null,
 };
@@ -137,6 +137,13 @@ async function openAttributes() {
   return screen.findByTestId("content-image-attributes-dialog");
 }
 
+function choosePrintableArea(dialog: HTMLElement) {
+  fireEvent.change(
+    within(dialog).getByTestId("content-image-page-container"),
+    { target: { value: "printable-area" } }
+  );
+}
+
 describe("Content images anchor acceptance", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -156,7 +163,7 @@ describe("Content images anchor acceptance", () => {
 
   afterEach(cleanup);
 
-  it("shows the anchor grid only with page break, defaults to center, and sends the raw selection without building syntax", async () => {
+  it("shows the anchor grid only with page break and printable area, defaults to center, and sends the raw selection without building syntax", async () => {
     mockedCommands.contentImagesState.mockResolvedValue(ok(catalog(row())));
     const sentinel =
       "[CORE-SENTINEL-ANCHOR weird-order]{.page-break anchor=top-left}";
@@ -197,6 +204,11 @@ describe("Content images anchor acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
+    expect(
+      within(dialog).getByTestId("content-image-page-container")
+    ).toHaveValue("full-page");
+    expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
+    choosePrintableArea(dialog);
     expect(within(dialog).getAllByRole("radio")).toHaveLength(9);
     expect(
       within(dialog).getByTestId("content-image-anchor-center")
@@ -300,7 +312,7 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: null,
             },
@@ -328,6 +340,12 @@ describe("Content images anchor acceptance", () => {
     expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
 
     fireEvent.click(pageBreak);
+    expect(
+      within(dialog).getByTestId("content-image-page-container")
+    ).toHaveValue("full-page");
+    expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
+    choosePrintableArea(dialog);
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(9);
     expect(
       within(dialog).getByTestId("content-image-anchor-center")
     ).toBeChecked();
@@ -362,7 +380,7 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "center",
           page_break: false,
-          page_container: "printable-area" as const,
+          page_container: "full-page" as const,
           page_fill: null,
           placement: null,
         }
@@ -413,6 +431,7 @@ describe("Content images anchor acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
+    choosePrintableArea(dialog);
 
     for (const [value, labelKey] of ANCHOR_OPTIONS) {
       const radio = within(dialog).getByTestId(
@@ -592,6 +611,7 @@ describe("Content images anchor acceptance", () => {
     fireEvent.click(
       within(dialog).getByTestId("content-image-attributes-page-break")
     );
+    choosePrintableArea(dialog);
     fireEvent.click(
       within(dialog).getByTestId("content-image-anchor-bottom-center")
     );

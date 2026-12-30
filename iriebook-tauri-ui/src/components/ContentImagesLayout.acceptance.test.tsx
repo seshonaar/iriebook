@@ -72,7 +72,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
-  page_container: "printable-area" as const,
+  page_container: "full-page" as const,
   page_fill: null,
   placement: null,
 };
@@ -176,7 +176,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: null,
             },
@@ -196,7 +196,7 @@ describe("Content images layout acceptance", () => {
               height: "2in",
               anchor: null,
               page_break: true,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: null,
             },
@@ -259,8 +259,8 @@ describe("Content images layout acceptance", () => {
           height: "2IN",
           anchor: "center",
           page_break: true,
-          page_container: "printable-area" as const,
-          page_fill: null,
+          page_container: "full-page" as const,
+          page_fill: "crop" as const,
           placement: null,
         }
       )
@@ -371,7 +371,7 @@ describe("Content images layout acceptance", () => {
       expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
         "/library/alpha/manuscript.md",
         "images/map.png",
-        { description: "", width: "", height: "", anchor: "center", page_break: false, page_container: "printable-area" as const, page_fill: null, placement: null }
+        { description: "", width: "", height: "", anchor: "center", page_break: false, page_container: "full-page" as const, page_fill: null, placement: null }
       )
     );
     await waitFor(() =>
@@ -466,8 +466,8 @@ describe("Content images layout acceptance", () => {
           height: "2IN",
           anchor: "center",
           page_break: true,
-          page_container: "printable-area" as const,
-          page_fill: null,
+          page_container: "full-page" as const,
+          page_fill: "crop" as const,
           placement: null,
         }
       )
@@ -534,7 +534,7 @@ describe("Content images layout acceptance", () => {
     expect(mockedCommands.contentImagesSaveLayout).toHaveBeenLastCalledWith(
       "/library/alpha/manuscript.md",
       "images/map.png",
-      { description: "Map", width: "", height: "", anchor: "center", page_break: false, page_container: "printable-area" as const, page_fill: null, placement: null }
+      { description: "Map", width: "", height: "", anchor: "center", page_break: false, page_container: "full-page" as const, page_fill: null, placement: null }
     );
   });
 
@@ -549,7 +549,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: null,
             },
@@ -589,7 +589,7 @@ describe("Content images layout acceptance", () => {
       expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
         "/library/alpha/manuscript.md",
         "images/map.png",
-        { description: "New", width: "80%", height: "", anchor: "center", page_break: false, page_container: "printable-area" as const, page_fill: null, placement: null }
+        { description: "New", width: "80%", height: "", anchor: "center", page_break: false, page_container: "full-page" as const, page_fill: null, placement: null }
       )
     );
 
@@ -640,7 +640,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: null,
             },
@@ -707,7 +707,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: null,
             },
@@ -730,7 +730,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: null,
             },
@@ -749,7 +749,7 @@ describe("Content images layout acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
-              page_container: "printable-area" as const,
+              page_container: "full-page" as const,
               page_fill: null,
               placement: null,
             },

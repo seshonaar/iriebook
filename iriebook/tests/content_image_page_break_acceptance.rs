@@ -348,11 +348,11 @@ fn page_break_pdf_isolates_centers_keeps_caption_and_splits_inline_text() {
     let markdown = "\
 EXPLICIT-INTRO paragraph before the standalone image.
 
-![The old city](images/map.png){width=60% .page-break}
+![The old city](images/map.png){width=60% .page-break .printable-area}
 
 AFTER-OLD-CITY paragraph follows the standalone image.
 
-Inline before INLINE-BEFORE ![Inline map](images/inline.png){width=50% .page-break} inline after INLINE-AFTER.
+Inline before INLINE-BEFORE ![Inline map](images/inline.png){width=50% .page-break .printable-area} inline after INLINE-AFTER.
 
 CLOSING-MARKER paragraph.
 ";
@@ -532,19 +532,19 @@ fn page_break_pdf_respects_dimensions_and_bounded_default_fit() {
     write_image(&root.join("images/widefit.png"), 2400, 1200, colors[5].1);
     write_image(&root.join("images/small.png"), 100, 50, colors[6].1);
     let markdown = "\
-![Width 60 percent](images/width60.png){width=60% .page-break}
+![Width 60 percent](images/width60.png){width=60% .page-break .printable-area}
 
-![Height 2 inch](images/height2in.png){height=2in .page-break}
+![Height 2 inch](images/height2in.png){height=2in .page-break .printable-area}
 
-![Both dimensions](images/both.png){width=1in height=0.5in .page-break}
+![Both dimensions](images/both.png){width=1in height=0.5in .page-break .printable-area}
 
-![Height 50 percent](images/heightpct.png){height=50% .page-break}
+![Height 50 percent](images/heightpct.png){height=50% .page-break .printable-area}
 
-![Large fit](images/largefit.png){.page-break}
+![Large fit](images/largefit.png){.page-break .printable-area}
 
-![Wide fit](images/widefit.png){.page-break}
+![Wide fit](images/widefit.png){.page-break .printable-area}
 
-![Small natural](images/small.png){.page-break}
+![Small natural](images/small.png){.page-break .printable-area}
 ";
     let pdf = convert_to_pdf(root, markdown);
     let pages = pdf_pages_text(&pdf);
@@ -735,9 +735,9 @@ After text.
 
 Before intro.
 
-![The old city](images/map.png){width=60% anchor=top-left .page-break}
+![The old city](images/map.png){width=60% anchor=top-left .page-break .printable-area}
 
-Inline before INLINE-BEFORE ![Inline map](images/inline.png){width=50% anchor=bottom-right .page-break} inline after INLINE-AFTER.
+Inline before INLINE-BEFORE ![Inline map](images/inline.png){width=50% anchor=bottom-right .page-break .printable-area} inline after INLINE-AFTER.
 
 After text.
 ";
@@ -783,8 +783,10 @@ After text.
         );
         let css = String::from_utf8(entries_with[name].clone()).unwrap();
         assert!(
-            !css.contains(".page-break") && !css.contains("data-anchor"),
-            "EPUB CSS must not target .page-break or the inert anchor attribute: {css}"
+            !css.contains(".page-break")
+                && !css.contains(".printable-area")
+                && !css.contains("data-anchor"),
+            "EPUB CSS must not target .page-break, .printable-area, or the inert anchor attribute: {css}"
         );
     }
 
@@ -793,7 +795,7 @@ After text.
         let with_content = String::from_utf8(entries_with[name].clone()).unwrap();
         let without_content = String::from_utf8(entries_without[name].clone()).unwrap();
         let normalized = with_content
-            .replace(" class=\"page-break\"", "")
+            .replace(" class=\"page-break printable-area\"", "")
             .replace(" data-anchor=\"top-left\"", "")
             .replace(" data-anchor=\"bottom-right\"", "");
         assert_eq!(
@@ -820,7 +822,7 @@ After text.
         "described image keeps its normal figure/caption structure: {content}"
     );
     assert!(
-        content.contains("class=\"page-break\"")
+        content.contains("class=\"page-break printable-area\"")
             && content.contains("data-anchor=\"top-left\"")
             && content.contains("style=\"width:60.0%\"")
             && content.contains("alt=\"The old city\""),
@@ -938,13 +940,14 @@ fn page_break_pdf_anchor_grid_positions_block_and_aligns_caption() {
     let mut markdown = String::new();
     for (caption, token, _, _) in anchors {
         markdown.push_str(&format!(
-            "![{caption}](images/map.png){{width=70% anchor={token} .page-break}}\n\n"
+            "![{caption}](images/map.png){{width=70% anchor={token} .page-break .printable-area}}\n\n"
         ));
     }
-    markdown
-        .push_str("![Unknown anchor](images/map.png){width=70% anchor=diagonal .page-break}\n\n");
     markdown.push_str(
-        "Inline before INLINE-BEFORE ![Inline anchored](images/inline.png){width=50% anchor=bottom-right .page-break} inline after INLINE-AFTER.\n\n",
+        "![Unknown anchor](images/map.png){width=70% anchor=diagonal .page-break .printable-area}\n\n",
+    );
+    markdown.push_str(
+        "Inline before INLINE-BEFORE ![Inline anchored](images/inline.png){width=50% anchor=bottom-right .page-break .printable-area} inline after INLINE-AFTER.\n\n",
     );
     markdown.push_str(
         "No-break before NOBREAK-BEFORE ![No break](images/small.png){anchor=top-left} NOBREAK-AFTER.\n",

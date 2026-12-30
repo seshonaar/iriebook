@@ -7,7 +7,7 @@
 //! import overwrite/skip/new, rename key moves, and delete key removal.
 
 use image::{Rgb, RgbImage};
-use iriebook::utilities::content_image_layout::ContentImageAnchor;
+use iriebook::utilities::content_image_layout::{ContentImageAnchor, ContentImagePageContainer};
 use iriebook_ui_common::{
     ContentImageImportDecision, ContentImageImportDecisionKind, ContentImageImportOutcome,
     ContentImageLayoutSettings, ContentImageRow, ContentImagesState, content_images_delete,
@@ -54,6 +54,11 @@ fn settings(
         height: height.map(str::to_string),
         anchor,
         page_break,
+        page_container: if page_break {
+            ContentImagePageContainer::PrintableArea
+        } else {
+            ContentImagePageContainer::FullPage
+        },
         placement: None,
         ..ContentImageLayoutSettings::default()
     }
@@ -165,7 +170,7 @@ fn anchor_manifest_disk_truth_covers_grid_and_omits_default_center() {
     );
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break .printable-area}"
     );
     assert_eq!(
         fs::read_to_string(&manifest).unwrap(),
@@ -179,6 +184,7 @@ fn anchor_manifest_disk_truth_covers_grid_and_omits_default_center() {
             "    height: 2in\n",
             "    anchor: top-left\n",
             "    page_break: true\n",
+            "    page_container: printable-area\n",
         ),
         "non-center anchor is persisted sparsely between height and page_break"
     );
@@ -196,7 +202,7 @@ fn anchor_manifest_disk_truth_covers_grid_and_omits_default_center() {
             assert_eq!(map.layout.anchor, None);
             assert_eq!(
                 map.syntax,
-                "[IMAGE: images/map.png | Map]{width=60% .page-break}"
+                "[IMAGE: images/map.png | Map]{width=60% .page-break .printable-area}"
             );
             assert!(
                 !manifest_text.contains("anchor:"),
@@ -206,7 +212,9 @@ fn anchor_manifest_disk_truth_covers_grid_and_omits_default_center() {
             assert_eq!(map.layout.anchor, Some(anchor));
             assert_eq!(
                 map.syntax,
-                format!("[IMAGE: images/map.png | Map]{{width=60% anchor={token} .page-break}}")
+                format!(
+                    "[IMAGE: images/map.png | Map]{{width=60% anchor={token} .page-break .printable-area}}"
+                )
             );
             assert!(
                 manifest_text.contains(&format!("anchor: {token}")),
@@ -254,7 +262,7 @@ fn anchor_manifest_disk_truth_covers_grid_and_omits_default_center() {
     );
     assert_eq!(
         other.syntax,
-        "[IMAGE: images/other.png | Other]{height=2in .page-break}"
+        "[IMAGE: images/other.png | Other]{height=2in .page-break .printable-area}"
     );
     let manifest_text = fs::read_to_string(&manifest).unwrap();
     assert!(!manifest_text.contains("anchor:"), "{manifest_text}");
@@ -348,8 +356,9 @@ fn anchor_without_page_break_and_malformed_anchor_manifests_are_refused_before_w
         "version: 1\nimages:\n  images/map.png:\n    description: Map\n    anchor: top-left\n",
         "version: 1\nimages:\n  images/map.png:\n    anchor: top-left\n",
         "version: 1\nimages:\n  images/map.png:\n    anchor: top-left\n    page_break: false\n",
-        "version: 1\nimages:\n  images/map.png:\n    anchor: diagonal\n    page_break: true\n",
-        "version: 1\nimages:\n  images/map.png:\n    anchor: TOP-LEFT\n    page_break: true\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: top-left\n    page_break: true\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: diagonal\n    page_break: true\n    page_container: printable-area\n",
+        "version: 1\nimages:\n  images/map.png:\n    anchor: TOP-LEFT\n    page_break: true\n    page_container: printable-area\n",
         "version: 1\nimages:\n  images/map.png:\n    anchor: center\n    page_break: false\n",
     ];
     for malformed in malformed_documents {
@@ -413,12 +422,15 @@ fn anchor_without_page_break_and_malformed_anchor_manifests_are_refused_before_w
         assert_eq!(snapshot(folder), snapshot_before);
     }
 
-    let center_manifest = "version: 1\nimages:\n  images/map.png:\n    description: Map\n    anchor: center\n    page_break: true\n";
+    let center_manifest = "version: 1\nimages:\n  images/map.png:\n    description: Map\n    anchor: center\n    page_break: true\n    page_container: printable-area\n";
     fs::write(&manifest, center_manifest).unwrap();
     let state = content_images_state(&book_path).unwrap();
     let map = row(&state, "images/map.png");
     assert_eq!(map.layout, settings(Some("Map"), None, None, None, true));
-    assert_eq!(map.syntax, "[IMAGE: images/map.png | Map]{.page-break}");
+    assert_eq!(
+        map.syntax,
+        "[IMAGE: images/map.png | Map]{.page-break .printable-area}"
+    );
     assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
 }
 
@@ -462,8 +474,10 @@ fn replace_import_rename_and_delete_preserve_anchored_layout_entries() {
     )
     .unwrap();
     let manifest_before = fs::read_to_string(&manifest).unwrap();
-    let map_syntax = "[IMAGE: images/map.png | Map]{width=60% anchor=bottom-right .page-break}";
-    let other_syntax = "[IMAGE: images/other.png | Other]{anchor=top-center .page-break}";
+    let map_syntax =
+        "[IMAGE: images/map.png | Map]{width=60% anchor=bottom-right .page-break .printable-area}";
+    let other_syntax =
+        "[IMAGE: images/other.png | Other]{anchor=top-center .page-break .printable-area}";
 
     let sources = TempDir::new().unwrap();
     let replacement = sources.path().join("replacement.png");
@@ -538,7 +552,7 @@ fn replace_import_rename_and_delete_preserve_anchored_layout_entries() {
     );
     assert_eq!(
         row(&state, "images/atlas.png").syntax,
-        "[IMAGE: images/atlas.png | Map]{width=60% anchor=bottom-right .page-break}"
+        "[IMAGE: images/atlas.png | Map]{width=60% anchor=bottom-right .page-break .printable-area}"
     );
     assert!(
         state

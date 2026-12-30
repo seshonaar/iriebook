@@ -66,6 +66,7 @@ images:
     width: 60%
     anchor: top-left
     page_break: true
+    page_container: printable-area
     placement:
       slot: after-dedication
   images/prologue.png:
@@ -73,6 +74,7 @@ images:
     height: 2in
     anchor: bottom-right
     page_break: true
+    page_container: printable-area
     placement:
       slot: before-chapter
       chapter: 1
@@ -82,6 +84,7 @@ images:
     width: 40%
     anchor: bottom-left
     page_break: true
+    page_container: printable-area
     placement:
       slot: before-chapter
       chapter: 2
@@ -514,9 +517,9 @@ fn manifest_placement_publishes_real_epub_unlisted_sections_and_pdf_isolated_pag
         "{fixed}"
     );
     for expected in [
-        "![After dedication](images/after.png){width=60% anchor=top-left .page-break}",
-        "![Before prologue](images/prologue.png){height=2in anchor=bottom-right .page-break}",
-        "![Before chapter one](images/chapter.png){width=40% anchor=bottom-left .page-break}",
+        "![After dedication](images/after.png){width=60% anchor=top-left .page-break .printable-area}",
+        "![Before prologue](images/prologue.png){height=2in anchor=bottom-right .page-break .printable-area}",
+        "![Before chapter one](images/chapter.png){width=40% anchor=bottom-left .page-break .printable-area}",
     ] {
         assert!(
             fixed.contains(expected),
@@ -1064,7 +1067,7 @@ fn publication_allows_satellite_references_to_manifest_placed_image() {
     assert!(output.exists());
     let fixed = fs::read_to_string(&output).unwrap();
     assert!(
-        fixed.contains("![Placed](images/placed.png){.page-break}"),
+        fixed.contains("![Placed](images/placed.png){.page-break .full-page}"),
         "{fixed}"
     );
     let after: BTreeMap<_, _> = snapshot_tree(&folder)

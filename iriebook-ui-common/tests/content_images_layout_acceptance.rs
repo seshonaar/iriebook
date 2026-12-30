@@ -189,7 +189,7 @@ fn manifest_disk_truth_is_sparse_v1_and_core_generates_ordered_directives() {
     );
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break .full-page}"
     );
     assert_eq!(
         fs::read_to_string(&manifest).unwrap(),
@@ -251,7 +251,7 @@ fn manifest_disk_truth_is_sparse_v1_and_core_generates_ordered_directives() {
     .unwrap();
     assert_eq!(
         row(&state, "images/nested/photo.jpg").syntax,
-        "[IMAGE: images/nested/photo.jpg | Portrait]{height=.3cm .page-break}"
+        "[IMAGE: images/nested/photo.jpg | Portrait]{height=.3cm .page-break .full-page}"
     );
 
     let state = content_images_save_layout(
@@ -366,7 +366,13 @@ fn directive_attributes_are_ordered_and_omit_blank_fields() {
         ("Desc", "", "", false, "[IMAGE: images/map.png | Desc]"),
         ("", "60%", "", false, "[IMAGE: images/map.png]{width=60%}"),
         ("", "", "2in", false, "[IMAGE: images/map.png]{height=2in}"),
-        ("", "", "", true, "[IMAGE: images/map.png]{.page-break}"),
+        (
+            "",
+            "",
+            "",
+            true,
+            "[IMAGE: images/map.png]{.page-break .full-page}",
+        ),
         (
             "",
             "60%",
@@ -379,14 +385,14 @@ fn directive_attributes_are_ordered_and_omit_blank_fields() {
             "60%",
             "",
             true,
-            "[IMAGE: images/map.png | Desc]{width=60% .page-break}",
+            "[IMAGE: images/map.png | Desc]{width=60% .page-break .full-page}",
         ),
         (
             "Desc",
             "60%",
             "2in",
             true,
-            "[IMAGE: images/map.png | Desc]{width=60% height=2in .page-break}",
+            "[IMAGE: images/map.png | Desc]{width=60% height=2in .page-break .full-page}",
         ),
     ];
     for (description, width, height, page_break, expected) in cases {
@@ -422,7 +428,7 @@ fn directive_attributes_are_ordered_and_omit_blank_fields() {
     );
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | Mixed Case]{width=.5em height=12.5pt .page-break}"
+        "[IMAGE: images/map.png | Mixed Case]{width=.5em height=12.5pt .page-break .full-page}"
     );
 }
 
@@ -659,7 +665,7 @@ fn replace_and_import_preserve_layout_entries_and_leave_unconfigured_manifest_al
     assert_eq!(map.layout, layout);
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break .full-page}"
     );
     assert_eq!(([map.width_px, map.height_px]), [40, 30]);
     assert_eq!(fs::read(images.join("map.png")).unwrap(), replacement_bytes);
@@ -684,7 +690,7 @@ fn replace_and_import_preserve_layout_entries_and_leave_unconfigured_manifest_al
     assert_eq!(map.layout, layout);
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break .full-page}"
     );
     assert_eq!(fs::read(images.join("map.png")).unwrap(), overwrite_bytes);
     assert_eq!(fs::read_to_string(&manifest).unwrap(), manifest_before);
@@ -771,7 +777,7 @@ fn rename_moves_the_layout_key_preserves_folder_and_refuses_without_manifest_cha
     );
     assert_eq!(
         portrait.syntax,
-        "[IMAGE: images/nested/portrait.png | Photo]{width=50% .page-break}"
+        "[IMAGE: images/nested/portrait.png | Photo]{width=50% .page-break .full-page}"
     );
     assert!(images.join("nested/portrait.png").is_file());
     assert!(!images.join("nested/photo.png").exists());

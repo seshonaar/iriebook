@@ -9,7 +9,9 @@
 //! aborting catalog reads and mutations.
 
 use image::{Rgb, RgbImage};
-use iriebook::utilities::content_image_layout::{ContentImageAnchor, ContentImagePlacement};
+use iriebook::utilities::content_image_layout::{
+    ContentImageAnchor, ContentImagePageContainer, ContentImagePlacement,
+};
 use iriebook_ui_common::{
     ContentImageImportDecision, ContentImageImportDecisionKind, ContentImageImportOutcome,
     ContentImageLayoutSettings, ContentImageRow, ContentImagesState, content_images_delete,
@@ -71,6 +73,11 @@ fn settings(
         height: height.map(str::to_string),
         anchor,
         page_break,
+        page_container: if page_break {
+            ContentImagePageContainer::PrintableArea
+        } else {
+            ContentImagePageContainer::FullPage
+        },
         placement,
         ..ContentImageLayoutSettings::default()
     }
@@ -187,7 +194,7 @@ fn catalog_reports_published_chapters_and_placement_manifest_is_exact_sparse_yam
     );
     assert_eq!(
         after.syntax,
-        "[IMAGE: images/after.png | After dedication]{width=60% anchor=top-left .page-break}"
+        "[IMAGE: images/after.png | After dedication]{width=60% anchor=top-left .page-break .printable-area}"
     );
     assert!(!after.syntax.contains("placement"));
     assert!(!after.syntax.contains("after-dedication"));
@@ -203,6 +210,7 @@ fn catalog_reports_published_chapters_and_placement_manifest_is_exact_sparse_yam
             "    width: 60%\n",
             "    anchor: top-left\n",
             "    page_break: true\n",
+            "    page_container: printable-area\n",
             "    placement:\n",
             "      slot: after-dedication\n",
         )
@@ -225,7 +233,7 @@ fn catalog_reports_published_chapters_and_placement_manifest_is_exact_sparse_yam
     assert_eq!(before.layout, before_layout);
     assert_eq!(
         before.syntax,
-        "[IMAGE: images/before.png | Before chapter]{height=2in anchor=bottom-right .page-break}"
+        "[IMAGE: images/before.png | Before chapter]{height=2in anchor=bottom-right .page-break .printable-area}"
     );
     assert!(!before.syntax.contains("before-chapter"));
     assert!(!before.syntax.contains("Chapter 1"));
@@ -240,6 +248,7 @@ fn catalog_reports_published_chapters_and_placement_manifest_is_exact_sparse_yam
             "    width: 60%\n",
             "    anchor: top-left\n",
             "    page_break: true\n",
+            "    page_container: printable-area\n",
             "    placement:\n",
             "      slot: after-dedication\n",
             "  images/before.png:\n",
@@ -247,6 +256,7 @@ fn catalog_reports_published_chapters_and_placement_manifest_is_exact_sparse_yam
             "    height: 2in\n",
             "    anchor: bottom-right\n",
             "    page_break: true\n",
+            "    page_container: printable-area\n",
             "    placement:\n",
             "      slot: before-chapter\n",
             "      chapter: 2\n",
@@ -463,7 +473,7 @@ fn satellite_references_do_not_block_placement_or_rewrite_satellites() {
     assert!(map.used, "satellite reference still marks the row as used");
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | Placed map]{width=50% anchor=middle-right .page-break}"
+        "[IMAGE: images/map.png | Placed map]{width=50% anchor=middle-right .page-break .printable-area}"
     );
     assert_eq!(
         fs::read_to_string(&manifest).unwrap(),
@@ -476,6 +486,7 @@ fn satellite_references_do_not_block_placement_or_rewrite_satellites() {
             "    width: 50%\n",
             "    anchor: middle-right\n",
             "    page_break: true\n",
+            "    page_container: printable-area\n",
             "    placement:\n",
             "      slot: before-chapter\n",
             "      chapter: 1\n",
@@ -545,7 +556,7 @@ fn placement_survives_replace_and_import_moves_on_rename_and_removes_on_delete()
     assert_eq!(row(&state, "images/map.png").layout, map_layout);
     assert_eq!(
         row(&state, "images/map.png").syntax,
-        "[IMAGE: images/map.png | Map]{width=60% anchor=bottom-left .page-break}"
+        "[IMAGE: images/map.png | Map]{width=60% anchor=bottom-left .page-break .printable-area}"
     );
     assert_eq!(fs::read_to_string(&manifest).unwrap(), manifest_before);
 
@@ -582,7 +593,7 @@ fn placement_survives_replace_and_import_moves_on_rename_and_removes_on_delete()
     assert_eq!(atlas.layout, map_layout);
     assert_eq!(
         atlas.syntax,
-        "[IMAGE: images/atlas.png | Map]{width=60% anchor=bottom-left .page-break}"
+        "[IMAGE: images/atlas.png | Map]{width=60% anchor=bottom-left .page-break .printable-area}"
     );
     let disk = fs::read_to_string(&manifest).unwrap();
     assert!(!disk.contains("images/map.png"), "{disk}");

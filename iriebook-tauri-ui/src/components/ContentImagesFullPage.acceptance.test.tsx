@@ -60,7 +60,7 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
-  page_container: "printable-area" as const,
+  page_container: "full-page" as const,
   page_fill: null,
   placement: null,
 };
@@ -143,7 +143,7 @@ describe("Content images full physical page acceptance", () => {
 
   afterEach(cleanup);
 
-  it("reveals page container with page break, hides the anchor grid for full physical page, defaults fill to crop, and sends explicit center/full-page/fit", async () => {
+  it("defaults page break to full physical page with crop fill and scrollable dialog, and switches explicitly to printable and back", async () => {
     mockedCommands.contentImagesState.mockResolvedValue(
       ok(catalog(row({ syntax: "[CORE-ORIGINAL]" })))
     );
@@ -172,6 +172,7 @@ describe("Content images full physical page acceptance", () => {
     await seedLibrary(context);
     const dialog = await openAttributes();
 
+    expect(dialog).toHaveClass("max-h-[85vh]", "overflow-y-auto");
     expect(
       within(dialog).queryByTestId("content-image-page-container")
     ).not.toBeInTheDocument();
@@ -185,7 +186,28 @@ describe("Content images full physical page acceptance", () => {
     );
     expect(
       within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("printable-area");
+    ).toHaveValue("full-page");
+    expect(
+      within(dialog).getByTestId("content-image-page-fill")
+    ).toHaveValue("crop");
+    expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
+    expect(dialog).toHaveTextContent(
+      "contentImages.attributesDialog.pageContainerLabel"
+    );
+    expect(dialog).toHaveTextContent(
+      "contentImages.attributesDialog.pageContainerHint"
+    );
+    expect(dialog).toHaveTextContent(
+      "contentImages.attributesDialog.pageFillLabel"
+    );
+    expect(dialog).toHaveTextContent(
+      "contentImages.attributesDialog.fullPageHint"
+    );
+
+    fireEvent.change(
+      within(dialog).getByTestId("content-image-page-container"),
+      { target: { value: "printable-area" } }
+    );
     expect(within(dialog).getAllByRole("radio")).toHaveLength(9);
     expect(
       within(dialog).getByTestId("content-image-anchor-center")
@@ -193,22 +215,13 @@ describe("Content images full physical page acceptance", () => {
     expect(
       within(dialog).queryByTestId("content-image-page-fill")
     ).not.toBeInTheDocument();
-    expect(dialog).toHaveTextContent(
-      "contentImages.attributesDialog.pageContainerLabel"
-    );
-    expect(dialog).toHaveTextContent(
-      "contentImages.attributesDialog.pageContainerHint"
-    );
-    expect(dialog).not.toHaveTextContent(
-      "contentImages.attributesDialog.pageFillLabel"
-    );
-
     fireEvent.click(
       within(dialog).getByTestId("content-image-anchor-bottom-right")
     );
     expect(
       within(dialog).getByTestId("content-image-anchor-bottom-right")
     ).toBeChecked();
+
     fireEvent.change(
       within(dialog).getByTestId("content-image-page-container"),
       { target: { value: "full-page" } }
@@ -220,13 +233,6 @@ describe("Content images full physical page acceptance", () => {
     expect(
       within(dialog).getByTestId("content-image-page-fill")
     ).toHaveValue("crop");
-    expect(dialog).toHaveTextContent(
-      "contentImages.attributesDialog.pageFillLabel"
-    );
-    expect(dialog).toHaveTextContent(
-      "contentImages.attributesDialog.fullPageHint"
-    );
-
     fireEvent.change(
       within(dialog).getByTestId("content-image-page-fill"),
       { target: { value: "fit" } }
@@ -272,7 +278,7 @@ describe("Content images full physical page acceptance", () => {
     );
   });
 
-  it("prefills stored full-page crop and sends an explicit crop choice to core", async () => {
+  it("prefills stored default full-page crop and sends explicit full-page/crop choices to core", async () => {
     mockedCommands.contentImagesState.mockResolvedValue(
       ok(
         catalog(
@@ -356,7 +362,7 @@ describe("Content images full physical page acceptance", () => {
     ).toHaveTextContent(sentinel);
   });
 
-  it("resets full-page container, fill, and anchor when Alone on a page is unchecked before saving", async () => {
+  it("resets page break to full-page/crop/center when Alone on a page is unchecked before saving", async () => {
     mockedCommands.contentImagesState.mockResolvedValue(
       ok(
         catalog(
@@ -426,14 +432,11 @@ describe("Content images full physical page acceptance", () => {
     expect(pageBreak).toBeChecked();
     expect(
       within(dialog).getByTestId("content-image-page-container")
-    ).toHaveValue("printable-area");
+    ).toHaveValue("full-page");
     expect(
-      within(dialog).queryByTestId("content-image-page-fill")
-    ).not.toBeInTheDocument();
-    expect(within(dialog).getAllByRole("radio")).toHaveLength(9);
-    expect(
-      within(dialog).getByTestId("content-image-anchor-center")
-    ).toBeChecked();
+      within(dialog).getByTestId("content-image-page-fill")
+    ).toHaveValue("crop");
+    expect(within(dialog).queryAllByRole("radio")).toHaveLength(0);
 
     fireEvent.click(pageBreak);
     expect(pageBreak).not.toBeChecked();
@@ -450,6 +453,85 @@ describe("Content images full physical page acceptance", () => {
           height: "",
           anchor: "center",
           page_break: false,
+          page_container: "full-page",
+          page_fill: null,
+          placement: null,
+        }
+      )
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByTestId("content-image-attributes-dialog")
+      ).not.toBeInTheDocument()
+    );
+    expect(
+      screen.getByTestId("content-image-syntax-images/plate.png")
+    ).toHaveTextContent(sentinel);
+  });
+
+  it("prefills explicit printable-area container with its anchor grid and submits printable choices", async () => {
+    const storedLayout: ContentImageLayoutSettings = {
+      description: "Map",
+      width: "60%",
+      height: null,
+      anchor: "bottom-right",
+      page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
+      placement: null,
+    };
+    mockedCommands.contentImagesState.mockResolvedValue(
+      ok(
+        catalog(
+          row({
+            layout: storedLayout,
+            syntax: "[CORE-STORED-PRINTABLE]",
+          })
+        )
+      )
+    );
+    const sentinel = "[CORE-SAVED-PRINTABLE]";
+    mockedCommands.contentImagesSaveLayout.mockResolvedValue(
+      ok(
+        catalog(
+          row({
+            layout: storedLayout,
+            syntax: sentinel,
+          })
+        )
+      )
+    );
+    const { context } = renderTab();
+    await seedLibrary(context);
+    const dialog = await openAttributes();
+
+    expect(
+      within(dialog).getByTestId("content-image-attributes-page-break")
+    ).toBeChecked();
+    expect(
+      within(dialog).getByTestId("content-image-page-container")
+    ).toHaveValue("printable-area");
+    expect(
+      within(dialog).queryByTestId("content-image-page-fill")
+    ).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(9);
+    expect(
+      within(dialog).getByTestId("content-image-anchor-bottom-right")
+    ).toBeChecked();
+
+    fireEvent.click(
+      within(dialog).getByTestId("content-image-attributes-save")
+    );
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/plate.png",
+        {
+          description: "Map",
+          width: "60%",
+          height: "",
+          anchor: "bottom-right",
+          page_break: true,
           page_container: "printable-area",
           page_fill: null,
           placement: null,

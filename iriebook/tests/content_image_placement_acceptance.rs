@@ -7,8 +7,9 @@ use iriebook::engines::text_processing::markdown_transform::{
     content_image_manuscript_structure, validate_content_image_placement,
 };
 use iriebook::utilities::content_image_layout::{
-    ContentImageAnchor, ContentImageLayoutSettings, ContentImagePlacement,
-    format_content_image_layout_manifest, parse_content_image_layout_manifest,
+    ContentImageAnchor, ContentImageLayoutSettings, ContentImagePageContainer,
+    ContentImagePlacement, format_content_image_layout_manifest,
+    parse_content_image_layout_manifest,
 };
 use std::collections::BTreeMap;
 
@@ -45,6 +46,7 @@ fn placement_settings_normalize_serialize_and_stay_out_of_copyable_directive() {
         width: Some(" 60% ".to_string()),
         anchor: Some(ContentImageAnchor::TopLeft),
         page_break: true,
+        page_container: ContentImagePageContainer::PrintableArea,
         placement: Some(ContentImagePlacement::AfterDedication),
         ..ContentImageLayoutSettings::default()
     }
@@ -160,7 +162,7 @@ fn placement_settings_normalize_serialize_and_stay_out_of_copyable_directive() {
     let directive = format_content_image_directive_with_layout("images/map.png", &after);
     assert_eq!(
         directive,
-        "[IMAGE: images/map.png | After dedication]{width=60% anchor=top-left .page-break}"
+        "[IMAGE: images/map.png | After dedication]{width=60% anchor=top-left .page-break .printable-area}"
     );
     assert!(!directive.contains("placement"));
     assert!(!directive.contains("after-dedication"));
@@ -180,7 +182,7 @@ fn placement_settings_normalize_serialize_and_stay_out_of_copyable_directive() {
     );
     assert_eq!(
         before_directive,
-        "[IMAGE: images/map.png | Before chapter]{.page-break}"
+        "[IMAGE: images/map.png | Before chapter]{.page-break .full-page}"
     );
     assert!(!before_directive.contains("before-chapter"));
     assert!(!before_directive.contains("Chapter 1"));
@@ -195,6 +197,7 @@ fn placement_manifest_round_trips_sparse_v1_and_rejects_invalid_shapes() {
             description: Some("After dedication".to_string()),
             width: Some("60%".to_string()),
             anchor: Some(ContentImageAnchor::TopLeft),
+            page_container: ContentImagePageContainer::PrintableArea,
             ..placed(ContentImagePlacement::AfterDedication)
         },
     );
@@ -209,7 +212,7 @@ fn placement_manifest_round_trips_sparse_v1_and_rejects_invalid_shapes() {
     let yaml = format_content_image_layout_manifest(&entries).unwrap();
     assert_eq!(
         yaml,
-        "# Content image layout settings for this book.\nversion: 1\nimages:\n  images/after.png:\n    description: After dedication\n    width: 60%\n    anchor: top-left\n    page_break: true\n    placement:\n      slot: after-dedication\n  images/before.png:\n    page_break: true\n    placement:\n      slot: before-chapter\n      chapter: 2\n      title: Prologue\n"
+        "# Content image layout settings for this book.\nversion: 1\nimages:\n  images/after.png:\n    description: After dedication\n    width: 60%\n    anchor: top-left\n    page_break: true\n    page_container: printable-area\n    placement:\n      slot: after-dedication\n  images/before.png:\n    page_break: true\n    placement:\n      slot: before-chapter\n      chapter: 2\n      title: Prologue\n"
     );
     let parsed = parse_content_image_layout_manifest(&yaml).unwrap();
     assert_eq!(parsed, entries);
