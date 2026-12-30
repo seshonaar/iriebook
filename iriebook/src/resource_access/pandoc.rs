@@ -443,6 +443,14 @@ fn write_pdf_latex_header(
 
 \setlength{{\parindent}}{{1.5em}}
 \setlength{{\parskip}}{{0pt}}
+\newsavebox{{\irieSingleLineMeasureBox}}
+\newcommand{{\irieKeepSingleLineWithPrevious}}[1]{{%
+  \sbox{{\irieSingleLineMeasureBox}}{{#1}}%
+  \ifdim\wd\irieSingleLineMeasureBox>\dimexpr\linewidth-\parindent\relax
+  \else
+    \nopagebreak
+  \fi
+}}
 \hyphenpenalty=10000
 \exhyphenpenalty=10000
 \tolerance=2000
@@ -891,6 +899,17 @@ local function escape_latex_text(text)
   end)
 end
 
+local function single_line_paragraph_blocks(el)
+  local text = pandoc.utils.stringify(el):gsub('%s+', ' ')
+  if text == '' then
+    return nil
+  end
+  return {
+    pandoc.RawBlock('latex', '\\irieKeepSingleLineWithPrevious{' .. escape_latex_text(text) .. '}'),
+    el,
+  }
+end
+
 function Header(el)
   if has_class(el, 'previous-books-page') then
     local heading = pandoc.utils.stringify(el.content)
@@ -1078,7 +1097,11 @@ function Para(el)
       return blocks
     end
   end
-  return page_break_paragraph(el)
+  local page_break_blocks = page_break_paragraph(el)
+  if page_break_blocks ~= nil then
+    return page_break_blocks
+  end
+  return single_line_paragraph_blocks(el)
 end
 
 function Blocks(blocks)
