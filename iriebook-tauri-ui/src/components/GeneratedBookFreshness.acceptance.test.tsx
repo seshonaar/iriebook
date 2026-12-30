@@ -157,6 +157,31 @@ describe("Generated book freshness acceptance", () => {
     expect(commands.openFile).toHaveBeenCalledWith(freshOutput().path);
   });
 
+  it("renders the detail panel immediately while freshness is pending and applies statuses when resolved", async () => {
+    let resolveOutputs!: (value: { status: "ok"; data: BookOutputLink[] }) => void;
+    const pending = new Promise<{ status: "ok"; data: BookOutputLink[] }>((resolve) => {
+      resolveOutputs = resolve;
+    });
+    vi.mocked(commands.getBookOutputs).mockReturnValueOnce(pending as never);
+
+    await act(async () => {
+      render(tree("/tmp/synthetic-book/book.md", "/tmp/synthetic-book/cover.jpg"));
+    });
+
+    expect(screen.getByRole("tablist")).toBeInTheDocument();
+    expect(screen.getByTestId("metadata-view")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "epub" })).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveOutputs({ status: "ok", data: [freshOutput()] });
+    });
+
+    const link = await screen.findByRole("button", { name: "epub" });
+    expect(link).toHaveClass("text-sky-300");
+    expect(link).toHaveAttribute("data-output-status", "fresh");
+    expect(link.getAttribute("title")).toContain("Up to date");
+  });
+
   it("reloads output statuses after a publication option change", async () => {
     const user = userEvent.setup();
     vi.mocked(commands.getBookOutputs)

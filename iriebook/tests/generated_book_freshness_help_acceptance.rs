@@ -31,6 +31,8 @@ fn freshness_contract_docs_pin_states_inputs_stamps_and_toolbar_behavior() {
     for expected in [
         "# Generated book freshness",
         "lists generated EPUB, PDF, and AZW3 artifacts under `yard/`",
+        "Freshness hashing runs on a background blocking worker when book details load",
+        "The detail panel opens immediately and applies output statuses when the check finishes, so hashing never blocks the UI",
         "**Fresh**: the artifact matches the current build inputs and its own recorded bytes",
         "The link keeps the normal link color; its tooltip shows **Up to date** and the build time",
         "**Outdated**: at least one input changed after the build, or the output file was replaced/modified",
