@@ -4,7 +4,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { AppProvider, useAppContext } from "../contexts/AppContext";
 import { setPublicationOptions } from "../contexts/actions";
-import { commands, type BookMetadata } from "../bindings";
+import { commands, type BookMetadata, type BookOutputLink } from "../bindings";
 import { MetadataDisplay } from "./MetadataDisplay";
 
 vi.mock("./BookCoverTab", () => ({
@@ -279,6 +279,37 @@ describe("MetadataDisplay", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "epub" })).toHaveClass("text-amber-300")
     );
+  });
+
+  it("renders the detail tabs before pending output freshness resolves", async () => {
+    let resolveOutputs!: (value: { status: "ok"; data: BookOutputLink[] }) => void;
+    const pending = new Promise<{ status: "ok"; data: BookOutputLink[] }>((resolve) => {
+      resolveOutputs = resolve;
+    });
+    vi.mocked(commands.getBookOutputs).mockClear();
+    vi.mocked(commands.getBookOutputs).mockReturnValueOnce(pending as never);
+
+    await renderDisplay();
+
+    expect(screen.getByRole("tablist")).toBeInTheDocument();
+    expect(screen.getByTestId("metadata-view")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "epub" })).not.toBeInTheDocument();
+
+    await act(async () => {
+      resolveOutputs({
+        status: "ok",
+        data: [
+          {
+            format: "epub",
+            display_name: "epub",
+            path: "/tmp/book.epub",
+            status: { state: "fresh", built_at: "2026-12-30T10:00:00Z" },
+          },
+        ],
+      });
+    });
+
+    expect(await screen.findByRole("button", { name: "epub" })).toHaveClass("text-sky-300");
   });
 
   it("keeps the selected detail tab when the viewer remounts", async () => {
