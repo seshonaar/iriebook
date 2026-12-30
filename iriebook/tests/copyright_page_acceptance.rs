@@ -242,6 +242,7 @@ fn pdf_text_lines(pdf: &Path) -> Vec<String> {
 
 #[derive(Debug)]
 struct BboxLine {
+    x_min: f64,
     y_min: f64,
     text: String,
 }
@@ -259,19 +260,31 @@ fn pdf_copyright_bbox_lines(pdf: &Path, marker: &str) -> Vec<BboxLine> {
         String::from_utf8_lossy(&output.stderr)
     );
     let html = String::from_utf8(output.stdout).unwrap();
-    let line_re = Regex::new(r#"(?s)<line\b[^>]*yMin="([0-9.]+)"[^>]*>(.*?)</line>"#).unwrap();
+    let line_re = Regex::new(r#"(?s)<line\b([^>]*)>(.*?)</line>"#).unwrap();
+    let x_min_re = Regex::new(r#"\bxMin="([0-9.]+)""#).unwrap();
+    let y_min_re = Regex::new(r#"\byMin="([0-9.]+)""#).unwrap();
     let word_re = Regex::new(r#"(?s)<word\b[^>]*>(.*?)</word>"#).unwrap();
 
     for page in html.split("<page ").skip(1) {
         let mut lines = Vec::new();
         for capture in line_re.captures_iter(page) {
-            let y_min = capture[1].parse::<f64>().unwrap();
+            let attributes = &capture[1];
+            let x_min = x_min_re.captures(attributes).unwrap()[1]
+                .parse::<f64>()
+                .unwrap();
+            let y_min = y_min_re.captures(attributes).unwrap()[1]
+                .parse::<f64>()
+                .unwrap();
             let words = word_re
                 .captures_iter(&capture[2])
                 .map(|word| word[1].to_string())
                 .collect::<Vec<_>>()
                 .join(" ");
-            lines.push(BboxLine { y_min, text: words });
+            lines.push(BboxLine {
+                x_min,
+                y_min,
+                text: words,
+            });
         }
         if lines
             .iter()
@@ -659,6 +672,35 @@ fn copyright_frontmatter_order_survives_previous_books_and_bnr_block() {
     let revision_line = find_line(&format!("IrieBook revision: {short_hash} ({commit_date})"));
     let previous_heading = find_line("Previous book");
     let first_previous = find_line("I. Synthetic Prequel");
+    let cip_press = find_line("Synthetic Press, 2026");
+    let cip_isbn = find_line("ISBN 978-0-00-000000-9");
+    let cip_catalog = find_line("821.0");
+    assert_eq!(
+        cip_isbn,
+        cip_press + 1,
+        "CIP ISBN line should directly follow the publisher line: {bbox_lines:#?}"
+    );
+    assert_eq!(
+        cip_catalog,
+        cip_isbn + 1,
+        "CIP catalog number should directly follow the ISBN line with no blank row: {bbox_lines:#?}"
+    );
+    let adjacent_cip_pitch = bbox_lines[cip_isbn].y_min - bbox_lines[cip_press].y_min;
+    let catalog_pitch = bbox_lines[cip_catalog].y_min - bbox_lines[cip_isbn].y_min;
+    assert!(
+        bbox_lines[cip_catalog].y_min > bbox_lines[cip_isbn].y_min,
+        "CIP catalog number should sit below the ISBN line: {bbox_lines:#?}"
+    );
+    assert!(
+        (catalog_pitch - adjacent_cip_pitch).abs() < 0.5,
+        "CIP catalog number line pitch {catalog_pitch:.3}pt should match adjacent CIP line pitch {adjacent_cip_pitch:.3}pt with no 1.2em blank row: {bbox_lines:#?}"
+    );
+    assert!(
+        (bbox_lines[cip_catalog].x_min - bbox_lines[cip_isbn].x_min).abs() < 0.01,
+        "CIP catalog number xMin {:.3} should share the ISBN line xMin {:.3} indent: {bbox_lines:#?}",
+        bbox_lines[cip_catalog].x_min,
+        bbox_lines[cip_isbn].x_min
+    );
     let revision_to_previous = bbox_lines[previous_heading].y_min - bbox_lines[revision_line].y_min;
     assert!(
         (revision_to_previous - 2.0 * base_pitch).abs() < 0.5,
@@ -671,7 +713,8 @@ fn copyright_frontmatter_order_survives_previous_books_and_bnr_block() {
         "previous-books items should stay tight at the normal {base_pitch:.3}pt line pitch outside the copyright paragraph group, got {previous_item_pitch:.3}pt"
     );
     println!(
-        "copyright frontmatter order verified: copyright -> previous books -> PDF CIP block -> H2/H3 subtitle -> manuscript; previous_books_layout heading_gap={revision_to_previous:.3}pt item_pitch={previous_item_pitch:.3}pt line_pitch={base_pitch:.3}pt"
+        "copyright frontmatter order verified: copyright -> previous books -> PDF CIP block -> H2/H3 subtitle -> manuscript; previous_books_layout heading_gap={revision_to_previous:.3}pt item_pitch={previous_item_pitch:.3}pt line_pitch={base_pitch:.3}pt; cip_catalog_layout isbn_to_catalog_pitch={catalog_pitch:.3}pt adjacent_cip_pitch={adjacent_cip_pitch:.3}pt x_min={:.3}pt",
+        bbox_lines[cip_catalog].x_min
     );
 }
 
