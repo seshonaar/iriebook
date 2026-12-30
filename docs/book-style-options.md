@@ -28,7 +28,10 @@ and must be single-line text without control characters.
 - **Default scene break** — The configured ornament applies when a scene break
   has no explicit content. Explicit custom syntax (`\#content#`) always wins.
   The built-in default keeps the legacy empty scene-break markup and CSS/Lua
-  fallback.
+  fallback. In PDF output, a scene break stays with the following paragraph: if
+  the remaining page space cannot hold the ornament, its spacing and at least
+  three lines of the next paragraph, the page breaks before the scene break so
+  the ornament and those opening lines begin on the next page.
 - **Previous books** — Disabling the section skips page generation even when
   earlier registered books exist. Leaving it on preserves the existing trigger
   and ordering (`copyright -> previous books -> PDF-only copyright block ->
