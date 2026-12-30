@@ -25,6 +25,7 @@ import { BookCoverTab } from "./BookCoverTab";
 import { BookStyleTab } from "./BookStyleTab";
 import { PdfProfileSummary } from "./PdfProfileSummary";
 import { PdfProfileEditorDialog } from "./PdfProfileEditorDialog";
+import { BookOutputLinks } from "./BookOutputLinks";
 
 interface MetadataDisplayProps {
   bookPath: string;
@@ -79,7 +80,7 @@ export function MetadataDisplay({
     return () => {
       cancelled = true;
     };
-  }, [bookPath, state.isProcessing]);
+  }, [bookPath, coverImagePath, state.isProcessing, state.publicationOptions]);
 
   useEffect(() => {
     let cancelled = false;
@@ -282,21 +283,7 @@ export function MetadataDisplay({
         >
           <FolderOpen className="h-4 w-4" />
         </Button>
-        {outputLinks.length > 0 && (
-          <div className="flex items-center gap-2 text-base">
-            {outputLinks.map((output) => (
-              <Button
-                key={output.path}
-                type="button"
-                variant="link"
-                className="h-auto px-0 text-base lowercase text-sky-300 hover:text-sky-200"
-                onClick={() => handleOpenOutput(output.path)}
-              >
-                {output.display_name}
-              </Button>
-            ))}
-          </div>
-        )}
+        <BookOutputLinks outputs={outputLinks} onOpenOutput={handleOpenOutput} />
         <TabsList className="h-9">
           <TabsTrigger value="metadata">Metadata</TabsTrigger>
           <TabsTrigger value="cover" data-testid="cover-panel-open">

@@ -10,7 +10,25 @@
     "changeFile": "Change file",
     "viewChanges": "View processing changes",
     "openSatellite": "Open {{label}}",
-    "openSatelliteFailed": "Failed to open book file"
+    "openSatelliteFailed": "Failed to open book file",
+    "outputs": {
+      "fresh": "Up to date",
+      "outdated": "Outdated",
+      "unknown": "Build record unavailable — rebuild to verify",
+      "builtAt": "Built: {{time}}",
+      "reasons": {
+        "manuscript_changed": "Manuscript changed",
+        "metadata_changed": "Metadata or language changed",
+        "cover_changed": "Cover changed",
+        "cover_embedding_changed": "Embed cover setting changed",
+        "content_images_changed": "Content images changed",
+        "book_config_changed": "Replacement rules changed",
+        "copyright_changed": "Copyright text changed",
+        "pdf_profile_changed": "PDF profile changed",
+        "generator_changed": "IrieBook generator changed",
+        "output_changed": "Output file was modified outside IrieBook"
+      }
+    }
   },
   "editor": {
     "title": "Edit Metadata",

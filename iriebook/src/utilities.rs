@@ -40,6 +40,7 @@ pub mod publication_attempt;
 pub mod publication_context;
 pub mod publication_findings;
 pub mod publication_language;
+pub mod publication_provenance;
 pub mod publication_readiness;
 pub mod series;
 pub mod source_coverage;

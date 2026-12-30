@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AppProvider } from "../contexts/AppContext";
+import { AppProvider, useAppContext } from "../contexts/AppContext";
+import { setPublicationOptions } from "../contexts/actions";
 import { commands, type BookMetadata } from "../bindings";
 import { MetadataDisplay } from "./MetadataDisplay";
 
@@ -44,8 +45,18 @@ describe("MetadataDisplay", () => {
     vi.mocked(commands.getBookOutputs).mockResolvedValueOnce({
       status: "ok",
       data: [
-        { format: "epub", display_name: "epub", path: "/tmp/book.epub" },
-        { format: "azw3", display_name: "azw3", path: "/tmp/book.azw3" },
+        {
+          format: "epub",
+          display_name: "epub",
+          path: "/tmp/book.epub",
+          status: { state: "fresh", built_at: "2026-12-30T10:00:00Z" },
+        },
+        {
+          format: "azw3",
+          display_name: "azw3",
+          path: "/tmp/book.azw3",
+          status: { state: "unknown" },
+        },
       ],
     });
 
@@ -185,6 +196,88 @@ describe("MetadataDisplay", () => {
 
     expect(commands.openFile).toHaveBeenCalledWith(
       "/tmp/book/profiles/pdf/bookbite/profile.json"
+    );
+  });
+
+  it("refreshes output freshness after a publication option change", async () => {
+    const user = userEvent.setup();
+    vi.mocked(commands.getBookOutputs).mockClear();
+    vi.mocked(commands.getBookOutputs)
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: [
+          {
+            format: "epub",
+            display_name: "epub",
+            path: "/tmp/book.epub",
+            status: { state: "fresh", built_at: "2026-12-30T10:00:00Z" },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        status: "ok",
+        data: [
+          {
+            format: "epub",
+            display_name: "epub",
+            path: "/tmp/book.epub",
+            status: {
+              state: "outdated",
+              built_at: "2026-12-30T10:00:00Z",
+              reasons: ["cover_embedding_changed"],
+            },
+          },
+        ],
+      });
+
+    function Harness() {
+      const { dispatch } = useAppContext();
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() =>
+              dispatch(
+                setPublicationOptions({
+                  embed_cover: false,
+                  epub: true,
+                  pdf: true,
+                  azw3: true,
+                  pdf_profile: "draft_2_digital",
+                })
+              )
+            }
+          >
+            toggle embed cover
+          </button>
+          <MetadataDisplay
+            bookPath="/tmp/book.md"
+            coverImagePath="/tmp/book/cover.jpg"
+            workspaceRoot="/tmp/workspace"
+            metadata={metadata}
+            onReplaceCover={vi.fn()}
+            onEdit={vi.fn()}
+          />
+        </>
+      );
+    }
+
+    await act(async () => {
+      render(
+        <AppProvider>
+          <Harness />
+        </AppProvider>
+      );
+    });
+
+    const link = await screen.findByRole("button", { name: "epub" });
+    expect(link).toHaveClass("text-sky-300");
+
+    await user.click(screen.getByRole("button", { name: "toggle embed cover" }));
+
+    await waitFor(() => expect(commands.getBookOutputs).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "epub" })).toHaveClass("text-amber-300")
     );
   });
 

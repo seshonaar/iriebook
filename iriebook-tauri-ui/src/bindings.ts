@@ -1576,7 +1576,7 @@ export type BookListView = { indices: number[]; languages: string[] }
  */
 export type BookMetadata = { title?: string; author?: string; "belongs-to-collection"?: string | null; "group-position"?: number | null; language?: string | null; rights?: string | null; "cover-image"?: string | null; identifier?: Identifier[] | null; "title-page-style"?: string | null; "title-page-series-star"?: string | null; "scene-break"?: string | null; "previous-books-enabled"?: boolean | null; "previous-books-heading"?: string | null }
 export type BookOutputFormat = "epub" | "pdf" | "azw3"
-export type BookOutputLink = { format: BookOutputFormat; path: string; display_name: string }
+export type BookOutputLink = { format: BookOutputFormat; path: string; display_name: string; status: PublicationOutputStatus }
 /**
  * NewType wrapper for book file path
  */
@@ -2317,6 +2317,14 @@ export type PublicationOptions = { embed_cover: boolean; epub: boolean; pdf: boo
  * preference, not a per-book setting.
  */
 pdf_profile?: PdfPageProfile }
+/**
+ * Why an existing generated artifact no longer matches current inputs.
+ */
+export type PublicationOutputStaleReason = "manuscript_changed" | "metadata_changed" | "cover_changed" | "cover_embedding_changed" | "content_images_changed" | "book_config_changed" | "copyright_changed" | "pdf_profile_changed" | "generator_changed" | "output_changed"
+/**
+ * Freshness state shown for one generated artifact link.
+ */
+export type PublicationOutputStatus = { state: "fresh"; built_at: string } | { state: "outdated"; built_at: string; reasons: PublicationOutputStaleReason[] } | { state: "unknown" }
 export type PublicationOutputsView = { markdown: string | null; summary: string | null; epub: string | null; pdf: string | null; azw3: string | null }
 export type PublicationPreviewView = { context: PublicationContextView; run: PublicationRunView | null; failure: PublicationFailureView | null }
 export type PublicationReadinessStateView = { state: "ready"; fingerprint: string; facts: ReadinessFactView[]; chapters: ChapterReadinessView[]; retained_pending_decision: string[]; empty_publication_content: boolean; published_chapter_count: number; assessment: AssessmentInfoView | null; limitations: ReadinessLimitationView[]; confirmation_required: boolean } | { state: "unavailable"; reason: ReadinessUnavailableReasonView }

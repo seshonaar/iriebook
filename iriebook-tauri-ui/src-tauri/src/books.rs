@@ -192,9 +192,13 @@ pub fn save_book_pdf_profile_document(
 
 #[tauri::command]
 #[specta::specta]
-pub fn get_book_outputs(book_path: String) -> Result<Vec<BookOutputLink>, String> {
+pub fn get_book_outputs(
+    book_path: String,
+    app_state_holder: State<AppStateHolder>,
+) -> Result<Vec<BookOutputLink>, String> {
     let path = PathBuf::from(book_path);
-    get_available_book_outputs(&path).map_err(|e| e.to_string())
+    let options = app_state_holder.publication_options();
+    get_available_book_outputs(&path, options).map_err(|e| e.to_string())
 }
 
 // ============= PROCESSING =============

@@ -25,6 +25,9 @@ use crate::engines::traits::{
 };
 use crate::engines::translation::series_selection::select_series_previous_books;
 use crate::resource_access::content_images as content_image_store;
+use crate::resource_access::publication_provenance::{
+    capture_publication_inputs, write_publication_output_stamp,
+};
 use crate::resource_access::series_catalog::SeriesCandidateProvider;
 use crate::resource_access::traits::{ArchiveAccess, CalibreAccess, GitAccess, PandocAccess};
 use crate::resource_access::{config, file};
@@ -32,6 +35,7 @@ use crate::utilities::book_style;
 use crate::utilities::publication_context::PublicationContext;
 use crate::utilities::publication_findings::ValidationFinding;
 use crate::utilities::publication_language::PublicationLanguageSummary;
+use crate::utilities::publication_provenance::PublicationInputSnapshot;
 use crate::utilities::series::{SeriesRequest, SeriesSelection, SeriesStatus};
 use crate::utilities::types::{
     BookMetadata, BookRevisionInfo, PdfPageProfile, ReplacePair, SeriesBook, roman_numeral,
@@ -296,6 +300,19 @@ impl EbookPublicationManager {
         effective_pdf_config.justified = pdf_profile.render.justified;
         effective_pdf_config.pdf_engine = pdf_profile.render.pdf_engine.clone();
 
+        let publication_inputs = if enable_publishing && publication_options.generates_ebook_files()
+        {
+            match capture_publication_inputs(context, replace_pairs, &raw_content) {
+                Ok(inputs) => Some(inputs),
+                Err(error) => {
+                    command_outputs.push(format!("provenance: {error:#}"));
+                    None
+                }
+            }
+        } else {
+            None
+        };
+
         // Conditionally analyze words based on enable_word_stats flag
         let word_analysis = match enable_word_stats {
             true => {
@@ -495,6 +512,11 @@ impl EbookPublicationManager {
                             embed_cover,
                         )?;
                         command_outputs.push(format!("pandoc: {}", pandoc_output));
+                        record_publication_stamp(
+                            &mut command_outputs,
+                            publication_inputs.as_ref(),
+                            &output_epub,
+                        );
                         result_path = output_epub.clone();
                         epub_output_path = Some(output_epub.clone());
                     }
@@ -512,6 +534,11 @@ impl EbookPublicationManager {
                             embed_cover,
                         )?;
                         command_outputs.push(format!("pandoc-pdf: {}", pdf_output));
+                        record_publication_stamp(
+                            &mut command_outputs,
+                            publication_inputs.as_ref(),
+                            &output_pdf,
+                        );
                         if result_path == final_output_path {
                             result_path = output_pdf.clone();
                         }
@@ -525,6 +552,11 @@ impl EbookPublicationManager {
                             .convert_to_kindle(input_path, &output_epub)?;
                         command_outputs.push(format!("calibre: {}", calibre_output));
                         let output_azw3 = output_epub.with_extension("azw3");
+                        record_publication_stamp(
+                            &mut command_outputs,
+                            publication_inputs.as_ref(),
+                            &output_azw3,
+                        );
                         azw3_output_path = Some(output_azw3);
                     }
 
@@ -646,6 +678,19 @@ fn series_books(selection: &SeriesSelection) -> Vec<SeriesBook> {
         .collect()
 }
 
+fn record_publication_stamp(
+    command_outputs: &mut Vec<String>,
+    inputs: Option<&PublicationInputSnapshot>,
+    output_path: &Path,
+) {
+    let Some(inputs) = inputs else {
+        return;
+    };
+    if let Err(error) = write_publication_output_stamp(output_path, inputs) {
+        command_outputs.push(format!("provenance: {error:#}"));
+    }
+}
+
 fn profile_pdf_output_path(output_epub: &Path, profile: PdfPageProfile) -> Result<PathBuf> {
     let output_dir = output_epub.parent().unwrap_or(Path::new("."));
     let profile_dir = output_dir.join(file::pdf_profile_folder_name(profile));
@@ -713,6 +758,10 @@ fn serialize_pandoc_metadata(metadata: &serde_yaml::Value) -> Result<String> {
 #[cfg(test)]
 #[path = "ebook_publication_series_tests.rs"]
 mod series_tests;
+
+#[cfg(test)]
+#[path = "ebook_publication_provenance_tests.rs"]
+mod provenance_tests;
 
 #[cfg(test)]
 mod tests {
