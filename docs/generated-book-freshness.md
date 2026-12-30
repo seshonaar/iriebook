@@ -4,6 +4,10 @@ The book detail toolbar lists generated EPUB, PDF, and AZW3 artifacts under
 `yard/`. Each link carries a freshness state so an old build lying around is
 visible instead of looking equivalent to the latest one.
 
+Freshness hashing runs on a background blocking worker when book details load.
+The detail panel opens immediately and applies output statuses when the check
+finishes, so hashing never blocks the UI.
+
 ## States
 
 - **Fresh**: the artifact matches the current build inputs and its own recorded
