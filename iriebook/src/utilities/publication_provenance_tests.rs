@@ -22,6 +22,18 @@ fn output(value: &str) -> PublicationOutputFileFingerprint {
     PublicationOutputFileFingerprint {
         bytes: value.len() as u64,
         sha256: digest(value),
+        epub_payload: None,
+    }
+}
+
+fn output_with_payload(raw: &str, payload: &str) -> PublicationOutputFileFingerprint {
+    PublicationOutputFileFingerprint {
+        bytes: raw.len() as u64,
+        sha256: digest(raw),
+        epub_payload: Some(PublicationOutputPayloadFingerprint {
+            bytes: payload.len() as u64,
+            sha256: digest(payload),
+        }),
     }
 }
 
@@ -129,6 +141,78 @@ fn output_file_change_is_reported_after_input_reasons() {
 
     assert_eq!(
         evaluate_publication_output(&stamp, &current, PublicationOutputKind::Epub, &actual),
+        PublicationOutputStatus::Outdated {
+            built_at: "2026-12-30T10:00:00Z".to_string(),
+            reasons: vec![PublicationOutputStaleReason::OutputChanged],
+        }
+    );
+}
+
+#[test]
+fn epub_payload_match_ignores_reader_metadata_rewrites_but_detects_content_change() {
+    let current = snapshot("a");
+    let stamp = stamp(current.clone(), output_with_payload("raw-build", "payload"));
+
+    assert_eq!(
+        evaluate_publication_output(
+            &stamp,
+            &current,
+            PublicationOutputKind::Epub,
+            &output_with_payload("raw-with-viewer-bookmarks", "payload")
+        ),
+        PublicationOutputStatus::Fresh {
+            built_at: "2026-12-30T10:00:00Z".to_string()
+        }
+    );
+    assert_eq!(
+        evaluate_publication_output(
+            &stamp,
+            &current,
+            PublicationOutputKind::Epub,
+            &output_with_payload("raw-with-viewer-bookmarks", "changed payload")
+        ),
+        PublicationOutputStatus::Outdated {
+            built_at: "2026-12-30T10:00:00Z".to_string(),
+            reasons: vec![PublicationOutputStaleReason::OutputChanged],
+        }
+    );
+    assert_eq!(
+        evaluate_publication_output(
+            &stamp,
+            &current,
+            PublicationOutputKind::Epub,
+            &output("raw-build")
+        ),
+        PublicationOutputStatus::Outdated {
+            built_at: "2026-12-30T10:00:00Z".to_string(),
+            reasons: vec![PublicationOutputStaleReason::OutputChanged],
+        }
+    );
+}
+
+#[test]
+fn legacy_stamps_without_epub_payload_compare_raw_output_bytes() {
+    let current = snapshot("a");
+    let stamp = stamp(current.clone(), output("raw-build"));
+
+    assert_eq!(
+        evaluate_publication_output(
+            &stamp,
+            &current,
+            PublicationOutputKind::Epub,
+            &output_with_payload("raw-build", "new payload")
+        ),
+        PublicationOutputStatus::Fresh {
+            built_at: "2026-12-30T10:00:00Z".to_string()
+        }
+    );
+    assert_eq!(
+        evaluate_publication_output(
+            &stamp,
+            &current,
+            PublicationOutputKind::Epub,
+            &output("raw-with-bookmarks")
+        ),
         PublicationOutputStatus::Outdated {
             built_at: "2026-12-30T10:00:00Z".to_string(),
             reasons: vec![PublicationOutputStaleReason::OutputChanged],

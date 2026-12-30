@@ -66,6 +66,18 @@ fn reasons(status: PublicationOutputStatus) -> Vec<PublicationOutputStaleReason>
     }
 }
 
+fn write_zip(path: &Path, entries: &[(&str, &[u8])]) {
+    let file = fs::File::create(path).unwrap();
+    let mut archive = zip::ZipWriter::new(file);
+    let options = zip::write::FileOptions::<()>::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    for (name, bytes) in entries {
+        archive.start_file(*name, options).unwrap();
+        std::io::Write::write_all(&mut archive, bytes).unwrap();
+    }
+    archive.finish().unwrap();
+}
+
 #[test]
 fn written_stamp_is_fresh_and_catches_output_replacement() {
     let fx = fixture(options());
@@ -269,5 +281,116 @@ fn missing_corrupt_and_unsupported_stamps_are_unknown() {
     assert_eq!(
         publication_output_status(&inputs, PublicationOutputKind::Epub, &fx.epub_path),
         PublicationOutputStatus::Unknown
+    );
+}
+
+#[test]
+fn calibre_viewer_bookmarks_do_not_mark_generated_epub_outdated() {
+    let fx = fixture(options());
+    let entries = [
+        ("mimetype", b"application/epub+zip".as_slice()),
+        (
+            "EPUB/content.opf",
+            b"<package>original</package>".as_slice(),
+        ),
+    ];
+    write_zip(&fx.epub_path, &entries);
+    let inputs = capture_current_publication_inputs(&fx.book_path, options()).unwrap();
+    write_publication_output_stamp(&fx.epub_path, &inputs).unwrap();
+    assert!(matches!(
+        publication_output_status(&inputs, PublicationOutputKind::Epub, &fx.epub_path),
+        PublicationOutputStatus::Fresh { .. }
+    ));
+
+    write_zip(
+        &fx.epub_path,
+        &[
+            (
+                "EPUB/content.opf",
+                b"<package>original</package>".as_slice(),
+            ),
+            (
+                "META-INF/calibre_bookmarks.txt",
+                b"encoding=json+base64:\nW10=\n".as_slice(),
+            ),
+            ("mimetype", b"application/epub+zip".as_slice()),
+        ],
+    );
+    assert!(matches!(
+        publication_output_status(&inputs, PublicationOutputKind::Epub, &fx.epub_path),
+        PublicationOutputStatus::Fresh { .. }
+    ));
+
+    write_zip(
+        &fx.epub_path,
+        &[
+            ("mimetype", b"application/epub+zip".as_slice()),
+            ("EPUB/content.opf", b"<package>changed</package>".as_slice()),
+            (
+                "META-INF/calibre_bookmarks.txt",
+                b"encoding=json+base64:\nW10=\n".as_slice(),
+            ),
+        ],
+    );
+    assert_eq!(
+        reasons(publication_output_status(
+            &inputs,
+            PublicationOutputKind::Epub,
+            &fx.epub_path
+        )),
+        vec![PublicationOutputStaleReason::OutputChanged]
+    );
+}
+
+#[test]
+fn legacy_stamp_without_epub_payload_still_compares_raw_file_bytes() {
+    let fx = fixture(options());
+    write_zip(
+        &fx.epub_path,
+        &[
+            ("mimetype", b"application/epub+zip".as_slice()),
+            (
+                "EPUB/content.opf",
+                b"<package>original</package>".as_slice(),
+            ),
+        ],
+    );
+    let inputs = capture_current_publication_inputs(&fx.book_path, options()).unwrap();
+    write_publication_output_stamp(&fx.epub_path, &inputs).unwrap();
+    let stamp_path = stamp_path_for(&fx.epub_path);
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&stamp_path).unwrap()).unwrap();
+    raw["output"]
+        .as_object_mut()
+        .unwrap()
+        .remove("epub_payload");
+    fs::write(&stamp_path, serde_json::to_vec(&raw).unwrap()).unwrap();
+
+    assert!(matches!(
+        publication_output_status(&inputs, PublicationOutputKind::Epub, &fx.epub_path),
+        PublicationOutputStatus::Fresh { .. }
+    ));
+
+    write_zip(
+        &fx.epub_path,
+        &[
+            ("mimetype", b"application/epub+zip".as_slice()),
+            (
+                "EPUB/content.opf",
+                b"<package>original</package>".as_slice(),
+            ),
+            (
+                "META-INF/calibre_bookmarks.txt",
+                b"encoding=json+base64:\nW10=\n".as_slice(),
+            ),
+        ],
+    );
+    assert_eq!(
+        reasons(publication_output_status(
+            &inputs,
+            PublicationOutputKind::Epub,
+            &fx.epub_path
+        )),
+        vec![PublicationOutputStaleReason::OutputChanged]
     );
 }

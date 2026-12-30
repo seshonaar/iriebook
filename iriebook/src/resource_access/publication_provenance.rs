@@ -16,7 +16,8 @@ use crate::utilities::publication_language::PublicationLanguageSummary;
 use crate::utilities::publication_provenance::{
     PUBLICATION_GENERATOR, PUBLICATION_PROVENANCE_SCHEMA, PublicationBuildStamp,
     PublicationInputSnapshot, PublicationOutputFileFingerprint, PublicationOutputKind,
-    PublicationOutputStaleReason, PublicationOutputStatus, evaluate_publication_output,
+    PublicationOutputPayloadFingerprint, PublicationOutputStaleReason, PublicationOutputStatus,
+    evaluate_publication_output,
 };
 use crate::utilities::types::{
     BookMetadata, PdfPageProfile, PdfProfileDocument, PublicationOptions, ReplacePair,
@@ -24,8 +25,13 @@ use crate::utilities::types::{
 use anyhow::{Context, Result};
 use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 use std::fs;
+use std::io::Read;
 use std::path::{Path, PathBuf};
+
+const CALIBRE_BOOKMARKS_ENTRY: &str = "META-INF/calibre_bookmarks.txt";
+const EPUB_PAYLOAD_DOMAIN: &[u8] = b"iriebook-epub-payload-v1\0";
 
 /// Capture current inputs for a book from disk without mutating any files.
 pub fn capture_current_publication_inputs(
@@ -142,10 +148,96 @@ fn stamp_path_for(output_path: &Path) -> PathBuf {
 fn output_file_fingerprint(path: &Path) -> Result<PublicationOutputFileFingerprint> {
     let bytes = fs::read(path)
         .with_context(|| format!("Failed to read generated output: {}", path.display()))?;
+    let epub_payload = if is_epub_output(path) {
+        epub_payload_fingerprint(path).ok()
+    } else {
+        None
+    };
     Ok(PublicationOutputFileFingerprint {
         bytes: bytes.len() as u64,
         sha256: digest_bytes(&bytes),
+        epub_payload,
     })
+}
+
+fn is_epub_output(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("epub"))
+}
+
+fn epub_payload_fingerprint(path: &Path) -> Result<PublicationOutputPayloadFingerprint> {
+    let file = fs::File::open(path)
+        .with_context(|| format!("Failed to open EPUB archive: {}", path.display()))?;
+    let mut archive = zip::ZipArchive::new(file)
+        .with_context(|| format!("Failed to read EPUB archive: {}", path.display()))?;
+    let mut entries: Vec<(String, u64, [u8; 32])> = Vec::new();
+
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).with_context(|| {
+            format!(
+                "Failed to read EPUB archive entry {index} in {}",
+                path.display()
+            )
+        })?;
+        if entry.is_dir() {
+            continue;
+        }
+        let name = entry.name().to_string();
+        if name == CALIBRE_BOOKMARKS_ENTRY {
+            continue;
+        }
+
+        let mut hasher = Sha256::new();
+        let mut bytes = 0u64;
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let read = entry.read(&mut buffer).with_context(|| {
+                format!(
+                    "Failed to read EPUB archive entry {name} in {}",
+                    path.display()
+                )
+            })?;
+            if read == 0 {
+                break;
+            }
+            bytes = bytes
+                .checked_add(read as u64)
+                .context("EPUB archive entry size overflow")?;
+            hasher.update(&buffer[..read]);
+        }
+        entries.push((name, bytes, hasher.finalize().into()));
+    }
+
+    entries.sort_by(|left, right| {
+        left.0
+            .cmp(&right.0)
+            .then(left.1.cmp(&right.1))
+            .then(left.2.cmp(&right.2))
+    });
+
+    let mut payload = Sha256::new();
+    payload.update(EPUB_PAYLOAD_DOMAIN);
+    let mut total_bytes = 0u64;
+    for (name, bytes, entry_digest) in &entries {
+        payload.update((name.len() as u64).to_le_bytes());
+        payload.update(name.as_bytes());
+        payload.update(bytes.to_le_bytes());
+        payload.update(entry_digest);
+        total_bytes = total_bytes
+            .checked_add(*bytes)
+            .context("EPUB payload size overflow")?;
+    }
+    Ok(PublicationOutputPayloadFingerprint {
+        bytes: total_bytes,
+        sha256: digest_from_hasher(payload),
+    })
+}
+
+fn digest_from_hasher(hasher: Sha256) -> Sha256Digest {
+    let bytes = hasher.finalize();
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    Sha256Digest::try_from(hex).expect("SHA-256 hex is a valid digest")
 }
 
 fn metadata_digest(context: &PublicationContext) -> Result<Sha256Digest> {

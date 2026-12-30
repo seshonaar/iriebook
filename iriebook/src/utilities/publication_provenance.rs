@@ -43,6 +43,19 @@ pub struct PublicationInputSnapshot {
 pub struct PublicationOutputFileFingerprint {
     pub bytes: u64,
     pub sha256: Sha256Digest,
+    /// Canonical publication payload of an EPUB archive. Reader applications
+    /// may rewrite the archive and add their own reading-position metadata
+    /// without changing the generated book, so EPUB freshness compares this
+    /// payload when it was recorded. Older stamps without it compare raw bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub epub_payload: Option<PublicationOutputPayloadFingerprint>,
+}
+
+/// Identity of the publication members inside an EPUB archive.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PublicationOutputPayloadFingerprint {
+    pub bytes: u64,
+    pub sha256: Sha256Digest,
 }
 
 /// Durable sidecar recorded after a generated output is written.
@@ -125,7 +138,22 @@ pub fn compare_publication_inputs(
     reasons
 }
 
+fn output_fingerprint_matches(
+    recorded: &PublicationOutputFileFingerprint,
+    actual: &PublicationOutputFileFingerprint,
+    kind: PublicationOutputKind,
+) -> bool {
+    match (kind, &recorded.epub_payload) {
+        (PublicationOutputKind::Epub, Some(recorded_payload)) => {
+            actual.epub_payload.as_ref() == Some(recorded_payload)
+        }
+        _ => recorded.bytes == actual.bytes && recorded.sha256 == actual.sha256,
+    }
+}
+
 /// Evaluate one recorded stamp against current inputs and the actual file.
+/// EPUB stamps with a canonical payload compare that payload; other stamps
+/// compare raw output bytes.
 pub fn evaluate_publication_output(
     stamp: &PublicationBuildStamp,
     current: &PublicationInputSnapshot,
@@ -133,7 +161,7 @@ pub fn evaluate_publication_output(
     actual_output: &PublicationOutputFileFingerprint,
 ) -> PublicationOutputStatus {
     let mut reasons = compare_publication_inputs(&stamp.inputs, current, kind);
-    if &stamp.output != actual_output {
+    if !output_fingerprint_matches(&stamp.output, actual_output, kind) {
         reasons.push(PublicationOutputStaleReason::OutputChanged);
     }
 
