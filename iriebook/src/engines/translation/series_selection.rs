@@ -3,6 +3,9 @@
 //! Discovery is a resource concern; selection is the algorithm that decides which registered
 //! candidates are previous books for one request. It performs no I/O and returns candidates, not
 //! renderer-shaped `SeriesBook` values.
+//!
+//! Unregistered legacy books still participate in original-book selection as originals because
+//! they predate source manifests; translated editions always compare registered editions.
 
 use crate::utilities::series::{
     SeriesCandidate, SeriesCandidateSet, SeriesFact, SeriesIdentity, SeriesRegistration,
@@ -16,33 +19,64 @@ pub fn select_series_previous_books(
 ) -> SeriesSelection {
     match request {
         SeriesRequest::NotInSeries => SeriesSelection::terminal(SeriesStatus::NotInSeries),
-        SeriesRequest::Unregistered { .. } => SeriesSelection::terminal(SeriesStatus::Unregistered),
+        SeriesRequest::Unregistered {
+            collection,
+            position,
+            ..
+        } => select_originals(collection, *position, None, candidate_set),
         SeriesRequest::Registered {
             collection,
             position,
             identity,
             ..
-        } => select_registered(collection, *position, identity, candidate_set),
+        } => match identity {
+            SeriesIdentity::Original { .. } => {
+                select_originals(collection, *position, Some(identity), candidate_set)
+            }
+            SeriesIdentity::Edition { .. } => {
+                select_editions(collection, *position, identity, candidate_set)
+            }
+        },
     }
 }
 
-fn matches_identity(request: &SeriesIdentity, candidate: Option<&SeriesIdentity>) -> bool {
-    match (request, candidate) {
-        (SeriesIdentity::Original { .. }, Some(SeriesIdentity::Original { .. })) => true,
-        (
-            SeriesIdentity::Edition {
-                target_language, ..
-            },
-            Some(SeriesIdentity::Edition {
-                target_language: candidate_language,
-                ..
-            }),
-        ) => target_language == candidate_language,
-        _ => false,
+fn select_originals(
+    collection: &str,
+    position: u32,
+    identity: Option<&SeriesIdentity>,
+    candidate_set: SeriesCandidateSet,
+) -> SeriesSelection {
+    let SeriesCandidateSet { candidates, issues } = candidate_set;
+    let mut selected: Vec<SeriesCandidate> = candidates
+        .into_iter()
+        .filter(|candidate| candidate.collection == collection && candidate.position < position)
+        .filter(|candidate| match &candidate.registration {
+            SeriesRegistration::Unregistered => true,
+            SeriesRegistration::Registered(candidate_identity) => {
+                matches!(candidate_identity, SeriesIdentity::Original { .. })
+                    && identity.is_none_or(|current| candidate_identity != current)
+            }
+        })
+        .collect();
+
+    sort_and_deduplicate(&mut selected);
+    let status = if !selected.is_empty() {
+        SeriesStatus::Selected
+    } else if !issues.is_empty() {
+        SeriesStatus::Incomplete
+    } else {
+        SeriesStatus::NoPreviousBooks
+    };
+
+    SeriesSelection {
+        selected,
+        status,
+        issues,
+        facts: Vec::new(),
     }
 }
 
-fn select_registered(
+fn select_editions(
     collection: &str,
     position: u32,
     identity: &SeriesIdentity,
@@ -69,21 +103,11 @@ fn select_registered(
 
     let mut selected: Vec<SeriesCandidate> = registered_in_range
         .iter()
-        .filter(|candidate| matches_identity(identity, candidate.registered_identity()))
+        .filter(|candidate| matches_edition_language(identity, candidate.registered_identity()))
         .cloned()
         .collect();
 
-    selected.sort_by(|left, right| {
-        left.position
-            .cmp(&right.position)
-            .then_with(|| left.book_path.cmp(&right.book_path))
-    });
-    let mut seen = HashSet::new();
-    selected.retain(|candidate| {
-        candidate
-            .registered_identity()
-            .is_some_and(|candidate_identity| seen.insert(candidate_identity.clone()))
-    });
+    sort_and_deduplicate(&mut selected);
 
     let status = if !selected.is_empty() {
         SeriesStatus::Selected
@@ -118,6 +142,35 @@ fn select_registered(
         issues,
         facts,
     }
+}
+
+fn matches_edition_language(identity: &SeriesIdentity, candidate: Option<&SeriesIdentity>) -> bool {
+    match (identity, candidate) {
+        (
+            SeriesIdentity::Edition {
+                target_language, ..
+            },
+            Some(SeriesIdentity::Edition {
+                target_language: candidate_language,
+                ..
+            }),
+        ) => target_language == candidate_language,
+        _ => false,
+    }
+}
+
+fn sort_and_deduplicate(selected: &mut Vec<SeriesCandidate>) {
+    selected.sort_by(|left, right| {
+        left.position
+            .cmp(&right.position)
+            .then_with(|| left.book_path.cmp(&right.book_path))
+    });
+    let mut seen = HashSet::new();
+    selected.retain(|candidate| {
+        candidate
+            .registered_identity()
+            .is_none_or(|candidate_identity| seen.insert(candidate_identity.clone()))
+    });
 }
 
 #[cfg(test)]

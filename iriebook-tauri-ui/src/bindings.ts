@@ -2375,7 +2375,7 @@ export type SeriesDisclosureView = { status: SeriesStatusView; selected: SeriesS
 export type SeriesFactView = { fact: "unregistered_candidates_skipped"; count: number }
 export type SeriesIssueKindView = "unreadable_metadata" | "unparseable_metadata" | "unreadable_manifest" | "unparseable_manifest" | "conflicting_manifests" | "duplicate_identity_conflict" | "traversal_failure"
 export type SeriesSelectedBookView = { title: string; position: number }
-export type SeriesStatusView = { status: "not_in_series" } | { status: "unregistered" } | { status: "no_previous_books" } | { status: "missing_equivalent"; target_language: string } | { status: "selected" } | { status: "incomplete" }
+export type SeriesStatusView = { status: "not_in_series" } | { status: "no_previous_books" } | { status: "missing_equivalent"; target_language: string } | { status: "selected" } | { status: "incomplete" }
 /**
  * Session data to persist between application runs
  */

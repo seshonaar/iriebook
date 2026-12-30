@@ -93,7 +93,7 @@ fn selected_titles(selection: &SeriesSelection) -> Vec<&str> {
 }
 
 #[test]
-fn original_selects_only_earlier_registered_originals_in_same_collection() {
+fn original_selects_earlier_originals_and_legacy_unregistered_books() {
     let selection = select_series_previous_books(
         &original_request("Saga", 3, 1),
         SeriesCandidateSet {
@@ -110,11 +110,8 @@ fn original_selects_only_earlier_registered_originals_in_same_collection() {
     );
 
     assert_eq!(selection.status, SeriesStatus::Selected);
-    assert_eq!(selected_titles(&selection), vec!["One", "Two"]);
-    assert_eq!(
-        selection.facts,
-        vec![SeriesFact::UnregisteredCandidatesSkipped { count: 1 }]
-    );
+    assert_eq!(selected_titles(&selection), vec!["One", "Legacy", "Two"]);
+    assert!(selection.facts.is_empty());
 }
 
 #[test]
@@ -296,9 +293,9 @@ fn missing_equivalent_is_never_reported_over_an_issue() {
 }
 
 #[test]
-fn unregistered_candidates_are_skipped_but_reported() {
+fn edition_skips_unregistered_candidates_and_reports_them() {
     let selection = select_series_previous_books(
-        &original_request("Saga", 3, 1),
+        &edition_request("Saga", 3, 20, "ro"),
         SeriesCandidateSet {
             candidates: vec![
                 unregistered("legacy-one/book.md", "Saga", 1),
@@ -335,26 +332,42 @@ fn collection_and_position_are_exact() {
 }
 
 #[test]
+fn unregistered_original_selects_registered_and_unregistered_originals() {
+    let selection = select_series_previous_books(
+        &SeriesRequest::Unregistered {
+            book_path: PathBuf::from("current/book.md"),
+            collection: "Saga".to_owned(),
+            position: 4,
+        },
+        SeriesCandidateSet {
+            candidates: vec![
+                original("registered/book.md", "Saga", 1, 10, "Registered One"),
+                unregistered("legacy/book.md", "Saga", 2),
+                edition("translated/book.md", "Saga", 1, 11, "ro"),
+                original("later/book.md", "Saga", 4, 12, "Later"),
+                unregistered("other/book.md", "Other", 1),
+            ],
+            issues: Vec::new(),
+        },
+    );
+
+    assert_eq!(selection.status, SeriesStatus::Selected);
+    assert_eq!(
+        selected_titles(&selection),
+        vec!["Registered One", "Legacy"]
+    );
+    assert!(selection.facts.is_empty());
+}
+
+#[test]
 fn terminal_requests_do_not_select() {
-    for (request, status) in [
-        (SeriesRequest::NotInSeries, SeriesStatus::NotInSeries),
-        (
-            SeriesRequest::Unregistered {
-                book_path: PathBuf::from("current/book.md"),
-                collection: "Saga".to_owned(),
-                position: 2,
-            },
-            SeriesStatus::Unregistered,
-        ),
-    ] {
-        let selection = select_series_previous_books(
-            &request,
-            SeriesCandidateSet {
-                candidates: vec![original("previous/book.md", "Saga", 1, 10, "Previous")],
-                issues: Vec::new(),
-            },
-        );
-        assert_eq!(selection.status, status);
-        assert!(selection.selected.is_empty());
-    }
+    let selection = select_series_previous_books(
+        &SeriesRequest::NotInSeries,
+        SeriesCandidateSet {
+            candidates: vec![original("previous/book.md", "Saga", 1, 10, "Previous")],
+            issues: Vec::new(),
+        },
+    );
+    assert_eq!(selection.status, SeriesStatus::NotInSeries);
+    assert!(selection.selected.is_empty());
 }

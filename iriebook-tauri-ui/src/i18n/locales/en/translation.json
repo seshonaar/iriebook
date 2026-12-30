@@ -650,8 +650,7 @@
     "series": {
       "status": {
         "not_in_series": "Not part of a series.",
-        "unregistered": "This edition is unregistered, so previous-books lookup was skipped.",
-        "no_previous_books": "No eligible registered previous book was found.",
+        "no_previous_books": "No earlier eligible book was found in this series.",
         "missing_equivalent": "Earlier books exist, but none in {{language}}.",
         "selected": "Previous books were selected.",
         "incomplete": "Previous-books discovery was incomplete; no previous-books page was generated."

@@ -20,8 +20,9 @@ pub enum SeriesIdentity {
     },
 }
 
-/// A candidate's registration state. Unregistered candidates remain typed so callers can
-/// disclose that they were skipped rather than silently treating them as nonexistent.
+/// A candidate's registration state. Unregistered legacy books still count as originals for
+/// original-book selection; edition selection skips them and reports that fact rather than
+/// silently treating them as nonexistent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SeriesRegistration {
     Registered(SeriesIdentity),
@@ -90,6 +91,8 @@ pub enum SeriesRequest {
         position: u32,
         identity: SeriesIdentity,
     },
+    /// A legacy book with series metadata but no source manifest. It participates as an
+    /// original book.
     Unregistered {
         book_path: PathBuf,
         collection: String,
@@ -152,7 +155,6 @@ impl SeriesSelection {
 pub enum SeriesStatus {
     #[default]
     NotInSeries,
-    Unregistered,
     NoPreviousBooks,
     MissingEquivalent {
         target_language: LanguageTag,

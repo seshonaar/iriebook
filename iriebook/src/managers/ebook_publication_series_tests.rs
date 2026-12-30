@@ -352,7 +352,7 @@ fn incomplete_selection_renders_no_page_and_preserves_issues() {
 }
 
 #[test]
-fn unregistered_current_does_not_scan_or_title_match() {
+fn unregistered_original_selects_and_renders_legacy_previous_books() {
     let temp = TempDir::new().unwrap();
     let current = temp.path().join("current");
     write_book(&current, "Current", Some("Saga"), Some(2));
@@ -360,13 +360,14 @@ fn unregistered_current_does_not_scan_or_title_match() {
     let provider = Arc::new(CountingProvider {
         calls: calls.clone(),
         set: SeriesCandidateSet {
-            candidates: vec![original_candidate(
-                "legacy/book.md",
-                "Saga",
-                1,
-                10,
-                "Legacy Previous",
-            )],
+            candidates: vec![SeriesCandidate {
+                book_path: PathBuf::from("legacy/book.md"),
+                collection: "Saga".to_owned(),
+                position: 1,
+                title: "Legacy Previous".to_owned(),
+                author: "Author".to_owned(),
+                registration: SeriesRegistration::Unregistered,
+            }],
             issues: Vec::new(),
         },
     });
@@ -379,11 +380,17 @@ fn unregistered_current_does_not_scan_or_title_match() {
         true,
     );
 
-    assert_eq!(calls.load(Ordering::SeqCst), 0);
-    assert_eq!(result.previous_books, PreviousBooksOutcome::NotNeeded);
-    assert_eq!(result.series.unwrap().status, SeriesStatus::Unregistered);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(matches!(
+        result.previous_books,
+        PreviousBooksOutcome::Rendered(_)
+    ));
+    let selection = result.series.unwrap();
+    assert_eq!(selection.status, SeriesStatus::Selected);
+    assert_eq!(selection.selected.len(), 1);
+    assert_eq!(selection.selected[0].title, "Legacy Previous");
     let content = fs::read_to_string(output).unwrap();
-    assert!(!content.contains("Legacy Previous"));
+    assert!(content.contains("Legacy Previous"));
 }
 
 #[test]
@@ -464,11 +471,11 @@ fn publishing_disabled_does_not_evaluate_series() {
 }
 
 #[test]
-fn unregistered_candidate_fact_is_preserved_without_a_page() {
+fn unregistered_candidate_fact_is_preserved_for_an_edition_without_a_page() {
     let temp = TempDir::new().unwrap();
     let current = temp.path().join("current");
     write_book(&current, "Current", Some("Saga"), Some(2));
-    register_source(&current);
+    register_edition(&current, "ro");
     let provider = Arc::new(CountingProvider {
         calls: Arc::new(AtomicUsize::new(0)),
         set: SeriesCandidateSet {

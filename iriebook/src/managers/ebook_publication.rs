@@ -616,10 +616,7 @@ impl EbookPublicationManager {
         let request = context.series_request();
         match &request {
             SeriesRequest::NotInSeries => SeriesSelection::terminal(SeriesStatus::NotInSeries),
-            SeriesRequest::Unregistered { .. } => {
-                SeriesSelection::terminal(SeriesStatus::Unregistered)
-            }
-            SeriesRequest::Registered { .. } => {
+            SeriesRequest::Unregistered { .. } | SeriesRequest::Registered { .. } => {
                 select_series_previous_books(&request, self.series_candidate_provider.candidates())
             }
         }

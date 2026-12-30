@@ -325,7 +325,6 @@ pub struct PublicationOutputsView {
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum SeriesStatusView {
     NotInSeries,
-    Unregistered,
     NoPreviousBooks,
     MissingEquivalent { target_language: String },
     Selected,
@@ -710,7 +709,6 @@ pub(crate) fn series_view(selection: &SeriesSelection) -> SeriesDisclosureView {
 fn series_status_view(status: &SeriesStatus) -> SeriesStatusView {
     match status {
         SeriesStatus::NotInSeries => SeriesStatusView::NotInSeries,
-        SeriesStatus::Unregistered => SeriesStatusView::Unregistered,
         SeriesStatus::NoPreviousBooks => SeriesStatusView::NoPreviousBooks,
         SeriesStatus::MissingEquivalent { target_language } => {
             SeriesStatusView::MissingEquivalent {

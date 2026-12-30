@@ -138,10 +138,6 @@ fn series_view_keeps_every_status_and_target_language() {
         SeriesStatusView::NotInSeries
     );
     assert_eq!(
-        series_view(&series(SeriesStatus::Unregistered)).status,
-        SeriesStatusView::Unregistered
-    );
-    assert_eq!(
         series_view(&series(SeriesStatus::NoPreviousBooks)).status,
         SeriesStatusView::NoPreviousBooks
     );
