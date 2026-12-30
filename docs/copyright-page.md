@@ -18,3 +18,6 @@ are not normalized as manuscript lines.
 - Generated lines around the disclaimer — owner, rights notice, identifier,
   revision, and any PDF-only bibliographic block — keep their existing order
   and typography.
+- In the PDF-only bibliographic record block, the catalog number line follows
+  the ISBN line directly at the same indent, with no extra blank space
+  between them.
