@@ -1024,10 +1024,14 @@ function Div(el)
   end
 
   if has_class(el, 'copyright') then
-    local blocks = { pandoc.RawBlock('latex', '\\begin{irieCopyright}') }
+    local blocks = {
+      pandoc.RawBlock('latex', '\\begin{irieCopyright}'),
+      pandoc.RawBlock('latex', '\\begingroup\\setlength{\\parskip}{0.75em}'),
+    }
     for _, block in ipairs(el.content) do
       table.insert(blocks, block)
     end
+    table.insert(blocks, pandoc.RawBlock('latex', '\\endgroup'))
     table.insert(blocks, pandoc.RawBlock('latex', '\\end{irieCopyright}'))
     return blocks
   end
