@@ -41,3 +41,22 @@ fn pdf_header_suppresses_single_line_widows_and_orphans() {
     assert!(include.contains("\\displaywidowpenalty=10000"));
     assert!(include.contains("\\raggedbottom"));
 }
+
+#[test]
+fn pdf_scene_break_keeps_ornament_with_following_text() {
+    let temp_dir = TempDir::new().unwrap();
+    let output_pdf = temp_dir.path().join("book.pdf");
+
+    let include_path = write_pdf_latex_header(
+        &output_pdf,
+        None,
+        &PdfConfig::default(),
+        &PdfTitlePageMetadata::default(),
+    )
+    .unwrap();
+    let include = fs::read_to_string(include_path).unwrap();
+
+    assert!(include.contains("\\usepackage{needspace}"));
+    assert!(include.contains("\\par\\Needspace*{\\dimexpr 5\\baselineskip + 2em\\relax}%"));
+    assert!(include.contains("\\vspace{1em}\\nopagebreak\\par%"));
+}

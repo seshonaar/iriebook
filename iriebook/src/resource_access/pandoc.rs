@@ -413,6 +413,7 @@ fn write_pdf_latex_header(
 \usepackage{{geometry}}
 \usepackage{{fontspec}}
 \usepackage{{etoolbox}}
+\usepackage{{needspace}}
 \usepackage{{indentfirst}}
 \usepackage{{scrlayer-scrpage}}
 \usepackage{{eso-pic}}
@@ -500,9 +501,10 @@ fn write_pdf_latex_header(
   {{\par\end{{center}}\vspace{{2em}}}}
 
 \newcommand{{\irieSceneBreak}}[1]{{%
-  \par\vspace{{1em}}%
+  \par\Needspace*{{\dimexpr 5\baselineskip + 2em\relax}}%
+  \vspace{{1em}}%
   \begin{{center}}{{\iriesymbolfont\Large \ifstrempty{{#1}}{{❦}}{{#1}}}}\end{{center}}%
-  \vspace{{1em}}\par%
+  \vspace{{1em}}\nopagebreak\par%
 }}
 
 \newenvironment{{irieDedication}}
