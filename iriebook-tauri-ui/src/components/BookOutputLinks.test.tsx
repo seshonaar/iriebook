@@ -2,6 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BookOutputLink } from "../bindings";
+import en from "../i18n/locales/en";
 import { BookOutputLinks } from "./BookOutputLinks";
 
 function output(overrides: Partial<BookOutputLink>): BookOutputLink {
@@ -68,6 +69,29 @@ describe("BookOutputLinks", () => {
     expect(link).toHaveAttribute("data-output-status", "unknown");
     expect(screen.getByTestId("book-output-unknown-icon")).toBeInTheDocument();
     expect(link.getAttribute("title")).toContain("metadata.outputs.unknown");
+  });
+
+  it("defines every output tooltip key under the metadata namespace", () => {
+    const outputs = en.metadata.outputs;
+    expect(outputs.fresh).toBeTruthy();
+    expect(outputs.outdated).toBeTruthy();
+    expect(outputs.unknown).toBeTruthy();
+    expect(outputs.builtAt).toContain("{{time}}");
+    for (const reason of [
+      "manuscript_changed",
+      "metadata_changed",
+      "cover_changed",
+      "cover_embedding_changed",
+      "content_images_changed",
+      "book_config_changed",
+      "copyright_changed",
+      "pdf_profile_changed",
+      "generator_changed",
+      "output_changed",
+    ] as const) {
+      expect(outputs.reasons[reason]).toBeTruthy();
+    }
+    expect("outputs" in en.metadata.display).toBe(false);
   });
 
   it("opens the selected output and renders nothing when empty", async () => {
