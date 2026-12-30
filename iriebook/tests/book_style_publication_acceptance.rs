@@ -16,6 +16,8 @@ use iriebook::resource_access::{
     archive::ZipArchiver, calibre::CalibreConverter, git::GitClient, publication_context,
     series_catalog::WorkspaceSeriesCandidateProvider,
 };
+use iriebook::utilities::series::{SeriesFact, SeriesStatus};
+use iriebook::utilities::translation::{EditionManifest, SourceId};
 use iriebook::utilities::types::PublicationOptions;
 use std::fs;
 use std::io::Read;
@@ -155,6 +157,205 @@ After the bare marker.
 \\#***#
 After the explicit custom break.
 ";
+
+fn write_series_book(directory: &Path, metadata: &str, manuscript: &str) {
+    fs::create_dir_all(directory).unwrap();
+    fs::write(directory.join("metadata.yaml"), metadata).unwrap();
+    fs::write(directory.join("book.md"), manuscript).unwrap();
+}
+
+fn register_edition(directory: &Path, target_language: &str) {
+    let mut edition = EditionManifest::new(
+        SourceId::new(),
+        &format!("Edition {target_language}"),
+        "en",
+        target_language,
+    )
+    .unwrap();
+    edition.manuscript = "book.md".into();
+    TranslationStore::create_edition(directory, &edition).unwrap();
+}
+
+#[test]
+fn legacy_unregistered_books_still_render_the_previous_books_page() {
+    let root = TempDir::new().unwrap();
+    let earlier = root.path().join("earlier");
+    write_series_book(
+        &earlier,
+        "---\ntitle: Earlier Volume\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 1\nlanguage: ro-RO\n---\n",
+        "# Earlier Volume\n\nEarlier prose.\n",
+    );
+
+    let current = root.path().join("current");
+    write_series_book(
+        &current,
+        "---\ntitle: Legacy Volume\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 2\nlanguage: ro-RO\n---\n",
+        "## Chapter 1\n\nCurrent prose.\n",
+    );
+    let book = current.join("book.md");
+
+    let result = publish(root.path(), &book, true, false);
+    assert!(matches!(
+        result.previous_books,
+        PreviousBooksOutcome::Rendered(_)
+    ));
+    let selection = result.series.expect("series selection");
+    assert_eq!(selection.status, SeriesStatus::Selected);
+    assert_eq!(selection.selected.len(), 1);
+    assert_eq!(selection.selected[0].title, "Earlier Volume");
+    assert!(selection.facts.is_empty());
+
+    let fixed = fs::read_to_string(root.path().join("current/irie/fixed.md")).unwrap();
+    assert!(fixed.contains("Earlier Volume"), "{fixed}");
+    assert!(fixed.contains("Cartea anterioară"), "{fixed}");
+
+    let epub = result.epub_output_path.expect("expected EPUB");
+    let entries = read_epub(&epub);
+    let previous = epub_text_documents(&entries)
+        .into_iter()
+        .find(|(_, content)| content.contains("Earlier Volume"))
+        .expect("EPUB previous-books page for legacy volumes");
+    assert!(previous.1.contains("Cartea anterioară"), "{}", previous.1);
+}
+
+#[test]
+fn original_book_selects_registered_and_legacy_earlier_originals_but_not_translated_editions() {
+    let root = TempDir::new().unwrap();
+    write_series_book(
+        &root.path().join("legacy-one"),
+        "---\ntitle: Legacy Earlier\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 1\nlanguage: ro-RO\n---\n",
+        "# Legacy Earlier\n\nLegacy prose.\n",
+    );
+
+    let registered = root.path().join("registered-two");
+    write_series_book(
+        &registered,
+        "---\ntitle: Registered Earlier\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 2\nlanguage: ro-RO\n---\n",
+        "# Registered Earlier\n\nRegistered prose.\n",
+    );
+    TranslationStore::initialize_source(&registered.join("book.md")).unwrap();
+
+    let translated = root.path().join("translated-three");
+    write_series_book(
+        &translated,
+        "---\ntitle: Translated Earlier\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 3\nlanguage: en-US\n---\n",
+        "# Translated Earlier\n\nTranslated prose.\n",
+    );
+    register_edition(&translated, "en");
+
+    let current = root.path().join("current");
+    write_series_book(
+        &current,
+        "---\ntitle: Current Original\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 4\nlanguage: ro-RO\n---\n",
+        "## Chapter 1\n\nCurrent prose.\n",
+    );
+    TranslationStore::initialize_source(&current.join("book.md")).unwrap();
+    let book = current.join("book.md");
+
+    let result = publish(root.path(), &book, false, false);
+    assert!(matches!(
+        result.previous_books,
+        PreviousBooksOutcome::Rendered(_)
+    ));
+    let selection = result.series.expect("series selection");
+    assert_eq!(selection.status, SeriesStatus::Selected);
+    let titles: Vec<&str> = selection
+        .selected
+        .iter()
+        .map(|candidate| candidate.title.as_str())
+        .collect();
+    assert_eq!(titles, vec!["Legacy Earlier", "Registered Earlier"]);
+    assert!(selection.facts.is_empty());
+
+    let fixed = fs::read_to_string(root.path().join("current/irie/fixed.md")).unwrap();
+    assert!(fixed.contains("Legacy Earlier"), "{fixed}");
+    assert!(fixed.contains("Registered Earlier"), "{fixed}");
+    assert!(!fixed.contains("Translated Earlier"), "{fixed}");
+}
+
+#[test]
+fn translated_edition_selects_only_same_language_registered_editions_and_reports_skipped_legacy_candidate()
+ {
+    let root = TempDir::new().unwrap();
+    write_series_book(
+        &root.path().join("legacy-one"),
+        "---\ntitle: Legacy Earlier\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 1\nlanguage: ro-RO\n---\n",
+        "# Legacy Earlier\n\nLegacy prose.\n",
+    );
+
+    let original = root.path().join("original-two");
+    write_series_book(
+        &original,
+        "---\ntitle: Original Earlier\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 2\nlanguage: ro-RO\n---\n",
+        "# Original Earlier\n\nOriginal prose.\n",
+    );
+    TranslationStore::initialize_source(&original.join("book.md")).unwrap();
+
+    let english = root.path().join("english-three");
+    write_series_book(
+        &english,
+        "---\ntitle: English Match\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 3\nlanguage: en-US\n---\n",
+        "# English Match\n\nEnglish prose.\n",
+    );
+    register_edition(&english, "en");
+
+    let romanian = root.path().join("romanian-four");
+    write_series_book(
+        &romanian,
+        "---\ntitle: Romanian Match\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 4\nlanguage: ro-RO\n---\n",
+        "# Romanian Match\n\nRomanian prose.\n",
+    );
+    register_edition(&romanian, "ro");
+
+    let current = root.path().join("current");
+    write_series_book(
+        &current,
+        "---\ntitle: Current Romanian Edition\nauthor: Synthetic Author\nbelongs-to-collection: Synthetic Saga\ngroup-position: 5\nlanguage: ro-RO\n---\n",
+        "## Chapter 1\n\nCurrent edition prose.\n",
+    );
+    register_edition(&current, "ro");
+    let book = current.join("book.md");
+
+    let result = publish(root.path(), &book, false, false);
+    assert!(matches!(
+        result.previous_books,
+        PreviousBooksOutcome::Rendered(_)
+    ));
+    let selection = result.series.expect("series selection");
+    assert_eq!(selection.status, SeriesStatus::Selected);
+    let titles: Vec<&str> = selection
+        .selected
+        .iter()
+        .map(|candidate| candidate.title.as_str())
+        .collect();
+    assert_eq!(titles, vec!["Romanian Match"]);
+    assert_eq!(
+        selection.facts,
+        vec![SeriesFact::UnregisteredCandidatesSkipped { count: 1 }]
+    );
+
+    let fixed = fs::read_to_string(root.path().join("current/irie/fixed.md")).unwrap();
+    assert!(fixed.contains("Romanian Match"), "{fixed}");
+    assert!(!fixed.contains("Legacy Earlier"), "{fixed}");
+    assert!(!fixed.contains("Original Earlier"), "{fixed}");
+    assert!(!fixed.contains("English Match"), "{fixed}");
+}
+
+#[test]
+fn book_style_contract_documents_legacy_previous_books_selection() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../docs/book-style-options.md");
+    let docs = fs::read_to_string(path).expect("read docs/book-style-options.md");
+    let collapsed = docs.split_whitespace().collect::<Vec<_>>().join(" ");
+    for expected in [
+        "Disabling the section skips page generation even when earlier books exist.",
+        "Earlier original books without a translation source manifest still count as originals; a translated edition compares only earlier registered editions in the same target language.",
+    ] {
+        assert!(
+            collapsed.contains(expected),
+            "docs/book-style-options.md must document {expected:?}"
+        );
+    }
+}
 
 #[test]
 fn custom_star_scene_break_and_previous_books_heading_reach_real_epub_and_pdf() {
