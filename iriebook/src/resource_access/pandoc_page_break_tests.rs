@@ -42,7 +42,7 @@ const PAGE_BREAK_RESTORE: &str = r"\makeatletter\let\fps@figure\irieSavedFpsFigu
 #[test]
 fn page_break_figure_keeps_caption_and_breaks_before_and_after() {
     let latex = render_latex(
-        "Before.\n\n![The old city](images/map.png){width=60% .page-break}\n\nAfter.\n",
+        "Before.\n\n![The old city](images/map.png){width=60% .page-break .printable-area}\n\nAfter.\n",
     );
 
     assert_in_order(
@@ -64,8 +64,9 @@ fn page_break_figure_keeps_caption_and_breaks_before_and_after() {
 
 #[test]
 fn page_break_inline_image_splits_surrounding_text() {
-    let latex =
-        render_latex("Before text ![Map](images/map.png){width=50% .page-break} after text.\n");
+    let latex = render_latex(
+        "Before text ![Map](images/map.png){width=50% .page-break .printable-area} after text.\n",
+    );
 
     assert!(!latex.contains(r"\caption"));
     assert_in_order(
@@ -84,7 +85,7 @@ fn page_break_inline_image_splits_surrounding_text() {
 
 #[test]
 fn page_break_image_without_description_gets_no_caption() {
-    let latex = render_latex("![](images/map.png){width=60% .page-break}\n");
+    let latex = render_latex("![](images/map.png){width=60% .page-break .printable-area}\n");
 
     assert!(!latex.contains(r"\caption"));
     assert_in_order(
@@ -101,14 +102,15 @@ fn page_break_image_without_description_gets_no_caption() {
 
 #[test]
 fn page_break_figure_respects_explicit_dimensions_and_default_bounded_fit() {
-    let explicit = render_latex("![Map](images/map.png){width=60% height=2in .page-break}\n");
+    let explicit =
+        render_latex("![Map](images/map.png){width=60% height=2in .page-break .printable-area}\n");
     assert!(
         explicit.contains(
             r"\includegraphics[width=0.6\linewidth,height=2in,alt={Map}]{images/map.png}"
         )
     );
 
-    let default_fit = render_latex("![Big map](images/big.png){.page-break}\n");
+    let default_fit = render_latex("![Big map](images/big.png){.page-break .printable-area}\n");
     assert!(
         default_fit.contains(r"\includegraphics[keepaspectratio,alt={Big map}]{images/big.png}")
     );
@@ -145,7 +147,7 @@ const ANCHOR_CAPTION_RESTORE: &str = r"\let\cap@left\irieSavedCapLeft\let\cap@ri
 
 fn render_anchored_figure(anchor: &str) -> String {
     render_latex(&format!(
-        "Before.\n\n![The old city](images/map.png){{width=60% anchor={anchor} .page-break}}\n\nAfter.\n"
+        "Before.\n\n![The old city](images/map.png){{width=60% anchor={anchor} .page-break .printable-area}}\n\nAfter.\n"
     ))
 }
 
@@ -248,7 +250,7 @@ fn page_break_anchor_grid_selects_horizontal_and_vertical_placement() {
 #[test]
 fn page_break_inline_image_uses_its_anchor_and_restores_float_page() {
     let latex = render_latex(
-        "Before text ![Map](images/map.png){width=50% anchor=bottom-right .page-break} after text.\n",
+        "Before text ![Map](images/map.png){width=50% anchor=bottom-right .page-break .printable-area} after text.\n",
     );
 
     let setup = format!(r"\makeatletter{ANCHOR_FLOAT_SAVE}{ANCHOR_BOTTOM_GLUE}\makeatother");
@@ -272,7 +274,7 @@ fn page_break_inline_image_uses_its_anchor_and_restores_float_page() {
 #[test]
 fn slot_page_after_dedication_replaces_the_dedication_blank_page() {
     let latex = render_latex(
-        "# {.dedication-page .unnumbered .unlisted}\n\n<div class=\"dedication\"><p><em>For family</em></p></div>\n\n# {.content-image-page .unnumbered .unlisted}\n\n<!-- IRIE_CONTENT_IMAGE_SLOT: after-dedication -->\n\n![After](images/after.png){width=60% .page-break}\n\n# Chapter 1\n\nBody.\n",
+        "# {.dedication-page .unnumbered .unlisted}\n\n<div class=\"dedication\"><p><em>For family</em></p></div>\n\n# {.content-image-page .unnumbered .unlisted}\n\n<!-- IRIE_CONTENT_IMAGE_SLOT: after-dedication -->\n\n![After](images/after.png){width=60% .page-break .printable-area}\n\n# Chapter 1\n\nBody.\n",
     );
 
     assert!(!latex.contains("IRIE_CONTENT_IMAGE_SLOT"), "{latex}");
@@ -297,7 +299,7 @@ fn slot_page_after_dedication_replaces_the_dedication_blank_page() {
 #[test]
 fn slot_page_before_chapter_forces_even_image_and_recto_chapter() {
     let latex = render_latex(
-        "# {.content-image-page .unnumbered .unlisted}\n\n<!-- IRIE_CONTENT_IMAGE_SLOT: before-chapter -->\n\n![](images/before.png){width=50% anchor=bottom-right .page-break}\n\n# Chapter 1\n\nBody.\n",
+        "# {.content-image-page .unnumbered .unlisted}\n\n<!-- IRIE_CONTENT_IMAGE_SLOT: before-chapter -->\n\n![](images/before.png){width=50% anchor=bottom-right .page-break .printable-area}\n\n# Chapter 1\n\nBody.\n",
     );
 
     assert!(!latex.contains("IRIE_CONTENT_IMAGE_SLOT"), "{latex}");
@@ -341,6 +343,36 @@ const FULL_PAGE_BOX_FINISH: &str = r"\end{lrbox}";
 const FULL_PAGE_BOX_GLOBAL_COPY: &str =
     r"\global\setbox\irieFullPageImageBox\copy\irieFullPageTempBox";
 const FULL_PAGE_PAGE_STYLE_SETUP: &str = r"\begingroup\pagestyle{empty}\thispagestyle{empty}";
+
+#[test]
+fn page_break_without_container_class_defaults_to_full_page_crop() {
+    let latex = render_latex(
+        "Before.\n\n![The old city](images/map.png){width=60% .page-break}\n\nAfter.\n",
+    );
+
+    assert!(!latex.contains(r"\caption"), "{latex}");
+    assert!(!latex.contains("printable-area"), "{latex}");
+    assert!(!latex.contains("full-page"), "{latex}");
+    assert!(!latex.contains("fps@figure"), "{latex}");
+    assert_in_order(
+        &latex,
+        &[
+            "Before.",
+            r"\clearpage",
+            FULL_PAGE_SETUP_PREFIX,
+            r"\irieFullPageFitfalse\let\pandocbounded\irieFullPageBounded",
+            r"\begin{lrbox}{\irieFullPageTempBox}",
+            r"\includegraphics[width=0.6\linewidth,height=\textheight,keepaspectratio,alt={The old city}]{images/map.png}",
+            FULL_PAGE_BOX_FINISH,
+            FULL_PAGE_BOX_GLOBAL_COPY,
+            r"\endgroup",
+            FULL_PAGE_PAGE_STYLE_SETUP,
+            r"\irieFullPageOverlay",
+            r"\null\clearpage\endgroup",
+            "After.",
+        ],
+    );
+}
 
 #[test]
 fn full_page_figure_defaults_to_crop_suppresses_caption_and_uses_physical_page() {

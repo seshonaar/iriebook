@@ -1697,18 +1697,20 @@ export type ContentImageImportOutcome = { status: "needs_decisions"; conflicts: 
  *
  * Blank optional fields are absent after normalization. The settings are
  * sparse: an entry with no description, dimensions, or page break is omitted
- * from the book manifest. An anchor is stored only with a page break and is
- * omitted for the default center anchor. Full-physical-page layout requires a
- * page break and always centers the image; its fill choice is stored only
- * when it differs from the default crop.
+ * from the book manifest. An anchor is stored only with a printable-area page
+ * break and is omitted for the default center anchor. Full-physical-page layout
+ * is the default container, requires a page break when selected explicitly,
+ * and always centers the image; its fill choice is stored only when it differs
+ * from the default crop.
  */
 export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; anchor: ContentImageAnchor | null; page_break: boolean; page_container: ContentImagePageContainer; page_fill: ContentImagePageFill | null; placement: ContentImagePlacement | null }
 /**
  * PDF layout container for a `.page-break` image.
  *
- * `printable-area` keeps the image inside the book's printable text area.
- * `full-page` renders the image alone across the physical paper sheet with no
- * margins, running headers, footers, printed page number, or caption.
+ * `full-page` is the default and renders the image alone across the physical
+ * paper sheet with no margins, running headers, footers, printed page number,
+ * or caption. `printable-area` keeps the image inside the book's printable text
+ * area.
  */
 export type ContentImagePageContainer = "printable-area" | "full-page"
 /**

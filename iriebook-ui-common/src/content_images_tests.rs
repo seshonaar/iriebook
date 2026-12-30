@@ -1,6 +1,8 @@
 use super::*;
 use image::{Rgb, RgbImage};
-use iriebook::utilities::content_image_layout::{ContentImageAnchor, ContentImagePlacement};
+use iriebook::utilities::content_image_layout::{
+    ContentImageAnchor, ContentImagePageContainer, ContentImagePlacement,
+};
 use tempfile::TempDir;
 
 fn write_png(path: &Path, width: u32, height: u32) {
@@ -717,6 +719,7 @@ fn anchored_layout_settings(anchor: ContentImageAnchor) -> ContentImageLayoutSet
         height: None,
         anchor: Some(anchor),
         page_break: true,
+        page_container: ContentImagePageContainer::PrintableArea,
         placement: None,
         ..ContentImageLayoutSettings::default()
     }
@@ -750,7 +753,7 @@ fn catalog_applies_manifest_layout_to_configured_syntax() {
     );
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break .full-page}"
     );
     let other = image_path(&state, "images/other.png");
     assert_eq!(other.layout, ContentImageLayoutSettings::default());
@@ -781,7 +784,7 @@ fn save_layout_persists_sparse_entries_and_clears_empty_manifest() {
     );
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break .full-page}"
     );
     let yaml = fs::read_to_string(&manifest_path).unwrap();
     assert!(yaml.contains("version: 1"));
@@ -843,7 +846,7 @@ fn anchored_layout_persists_and_follows_rename() {
     );
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | Map]{width=60% anchor=top-left .page-break}"
+        "[IMAGE: images/map.png | Map]{width=60% anchor=top-left .page-break .printable-area}"
     );
     let yaml = fs::read_to_string(&manifest_path).unwrap();
     assert!(yaml.contains("anchor: top-left"), "{yaml}");
@@ -856,7 +859,7 @@ fn anchored_layout_persists_and_follows_rename() {
     );
     assert_eq!(
         renamed.syntax,
-        "[IMAGE: images/renamed.png | Map]{width=60% anchor=top-left .page-break}"
+        "[IMAGE: images/renamed.png | Map]{width=60% anchor=top-left .page-break .printable-area}"
     );
     let entries = content_image_store::load_layout_manifest(&book_path).unwrap();
     assert!(!entries.contains_key("images/map.png"));
@@ -971,7 +974,7 @@ fn replace_and_import_overwrite_keep_existing_layout_settings() {
     );
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break .full-page}"
     );
 
     let overwrite = sources.path().join("map.png");
@@ -993,7 +996,7 @@ fn replace_and_import_overwrite_keep_existing_layout_settings() {
     );
     assert_eq!(
         map.syntax,
-        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | Map]{width=60% height=2in .page-break .full-page}"
     );
 }
 
@@ -1030,7 +1033,7 @@ fn rename_moves_manifest_key_with_nested_path_and_leaves_unconfigured_manifest_a
     );
     assert_eq!(
         portrait.syntax,
-        "[IMAGE: images/nested/portrait.png | Photo]{width=50% .page-break}"
+        "[IMAGE: images/nested/portrait.png | Photo]{width=50% .page-break .full-page}"
     );
     assert!(
         state
@@ -1221,7 +1224,10 @@ fn saves_and_moves_manifest_owned_page_placements() {
         after.layout.placement,
         Some(ContentImagePlacement::AfterDedication)
     );
-    assert_eq!(after.syntax, "[IMAGE: images/after.png]{.page-break}");
+    assert_eq!(
+        after.syntax,
+        "[IMAGE: images/after.png]{.page-break .full-page}"
+    );
 
     let state = content_images_save_layout(
         &book_path,

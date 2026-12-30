@@ -52,7 +52,7 @@
     "pageContainerLabel": "Page container",
     "pageContainerPrintable": "Printable area",
     "pageContainerFull": "Full physical page",
-    "pageContainerHint": "Choose whether the isolated PDF page keeps the book margins or uses the whole physical sheet.",
+    "pageContainerHint": "Full physical page is the default and uses the whole sheet; Printable area keeps the book margins.",
     "pageFillLabel": "Page fill",
     "pageFillCrop": "Crop to fill page",
     "pageFillFit": "Fit inside page",

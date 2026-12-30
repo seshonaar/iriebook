@@ -708,6 +708,7 @@ end
 local content_image_page_break_class = 'page-break'
 local content_image_full_page_class = 'full-page'
 local content_image_full_page_fit_class = 'full-page-fit'
+local content_image_printable_area_class = 'printable-area'
 local page_break_figure_placement = '\\let\\irieSavedFpsFigure\\fps@figure\\def\\fps@figure{p}'
 local page_break_figure_restore = '\\let\\fps@figure\\irieSavedFpsFigure'
 local page_break_float_save = '\\let\\irieSavedFptop\\@fptop\\let\\irieSavedFpbot\\@fpbot'
@@ -729,7 +730,7 @@ local function is_page_break_image(inline)
 end
 
 local function has_full_page_layout(image)
-  return is_page_break_image(image) and has_class(image, content_image_full_page_class)
+  return is_page_break_image(image) and not has_class(image, content_image_printable_area_class)
 end
 
 local function has_full_page_fit(image)
@@ -742,7 +743,8 @@ local function strip_page_break_layout(image)
   for _, value in ipairs(cleaned.classes or {}) do
     if value ~= content_image_page_break_class
       and value ~= content_image_full_page_class
-      and value ~= content_image_full_page_fit_class then
+      and value ~= content_image_full_page_fit_class
+      and value ~= content_image_printable_area_class then
       classes:insert(value)
     end
   end

@@ -64,7 +64,7 @@ export function ContentImageAttributesDialog({
   const [anchor, setAnchor] = useState<ContentImageAnchor>("center");
   const [pageBreak, setPageBreak] = useState(false);
   const [pageContainer, setPageContainer] =
-    useState<ContentImagePageContainer>("printable-area");
+    useState<ContentImagePageContainer>("full-page");
   const [pageFill, setPageFill] = useState<ContentImagePageFill>("crop");
   const [placementKind, setPlacementKind] = useState<PlacementKind>("none");
   const [placementChapterOrdinal, setPlacementChapterOrdinal] = useState<number | null>(null);
@@ -77,7 +77,7 @@ export function ContentImageAttributesDialog({
     setHeight(initialSettings?.height ?? "");
     setAnchor(initialSettings?.anchor ?? "center");
     setPageBreak(initialSettings?.page_break ?? false);
-    setPageContainer(initialSettings?.page_container ?? "printable-area");
+    setPageContainer(initialSettings?.page_container ?? "full-page");
     setPageFill(initialSettings?.page_fill ?? "crop");
     setPlacementKind(placement?.slot ?? "none");
     setPlacementChapterOrdinal(
@@ -103,6 +103,7 @@ export function ContentImageAttributesDialog({
       }}
     >
       <DialogContent
+        className="max-h-[85vh] overflow-y-auto"
         data-testid="content-image-attributes-dialog"
         data-image={imagePath}
       >
@@ -132,13 +133,14 @@ export function ContentImageAttributesDialog({
               }
             }
             const fullPage = pageBreak && pageContainer === "full-page";
+            const printable = pageBreak && pageContainer === "printable-area";
             onSubmit({
               description,
               width,
               height,
-              anchor: fullPage ? "center" : anchor,
+              anchor: printable ? anchor : "center",
               page_break: pageBreak,
-              page_container: fullPage ? "full-page" : "printable-area",
+              page_container: printable ? "printable-area" : "full-page",
               page_fill: fullPage ? pageFill : null,
               placement,
             });
@@ -215,7 +217,7 @@ export function ContentImageAttributesDialog({
                   setPageBreak(checked);
                   if (!checked) {
                     setAnchor("center");
-                    setPageContainer("printable-area");
+                    setPageContainer("full-page");
                     setPageFill("crop");
                     setPlacementKind("none");
                   }

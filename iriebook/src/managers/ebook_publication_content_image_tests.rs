@@ -136,14 +136,14 @@ fn injects_manifest_placed_images_after_dedication_and_before_chapters() {
     assert!(result.validation_passed, "{:?}", result.validation_error);
     let text = fs::read_to_string(&output).unwrap();
     let after_image = text
-        .find("![](images/after.png){.page-break}")
+        .find("![](images/after.png){.page-break .full-page}")
         .expect("after dedication image");
     let prologue_image = text
-        .find("![](images/prologue.png){.page-break}")
+        .find("![](images/prologue.png){.page-break .full-page}")
         .expect("before prologue image");
     let prologue_heading = text.find("# Prologue").unwrap();
     let chapter_image = text
-        .find("![](images/chapter.png){.page-break}")
+        .find("![](images/chapter.png){.page-break .full-page}")
         .expect("before chapter image");
     let chapter_heading = text.find("# Chapter 1").unwrap();
     assert_eq!(

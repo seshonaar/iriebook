@@ -92,6 +92,7 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
         height: height.map(str::to_string),
         anchor: None,
         page_break,
+        page_container: ContentImagePageContainer::PrintableArea,
         placement: None,
         ..ContentImageLayoutSettings::default()
     };
@@ -101,6 +102,7 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
         height: Some("2in".to_string()),
         anchor: Some(anchor),
         page_break: true,
+        page_container: ContentImagePageContainer::PrintableArea,
         placement: None,
         ..ContentImageLayoutSettings::default()
     };
@@ -110,7 +112,7 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
             "images/map.png",
             &layout(Some("The old city"), Some("60%"), Some("2in"), true)
         ),
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break .printable-area}"
     );
     assert_eq!(
         format_configured_image_directive(
@@ -128,7 +130,7 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
     );
     assert_eq!(
         format_configured_image_directive("images/map.png", &layout(None, None, None, true)),
-        "[IMAGE: images/map.png]{.page-break}"
+        "[IMAGE: images/map.png]{.page-break .printable-area}"
     );
     assert_eq!(
         format_configured_image_directive("images/map.png", &ContentImageLayoutSettings::default()),
@@ -136,18 +138,18 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
     );
     assert_eq!(
         format_configured_image_directive("images/map.png", &anchored(ContentImageAnchor::TopLeft)),
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break .printable-area}"
     );
     assert_eq!(
         format_configured_image_directive(
             "images/map.png",
             &anchored(ContentImageAnchor::BottomRight)
         ),
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=bottom-right .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=bottom-right .page-break .printable-area}"
     );
     assert_eq!(
         format_configured_image_directive("images/map.png", &anchored(ContentImageAnchor::Center)),
-        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break}"
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break .printable-area}"
     );
     assert_eq!(
         format_configured_image_directive(
@@ -226,6 +228,7 @@ fn formats_manifest_placed_images_as_canonical_markdown() {
             height: None,
             anchor: Some(anchor),
             page_break: true,
+            page_container: ContentImagePageContainer::PrintableArea,
             placement: Some(
                 crate::utilities::content_image_layout::ContentImagePlacement::AfterDedication,
             ),
@@ -242,13 +245,13 @@ fn formats_manifest_placed_images_as_canonical_markdown() {
                 ContentImageAnchor::TopLeft
             )
         ),
-        "![The \\[old\\] city](images/map.png){width=60% anchor=top-left .page-break}"
+        "![The \\[old\\] city](images/map.png){width=60% anchor=top-left .page-break .printable-area}"
     );
     assert_eq!(
         format_content_image_markdown(
             "images/old city.png",
             &layout(None, None, ContentImageAnchor::Center)
         ),
-        "![](<images/old city.png>){.page-break}"
+        "![](<images/old city.png>){.page-break .printable-area}"
     );
 }

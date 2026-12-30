@@ -1,5 +1,5 @@
 use super::*;
-use crate::utilities::content_image_layout::ContentImagePlacement;
+use crate::utilities::content_image_layout::{ContentImagePageContainer, ContentImagePlacement};
 
 fn settings(placement: ContentImagePlacement, with_page_break: bool) -> ContentImageLayoutSettings {
     ContentImageLayoutSettings {
@@ -42,6 +42,7 @@ fn injects_manifest_placed_images_at_their_semantic_slots() {
                 description: Some("After dedication".to_string()),
                 width: Some("60%".to_string()),
                 anchor: Some(crate::utilities::content_image_layout::ContentImageAnchor::TopLeft),
+                page_container: ContentImagePageContainer::PrintableArea,
                 ..settings(ContentImagePlacement::AfterDedication, true)
             },
         ),
@@ -73,14 +74,14 @@ fn injects_manifest_placed_images_at_their_semantic_slots() {
         .find("# {.content-image-page .unnumbered .unlisted}")
         .unwrap();
     let after_image = transformed
-        .find("![After dedication](images/after.png){width=60% anchor=top-left .page-break}")
+        .find("![After dedication](images/after.png){width=60% anchor=top-left .page-break .printable-area}")
         .unwrap();
     let prologue_image = transformed
-        .find("![](images/prologue.png){.page-break}")
+        .find("![](images/prologue.png){.page-break .full-page}")
         .unwrap();
     let prologue_heading = transformed.find("# Prologue").unwrap();
     let chapter_image = transformed
-        .find("![](<images/chapter one.png>){.page-break}")
+        .find("![](<images/chapter one.png>){.page-break .full-page}")
         .unwrap();
     let chapter_heading = transformed.find("# Chapter 1").unwrap();
 

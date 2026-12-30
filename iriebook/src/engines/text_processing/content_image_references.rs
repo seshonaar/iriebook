@@ -9,8 +9,8 @@ use crate::engines::text_processing::image_references::referenced_local_targets;
 use crate::engines::traits::{ContentImageReferenceEngine, GoogleDocsImageDirectiveEngine};
 use crate::utilities::content_image_layout::{
     CONTENT_IMAGE_FULL_PAGE_CLASS, CONTENT_IMAGE_FULL_PAGE_FIT_CLASS,
-    CONTENT_IMAGE_PAGE_BREAK_CLASS, ContentImageAnchor, ContentImageLayoutSettings,
-    ContentImagePageContainer, ContentImagePageFill,
+    CONTENT_IMAGE_PAGE_BREAK_CLASS, CONTENT_IMAGE_PRINTABLE_AREA_CLASS, ContentImageAnchor,
+    ContentImageLayoutSettings, ContentImagePageContainer, ContentImagePageFill,
 };
 use crate::utilities::error::IrieBookError;
 
@@ -48,7 +48,7 @@ fn layout_attributes(layout: &ContentImageLayoutSettings) -> Vec<String> {
         attributes.push(format!("height={height}"));
     }
     if layout.page_break {
-        if layout.page_container != ContentImagePageContainer::FullPage
+        if layout.page_container == ContentImagePageContainer::PrintableArea
             && let Some(anchor) = layout
                 .anchor
                 .filter(|anchor| *anchor != ContentImageAnchor::Center)
@@ -61,6 +61,8 @@ fn layout_attributes(layout: &ContentImageLayoutSettings) -> Vec<String> {
             if layout.page_fill == Some(ContentImagePageFill::Fit) {
                 attributes.push(format!(".{CONTENT_IMAGE_FULL_PAGE_FIT_CLASS}"));
             }
+        } else {
+            attributes.push(format!(".{CONTENT_IMAGE_PRINTABLE_AREA_CLASS}"));
         }
     }
     attributes
