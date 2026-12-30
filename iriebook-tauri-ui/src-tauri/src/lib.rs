@@ -161,6 +161,7 @@ fn bindings_builder() -> tauri_specta::Builder<tauri::Wry> {
             translations::get_book_list_view,
             translations::reconcile_book_collection,
             translations::restore_book_collection,
+            translations::toggle_book_pin,
             translations::create_translation_edition,
             // Edition publication: readiness, explicit consent, preview and recovery
             publication::publication_view,

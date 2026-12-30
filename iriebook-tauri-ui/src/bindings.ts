@@ -510,8 +510,16 @@ async getBookListView(books: BookInfo[], filter: string) : Promise<Result<BookLi
 async reconcileBookCollection(previous: BookInfo[], incoming: BookInfo[], viewedIndex: number | null) : Promise<ReconciledBooks> {
     return await TAURI_INVOKE("reconcile_book_collection", { previous, incoming, viewedIndex });
 },
-async restoreBookCollection(books: BookInfo[], selectedPaths: string[]) : Promise<ReconciledBooks> {
-    return await TAURI_INVOKE("restore_book_collection", { books, selectedPaths });
+async restoreBookCollection(books: BookInfo[], selectedPaths: string[], pinnedPaths: string[]) : Promise<ReconciledBooks> {
+    return await TAURI_INVOKE("restore_book_collection", { books, selectedPaths, pinnedPaths });
+},
+async toggleBookPin(books: BookInfo[], viewedIndex: number | null, bookPath: string) : Promise<Result<ReconciledBooks, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("toggle_book_pin", { books, viewedIndex, bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
 },
 async createTranslationEdition(sourcePath: string, request: EditionCreationRequest) : Promise<Result<EditionCreationResult, string>> {
     try {
@@ -1560,7 +1568,7 @@ export type BookIdentity = { type: "original"; source_id: string | null; issues:
 /**
  * Information about a book file
  */
-export type BookInfo = { identity?: BookIdentity; path: BookPath; display_name: string; selected: boolean; cover_image_path: string | null; metadata: BookMetadata | null; google_docs_sync_info: GoogleDocsSyncInfo | null;
+export type BookInfo = { identity?: BookIdentity; path: BookPath; display_name: string; selected: boolean; pinned?: boolean; cover_image_path: string | null; metadata: BookMetadata | null; google_docs_sync_info: GoogleDocsSyncInfo | null;
 /**
  * List of changed files (relative to book folder) with uncommitted git changes
  */
@@ -2388,6 +2396,10 @@ folder_path: FolderPath;
  * Paths of books that were selected
  */
 selected_book_paths: BookPath[];
+/**
+ * Paths of books pinned to the top of the book list
+ */
+pinned_book_paths?: BookPath[];
 /**
  * Whether "Current Book" mode is enabled (actions apply to viewed book only)
  * Defaults to true for backward compatibility with existing session files

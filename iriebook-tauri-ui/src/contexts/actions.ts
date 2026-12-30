@@ -29,9 +29,19 @@ export const setBooks = (books: BookInfo[], openPath?: string) => ({
   openPath,
 });
 
-export const restoreBooks = (books: BookInfo[], selectedPaths: string[], translationPath: string | null = null) => ({
+export const restoreBooks = (
+  books: BookInfo[],
+  selectedPaths: string[],
+  pinnedPaths: string[] = [],
+  translationPath: string | null = null,
+) => ({
   type: "RESTORE_BOOKS" as const,
-  payload: { books, selectedPaths, translationPath },
+  payload: { books, selectedPaths, pinnedPaths, translationPath },
+});
+
+export const toggleBookPin = (bookPath: string) => ({
+  type: "TOGGLE_BOOK_PIN" as const,
+  payload: bookPath,
 });
 
 export const applyBookCollection = (collection: ReconciledBooks) => ({
@@ -235,6 +245,7 @@ export type AppAction =
   | ReturnType<typeof setLibraryView>
   | ReturnType<typeof setViewedBook>
   | ReturnType<typeof toggleBook>
+  | ReturnType<typeof toggleBookPin>
   | ReturnType<typeof toggleAllBooks>
   | ReturnType<typeof setCurrentBookMode>
   | ReturnType<typeof setPublicationOptions>

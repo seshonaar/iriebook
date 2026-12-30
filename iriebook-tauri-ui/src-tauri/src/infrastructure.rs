@@ -30,6 +30,7 @@ pub fn load_session(
                 return Ok(Some(SessionData {
                     folder_path: workspace.into(),
                     selected_book_paths: vec![],
+                    pinned_book_paths: vec![],
                     current_book_mode: true,
                     publication_options: PublicationOptions::default(),
                 }));

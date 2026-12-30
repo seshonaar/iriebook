@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Languages, MoreVertical, Trash, Unlink, PencilLine } from "lucide-react";
+import { Languages, MoreVertical, Pin, Trash, Unlink, PencilLine } from "lucide-react";
 import { Checkbox } from "./ui/checkbox";
 import {
   Tooltip,
@@ -29,6 +29,7 @@ interface BookItemProps {
   isViewed: boolean;
   hideCheckbox?: boolean;
   onToggle: (index: number) => void;
+  onTogglePin: (bookPath: string) => void;
   onView: (index: number) => void;
   onBookDeleted: (updatedBooks: BookInfo[]) => void;
   onBookUpdated: () => void;
@@ -41,12 +42,14 @@ export function BookItem({
   isViewed,
   hideCheckbox = false,
   onToggle,
+  onTogglePin,
   onView,
   onBookDeleted,
   onBookUpdated,
 }: BookItemProps) {
   const { t } = useTranslation();
   const { dispatch } = useAppContext();
+  const isPinned = book.pinned === true;
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [loadingDiffs, setLoadingDiffs] = useState(false);
@@ -144,6 +147,23 @@ export function BookItem({
       >
         <div className="font-medium break-words flex items-center gap-2">
           {book.display_name}
+          <button
+            type="button"
+            aria-label={isPinned ? t("books.list.unpinBook") : t("books.list.pinBook")}
+            aria-pressed={isPinned}
+            title={isPinned ? t("books.list.unpinBook") : t("books.list.pinBook")}
+            onClick={(e) => {
+              e.stopPropagation();
+              onTogglePin(book.path);
+            }}
+            className={`inline-flex shrink-0 items-center rounded p-0.5 transition-opacity hover:bg-accent focus-visible:opacity-100 ${
+              isPinned
+                ? "text-primary opacity-100"
+                : "text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100"
+            }`}
+          >
+            <Pin className="h-3.5 w-3.5" fill={isPinned ? "currentColor" : "none"} />
+          </button>
           {book.git_changed_files.length > 0 && (
             <TooltipProvider>
               <Tooltip>

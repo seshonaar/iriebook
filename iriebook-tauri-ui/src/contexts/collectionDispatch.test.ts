@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { commands, type ReconciledBooks } from "../bindings";
 import { appReducer, initialState } from "./AppContext";
-import { restoreBooks, setBooks, setLoading, setViewedBook, toggleBook } from "./actions";
+import { restoreBooks, setBooks, setLoading, setViewedBook, toggleBook, toggleBookPin } from "./actions";
 import { createCollectionDispatch } from "./collectionDispatch";
 
 const book = { path: "/book.md", display_name: "Book", selected: false, cover_image_path: null, metadata: null, google_docs_sync_info: null, git_changed_files: [] };
@@ -94,8 +94,28 @@ describe("collection command adapter", () => {
     vi.mocked(commands.restoreBookCollection).mockResolvedValueOnce({ books: [{ ...book, selected: true }], viewed_book_index: 0 });
     const h = harness();
     await h.dispatch(restoreBooks([book], [book.path]));
-    expect(commands.restoreBookCollection).toHaveBeenLastCalledWith([book], [book.path]);
+    expect(commands.restoreBookCollection).toHaveBeenLastCalledWith([book], [book.path], []);
     expect(h.state().viewedBookIndex).toBe(0);
     expect(h.state().books[0].selected).toBe(true);
+  });
+
+  it("passes pinned paths through restoration and delegates pin toggles to the core", async () => {
+    const pinned = { ...book, path: "/pinned.md", pinned: true };
+    vi.mocked(commands.reconcileBookCollection).mockResolvedValueOnce({ books: [book], viewed_book_index: 0 });
+    vi.mocked(commands.toggleBookPin).mockResolvedValueOnce({
+      status: "ok",
+      data: { books: [pinned, book], viewed_book_index: 1 },
+    });
+    const h = harness();
+    await h.dispatch(setBooks([book, { ...book, path: "/pinned.md" }]));
+    await h.dispatch(toggleBookPin("/pinned.md"));
+    expect(commands.toggleBookPin).toHaveBeenLastCalledWith([book], 0, "/pinned.md");
+    expect(h.state().books).toEqual([pinned, book]);
+    expect(h.state().viewedBookIndex).toBe(1);
+
+    vi.mocked(commands.restoreBookCollection).mockResolvedValueOnce({ books: [pinned], viewed_book_index: 0 });
+    await h.dispatch(restoreBooks([book, pinned], [], [pinned.path]));
+    expect(commands.restoreBookCollection).toHaveBeenLastCalledWith([book, pinned], [], [pinned.path]);
+    expect(h.state().books).toEqual([pinned]);
   });
 });

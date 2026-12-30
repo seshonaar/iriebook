@@ -81,6 +81,10 @@ fn export_typescript_bindings() {
         );
     }
     assert!(
+        bindings.contains("async toggleBookPin("),
+        "Missing generated book-list command toggleBookPin"
+    );
+    assert!(
         bindings.contains("async contentImagesState("),
         "Missing generated content-images command contentImagesState"
     );

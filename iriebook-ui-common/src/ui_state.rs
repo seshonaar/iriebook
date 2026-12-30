@@ -185,6 +185,8 @@ pub struct BookInfo {
     pub path: BookPath,
     pub display_name: String,
     pub selected: bool,
+    #[serde(default)]
+    pub pinned: bool,
     pub cover_image_path: Option<PathBuf>,
     pub metadata: Option<BookMetadata>,
     pub google_docs_sync_info: Option<GoogleDocsSyncInfo>,
@@ -199,6 +201,7 @@ impl BookInfo {
             path,
             display_name,
             selected: false,
+            pinned: false,
             cover_image_path: None,
             metadata: None,
             google_docs_sync_info: None,

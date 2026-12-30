@@ -73,6 +73,7 @@ function Harness({ books }: { books: BookInfo[] }) {
             workspaceRoot="/library"
             isViewed={false}
             onToggle={() => {}}
+            onTogglePin={() => {}}
             onView={() => {}}
             onBookDeleted={() => {}}
             onBookUpdated={() => {}}

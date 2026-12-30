@@ -23,6 +23,10 @@ pub struct SessionData {
     /// Paths of books that were selected
     pub selected_book_paths: Vec<BookPath>,
 
+    /// Paths of books pinned to the top of the book list
+    #[serde(default)]
+    pub pinned_book_paths: Vec<BookPath>,
+
     /// Whether "Current Book" mode is enabled (actions apply to viewed book only)
     /// Defaults to true for backward compatibility with existing session files
     #[serde(default = "default_current_book_mode")]
@@ -45,12 +49,14 @@ impl SessionData {
     pub fn new(
         folder_path: FolderPath,
         selected_book_paths: Vec<BookPath>,
+        pinned_book_paths: Vec<BookPath>,
         current_book_mode: bool,
         publication_options: PublicationOptions,
     ) -> Self {
         Self {
             folder_path,
             selected_book_paths,
+            pinned_book_paths,
             current_book_mode,
             publication_options,
         }
@@ -69,10 +75,16 @@ impl SessionData {
                     .into_iter()
                     .filter(|book_path| book_path.as_path().exists())
                     .collect();
+                let valid_pins: Vec<BookPath> = self
+                    .pinned_book_paths
+                    .into_iter()
+                    .filter(|book_path| book_path.as_path().exists())
+                    .collect();
 
                 Some(Self {
                     folder_path: self.folder_path,
                     selected_book_paths: valid_books,
+                    pinned_book_paths: valid_pins,
                     current_book_mode: self.current_book_mode,
                     publication_options: self.publication_options,
                 })
@@ -188,6 +200,7 @@ mod tests {
         let session = SessionData::new(
             folder.clone(),
             books.clone(),
+            vec![],
             true,
             PublicationOptions::default(),
         );
@@ -204,6 +217,7 @@ mod tests {
 
         let session = SessionData::new(
             FolderPath::from(nonexistent),
+            vec![],
             vec![],
             true,
             PublicationOptions::default(),
@@ -229,6 +243,7 @@ mod tests {
                 BookPath::from(book1.clone()),
                 BookPath::from(book2), // This one missing
             ],
+            vec![],
             true,
             PublicationOptions::default(),
         );
@@ -249,6 +264,7 @@ mod tests {
         let original_session = SessionData::new(
             FolderPath::from(temp_dir.path().to_path_buf()),
             vec![BookPath::from(book_file)],
+            vec![],
             true,
             PublicationOptions::default(),
         );
@@ -288,6 +304,7 @@ mod tests {
         let original = SessionData::new(
             FolderPath::from(temp_dir.path().to_path_buf()),
             vec![BookPath::from(book_file)],
+            vec![],
             true,
             PublicationOptions::default(),
         );
@@ -296,5 +313,36 @@ mod tests {
         let deserialized: SessionData = serde_json::from_str(&json).unwrap();
 
         assert_eq!(original, deserialized);
+    }
+
+    #[test]
+    fn test_session_validate_filters_missing_pinned_books() {
+        let temp_dir = TempDir::new().unwrap();
+        let book1 = temp_dir.path().join("book1.md");
+        let book2 = temp_dir.path().join("book2.md");
+        fs::write(&book1, "content").unwrap();
+
+        let session = SessionData::new(
+            FolderPath::from(temp_dir.path().to_path_buf()),
+            vec![],
+            vec![BookPath::from(book1.clone()), BookPath::from(book2)],
+            true,
+            PublicationOptions::default(),
+        );
+
+        let validated = session.validate().expect("Should validate");
+        assert_eq!(validated.pinned_book_paths.len(), 1);
+        assert_eq!(validated.pinned_book_paths[0].as_path(), book1.as_path());
+    }
+
+    #[test]
+    fn test_legacy_session_without_pins_deserializes_to_empty_pins() {
+        let json = r#"{
+            "folder_path": "/tmp/books",
+            "selected_book_paths": []
+        }"#;
+        let session: SessionData = serde_json::from_str(json).unwrap();
+        assert!(session.pinned_book_paths.is_empty());
+        assert_eq!(session.folder_path.as_path(), Path::new("/tmp/books"));
     }
 }

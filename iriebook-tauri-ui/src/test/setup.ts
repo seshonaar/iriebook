@@ -21,6 +21,9 @@ vi.mock("../bindings", () => ({
   commands: {
     reconcileBookCollection: vi.fn((_previous, incoming) => Promise.resolve({ books: incoming, viewed_book_index: null })),
     restoreBookCollection: vi.fn(books => Promise.resolve({ books, viewed_book_index: books.length ? 0 : null })),
+    toggleBookPin: vi.fn((books, viewedIndex) =>
+      Promise.resolve({ status: "ok" as const, data: { books, viewed_book_index: viewedIndex } })
+    ),
     getBookListView: vi.fn((books: unknown[]) => Promise.resolve({ status: "ok" as const, data: { indices: books.map((_, i) => i), languages: [] } })),
     getBookAnalysis: vi.fn(() =>
       Promise.resolve({

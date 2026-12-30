@@ -4,7 +4,7 @@ import { useSession } from "./useSession";
 import { AppProvider, useAppContext } from "../contexts/AppContext";
 import { commands } from "../bindings";
 import type { BookInfo, SessionData } from "../bindings";
-import { setActiveTab } from "../contexts/actions";
+import { setActiveTab, toggleBook } from "../contexts/actions";
 import { readTranslationLocation, saveTranslationLocation } from "../translationLocation";
 import React from "react";
 
@@ -236,7 +236,72 @@ describe("useSession", () => {
       (b) => b.path === "/test/folder/book2"
     );
     expect(book2?.selected).toBe(false);
-    expect(mockedCommands.restoreBookCollection).toHaveBeenCalledWith(mockBooks, mockSession.selected_book_paths);
+    expect(mockedCommands.restoreBookCollection).toHaveBeenCalledWith(
+      mockBooks,
+      mockSession.selected_book_paths,
+      [],
+    );
+
+    unmount();
+  });
+
+  it("restores pinned books and saves pinned paths", async () => {
+    const mockSession: SessionData = {
+      folder_path: "/test/folder" as any,
+      selected_book_paths: [],
+      pinned_book_paths: ["/test/folder/book2" as any],
+      current_book_mode: true,
+      publication_options: {
+        embed_cover: true,
+        epub: true,
+        pdf: true,
+        azw3: true,
+      },
+    };
+    const book1 = createMockBook({
+      path: "/test/folder/book1" as any,
+      display_name: "Book 1",
+    });
+    const book2 = createMockBook({
+      path: "/test/folder/book2" as any,
+      display_name: "Book 2",
+      pinned: true,
+    });
+
+    mockedCommands.loadSession.mockResolvedValueOnce({ status: "ok", data: mockSession });
+    mockedCommands.scanBooks.mockResolvedValueOnce({ status: "ok", data: [book1, book2] });
+    mockedCommands.restoreBookCollection.mockResolvedValueOnce({
+      books: [book2, book1],
+      viewed_book_index: 0,
+    });
+
+    const { result, unmount } = renderHook(
+      () => {
+        useSession();
+        return useAppContext();
+      },
+      { wrapper: createWrapper() }
+    );
+
+    await waitFor(() => {
+      expect(result.current.state.books[0]?.path).toBe("/test/folder/book2");
+    });
+    expect(mockedCommands.restoreBookCollection).toHaveBeenCalledWith(
+      [book1, book2],
+      [],
+      ["/test/folder/book2"],
+    );
+    await act(async () => { await result.current.dispatch(toggleBook(0)); });
+    await waitFor(
+      () => {
+        expect(mockedCommands.saveSession).toHaveBeenCalledWith(
+          expect.objectContaining({
+            pinned_book_paths: ["/test/folder/book2"],
+          })
+        );
+      },
+      { timeout: 1500 }
+    );
 
     unmount();
   });

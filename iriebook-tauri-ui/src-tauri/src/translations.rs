@@ -26,8 +26,24 @@ pub fn reconcile_book_collection(
 pub fn restore_book_collection(
     books: Vec<BookInfo>,
     selected_paths: Vec<String>,
+    pinned_paths: Vec<String>,
 ) -> iriebook_ui_common::book_reconciliation::ReconciledBooks {
-    iriebook_ui_common::book_reconciliation::restore_books(books, &selected_paths)
+    iriebook_ui_common::book_reconciliation::restore_books(books, &selected_paths, &pinned_paths)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn toggle_book_pin(
+    books: Vec<BookInfo>,
+    viewed_index: Option<u32>,
+    book_path: String,
+) -> Result<iriebook_ui_common::book_reconciliation::ReconciledBooks, String> {
+    iriebook_ui_common::book_reconciliation::toggle_pinned_book(
+        books,
+        viewed_index,
+        Path::new(&book_path),
+    )
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

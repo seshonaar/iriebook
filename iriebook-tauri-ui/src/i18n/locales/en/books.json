@@ -19,6 +19,8 @@
     "currentBookStatus": "Current book: {{name}}",
     "noBookViewed": "No book selected - click a book to view",
     "modifiedFilesDiffable": "Modified files (click to view changes):",
+    "pinBook": "Pin book to top",
+    "unpinBook": "Unpin book",
     "viewLocalChanges": "View local changes",
     "noManuscriptChanges": "No changes to display",
     "localDiffFailed": "Failed to load local changes"

@@ -262,6 +262,7 @@ mod tests {
             path: BookPath::new(PathBuf::from(path)),
             display_name: name.to_string(),
             selected: true,
+            pinned: false,
             cover_image_path: None,
             metadata: None,
             google_docs_sync_info: if linked {

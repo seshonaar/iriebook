@@ -10,6 +10,7 @@ import {
   toggleAllBooks,
   toggleBook,
   setViewedBook,
+  toggleBookPin,
   setBooks,
   clearCoverStatus,
 } from "../contexts/actions";
@@ -47,6 +48,10 @@ export function BookList() {
 
   const handleViewBook = (index: number) => {
     dispatch(setViewedBook(index));
+  };
+
+  const handleTogglePin = (bookPath: string) => {
+    dispatch(toggleBookPin(bookPath));
   };
 
   const handleBookAdded = (result: AddBookResult) => {
@@ -184,6 +189,7 @@ export function BookList() {
             isViewed={state.viewedBookIndex === index}
             hideCheckbox={isCurrentBookMode}
             onToggle={handleToggleBook}
+            onTogglePin={handleTogglePin}
             onView={handleViewBook}
             onBookDeleted={handleBookDeleted}
             onBookUpdated={handleBookUpdated}

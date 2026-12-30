@@ -68,7 +68,12 @@ export function useSession() {
             }
 
             const editionPath = readTranslationLocation("edition", session.folder_path);
-            await dispatch(restoreBooks(booksResult.data, session.selected_book_paths, editionPath));
+            await dispatch(restoreBooks(
+              booksResult.data,
+              session.selected_book_paths,
+              session.pinned_book_paths ?? [],
+              editionPath,
+            ));
           }
         }
       } catch (error) {
@@ -112,6 +117,9 @@ export function useSession() {
       folder_path: state.selectedFolder as any, // FolderPath type
       selected_book_paths: state.books
         .filter((book) => book.selected)
+        .map((book) => book.path) as BookPath[],
+      pinned_book_paths: state.books
+        .filter((book) => book.pinned)
         .map((book) => book.path) as BookPath[],
       current_book_mode: state.currentBookMode,
       publication_options: state.publicationOptions,

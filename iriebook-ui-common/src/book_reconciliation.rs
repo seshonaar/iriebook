@@ -1,8 +1,10 @@
 //! Framework-independent collection continuity rules, shared by any UI implementation.
 
 use crate::{book_catalog::BookIdentity, ui_state::BookInfo};
+use anyhow::{Result, anyhow};
 use serde::Serialize;
 use specta::Type;
+use std::path::Path;
 
 #[derive(Debug, Clone, Serialize, Type)]
 pub struct ReconciledBooks {
@@ -47,24 +49,43 @@ pub fn reconcile_books(
     viewed_index: Option<u32>,
 ) -> ReconciledBooks {
     // Match against the original incoming snapshot, before sorting or changing flags.
-    let selections: Vec<_> = incoming
+    let preserved: Vec<_> = incoming
         .iter()
         .map(|book| {
             counterpart(book, &incoming, previous)
-                .map(|old| old.selected)
-                .unwrap_or(book.selected)
+                .map(|old| (old.selected, old.pinned))
+                .unwrap_or((book.selected, book.pinned))
         })
         .collect();
-    for (book, selected) in incoming.iter_mut().zip(selections) {
+    for (book, (selected, pinned)) in incoming.iter_mut().zip(preserved) {
         book.selected = selected;
+        book.pinned = pinned;
     }
-    incoming.sort_by(|a, b| {
-        // Explicit comparisons keep sorting deterministic across desktop/web locales.
-        a.metadata
-            .as_ref()
-            .map(|m| m.author.as_str())
-            .unwrap_or("")
-            .cmp(b.metadata.as_ref().map(|m| m.author.as_str()).unwrap_or(""))
+    sort_books(&mut incoming);
+    let viewed_book_index = viewed_index
+        .and_then(|index| previous.get(index as usize))
+        .and_then(|book| counterpart(book, previous, &incoming))
+        .and_then(|current| incoming.iter().position(|b| std::ptr::eq(b, current)))
+        .and_then(|index| u32::try_from(index).ok());
+    ReconciledBooks {
+        books: incoming,
+        viewed_book_index,
+    }
+}
+
+fn sort_books(books: &mut [BookInfo]) {
+    books.sort_by(|a, b| {
+        // Pinned books stay in their block; explicit comparisons keep sorting
+        // deterministic across desktop/web locales.
+        b.pinned
+            .cmp(&a.pinned)
+            .then_with(|| {
+                a.metadata
+                    .as_ref()
+                    .map(|m| m.author.as_str())
+                    .unwrap_or("")
+                    .cmp(b.metadata.as_ref().map(|m| m.author.as_str()).unwrap_or(""))
+            })
             .then_with(|| {
                 a.metadata
                     .as_ref()
@@ -93,15 +114,6 @@ pub fn reconcile_books(
             })
             .then_with(|| title(a).cmp(title(b)))
     });
-    let viewed_book_index = viewed_index
-        .and_then(|index| previous.get(index as usize))
-        .and_then(|book| counterpart(book, previous, &incoming))
-        .and_then(|current| incoming.iter().position(|b| std::ptr::eq(b, current)))
-        .and_then(|index| u32::try_from(index).ok());
-    ReconciledBooks {
-        books: incoming,
-        viewed_book_index,
-    }
 }
 
 fn title(book: &BookInfo) -> &str {
@@ -112,12 +124,45 @@ fn title(book: &BookInfo) -> &str {
         .unwrap_or(&book.display_name)
 }
 
+/// Toggle the pinned flag of one book and restore collection order, keeping
+/// the same book viewed in the reordered collection.
+pub fn toggle_pinned_book(
+    mut books: Vec<BookInfo>,
+    viewed_index: Option<u32>,
+    book_path: &Path,
+) -> Result<ReconciledBooks> {
+    let viewed_path = viewed_index
+        .and_then(|index| usize::try_from(index).ok())
+        .and_then(|index| books.get(index))
+        .map(|book| book.path.clone());
+    let target = books
+        .iter_mut()
+        .find(|book| book.path.as_path() == book_path)
+        .ok_or_else(|| anyhow!("Book not found in collection: {}", book_path.display()))?;
+    target.pinned = !target.pinned;
+    sort_books(&mut books);
+    let viewed_book_index = viewed_path
+        .and_then(|path| books.iter().position(|book| book.path == path))
+        .and_then(|index| u32::try_from(index).ok());
+    Ok(ReconciledBooks {
+        books,
+        viewed_book_index,
+    })
+}
+
 /// Restore a saved session using the same ordering as subsequent refreshes.
-pub fn restore_books(mut books: Vec<BookInfo>, selected_paths: &[String]) -> ReconciledBooks {
+pub fn restore_books(
+    mut books: Vec<BookInfo>,
+    selected_paths: &[String],
+    pinned_paths: &[String],
+) -> ReconciledBooks {
     for book in &mut books {
         book.selected = selected_paths
             .iter()
-            .any(|path| book.path.as_path() == std::path::Path::new(path));
+            .any(|path| book.path.as_path() == Path::new(path));
+        book.pinned = pinned_paths
+            .iter()
+            .any(|path| book.path.as_path() == Path::new(path));
     }
     let mut result = reconcile_books(&[], books, None);
     result.viewed_book_index = result
