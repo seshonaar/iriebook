@@ -33,9 +33,11 @@ and must be single-line text without control characters.
   three lines of the next paragraph, the page breaks before the scene break so
   the ornament and those opening lines begin on the next page.
 - **Previous books** — Disabling the section skips page generation even when
-  earlier registered books exist. Leaving it on preserves the existing trigger
-  and ordering (`copyright -> previous books -> PDF-only copyright block ->
-  manuscript`).
+  earlier books exist. Leaving it on preserves the existing trigger and ordering
+  (`copyright -> previous books -> PDF-only copyright block -> manuscript`).
+  Earlier original books without a translation source manifest still count as
+  originals; a translated edition compares only earlier registered editions in
+  the same target language.
 - **Previous books heading** — When set, the heading overrides both the singular
   and plural localized headings in the generated default template. It also
   allows the default template to render for a language that has no tested
