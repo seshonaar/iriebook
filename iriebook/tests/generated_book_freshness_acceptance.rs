@@ -28,6 +28,7 @@ use iriebook::utilities::publication_provenance::{
 };
 use iriebook::utilities::types::{PdfPageProfile, PublicationOptions};
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
@@ -194,6 +195,63 @@ fn sidecar_path(output: &Path) -> PathBuf {
         .parent()
         .unwrap()
         .join(format!(".{name}.iriebook-build.json"))
+}
+
+fn publication_epub_entries(epub: &Path) -> Vec<(String, Vec<u8>)> {
+    let file = fs::File::open(epub).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let mut entries = Vec::new();
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).unwrap();
+        if entry.is_dir() || entry.name() == "META-INF/calibre_bookmarks.txt" {
+            continue;
+        }
+        let mut bytes = Vec::new();
+        std::io::Read::read_to_end(&mut entry, &mut bytes).unwrap();
+        entries.push((entry.name().to_string(), bytes));
+    }
+    entries
+}
+
+fn rewrite_epub_with_calibre_bookmarks(
+    epub: &Path,
+    entries: &[(String, Vec<u8>)],
+    stored_entry: &str,
+) {
+    let file = fs::File::create(epub).unwrap();
+    let mut writer = zip::ZipWriter::new(file);
+    let stored =
+        zip::write::FileOptions::<()>::default().compression_method(zip::CompressionMethod::Stored);
+    let deflated = zip::write::FileOptions::<()>::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+
+    let mimetype = entries
+        .iter()
+        .find(|(name, _)| name == "mimetype")
+        .expect("published EPUB must contain mimetype");
+    writer.start_file("mimetype", stored).unwrap();
+    writer.write_all(&mimetype.1).unwrap();
+
+    // Reorder and recompress publication members like an archive rewrite by a
+    // reader, while keeping every member's uncompressed bytes intact.
+    writer.add_directory("META-INF/", deflated).unwrap();
+    for (name, bytes) in entries.iter().rev() {
+        if name == "mimetype" {
+            continue;
+        }
+        let options = if name == stored_entry {
+            stored
+        } else {
+            deflated
+        };
+        writer.start_file(name, options).unwrap();
+        writer.write_all(bytes).unwrap();
+    }
+    writer
+        .start_file("META-INF/calibre_bookmarks.txt", deflated)
+        .unwrap();
+    writer.write_all(b"encoding=json+base64:\nW10=\n").unwrap();
+    writer.finish().unwrap();
 }
 
 fn status_for(
@@ -504,4 +562,145 @@ fn cover_edits_are_ignored_while_embedding_is_off_and_toggling_embedding_stales_
         }
     );
     fs::write(&cover_path, original_cover).unwrap();
+}
+
+#[test]
+fn real_epub_publication_records_payload_and_ignores_calibre_reader_metadata() {
+    let book = fixture(true, true, true);
+    let opts = options(true);
+
+    let epub_stamp_path = sidecar_path(&book.epub);
+    let raw: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&epub_stamp_path).unwrap()).unwrap();
+    let payload = raw["output"]
+        .get("epub_payload")
+        .unwrap_or_else(|| panic!("EPUB stamp must record canonical epub_payload: {raw}"));
+    let entries = publication_epub_entries(&book.epub);
+    let expected_payload_bytes: u64 = entries.iter().map(|(_, bytes)| bytes.len() as u64).sum();
+    assert_eq!(payload["bytes"].as_u64(), Some(expected_payload_bytes));
+    let payload_sha = payload["sha256"]
+        .as_str()
+        .expect("epub_payload must record a sha256 digest");
+    assert_eq!(payload_sha.len(), 64);
+    assert!(
+        payload_sha
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    );
+    let stamp = publication_provenance::read_publication_stamp(&book.epub)
+        .unwrap()
+        .unwrap();
+    assert_ne!(payload_sha, stamp.output.sha256.as_str());
+    assert_eq!(
+        raw["output"]["bytes"].as_u64(),
+        Some(fs::metadata(&book.epub).unwrap().len())
+    );
+
+    for output in [&book.profile_pdf, &book.azw3] {
+        let raw: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(sidecar_path(output)).unwrap()).unwrap();
+        assert!(
+            raw["output"].get("epub_payload").is_none(),
+            "non-EPUB stamp {} must not record epub_payload",
+            output.display()
+        );
+    }
+    assert_fresh(&book, opts, PublicationOutputKind::Epub);
+    assert_fresh(&book, opts, PublicationOutputKind::Pdf);
+    assert_fresh(&book, opts, PublicationOutputKind::Azw3);
+
+    let original_raw = fs::read(&book.epub).unwrap();
+    let stored_entry = entries
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .find(|name| *name != "mimetype")
+        .expect("published EPUB must have publication members beside mimetype")
+        .to_string();
+    rewrite_epub_with_calibre_bookmarks(&book.epub, &entries, &stored_entry);
+
+    let rewritten_raw = fs::read(&book.epub).unwrap();
+    assert_ne!(original_raw, rewritten_raw);
+    assert_ne!(
+        iriebook::utilities::hash::sha256_hex_bytes(&original_raw),
+        iriebook::utilities::hash::sha256_hex_bytes(&rewritten_raw)
+    );
+    assert_fresh(&book, opts, PublicationOutputKind::Epub);
+    assert_fresh(&book, opts, PublicationOutputKind::Pdf);
+    assert_fresh(&book, opts, PublicationOutputKind::Azw3);
+
+    // Changing a publication member still marks only the EPUB as modified,
+    // even while reader bookmarks and archive reordering remain present.
+    let mut changed_entries = publication_epub_entries(&book.epub);
+    let content = changed_entries
+        .iter_mut()
+        .find(|(name, bytes)| {
+            (name.ends_with(".xhtml") || name.ends_with(".html"))
+                && !name.ends_with("nav.xhtml")
+                && !bytes.is_empty()
+        })
+        .expect("published EPUB must contain a content document");
+    content
+        .1
+        .extend_from_slice(b"\n<!-- synthetic publication content change -->\n");
+    rewrite_epub_with_calibre_bookmarks(&book.epub, &changed_entries, &stored_entry);
+
+    assert_eq!(
+        stale_reasons(&status_for(
+            &book,
+            opts,
+            PublicationOutputKind::Epub,
+            &book.epub
+        )),
+        vec![PublicationOutputStaleReason::OutputChanged]
+    );
+    assert_fresh(&book, opts, PublicationOutputKind::Pdf);
+    assert_fresh(&book, opts, PublicationOutputKind::Azw3);
+
+    fs::write(&book.epub, original_raw).unwrap();
+    assert_fresh(&book, opts, PublicationOutputKind::Epub);
+}
+
+#[test]
+fn legacy_epub_stamp_without_payload_keeps_raw_byte_comparison() {
+    let book = fixture(true, true, true);
+    let opts = options(true);
+    let stamp_path = sidecar_path(&book.epub);
+    let mut raw: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&stamp_path).unwrap()).unwrap();
+    assert!(
+        raw["output"].get("epub_payload").is_some(),
+        "new publication stamp should start with epub_payload before simulating a legacy stamp"
+    );
+    raw["output"]
+        .as_object_mut()
+        .unwrap()
+        .remove("epub_payload");
+    fs::write(&stamp_path, serde_json::to_vec_pretty(&raw).unwrap()).unwrap();
+    assert_fresh(&book, opts, PublicationOutputKind::Epub);
+
+    let original_raw = fs::read(&book.epub).unwrap();
+    let entries = publication_epub_entries(&book.epub);
+    let stored_entry = entries
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .find(|name| *name != "mimetype")
+        .expect("published EPUB must have publication members beside mimetype")
+        .to_string();
+    rewrite_epub_with_calibre_bookmarks(&book.epub, &entries, &stored_entry);
+    assert_ne!(fs::read(&book.epub).unwrap(), original_raw);
+
+    // A legacy stamp has no payload identity, so raw-byte comparison still
+    // reports the reader-rewritten archive as modified until it is rebuilt.
+    assert_eq!(
+        stale_reasons(&status_for(
+            &book,
+            opts,
+            PublicationOutputKind::Epub,
+            &book.epub
+        )),
+        vec![PublicationOutputStaleReason::OutputChanged]
+    );
+
+    fs::write(&book.epub, original_raw).unwrap();
+    assert_fresh(&book, opts, PublicationOutputKind::Epub);
 }
