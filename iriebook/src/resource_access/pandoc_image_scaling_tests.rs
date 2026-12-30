@@ -28,4 +28,21 @@ fn pdf_header_scales_default_images_to_fit_in_both_directions() {
         !include.contains("\\ifdim\\@tempa\\p@<\\p@"),
         "default image fit must scale up smaller images as well as shrink larger ones"
     );
+
+    assert!(include.contains("\\newsavebox\\irieFullPageImageBox"));
+    assert!(include.contains("\\newif\\ifirieFullPageFit"));
+    assert!(include.contains("\\newcommand*\\irieFullPageBounded[1]"));
+    assert!(include.contains("\\newcommand*\\irieFullPageOverlay"));
+    assert!(include.contains("\\Gscale@div\\@tempa{\\textheight}"));
+    assert!(include.contains("\\Gscale@div\\@tempb{\\linewidth}"));
+    assert!(
+        include.contains(
+            "\\ifirieFullPageFit\n    \\ifdim\\@tempb\\p@<\\@tempa\\p@\\let\\@tempa\\@tempb\\fi\n  \\else\n    \\ifdim\\@tempb\\p@>\\@tempa\\p@\\let\\@tempa\\@tempb\\fi\n  \\fi"
+        ),
+        "full-page bounded scaling must fit for fit mode and cover/crop by default"
+    );
+    assert!(include.contains("\\AddToShipoutPictureBG*"));
+    assert!(include.contains("\\AtPageLowerLeft"));
+    assert!(include.contains("\\makebox[\\paperwidth][c]"));
+    assert!(include.contains("\\raisebox{\\dimexpr.5\\paperheight-.5\\ht\\irieFullPageImageBox+.5\\dp\\irieFullPageImageBox\\relax}"));
 }

@@ -335,6 +335,110 @@ fn dedication_without_slot_still_emits_the_separate_blank_page() {
     );
 }
 
+const FULL_PAGE_SETUP_PREFIX: &str = r"\begingroup\pagestyle{empty}\thispagestyle{empty}\setlength{\linewidth}{\paperwidth}\setlength{\textheight}{\paperheight}";
+
+#[test]
+fn full_page_figure_defaults_to_crop_suppresses_caption_and_uses_physical_page() {
+    let latex = render_latex(
+        "Before.\n\n![The old city](images/map.png){width=60% .page-break .full-page}\n\nAfter.\n",
+    );
+
+    assert!(!latex.contains(r"\caption"), "{latex}");
+    assert!(!latex.contains("full-page"), "{latex}");
+    assert!(!latex.contains("fps@figure"), "{latex}");
+    assert_in_order(
+        &latex,
+        &[
+            "Before.",
+            r"\clearpage",
+            FULL_PAGE_SETUP_PREFIX,
+            r"\irieFullPageFitfalse\let\pandocbounded\irieFullPageBounded",
+            r"\begin{lrbox}{\irieFullPageImageBox}",
+            r"\includegraphics[width=0.6\linewidth,height=\textheight,keepaspectratio,alt={The old city}]{images/map.png}",
+            r"\end{lrbox}",
+            r"\irieFullPageOverlay",
+            r"\null\clearpage\endgroup",
+            "After.",
+        ],
+    );
+}
+
+#[test]
+fn full_page_fit_image_uses_fit_bounded_scaling_without_caption() {
+    let latex = render_latex(
+        "Before.\n\n![The old city](images/map.png){.page-break .full-page .full-page-fit}\n\nAfter.\n",
+    );
+
+    assert!(!latex.contains(r"\caption"), "{latex}");
+    assert!(!latex.contains("full-page"), "{latex}");
+    assert_in_order(
+        &latex,
+        &[
+            r"\clearpage",
+            FULL_PAGE_SETUP_PREFIX,
+            r"\irieFullPageFittrue\let\pandocbounded\irieFullPageBounded",
+            r"\begin{lrbox}{\irieFullPageImageBox}",
+            r"\pandocbounded{\includegraphics[keepaspectratio,alt={The old city}]{images/map.png}}",
+            r"\end{lrbox}",
+            r"\irieFullPageOverlay",
+            r"\null\clearpage\endgroup",
+            "After.",
+        ],
+    );
+}
+
+#[test]
+fn full_page_inline_image_splits_text_and_ignores_anchor() {
+    let latex = render_latex(
+        "Before text ![Map](images/map.png){width=50% anchor=bottom-right .page-break .full-page} after text.\n",
+    );
+
+    assert!(!latex.contains(r"\caption"), "{latex}");
+    assert!(!latex.contains("anchor"), "{latex}");
+    assert!(!latex.contains("anchor="), "{latex}");
+    assert!(!latex.contains("raggedleft"), "{latex}");
+    assert!(!latex.contains("irieSavedFptop"), "{latex}");
+    assert_in_order(
+        &latex,
+        &[
+            "Before text",
+            r"\clearpage",
+            FULL_PAGE_SETUP_PREFIX,
+            r"\irieFullPageFitfalse\let\pandocbounded\irieFullPageBounded",
+            r"\begin{lrbox}{\irieFullPageImageBox}",
+            r"\includegraphics[width=0.5\linewidth,height=\textheight,keepaspectratio,alt={Map}]{images/map.png}",
+            r"\null\clearpage\endgroup",
+            r"\clearpage",
+            "after text.",
+        ],
+    );
+}
+
+#[test]
+fn full_page_slot_before_chapter_keeps_parity_behavior() {
+    let latex = render_latex(
+        "# {.content-image-page .unnumbered .unlisted}\n\n<!-- IRIE_CONTENT_IMAGE_SLOT: before-chapter -->\n\n![](images/before.png){width=50% anchor=bottom-right .page-break .full-page}\n\n# Chapter 1\n\nBody.\n",
+    );
+
+    assert!(!latex.contains(r"\caption"), "{latex}");
+    assert!(!latex.contains("anchor="), "{latex}");
+    assert!(!latex.contains("raggedleft"), "{latex}");
+    assert_in_order(
+        &latex,
+        &[
+            r"\irieClearToEvenPage",
+            r"\begingroup\pagestyle{empty}\thispagestyle{empty}",
+            FULL_PAGE_SETUP_PREFIX,
+            r"\irieFullPageFitfalse\let\pandocbounded\irieFullPageBounded",
+            r"\irieFullPageOverlay",
+            r"\null\clearpage\endgroup",
+            r"\endgroup",
+            r"\global\irieForceNextChapterRectotrue",
+            r"\section{Chapter 1}",
+        ],
+    );
+}
+
 #[test]
 fn unknown_page_break_anchor_falls_back_to_centered_figure() {
     let latex = render_anchored_figure("diagonal");

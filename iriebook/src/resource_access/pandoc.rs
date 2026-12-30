@@ -420,6 +420,8 @@ fn write_pdf_latex_header(
 
 \makeatletter
 \newsavebox\iriePandocImageBox
+\newsavebox\irieFullPageImageBox
+\newif\ifirieFullPageFit
 \providecommand*\pandocbounded[1]{{}}%
 \renewcommand*\pandocbounded[1]{{%
   \sbox\iriePandocImageBox{{#1}}%
@@ -427,6 +429,26 @@ fn write_pdf_latex_header(
   \Gscale@div\@tempb{{\linewidth}}{{\wd\iriePandocImageBox}}%
   \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi%
   \scalebox{{\@tempa}}{{\usebox\iriePandocImageBox}}%
+}}
+\newcommand*\irieFullPageBounded[1]{{%
+  \sbox\iriePandocImageBox{{#1}}%
+  \Gscale@div\@tempa{{\textheight}}{{\dimexpr\ht\iriePandocImageBox+\dp\iriePandocImageBox\relax}}%
+  \Gscale@div\@tempb{{\linewidth}}{{\wd\iriePandocImageBox}}%
+  \ifirieFullPageFit
+    \ifdim\@tempb\p@<\@tempa\p@\let\@tempa\@tempb\fi
+  \else
+    \ifdim\@tempb\p@>\@tempa\p@\let\@tempa\@tempb\fi
+  \fi
+  \scalebox{{\@tempa}}{{\usebox\iriePandocImageBox}}%
+}}
+\newcommand*\irieFullPageOverlay{{%
+  \AddToShipoutPictureBG*{{%
+    \AtPageLowerLeft{{%
+      \makebox[\paperwidth][c]{{%
+        \raisebox{{\dimexpr.5\paperheight-.5\ht\irieFullPageImageBox+.5\dp\irieFullPageImageBox\relax}}{{\usebox{{\irieFullPageImageBox}}}}%
+      }}%
+    }}%
+  }}%
 }}
 \makeatother
 
@@ -683,6 +705,8 @@ function RawBlock(el)
 end
 
 local content_image_page_break_class = 'page-break'
+local content_image_full_page_class = 'full-page'
+local content_image_full_page_fit_class = 'full-page-fit'
 local page_break_figure_placement = '\\let\\irieSavedFpsFigure\\fps@figure\\def\\fps@figure{p}'
 local page_break_figure_restore = '\\let\\fps@figure\\irieSavedFpsFigure'
 local page_break_float_save = '\\let\\irieSavedFptop\\@fptop\\let\\irieSavedFpbot\\@fpbot'
@@ -703,11 +727,21 @@ local function is_page_break_image(inline)
   return inline.t == 'Image' and has_class(inline, content_image_page_break_class)
 end
 
+local function has_full_page_layout(image)
+  return is_page_break_image(image) and has_class(image, content_image_full_page_class)
+end
+
+local function has_full_page_fit(image)
+  return has_full_page_layout(image) and has_class(image, content_image_full_page_fit_class)
+end
+
 local function strip_page_break_layout(image)
   local cleaned = image:clone()
   local classes = pandoc.List()
   for _, value in ipairs(cleaned.classes or {}) do
-    if value ~= content_image_page_break_class then
+    if value ~= content_image_page_break_class
+      and value ~= content_image_full_page_class
+      and value ~= content_image_full_page_fit_class then
       classes:insert(value)
     end
   end
@@ -788,6 +822,25 @@ local function vertical_restore(position)
   return ''
 end
 
+local function full_page_image_blocks(image, fit, include_leading_clear)
+  local blocks = {}
+  if include_leading_clear then
+    table.insert(blocks, pandoc.RawBlock('latex', '\\clearpage'))
+  end
+  local setup = '\\begingroup\\pagestyle{empty}\\thispagestyle{empty}'
+    .. '\\setlength{\\linewidth}{\\paperwidth}'
+    .. '\\setlength{\\textheight}{\\paperheight}'
+    .. (fit and '\\irieFullPageFittrue' or '\\irieFullPageFitfalse')
+    .. '\\let\\pandocbounded\\irieFullPageBounded'
+  table.insert(blocks, pandoc.RawBlock('latex', setup))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\begin{lrbox}{\\irieFullPageImageBox}'))
+  table.insert(blocks, pandoc.Para({ image }))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\end{lrbox}'))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\irieFullPageOverlay'))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\null\\clearpage\\endgroup'))
+  return blocks
+end
+
 local function figure_has_page_break_image(figure)
   for _, block in ipairs(figure.content) do
     if block.content ~= nil then
@@ -850,9 +903,18 @@ local function page_break_paragraph(el)
   end
   local function flush_page_break_image(image)
     flush_segment()
+    local full_page = has_full_page_layout(image)
+    local fit = has_full_page_fit(image)
     local cleaned, anchor = strip_page_break_layout(image)
     local position = page_break_position(anchor)
     table.insert(output, pandoc.RawBlock('latex', '\\clearpage'))
+    if full_page then
+      for _, block in ipairs(full_page_image_blocks(cleaned, fit, false)) do
+        table.insert(output, block)
+      end
+      table.insert(output, pandoc.RawBlock('latex', '\\clearpage'))
+      return
+    end
     local vertical = vertical_setup(position)
     if vertical ~= '' then
       table.insert(output, pandoc.RawBlock('latex', '\\makeatletter' .. vertical .. '\\makeatother'))
@@ -974,7 +1036,12 @@ local function slot_paragraph_blocks(el, slot)
   if image == nil then
     return nil
   end
+  local full_page = has_full_page_layout(image)
+  local fit = has_full_page_fit(image)
   local cleaned, anchor = strip_page_break_layout(image)
+  if full_page then
+    return slot_image_page_blocks(full_page_image_blocks(cleaned, fit, false), slot)
+  end
   local position = page_break_position(anchor)
   local inner = {}
   local vertical = vertical_setup(position)
@@ -1078,7 +1145,48 @@ function Div(el)
   return nil
 end
 
+local function figure_full_page_layout(figure)
+  for _, block in ipairs(figure.content) do
+    if block.content ~= nil then
+      for _, inline in ipairs(block.content) do
+        if has_full_page_layout(inline) then
+          return true, has_full_page_fit(inline)
+        end
+      end
+    end
+  end
+  return false, false
+end
+
+local function clean_figure_page_break_images(figure)
+  local first_image = nil
+  for _, block in ipairs(figure.content) do
+    if block.content ~= nil then
+      for index, inline in ipairs(block.content) do
+        if is_page_break_image(inline) then
+          local cleaned = strip_page_break_layout(inline)
+          block.content[index] = cleaned
+          if first_image == nil then
+            first_image = cleaned
+          end
+        end
+      end
+    end
+  end
+  return first_image
+end
+
 function Figure(el)
+  local full_page, fit = figure_full_page_layout(el)
+  if full_page then
+    local image = clean_figure_page_break_images(el)
+    local slot = consume_pending_content_image_slot()
+    local blocks = full_page_image_blocks(image, fit, slot == nil)
+    if slot ~= nil then
+      return slot_image_page_blocks(blocks, slot)
+    end
+    return blocks
+  end
   if not figure_has_page_break_image(el) then
     return nil
   end

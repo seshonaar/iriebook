@@ -4,6 +4,8 @@ import type {
   ContentImageAnchor,
   ContentImageChapterOption,
   ContentImageLayoutSettings,
+  ContentImagePageContainer,
+  ContentImagePageFill,
   ContentImagePlacement,
 } from "../bindings";
 import { Button } from "./ui/button";
@@ -61,6 +63,9 @@ export function ContentImageAttributesDialog({
   const [height, setHeight] = useState("");
   const [anchor, setAnchor] = useState<ContentImageAnchor>("center");
   const [pageBreak, setPageBreak] = useState(false);
+  const [pageContainer, setPageContainer] =
+    useState<ContentImagePageContainer>("printable-area");
+  const [pageFill, setPageFill] = useState<ContentImagePageFill>("crop");
   const [placementKind, setPlacementKind] = useState<PlacementKind>("none");
   const [placementChapterOrdinal, setPlacementChapterOrdinal] = useState<number | null>(null);
 
@@ -72,6 +77,8 @@ export function ContentImageAttributesDialog({
     setHeight(initialSettings?.height ?? "");
     setAnchor(initialSettings?.anchor ?? "center");
     setPageBreak(initialSettings?.page_break ?? false);
+    setPageContainer(initialSettings?.page_container ?? "printable-area");
+    setPageFill(initialSettings?.page_fill ?? "crop");
     setPlacementKind(placement?.slot ?? "none");
     setPlacementChapterOrdinal(
       placement?.slot === "before-chapter"
@@ -124,12 +131,15 @@ export function ContentImageAttributesDialog({
                 placement = initialSettings.placement;
               }
             }
+            const fullPage = pageBreak && pageContainer === "full-page";
             onSubmit({
               description,
               width,
               height,
-              anchor,
+              anchor: fullPage ? "center" : anchor,
               page_break: pageBreak,
+              page_container: fullPage ? "full-page" : "printable-area",
+              page_fill: fullPage ? pageFill : null,
               placement,
             });
           }}
@@ -205,6 +215,8 @@ export function ContentImageAttributesDialog({
                   setPageBreak(checked);
                   if (!checked) {
                     setAnchor("center");
+                    setPageContainer("printable-area");
+                    setPageFill("crop");
                     setPlacementKind("none");
                   }
                 }}
@@ -218,31 +230,89 @@ export function ContentImageAttributesDialog({
               <>
                 <fieldset className="space-y-2" disabled={busy}>
                   <legend className="text-sm font-medium">
-                    {t("contentImages.attributesDialog.anchorLabel")}
+                    {t("contentImages.attributesDialog.pageContainerLabel")}
                   </legend>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {ANCHOR_OPTIONS.map((option) => (
-                      <label
-                        key={option.value}
-                        className="flex cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent"
-                      >
-                        <input
-                          type="radio"
-                          name="content-image-anchor"
-                          value={option.value}
-                          checked={anchor === option.value}
-                          disabled={busy}
-                          data-testid={`content-image-anchor-${option.value}`}
-                          onChange={() => setAnchor(option.value)}
-                        />
-                        <span>{t(option.labelKey)}</span>
-                      </label>
-                    ))}
-                  </div>
+                  <select
+                    aria-label={t("contentImages.attributesDialog.pageContainerLabel")}
+                    className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                    data-testid="content-image-page-container"
+                    value={pageContainer}
+                    disabled={busy}
+                    onChange={(event) => {
+                      const next = event.target.value as ContentImagePageContainer;
+                      setPageContainer(next);
+                      if (next === "full-page") {
+                        setAnchor("center");
+                        setPageFill("crop");
+                      }
+                    }}
+                  >
+                    <option value="printable-area">
+                      {t("contentImages.attributesDialog.pageContainerPrintable")}
+                    </option>
+                    <option value="full-page">
+                      {t("contentImages.attributesDialog.pageContainerFull")}
+                    </option>
+                  </select>
                   <p className="text-xs text-muted-foreground">
-                    {t("contentImages.attributesDialog.anchorHint")}
+                    {t("contentImages.attributesDialog.pageContainerHint")}
                   </p>
                 </fieldset>
+                {pageContainer === "full-page" ? (
+                  <fieldset className="space-y-2" disabled={busy}>
+                    <legend className="text-sm font-medium">
+                      {t("contentImages.attributesDialog.pageFillLabel")}
+                    </legend>
+                    <select
+                      aria-label={t("contentImages.attributesDialog.pageFillLabel")}
+                      className="h-9 w-full rounded-md border border-input bg-background px-2 text-sm text-foreground"
+                      data-testid="content-image-page-fill"
+                      value={pageFill}
+                      disabled={busy}
+                      onChange={(event) =>
+                        setPageFill(event.target.value as ContentImagePageFill)
+                      }
+                    >
+                      <option value="crop">
+                        {t("contentImages.attributesDialog.pageFillCrop")}
+                      </option>
+                      <option value="fit">
+                        {t("contentImages.attributesDialog.pageFillFit")}
+                      </option>
+                    </select>
+                    <p className="text-xs text-muted-foreground">
+                      {t("contentImages.attributesDialog.fullPageHint")}
+                    </p>
+                  </fieldset>
+                ) : (
+                  <fieldset className="space-y-2" disabled={busy}>
+                    <legend className="text-sm font-medium">
+                      {t("contentImages.attributesDialog.anchorLabel")}
+                    </legend>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {ANCHOR_OPTIONS.map((option) => (
+                        <label
+                          key={option.value}
+                          className="flex cursor-pointer items-center gap-1.5 rounded border px-2 py-1 text-xs hover:bg-accent"
+                        >
+                          <input
+                            type="radio"
+                            name="content-image-anchor"
+                            value={option.value}
+                            checked={anchor === option.value}
+                            disabled={busy}
+                            data-testid={`content-image-anchor-${option.value}`}
+                            onChange={() => setAnchor(option.value)}
+                          />
+                          <span>{t(option.labelKey)}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      {t("contentImages.attributesDialog.anchorHint")}
+                    </p>
+                  </fieldset>
+                )}
                 <fieldset className="space-y-2" disabled={busy}>
                   <legend className="text-sm font-medium">
                     {t("contentImages.attributesDialog.placementLabel")}

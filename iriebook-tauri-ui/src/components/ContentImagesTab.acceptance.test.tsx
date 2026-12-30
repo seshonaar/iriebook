@@ -31,6 +31,8 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
+  page_container: "printable-area" as const,
+  page_fill: null,
   placement: null,
 };
 

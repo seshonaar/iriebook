@@ -15,6 +15,8 @@ use std::sync::LazyLock;
 pub const CONTENT_IMAGES_MANIFEST_FILE: &str = "content-images.yaml";
 pub const CONTENT_IMAGES_MANIFEST_VERSION: u32 = 1;
 pub const CONTENT_IMAGE_PAGE_BREAK_CLASS: &str = "page-break";
+pub const CONTENT_IMAGE_FULL_PAGE_CLASS: &str = "full-page";
+pub const CONTENT_IMAGE_FULL_PAGE_FIT_CLASS: &str = "full-page-fit";
 pub const CONTENT_IMAGE_PAGE_CLASS: &str = "content-image-page";
 pub const CONTENT_IMAGE_SLOT_MARKER_PREFIX: &str = "IRIE_CONTENT_IMAGE_SLOT:";
 
@@ -55,6 +57,52 @@ impl ContentImageAnchor {
             Self::BottomLeft => "bottom-left",
             Self::BottomCenter => "bottom-center",
             Self::BottomRight => "bottom-right",
+        }
+    }
+}
+
+/// PDF layout container for a `.page-break` image.
+///
+/// `printable-area` keeps the image inside the book's printable text area.
+/// `full-page` renders the image alone across the physical paper sheet with no
+/// margins, running headers, footers, printed page number, or caption.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContentImagePageContainer {
+    #[default]
+    PrintableArea,
+    FullPage,
+}
+
+impl ContentImagePageContainer {
+    /// Canonical kebab-case vocabulary shared by the manifest, directive, and PDF filter.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::PrintableArea => "printable-area",
+            Self::FullPage => "full-page",
+        }
+    }
+}
+
+/// How a full-physical-page image occupies the paper when no explicit dimensions apply.
+///
+/// `crop` scales to cover the whole sheet and clips overflow; `fit` scales to
+/// contain the whole image with clean paper bands. Crop is the default and is
+/// omitted from the sparse manifest and directive.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum ContentImagePageFill {
+    #[default]
+    Crop,
+    Fit,
+}
+
+impl ContentImagePageFill {
+    /// Canonical kebab-case vocabulary shared by the manifest, directive, and PDF filter.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Crop => "crop",
+            Self::Fit => "fit",
         }
     }
 }
@@ -137,7 +185,9 @@ impl ContentImagePlacement {
 /// Blank optional fields are absent after normalization. The settings are
 /// sparse: an entry with no description, dimensions, or page break is omitted
 /// from the book manifest. An anchor is stored only with a page break and is
-/// omitted for the default center anchor.
+/// omitted for the default center anchor. Full-physical-page layout requires a
+/// page break and always centers the image; its fill choice is stored only
+/// when it differs from the default crop.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 pub struct ContentImageLayoutSettings {
     pub description: Option<String>,
@@ -145,6 +195,8 @@ pub struct ContentImageLayoutSettings {
     pub height: Option<String>,
     pub anchor: Option<ContentImageAnchor>,
     pub page_break: bool,
+    pub page_container: ContentImagePageContainer,
+    pub page_fill: Option<ContentImagePageFill>,
     pub placement: Option<ContentImagePlacement>,
 }
 
@@ -156,12 +208,30 @@ impl ContentImageLayoutSettings {
     /// lengths with a supported unit and are normalized to lowercase units.
     /// Blank values become absent fields. An anchor is cleared without a page
     /// break; a non-center anchor without a page break is rejected, and the
-    /// default center anchor is omitted.
+    /// default center anchor is omitted. Full physical page requires a page
+    /// break, rejects a non-center anchor, and keeps only the non-default fit
+    /// fill choice.
     pub fn normalized(&self) -> Result<Self, IrieBookError> {
+        if self.page_container == ContentImagePageContainer::FullPage && !self.page_break {
+            return Err(IrieBookError::ContentImage(
+                "Content image full physical page layout can only be set when page break is selected"
+                    .to_string(),
+            ));
+        }
+        if self.page_fill.is_some() && self.page_container != ContentImagePageContainer::FullPage {
+            return Err(IrieBookError::ContentImage(
+                "Content image page fill can only be set with full physical page layout"
+                    .to_string(),
+            ));
+        }
         let description = normalize_description(self.description.as_deref())?;
         let width = normalize_dimension(self.width.as_deref(), "width")?;
         let height = normalize_dimension(self.height.as_deref(), "height")?;
-        let anchor = normalize_anchor(self.anchor, self.page_break)?;
+        let anchor = normalize_anchor(self.anchor, self.page_break, self.page_container)?;
+        let page_fill = match self.page_fill {
+            Some(ContentImagePageFill::Fit) => Some(ContentImagePageFill::Fit),
+            Some(ContentImagePageFill::Crop) | None => None,
+        };
         let placement = normalize_placement(self.placement.clone(), self.page_break)?;
         Ok(Self {
             description,
@@ -169,6 +239,8 @@ impl ContentImageLayoutSettings {
             height,
             anchor,
             page_break: self.page_break,
+            page_container: self.page_container,
+            page_fill,
             placement,
         })
     }
@@ -180,6 +252,8 @@ impl ContentImageLayoutSettings {
             && self.height.is_none()
             && self.anchor.is_none()
             && !self.page_break
+            && self.page_container == ContentImagePageContainer::PrintableArea
+            && self.page_fill.is_none()
             && self.placement.is_none()
     }
 }
@@ -187,13 +261,19 @@ impl ContentImageLayoutSettings {
 fn normalize_anchor(
     anchor: Option<ContentImageAnchor>,
     page_break: bool,
+    page_container: ContentImagePageContainer,
 ) -> Result<Option<ContentImageAnchor>, IrieBookError> {
     match (anchor, page_break) {
         (None | Some(ContentImageAnchor::Center), _) => Ok(None),
-        (Some(anchor), true) => Ok(Some(anchor)),
         (Some(_), false) => Err(IrieBookError::ContentImage(
             "Content image anchor can only be set when page break is selected".to_string(),
         )),
+        (Some(_), true) if page_container == ContentImagePageContainer::FullPage => {
+            Err(IrieBookError::ContentImage(
+                "Content image anchor cannot be set with full physical page layout".to_string(),
+            ))
+        }
+        (Some(anchor), true) => Ok(Some(anchor)),
     }
 }
 
@@ -297,12 +377,20 @@ struct ManifestEntry {
     anchor: Option<ContentImageAnchor>,
     #[serde(default, skip_serializing_if = "is_false")]
     page_break: bool,
+    #[serde(default, skip_serializing_if = "is_printable_page_container")]
+    page_container: ContentImagePageContainer,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    page_fill: Option<ContentImagePageFill>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     placement: Option<ContentImagePlacement>,
 }
 
 fn is_false(value: &bool) -> bool {
     !*value
+}
+
+fn is_printable_page_container(value: &ContentImagePageContainer) -> bool {
+    *value == ContentImagePageContainer::PrintableArea
 }
 
 impl ManifestEntry {
@@ -313,6 +401,8 @@ impl ManifestEntry {
             height: settings.height.clone(),
             anchor: settings.anchor,
             page_break: settings.page_break,
+            page_container: settings.page_container,
+            page_fill: settings.page_fill,
             placement: settings.placement.clone(),
         }
     }
@@ -324,6 +414,8 @@ impl ManifestEntry {
             height: self.height,
             anchor: self.anchor,
             page_break: self.page_break,
+            page_container: self.page_container,
+            page_fill: self.page_fill,
             placement: self.placement,
         }
     }

@@ -61,6 +61,8 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
+  page_container: "printable-area" as const,
+  page_fill: null,
   placement: null,
 };
 
@@ -168,6 +170,8 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: "top-left",
               page_break: true,
+              page_container: "printable-area" as const,
+              page_fill: null,
               placement: null,
             },
             syntax: sentinel,
@@ -227,6 +231,8 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "top-left",
           page_break: true,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: null,
         }
       )
@@ -270,6 +276,8 @@ describe("Content images anchor acceptance", () => {
       height: "2in",
       anchor: "bottom-right",
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: null,
     };
     mockedCommands.contentImagesState.mockResolvedValue(
@@ -292,6 +300,8 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: null,
               page_break: false,
+              page_container: "printable-area" as const,
+              page_fill: null,
               placement: null,
             },
             syntax: "[CORE-CENTER-DEFAULT]",
@@ -352,6 +362,8 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "center",
           page_break: false,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: null,
         }
       )
@@ -386,6 +398,8 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: "middle-right",
               page_break: true,
+              page_container: "printable-area" as const,
+              page_fill: null,
               placement: null,
             },
             syntax: "[CORE-MIDDLE-RIGHT]",
@@ -441,6 +455,8 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "middle-right",
           page_break: true,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: null,
         }
       )
@@ -462,6 +478,8 @@ describe("Content images anchor acceptance", () => {
       height: null,
       anchor: "top-left",
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: null,
     };
     const coreError =
@@ -507,6 +525,8 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "bottom-right",
           page_break: true,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: null,
         }
       )
@@ -589,6 +609,8 @@ describe("Content images anchor acceptance", () => {
           height: "",
           anchor: "bottom-center",
           page_break: true,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: null,
         }
       )
@@ -618,6 +640,8 @@ describe("Content images anchor acceptance", () => {
               height: null,
               anchor: "bottom-center",
               page_break: true,
+              page_container: "printable-area" as const,
+              page_fill: null,
               placement: null,
             },
             syntax: "[CORE-BOTTOM-CENTER]",

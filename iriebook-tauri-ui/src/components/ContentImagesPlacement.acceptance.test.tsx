@@ -62,6 +62,8 @@ const emptyLayout: ContentImageLayoutSettings = {
   height: null,
   anchor: null,
   page_break: false,
+  page_container: "printable-area" as const,
+  page_fill: null,
   placement: null,
 };
 
@@ -173,6 +175,8 @@ describe("Content images placement acceptance", () => {
       height: null,
       anchor: null,
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: { slot: "after-dedication" },
     };
     mockedCommands.contentImagesSaveLayout.mockResolvedValue(
@@ -241,6 +245,8 @@ describe("Content images placement acceptance", () => {
           height: "",
           anchor: "center",
           page_break: true,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: { slot: "after-dedication" },
         }
       )
@@ -291,6 +297,8 @@ describe("Content images placement acceptance", () => {
               height: null,
               anchor: null,
               page_break: true,
+              page_container: "printable-area" as const,
+              page_fill: null,
               placement: {
                 slot: "before-chapter",
                 chapter: 3,
@@ -339,6 +347,8 @@ describe("Content images placement acceptance", () => {
           height: "",
           anchor: "center",
           page_break: true,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: {
             slot: "before-chapter",
             chapter: 3,
@@ -410,6 +420,8 @@ describe("Content images placement acceptance", () => {
           height: "",
           anchor: "center",
           page_break: false,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: null,
         }
       )
@@ -446,6 +458,8 @@ describe("Content images placement acceptance", () => {
       height: null,
       anchor: null,
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: {
         slot: "before-chapter",
         chapter: 9,
@@ -490,6 +504,8 @@ describe("Content images placement acceptance", () => {
           height: "",
           anchor: "center",
           page_break: true,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: {
             slot: "before-chapter",
             chapter: 9,
@@ -659,6 +675,8 @@ describe("Content images placement acceptance", () => {
                 height: null,
                 anchor: null,
                 page_break: true,
+                page_container: "printable-area" as const,
+                page_fill: null,
                 placement: {
                   slot: "before-chapter",
                   chapter: 2,
@@ -698,6 +716,8 @@ describe("Content images placement acceptance", () => {
       height: null,
       anchor: null,
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: { slot: "after-dedication" },
     };
     mockedCommands.contentImagesState.mockResolvedValue(

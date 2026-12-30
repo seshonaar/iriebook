@@ -29,6 +29,7 @@ fn settings(
         anchor: None,
         page_break,
         placement: None,
+        ..ContentImageLayoutSettings::default()
     }
 }
 

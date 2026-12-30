@@ -1698,9 +1698,27 @@ export type ContentImageImportOutcome = { status: "needs_decisions"; conflicts: 
  * Blank optional fields are absent after normalization. The settings are
  * sparse: an entry with no description, dimensions, or page break is omitted
  * from the book manifest. An anchor is stored only with a page break and is
- * omitted for the default center anchor.
+ * omitted for the default center anchor. Full-physical-page layout requires a
+ * page break and always centers the image; its fill choice is stored only
+ * when it differs from the default crop.
  */
-export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; anchor: ContentImageAnchor | null; page_break: boolean; placement: ContentImagePlacement | null }
+export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; anchor: ContentImageAnchor | null; page_break: boolean; page_container: ContentImagePageContainer; page_fill: ContentImagePageFill | null; placement: ContentImagePlacement | null }
+/**
+ * PDF layout container for a `.page-break` image.
+ *
+ * `printable-area` keeps the image inside the book's printable text area.
+ * `full-page` renders the image alone across the physical paper sheet with no
+ * margins, running headers, footers, printed page number, or caption.
+ */
+export type ContentImagePageContainer = "printable-area" | "full-page"
+/**
+ * How a full-physical-page image occupies the paper when no explicit dimensions apply.
+ *
+ * `crop` scales to cover the whole sheet and clips overflow; `fit` scales to
+ * contain the whole image with clean paper bands. Crop is the default and is
+ * omitted from the sparse manifest and directive.
+ */
+export type ContentImagePageFill = "crop" | "fit"
 /**
  * Publisher-owned page slot for a `.page-break` image that is inserted without a
  * manuscript directive.

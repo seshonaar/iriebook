@@ -93,6 +93,7 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
         anchor: None,
         page_break,
         placement: None,
+        ..ContentImageLayoutSettings::default()
     };
     let anchored = |anchor: ContentImageAnchor| ContentImageLayoutSettings {
         description: Some("The old city".to_string()),
@@ -101,6 +102,7 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
         anchor: Some(anchor),
         page_break: true,
         placement: None,
+        ..ContentImageLayoutSettings::default()
     };
 
     assert_eq!(
@@ -161,6 +163,61 @@ fn formats_configured_google_docs_directives_in_stable_attribute_order() {
 }
 
 #[test]
+fn formats_full_page_containers_and_fit_fill_in_stable_class_order() {
+    use crate::utilities::content_image_layout::{ContentImagePageContainer, ContentImagePageFill};
+
+    let full_page =
+        |description: Option<&str>,
+         width: Option<&str>,
+         height: Option<&str>,
+         fill: Option<ContentImagePageFill>| ContentImageLayoutSettings {
+            description: description.map(str::to_string),
+            width: width.map(str::to_string),
+            height: height.map(str::to_string),
+            page_break: true,
+            page_container: ContentImagePageContainer::FullPage,
+            page_fill: fill,
+            ..ContentImageLayoutSettings::default()
+        };
+
+    assert_eq!(
+        format_configured_image_directive("images/map.png", &full_page(None, None, None, None)),
+        "[IMAGE: images/map.png]{.page-break .full-page}"
+    );
+    assert_eq!(
+        format_configured_image_directive(
+            "images/map.png",
+            &full_page(Some("The old city"), Some("60%"), Some("2in"), None)
+        ),
+        "[IMAGE: images/map.png | The old city]{width=60% height=2in .page-break .full-page}"
+    );
+    assert_eq!(
+        format_configured_image_directive(
+            "images/map.png",
+            &full_page(
+                Some("Map"),
+                Some("60%"),
+                None,
+                Some(ContentImagePageFill::Fit)
+            )
+        ),
+        "[IMAGE: images/map.png | Map]{width=60% .page-break .full-page .full-page-fit}"
+    );
+    assert_eq!(
+        format_content_image_markdown(
+            "images/old city.png",
+            &ContentImageLayoutSettings {
+                placement: Some(
+                    crate::utilities::content_image_layout::ContentImagePlacement::AfterDedication,
+                ),
+                ..full_page(None, None, None, Some(ContentImagePageFill::Fit))
+            }
+        ),
+        "![](<images/old city.png>){.page-break .full-page .full-page-fit}"
+    );
+}
+
+#[test]
 fn formats_manifest_placed_images_as_canonical_markdown() {
     let layout = |description: Option<&str>, width: Option<&str>, anchor: ContentImageAnchor| {
         ContentImageLayoutSettings {
@@ -172,6 +229,7 @@ fn formats_manifest_placed_images_as_canonical_markdown() {
             placement: Some(
                 crate::utilities::content_image_layout::ContentImagePlacement::AfterDedication,
             ),
+            ..ContentImageLayoutSettings::default()
         }
     };
 

@@ -55,6 +55,7 @@ fn settings(
         anchor,
         page_break,
         placement: None,
+        ..ContentImageLayoutSettings::default()
     }
 }
 

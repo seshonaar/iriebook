@@ -706,6 +706,7 @@ fn layout_settings(
         anchor: None,
         page_break,
         placement: None,
+        ..ContentImageLayoutSettings::default()
     }
 }
 
@@ -717,6 +718,7 @@ fn anchored_layout_settings(anchor: ContentImageAnchor) -> ContentImageLayoutSet
         anchor: Some(anchor),
         page_break: true,
         placement: None,
+        ..ContentImageLayoutSettings::default()
     }
 }
 

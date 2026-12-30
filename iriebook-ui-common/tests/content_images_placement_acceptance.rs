@@ -72,6 +72,7 @@ fn settings(
         anchor,
         page_break,
         placement,
+        ..ContentImageLayoutSettings::default()
     }
 }
 

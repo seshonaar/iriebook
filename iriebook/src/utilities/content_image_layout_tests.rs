@@ -13,6 +13,7 @@ fn settings(
         anchor: None,
         page_break,
         placement: None,
+        ..ContentImageLayoutSettings::default()
     }
 }
 
@@ -255,6 +256,121 @@ fn manifest_round_trips_anchor_entries_and_rejects_invalid_anchors() {
     for yaml in [
         "version: 1\nimages:\n  images/map.png:\n    anchor: middle\n    page_break: true\n",
         "version: 1\nimages:\n  images/map.png:\n    anchor: top-left\n",
+    ] {
+        assert!(
+            parse_content_image_layout_manifest(yaml).is_err(),
+            "expected rejection for {yaml:?}"
+        );
+    }
+}
+
+fn full_page(
+    description: Option<&str>,
+    width: Option<&str>,
+    height: Option<&str>,
+    page_fill: Option<ContentImagePageFill>,
+) -> ContentImageLayoutSettings {
+    ContentImageLayoutSettings {
+        page_container: ContentImagePageContainer::FullPage,
+        page_fill,
+        ..settings(description, width, height, true)
+    }
+}
+
+#[test]
+fn full_page_requires_page_break_ignores_anchor_and_keeps_only_fit_fill() {
+    let crop = full_page(
+        Some("Map"),
+        Some("60%"),
+        None,
+        Some(ContentImagePageFill::Crop),
+    )
+    .normalized()
+    .unwrap();
+    assert_eq!(crop.page_container, ContentImagePageContainer::FullPage);
+    assert_eq!(crop.page_fill, None);
+    assert_eq!(crop.anchor, None);
+    assert!(!crop.is_empty());
+
+    let fit = full_page(None, None, None, Some(ContentImagePageFill::Fit))
+        .normalized()
+        .unwrap();
+    assert_eq!(fit.page_fill, Some(ContentImagePageFill::Fit));
+
+    let default_fill = full_page(None, None, None, None).normalized().unwrap();
+    assert_eq!(default_fill.page_fill, None);
+
+    let centered = ContentImageLayoutSettings {
+        anchor: Some(ContentImageAnchor::Center),
+        ..full_page(None, None, None, None)
+    }
+    .normalized()
+    .unwrap();
+    assert_eq!(centered.anchor, None);
+
+    let error = ContentImageLayoutSettings {
+        page_container: ContentImagePageContainer::FullPage,
+        ..settings(None, None, None, false)
+    }
+    .normalized()
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("full physical page"), "{error}");
+
+    let error = ContentImageLayoutSettings {
+        page_fill: Some(ContentImagePageFill::Fit),
+        ..settings(None, None, None, true)
+    }
+    .normalized()
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("page fill"), "{error}");
+
+    let error = ContentImageLayoutSettings {
+        anchor: Some(ContentImageAnchor::TopLeft),
+        ..full_page(None, None, None, None)
+    }
+    .normalized()
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("anchor"), "{error}");
+}
+
+#[test]
+fn manifest_round_trips_full_page_container_and_fit_fill_sparsely() {
+    let entries = BTreeMap::from([
+        (
+            "images/crop.png".to_string(),
+            full_page(Some("Map"), Some("60%"), None, None)
+                .normalized()
+                .unwrap(),
+        ),
+        (
+            "images/fit.png".to_string(),
+            full_page(None, None, None, Some(ContentImagePageFill::Fit))
+                .normalized()
+                .unwrap(),
+        ),
+    ]);
+    let yaml = format_content_image_layout_manifest(&entries).unwrap();
+    assert!(yaml.contains("page_container: full-page"), "{yaml}");
+    assert!(yaml.contains("page_fill: fit"), "{yaml}");
+    assert!(!yaml.contains("page_fill: crop"), "{yaml}");
+    assert!(!yaml.contains("page_container: printable-area"), "{yaml}");
+    assert_eq!(parse_content_image_layout_manifest(&yaml).unwrap(), entries);
+
+    let explicit_crop = parse_content_image_layout_manifest(
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: full-page\n    page_fill: crop\n",
+    )
+    .unwrap();
+    assert_eq!(explicit_crop.get("images/map.png").unwrap().page_fill, None);
+
+    for yaml in [
+        "version: 1\nimages:\n  images/map.png:\n    page_container: full-page\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_fill: fit\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_fill: fit\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: full-page\n    anchor: top-left\n",
+        "version: 1\nimages:\n  images/map.png:\n    page_break: true\n    page_container: full-page\n    page_fill: stretch\n",
     ] {
         assert!(
             parse_content_image_layout_manifest(yaml).is_err(),

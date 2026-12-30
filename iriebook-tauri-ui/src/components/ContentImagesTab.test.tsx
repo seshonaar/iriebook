@@ -45,6 +45,8 @@ const defaultLayout = {
   height: null,
   anchor: null,
   page_break: false,
+  page_container: "printable-area" as const,
+  page_fill: null,
   placement: null,
 };
 
@@ -586,6 +588,8 @@ describe("ContentImagesTab", () => {
       height: "2in",
       anchor: "top-left" as const,
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: { slot: "after-dedication" as const },
     };
     const updated = stateWith([
@@ -666,6 +670,8 @@ describe("ContentImagesTab", () => {
       height: null,
       anchor: null,
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: { slot: "before-chapter" as const, chapter: 2, title: "Chapter One" },
     };
     mockedCommands.contentImagesSaveLayout.mockResolvedValue({
@@ -706,6 +712,8 @@ describe("ContentImagesTab", () => {
           height: "",
           anchor: "center",
           page_break: true,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: { slot: "before-chapter", chapter: 2, title: "Chapter One" },
         }
       )
@@ -722,6 +730,8 @@ describe("ContentImagesTab", () => {
       height: null,
       anchor: null,
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: { slot: "after-dedication" as const },
     };
     mockedCommands.contentImagesState.mockResolvedValue({
@@ -758,6 +768,8 @@ describe("ContentImagesTab", () => {
           height: "",
           anchor: "center",
           page_break: false,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: null,
         }
       )
@@ -771,6 +783,8 @@ describe("ContentImagesTab", () => {
       height: "2in",
       anchor: "top-left" as const,
       page_break: true,
+      page_container: "printable-area" as const,
+      page_fill: null,
       placement: null,
     };
     mockedCommands.contentImagesState.mockResolvedValue({
@@ -828,6 +842,8 @@ describe("ContentImagesTab", () => {
           height: "",
           anchor: "center",
           page_break: false,
+          page_container: "printable-area" as const,
+          page_fill: null,
           placement: null,
         }
       )
@@ -837,6 +853,123 @@ describe("ContentImagesTab", () => {
     );
     expect(screen.getByTestId("content-image-syntax-images/map.png")).toHaveTextContent(
       "[IMAGE: images/map.png]"
+    );
+  });
+
+  it("offers the full physical page container with crop by default and no anchor grid", async () => {
+    const layout = {
+      description: null,
+      width: null,
+      height: null,
+      anchor: null,
+      page_break: true,
+      page_container: "full-page" as const,
+      page_fill: null,
+      placement: null,
+    };
+    mockedCommands.contentImagesSaveLayout.mockResolvedValue({
+      status: "ok",
+      data: stateWith([
+        { ...catalog.images[0], layout, syntax: "[IMAGE: images/map.png]{.page-break .full-page}" },
+        catalog.images[1],
+      ]),
+    });
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
+    await screen.findByTestId("content-image-attributes-dialog");
+    expect(screen.queryByTestId("content-image-page-container")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    expect(screen.getByTestId("content-image-page-container")).toHaveValue(
+      "printable-area"
+    );
+    expect(screen.getByTestId("content-image-anchor-center")).toBeChecked();
+    fireEvent.click(screen.getByTestId("content-image-anchor-top-left"));
+
+    fireEvent.change(screen.getByTestId("content-image-page-container"), {
+      target: { value: "full-page" },
+    });
+    expect(screen.getByTestId("content-image-page-container")).toHaveValue("full-page");
+    expect(screen.queryByTestId("content-image-anchor-center")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("content-image-anchor-top-left")).not.toBeInTheDocument();
+    expect(screen.getByTestId("content-image-page-fill")).toHaveValue("crop");
+    expect(screen.getByTestId("content-image-page-fill")).toHaveTextContent(
+      "contentImages.attributesDialog.pageFillCrop"
+    );
+    expect(screen.getByTestId("content-image-page-fill")).toHaveTextContent(
+      "contentImages.attributesDialog.pageFillFit"
+    );
+    expect(screen.getByTestId("content-image-attributes-dialog")).toHaveTextContent(
+      "contentImages.attributesDialog.fullPageHint"
+    );
+    fireEvent.click(screen.getByTestId("content-image-attributes-save"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png",
+        {
+          description: "",
+          width: "",
+          height: "",
+          anchor: "center",
+          page_break: true,
+          page_container: "full-page",
+          page_fill: "crop",
+          placement: null,
+        }
+      )
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("content-image-attributes-dialog")).not.toBeInTheDocument()
+    );
+  });
+
+  it("submits fit and resets full-page choices when Alone on a page is cleared", async () => {
+    renderTab();
+    await screen.findByTestId("content-images-list");
+
+    fireEvent.click(screen.getByTestId("content-image-attributes-images/map.png"));
+    await screen.findByTestId("content-image-attributes-dialog");
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    fireEvent.change(screen.getByTestId("content-image-page-container"), {
+      target: { value: "full-page" },
+    });
+    fireEvent.change(screen.getByTestId("content-image-page-fill"), {
+      target: { value: "fit" },
+    });
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    expect(screen.queryByTestId("content-image-page-container")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("content-image-attributes-page-break"));
+    expect(screen.getByTestId("content-image-page-container")).toHaveValue(
+      "printable-area"
+    );
+    expect(screen.getByTestId("content-image-anchor-center")).toBeChecked();
+    fireEvent.change(screen.getByTestId("content-image-page-container"), {
+      target: { value: "full-page" },
+    });
+    expect(screen.getByTestId("content-image-page-fill")).toHaveValue("crop");
+    fireEvent.change(screen.getByTestId("content-image-page-fill"), {
+      target: { value: "fit" },
+    });
+    fireEvent.click(screen.getByTestId("content-image-attributes-save"));
+
+    await waitFor(() =>
+      expect(mockedCommands.contentImagesSaveLayout).toHaveBeenCalledWith(
+        "/library/alpha/manuscript.md",
+        "images/map.png",
+        {
+          description: "",
+          width: "",
+          height: "",
+          anchor: "center",
+          page_break: true,
+          page_container: "full-page",
+          page_fill: "fit",
+          placement: null,
+        }
+      )
     );
   });
 
