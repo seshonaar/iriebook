@@ -84,12 +84,13 @@ bars, the ISBN caption above, and the standard human-readable digits below. The
 tile carries its own embedded Liberation Sans face; it is not one of the design
 fonts and does not need to be installed.
 
-**Series** sits at the top of the front; **Volume** sits above the title.
+**Series** sits at the top of the front; **Volume** sits above the title, and
+the title is spaced evenly between the volume line and the author.
 On the spine, **SideVolume** runs between the author and the title.
 The front volume line is part of the title story, so a title that wraps to two lines
 pushes it up automatically instead of overlapping it. If an older workspace
-design still overlaps them, **Reset to Default** in Cover designs restores the
-current starter story. **Blurb** fills the back
+design predates the current starter layout, **Reset to Default** in Cover
+designs restores the current starter story. **Blurb** fills the back
 panel. Missing optional values merge as empty; the template leaves their space
 blank rather than inventing text.
 

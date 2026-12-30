@@ -15,7 +15,8 @@
 //!
 //!   * the volume line stays above the first title line for one-line and
 //!     two-line titles, and moves up with the extra title line;
-//!   * the last title line and the author line keep their baseline gap;
+//!   * the title sits evenly between the volume line and the author line, and
+//!     the last title line and the author line keep their baseline gap;
 //!   * the volume text stays vector/extractable;
 //!   * a design created from the regressed `244d404` starter overlaps, and
 //!     Reset to Default repairs it.
@@ -330,6 +331,17 @@ fn title_author_gap(layout: &GoldLayout) -> (f64, f64) {
     (last_title.top_pt, layout.author.top_pt - last_title.top_pt)
 }
 
+/// The visible space above the first title line and below the last one stays
+/// balanced between the volume line and the author.
+fn assert_title_gaps_are_balanced(tag: &str, layout: &GoldLayout) {
+    let above = layout.titles[0].top_pt - layout.volume.bottom_pt;
+    let below = layout.author.top_pt - layout.titles.last().unwrap().bottom_pt;
+    assert!(
+        (above - below).abs() <= 4.0,
+        "{tag}: the title must sit evenly between volume and author: above={above:.1} pt, below={below:.1} pt"
+    );
+}
+
 #[test]
 #[ignore = "requires designcraft-cli and COVER_DESIGN_FIXTURE_DIR fixtures"]
 fn one_and_two_line_titles_keep_the_volume_above_the_title() {
@@ -356,12 +368,14 @@ fn one_and_two_line_titles_keep_the_volume_above_the_title() {
     let one = front_gold_layout(&one_pdf, "one-line");
     assert_eq!(one.titles.len(), 1, "one-line title: {:?}", one.titles);
     assert_no_overlap("one-line", &one);
+    assert_title_gaps_are_balanced("one-line", &one);
     let (one_title_top, one_gap) = title_author_gap(&one);
 
     let two_words = volume_words(&two_pdf);
     let two = front_gold_layout(&two_pdf, "two-line");
     assert_eq!(two.titles.len(), 2, "two-line title: {:?}", two.titles);
     assert_no_overlap("two-line", &two);
+    assert_title_gaps_are_balanced("two-line", &two);
     let (two_title_top, two_gap) = title_author_gap(&two);
 
     // The extra title line pushes the volume line up; the last title line and
@@ -417,7 +431,7 @@ fn a_regressed_design_overlaps_and_reset_to_default_repairs_it() {
     let old_one = front_gold_layout(&old_one_pdf, "regressed-one");
     assert_eq!(old_one.titles.len(), 1);
     assert_no_overlap("regressed one-line", &old_one);
-    let (old_title_top, old_gap) = title_author_gap(&old_one);
+    let old_title_top = old_one.titles[0].top_pt;
 
     // Two-line title: the separate fixed volume frame sits behind the title.
     let (old_two_pdf, _) = render_wrap(
@@ -450,22 +464,19 @@ fn a_regressed_design_overlaps_and_reset_to_default_repairs_it() {
     assert_eq!(row.sha256, starter);
     assert_eq!(designs_state(workspace).unwrap().designs[0].sha256, starter);
 
-    // Re-rendering the repaired design: no overlap, and the author gap and
-    // last title line match the pre-regression one-line layout.
+    // Re-rendering the repaired design: no overlap, balanced title gaps, and
+    // the title sits lower than the pre-regression one-line layout.
     let standard_fields = "Volume: CARTEA I\nSideVolume: I\n";
     let (fixed_one_pdf, _) =
         render_wrap(workspace, "legacy", "fixed-one", "Harbour", standard_fields);
     let fixed_one = front_gold_layout(&fixed_one_pdf, "fixed-one");
     assert_eq!(fixed_one.titles.len(), 1);
     assert_no_overlap("fixed one-line", &fixed_one);
-    let (fixed_title_top, fixed_gap) = title_author_gap(&fixed_one);
+    assert_title_gaps_are_balanced("fixed one-line", &fixed_one);
+    let fixed_title_top = fixed_one.titles[0].top_pt;
     assert!(
-        (fixed_title_top - old_title_top).abs() <= 2.0,
-        "reset must not move the last title baseline: old={old_title_top:.1}, fixed={fixed_title_top:.1}"
-    );
-    assert!(
-        (fixed_gap - old_gap).abs() <= 2.0,
-        "reset must keep the author gap: old={old_gap:.1}, fixed={fixed_gap:.1}"
+        fixed_title_top > old_title_top + 15.0,
+        "reset must lower the last title line into its balanced position: old={old_title_top:.1}, fixed={fixed_title_top:.1}"
     );
 
     let (fixed_two_pdf, _) = render_wrap(
@@ -478,5 +489,6 @@ fn a_regressed_design_overlaps_and_reset_to_default_repairs_it() {
     let fixed_two = front_gold_layout(&fixed_two_pdf, "fixed-two");
     assert_eq!(fixed_two.titles.len(), 2, "{:?}", fixed_two.titles);
     assert_no_overlap("fixed two-line", &fixed_two);
+    assert_title_gaps_are_balanced("fixed two-line", &fixed_two);
     volume_words(&fixed_two_pdf);
 }

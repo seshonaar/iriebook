@@ -33,6 +33,10 @@ FRONT_X = TRIM_W + SPINE_W
 GOLD = {"c": 0, "m": 20, "y": 78, "k": 2}
 BRIGHT_GOLD = {"c": 0, "m": 20, "y": 76, "k": 0}
 SIGNATURE_GOLD = {"c": 0, "m": 24, "y": 87, "k": 9}
+# The gap above the title also lowers the title frame by the same amount, so
+# the volume line keeps its position while the title balances between it and
+# the author.
+VOLUME_TITLE_GAP = 20.0
 IVORY = {"c": 10.268, "m": 11.216, "y": 21.001, "k": 2.587}
 INK = {"c": 0, "m": 32, "y": 36, "k": 86}
 SHADOW = {"c": 0, "m": 40, "y": 100, "k": 53}
@@ -112,7 +116,8 @@ def placeholder_art(path):
 
 def add_paragraph_style(doc, *, name, font, style, size, tracking, leading=None,
                         stroke=0, fill="Gold", stroke_color="Ink", align="center",
-                        caps=True, indent=None, space_after=None, hyphenate=False):
+                        caps=True, indent=None, space_before=None, space_after=None,
+                        hyphenate=False):
     chars = {
         "fontFamily": font,
         "fontStyle": style,
@@ -129,6 +134,8 @@ def add_paragraph_style(doc, *, name, font, style, size, tracking, leading=None,
     para = {"align": align, "hyphenate": hyphenate}
     if indent is not None:
         para["firstLineIndent"] = indent
+    if space_before is not None:
+        para["spaceBefore"] = space_before
     if space_after is not None:
         para["spaceAfter"] = space_after
     doc.apply([command("style.paragraph.create", name=name, para=para, chars=chars)])
@@ -171,6 +178,7 @@ def add_volume_title(doc, *, rect):
     add_paragraph_style(
         doc, name="Title", font="Cinzel", style="Regular", size=45, tracking=0,
         leading=50, stroke=2.6, fill="[None]", stroke_color="Bright Gold",
+        space_before=VOLUME_TITLE_GAP,
     )
     volume_end = len(volume)
     title_at = 2 * (volume_end + 1)
@@ -330,7 +338,7 @@ def build(out: Path, art: Path):
                           size=17.5, tracking=20, leading=23, stroke=0.9,
                           fill="[None]", stroke_color="Bright Gold", caps=False)
         volume_title = add_volume_title(
-            doc, rect=[FRONT_X + 20, 411, FRONT_X + 412, 561])
+            doc, rect=[FRONT_X + 20, 411, FRONT_X + 412, 561 + VOLUME_TITLE_GAP])
         author_shadow, author = add_shadowed_text(
             doc, name="Author", rect=[FRONT_X + 20, 591, FRONT_X + 412, 632],
             field="Author", font="Playfair Display SC", style="Regular",
