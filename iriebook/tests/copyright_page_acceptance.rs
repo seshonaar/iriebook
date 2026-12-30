@@ -432,9 +432,17 @@ fn copyright_markdown_renders_and_pdf_paragraphs_have_visible_spacing() {
     let p3_start = find_line("Ebook edition");
     let list_start = find_line("Reading copy");
     let list_second = find_line("Not for resale");
+    let last_disclaimer_line = find_line("HTML breakafter break.");
+    let isbn_line = find_line("ISBN-13: 978-0-00-000000-2");
+    let revision_line = find_line(&format!("IrieBook revision: {short_hash} ({commit_date})"));
     assert!(
-        p1_start + 1 < p2_start && p2_start + 1 < p3_start,
-        "expected multi-line copyright paragraphs in bbox layout: {bbox_lines:#?}"
+        p1_start + 1 < p2_start
+            && p2_start + 1 < p3_start
+            && p3_start + 1 == list_start
+            && list_second + 1 == last_disclaimer_line
+            && last_disclaimer_line + 1 == isbn_line
+            && isbn_line + 1 == revision_line,
+        "expected multi-line copyright paragraphs followed by generated ISBN and revision lines in bbox layout: {bbox_lines:#?}"
     );
 
     let pitches = |slice: &[BboxLine]| -> Vec<f64> {
@@ -473,8 +481,25 @@ fn copyright_markdown_renders_and_pdf_paragraphs_have_visible_spacing() {
         (list_pitch - base_pitch).abs() < 0.5,
         "tight list items should use normal line pitch {base_pitch:.3}pt, got {list_pitch:.3}pt"
     );
+    let gap_disclaimer_isbn = bbox_lines[isbn_line].y_min - bbox_lines[last_disclaimer_line].y_min;
+    let gap_isbn_revision = bbox_lines[revision_line].y_min - bbox_lines[isbn_line].y_min;
+    let disclaimer_paragraph_excess = gap_p1_p2 - base_pitch;
+    for (label, gap) in [
+        ("last disclaimer line to ISBN", gap_disclaimer_isbn),
+        ("ISBN to IrieBook revision", gap_isbn_revision),
+    ] {
+        let excess = gap - base_pitch;
+        assert!(
+            excess > 6.5 && excess < 8.0,
+            "{label} gap {gap:.3}pt should exceed the {base_pitch:.3}pt line pitch by the visible 0.75em parskip (~7.5pt); excess {excess:.3}pt"
+        );
+        assert!(
+            (excess - disclaimer_paragraph_excess).abs() < 0.5,
+            "{label} paragraph spacing excess {excess:.3}pt should match the disclaimer paragraph spacing excess {disclaimer_paragraph_excess:.3}pt"
+        );
+    }
     println!(
-        "copyright PDF layout: line_pitch={base_pitch:.3}pt paragraph_gaps=({gap_p1_p2:.3}pt, {gap_p2_p3:.3}pt) list_pitch={list_pitch:.3}pt"
+        "copyright PDF layout: line_pitch={base_pitch:.3}pt paragraph_gaps=({gap_p1_p2:.3}pt, {gap_p2_p3:.3}pt) generated_gaps=({gap_disclaimer_isbn:.3}pt, {gap_isbn_revision:.3}pt) list_pitch={list_pitch:.3}pt"
     );
 }
 
@@ -621,8 +646,32 @@ fn copyright_frontmatter_order_survives_previous_books_and_bnr_block() {
             "Synthetic manuscript body.",
         ],
     );
+    let bbox_lines = pdf_copyright_bbox_lines(&pdf, "No part of this synthetic publication");
+    let find_line = |needle: &str| {
+        bbox_lines
+            .iter()
+            .position(|line| collapse_ws(&line.text).contains(needle))
+            .unwrap_or_else(|| panic!("missing bbox line containing {needle:?}"))
+    };
+    let disclaimer_start = find_line("No part of this synthetic publication");
+    let disclaimer_second_line = find_line("or transmitted in any form");
+    let base_pitch = bbox_lines[disclaimer_second_line].y_min - bbox_lines[disclaimer_start].y_min;
+    let revision_line = find_line(&format!("IrieBook revision: {short_hash} ({commit_date})"));
+    let previous_heading = find_line("Previous book");
+    let first_previous = find_line("I. Synthetic Prequel");
+    let revision_to_previous = bbox_lines[previous_heading].y_min - bbox_lines[revision_line].y_min;
+    assert!(
+        (revision_to_previous - 2.0 * base_pitch).abs() < 0.5,
+        "previous-books heading should keep the existing two-line-pitch separation after the copyright revision line: expected {:.3}pt, got {revision_to_previous:.3}pt",
+        2.0 * base_pitch
+    );
+    let previous_item_pitch = bbox_lines[first_previous].y_min - bbox_lines[previous_heading].y_min;
+    assert!(
+        (previous_item_pitch - base_pitch).abs() < 0.5,
+        "previous-books items should stay tight at the normal {base_pitch:.3}pt line pitch outside the copyright paragraph group, got {previous_item_pitch:.3}pt"
+    );
     println!(
-        "copyright frontmatter order verified: copyright -> previous books -> PDF CIP block -> H2/H3 subtitle -> manuscript"
+        "copyright frontmatter order verified: copyright -> previous books -> PDF CIP block -> H2/H3 subtitle -> manuscript; previous_books_layout heading_gap={revision_to_previous:.3}pt item_pitch={previous_item_pitch:.3}pt line_pitch={base_pitch:.3}pt"
     );
 }
 
