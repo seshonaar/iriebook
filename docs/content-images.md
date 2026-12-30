@@ -57,30 +57,36 @@ active book folder's `images/` directory.
 - **Edit attributes** opens a structured dialog for one image with fields for description /
   alt text, width, height, **Alone on a page**, and (when **Alone on a page** is checked) a
   3x3 page anchor grid plus a page placement choice. There is no free-form attribute editor.
-  The checked section also offers a **Page container** choice: **Printable area** (the
-  default, which shows the anchor grid) or **Full physical page** (which hides the anchor
-  grid and shows **Page fill** instead).
+  The checked section also offers a **Page container** choice: **Full physical page** (the
+  default, which hides the anchor grid and shows **Page fill**) or **Printable area** (which
+  shows the anchor grid).
 - The dialog sends the explicit user choices to core. Core validates and normalizes them,
   regenerates the row's copyable directive, and persists the result; presentation never
   builds attribute syntax.
 - The generated directive places the description after `|` and adds width, height,
   non-center anchor, then the class attribute in that order. For example:
-  `[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break}`.
-  Full physical page adds `.full-page` after `.page-break`, and fit adds `.full-page-fit`:
+  `[IMAGE: images/map.png | The old city]{width=60% height=2in anchor=top-left .page-break .printable-area}`.
+  Full physical page is the default when no container class is present; generated
+  directives add `.full-page` after `.page-break`, and fit adds `.full-page-fit`:
   `[IMAGE: images/map.png]{.page-break .full-page}` or
   `[IMAGE: images/map.png]{width=60% .page-break .full-page .full-page-fit}`.
+  Printable area adds `.printable-area`:
+  `[IMAGE: images/map.png]{.page-break .printable-area}` or
+  `[IMAGE: images/map.png]{anchor=top-left .page-break .printable-area}`.
 - Descriptions are trimmed and may not contain `]`, line breaks, or control characters.
   Width and height must be positive lengths using `%`, `in`, `cm`, `mm`, `pt`, `px`, `em`,
   or `rem`; units are normalized to lowercase. Blank fields are omitted. Checking
   **Alone on a page** adds `.page-break` to the attribute block; full physical page adds
-  `.full-page`, and fit adds `.full-page-fit`.
-- **Page container** selects where an isolated `.page-break` PDF image sits. **Printable
-  area** (the default) keeps the book's printable text area. **Full physical page** uses
-  the entire physical paper sheet, removes margins, running headers, footers, printed page
-  number, and caption, and always centers the image; selecting it clears the anchor to
-  `center`. Unchecking **Alone on a page** resets the container to **Printable area**, the
-  fill to **Crop to fill page**, and the anchor to `center`. A page container is valid only
-  with `page_break: true`; core rejects full physical page without page break.
+  `.full-page`, printable area adds `.printable-area`, and fit adds `.full-page-fit`.
+- **Page container** selects where an isolated `.page-break` PDF image sits. **Full
+  physical page** is the default and uses the entire physical paper sheet, removes
+  margins, running headers, footers, printed page number, and caption, and always centers
+  the image; selecting it clears the anchor to `center`. **Printable area** keeps the
+  book's printable text area and shows the anchor grid. Unchecking **Alone on a page**
+  resets the container to **Full physical page**, the fill to **Crop to fill page**, and
+  the anchor to `center`. **Printable area** requires `page_break: true`; core rejects a
+  printable container without page break. Full physical page is the default and needs no
+  explicit manifest field.
 - **Page fill** is available only with **Full physical page**. **Crop to fill page** (the
   default) scales the image to cover the physical sheet and crops overflow; **Fit inside
   page** scales it to fit completely inside the sheet with clean paper bands when the
@@ -93,8 +99,8 @@ active book folder's `images/` directory.
   physical page** clears the anchor back to `center`. `center` is the default and is
   omitted from the directive and manifest. A non-center anchor is stored in the manifest
   as `anchor: top-left` and rendered in the directive as `anchor=top-left`. A non-center
-  anchor is valid only with `page_break: true`; core rejects one without page break. A
-  non-center anchor is also rejected with full physical page layout.
+  anchor is valid only with `page_break: true` and `page_container: printable-area`; core
+  rejects one without page break or with full physical page layout.
 - **Page placement** places the image automatically during publication. With **Alone on a
   page** checked, choose **In manuscript** (the default, no automatic placement), **After
   dedication**, or **Before chapter** and pick a chapter from the book's actual published
@@ -141,16 +147,17 @@ active book folder's `images/` directory.
       height: 2in
       anchor: top-left
       page_break: true
+      page_container: printable-area
       placement:
         slot: after-dedication
     images/plate.png:
       page_break: true
-      page_container: full-page
       page_fill: fit
   ```
 
-  `page_container` is omitted for the default printable area. `page_fill` is omitted for
-  the default crop and stored as `fit` only with full physical page.
+  `page_container` is omitted for the default full physical page and stored as
+  `printable-area` for the printable area. `page_fill` is omitted for the default crop and
+  stored as `fit` only with full physical page.
 
 - Only explicitly set fields are stored. Clearing every field removes that image's entry,
   and the manifest file is removed when no entries remain. Rewriting or replacing image
@@ -179,7 +186,8 @@ active book folder's `images/` directory.
   reading-order position (after the dedication or immediately before the chapter). The
   section has no table-of-contents entry, keeps normal image caption and dimension
   rendering, and ignores `.page-break` and the anchor because EPUB is reflowable. It
-  likewise ignores `.full-page` and page fill choices.
+  likewise ignores `.full-page`, `.full-page-fit`, `.printable-area`, and page fill
+  choices.
 - PDF includes the auto-placed image as an isolated `.page-break` page using its stored
   description, width, height, page container, page fill, and printable-area anchor.
   Full physical page suppresses the caption and uses the physical sheet as described
@@ -199,25 +207,30 @@ active book folder's `images/` directory.
 ## Publication layout
 
 - `.page-break` and its anchor are PDF publication choices, active whenever they appear
-  in the attribute block. There is no separate toggle. `.full-page` and `.full-page-fit`
-  work the same way.
+  in the attribute block. There is no separate toggle. `.full-page`, `.full-page-fit`,
+  and `.printable-area` work the same way. When no page-container class is present,
+  `.page-break` uses the default **Full physical page**; `.printable-area` selects the
+  printable area.
 - In PDF output, an image marked `.page-break` starts on a fresh page and the following
   content resumes on a fresh page, so the image is alone on its page. A standalone image
-  with a description keeps its caption on the same page unless it uses **Full physical
-  page**, which suppresses the caption.
-- By default the image block (image plus caption below) is centered horizontally and
-  vertically in the printable page area. A non-center anchor positions that whole block
-  on the 3x3 grid within the same printable page area: left/center/right sets horizontal
-  alignment and top/middle/bottom sets vertical placement. The caption stays below the
-  image and follows the horizontal anchor (left-aligned, centered, or right-aligned with
-  the block). The anchor is ignored without `.page-break` and is rejected in the manifest
-  when present without `page_break: true`.
-- With `.full-page`, the isolated page uses the physical sheet (`paperwidth` ×
-  `paperheight`) edge to edge and ignores the book margins, drawing no running headers,
-  footers, or printed page number; the image is always centered on the sheet. Anchors do
-  not apply to full physical page and a non-center anchor is rejected in the manifest
-  with `page_container: full-page`. The description remains alt text and directive
-  content, but no PDF caption is drawn on the full-page image.
+  with a description keeps its caption on the same page when **Printable area** is
+  selected; **Full physical page** (the default) suppresses the caption.
+- With **Printable area**, the image block (image plus caption below) is centered
+  horizontally and vertically in the printable page area. A non-center anchor positions
+  that whole block on the 3x3 grid within the same printable page area: left/center/right
+  sets horizontal alignment and top/middle/bottom sets vertical placement. The caption
+  stays below the image and follows the horizontal anchor (left-aligned, centered, or
+  right-aligned with the block). The anchor is ignored without `.page-break` and is
+  rejected in the manifest when present without `page_break: true` or with full physical
+  page layout.
+- With **Full physical page** (the default when `page_container` is omitted, or explicit
+  `.full-page`), the isolated page uses the physical sheet (`paperwidth` × `paperheight`)
+  edge to edge and ignores the book margins, drawing no running headers, footers, or
+  printed page number; the image is always centered on the sheet. Anchors do not apply to
+  full physical page and a non-center anchor is rejected in the manifest with full
+  physical page layout (including the default when `page_container` is omitted). The
+  description remains alt text and directive content, but no PDF caption is drawn on the
+  full-page image.
 - Without explicit dimensions, a full-physical-page image uses **Page fill**: **Crop**
   (the default) scales uniformly to cover the sheet while preserving aspect ratio and
   crops overflow at the sheet edges; **Fit** scales uniformly to fit completely inside
@@ -236,9 +249,9 @@ active book folder's `images/` directory.
   dimensions resolve against that printable page area: width percentages use the text
   width and height percentages use the text height. A single explicit dimension bounds
   the other while preserving aspect ratio; when both are given, both are used as given.
-- EPUB is reflowable and has no fixed pages. `.page-break`, `.full-page`, page fill
-  choices, and the anchor are ignored in EPUB output; the image keeps its normal
-  placement, caption, and other attributes.
+- EPUB is reflowable and has no fixed pages. `.page-break`, `.full-page`,
+  `.full-page-fit`, `.printable-area`, page fill choices, and the anchor are ignored in
+  EPUB output; the image keeps its normal placement, caption, and other attributes.
 
 ## Mutation actions
 
