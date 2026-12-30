@@ -12,8 +12,9 @@ are not normalized as manuscript lines.
 - Raw HTML is not portable across formats. For example, `<br>` renders in EPUB
   but is dropped by the PDF writer; use separate paragraphs or Markdown line
   breaks instead.
-- The PDF copyright disclaimer gives paragraphs a visible gap (`\parskip`
-  0.75em at the disclaimer font size).
+- The PDF copyright page gives paragraphs a visible gap (`\parskip`
+  0.75em at the disclaimer font size). The generated owner, rights notice,
+  identifier, and revision lines share that paragraph style.
 - Generated lines around the disclaimer — owner, rights notice, identifier,
   revision, and any PDF-only bibliographic block — keep their existing order
-  and styling.
+  and typography.
