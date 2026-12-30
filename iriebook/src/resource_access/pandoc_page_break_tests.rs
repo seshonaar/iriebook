@@ -335,7 +335,12 @@ fn dedication_without_slot_still_emits_the_separate_blank_page() {
     );
 }
 
-const FULL_PAGE_SETUP_PREFIX: &str = r"\begingroup\pagestyle{empty}\thispagestyle{empty}\setlength{\linewidth}{\paperwidth}\setlength{\textheight}{\paperheight}";
+const FULL_PAGE_SETUP_PREFIX: &str =
+    r"\begingroup\setlength{\linewidth}{\paperwidth}\setlength{\textheight}{\paperheight}";
+const FULL_PAGE_BOX_FINISH: &str = r"\end{lrbox}";
+const FULL_PAGE_BOX_GLOBAL_COPY: &str =
+    r"\global\setbox\irieFullPageImageBox\copy\irieFullPageTempBox";
+const FULL_PAGE_PAGE_STYLE_SETUP: &str = r"\begingroup\pagestyle{empty}\thispagestyle{empty}";
 
 #[test]
 fn full_page_figure_defaults_to_crop_suppresses_caption_and_uses_physical_page() {
@@ -353,9 +358,12 @@ fn full_page_figure_defaults_to_crop_suppresses_caption_and_uses_physical_page()
             r"\clearpage",
             FULL_PAGE_SETUP_PREFIX,
             r"\irieFullPageFitfalse\let\pandocbounded\irieFullPageBounded",
-            r"\begin{lrbox}{\irieFullPageImageBox}",
+            r"\begin{lrbox}{\irieFullPageTempBox}",
             r"\includegraphics[width=0.6\linewidth,height=\textheight,keepaspectratio,alt={The old city}]{images/map.png}",
-            r"\end{lrbox}",
+            FULL_PAGE_BOX_FINISH,
+            FULL_PAGE_BOX_GLOBAL_COPY,
+            r"\endgroup",
+            FULL_PAGE_PAGE_STYLE_SETUP,
             r"\irieFullPageOverlay",
             r"\null\clearpage\endgroup",
             "After.",
@@ -377,9 +385,12 @@ fn full_page_fit_image_uses_fit_bounded_scaling_without_caption() {
             r"\clearpage",
             FULL_PAGE_SETUP_PREFIX,
             r"\irieFullPageFittrue\let\pandocbounded\irieFullPageBounded",
-            r"\begin{lrbox}{\irieFullPageImageBox}",
+            r"\begin{lrbox}{\irieFullPageTempBox}",
             r"\pandocbounded{\includegraphics[keepaspectratio,alt={The old city}]{images/map.png}}",
-            r"\end{lrbox}",
+            FULL_PAGE_BOX_FINISH,
+            FULL_PAGE_BOX_GLOBAL_COPY,
+            r"\endgroup",
+            FULL_PAGE_PAGE_STYLE_SETUP,
             r"\irieFullPageOverlay",
             r"\null\clearpage\endgroup",
             "After.",
@@ -405,8 +416,13 @@ fn full_page_inline_image_splits_text_and_ignores_anchor() {
             r"\clearpage",
             FULL_PAGE_SETUP_PREFIX,
             r"\irieFullPageFitfalse\let\pandocbounded\irieFullPageBounded",
-            r"\begin{lrbox}{\irieFullPageImageBox}",
+            r"\begin{lrbox}{\irieFullPageTempBox}",
             r"\includegraphics[width=0.5\linewidth,height=\textheight,keepaspectratio,alt={Map}]{images/map.png}",
+            FULL_PAGE_BOX_FINISH,
+            FULL_PAGE_BOX_GLOBAL_COPY,
+            r"\endgroup",
+            FULL_PAGE_PAGE_STYLE_SETUP,
+            r"\irieFullPageOverlay",
             r"\null\clearpage\endgroup",
             r"\clearpage",
             "after text.",
@@ -427,9 +443,12 @@ fn full_page_slot_before_chapter_keeps_parity_behavior() {
         &latex,
         &[
             r"\irieClearToEvenPage",
-            r"\begingroup\pagestyle{empty}\thispagestyle{empty}",
+            FULL_PAGE_PAGE_STYLE_SETUP,
             FULL_PAGE_SETUP_PREFIX,
             r"\irieFullPageFitfalse\let\pandocbounded\irieFullPageBounded",
+            FULL_PAGE_BOX_GLOBAL_COPY,
+            r"\endgroup",
+            FULL_PAGE_PAGE_STYLE_SETUP,
             r"\irieFullPageOverlay",
             r"\null\clearpage\endgroup",
             r"\endgroup",

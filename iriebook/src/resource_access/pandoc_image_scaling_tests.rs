@@ -30,6 +30,7 @@ fn pdf_header_scales_default_images_to_fit_in_both_directions() {
     );
 
     assert!(include.contains("\\newsavebox\\irieFullPageImageBox"));
+    assert!(include.contains("\\newsavebox\\irieFullPageTempBox"));
     assert!(include.contains("\\newif\\ifirieFullPageFit"));
     assert!(include.contains("\\newcommand*\\irieFullPageBounded[1]"));
     assert!(include.contains("\\newcommand*\\irieFullPageOverlay"));

@@ -421,6 +421,7 @@ fn write_pdf_latex_header(
 \makeatletter
 \newsavebox\iriePandocImageBox
 \newsavebox\irieFullPageImageBox
+\newsavebox\irieFullPageTempBox
 \newif\ifirieFullPageFit
 \providecommand*\pandocbounded[1]{{}}%
 \renewcommand*\pandocbounded[1]{{%
@@ -827,15 +828,18 @@ local function full_page_image_blocks(image, fit, include_leading_clear)
   if include_leading_clear then
     table.insert(blocks, pandoc.RawBlock('latex', '\\clearpage'))
   end
-  local setup = '\\begingroup\\pagestyle{empty}\\thispagestyle{empty}'
+  local setup = '\\begingroup'
     .. '\\setlength{\\linewidth}{\\paperwidth}'
     .. '\\setlength{\\textheight}{\\paperheight}'
     .. (fit and '\\irieFullPageFittrue' or '\\irieFullPageFitfalse')
     .. '\\let\\pandocbounded\\irieFullPageBounded'
   table.insert(blocks, pandoc.RawBlock('latex', setup))
-  table.insert(blocks, pandoc.RawBlock('latex', '\\begin{lrbox}{\\irieFullPageImageBox}'))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\begin{lrbox}{\\irieFullPageTempBox}'))
   table.insert(blocks, pandoc.Para({ image }))
   table.insert(blocks, pandoc.RawBlock('latex', '\\end{lrbox}'))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\global\\setbox\\irieFullPageImageBox\\copy\\irieFullPageTempBox'))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\endgroup'))
+  table.insert(blocks, pandoc.RawBlock('latex', '\\begingroup\\pagestyle{empty}\\thispagestyle{empty}'))
   table.insert(blocks, pandoc.RawBlock('latex', '\\irieFullPageOverlay'))
   table.insert(blocks, pandoc.RawBlock('latex', '\\null\\clearpage\\endgroup'))
   return blocks
