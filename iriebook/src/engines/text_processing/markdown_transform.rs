@@ -52,8 +52,7 @@ fn render_pdf_only_copyright_block(config: &CopyrightRenderingConfig) -> Option<
             let catalog_line = match catalog_number.trim().is_empty() {
                 true => String::new(),
                 false => format!(
-                    r#"\vspace{{1.2em}}
-{{\fontsize{{11.2}}{{13.4}}\selectfont {}\par}}"#,
+                    r#"{{\fontsize{{11.2}}{{13.4}}\selectfont {}\par}}"#,
                     escape_latex_text(catalog_number)
                 ),
             };
@@ -2457,6 +2456,29 @@ More text.
         assert!(page.contains(
             "Responsabilitatea pentru conținut și tehnoredactare aparține exclusiv autorului."
         ));
+    }
+
+    #[test]
+    fn generate_pdf_only_bnr_cip_box_places_catalog_number_directly_under_isbn() {
+        let transformer = MarkdownTransformer;
+        let copyright_config = CopyrightRenderingConfig::BibliotecaNationalaRomaniei {
+            author_heading: "Doe, Jane".to_string(),
+            title: "Example Book".to_string(),
+            title_suffix: " / Jane Doe. - Oradea : Celestium, 2026".to_string(),
+            isbn: "978-0-00-000000-2".to_string(),
+            catalog_number: "821.0".to_string(),
+        };
+
+        let page = transformer
+            .generate_pdf_only_copyright_block(&copyright_config)
+            .unwrap();
+
+        let isbn_line = r"{\fontsize{11.2}{13.4}\selectfont ISBN 978-0-00-000000-2\par}";
+        let catalog_line = r"{\fontsize{11.2}{13.4}\selectfont 821.0\par}";
+        assert!(
+            page.contains(&format!("{isbn_line}\n{catalog_line}")),
+            "catalog number should follow the ISBN line directly at the same indent, without extra vertical space:\n{page}"
+        );
     }
 
     #[test]
