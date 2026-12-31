@@ -466,13 +466,57 @@ fn write_pdf_latex_header(
 
 \setlength{{\parindent}}{{1.5em}}
 \setlength{{\parskip}}{{0pt}}
+\newbox\irieMeasureParagraphBox
 \newsavebox{{\irieSingleLineMeasureBox}}
-\newcommand{{\irieKeepSingleLineWithPrevious}}[1]{{%
-  \sbox{{\irieSingleLineMeasureBox}}{{#1}}%
-  \ifdim\wd\irieSingleLineMeasureBox>\dimexpr\linewidth-\parindent\relax
-  \else
-    \nopagebreak
+\newdimen\irieMeasureParagraphHeight
+\newdimen\irieMeasureRemaining
+\newdimen\irieMeasureShortage
+\newdimen\irieMeasureInterlineGlue
+\newcount\irieNoEmergencyPage
+\irieNoEmergencyPage=-1
+\newif\ifirieAllowFullPageExtension
+\newif\ifirieEmergencyPageExtended
+\newcommand{{\irieEmergencyPageLine}}[1]{{%
+  \setbox\irieMeasureParagraphBox\vbox{{\hsize=\linewidth #1\par}}%
+  \irieMeasureParagraphHeight=\dimexpr\ht\irieMeasureParagraphBox+\dp\irieMeasureParagraphBox\relax
+  \ifdim\prevdepth>-100pt
+    \irieMeasureInterlineGlue=\dimexpr\baselineskip-\prevdepth-\ht\strutbox\relax
+    \ifdim\irieMeasureInterlineGlue<\lineskip
+      \irieMeasureInterlineGlue=\lineskip
+    \fi
+    \irieMeasureParagraphHeight=\dimexpr\irieMeasureParagraphHeight+\irieMeasureInterlineGlue\relax
   \fi
+  \irieMeasureRemaining=\dimexpr\pagegoal-\pagetotal\relax
+  \irieEmergencyPageExtendedfalse
+  \ifdim\irieMeasureParagraphHeight>\irieMeasureRemaining
+    \irieMeasureShortage=\dimexpr\irieMeasureParagraphHeight-\irieMeasureRemaining\relax
+    \ifdim\irieMeasureShortage<\dimexpr\baselineskip+0.5pt\relax
+      \ifdim\pagegoal<\dimexpr\vsize+0.05pt\relax
+        \ifnum\value{{page}}=\irieNoEmergencyPage\relax
+        \else
+          \ifdim\irieMeasureRemaining>\dimexpr\baselineskip\relax
+            \enlargethispage{{\baselineskip}}%
+            \irieEmergencyPageExtendedtrue
+          \else
+            \ifirieAllowFullPageExtension
+              \enlargethispage{{\baselineskip}}%
+              \irieEmergencyPageExtendedtrue
+            \fi
+          \fi
+        \fi
+      \fi
+    \fi
+  \fi
+  \ifirieEmergencyPageExtended\else
+    \ifirieAllowFullPageExtension
+      \sbox{{\irieSingleLineMeasureBox}}{{#1}}%
+      \ifdim\wd\irieSingleLineMeasureBox>\dimexpr\linewidth-\parindent\relax
+      \else
+        \nopagebreak
+      \fi
+    \fi
+  \fi
+  \global\irieAllowFullPageExtensionfalse
 }}
 \hyphenpenalty=10000
 \exhyphenpenalty=10000
@@ -491,7 +535,7 @@ fn write_pdf_latex_header(
 \renewcommand{{\raggedchapter}}{{\centering}}
 \renewcommand{{\chapterlinesformat}}[3]{{#2\MakeUppercase{{#3}}}}
 \addtokomafont{{chapter}}{{\normalfont\Large\bfseries\centering}}
-\renewcommand{{\chapterheadstartvskip}}{{\vspace{{0.15\textheight}}}}
+\renewcommand{{\chapterheadstartvskip}}{{\global\irieNoEmergencyPage=\value{{page}}\relax\vspace{{0.15\textheight}}}}
 \renewcommand{{\chapterheadendvskip}}{{\vspace{{4em}}}}
 
 \addtokomafont{{section}}{{\normalfont\large\bfseries}}
@@ -533,6 +577,7 @@ fn write_pdf_latex_header(
 
 \newcommand{{\irieSceneBreak}}[1]{{%
   \par\Needspace*{{\dimexpr 5\baselineskip + 2em\relax}}%
+  \global\irieNoEmergencyPage=\value{{page}}\relax
   \vspace{{1em}}%
   \begin{{center}}{{\iriesymbolfont\Large \ifstrempty{{#1}}{{❦}}{{#1}}}}\end{{center}}%
   \vspace{{1em}}\nopagebreak\par%
@@ -967,13 +1012,13 @@ local function escape_latex_text(text)
   end)
 end
 
-local function single_line_paragraph_blocks(el)
+local function emergency_page_line_blocks(el)
   local text = pandoc.utils.stringify(el):gsub('%s+', ' ')
   if text == '' then
     return nil
   end
   return {
-    pandoc.RawBlock('latex', '\\irieKeepSingleLineWithPrevious{' .. escape_latex_text(text) .. '}'),
+    pandoc.RawBlock('latex', '\\irieEmergencyPageLine{' .. escape_latex_text(text) .. '}'),
     el,
   }
 end
@@ -1215,7 +1260,7 @@ function Para(el)
   if page_break_blocks ~= nil then
     return page_break_blocks
   end
-  return single_line_paragraph_blocks(el)
+  return emergency_page_line_blocks(el)
 end
 
 function Blocks(blocks)
@@ -1288,6 +1333,41 @@ function Blocks(blocks)
 
   pending_content_image_slot = nil
   return next_blocks
+end
+
+-- On an already-full page, only the last paragraph before a structural break
+-- may use the emergency line, so two short paragraphs are not partly split.
+local function block_starts_new_region(block)
+  if block.t == 'Header' then
+    return block.level == 1
+  end
+  if block.t ~= 'RawBlock' or not block.format:match('latex') then
+    return false
+  end
+  return block.text:find('\\irieClearToEvenPage', 1, true) ~= nil
+    or block.text:find('\\irieSceneBreak', 1, true) ~= nil
+end
+
+function Pandoc(doc)
+  local out = {}
+  local blocks = doc.blocks
+  for i, block in ipairs(blocks) do
+    local next_block = blocks[i + 1]
+    local last_before_break = block.t == 'Para'
+      and (next_block == nil or block_starts_new_region(next_block))
+    if last_before_break then
+      local prev = out[#out]
+      if prev ~= nil
+        and prev.t == 'RawBlock'
+        and prev.format:match('latex')
+        and prev.text:match('^\\irieEmergencyPageLine') then
+        prev.text = '\\global\\irieAllowFullPageExtensiontrue' .. prev.text
+      end
+    end
+    table.insert(out, block)
+  end
+  doc.blocks = out
+  return doc
 end
 "#;
 

@@ -86,7 +86,7 @@ fn pdf_scene_break_keeps_ornament_with_following_text() {
 }
 
 #[test]
-fn pdf_header_keeps_single_line_paragraphs_with_preceding_text() {
+fn pdf_header_uses_bounded_emergency_page_line_extension() {
     let temp_dir = TempDir::new().unwrap();
     let output_pdf = temp_dir.path().join("book.pdf");
 
@@ -99,37 +99,92 @@ fn pdf_header_keeps_single_line_paragraphs_with_preceding_text() {
     .unwrap();
     let include = fs::read_to_string(include_path).unwrap();
 
-    assert!(include.contains("\\newsavebox{\\irieSingleLineMeasureBox}"));
-    assert!(include.contains("\\newcommand{\\irieKeepSingleLineWithPrevious}[1]{%"));
-    assert!(include.contains("\\sbox{\\irieSingleLineMeasureBox}{#1}%"));
+    assert!(include.contains("\\newcommand{\\irieEmergencyPageLine}[1]{%"));
     assert!(
-        include.contains(
-            "\\ifdim\\wd\\irieSingleLineMeasureBox>\\dimexpr\\linewidth-\\parindent\\relax"
-        )
+        include.contains("\\setbox\\irieMeasureParagraphBox\\vbox{\\hsize=\\linewidth #1\\par}%")
     );
-    assert!(include.contains("\\nopagebreak"));
+    assert!(include.contains("\\ifdim\\irieMeasureShortage<\\dimexpr\\baselineskip+0.5pt\\relax"));
+    assert!(include.contains("\\ifdim\\pagegoal<\\dimexpr\\vsize+0.05pt\\relax"));
+    assert!(include.contains("\\ifnum\\value{page}=\\irieNoEmergencyPage\\relax"));
+    assert!(include.contains("\\ifdim\\irieMeasureRemaining>\\dimexpr\\baselineskip\\relax"));
+    assert!(include.contains(
+        "\\ifirieAllowFullPageExtension\n              \\enlargethispage{\\baselineskip}%"
+    ));
+    assert!(include.contains("\\newif\\ifirieEmergencyPageExtended"));
+    assert!(include.contains("\\irieEmergencyPageExtendedtrue"));
+    assert!(include.contains(
+        "\\ifirieEmergencyPageExtended\\else\n    \\ifirieAllowFullPageExtension\n      \\sbox{\\irieSingleLineMeasureBox}{#1}%"
+    ));
+    assert!(include.contains(
+        "\\ifdim\\wd\\irieSingleLineMeasureBox>\\dimexpr\\linewidth-\\parindent\\relax\n      \\else\n        \\nopagebreak"
+    ));
+    assert!(include.contains("\\global\\irieAllowFullPageExtensionfalse"));
+    assert!(!include.contains("\\irieKeepSingleLineWithPrevious"));
 }
 
 #[test]
-fn pdf_filter_guards_paragraphs_with_single_line_measure() {
+fn pdf_header_blocks_emergency_lines_on_chapter_and_scene_break_pages() {
+    let temp_dir = TempDir::new().unwrap();
+    let output_pdf = temp_dir.path().join("book.pdf");
+
+    let include_path = write_pdf_latex_header(
+        &output_pdf,
+        None,
+        &PdfConfig::default(),
+        &PdfTitlePageMetadata::default(),
+    )
+    .unwrap();
+    let include = fs::read_to_string(include_path).unwrap();
+
+    assert!(include.contains("\\newcount\\irieNoEmergencyPage"));
+    assert!(include.contains("\\irieNoEmergencyPage=-1"));
+    assert!(include.contains(
+        "\\renewcommand{\\chapterheadstartvskip}{\\global\\irieNoEmergencyPage=\\value{page}\\relax\\vspace{0.15\\textheight}}"
+    ));
+    assert!(include.contains(
+        "\\par\\Needspace*{\\dimexpr 5\\baselineskip + 2em\\relax}%\n  \\global\\irieNoEmergencyPage=\\value{page}\\relax\n  \\vspace{1em}%"
+    ));
+}
+
+#[test]
+fn pdf_filter_emits_emergency_page_line_measurement_for_body_paragraphs() {
     let latex = render_latex("Short paragraph.\n\nA longer paragraph with several words.\n");
 
     assert!(
-        latex.contains("\\irieKeepSingleLineWithPrevious{Short paragraph.}"),
+        latex.contains("\\irieEmergencyPageLine{Short paragraph.}"),
         "{latex}"
     );
     assert!(
-        latex.contains("\\irieKeepSingleLineWithPrevious{A longer paragraph with several words.}"),
+        latex.contains("\\irieEmergencyPageLine{A longer paragraph with several words.}"),
+        "{latex}"
+    );
+    assert_eq!(
+        latex.matches("\\irieEmergencyPageLine{").count(),
+        2,
+        "{latex}"
+    );
+    assert!(
+        !latex.contains("\\irieKeepSingleLineWithPrevious"),
         "{latex}"
     );
 }
 
 #[test]
-fn pdf_filter_escapes_single_line_measure_text() {
+fn pdf_filter_escapes_emergency_measure_text() {
     let latex = render_latex("Costs 100% & more_#1.\n");
 
     assert!(
-        latex.contains("\\irieKeepSingleLineWithPrevious{Costs 100\\% \\& more\\_\\#1.}"),
+        latex.contains("\\irieEmergencyPageLine{Costs 100\\% \\& more\\_\\#1.}"),
+        "{latex}"
+    );
+}
+
+#[test]
+fn pdf_filter_measures_inline_formatting_as_plain_text() {
+    let latex = render_latex("A *short* **rich** paragraph.\n");
+
+    assert!(
+        latex.contains("\\irieEmergencyPageLine{A short rich paragraph.}"),
         "{latex}"
     );
 }
@@ -138,8 +193,105 @@ fn pdf_filter_escapes_single_line_measure_text() {
 fn pdf_filter_does_not_guard_page_break_figure_paragraph() {
     let latex = render_latex("![Map](images/map.png){.page-break}\n");
 
+    assert!(!latex.contains("\\irieEmergencyPageLine"), "{latex}");
+}
+
+#[test]
+fn pdf_filter_allows_full_page_emergency_line_before_document_end() {
+    let latex = render_latex("Final line.\n");
+
     assert!(
-        !latex.contains("\\irieKeepSingleLineWithPrevious"),
+        latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Final line.}"
+        ),
+        "{latex}"
+    );
+}
+
+#[test]
+fn pdf_filter_allows_full_page_emergency_line_before_chapter_heading() {
+    let latex = render_latex("Final line.\n\n# Next Chapter\n\nBody line.\n\nAnother line.\n");
+
+    assert!(
+        latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Final line.}"
+        ),
+        "{latex}"
+    );
+    assert!(
+        !latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Body line.}"
+        ),
+        "{latex}"
+    );
+    assert!(
+        latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Another line.}"
+        ),
+        "{latex}"
+    );
+}
+
+#[test]
+fn pdf_filter_allows_full_page_emergency_line_before_content_image_clear() {
+    let latex = render_latex(
+        "Final line.\n\n```{=latex}\n\\irieClearToEvenPage\n```\n\nBody line.\n\nAnother line.\n",
+    );
+
+    assert!(
+        latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Final line.}"
+        ),
+        "{latex}"
+    );
+    assert!(
+        !latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Body line.}"
+        ),
+        "{latex}"
+    );
+}
+
+#[test]
+fn pdf_filter_allows_full_page_emergency_line_before_scene_break() {
+    let latex = render_latex(
+        "Final line.\n\n<div class='scene-break'></div>\n\nBody line.\n\nAnother line.\n",
+    );
+
+    assert!(
+        latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Final line.}"
+        ),
+        "{latex}"
+    );
+    assert!(
+        !latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Body line.}"
+        ),
+        "{latex}"
+    );
+}
+
+#[test]
+fn pdf_filter_does_not_allow_full_page_emergency_line_between_consecutive_paragraphs() {
+    let latex = render_latex("First line.\n\nSecond line.\n\nThird line.\n");
+
+    assert!(
+        !latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{First line.}"
+        ),
+        "{latex}"
+    );
+    assert!(
+        !latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Second line.}"
+        ),
+        "{latex}"
+    );
+    assert!(
+        latex.contains(
+            "\\global\\irieAllowFullPageExtensiontrue\\irieEmergencyPageLine{Third line.}"
+        ),
         "{latex}"
     );
 }
