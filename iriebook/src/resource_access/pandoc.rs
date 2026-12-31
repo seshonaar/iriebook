@@ -471,21 +471,15 @@ fn write_pdf_latex_header(
 \newdimen\irieMeasureParagraphHeight
 \newdimen\irieMeasureRemaining
 \newdimen\irieMeasureShortage
-\newdimen\irieMeasureInterlineGlue
+\newdimen\iriePreviousDepth
 \newcount\irieNoEmergencyPage
 \irieNoEmergencyPage=-1
 \newif\ifirieAllowFullPageExtension
 \newif\ifirieEmergencyPageExtended
 \newcommand{{\irieEmergencyPageLine}}[1]{{%
-  \setbox\irieMeasureParagraphBox\vbox{{\hsize=\linewidth #1\par}}%
+  \iriePreviousDepth=\prevdepth
+  \setbox\irieMeasureParagraphBox\vbox{{\hsize=\linewidth \prevdepth=\iriePreviousDepth #1\par}}%
   \irieMeasureParagraphHeight=\dimexpr\ht\irieMeasureParagraphBox+\dp\irieMeasureParagraphBox\relax
-  \ifdim\prevdepth>-100pt
-    \irieMeasureInterlineGlue=\dimexpr\baselineskip-\prevdepth-\ht\strutbox\relax
-    \ifdim\irieMeasureInterlineGlue<\lineskip
-      \irieMeasureInterlineGlue=\lineskip
-    \fi
-    \irieMeasureParagraphHeight=\dimexpr\irieMeasureParagraphHeight+\irieMeasureInterlineGlue\relax
-  \fi
   \irieMeasureRemaining=\dimexpr\pagegoal-\pagetotal\relax
   \irieEmergencyPageExtendedfalse
   \ifdim\irieMeasureParagraphHeight>\irieMeasureRemaining

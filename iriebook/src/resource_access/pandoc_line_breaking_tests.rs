@@ -100,9 +100,13 @@ fn pdf_header_uses_bounded_emergency_page_line_extension() {
     let include = fs::read_to_string(include_path).unwrap();
 
     assert!(include.contains("\\newcommand{\\irieEmergencyPageLine}[1]{%"));
-    assert!(
-        include.contains("\\setbox\\irieMeasureParagraphBox\\vbox{\\hsize=\\linewidth #1\\par}%")
-    );
+    assert!(include.contains("\\newdimen\\iriePreviousDepth"));
+    assert!(include.contains("\\iriePreviousDepth=\\prevdepth"));
+    assert!(include.contains(
+        "\\setbox\\irieMeasureParagraphBox\\vbox{\\hsize=\\linewidth \\prevdepth=\\iriePreviousDepth #1\\par}%"
+    ));
+    assert!(!include.contains("\\irieMeasureInterlineGlue"));
+    assert!(!include.contains("\\ht\\strutbox"));
     assert!(include.contains("\\ifdim\\irieMeasureShortage<\\dimexpr\\baselineskip+0.5pt\\relax"));
     assert!(include.contains("\\ifdim\\pagegoal<\\dimexpr\\vsize+0.05pt\\relax"));
     assert!(include.contains("\\ifnum\\value{page}=\\irieNoEmergencyPage\\relax"));
