@@ -564,66 +564,7 @@ fn club_gap_before_long_paragraph_stays_unfilled() {
 }
 
 #[test]
-fn chapter_opening_page_is_never_extended_and_final_one_line_keeps_with_preceding_text() {
-    let root = TempDir::new().unwrap();
-    let manuscript = format!(
-        "## Chapter 1\n\nCH_FILL_START {} CH_FILL_END\n\nCH_PAGE_TARGET (goes).\n",
-        fill_words(248)
-    );
-    let pdf = publish_pdf(root.path(), &manuscript, |_| {});
-    let pages = pdf_pages_lines(&pdf);
-    assert_single_line_extension_geometry(&pages);
-
-    let chapter_page = page_index_containing(&pages, "CH_FILL_START");
-    let target_page = page_index_containing(&pages, "CH_PAGE_TARGET");
-    assert_eq!(
-        target_page,
-        chapter_page + 1,
-        "a chapter-opening page must not be extended for the final one-line paragraph: {pages:#?}"
-    );
-    let chapter_body = body_lines(&pages[chapter_page]);
-    assert_eq!(
-        chapter_body.first().unwrap().text,
-        "CHAPTER 1",
-        "test starts on the chapter-opening page: {pages:#?}"
-    );
-    assert!(
-        chapter_body.len() <= 23,
-        "chapter-opening body exceeds the normal heading-plus-22-line page: {pages:#?}"
-    );
-    let chapter_last = chapter_body.last().unwrap();
-    assert!(
-        chapter_last.y_min <= 537.52,
-        "chapter-opening page received an emergency line below the normal chapter page limit at y={:.2}: {pages:#?}",
-        chapter_last.y_min
-    );
-
-    let target_body = body_lines(&pages[target_page]);
-    let target_index = target_body
-        .iter()
-        .position(|line| line.text.contains("CH_PAGE_TARGET (goes)."))
-        .unwrap();
-    assert_eq!(
-        target_body.len(),
-        target_index + 1,
-        "target one-liner is the last line of the following page: {pages:#?}"
-    );
-    let preceding = &target_body[..target_index];
-    assert!(
-        preceding.len() >= 2,
-        "final one-line paragraph must be kept with preceding text, found {} line(s): {pages:#?}",
-        preceding.len()
-    );
-    assert!(
-        preceding
-            .iter()
-            .any(|line| line.text.contains("CH_FILL_END")),
-        "preceding kept lines include the end of the chapter filler paragraph: {pages:#?}"
-    );
-}
-
-#[test]
-fn scene_break_page_is_never_extended_and_final_one_line_keeps_with_preceding_text() {
+fn scene_break_page_with_unsafe_geometry_keeps_final_one_line_with_preceding_text() {
     let root = TempDir::new().unwrap();
     let manuscript = format!(
         "## Chapter 1\n\nOpening line.\n\n{RAW_CLEAR}\n\\#\n\nSCENE_FILL_START {} SCENE_FILL_END\n\nSCENE_PAGE_TARGET (goes).\n",
@@ -638,7 +579,7 @@ fn scene_break_page_is_never_extended_and_final_one_line_keeps_with_preceding_te
     assert_eq!(
         target_page,
         scene_page + 1,
-        "a scene-break page must not be extended for the final one-line paragraph: {pages:#?}"
+        "an unsafe scene-break page geometry must not be extended for the final one-line paragraph: {pages:#?}"
     );
     let scene_body = body_lines(&pages[scene_page]);
     assert_eq!(
@@ -648,12 +589,12 @@ fn scene_break_page_is_never_extended_and_final_one_line_keeps_with_preceding_te
     );
     assert!(
         scene_body.len() <= 30,
-        "scene-break page exceeds its normal ornament plus 29 text lines: {pages:#?}"
+        "unsafe scene-break page exceeds its normal ornament plus 29 text lines: {pages:#?}"
     );
     let scene_last = scene_body.last().unwrap();
     assert!(
         scene_last.y_min <= 548.81,
-        "scene-break page received an emergency line below the normal last text line at y={:.2}: {pages:#?}",
+        "unsafe scene-break page received an emergency line below the normal last text line at y={:.2}: {pages:#?}",
         scene_last.y_min
     );
 
