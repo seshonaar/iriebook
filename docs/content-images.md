@@ -1,8 +1,10 @@
 # Content images
 
 The **Content images** workspace tab presents the image assets a book keeps for its
-manuscript. It sits directly after **Cover designs** and manages only files under the
-active book folder's `images/` directory.
+manuscript. It sits directly after **Cover designs** and manages files under the active
+book folder's `images/` directory. When a compressed image changes extension, core also
+updates `content-images.yaml` and the manuscript or known satellite references that point
+to it.
 
 ## Book scope and synchronization
 
@@ -255,35 +257,76 @@ active book folder's `images/` directory.
 
 ## Mutation actions
 
-The tab manages only files under `<book folder>/images/`. Mutations never edit the
-manuscript, `blurb.md`, or `copyright.txt`.
+The tab manages files under `<book folder>/images/` and the book-local manifest. Rename
+and Delete never edit the manuscript, `blurb.md`, or `copyright.txt`. Replace and
+Optimize images update the manuscript and known satellites when a stored image path changes
+extension.
+
+### Compression policy
+
+Every stored image write (Add images, Replace, and Optimize images) goes through one core
+policy:
+
+- An opaque PNG is encoded as JPEG at quality 85 when that is smaller, and its stored
+  extension changes from `.png` to `.jpg`.
+- An image with transparency stays PNG with its original bytes.
+- A file that is already JPEG keeps its bytes unless re-encoding at quality 85 would be at
+  least a quarter smaller. This keeps repeated optimization stable instead of degrading the
+  image on every run.
+- Pixel dimensions are never changed; images are not resized or downscaled. EXIF
+  orientation is applied and metadata is not carried into re-encoded bytes.
+- When the stored encoding matches the original format family, the original filename and
+  extension style (`.jpg`, `.jpeg`, uppercase extensions) are kept. When the encoding
+  changes, the extension is normalized to match the stored bytes (`.jpg` for JPEG, `.png`
+  for PNG).
+- No backup copies are kept for re-encoded files.
 
 ### Add images
 
 - **Add images…** opens a multi-select file picker. It accepts PNG and JPEG images
-  (`.png`, `.jpg`, and `.jpeg`, case-insensitive) and copies the selected files
-  byte-for-byte into the root of `<book folder>/images/` under their original filenames.
-  Imported images are not resized, downscaled, or re-encoded.
-- Unsupported formats, hidden names, missing sources, and multiple selected files that
-  share a basename are rejected before any file is written.
-- When a selected filename already exists in `images/`, the tab prompts for that conflict
-  with **Overwrite** or **Skip**. The **Apply to all** checkbox applies the chosen action
-  to the current and all remaining conflicts. Decisions are accepted only for selected
-  files whose destination already exists; a decision for a non-conflicting file is rejected
-  before any writes. No files are written until every conflict has an explicit choice;
-  cancelling writes nothing.
-- Overwriting replaces the existing regular file with the selected file's bytes. Skipping
-  keeps the existing file. Selecting a file that already lives in the same destination
-  does not rewrite or truncate itself.
+  (`.png`, `.jpg`, and `.jpeg`, case-insensitive), applies the compression policy, and
+  stores the resulting files in the root of `<book folder>/images/` under their resulting
+  filenames. Imported images are not resized or downscaled.
+- Unsupported formats, hidden names, missing sources, undecodable images, and multiple
+  selected files that would share the same stored filename (including through optimized
+  extension changes) are rejected before any file is written.
+- When a selected image's stored filename already exists in `images/`, the tab prompts for
+  that conflict with **Overwrite** or **Skip**. The conflict names the final stored path,
+  for example `images/map.jpg` when the source is `map.png`. The **Apply to all** checkbox
+  applies the chosen action to the current and all remaining conflicts. Decisions are
+  accepted only for selected files whose destination already exists; a decision for a
+  non-conflicting file is rejected before any writes. No files are written until every
+  conflict has an explicit choice; cancelling writes nothing.
+- Overwriting replaces the existing regular file with the optimized bytes. Skipping keeps
+  the existing file. Selecting a file that already lives in the same destination does not
+  rewrite or truncate itself. Import never edits manuscript or satellite references.
 
 ### Replace
 
-- **Replace…** selects one PNG or JPEG replacement file and replaces the bytes of
-  the row's existing image in place, keeping its filename and relative path.
-- Replacing an image keeps any existing layout entry for the same path.
-- The replacement must match the existing file's format family (`.png` for PNG,
-  `.jpg`/`.jpeg` for JPEG). Other formats or mismatched replacements are rejected and leave
-  the existing file unchanged. Replacement does not edit references.
+- **Replace…** selects one PNG or JPEG replacement file, applies the compression policy
+  using the existing image's filename, and replaces the stored image.
+- Replacement may change the stored extension when the policy picks a different encoding.
+  The old file is removed, and `content-images.yaml` entries plus manuscript and satellite
+  references move to the new path; the existing layout settings are preserved.
+- The destination must not collide with another image in `images/`, and the layout manifest
+  must not already have an unrelated entry at the new path; collisions are rejected before
+  any write and leave the existing file unchanged.
+- Replacing an image with bytes identical to its current stored bytes is a no-op.
+
+### Optimize images
+
+- **Optimize images** applies the compression policy to every supported PNG/JPEG file in
+  `images/`, after a destructive confirmation warning that originals are not kept.
+- Files whose encoding and path the policy keeps unchanged are not rewritten. Formats
+  outside PNG/JPEG (for example SVG) are left untouched.
+- When an image's extension changes, its `content-images.yaml` entry moves with it, the
+  old file is removed, and manuscript and known satellite references are rewritten in
+  place. Images whose extension does not change keep their references and layout entries.
+- A conversion that would collide with another existing image or with an unrelated
+  manifest entry is rejected before any file or reference is written.
+- The tab reports how many images were optimized and the catalog size before and after.
+  Running the action again performs no further writes once the images follow the policy.
+- No backup copies are retained for the replaced files.
 
 ### Rename
 
