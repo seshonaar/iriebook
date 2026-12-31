@@ -3,9 +3,9 @@
 //!
 //! Drives the public `content_images_import`, `content_images_replace`,
 //! `content_images_rename`, and `content_images_delete` orchestration seams:
-//! byte-for-byte imports from PNG/JPEG sources, explicit per-conflict decisions
-//! with no writes until resolved, validation/refusal paths, in-place replacement
-//! preserving the filename/format family, filesystem-only renames preserving
+//! policy-driven imports, explicit per-conflict decisions with no writes until
+//! resolved, validation/refusal paths, in-place replacement or extension
+//! migration with reference rewrites, filesystem-only renames preserving
 //! references, and delete removing only the requested regular file.
 
 use image::{Rgb, RgbImage};
@@ -104,7 +104,7 @@ fn visible_entries(directory: &Path) -> Vec<String> {
 }
 
 #[test]
-fn import_copies_png_and_jpeg_bytes_unchanged_into_the_images_root() {
+fn import_keeps_small_png_and_jpeg_bytes_when_compression_would_not_shrink_them() {
     let directory = TempDir::new().unwrap();
     let manuscript = "# Synthetic Book\n\n![Map](images/map.png)\n";
     let book_path = book(&directory, manuscript);
@@ -146,7 +146,7 @@ fn import_copies_png_and_jpeg_bytes_unchanged_into_the_images_root() {
     assert_eq!(
         fs::read(images.join("map.png")).unwrap(),
         map_bytes,
-        "import must copy bytes unchanged, including non-reencoded trailing bytes"
+        "import keeps bytes when JPEG would not be smaller, including trailing bytes"
     );
     assert_eq!(
         fs::read(images.join("Photo.JPEG")).unwrap(),
@@ -444,7 +444,7 @@ fn import_validation_refuses_bad_sources_decisions_and_nonregular_destinations_w
 }
 
 #[test]
-fn replace_keeps_filename_and_format_family_and_never_edits_references() {
+fn replace_applies_policy_keeps_same_format_or_migrates_extension_and_rewrites_references() {
     let directory = TempDir::new().unwrap();
     let manuscript = "![Map](images/map.png)\n![Photo](images/nested/photo.jpg)\n";
     let book_path = book(&directory, manuscript);
@@ -472,7 +472,7 @@ fn replace_keeps_filename_and_format_family_and_never_edits_references() {
     assert_eq!(
         fs::read(images.join("map.png")).unwrap(),
         png_bytes,
-        "replacement replaces bytes while keeping the existing filename"
+        "a small opaque PNG stays PNG with its bytes when JPEG would not be smaller"
     );
     assert!(!images.join("replacement.png").exists());
     assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
@@ -480,8 +480,8 @@ fn replace_keeps_filename_and_format_family_and_never_edits_references() {
     assert_eq!(fs::read_to_string(&copyright_path).unwrap(), copyright);
 
     let replacement_jpeg = sources.path().join("other.jpeg");
-    let jpeg_bytes = jpeg_bytes(24, 11);
-    fs::write(&replacement_jpeg, &jpeg_bytes).unwrap();
+    let photo_jpeg_bytes = jpeg_bytes(24, 11);
+    fs::write(&replacement_jpeg, &photo_jpeg_bytes).unwrap();
     let state = content_images_replace(
         &book_path,
         "images/nested/photo.jpg",
@@ -493,7 +493,7 @@ fn replace_keeps_filename_and_format_family_and_never_edits_references() {
     assert_eq!((photo.width_px, photo.height_px), (24, 11));
     assert_eq!(
         fs::read(images.join("nested/photo.jpg")).unwrap(),
-        jpeg_bytes,
+        photo_jpeg_bytes,
         "JPEG family replacement keeps the .jpg filename and nested folder"
     );
     assert!(!images.join("nested/other.jpeg").exists());
@@ -511,16 +511,38 @@ fn replace_keeps_filename_and_format_family_and_never_edits_references() {
     assert_eq!(same, before, "same-file replacement is a no-op");
     assert_eq!(fs::read(images.join("map.png")).unwrap(), png_bytes);
 
-    let map_bytes = fs::read(images.join("map.png")).unwrap();
+    // Replacing a PNG with a JPEG source migrates the stored extension and
+    // rewrites manuscript and satellite references to the moved path.
+    let switch_source = sources.path().join("portrait.jpeg");
+    let switch_bytes = jpeg_bytes(28, 13);
+    fs::write(&switch_source, &switch_bytes).unwrap();
+    let state =
+        content_images_replace(&book_path, "images/map.png", &source_path(&switch_source)).unwrap();
+    assert_eq!(
+        state
+            .images
+            .iter()
+            .map(|row| row.relative_path.as_str())
+            .collect::<Vec<_>>(),
+        ["images/map.jpg", "images/nested/photo.jpg"]
+    );
+    let map = row(&state, "images/map.jpg");
+    assert!(map.used);
+    assert_eq!((map.width_px, map.height_px), (28, 13));
+    assert!(!images.join("map.png").exists());
+    assert_eq!(fs::read(images.join("map.jpg")).unwrap(), switch_bytes);
+    assert!(!images.join("portrait.jpeg").exists());
+    let manuscript_after = "![Map](images/map.jpg)\n![Photo](images/nested/photo.jpg)\n";
+    let blurb_after = "[IMAGE: images/map.jpg]\n";
+    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript_after);
+    assert_eq!(fs::read_to_string(&blurb_path).unwrap(), blurb_after);
+    assert_eq!(fs::read_to_string(&copyright_path).unwrap(), copyright);
+
+    let map_bytes = fs::read(images.join("map.jpg")).unwrap();
     let rejections: Vec<(&str, &str, String)> = vec![
         (
-            "format must match",
-            "images/map.png",
-            source_path(&replacement_jpeg),
-        ),
-        (
             "Unsupported image format",
-            "images/map.png",
+            "images/map.jpg",
             source_path(&{
                 let svg = sources.path().join("vector.svg");
                 fs::write(&svg, "<svg/>").unwrap();
@@ -529,7 +551,7 @@ fn replace_keeps_filename_and_format_family_and_never_edits_references() {
         ),
         (
             "Failed to read source image",
-            "images/map.png",
+            "images/map.jpg",
             source_path(&sources.path().join("missing.png")),
         ),
         (
@@ -552,13 +574,13 @@ fn replace_keeps_filename_and_format_family_and_never_edits_references() {
         let error = content_images_replace(&book_path, relative, &source)
             .expect_err("invalid replacement must be refused");
         assert!(error.contains(needle), "expected {needle:?} in {error}");
-        assert_eq!(fs::read(images.join("map.png")).unwrap(), map_bytes);
+        assert_eq!(fs::read(images.join("map.jpg")).unwrap(), map_bytes);
         assert_eq!(
             fs::read(images.join("nested/photo.jpg")).unwrap(),
-            jpeg_bytes
+            photo_jpeg_bytes
         );
-        assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
-        assert_eq!(fs::read_to_string(&blurb_path).unwrap(), blurb);
+        assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript_after);
+        assert_eq!(fs::read_to_string(&blurb_path).unwrap(), blurb_after);
         assert_eq!(fs::read_to_string(&copyright_path).unwrap(), copyright);
     }
     let folder = images.join("folder.png");
@@ -573,7 +595,7 @@ fn replace_keeps_filename_and_format_family_and_never_edits_references() {
     assert!(folder.is_dir());
     assert_eq!(
         visible_entries(&images),
-        ["folder.png", "map.png", "nested"]
+        ["folder.png", "map.jpg", "nested"]
     );
 }
 
