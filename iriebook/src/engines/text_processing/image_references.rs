@@ -144,53 +144,53 @@ pub(crate) fn referenced_local_targets(content: &str) -> Vec<String> {
         let Event::Start(Tag::Image { dest_url, .. }) = event else {
             continue;
         };
-        let target = dest_url.trim();
-        let target = strip_angle_brackets(target);
-        if target.is_empty() {
-            continue;
-        }
-        let lowered = target.to_ascii_lowercase();
-        if lowered.starts_with("//")
-            || lowered.starts_with("http://")
-            || lowered.starts_with("https://")
-        {
-            continue;
-        }
-        if url_scheme(target).is_some() {
-            continue;
-        }
-        let Ok(decoded) = urlencoding::decode(target) else {
-            continue;
-        };
-        let path = Path::new(decoded.as_ref());
-        if !is_safe_relative_path(path) {
-            continue;
-        }
-        let mut parts = Vec::new();
-        let mut valid = true;
-        for component in path.components() {
-            match component {
-                Component::Normal(part) => match part.to_str() {
-                    Some(part) => parts.push(part),
-                    None => {
-                        valid = false;
-                        break;
-                    }
-                },
-                Component::CurDir => {}
-                _ => {
-                    valid = false;
-                    break;
-                }
-            }
-        }
-        if valid && !parts.is_empty() {
-            targets.push(parts.join("/"));
+        if let Some(target) = normalized_local_target(dest_url.as_ref()) {
+            targets.push(target);
         }
     }
     targets.sort();
     targets.dedup();
     targets
+}
+
+/// Normalize one local image target to the book-relative path used by the asset catalog.
+///
+/// Remote URLs, embedded data, unsupported schemes, unsafe paths, and paths resolving
+/// outside the book folder are ignored.
+pub(crate) fn normalized_local_target(raw_target: &str) -> Option<String> {
+    let target = raw_target.trim();
+    let target = strip_angle_brackets(target);
+    if target.is_empty() {
+        return None;
+    }
+    let lowered = target.to_ascii_lowercase();
+    if lowered.starts_with("//")
+        || lowered.starts_with("http://")
+        || lowered.starts_with("https://")
+    {
+        return None;
+    }
+    if url_scheme(target).is_some() {
+        return None;
+    }
+    let decoded = urlencoding::decode(target).ok()?;
+    let path = Path::new(decoded.as_ref());
+    if !is_safe_relative_path(path) {
+        return None;
+    }
+    let mut parts = Vec::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => parts.push(part.to_str()?.to_string()),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    if parts.is_empty() {
+        None
+    } else {
+        Some(parts.join("/"))
+    }
 }
 
 fn strip_angle_brackets(target: &str) -> &str {

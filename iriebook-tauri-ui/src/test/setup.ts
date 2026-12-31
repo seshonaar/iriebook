@@ -202,6 +202,7 @@ vi.mock("../bindings", () => ({
     contentImagesRename: vi.fn(),
     contentImagesDelete: vi.fn(),
     contentImagesSaveLayout: vi.fn(),
+    contentImagesOptimize: vi.fn(),
     coverPreviewFront: vi.fn(),
     coverAdoptFront: vi.fn(),
     coverExportWrap: vi.fn(),

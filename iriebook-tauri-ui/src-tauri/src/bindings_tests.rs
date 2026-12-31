@@ -93,6 +93,10 @@ fn export_typescript_bindings() {
         "Missing generated content-images command contentImagesSaveLayout"
     );
     assert!(
+        bindings.contains("async contentImagesOptimize("),
+        "Missing generated content-images command contentImagesOptimize"
+    );
+    assert!(
         bindings.contains("async translationGenerationAssembled("),
         "Missing generated generation command translationGenerationAssembled"
     );

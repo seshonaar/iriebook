@@ -4,7 +4,7 @@
 use iriebook_ui_common::content_images as content_images_core;
 use iriebook_ui_common::{
     ContentImageImportDecision, ContentImageImportOutcome, ContentImageLayoutSettings,
-    ContentImagesState,
+    ContentImageOptimizeOutcome, ContentImagesState,
 };
 use std::path::Path;
 
@@ -69,4 +69,10 @@ pub fn content_images_save_layout(
         &relative_path,
         &settings,
     )
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn content_images_optimize(book_path: String) -> Result<ContentImageOptimizeOutcome, String> {
+    content_images_core::content_images_optimize(Path::new(&book_path))
 }

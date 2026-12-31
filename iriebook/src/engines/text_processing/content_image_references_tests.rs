@@ -255,3 +255,80 @@ fn formats_manifest_placed_images_as_canonical_markdown() {
         "![](<images/old city.png>){.page-break .printable-area}"
     );
 }
+
+fn replacements(pairs: &[(&str, &str)]) -> std::collections::BTreeMap<String, String> {
+    pairs
+        .iter()
+        .map(|(old, new)| ((*old).to_string(), (*new).to_string()))
+        .collect()
+}
+
+#[test]
+fn rewrites_google_docs_directives_preserving_descriptions_attributes_and_escapes() {
+    let source = "Before [IMAGE: images/map.png | The old city]{width=60%}\n\\[IMAGE: images/old city.png \\| Village\\]\nAfter\n";
+    let rewritten = rewrite_references(
+        source,
+        &replacements(&[
+            ("images/map.png", "images/map.jpg"),
+            ("images/old city.png", "images/old city.jpg"),
+        ]),
+    );
+    assert_eq!(
+        rewritten,
+        "Before [IMAGE: images/map.jpg | The old city]{width=60%}\n\\[IMAGE: images/old city.jpg \\| Village\\]\nAfter\n"
+    );
+}
+
+#[test]
+fn rewrites_inline_markdown_images_in_angle_percent_and_plain_forms() {
+    let source = "![Map](images/map.png \"Title\")\n![Old](<images/old city.png>)\n![Encoded](images/encoded%20image.png)\n![Dot](./images/dot.png)\n";
+    let rewritten = rewrite_references(
+        source,
+        &replacements(&[
+            ("images/map.png", "images/map.jpg"),
+            ("images/old city.png", "images/old city.jpg"),
+            ("images/encoded image.png", "images/encoded image.jpg"),
+            ("images/dot.png", "images/dot.jpg"),
+        ]),
+    );
+    assert_eq!(
+        rewritten,
+        "![Map](images/map.jpg \"Title\")\n![Old](<images/old city.jpg>)\n![Encoded](images/encoded%20image.jpg)\n![Dot](./images/dot.jpg)\n"
+    );
+}
+
+#[test]
+fn rewrites_reference_style_definitions_and_leaves_unrelated_references_alone() {
+    let source = "![Map][map] and ![Other][other]\n\n[map]: <images/old city.png> \"Map\"\n[other]: images/other.png\n";
+    let rewritten = rewrite_references(
+        source,
+        &replacements(&[("images/old city.png", "images/old city.jpg")]),
+    );
+    assert_eq!(
+        rewritten,
+        "![Map][map] and ![Other][other]\n\n[map]: <images/old city.jpg> \"Map\"\n[other]: images/other.png\n"
+    );
+}
+
+#[test]
+fn leaves_fenced_and_inline_code_remote_urls_and_other_images_untouched() {
+    let source = "```markdown\n![Hidden](images/map.png)\n[IMAGE: images/map.png]\n```\n\n`![Inline](images/map.png)` and `[IMAGE: images/map.png]`\n\n![Remote](https://example.com/images/map.png)\n![Other](images/other.png)\n";
+    let rewritten = rewrite_references(
+        source,
+        &replacements(&[("images/map.png", "images/map.jpg")]),
+    );
+    assert_eq!(rewritten, source);
+}
+
+#[test]
+fn rewriting_preserves_crlf_and_returns_unchanged_content_when_no_path_moves() {
+    let source = "![Map](images/map.png)\r\n[IMAGE: images/map.png]\r\n";
+    assert_eq!(rewrite_references(source, &replacements(&[])), source);
+    assert_eq!(
+        rewrite_references(
+            source,
+            &replacements(&[("images/map.png", "images/map.jpg")])
+        ),
+        "![Map](images/map.jpg)\r\n[IMAGE: images/map.jpg]\r\n"
+    );
+}

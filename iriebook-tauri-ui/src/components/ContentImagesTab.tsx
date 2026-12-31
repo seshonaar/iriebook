@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { Copy, PencilLine, RefreshCw, Settings2, Trash, Upload } from "lucide-react";
+import { Copy, Minimize2, PencilLine, RefreshCw, Settings2, Trash, Upload } from "lucide-react";
 import { toast } from "sonner";
 import {
   commands,
@@ -60,6 +60,7 @@ export function ContentImagesTab() {
   const [attributesError, setAttributesError] = useState<string | null>(null);
   const [renameTarget, setRenameTarget] = useState<ContentImageRow | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ContentImageRow | null>(null);
+  const [optimizeConfirmOpen, setOptimizeConfirmOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -69,6 +70,7 @@ export function ContentImagesTab() {
     setAttributesError(null);
     setRenameTarget(null);
     setDeleteTarget(null);
+    setOptimizeConfirmOpen(false);
     setBusy(null);
     if (!activePath) {
       setImages([]);
@@ -205,6 +207,36 @@ export function ContentImagesTab() {
       toast.success(t("contentImages.imported"));
     } catch (reason) {
       setPendingImport(null);
+      fail(String(reason));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const optimizeImages = async () => {
+    if (!activePath) return;
+    const bookPath = activePath;
+    setBusy("optimize");
+    setError(null);
+    try {
+      const result = await commands.contentImagesOptimize(bookPath);
+      if (result.status === "error") {
+        fail(result.error);
+        return;
+      }
+      applyStateFor(bookPath, result.data.state);
+      if (result.data.optimized === 0) {
+        toast.success(t("contentImages.optimizedNone"));
+      } else {
+        toast.success(
+          t("contentImages.optimized", {
+            count: result.data.optimized,
+            before: fileSize(result.data.bytes_before),
+            after: fileSize(result.data.bytes_after),
+          })
+        );
+      }
+    } catch (reason) {
       fail(String(reason));
     } finally {
       setBusy(null);
@@ -360,6 +392,16 @@ export function ContentImagesTab() {
               ))}
             </select>
           </label>
+          <Button
+            type="button"
+            variant="outline"
+            data-testid="content-images-optimize"
+            disabled={!activeBook || busy !== null || images.length === 0}
+            onClick={() => setOptimizeConfirmOpen(true)}
+          >
+            <Minimize2 className="mr-2 h-4 w-4" />
+            {t("contentImages.optimize")}
+          </Button>
           <Button
             type="button"
             variant="outline"
@@ -600,6 +642,19 @@ export function ContentImagesTab() {
         confirmText={t("contentImages.renameConfirm")}
         busy={busy !== null}
         onSubmit={(value) => void submitRename(value)}
+      />
+
+      <ConfirmDialog
+        open={optimizeConfirmOpen}
+        onOpenChange={(open) => {
+          if (busy === null) setOptimizeConfirmOpen(open);
+        }}
+        title={t("contentImages.optimizeTitle")}
+        description={t("contentImages.optimizeDescription")}
+        confirmText={t("contentImages.optimizeConfirm")}
+        variant="destructive"
+        onConfirm={() => void optimizeImages()}
+        onCancel={() => setOptimizeConfirmOpen(false)}
       />
 
       <ConfirmDialog

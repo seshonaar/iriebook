@@ -79,6 +79,111 @@ impl GoogleDocsImageDirectiveEngine for GoogleDocsImageDirectiveExpander {
     }
 }
 
+/// Rewrite the image path inside Google Docs directives outside fenced code blocks.
+///
+/// Every other byte of the source line, including spacing, escapes, description, and
+/// attribute block, is preserved. The callback returns the replacement path when the
+/// directive path should change.
+pub(crate) fn rewrite_directive_paths(
+    content: &str,
+    mut rewrite_path: impl FnMut(&str) -> Option<String>,
+) -> String {
+    let mut rewritten = String::with_capacity(content.len());
+    let mut fence: Option<&'static str> = None;
+    for line in content.split_inclusive('\n') {
+        let trimmed = line.trim_start();
+        let fence_marker = if trimmed.starts_with("```") {
+            Some("```")
+        } else if trimmed.starts_with("~~~") {
+            Some("~~~")
+        } else {
+            None
+        };
+        if let Some(active) = fence {
+            rewritten.push_str(line);
+            if trimmed.starts_with(active) {
+                fence = None;
+            }
+            continue;
+        }
+        if let Some(marker) = fence_marker {
+            fence = Some(marker);
+            rewritten.push_str(line);
+            continue;
+        }
+        rewritten.push_str(&rewrite_directive_line(line, &mut rewrite_path));
+    }
+    rewritten
+}
+
+fn rewrite_directive_line(
+    line: &str,
+    rewrite_path: &mut impl FnMut(&str) -> Option<String>,
+) -> String {
+    let code_ranges = inline_code_ranges(line);
+    let mut result = String::with_capacity(line.len());
+    let mut last = 0usize;
+    for captures in DIRECTIVE.captures_iter(line) {
+        let Some(path) = captures.name("path") else {
+            continue;
+        };
+        if code_ranges
+            .iter()
+            .any(|range| range.start <= path.start() && path.end() <= range.end)
+        {
+            continue;
+        }
+        let Some(replacement) = rewrite_path(path.as_str()) else {
+            continue;
+        };
+        result.push_str(&line[last..path.start()]);
+        result.push_str(&replacement);
+        last = path.end();
+    }
+    result.push_str(&line[last..]);
+    result
+}
+
+fn inline_code_ranges(line: &str) -> Vec<std::ops::Range<usize>> {
+    let bytes = line.as_bytes();
+    let mut ranges = Vec::new();
+    let mut cursor = 0usize;
+    while cursor < bytes.len() {
+        if bytes[cursor] != b'`' {
+            cursor += 1;
+            continue;
+        }
+        let start = cursor;
+        let mut opening = 0usize;
+        while cursor < bytes.len() && bytes[cursor] == b'`' {
+            opening += 1;
+            cursor += 1;
+        }
+        let mut search = cursor;
+        let mut closing = None;
+        while search < bytes.len() {
+            if bytes[search] != b'`' {
+                search += 1;
+                continue;
+            }
+            let mut run = 0usize;
+            while search < bytes.len() && bytes[search] == b'`' {
+                run += 1;
+                search += 1;
+            }
+            if run == opening {
+                closing = Some(search);
+                break;
+            }
+        }
+        if let Some(end) = closing {
+            ranges.push(start..end);
+            cursor = end;
+        }
+    }
+    ranges
+}
+
 fn expand_line(line: &str) -> Result<String, IrieBookError> {
     let mut result = String::with_capacity(line.len());
     let mut last = 0usize;

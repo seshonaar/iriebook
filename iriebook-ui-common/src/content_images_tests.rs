@@ -23,6 +23,35 @@ fn write_jpeg(path: &Path, width: u32, height: u32) {
         .unwrap();
 }
 
+fn noisy_rgb_image(width: u32, height: u32) -> RgbImage {
+    RgbImage::from_fn(width, height, |x, y| {
+        let seed = x.wrapping_mul(73856093) ^ y.wrapping_mul(19349663);
+        Rgb([
+            ((seed >> 3) & 0xff) as u8,
+            ((seed >> 11) & 0xff) as u8,
+            ((seed >> 19) & 0xff) as u8,
+        ])
+    })
+}
+
+fn write_noisy_png(path: &Path, width: u32, height: u32) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    noisy_rgb_image(width, height).save(path).unwrap();
+}
+
+fn write_noisy_jpeg(path: &Path, width: u32, height: u32, quality: u8) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
+    let mut bytes = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, quality)
+        .encode_image(&noisy_rgb_image(width, height))
+        .unwrap();
+    fs::write(path, bytes).unwrap();
+}
+
 fn book(directory: &TempDir) -> std::path::PathBuf {
     let path = directory.path().join("book.md");
     fs::write(&path, "# Book").unwrap();
@@ -523,13 +552,21 @@ fn import_handles_self_import_and_non_regular_destinations_safely() {
 }
 
 #[test]
-fn replace_keeps_filename_and_updates_contents_without_touching_the_manuscript() {
+fn replace_keeps_in_place_when_the_policy_keeps_png_and_moves_references_when_it_switches_format() {
     let directory = TempDir::new().unwrap();
     let book_path = book(&directory);
     let images = directory.path().join("images");
     write_png(&images.join("map.png"), 10, 10);
     let manuscript = "![Map](images/map.png)\n";
     fs::write(&book_path, manuscript).unwrap();
+    let blurb_path = directory.path().join("blurb.md");
+    fs::write(&blurb_path, "[IMAGE: images/map.png | Map]\n").unwrap();
+    content_images_save_layout(
+        &book_path,
+        "images/map.png",
+        &layout_settings(Some("Map"), None, None, false),
+    )
+    .unwrap();
     let sources = TempDir::new().unwrap();
     let replacement = sources.path().join("new-photo.png");
     write_png(&replacement, 35, 20);
@@ -553,32 +590,58 @@ fn replace_keeps_filename_and_updates_contents_without_touching_the_manuscript()
     assert_eq!(fs::read(images.join("map.png")).unwrap(), replacement_bytes);
     assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
 
-    let wrong_format = sources.path().join("new-photo.jpg");
-    write_jpeg(&wrong_format, 50, 50);
-    let error = content_images_replace(
+    let jpeg_replacement = sources.path().join("new-photo.jpg");
+    write_noisy_jpeg(&jpeg_replacement, 60, 40, 100);
+    let state = content_images_replace(
         &book_path,
         "images/map.png",
-        &wrong_format.to_string_lossy(),
+        &jpeg_replacement.to_string_lossy(),
     )
-    .unwrap_err();
-    assert!(error.contains("format must match"), "{error}");
-    assert_eq!(fs::read(images.join("map.png")).unwrap(), replacement_bytes);
+    .unwrap();
+    assert_eq!(
+        state
+            .images
+            .iter()
+            .map(|image| image.relative_path.as_str())
+            .collect::<Vec<_>>(),
+        vec!["images/map.jpg"]
+    );
+    assert!(!images.join("map.png").exists());
+    assert!(images.join("map.jpg").exists());
+    assert_eq!(
+        fs::read_to_string(&book_path).unwrap(),
+        "![Map](images/map.jpg)\n"
+    );
+    assert_eq!(
+        fs::read_to_string(&blurb_path).unwrap(),
+        "[IMAGE: images/map.jpg | Map]\n"
+    );
+    let manifest = content_image_store::load_layout_manifest(&book_path).unwrap();
+    assert_eq!(
+        manifest.get("images/map.jpg"),
+        Some(&layout_settings(Some("Map"), None, None, false))
+    );
+    assert!(!manifest.contains_key("images/map.png"));
 
     let same = content_images_replace(
         &book_path,
-        "images/map.png",
-        &images.join("map.png").to_string_lossy(),
+        "images/map.jpg",
+        &images.join("map.jpg").to_string_lossy(),
     )
     .unwrap();
-    assert_eq!(image_path(&same, "images/map.png").byte_size, map.byte_size);
+    let unchanged = fs::read(images.join("map.jpg")).unwrap();
+    assert_eq!(
+        image_path(&same, "images/map.jpg").byte_size as usize,
+        unchanged.len()
+    );
 
     let unsupported = sources.path().join("vector.svg");
     fs::write(&unsupported, "<svg/>").unwrap();
     let error =
-        content_images_replace(&book_path, "images/map.png", &unsupported.to_string_lossy())
+        content_images_replace(&book_path, "images/map.jpg", &unsupported.to_string_lossy())
             .unwrap_err();
     assert!(error.contains("Unsupported image format"), "{error}");
-    assert_eq!(fs::read(images.join("map.png")).unwrap(), replacement_bytes);
+    assert_eq!(fs::read(images.join("map.jpg")).unwrap(), unchanged);
 
     let error = content_images_replace(
         &book_path,
@@ -587,7 +650,10 @@ fn replace_keeps_filename_and_updates_contents_without_touching_the_manuscript()
     )
     .unwrap_err();
     assert!(error.contains("Invalid image file name"), "{error}");
-    assert_eq!(fs::read_to_string(&book_path).unwrap(), manuscript);
+    assert_eq!(
+        fs::read_to_string(&book_path).unwrap(),
+        "![Map](images/map.jpg)\n"
+    );
 }
 
 #[test]
@@ -1437,3 +1503,6 @@ fn rejects_duplicate_before_chapter_placement_before_manifest_writes() {
         ContentImageLayoutSettings::default()
     );
 }
+
+#[path = "content_images_optimization_tests.rs"]
+mod optimization_tests;

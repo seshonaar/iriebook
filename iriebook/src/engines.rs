@@ -15,6 +15,11 @@
 
 pub mod traits;
 
+mod content_image_optimization;
+pub use content_image_optimization::{
+    CONTENT_IMAGE_JPEG_QUALITY, ContentImageFormat, OptimizedContentImage, optimize_content_image,
+};
+
 pub mod help;
 
 use crate::utilities::content_image_layout::ContentImageLayoutSettings;
@@ -39,6 +44,14 @@ pub fn default_google_docs_image_expander() -> Arc<dyn GoogleDocsImageDirectiveE
 /// implementation outside the engine layer.
 pub fn default_content_image_reference_engine() -> Arc<dyn ContentImageReferenceEngine> {
     Arc::new(text_processing::content_image_references::ContentImageReferenceIndex)
+}
+
+/// Rewrite local content-image references after one or more stored image paths move.
+pub fn rewrite_content_image_references(
+    content: &str,
+    replacements: &std::collections::BTreeMap<String, String>,
+) -> String {
+    text_processing::content_image_references::rewrite_references(content, replacements)
 }
 
 /// Format the base Google Docs directive for a book-relative content image path.

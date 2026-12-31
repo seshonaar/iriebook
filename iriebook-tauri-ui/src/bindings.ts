@@ -443,6 +443,14 @@ async contentImagesSaveLayout(bookPath: string, relativePath: string, settings: 
     else return { status: "error", error: e  as any };
 }
 },
+async contentImagesOptimize(bookPath: string) : Promise<Result<ContentImageOptimizeOutcome, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("content_images_optimize", { bookPath }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async getBookOutputs(bookPath: string) : Promise<Result<BookOutputLink[], string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("get_book_outputs", { bookPath }) };
@@ -1712,6 +1720,22 @@ export type ContentImageImportOutcome = { status: "needs_decisions"; conflicts: 
  * from the default crop.
  */
 export type ContentImageLayoutSettings = { description: string | null; width: string | null; height: string | null; anchor: ContentImageAnchor | null; page_break: boolean; page_container: ContentImagePageContainer; page_fill: ContentImagePageFill | null; placement: ContentImagePlacement | null }
+/**
+ * Result of optimizing every supported content image in place.
+ */
+export type ContentImageOptimizeOutcome = { state: ContentImagesState;
+/**
+ * Number of files whose stored bytes or path changed.
+ */
+optimized: number;
+/**
+ * Total catalog size before optimization.
+ */
+bytes_before: number;
+/**
+ * Total catalog size after optimization.
+ */
+bytes_after: number }
 /**
  * PDF layout container for a `.page-break` image.
  *

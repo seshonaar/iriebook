@@ -179,6 +179,19 @@ pub fn same_file(first: &Path, second: &Path) -> Result<bool, IrieBookError> {
     Ok(first == second)
 }
 
+/// Read the bytes of one content image or source image file.
+pub fn read_contents(path: &Path) -> Result<Vec<u8>, IrieBookError> {
+    fs::read(path).map_err(|source| IrieBookError::FileRead {
+        path: path.display().to_string(),
+        source,
+    })
+}
+
+/// Atomically write content image bytes to `destination`, replacing any existing regular file.
+pub fn write_contents(destination: &Path, bytes: &[u8]) -> Result<(), IrieBookError> {
+    super::atomic_write::write(destination, bytes, None)
+}
+
 /// Copy `source` bytes to `destination`, replacing any existing regular file atomically.
 pub fn copy_contents(source: &Path, destination: &Path) -> Result<(), IrieBookError> {
     let parent = destination.parent().ok_or_else(|| {
