@@ -52,8 +52,8 @@ fn manager(workspace: PathBuf) -> EbookPublicationManager {
     )
 }
 
-fn write_profile(book: &Path) {
-    let mut document = PdfProfileDocument::from(PdfPageProfile::Draft2Digital.output_profile());
+fn write_profile(book: &Path, profile: PdfPageProfile) {
+    let mut document = PdfProfileDocument::from(profile.output_profile());
     document.render.enabled = true;
     document.render.font_family = "Liberation Serif".to_string();
     document.render.font_size = "11pt".to_string();
@@ -64,7 +64,7 @@ fn write_profile(book: &Path) {
     document.render.bottom_margin = "1.8cm".to_string();
     document.render.justified = true;
     document.render.pdf_engine = "xelatex".to_string();
-    file::save_pdf_profile_document(book, PdfPageProfile::Draft2Digital, &document).unwrap();
+    file::save_pdf_profile_document(book, profile, &document).unwrap();
 }
 
 fn fill_words(count: usize) -> String {
@@ -76,7 +76,7 @@ fn fill_words(count: usize) -> String {
         .join(" ")
 }
 
-fn write_book(root: &Path, manuscript: &str) -> PathBuf {
+fn write_book_with_profile(root: &Path, manuscript: &str, profile: PdfPageProfile) -> PathBuf {
     let workspace = root.join("workspace");
     let book_dir = workspace.join("book");
     fs::create_dir_all(&book_dir).unwrap();
@@ -87,12 +87,17 @@ fn write_book(root: &Path, manuscript: &str) -> PathBuf {
         "---\ntitle: \"Synthetic Emergency Book\"\nauthor: \"Synthetic Author\"\nlanguage: en\n---\n",
     )
     .unwrap();
-    write_profile(&book);
+    write_profile(&book, profile);
     book
 }
 
-fn publish_pdf(root: &Path, manuscript: &str, prepare: impl FnOnce(&Path)) -> PathBuf {
-    let book = write_book(root, manuscript);
+fn publish_pdf_with_profile(
+    root: &Path,
+    profile: PdfPageProfile,
+    manuscript: &str,
+    prepare: impl FnOnce(&Path),
+) -> PathBuf {
+    let book = write_book_with_profile(root, manuscript, profile);
     prepare(book.parent().unwrap());
     let workspace = book.parent().unwrap().parent().unwrap();
     let context = publication_context::for_book(
@@ -102,6 +107,7 @@ fn publish_pdf(root: &Path, manuscript: &str, prepare: impl FnOnce(&Path)) -> Pa
             epub: false,
             pdf: true,
             azw3: false,
+            pdf_profile: profile,
             ..Default::default()
         },
     )
@@ -118,6 +124,10 @@ fn publish_pdf(root: &Path, manuscript: &str, prepare: impl FnOnce(&Path)) -> Pa
         .unwrap();
     assert!(result.validation_passed, "{:?}", result.validation_error);
     result.pdf_output_path.expect("expected PDF")
+}
+
+fn publish_pdf(root: &Path, manuscript: &str, prepare: impl FnOnce(&Path)) -> PathBuf {
+    publish_pdf_with_profile(root, PdfPageProfile::Draft2Digital, manuscript, prepare)
 }
 
 #[derive(Debug)]
@@ -668,5 +678,105 @@ fn scene_break_page_is_never_extended_and_final_one_line_keeps_with_preceding_te
             .iter()
             .any(|line| line.text.contains("SCENE_FILL_END")),
         "preceding kept lines include the end of the scene filler paragraph: {pages:#?}"
+    );
+}
+
+#[test]
+fn full_page_final_one_line_without_descenders_uses_tex_interline_glue() {
+    let root = TempDir::new().unwrap();
+    let manuscript = format!(
+        "## Chapter 1\n\nOpening line.\n\n{RAW_CLEAR}\nFILL_START {} FILL_END\n\nPLAIN FINAL LINE.\n",
+        fill_words(360)
+    );
+    let pdf = publish_pdf(root.path(), &manuscript, |_| {});
+    let pages = pdf_pages_lines(&pdf);
+    assert_single_line_extension_geometry(&pages);
+
+    let fill_page = page_index_containing(&pages, "FILL_END");
+    let target_page = page_index_containing(&pages, "PLAIN FINAL LINE.");
+    assert_eq!(
+        target_page, fill_page,
+        "an uppercase final one-line paragraph without descenders must still use the measured emergency line: {pages:#?}"
+    );
+    let body = body_lines(&pages[target_page]);
+    assert_eq!(
+        body.len(),
+        32,
+        "the full 31-line page absorbs the final one-liner as its 32nd body line: {pages:#?}"
+    );
+    assert!(body[30].text.contains("FILL_END"));
+    assert!(body[31].text.contains("PLAIN FINAL LINE."));
+    let footer = page_number_line(&pages[target_page]).expect("page number");
+    assert!(
+        body[31].y_max < footer.y_min,
+        "the absorbed uppercase line must stay above the page number: {pages:#?}"
+    );
+}
+
+#[test]
+fn bookbite_five_line_paragraph_stays_whole_at_page_boundary() {
+    let root = TempDir::new().unwrap();
+    let xheight_text = std::iter::repeat_n("omega", 42)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let manuscript = format!(
+        "## Chapter 1\n\nOpening line.\n\n{RAW_CLEAR}\nFILL_START {} FILL_END\n\nxmxms {xheight_text} xmxme\n\nAFTER_X_START {} AFTER_X_END\n",
+        fill_words(330),
+        fill_words(20),
+    );
+    let pdf = publish_pdf_with_profile(root.path(), PdfPageProfile::Bookbite, &manuscript, |_| {});
+    let pages = pdf_pages_lines(&pdf);
+    assert_single_line_extension_geometry(&pages);
+
+    let fill_page = page_index_containing(&pages, "FILL_END");
+    let target_page = page_index_containing(&pages, "xmxms");
+    let end_page = page_index_containing(&pages, "xmxme");
+    assert_eq!(
+        target_page, fill_page,
+        "the five-line Bookbite boundary paragraph must start on the filler page: {pages:#?}"
+    );
+    assert_eq!(
+        end_page, fill_page,
+        "the five-line Bookbite boundary paragraph must stay whole on the extended page (no 3+2 split): {pages:#?}"
+    );
+    let body = body_lines(&pages[fill_page]);
+    assert_eq!(
+        body.len(),
+        31,
+        "26 filler lines plus the five-line paragraph fill the extended 31-line Bookbite page: {pages:#?}"
+    );
+    let footer = page_number_line(&pages[fill_page]).expect("page number");
+    assert!(
+        footer.y_min < 565.0,
+        "expected Bookbite A5 page-number footer near 560.46pt, got {:.2}pt: {pages:#?}",
+        footer.y_min
+    );
+    let fill_end_index = body
+        .iter()
+        .position(|line| line.text.contains("FILL_END"))
+        .unwrap();
+    let paragraph_lines = &body[fill_end_index + 1..];
+    assert_eq!(
+        paragraph_lines.len(),
+        5,
+        "the five-line paragraph must keep all five lines on the extended page: {pages:#?}"
+    );
+    assert!(paragraph_lines[0].text.contains("xmxms"));
+    assert!(paragraph_lines[4].text.contains("xmxme"));
+    assert!(
+        paragraph_lines.iter().all(|line| line.y_max < footer.y_min),
+        "the five-line paragraph must stay above the Bookbite page number: {pages:#?}"
+    );
+    let after_page = page_index_containing(&pages, "AFTER_X_START");
+    assert_eq!(
+        after_page,
+        fill_page + 1,
+        "the following paragraph must start on the next page: {pages:#?}"
+    );
+    assert!(
+        !pages[fill_page]
+            .iter()
+            .any(|line| line.text.contains("AFTER_X")),
+        "the following paragraph must not join the extended page: {pages:#?}"
     );
 }
