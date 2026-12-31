@@ -107,12 +107,27 @@ fn pdf_header_uses_bounded_emergency_page_line_extension() {
     ));
     assert!(!include.contains("\\irieMeasureInterlineGlue"));
     assert!(!include.contains("\\ht\\strutbox"));
+    assert!(include.contains("\\newdimen\\irieMeasureProjectedTotal"));
+    assert!(include.contains("\\newdimen\\irieMaxPageTotal"));
+    assert!(include.contains(
+        "\\irieMeasureProjectedTotal=\\dimexpr\\pagetotal+\\irieMeasureParagraphHeight\\relax"
+    ));
+    assert!(include.contains(
+        "\\irieMaxPageTotal=\\dimexpr\\textheight+\\footskip-\\baselineskip+0.5pt\\relax"
+    ));
     assert!(include.contains("\\ifdim\\irieMeasureShortage<\\dimexpr\\baselineskip+0.5pt\\relax"));
     assert!(include.contains("\\ifdim\\pagegoal<\\dimexpr\\vsize+0.05pt\\relax"));
-    assert!(include.contains("\\ifnum\\value{page}=\\irieNoEmergencyPage\\relax"));
+    assert!(!include.contains("\\irieNoEmergencyPage"));
+    assert!(include.contains("\\ifdim\\irieMeasureProjectedTotal>\\irieMaxPageTotal\\relax"));
     assert!(include.contains("\\ifdim\\irieMeasureRemaining>\\dimexpr\\baselineskip\\relax"));
+    assert_eq!(
+        include
+            .matches("\\enlargethispage{\\dimexpr\\irieMaxPageTotal-\\pagegoal\\relax}%")
+            .count(),
+        2
+    );
     assert!(include.contains(
-        "\\ifirieAllowFullPageExtension\n              \\enlargethispage{\\baselineskip}%"
+        "\\ifirieAllowFullPageExtension\n              \\enlargethispage{\\dimexpr\\irieMaxPageTotal-\\pagegoal\\relax}%"
     ));
     assert!(include.contains("\\newif\\ifirieEmergencyPageExtended"));
     assert!(include.contains("\\irieEmergencyPageExtendedtrue"));
@@ -127,7 +142,7 @@ fn pdf_header_uses_bounded_emergency_page_line_extension() {
 }
 
 #[test]
-fn pdf_header_blocks_emergency_lines_on_chapter_and_scene_break_pages() {
+fn pdf_header_uses_page_geometry_not_page_type_for_emergency_lines() {
     let temp_dir = TempDir::new().unwrap();
     let output_pdf = temp_dir.path().join("book.pdf");
 
@@ -140,13 +155,12 @@ fn pdf_header_blocks_emergency_lines_on_chapter_and_scene_break_pages() {
     .unwrap();
     let include = fs::read_to_string(include_path).unwrap();
 
-    assert!(include.contains("\\newcount\\irieNoEmergencyPage"));
-    assert!(include.contains("\\irieNoEmergencyPage=-1"));
+    assert!(!include.contains("\\irieNoEmergencyPage"));
+    assert!(
+        include.contains("\\renewcommand{\\chapterheadstartvskip}{\\vspace{0.15\\textheight}}")
+    );
     assert!(include.contains(
-        "\\renewcommand{\\chapterheadstartvskip}{\\global\\irieNoEmergencyPage=\\value{page}\\relax\\vspace{0.15\\textheight}}"
-    ));
-    assert!(include.contains(
-        "\\par\\Needspace*{\\dimexpr 5\\baselineskip + 2em\\relax}%\n  \\global\\irieNoEmergencyPage=\\value{page}\\relax\n  \\vspace{1em}%"
+        "\\newcommand{\\irieSceneBreak}[1]{%\n  \\par\\Needspace*{\\dimexpr 5\\baselineskip + 2em\\relax}%\n  \\vspace{1em}%"
     ));
 }
 

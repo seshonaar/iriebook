@@ -472,8 +472,8 @@ fn write_pdf_latex_header(
 \newdimen\irieMeasureRemaining
 \newdimen\irieMeasureShortage
 \newdimen\iriePreviousDepth
-\newcount\irieNoEmergencyPage
-\irieNoEmergencyPage=-1
+\newdimen\irieMeasureProjectedTotal
+\newdimen\irieMaxPageTotal
 \newif\ifirieAllowFullPageExtension
 \newif\ifirieEmergencyPageExtended
 \newcommand{{\irieEmergencyPageLine}}[1]{{%
@@ -482,18 +482,20 @@ fn write_pdf_latex_header(
   \irieMeasureParagraphHeight=\dimexpr\ht\irieMeasureParagraphBox+\dp\irieMeasureParagraphBox\relax
   \irieMeasureRemaining=\dimexpr\pagegoal-\pagetotal\relax
   \irieEmergencyPageExtendedfalse
+  \irieMeasureProjectedTotal=\dimexpr\pagetotal+\irieMeasureParagraphHeight\relax
+  \irieMaxPageTotal=\dimexpr\textheight+\footskip-\baselineskip+0.5pt\relax
   \ifdim\irieMeasureParagraphHeight>\irieMeasureRemaining
     \irieMeasureShortage=\dimexpr\irieMeasureParagraphHeight-\irieMeasureRemaining\relax
     \ifdim\irieMeasureShortage<\dimexpr\baselineskip+0.5pt\relax
       \ifdim\pagegoal<\dimexpr\vsize+0.05pt\relax
-        \ifnum\value{{page}}=\irieNoEmergencyPage\relax
+        \ifdim\irieMeasureProjectedTotal>\irieMaxPageTotal\relax
         \else
           \ifdim\irieMeasureRemaining>\dimexpr\baselineskip\relax
-            \enlargethispage{{\baselineskip}}%
+            \enlargethispage{{\dimexpr\irieMaxPageTotal-\pagegoal\relax}}%
             \irieEmergencyPageExtendedtrue
           \else
             \ifirieAllowFullPageExtension
-              \enlargethispage{{\baselineskip}}%
+              \enlargethispage{{\dimexpr\irieMaxPageTotal-\pagegoal\relax}}%
               \irieEmergencyPageExtendedtrue
             \fi
           \fi
@@ -529,7 +531,7 @@ fn write_pdf_latex_header(
 \renewcommand{{\raggedchapter}}{{\centering}}
 \renewcommand{{\chapterlinesformat}}[3]{{#2\MakeUppercase{{#3}}}}
 \addtokomafont{{chapter}}{{\normalfont\Large\bfseries\centering}}
-\renewcommand{{\chapterheadstartvskip}}{{\global\irieNoEmergencyPage=\value{{page}}\relax\vspace{{0.15\textheight}}}}
+\renewcommand{{\chapterheadstartvskip}}{{\vspace{{0.15\textheight}}}}
 \renewcommand{{\chapterheadendvskip}}{{\vspace{{4em}}}}
 
 \addtokomafont{{section}}{{\normalfont\large\bfseries}}
@@ -571,7 +573,6 @@ fn write_pdf_latex_header(
 
 \newcommand{{\irieSceneBreak}}[1]{{%
   \par\Needspace*{{\dimexpr 5\baselineskip + 2em\relax}}%
-  \global\irieNoEmergencyPage=\value{{page}}\relax
   \vspace{{1em}}%
   \begin{{center}}{{\iriesymbolfont\Large \ifstrempty{{#1}}{{❦}}{{#1}}}}\end{{center}}%
   \vspace{{1em}}\nopagebreak\par%
