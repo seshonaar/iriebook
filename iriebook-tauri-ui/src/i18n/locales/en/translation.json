@@ -333,6 +333,8 @@
     "passages": "Passages",
     "batches": "Batches",
     "availableInput": "Available input tokens",
+    "outputReservation": "Output reservation per batch",
+    "reasoningAllowance": "Reasoning allowance",
     "estimator": "Estimator",
     "provider": "Provider",
     "model": "Model",

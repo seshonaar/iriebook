@@ -1143,6 +1143,7 @@ fn operation_budget(budget: ContextBudget, effort: ReasoningEffort) -> Operation
     OperationBudget {
         context_window: budget.context_window,
         reserved_output: budget.reserved_output,
+        reserved_reasoning: budget.reserved_reasoning,
         safety_headroom: budget.safety_headroom,
         protocol_overhead: budget.protocol_overhead,
         reasoning_effort: effort,
@@ -1153,6 +1154,7 @@ fn context_budget(budget: &OperationBudget) -> ContextBudget {
     ContextBudget {
         context_window: budget.context_window,
         reserved_output: budget.reserved_output,
+        reserved_reasoning: budget.reserved_reasoning,
         safety_headroom: budget.safety_headroom,
         protocol_overhead: budget.protocol_overhead,
     }

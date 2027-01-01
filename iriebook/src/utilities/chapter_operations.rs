@@ -48,8 +48,8 @@ pub const CHAPTER_OPERATION_FORMAT_VERSION: u32 = 2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 #[serde(rename_all = "snake_case")]
 pub enum ReasoningEffort {
-    /// No deliberate reasoning. The safe default for translation: reasoning is spent from the
-    /// same output reservation as the answer.
+    /// No deliberate reasoning. The safe default for translation: only a small reasoning
+    /// allowance is reserved on top of the answer, because a model may still reason briefly.
     #[default]
     None,
     Minimal,
@@ -782,18 +782,30 @@ impl OperationWork {
 #[serde(deny_unknown_fields)]
 pub struct OperationBudget {
     pub context_window: u32,
+    /// Total completion allowance per batch, including the reasoning portion below. Sent as
+    /// `max_tokens`.
     pub reserved_output: u32,
+    /// Reasoning allowance reserved on top of the useful answer inside `reserved_output`.
+    /// Older records did not carry it and default to zero, preserving their recorded whole
+    /// completion reservation as useful output for resume checks.
+    #[serde(default)]
+    pub reserved_reasoning: u32,
     pub safety_headroom: u32,
     pub protocol_overhead: u32,
-    /// The reasoning allowance this plan was made under. Recorded because the effort decides how
-    /// much of the reservation survives to become an answer: resuming under a different effort
-    /// would silently under-reserve. Version 1 records did not carry it and default to `None`.
+    /// The reasoning effort this plan was made under. Recorded because the effort decides how
+    /// much reasoning allowance sits above the useful answer reservation: resuming under a
+    /// different effort would silently under-reserve. Version 1 records did not carry it and
+    /// default to `None`.
     #[serde(default)]
     pub reasoning_effort: ReasoningEffort,
 }
 
 impl OperationBudget {
     pub(crate) fn validate(&self) -> Result<()> {
+        ensure!(
+            self.reserved_output > self.reserved_reasoning,
+            "Operation budget must reserve useful output beyond its reasoning allowance"
+        );
         ensure!(
             self.context_window
                 > self
@@ -1567,10 +1579,27 @@ mod tests {
         OperationBudget {
             context_window: 8192,
             reserved_output: 400,
+            reserved_reasoning: 0,
             safety_headroom: 200,
             protocol_overhead: 50,
             reasoning_effort: ReasoningEffort::None,
         }
+    }
+
+    #[test]
+    fn an_old_budget_without_a_reasoning_allowance_still_loads_and_validates() {
+        let mut json = serde_json::to_value(budget()).unwrap();
+        json.as_object_mut().unwrap().remove("reserved_reasoning");
+        let loaded: OperationBudget = serde_json::from_value(json).unwrap();
+        assert_eq!(loaded.reserved_reasoning, 0);
+        loaded.validate().unwrap();
+    }
+
+    #[test]
+    fn a_budget_must_reserve_useful_output_beyond_reasoning() {
+        let mut invalid = budget();
+        invalid.reserved_reasoning = invalid.reserved_output;
+        assert!(invalid.validate().is_err());
     }
 
     fn plan_of(batches: Vec<PlannedBatch>, inputs: TranslationInputs) -> Result<ChapterOperation> {
@@ -1981,6 +2010,7 @@ mod provenance_tests {
                 budget: OperationBudget {
                     context_window: 8192,
                     reserved_output: 400,
+                    reserved_reasoning: 0,
                     safety_headroom: 200,
                     protocol_overhead: 50,
                     reasoning_effort: ReasoningEffort::None,

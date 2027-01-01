@@ -786,6 +786,7 @@ mod tests {
             budget: OperationBudget {
                 context_window: 8192,
                 reserved_output: 400,
+                reserved_reasoning: 0,
                 safety_headroom: 200,
                 protocol_overhead: 50,
                 reasoning_effort: crate::utilities::chapter_operations::ReasoningEffort::None,

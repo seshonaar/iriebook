@@ -307,6 +307,7 @@ impl TranslationAssessmentManager {
                 budget: OperationBudget {
                     context_window: request.budget.context_window,
                     reserved_output: request.budget.reserved_output,
+                    reserved_reasoning: request.budget.reserved_reasoning,
                     safety_headroom: request.budget.safety_headroom,
                     protocol_overhead: request.budget.protocol_overhead,
                     reasoning_effort: request.effort,

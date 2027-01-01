@@ -113,7 +113,6 @@ pub trait TranslationContextEngine: Send + Sync {
     fn assemble_generation(
         &self,
         request: &crate::engines::translation::context_budget::ContextRequest<'_>,
-        effort: crate::utilities::chapter_operations::ReasoningEffort,
     ) -> anyhow::Result<crate::engines::translation::context_budget::Assembly>;
 
     /// Pack pre-built units. The assessment planner supplies aligned pairs; translation uses

@@ -231,19 +231,16 @@ impl TranslationGenerationManager {
             })
             .map(|candidate| candidate.source.clone())
             .context("Chapter source text is unavailable")?;
-        let assembly = self.contexts.assemble_generation(
-            &ContextRequest {
-                budget: request.budget,
-                preferred_input_tokens: None,
-                instructions: &sources.instructions,
-                chapter_source: &chapter_source,
-                previous_accepted: None,
-                // Surrounding material is optional and currently omitted: the workspace cannot
-                // yet offer adjacent chapters without inventing relevance.
-                neighbours: &[],
-            },
-            request.effort,
-        )?;
+        let assembly = self.contexts.assemble_generation(&ContextRequest {
+            budget: request.budget,
+            preferred_input_tokens: None,
+            instructions: &sources.instructions,
+            chapter_source: &chapter_source,
+            previous_accepted: None,
+            // Surrounding material is optional and currently omitted: the workspace cannot
+            // yet offer adjacent chapters without inventing relevance.
+            neighbours: &[],
+        })?;
         let plan = match assembly {
             Assembly::Refused(refusal) => return Ok(GenerationPreview::Refused(refusal)),
             Assembly::Fits(plan) => plan,
@@ -291,6 +288,7 @@ impl TranslationGenerationManager {
                 budget: OperationBudget {
                     context_window: request.budget.context_window,
                     reserved_output: request.budget.reserved_output,
+                    reserved_reasoning: request.budget.reserved_reasoning,
                     safety_headroom: request.budget.safety_headroom,
                     protocol_overhead: request.budget.protocol_overhead,
                     reasoning_effort: request.effort,

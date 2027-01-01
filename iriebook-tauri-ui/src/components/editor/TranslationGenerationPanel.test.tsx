@@ -46,6 +46,7 @@ function planned(overrides: Partial<GenerationPreviewView> = {}): GenerationPrev
       estimator: "blank_line_paragraphs/v1",
       context_window: 16384,
       reserved_output_per_batch: 4096,
+      reserved_reasoning_per_batch: 1024,
       available_input: 10752,
       passage_count: 2,
       batch_count: 2,
@@ -162,6 +163,8 @@ describe("TranslationGenerationPanel", () => {
     await user.click(screen.getByRole("button", { name: "translation.generation.plan" }));
     expect(await screen.findByTestId("plan-summary")).toHaveTextContent("translation.generation.protocolOverhead");
     expect(screen.getByTestId("plan-summary")).toHaveTextContent("512");
+    expect(screen.getByTestId("plan-summary")).toHaveTextContent("translation.generation.reasoningAllowance");
+    expect(screen.getByTestId("plan-summary")).toHaveTextContent("1024");
     expect(screen.queryByTestId("knowledge-disclosure")).toBeNull();
     expect(screen.queryByTestId("batch-knowledge-0")).toBeNull();
   });

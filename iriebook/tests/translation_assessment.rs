@@ -99,6 +99,7 @@ impl Fixture {
         self.request_with(ContextBudget {
             context_window: 8192,
             reserved_output: 400,
+            reserved_reasoning: 20,
             safety_headroom: 200,
             protocol_overhead: 50,
         })
@@ -563,6 +564,7 @@ async fn a_long_scene_batches_at_existing_paragraph_lines_without_changing_spaci
             f.request_with(ContextBudget {
                 context_window: 450,
                 reserved_output: 100,
+                reserved_reasoning: 5,
                 safety_headroom: 50,
                 protocol_overhead: 10,
             }),
@@ -605,6 +607,7 @@ fn an_oversized_single_line_does_not_prompt_for_a_scene_break() {
             f.request_with(ContextBudget {
                 context_window: 450,
                 reserved_output: 100,
+                reserved_reasoning: 5,
                 safety_headroom: 50,
                 protocol_overhead: 10,
             }),
@@ -717,6 +720,7 @@ async fn a_failed_batch_resumes_without_rerunning_finished_work() {
             f.request_with(ContextBudget {
                 context_window: 900,
                 reserved_output: 100,
+                reserved_reasoning: 5,
                 safety_headroom: 50,
                 protocol_overhead: 10,
             }),

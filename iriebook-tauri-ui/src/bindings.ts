@@ -1738,7 +1738,10 @@ export type PdfProfileTitlePageLine = {
 export type PlanSummaryView = {
 	estimator: string,
 	context_window: number,
+	/**  Total completion reservation per batch, including reasoning. */
 	reserved_output_per_batch: number,
+	/**  Reasoning allowance reserved on top of the useful answer reservation. */
+	reserved_reasoning_per_batch: number,
 	available_input: number,
 	passage_count: number,
 	batch_count: number,

@@ -120,6 +120,7 @@ impl Fixture {
             budget: ContextBudget {
                 context_window: 10_000,
                 reserved_output: 1_000,
+                reserved_reasoning: 50,
                 safety_headroom: 100,
                 protocol_overhead: 512,
             },
@@ -157,6 +158,7 @@ fn a_cluster_plan_is_refused_when_essential_context_cannot_fit() {
     request.budget = ContextBudget {
         context_window: 120,
         reserved_output: 100,
+        reserved_reasoning: 5,
         safety_headroom: 10,
         protocol_overhead: 5,
     };
@@ -761,6 +763,7 @@ impl TwoChangeFixture {
             budget: ContextBudget {
                 context_window: 10_000,
                 reserved_output: 1_000,
+                reserved_reasoning: 50,
                 safety_headroom: 100,
                 protocol_overhead: 512,
             },

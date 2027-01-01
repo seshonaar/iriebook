@@ -86,6 +86,7 @@ fn provenance(changes: &SourceChangeSet, operation: OperationId) -> SourceUpdate
         budget: OperationBudget {
             context_window: 8_000,
             reserved_output: 1_000,
+            reserved_reasoning: 0,
             safety_headroom: 100,
             protocol_overhead: 512,
             reasoning_effort: Default::default(),

@@ -28,6 +28,7 @@ fn budget(available: u32) -> ContextBudget {
     ContextBudget {
         context_window: available + 115,
         reserved_output: 100,
+        reserved_reasoning: 0,
         safety_headroom: 10,
         protocol_overhead: 5,
     }
@@ -93,6 +94,25 @@ fn changes_are_packed_in_order_with_contiguous_cluster_scopes() {
     assert!(batch.reserved_output_tokens > 0);
     assert_eq!(packing.partition.algorithm, SOURCE_UPDATE_PLANNER);
     assert!(packing.partition.digest.starts_with("sha256:"));
+}
+
+#[test]
+fn reasoning_allowance_is_added_on_top_of_a_change_output_reservation() {
+    let changes = SourceChanges.diff("A.\n", "B.\n").unwrap();
+    let budget = ContextBudget {
+        context_window: 500,
+        reserved_output: 105,
+        reserved_reasoning: 5,
+        safety_headroom: 10,
+        protocol_overhead: 5,
+    };
+    let packing = packing(
+        SourceUpdatePlanner
+            .plan(&request(&changes, budget, 0))
+            .unwrap(),
+    );
+    assert_eq!(packing.batches.len(), 1);
+    assert_eq!(packing.batches[0].reserved_output_tokens, 6);
 }
 
 #[test]
@@ -198,6 +218,7 @@ fn update_plan(changes: &SourceChangeSet) -> SourceUpdatePlan {
         budget: OperationBudget {
             context_window: 1000,
             reserved_output: 100,
+            reserved_reasoning: 0,
             safety_headroom: 10,
             protocol_overhead: 5,
             reasoning_effort: Default::default(),

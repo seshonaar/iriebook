@@ -32,15 +32,11 @@ impl TranslationContextEngine for ContextBudgetEngine {
         Ok(assemble(request))
     }
 
-    fn assemble_generation(
-        &self,
-        request: &ContextRequest<'_>,
-        effort: ReasoningEffort,
-    ) -> Result<Assembly> {
+    fn assemble_generation(&self, request: &ContextRequest<'_>) -> Result<Assembly> {
         let units = single_units(request.chapter_source);
         let source_limit = request
             .budget
-            .answerable_input(effort, ContextBudget::OUTPUT_TO_INPUT_PERCENT);
+            .answerable_input(ContextBudget::OUTPUT_TO_INPUT_PERCENT);
         Ok(pack_units(request, &units, source_limit))
     }
 
@@ -73,7 +69,12 @@ pub fn estimate_tokens(text: &str) -> u32 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ContextBudget {
     pub context_window: u32,
+    /// Total completion allowance per batch, including any hidden reasoning. This is the
+    /// `max_tokens` sent to the provider.
     pub reserved_output: u32,
+    /// Part of `reserved_output` set aside for hidden reasoning on top of the useful answer.
+    /// The useful answer reservation is `reserved_output - reserved_reasoning`.
+    pub reserved_reasoning: u32,
     pub safety_headroom: u32,
     /// Fixed per-batch cost of the protocol wrapper (role instructions, schema scaffolding).
     pub protocol_overhead: u32,
@@ -102,12 +103,14 @@ impl ContextBudget {
     /// answer and the batch is then rejected structurally — after it has been paid for.
     pub const OUTPUT_TO_INPUT_PERCENT: u32 = 160;
 
-    /// How much of the output reservation reasoning is expected to consume before the answer
-    /// starts, by declared effort. Measured behaviour, not a vendor claim: at `high` on a real
-    /// endpoint, 13.3k of a 16.4k reservation went to reasoning and the answer was truncated.
+    /// Reasoning allowance added on top of the useful answer reservation, as a percent of
+    /// that reservation, by declared effort. Measured behaviour, not a vendor claim: at `high`
+    /// on a real endpoint, 13.3k of a 16.4k total completion went to reasoning and the answer
+    /// was truncated. Reserving the allowance above the useful answer keeps reasoning from
+    /// shrinking the source the batch can translate.
     ///
-    /// `None` still keeps a small share, because a model may reason even when not asked to.
-    pub fn reasoning_share_percent(effort: ReasoningEffort) -> u32 {
+    /// `None` still keeps a small allowance, because a model may reason even when not asked to.
+    pub fn reasoning_allowance_percent(effort: ReasoningEffort) -> u32 {
         match effort {
             ReasoningEffort::None => 5,
             ReasoningEffort::Minimal => 15,
@@ -119,14 +122,14 @@ impl ContextBudget {
 
     /// Build a budget for a declared window (or the fallback).
     ///
-    /// The input capacity is derived from the OUTPUT reservation, not from the raw window. A
-    /// large window that packed itself full of source would produce an answer far longer than
-    /// the reservation allows, and the batch would be truncated and structurally rejected — a
-    /// failure the plan could have avoided. So the planning window is the largest one whose
-    /// batch can actually be answered: `input + answer + reasoning + headroom + overhead`.
+    /// The input capacity is derived from the useful answer reservation, not from the raw
+    /// window. The answer reservation is capped so a large window does not produce an
+    /// unanswerable or slow batch; the reasoning allowance for the declared effort is added on
+    /// top of it, so reasoning never shrinks the useful output budget.
     ///
     /// The effect worth knowing: a declared 1 000 000-token window does not produce a
-    /// million-token batch. It produces the largest batch this policy can answer honestly.
+    /// million-token batch. It produces the largest batch this policy can answer honestly,
+    /// with reasoning reserved above the answer rather than carved out of it.
     pub fn for_window(window: Option<u32>, effort: ReasoningEffort) -> Self {
         Self::with_output_ratio(window, effort, Self::OUTPUT_TO_INPUT_PERCENT)
     }
@@ -141,11 +144,17 @@ impl ContextBudget {
 
     /// Generation sends the accepted translation as reference input. It needs room in the
     /// model window but does not consume the answer budget for translating new source.
-    pub fn for_generation_window(window: Option<u32>) -> Self {
+    /// Reasoning effort adds its allowance to the completion reservation without reducing the
+    /// useful answer reservation.
+    pub fn for_generation_window(window: Option<u32>, effort: ReasoningEffort) -> Self {
         let declared = window.unwrap_or(Self::FALLBACK_CONTEXT_WINDOW);
+        let useful_output = (declared / 4).clamp(1_024, 32_768);
+        let reserved_reasoning =
+            useful_output.saturating_mul(Self::reasoning_allowance_percent(effort)) / 100;
         Self {
             context_window: declared,
-            reserved_output: (declared / 4).clamp(1_024, 32_768),
+            reserved_output: useful_output.saturating_add(reserved_reasoning),
+            reserved_reasoning,
             safety_headroom: (declared / 16).clamp(256, 8_192),
             protocol_overhead: Self::PROTOCOL_OVERHEAD,
         }
@@ -156,10 +165,10 @@ impl ContextBudget {
         effort: ReasoningEffort,
         output_to_input: u32,
     ) -> Self {
-        let mut budget = Self::for_generation_window(window);
+        let mut budget = Self::for_generation_window(window, effort);
         budget.context_window = budget.context_window.min(
             budget
-                .answerable_input(effort, output_to_input)
+                .answerable_input(output_to_input)
                 .saturating_add(budget.reserved_output)
                 .saturating_add(budget.safety_headroom)
                 .saturating_add(budget.protocol_overhead),
@@ -167,18 +176,24 @@ impl ContextBudget {
         budget
     }
 
-    fn answerable_input(&self, effort: ReasoningEffort, output_to_input: u32) -> u32 {
-        let answer_tokens = self
-            .reserved_output
-            .saturating_mul(100 - Self::reasoning_share_percent(effort))
-            / 100;
-        answer_tokens.saturating_mul(100) / output_to_input
+    /// The part of the completion reservation kept for the useful answer, excluding the
+    /// reasoning allowance added on top.
+    pub fn useful_output(&self) -> u32 {
+        self.reserved_output.saturating_sub(self.reserved_reasoning)
+    }
+
+    fn answerable_input(&self, output_to_input: u32) -> u32 {
+        self.useful_output().saturating_mul(100) / output_to_input
     }
 
     pub fn validate(&self) -> Result<()> {
         ensure!(
             self.reserved_output > 0,
             "A plan must reserve output capacity"
+        );
+        ensure!(
+            self.reserved_output > self.reserved_reasoning,
+            "A plan must reserve useful output beyond its reasoning allowance"
         );
         ensure!(
             self.safety_headroom > 0,
@@ -294,6 +309,7 @@ pub struct ContextSummary {
     pub estimator: String,
     pub context_window: u32,
     pub reserved_output_per_batch: u32,
+    pub reserved_reasoning_per_batch: u32,
     pub safety_headroom: u32,
     pub protocol_overhead: u32,
     pub available_input: u32,
@@ -474,9 +490,10 @@ fn pack_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>], source_limit
         if unit.estimated_tokens() > capacity {
             return Assembly::Refused(ContextRefusal {
                 message: format!(
-                    "Passage {} needs {} tokens but a batch has only {} left after required \
-                     context. Nothing is split or dropped automatically: split the paragraph in \
-                     the source, or choose a model with a larger window.",
+                    "Passage {} needs {} estimated tokens but a batch has only {} available for \
+                     source text. Nothing is split or dropped automatically: split the paragraph \
+                     in the source. The source limit is set by the reserved answer and output \
+                     ratio; a larger model window does not raise it.",
                     unit.index(),
                     unit.estimated_tokens(),
                     capacity
@@ -526,6 +543,7 @@ fn pack_units(request: &ContextRequest<'_>, units: &[PackUnit<'_>], source_limit
         estimator: ESTIMATOR.into(),
         context_window: budget.context_window,
         reserved_output_per_batch: budget.reserved_output,
+        reserved_reasoning_per_batch: budget.reserved_reasoning,
         safety_headroom: budget.safety_headroom,
         protocol_overhead: budget.protocol_overhead,
         available_input: available,
@@ -580,6 +598,7 @@ fn empty_summary(
         estimator: ESTIMATOR.into(),
         context_window: budget.context_window,
         reserved_output_per_batch: budget.reserved_output,
+        reserved_reasoning_per_batch: budget.reserved_reasoning,
         safety_headroom: budget.safety_headroom,
         protocol_overhead: budget.protocol_overhead,
         available_input: budget.available_input(),
@@ -632,22 +651,63 @@ mod budget_policy_tests {
                 budget.context_window <= declared,
                 "a budget must never claim more window than the model declares"
             );
-            let answer_tokens = budget.reserved_output
-                * (100 - ContextBudget::reasoning_share_percent(ReasoningEffort::None))
-                / 100;
+            let useful_output = budget.useful_output();
             assert!(
                 budget.available_input() * ContextBudget::OUTPUT_TO_INPUT_PERCENT / 100
-                    <= answer_tokens,
-                "declared {declared}: input {} needs more answer room than {answer_tokens}",
+                    <= useful_output,
+                "declared {declared}: input {} needs more answer room than {useful_output}",
                 budget.available_input()
             );
         }
     }
 
     #[test]
+    fn reasoning_allowance_is_added_on_top_of_the_useful_answer_reservation() {
+        for effort in [
+            ReasoningEffort::None,
+            ReasoningEffort::Minimal,
+            ReasoningEffort::Low,
+            ReasoningEffort::Medium,
+            ReasoningEffort::High,
+        ] {
+            let budget = ContextBudget::for_generation_window(Some(1_000_000), effort);
+            let useful = 32_768;
+            let allowance = useful * ContextBudget::reasoning_allowance_percent(effort) / 100;
+            assert_eq!(budget.useful_output(), useful);
+            assert_eq!(budget.reserved_reasoning, allowance);
+            assert_eq!(budget.reserved_output, useful + allowance);
+            budget.validate().unwrap();
+        }
+        let medium = ContextBudget::for_generation_window(Some(1_000_000), ReasoningEffort::Medium);
+        assert_eq!(medium.reserved_reasoning, 21_299);
+        assert_eq!(medium.reserved_output, 54_067);
+        assert_eq!(
+            medium.answerable_input(ContextBudget::OUTPUT_TO_INPUT_PERCENT),
+            20_480
+        );
+        assert_eq!(medium.available_input(), 1_000_000 - 54_067 - 8_192 - 512);
+
+        let assessment =
+            ContextBudget::for_assessment_window(Some(1_000_000), ReasoningEffort::Medium);
+        assert_eq!(assessment.useful_output(), 32_768);
+        assert_eq!(assessment.reserved_reasoning, 21_299);
+        assert_eq!(assessment.reserved_output, 54_067);
+        assert_eq!(assessment.answerable_input(50), 65_536);
+
+        let update = ContextBudget::for_window(Some(1_000_000), ReasoningEffort::Medium);
+        assert_eq!(update.useful_output(), 32_768);
+        assert_eq!(update.reserved_reasoning, 21_299);
+        assert_eq!(update.reserved_output, 54_067);
+        assert_eq!(update.available_input(), 20_480);
+    }
+
+    #[test]
     fn a_million_token_window_does_not_produce_a_million_token_batch() {
         let budget = ContextBudget::for_window(Some(1_000_000), ReasoningEffort::High);
-        assert_eq!(budget.reserved_output, 32_768);
+        assert_eq!(budget.useful_output(), 32_768);
+        assert_eq!(budget.reserved_reasoning, 24_576);
+        assert_eq!(budget.reserved_output, 57_344);
+        assert_eq!(budget.available_input(), 20_480);
         assert!(
             budget.available_input() < 25_000,
             "the batch is bounded by what can be answered, not by the window: {}",

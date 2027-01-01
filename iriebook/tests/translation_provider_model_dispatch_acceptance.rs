@@ -40,6 +40,7 @@ fn budget() -> ContextBudget {
     ContextBudget {
         context_window: 8192,
         reserved_output: 400,
+        reserved_reasoning: 20,
         safety_headroom: 200,
         protocol_overhead: 50,
     }
@@ -274,6 +275,7 @@ async fn source_update_dispatch_uses_configured_provider_model_not_plan_provenan
                 budget: ContextBudget {
                     context_window: 10_000,
                     reserved_output: 1_000,
+                    reserved_reasoning: 50,
                     safety_headroom: 100,
                     protocol_overhead: 512,
                 },

@@ -68,7 +68,10 @@ pub struct GenerationOperationView {
 pub struct PlanSummaryView {
     pub estimator: String,
     pub context_window: u32,
+    /// Total completion reservation per batch, including reasoning.
     pub reserved_output_per_batch: u32,
+    /// Reasoning allowance reserved on top of the useful answer reservation.
+    pub reserved_reasoning_per_batch: u32,
     pub available_input: u32,
     pub passage_count: u32,
     pub batch_count: u32,
@@ -365,10 +368,12 @@ impl TranslationGenerationService {
                 kind_label(config.kind),
                 config.model.clone(),
             )?,
-            // The window bounds total input; the core planner caps source by effort separately.
+            // The window bounds total input; the core planner caps source by the useful
+            // answer reservation and adds the effort's reasoning allowance on top.
             budget:
                 iriebook::engines::translation::context_budget::ContextBudget::for_generation_window(
                     config.context_window,
+                    effort,
                 ),
             effort,
         };
@@ -480,6 +485,7 @@ fn summary_view(summary: &ContextSummary) -> PlanSummaryView {
         estimator: summary.estimator.clone(),
         context_window: summary.context_window,
         reserved_output_per_batch: summary.reserved_output_per_batch,
+        reserved_reasoning_per_batch: summary.reserved_reasoning_per_batch,
         available_input: summary.available_input,
         passage_count: summary.passage_count,
         batch_count: summary.batches.len() as u32,

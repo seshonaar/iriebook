@@ -142,6 +142,7 @@ impl Fixture {
             ContextBudget {
                 context_window: 8192,
                 reserved_output: 400,
+                reserved_reasoning: 20,
                 safety_headroom: 200,
                 protocol_overhead: 50,
             },
@@ -265,6 +266,7 @@ async fn an_infeasible_plan_is_refused_and_persists_nothing() {
     request.budget = ContextBudget {
         context_window: 120,
         reserved_output: 100,
+        reserved_reasoning: 5,
         safety_headroom: 50,
         protocol_overhead: 10,
     };
@@ -312,6 +314,7 @@ async fn a_failed_batch_stops_the_run_and_resume_never_reruns_finished_work() {
                 ContextBudget {
                     context_window: 230,
                     reserved_output: 80,
+                    reserved_reasoning: 4,
                     safety_headroom: 30,
                     protocol_overhead: 20,
                 },
@@ -462,7 +465,7 @@ async fn new_generation_does_not_budget_or_send_the_accepted_translation() {
     let effort = ReasoningEffort::Medium;
     let mut request = f.request_with(
         chapter,
-        ContextBudget::for_generation_window(Some(1_000_000)),
+        ContextBudget::for_generation_window(Some(1_000_000), effort),
     );
     request.effort = effort;
     let preview = f.manager().preview(&f.edition, request).unwrap();
@@ -470,13 +473,16 @@ async fn new_generation_does_not_budget_or_send_the_accepted_translation() {
         panic!("the source should fit without the baseline: {preview:?}");
     };
     assert_eq!(summary.previous_accepted_tokens, 0);
-    assert_eq!(summary.reserved_output_per_batch, 32_768);
+    assert_eq!(summary.reserved_output_per_batch, 54_067);
+    assert_eq!(summary.reserved_reasoning_per_batch, 21_299);
     let scopes: Vec<_> = operation
         .batches
         .iter()
         .map(|batch| batch.scope.as_source_passages().unwrap())
         .collect();
-    assert_eq!(scopes, [(0, 2), (2, 3)]);
+    // The Medium reasoning allowance no longer shrinks the useful answer reservation, so the
+    // three source paragraphs fit one batch instead of splitting 2 + 1.
+    assert_eq!(scopes, [(0, 3)]);
     assert!(
         operation
             .translation()
@@ -895,6 +901,7 @@ async fn an_infeasible_regeneration_persists_nothing_and_leaves_the_prior_attemp
                 ContextBudget {
                     context_window: 90,
                     reserved_output: 60,
+                    reserved_reasoning: 3,
                     safety_headroom: 20,
                     protocol_overhead: 5,
                 },
@@ -1184,6 +1191,48 @@ async fn cancelling_a_chapter_owned_by_another_attempt_is_refused_rather_than_wr
 }
 
 #[tokio::test]
+async fn medium_reasoning_adds_its_allowance_on_top_and_plans_a_large_paragraph() {
+    use iriebook::utilities::chapter_operations::ReasoningEffort;
+
+    // 42,822 bytes estimate to 14,274 tokens: above the old Medium batch ceiling (7,167)
+    // and below the useful-answer ceiling (20,480).
+    let paragraph = "x".repeat(42_822);
+    let f = Fixture::with_manuscript(&format!("## One\n{paragraph}\n"));
+    let chapter = f.chapter();
+    let effort = ReasoningEffort::Medium;
+    let mut request = f.request_with(
+        chapter,
+        ContextBudget::for_generation_window(Some(1_000_000), effort),
+    );
+    request.effort = effort;
+    let preview = f.manager().preview(&f.edition, request).unwrap();
+    let GenerationPreview::Planned { operation, summary } = preview else {
+        panic!("medium reasoning should plan the large paragraph: {preview:?}");
+    };
+    assert_eq!(summary.reserved_output_per_batch, 54_067);
+    assert_eq!(summary.reserved_reasoning_per_batch, 21_299);
+    assert_eq!(operation.budget.reserved_output, 54_067);
+    assert_eq!(operation.budget.reserved_reasoning, 21_299);
+    assert_eq!(operation.budget.reasoning_effort, effort);
+    assert!(
+        operation
+            .batches
+            .iter()
+            .all(|batch| batch.reserved_output_tokens == 54_067)
+    );
+    let provider = ScriptedProvider::new();
+    let _ = f
+        .manager()
+        .run(&f.edition, operation.id, &provider)
+        .await
+        .unwrap();
+    let calls = provider.calls();
+    assert!(!calls.is_empty());
+    assert_eq!(calls[0].reserved_output_tokens, 54_067);
+    assert_eq!(calls[0].reasoning_effort, Some(effort));
+}
+
+#[tokio::test]
 async fn a_run_sends_the_effort_the_plan_recorded_and_keeps_the_planned_spans() {
     use iriebook::utilities::chapter_operations::ReasoningEffort;
 
@@ -1382,6 +1431,7 @@ fn manual_instructions_that_do_not_fit_refuse_before_persisting() {
                 ContextBudget {
                     context_window: 240,
                     reserved_output: 80,
+                    reserved_reasoning: 4,
                     safety_headroom: 20,
                     protocol_overhead: 10,
                 },

@@ -131,7 +131,8 @@ pub fn plan(request: &SourceUpdatePlanningRequest<'_>) -> Result<SourceUpdatePla
                 change_tokens,
                 new_tokens,
                 request.essential_input_tokens,
-                request.budget.reserved_output,
+                request.budget.useful_output(),
+                request.budget.reserved_reasoning,
                 request.budget.protocol_overhead,
             )?;
             start = index;
@@ -147,7 +148,8 @@ pub fn plan(request: &SourceUpdatePlanningRequest<'_>) -> Result<SourceUpdatePla
         change_tokens,
         new_tokens,
         request.essential_input_tokens,
-        request.budget.reserved_output,
+        request.budget.useful_output(),
+        request.budget.reserved_reasoning,
         request.budget.protocol_overhead,
     )?;
 
@@ -172,7 +174,8 @@ fn push_batch(
     change_tokens: u32,
     new_tokens: u32,
     essential_input_tokens: u32,
-    reserved_output_cap: u32,
+    useful_output_cap: u32,
+    reasoning_allowance: u32,
     protocol_overhead: u32,
 ) -> Result<()> {
     ensure!(
@@ -189,12 +192,14 @@ fn push_batch(
         .saturating_add(change_tokens)
         .saturating_add(protocol_overhead)
         .max(1);
-    // A source update answers only for the changed spans, so output is reserved in
-    // proportion to the new source text rather than the flat per-batch cap translation
+    // A source update answers only for the changed spans, so its useful answer is reserved
+    // in proportion to the new source text rather than the flat per-batch cap translation
     // uses. Both policies share OUTPUT_TO_INPUT_PERCENT; unify them if a third appears.
-    let reserved_output_tokens =
-        new_tokens.saturating_mul(ContextBudget::OUTPUT_TO_INPUT_PERCENT) / 100;
-    let reserved_output_tokens = reserved_output_tokens.max(1).min(reserved_output_cap);
+    // The effort's reasoning allowance is added on top so hidden reasoning cannot consume
+    // the useful answer reservation.
+    let useful_output = new_tokens.saturating_mul(ContextBudget::OUTPUT_TO_INPUT_PERCENT) / 100;
+    let useful_output = useful_output.max(1).min(useful_output_cap);
+    let reserved_output_tokens = useful_output.saturating_add(reasoning_allowance);
     batches.push(SourceUpdateBatch {
         index,
         change_start,

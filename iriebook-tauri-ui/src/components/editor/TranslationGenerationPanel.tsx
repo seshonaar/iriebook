@@ -115,6 +115,8 @@ export function TranslationGenerationPanel({
                   <dt>{t("translation.generation.passages")}</dt><dd>{generation.preview.summary.passage_count}</dd>
                   <dt>{t("translation.generation.batches")}</dt><dd>{generation.preview.summary.batch_count}</dd>
                   <dt>{t("translation.generation.availableInput")}</dt><dd>{generation.preview.summary.available_input}</dd>
+                  <dt>{t("translation.generation.outputReservation")}</dt><dd>{generation.preview.summary.reserved_output_per_batch}</dd>
+                  <dt>{t("translation.generation.reasoningAllowance")}</dt><dd>{generation.preview.summary.reserved_reasoning_per_batch}</dd>
                   <dt>{t("translation.generation.estimator")}</dt><dd>{generation.preview.summary.estimator}</dd>
                   <dt>{t("translation.generation.protocolOverhead")}</dt><dd>{generation.preview.summary.protocol_overhead}</dd>
                 </dl>

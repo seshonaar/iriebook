@@ -23,6 +23,7 @@ use iriebook::{
 const BUDGET: ContextBudget = ContextBudget {
     context_window: 200,
     reserved_output: 40,
+    reserved_reasoning: 0,
     safety_headroom: 20,
     protocol_overhead: 10,
 };
@@ -196,6 +197,7 @@ fn a_window_that_cannot_reserve_output_is_refused() {
     let tiny = ContextBudget {
         context_window: 50,
         reserved_output: 40,
+        reserved_reasoning: 0,
         safety_headroom: 20,
         protocol_overhead: 10,
     };
@@ -244,6 +246,7 @@ fn a_planned_context_maps_onto_a_durable_operation() {
             budget: OperationBudget {
                 context_window: BUDGET.context_window,
                 reserved_output: BUDGET.reserved_output,
+                reserved_reasoning: 0,
                 safety_headroom: BUDGET.safety_headroom,
                 protocol_overhead: BUDGET.protocol_overhead,
                 reasoning_effort: iriebook::utilities::chapter_operations::ReasoningEffort::None,
