@@ -94,56 +94,7 @@ impl GitAccess for GitClient {
     }
 
     fn push(&self, repo_path: &Path, token: &str) -> Result<(), IrieBookError> {
-        sync::ensure_idle(repo_path)?;
-        use std::process::Command;
-
-        let output = if token.is_empty() {
-            // No token - use for file:// or SSH remotes
-            Command::new("git")
-                .args(["push", "origin", "HEAD"])
-                .current_dir(repo_path)
-                .output()
-                .context("Failed to execute git push command")
-                .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?
-        } else {
-            // With token - inject into HTTPS URL for authentication
-            // Get the remote URL
-            let remote_url = self.get_remote_url(repo_path)?;
-
-            // Inject token into URL if it's HTTPS (with proper URL encoding)
-            let auth_url = if let Some(stripped) = remote_url.strip_prefix("https://") {
-                // Remove any existing authentication from the URL
-                // (in case remote URL is already https://user:pass@github.com/...)
-                let clean_url = if let Some(at_pos) = stripped.find('@') {
-                    &stripped[at_pos + 1..]
-                } else {
-                    stripped
-                };
-
-                // URL-encode the token to handle special characters
-                // GitHub tokens should be used as username with no password
-                let encoded_token = urlencoding::encode(token);
-                format!("https://{}@{}", encoded_token, clean_url)
-            } else {
-                // Not HTTPS, just use original URL (might be SSH or file://)
-                remote_url
-            };
-
-            // Push using the authenticated URL
-            Command::new("git")
-                .args(["push", &auth_url, "HEAD"])
-                .current_dir(repo_path)
-                .output()
-                .context("Failed to execute git push command")
-                .map_err(|e| IrieBookError::Git(format!("{:#}", e)))?
-        };
-
-        if !output.status.success() {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            return Err(IrieBookError::Git(format!("Push failed: {}", stderr)));
-        }
-
-        Ok(())
+        sync::push(repo_path, token)
     }
 
     fn get_log(
@@ -1563,6 +1514,65 @@ mod tests {
                 .to_string()
                 .contains("Nothing to commit")
         );
+    }
+
+    #[test]
+    fn push_with_token_uses_origin_and_updates_remote_tracking_status() {
+        use std::process::Command;
+
+        let bare_dir = TempDir::new().unwrap();
+        let work_dir = TempDir::new().unwrap();
+        let git_client = GitClient;
+        init_bare_repo(bare_dir.path());
+        init_git_repo_with_cli(work_dir.path());
+
+        let origin = "https://github.com/example/repo.git";
+        let bare_url = format!("file://{}", bare_dir.path().display());
+        Command::new("git")
+            .args(["remote", "add", "origin", origin])
+            .current_dir(work_dir.path())
+            .output()
+            .unwrap();
+        // Route both the plain and the old token-in-URL form to the local bare
+        // repository, so a URL-based push would succeed on disk while leaving
+        // `origin/<branch>` stale.
+        for instead_of in [origin, "https://ghp_secret@github.com/example/repo.git"] {
+            let config = Command::new("git")
+                .args([
+                    "config",
+                    "--add",
+                    &format!("url.{bare_url}.insteadOf"),
+                    instead_of,
+                ])
+                .current_dir(work_dir.path())
+                .output()
+                .unwrap();
+            assert!(config.status.success());
+        }
+
+        let file = work_dir.path().join("test.txt");
+        std::fs::write(&file, "content").unwrap();
+        git_client.add_all(work_dir.path()).unwrap();
+        let commit = git_client
+            .commit(work_dir.path(), "token push commit")
+            .unwrap();
+        git_client.push(work_dir.path(), "ghp_secret").unwrap();
+
+        assert!(get_commits_in_bare_repo(bare_dir.path(), "master").contains(&commit));
+        let status = git_client.get_status(work_dir.path()).unwrap();
+        assert_eq!(
+            status.ahead_by, 0,
+            "push must update remote tracking status"
+        );
+        assert_eq!(status.behind_by, 0);
+        let url = Command::new("git")
+            .args(["config", "--get", "remote.origin.url"])
+            .current_dir(work_dir.path())
+            .output()
+            .unwrap();
+        let url = String::from_utf8_lossy(&url.stdout);
+        assert_eq!(url.trim(), origin);
+        assert!(!url.contains("ghp_secret"));
     }
 
     #[test]

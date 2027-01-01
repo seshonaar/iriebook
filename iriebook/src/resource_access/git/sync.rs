@@ -299,3 +299,28 @@ pub(super) fn pull_rebase(
         String::from_utf8_lossy(&output.stderr).trim(),
     )))
 }
+
+/// Push the current branch through the configured `origin` remote.
+///
+/// The credential is supplied for this command only via an HTTP header, never
+/// embedded in a URL. Pushing through `origin` lets Git update the local
+/// remote-tracking branch so status becomes clean immediately after push.
+pub(super) fn push(repo_path: &Path, token: &str) -> Result<(), IrieBookError> {
+    ensure_idle(repo_path)?;
+    let header =
+        (!token.is_empty()).then(|| format!("http.extraheader={}", authorization_header(token)));
+    let mut args = Vec::new();
+    if let Some(header) = &header {
+        args.push("-c");
+        args.push(header.as_str());
+    }
+    args.extend(["push", "origin", "HEAD"]);
+    let output = run(repo_path, &args)?;
+    if !output.status.success() {
+        return Err(IrieBookError::Git(format!(
+            "Push failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        )));
+    }
+    Ok(())
+}
